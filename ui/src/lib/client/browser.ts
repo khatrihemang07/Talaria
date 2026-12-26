@@ -6,18 +6,19 @@ import { type DeviceInfo, httpTransport, type Transport } from './transport';
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** Calls that change something, and so are numbered and never run twice. */
-const CHANGES = [
-  'module_act',
-  'undo',
-  'module_set_enabled',
-  'settings_set',
-  'module_setting_set',
-  'module_data_remove',
-  'device_pair_start',
-  'device_pair_cancel',
-  'device_remove',
-  'browser_access_set',
+/**
+ * Calls that change nothing. Every other one is numbered, so that a method nobody has listed here
+ * is still never run twice.
+ */
+const READS = [
+  'engine_info',
+  'modules_list',
+  'settings_get',
+  'module_settings_get',
+  'home',
+  'module_query',
+  'activity_page',
+  'devices_list',
 ];
 const READ_WAIT = 10_000;
 const CHANGE_WAIT = 30_000;
@@ -209,7 +210,7 @@ export function browserTransport(
       if (!Object.keys(patch).length) return withOwnTheme(settings);
       return withOwnTheme(await change(method, { patch }));
     }
-    const value = await (CHANGES.includes(method) ? change : read)(method, params);
+    const value = await (READS.includes(method) ? read : change)(method, params);
     store(PAIRED_KEY, 'yes');
     return value;
   }

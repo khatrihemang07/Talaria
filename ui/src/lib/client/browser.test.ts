@@ -127,6 +127,26 @@ describe('the browser client', () => {
     await never;
   });
 
+  it('numbers a method it has never heard of, and never repeats it under another', async () => {
+    vi.useFakeTimers();
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    await transport.device();
+    mac.state.lose = 1;
+    const sent = transport.send('something_new', {});
+    await vi.advanceTimersByTimeAsync(3000);
+    await sent;
+    const numbers = mac.calls
+      .filter((c) => c.body?.method === 'something_new')
+      .map((c) => c.body!.request);
+    expect(numbers).toHaveLength(2);
+    expect(numbers[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(numbers[1]).toBe(numbers[0]);
+
+    await transport.send('activity_page', {});
+    expect(mac.calls.at(-1)!.body!.request).toBeUndefined();
+  });
+
   it('passes on changes, and says when the stream has been silent for 25 s', async () => {
     vi.useFakeTimers();
     const mac = server();
