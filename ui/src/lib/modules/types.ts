@@ -19,6 +19,12 @@ export type Row = {
   unread?: boolean;
   /** Show the unread dot column. */
   dot?: boolean;
+  /** The start of what it says, shown after `sub` where there is room. */
+  snippet?: string;
+  /** It has files. */
+  files?: boolean;
+  /** Something is wrong with it, in two words. */
+  flag?: string;
 };
 
 export type Section = { label: string; heading?: string; rows: Row[] };
@@ -26,13 +32,43 @@ export type Section = { label: string; heading?: string; rows: Row[] };
 // biome-ignore lint/suspicious/noExplicitAny: a module pairs each component with its own props.
 export type Panel = { component: Component<any>; props: Record<string, unknown> };
 
+/** What a button above or below a list does. */
+export type ListAction = {
+  label: string;
+  filter?: string;
+  /** Open the module's settings. */
+  settings?: boolean;
+  act?: { name: string; input: unknown };
+};
+
 export type ListView = {
   count: string;
   /** The first filter is the unfiltered one. */
   filters?: string[];
   summary?: Panel;
   sections: Section[];
-  empty: { title: string; text: string; action?: { label: string; filter: string } };
+  empty: { title: string; text: string; action?: ListAction };
+  /** Something about the whole list, said above it. */
+  notice?: { text: string; action?: ListAction };
+  /** The rows asked for have not arrived. */
+  loading?: string;
+  /** There is another page. */
+  more?: boolean;
+};
+
+export type ListContext = {
+  /** This device is the engine. */
+  onEngine: boolean;
+};
+
+/** One item as far as it has been read, for modules that read an item when it is shown. */
+export type ItemRead<T = unknown> = {
+  state: 'loading' | 'ready' | 'missing' | 'offline' | 'failed';
+  /** The last answer, kept while it is read again. */
+  value?: T;
+  reason?: string;
+  /** `value` came from the engine, not the saved copy. */
+  live?: boolean;
 };
 
 export type Problem = { field: string | null; message: string };
@@ -63,6 +99,10 @@ export type Action = {
   stays?: boolean;
   /** The body already shows what happened, so no message says it again. */
   quiet?: boolean;
+  /** The drafts are used up although the item stays; Undo gives them back. */
+  spends?: boolean;
+  /** Keep this action's Undo under this name, for the body to offer too. */
+  undoAs?: string;
   /** Focus this element (by id) after `run`. */
   focus?: string;
 };
@@ -89,6 +129,16 @@ export type BodyHost = {
   off: boolean;
   /** Show the J K style number hints. */
   keyHints: boolean;
+  /** The theme is dark. */
+  dark: boolean;
+  /** This device is the engine. */
+  onEngine: boolean;
+  /** Take back what an action with `undoAs` did, while it can be. */
+  undo(name: string): (() => void) | null;
+  /** Ask this item's module something. */
+  query(name: string, input: unknown): Promise<unknown>;
+  /** A change that says nothing, such as fetching a file. */
+  act(name: string, input: unknown): Promise<void>;
 };
 
 export type ItemView = {
@@ -113,6 +163,10 @@ export type ItemContext = {
   wantsMain: boolean;
   /** Whether another module is on. */
   isOn(module: string): boolean;
+  /** What `open` has read of this item. */
+  read?: ItemRead | undefined;
+  /** One of this module's settings, once read. */
+  setting(key: string): string | undefined;
 };
 
 export type Entry = { id: string; label: string; hint: string; section: string; search?: false };
@@ -134,8 +188,19 @@ export type UiModule<Data = unknown> = {
   /** A waiting row's button label where there is little room. */
   shortAction?: (label: string) => string;
   /** Read the module's data through `module_query`. */
-  load(query: (name: string, input?: unknown) => Promise<unknown>): Promise<Data>;
-  list(data: Data, filter: string): ListView;
+  load(
+    query: (name: string, input?: unknown) => Promise<unknown>,
+    view?: { filter: string; pages: number },
+  ): Promise<Data>;
+  /** The engine does the filtering and the paging, so changing either reads again. */
+  queried?: boolean;
+  list(data: Data, filter: string, context?: ListContext): ListView;
+  /** Read one item when it is shown. `item` is then given what was read. */
+  open?(query: (name: string, input?: unknown) => Promise<unknown>, id: string): Promise<unknown>;
+  /** The quiet change to make when an item that was read is first shown. */
+  shown?(id: string): { name: string; input: unknown } | null;
+  /** Shown on the module's settings page, above its other settings. */
+  settings?: Component;
   /** Ids beginning `new:` are the module's forms for adding something. */
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */

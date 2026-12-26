@@ -54,6 +54,17 @@
   });
 
   const style = (action: Action) => (action.style ? ` ${action.style}` : '');
+  $effect(() => {
+    const at = queue?.at ?? 0;
+    const key = queue?.keys[at];
+    if (key) app.reads.want(key, [queue?.keys[at - 1], queue?.keys[at + 1]]);
+  });
+  // Opened to do its main thing, whose button may only arrive once the item is read.
+  $effect(() => {
+    void view?.actions;
+    if (modal.wantsMain && element && document.activeElement === element)
+      element.querySelector<HTMLElement>('[data-main]')?.focus({ preventScroll: true });
+  });
   // The item may go while it is open, as when its data is removed.
   $effect(() => {
     if (queue && !view && !modal.busy) modal.close();

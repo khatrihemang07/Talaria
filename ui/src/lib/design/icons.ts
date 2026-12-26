@@ -15,6 +15,7 @@ export const ICONS = {
   chevron: '<path d="m9.5 5 7 7-7 7"/>',
   back: '<path d="m14.5 5-7 7 7 7"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  clip: '<path d="M19 11.500 12.500 18a4.500 4.500 0 0 1-6.400-6.400l7-7a3 3 0 0 1 4.300 4.300l-7 7a1.500 1.500 0 0 1-2.200-2.200L14.500 7.500"/>',
   more: '<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3"/>',
   archive: '<path d="M4 8h16v11H4zM3 4.5h18V8H3zM10 12h4"/>',
   reply: '<path d="m9 7-5 5 5 5M4 12h9a7 7 0 0 1 7 7"/>',

@@ -1,0 +1,150 @@
+/* Mail: the conversation, its files and the lines of the list. */
+.snip {
+  color: var(--text2);
+  font-weight: 450;
+}
+.flag {
+  color: var(--danger);
+  font-size: var(--fs2);
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+.mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text2);
+}
+.mark svg {
+  width: 15px;
+  height: 15px;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+}
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.msg + .msg {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+  margin-top: 4px;
+}
+.msghead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 4px;
+  margin: 0 -4px;
+  box-sizing: content-box;
+  border-radius: 8px;
+  text-align: left;
+}
+@media (hover: hover) and (pointer: fine) {
+  .msghead:hover {
+    background: var(--hover);
+  }
+}
+.msghead .who {
+  font-weight: 650;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.msghead .when {
+  margin-left: auto;
+  color: var(--text2);
+  font-size: var(--fs2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.msghead .to {
+  flex-basis: 100%;
+  color: var(--text2);
+  font-size: var(--fs2);
+  overflow-wrap: anywhere;
+}
+.msg:not(.open) .msghead {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.msghead .snip {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.msg .mailframe {
+  border-radius: 8px;
+}
+.mc .plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 68ch;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.plain a {
+  color: var(--at);
+  text-decoration: underline;
+}
+.files {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.files .name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.files .name b {
+  font-weight: 550;
+}
+.delivery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--text2);
+}
+.draft .dh .to {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.replyall {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: var(--fs2);
+}
+.draft .ask .field {
+  flex: 1 1 220px;
+  width: auto;
+}
+/* On a touch screen every line of a conversation is a full target. */
+@media (hover: none), (pointer: coarse) {
+  .msghead {
+    min-height: 44px;
+  }
+}

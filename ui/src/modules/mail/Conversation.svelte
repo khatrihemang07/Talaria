@@ -1,0 +1,55 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import type { BodyHost, ItemRead } from '../../lib/modules/types';
+  import type { Conversation } from './adapter';
+  import Message from './Message.svelte';
+  import ReplyBox from './ReplyBox.svelte';
+
+  let {
+    read,
+    own,
+    reply,
+    usual,
+    host,
+  }: {
+    read: ItemRead<Conversation>;
+    /** The mailbox's address. */
+    own: string;
+    /** Show the reply box. */
+    reply: boolean;
+    usual: string | undefined;
+    host: BodyHost;
+  } = $props();
+
+  const conversation = $derived(read.value);
+  let open = $state<Record<string, boolean>>({});
+  const seen = new Set<string>();
+  // The newest mail opens, and what has not gone. What the user opened or closed stays so.
+  $effect.pre(() => {
+    const messages = conversation?.messages ?? [];
+    untrack(() => {
+      messages.forEach((m, i) => {
+        if (seen.has(m.id)) return;
+        seen.add(m.id);
+        if (i === messages.length - 1 || m.delivery.state !== 'sent') open[m.id] = true;
+      });
+    });
+  });
+</script>
+
+{#if conversation}
+  <div class="thread">
+    {#each conversation.messages as message (message.id)}
+      <Message {message} conversation={conversation.id} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
+    {/each}
+  </div>
+  {#if reply}<ReplyBox {conversation} {host} {usual} />{/if}
+{:else if read.state === 'missing'}
+  <p class="sub" role="status">That mail is no longer here.</p>
+{:else if read.state === 'offline'}
+  <p class="sub" role="status">That mail is not in the saved copy.</p>
+{:else if read.state === 'failed'}
+  <p class="err" role="alert">{read.reason}</p>
+{:else}
+  <p class="sub" role="status">Reading</p>
+{/if}
