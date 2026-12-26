@@ -1,0 +1,30 @@
+[package]
+name = "talaria-sandbox"
+description = "Four sample modules with invented data, and the dev server. Never in a production build."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The dev server. The apps never turn it on.
+serve = []
+
+[[bin]]
+name = "serve"
+path = "src/bin/serve.rs"
+required-features = ["serve"]
+
+[dependencies]
+talaria-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

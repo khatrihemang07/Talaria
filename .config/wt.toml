@@ -1,0 +1,8 @@
+# Worktrunk: a new worktree (`wt switch --create <branch>`) starts with a copy of the main
+# worktree's target/. On APFS the copy shares disk space until a build changes a file.
+# The two steps run in order, before any build can begin.
+[[pre-start]]
+copy = "wt step copy-ignored --require-include"
+
+[[pre-start]]
+ui = "if [ -f ui/package.json ]; then pnpm -C ui install --prefer-offline; fi"
