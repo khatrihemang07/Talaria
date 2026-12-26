@@ -160,7 +160,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.setFiguresCollapsed(!settings.figuresCollapsed),
     });
   }
-  if (app.engine?.platform !== 'android') {
+  if (app.mode !== 'phone' && app.engine?.platform !== 'android') {
     out.push({
       sec: 'Appearance',
       label: 'Keyboard shortcuts',

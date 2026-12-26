@@ -215,6 +215,18 @@ describe('a toast dragged', () => {
   });
 });
 
+describe('a toast while a menu is open on a phone', () => {
+  it('sits in the sheet, after its rows', async () => {
+    const { user } = await turnMailOff(390);
+    window.talaria?.handleBack();
+    window.talaria?.handleBack();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(tab('More'));
+    expect(toast()?.closest('.menu')).not.toBeNull();
+    expect(document.querySelectorAll('.toasts')).toHaveLength(1);
+  });
+});
+
 describe("a toast in an item's dialog", () => {
   it('goes below the footer on a wide screen, so no button moves', async () => {
     const { user } = await renderApp();

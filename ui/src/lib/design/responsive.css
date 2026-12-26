@@ -179,6 +179,7 @@ body.is-phone .doneline {
 .chiprow .seg {
   display: flex;
   width: max-content;
+  max-width: none;
   gap: 8px;
   padding: 0;
   background: none;

@@ -470,9 +470,10 @@ export class App {
 
   /* ---------- layers ---------- */
 
-  /** A toast goes inside an open item or settings dialog, so it covers none of it. */
-  get toastSheet(): 'item' | 'settings' | null {
+  /** A toast goes inside an open item, settings or a phone's menu sheet, so it covers none of it. */
+  get toastSheet(): 'item' | 'settings' | 'menu' | null {
     const kind = this.top?.kind;
+    if (kind === 'menu') return this.mode === 'phone' ? kind : null;
     return kind === 'item' || kind === 'settings' ? kind : null;
   }
 
