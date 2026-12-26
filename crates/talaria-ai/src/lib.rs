@@ -240,6 +240,11 @@ impl AiRunner for Runner {
     ) -> Result<AiAnswer, AppError> {
         match target {
             AiTarget::Endpoint { address, model } => {
+                if request.bounds.is_some() {
+                    let refusal = error::Failure::CannotBeBounded;
+                    report.failure = Some(refusal.kind());
+                    return Err(refusal.error("An endpoint", "", None));
+                }
                 let address = address::check(address)?;
                 let key = self.keys.get(connection)?;
                 let key = key.as_deref();

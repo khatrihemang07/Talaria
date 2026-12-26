@@ -40,8 +40,9 @@ impl Ai {
     /// Asks, and returns at once. It is safe to call while the module's own lock is held, such as
     /// during [`crate::Module::act`].
     ///
-    /// At most two requests run at a time over the whole of Talaria; the rest wait their turn, and
-    /// the time limit starts when the turn does.
+    /// Over the whole of Talaria at most two requests that may only answer run at a time, and
+    /// beside them one with full access, so that a long piece of work neither holds the others up
+    /// nor waits behind them. The rest wait their turn, and the time limit starts when it does.
     ///
     /// `done` is called exactly once, on another thread, with no engine lock held: with the answer,
     /// or with the reason there is none, also when the request was stopped. It can therefore be
@@ -65,6 +66,11 @@ impl Ai {
             AiAccess::Answer if request.folder.is_some() => {
                 return Err(AppError::validation(
                     "A request that may only answer cannot name a folder.",
+                ));
+            }
+            AiAccess::Answer if request.bounds.is_some() => {
+                return Err(AppError::validation(
+                    "A request that may only answer has nothing to be held to.",
                 ));
             }
             AiAccess::Answer => {}

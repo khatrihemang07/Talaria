@@ -21,6 +21,17 @@ pub enum AiAccess {
     Full,
 }
 
+/// What a run with [`AiAccess::Full`] is held to. Only a tool that can enforce it is used for
+/// such a request: Claude. It then also leaves the user's own instructions, hooks and plugins
+/// unloaded. The blocked commands stop mistakes, not a determined attacker (docs/adr/0006).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AiBounds {
+    /// The only tools it has, by the tool's own names for them, such as `Bash`.
+    pub tools: Vec<String>,
+    /// Commands and reads it is refused, as permission rules, such as `Bash(sudo:*)`.
+    pub blocked: Vec<String>,
+}
+
 /// One thing a module uses AI for, such as writing replies. Its id is permanent: records keep it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AiPurpose {
@@ -81,6 +92,8 @@ pub struct AiRequest {
     pub folder: Option<PathBuf>,
     /// How long it may take.
     pub time_limit: Duration,
+    /// What it is held to. Only with [`AiAccess::Full`].
+    pub bounds: Option<AiBounds>,
 }
 
 impl AiRequest {
@@ -105,6 +118,7 @@ impl AiRequest {
             schema: None,
             folder: None,
             time_limit: Duration::from_mins(10),
+            bounds: None,
         }
     }
 }
@@ -203,7 +217,8 @@ pub trait AiRunner: Send + Sync {
 
     /// Asks and waits for the whole answer. `connection` is the id its key is saved under.
     /// With [`AiAccess::Full`], `request.folder` is set and exists; with [`AiAccess::Answer`] it is
-    /// absent, and a tool that cannot be held to answering is refused with `Prerequisite`. Returns soon after `stop` is asked for or the
+    /// absent, and a tool that cannot be held to answering is refused with `Prerequisite`, as is
+    /// one that cannot be held to `request.bounds`. Returns soon after `stop` is asked for or the
     /// time limit passes, leaving nothing running.
     fn run(
         &self,

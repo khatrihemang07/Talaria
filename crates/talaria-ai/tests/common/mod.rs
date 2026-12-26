@@ -56,6 +56,7 @@ impl Bench {
                  case \"$prev\" in\n\
                  --append-system-prompt-file) /bin/cp \"$a\" \"$T/instructions\"; /bin/ls -l \"$a\" > \"$T/instructions.mode\";;\n\
                  --output-schema) /bin/cp \"$a\" \"$T/schema\";;\n\
+                 --settings) /bin/cp \"$a\" \"$T/settings\"; /bin/ls -l \"$a\" > \"$T/settings.mode\";;\n\
                  esac\nprev=\"$a\"\ndone\n\
                  /bin/cat > \"$T/stdin\"\n/bin/cat \"$T/{name}.stream\"\n{after}"
             ),

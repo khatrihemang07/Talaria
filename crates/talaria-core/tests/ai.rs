@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AiAccess, AiAnswer, AiFate, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool,
-    AiTrigger, AiUsage, AppError, Caller, Change, Device, Engine, ErrorCode, ItemRef, Manifest,
-    Module, ModuleContext, Now, Platform, PrerequisiteDef, api,
+    AiAccess, AiAnswer, AiBounds, AiFate, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget,
+    AiTool, AiTrigger, AiUsage, AppError, Caller, Change, Device, Engine, ErrorCode, ItemRef,
+    Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef, api,
 };
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -932,6 +932,52 @@ fn two_run_at_once_and_the_rest_wait_their_turn() {
     w.nothing_starts();
     reply(&second, Reply::Answer("yes"));
     assert_eq!(w.started().request.prompt, "five");
+}
+
+/// A long piece of work has a place of its own.
+#[test]
+fn a_request_with_full_access_neither_holds_the_others_up_nor_waits_behind_them() {
+    let (w, _) = World::writing();
+    let full = |prompt: &str| {
+        let (answered, answer) = channel();
+        let request = AiRequest::new(AiAccess::Full, "test", "Fill.", prompt);
+        let ask = w.ctx().ai().ask(request, move |result| {
+            answered.send(result).ok();
+        });
+        (ask.unwrap(), answer)
+    };
+    let (_, application) = full("one application");
+    let long = w.started();
+    let (_stop, _another) = full("another application");
+    w.nothing_starts();
+
+    // Both places for answers are still free, and a third waits as before.
+    let (_, one) = w.ask("one");
+    let first = w.started();
+    assert_eq!(first.request.prompt, "one");
+    let (_, _two) = w.ask("two");
+    assert_eq!(w.started().request.prompt, "two");
+    let (_, _three) = w.ask("three");
+    w.nothing_starts();
+
+    // The application that ends makes room for the next one, not for an answer.
+    reply(&long, Reply::Answer("sent"));
+    answer(&application).unwrap();
+    assert_eq!(w.started().request.prompt, "another application");
+    w.nothing_starts();
+    reply(&first, Reply::Answer("yes"));
+    answer(&one).unwrap();
+    assert_eq!(w.started().request.prompt, "three");
+}
+
+#[test]
+fn a_request_that_may_only_answer_has_nothing_to_be_held_to() {
+    let (w, _) = World::writing();
+    let mut request = asking();
+    request.bounds = Some(AiBounds::default());
+    let refused = w.ctx().ai().ask(request, drop).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Validation);
+    w.nothing_starts();
 }
 
 #[test]
