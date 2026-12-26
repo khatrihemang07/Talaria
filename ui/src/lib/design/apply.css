@@ -192,6 +192,9 @@ section.given {
   width: 190px;
   flex: none;
 }
+.actions.spaced {
+  margin-top: 8px;
+}
 .field.short {
   width: 96px;
   flex: none;

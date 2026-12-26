@@ -14,8 +14,18 @@ import type {
 } from '../modules/apply/types';
 
 /** A small invented page, as the picture of one. */
-export const PICTURE =
-  'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoEAAMAAUAmJaQAA3AA/v89WAD+/7Nf/9Gv/6Nf/0a//o1//Rr/+jX/AAA=';
+export const PICTURE = [
+  'UklGRl4CAABXRUJQVlA4IFICAADwKACdASrwAEABPtFgqU6oJaQiJvL7+QAaCWlu4W/RHLH++mfqd/cPZIsAYqP6',
+  'AU4D1HngOUACwJyVWf3S7CwdMOVyQkH61jn4Uf3S7C9LfAbu9/x2Fg6T9hWYuOh7D9sdUbwsZMYidR7b1DJ0wRl7',
+  'FANQPPal5hRl7GD0Uowg4+RRFcH/IAWEg+I5uq4x6hmiBELEjnbuYG1CVM5VQZX9JAEcuKuTno4PqvjHqGbhLRq5',
+  '3Ws6K+XUg6S9jB6JEB/2S/AX8weiinLc1YQv+vWejRzwkJB8OeCp+Tm14bBBZayZ4wlnLCMvYkCy4fIMaZaxl7GD',
+  '0UowhtncyGCDN7JyTlAhTjn/oWMmMQsw1QfiV82MHol3BBqbBf4qefL2MHopRbPUHPQtGskVD05BU5iEwt6WhbuG',
+  '0+8cpQKnMh8y7oJOJOSq0KklJO4vCxk4kMAA/v1eCJ/kWz//q///aLC//2okBcPUH4ybtqmrn4HCXrKTets/uZDy',
+  'RUnQrLk29ZSQq8UHD1uvq1VA0biCJXDUK5p1sWXMgk9/OJGoXnTkt3rm45Qr4GRI1YHEHbJNDCbVRzmuIu0bs2Yq',
+  'M2zpoDeb6np+3qVDUkH3qAi5XQCJs8pDVqbPCbU2XboBri5ATwybuNBUF+AOEvWU370fE1Ex6w4GmDL0doCibX8a',
+  'Y2IDqx5Ht/rHkBPDJu1eOGm7N2AiM3XiXi+2EaZWRlMVQxydULRX6d3ZUG+7RZr4n/Eu/9cmlfd6nkXdiKPhC+nJ',
+  'ZdFo30WAdcRPSoDRCiQNJAgAAAA=',
+].join('');
 
 type Detail = Partial<Omit<ApplyJob, 'row' | 'open' | 'rivals'>>;
 type Job = { row: ApplyRow; detail: Detail };

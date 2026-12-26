@@ -52,7 +52,7 @@
 </script>
 
 <div class="profile" data-set={SETTING.applyProfile} bind:this={root}>
-  <div class="group">
+  <div>
     <h3>Profile</h3>
     <p class="sub">What forms are answered from. Each fact is kept once.</p>
   </div>
@@ -105,11 +105,11 @@
     </div>
   {/each}
 
-  <div class="group">
-    {#if editing === ''}
+  {#if editing === ''}
+    <div class="group">
       <FactForm fact={null} {change} groups={groups.map((g) => g[0])} done={() => (editing = null)} />
-    {:else}
-      <div class="actions"><button type="button" class="btn" disabled={change.off} onclick={() => (editing = '')}>Add a fact</button></div>
-    {/if}
-  </div>
+    </div>
+  {:else}
+    <div class="actions"><button type="button" class="btn" disabled={change.off} onclick={() => (editing = '')}>Add a fact</button></div>
+  {/if}
 </div>

@@ -96,7 +96,7 @@
       </div>
     </form>
   {:else}
-    <div class="actions">
+    <div class="actions spaced">
       <button type="button" class="btn" disabled={change.off} onclick={() => chooser?.click()}>Choose a PDF</button>
     </div>
   {/if}

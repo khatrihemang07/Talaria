@@ -63,7 +63,7 @@ function list(data: ApplyData, name: string, _context?: ListContext): ListView {
   const filter = FILTERS[name] ?? 'all';
   const l = data.list;
   const view: ListView = {
-    count: !l ? '' : l.needsYou ? `${l.needsYou} need you` : `${l.applied} applied`,
+    count: l ? `${l.applied} applied` : '',
     filters: Object.keys(FILTERS),
     sections: [],
     empty: EMPTY[filter] ?? {
@@ -238,9 +238,9 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
   const got = (context.read ?? { state: 'loading' }) as ItemRead<ApplyJob>;
   const job = got.state === 'missing' ? undefined : got.value;
   const summary = job?.row ?? data.list?.rows.find((r) => r.id === id);
-  const state = summary && (summary.stop ? STOPS[summary.stop] : STATES[summary.state]);
+  // Where it stands is said first in the body.
   const meta = summary
-    ? [summary.company, summary.place, `${state}, ${when(summary.at)}`].filter(Boolean).join(' · ')
+    ? [summary.company, summary.place, when(summary.at)].filter(Boolean).join(' · ')
     : '';
   const found = job
     ? actionsFor(job, context.drafts, context.onEngine)
