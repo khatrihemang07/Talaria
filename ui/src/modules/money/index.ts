@@ -6,12 +6,12 @@ import {
 } from '../../lib/modules/types';
 import { money as amount } from '../format';
 import AddPayment from './AddPayment.svelte';
-import { acts, type MoneyData, QUERY, type Transaction } from './adapter';
+import { acts, load, type MoneyData, type Payment } from './adapter';
 import Budget from './Budget.svelte';
 import PaymentBody from './PaymentBody.svelte';
 
 const NEW = 'new:payment';
-const row = (t: Transaction) => ({
+const row = (t: Payment) => ({
   id: t.id,
   title: t.payee,
   sub: t.category ?? 'No category yet',
@@ -49,7 +49,7 @@ function add(data: MoneyData, { drafts }: ItemContext): ItemView {
   };
 }
 
-function payment(data: MoneyData, t: Transaction): ItemView {
+function payment(data: MoneyData, t: Payment): ItemView {
   // Changing a category is a correction, not a completion: stay on the payment.
   const file = (category: string): Action => ({
     label: `File as ${category}`,
@@ -104,11 +104,11 @@ export const money = defineModule<MoneyData>({
   id: 'money',
   icon: 'money',
   tint: 'money',
-  emptyData: { month: '', limit: 0, spent: 0, categories: [], transactions: [] },
-  load: async (query) => (await query(QUERY)) as MoneyData,
+  emptyData: { month: '', limit: 0, spent: 0, categories: [], payments: [] },
+  load,
   list(data, filter) {
     const only = filter && filter !== 'All' ? filter : null;
-    const shown = data.transactions.filter((t) => !only || t.category === only);
+    const shown = data.payments.filter((t) => !only || t.category === only);
     return {
       count: data.month,
       filters: ['All', ...data.categories.map((c) => c.name)],
@@ -122,11 +122,11 @@ export const money = defineModule<MoneyData>({
   },
   item(data, id, context) {
     if (id === NEW) return add(data, context);
-    const t = data.transactions.find((x) => x.id === id);
+    const t = data.payments.find((x) => x.id === id);
     return t ? payment(data, t) : null;
   },
   entries: (data) =>
-    data.transactions.map((t) => ({
+    data.payments.map((t) => ({
       id: t.id,
       label: t.payee,
       hint: `${amount(t.amount)}, ${t.at}`,

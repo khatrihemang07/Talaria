@@ -1,5 +1,5 @@
 import { defineModule } from '../../lib/modules/types';
-import { acts, QUERY, type ResumeData } from './adapter';
+import { acts, load, type ResumeData } from './adapter';
 import Paper from './Paper.svelte';
 
 export const resume = defineModule<ResumeData>({
@@ -7,7 +7,7 @@ export const resume = defineModule<ResumeData>({
   icon: 'resume',
   tint: 'resume',
   emptyData: { resumes: [] },
-  load: async (query) => (await query(QUERY)) as ResumeData,
+  load,
   list: (data) => ({
     count: `${data.resumes.length} versions`,
     sections: [
@@ -30,7 +30,7 @@ export const resume = defineModule<ResumeData>({
       title: r.name,
       meta: `Edited ${r.edited} · used by ${r.usedBy} applications`,
       name: r.name,
-      body: { component: Paper, props: { document: r.document } },
+      body: { component: Paper, props: { paper: r.paper } },
       actions: r.isDefault
         ? [{ label: 'Done', main: true, close: true }]
         : [

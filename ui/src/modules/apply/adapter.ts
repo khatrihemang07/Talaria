@@ -1,24 +1,47 @@
-/** The one place that knows Auto Apply's query and action names and their JSON. */
-export type Status = 'Needs approval' | 'Interview' | 'In review' | 'Applied' | 'Skipped';
-export type Application = {
-  id: string;
-  role: string;
-  company: string;
-  place: string;
-  status: Status;
-  at: string;
-  /** Present while the application is prepared and waiting. */
-  match: string[] | null;
-  gap: string | null;
-  note: string | null;
-  /** The mail that goes with it, such as an interview invitation. */
-  messageId: string | null;
-};
-export type ApplyData = { resume: string; applications: Application[] };
+/** The one place that knows Auto Apply's query and action names and the shape of their results. */
+import type { Query } from '../query';
+import type {
+  Application,
+  ApplicationDetail,
+  ApplyActs,
+  ApplyList,
+  ApplyQueries,
+  Status,
+} from './types';
 
-export const QUERY = 'list';
+export type { Application, ApplicationDetail, Status };
+export type ApplyData = { sent: number; applications: (Application | ApplicationDetail)[] };
+
+export const STAGES: { status: Status; label: string }[] = [
+  { status: 'needs_approval', label: 'Needs approval' },
+  { status: 'interview', label: 'Interview' },
+  { status: 'in_review', label: 'In review' },
+  { status: 'applied', label: 'Applied' },
+  { status: 'skipped', label: 'Skipped' },
+];
+export const labelOf = (status: Status) => STAGES.find((s) => s.status === status)!.label;
+
+const ask = <K extends keyof ApplyQueries>(
+  query: Query,
+  name: K,
+  input: ApplyQueries[K]['input'],
+) => query(name, input) as Promise<ApplyQueries[K]['result']>;
+
+/** Only a prepared application has reasons and a cover note to read. */
+export async function load(query: Query): Promise<ApplyData> {
+  const list: ApplyList = await ask(query, 'list', {});
+  const applications = await Promise.all(
+    list.applications.map((a) =>
+      a.status === 'needs_approval' ? ask(query, 'detail', { id: a.id }) : a,
+    ),
+  );
+  return { sent: list.sent, applications };
+}
+
+const act = <K extends keyof ApplyActs>(name: K, input: ApplyActs[K]['input']) => ({ name, input });
+
 export const acts = {
-  approve: (id: string, note: string) => ({ name: 'approve', input: { id, note } }),
-  skip: (id: string) => ({ name: 'skip', input: { id } }),
-  findRole: (role: string) => ({ name: 'find_role', input: { role } }),
+  approve: (id: string, note: string) => act('approve', { id, note }),
+  skip: (id: string) => act('skip', { id }),
+  findRole: (role: string) => act('find', { role }),
 };

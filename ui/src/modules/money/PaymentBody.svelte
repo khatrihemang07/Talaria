@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Action, BodyHost } from '../../lib/modules/types';
   import { money } from '../format';
-  import type { Transaction } from './adapter';
+  import type { Payment } from './adapter';
   import Categories from './Categories.svelte';
 
   let {
@@ -11,7 +11,7 @@
     pick,
     host,
   }: {
-    transaction: Transaction;
+    transaction: Payment;
     categories: string[];
     total: string | null;
     pick: (category: string) => Action;

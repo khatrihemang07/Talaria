@@ -88,3 +88,17 @@ describe('the modal', () => {
     }
   });
 });
+
+describe('opening from a menu', () => {
+  it('puts focus in the form and returns it to the New button afterwards', async () => {
+    const { user } = await renderApp();
+    const button = screen.getByRole('button', { name: 'New' });
+    await user.click(button);
+    await user.click(screen.getByRole('menuitem', { name: 'Write a mail' }));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'To' }));
+
+    await user.keyboard('{Escape}{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+});

@@ -4,11 +4,15 @@ import {
   type ItemContext,
   type ItemView,
 } from '../../lib/modules/types';
-import { acts, type MailData, type Message, QUERY } from './adapter';
+import { acts, load, type MailData, type Message, type Tone } from './adapter';
 import Compose from './Compose.svelte';
 import MessageBody from './MessageBody.svelte';
 
 const NEW = 'new:mail';
+
+/** The draft offered for a mail, in the chosen tone. */
+export const suggested = (m: Message, tone: string | undefined) =>
+  m.draft ? m.draft[(tone as Tone | undefined) ?? m.draft.tone] : '';
 const row = (m: Message) => ({
   id: m.id,
   title: m.from,
@@ -40,7 +44,7 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
           if (!read(2).trim()) return { field: 'c-body', message: 'The message is empty.' };
           return null;
         },
-        act: () => acts.compose(read(0), read(1), read(2)),
+        act: () => acts.send(read(0), read(1), read(2)),
       },
       { label: 'Cancel', close: true },
     ],
@@ -51,7 +55,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
   const key = `mail:${m.id}`;
   const replying = `mail:replying:${m.id}`;
   const show = !m.replied && (wantsMain || !!m.draft || drafts.get(replying) !== undefined);
-  const text = () => drafts.get(key) ?? m.draft ?? '';
+  const text = () => drafts.get(key) ?? suggested(m, drafts.get(`mail:tone:${m.id}`));
   const field = `reply-${m.id}`;
 
   const send: Action = {
@@ -59,7 +63,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     style: 'primary',
     main: true,
     check: () => (text().trim() ? null : { field, message: 'Write a reply before sending.' }),
-    act: () => acts.send(m.id, text()),
+    act: () => acts.reply(m.id, text()),
   };
   const reply: Action = {
     label: 'Reply',
@@ -83,7 +87,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     body: { component: MessageBody, props: { message: m, show } },
     actions: [show ? send : m.replied ? done : reply, archive, ...(m.needsReply ? [noReply] : [])],
     keys: { e: archive },
-    drafts: [key, replying],
+    drafts: [key, replying, `mail:tone:${m.id}`],
     note: show ? `Sends from ${data.account}.` : '',
     hints: [show ? '⌘↵ send' : '↵ reply', 'E archive'],
     commands: [
@@ -101,7 +105,7 @@ export const mail = defineModule<MailData>({
   icon: 'mail',
   tint: 'mail',
   emptyData: { account: '', messages: [] },
-  load: async (query) => (await query(QUERY)) as MailData,
+  load,
   list(data, filter) {
     const unread = data.messages.filter((m) => m.unread);
     const only = filter === 'Unread';

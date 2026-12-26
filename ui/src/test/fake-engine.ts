@@ -19,10 +19,12 @@ const message = (id: string, from: string, subject: string, draft: string | null
   org: '',
   subject,
   at: '09:00',
+  to: 'sam@example.com',
   unread: true,
   replied: false,
+  archived: false,
   body: [`Hello, this is ${from}.`],
-  draft,
+  draft: draft ? { tone: 'neutral', brief: draft, neutral: draft, warm: draft } : null,
   needsReply: true,
 });
 
@@ -123,15 +125,17 @@ export function fakeEngine(options: FakeOptions = {}) {
         return home();
       case 'module_query':
         if (p.module === 'mail') {
-          return { account: 'sam@example.com', messages: messages.filter((m) => !gone.has(m.id)) };
+          if (p.name === 'read') return messages.find((m) => m.id === p.input.id);
+          const mails = messages.filter((m) => !gone.has(m.id));
+          return { unread: mails.length, account: 'sam@example.com', mails };
         }
-        return { month: 'December', limit: 100, spent: 0, categories: [], transactions: [] };
+        return { month: 'December', limit: 100, spent: 0, categories: [], payments: [] };
       case 'module_act': {
         const { id } = p.input;
         const found = messages.find((m) => m.id === id)!;
         gone.add(found.id);
         history.push(() => gone.delete(found.id));
-        const verb = p.name === 'send' ? 'Reply sent to' : 'Archived';
+        const verb = p.name === 'reply' ? 'Reply sent to' : 'Archived';
         return { message: `${verb} ${found.from}.`, undo: { module: 'mail', token: found.id } };
       }
       case 'undo':

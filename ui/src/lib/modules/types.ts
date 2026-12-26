@@ -76,6 +76,8 @@ export type BodyHost = {
   draft(key: string): string | undefined;
   setDraft(key: string, value: string | undefined): void;
   run(action: Action): void;
+  /** Say what just happened, with Undo if it can be taken back. */
+  notify(message: string, undo?: () => void): void;
   problem: Problem | null;
   clearProblem(): void;
   /** Show the J K style number hints. */

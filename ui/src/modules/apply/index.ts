@@ -5,18 +5,22 @@ import {
   type ItemView,
 } from '../../lib/modules/types';
 import ApplicationBody from './ApplicationBody.svelte';
-import { type Application, type ApplyData, acts, QUERY, type Status } from './adapter';
+import {
+  type Application,
+  type ApplicationDetail,
+  type ApplyData,
+  acts,
+  labelOf,
+  load,
+  STAGES,
+} from './adapter';
 import FindRole from './FindRole.svelte';
 
 const NEW = 'new:role';
-const STAGES: Status[] = ['Needs approval', 'Interview', 'In review', 'Applied', 'Skipped'];
-const sent = (data: ApplyData) =>
-  data.applications.filter((a) => a.status !== 'Needs approval' && a.status !== 'Skipped').length;
-
 const row = (a: Application) => ({
   id: a.id,
   title: `${a.role} at ${a.company}`,
-  sub: a.place + (a.status === 'Needs approval' ? ', ready for your approval' : ''),
+  sub: a.place + (a.status === 'needs_approval' ? ', ready for your approval' : ''),
   meta: a.at,
 });
 
@@ -45,44 +49,39 @@ function findRole({ drafts }: ItemContext): ItemView {
   };
 }
 
-function application(data: ApplyData, a: Application, { drafts, isOn }: ItemContext): ItemView {
-  const ask = a.status === 'Needs approval';
+function application(a: Application | ApplicationDetail, { drafts }: ItemContext): ItemView {
+  const prepared = a.status === 'needs_approval' && 'match' in a ? a : null;
   const key = `apply:note:${a.id}`;
+  const base = {
+    title: `${a.role} at ${a.company}`,
+    name: a.company,
+    body: { component: ApplicationBody, props: { application: a } },
+  };
+  if (!prepared) {
+    return {
+      ...base,
+      meta: `${a.place} · ${labelOf(a.status)}, ${a.at}`,
+      actions: [{ label: 'Done', main: true, close: true }],
+    };
+  }
   const approve: Action = {
     label: 'Approve and send',
     style: 'primary',
     main: true,
-    act: () => acts.approve(a.id, drafts.get(key) ?? a.note ?? ''),
+    act: () => acts.approve(a.id, drafts.get(key) ?? prepared.note ?? ''),
   };
   const skip: Action = { label: 'Skip this role', act: () => acts.skip(a.id) };
-  const message: Action | null =
-    a.status === 'Interview' && a.messageId && isOn('mail')
-      ? {
-          label: 'Open the message',
-          style: 'primary',
-          main: true,
-          open: { module: 'mail', id: a.messageId },
-        }
-      : null;
   return {
-    title: `${a.role} at ${a.company}`,
-    meta: `${a.place} · ${ask ? `prepared ${a.at}, needs your approval` : `${a.status}, ${a.at}`}`,
-    name: a.company,
-    body: { component: ApplicationBody, props: { application: a } },
-    actions: ask ? [approve, skip] : [message ?? { label: 'Done', main: true, close: true }],
-    drafts: ask ? [key] : [],
-    note: ask ? `Sends this note and your ${data.resume} resume to ${a.company}.` : '',
-    hints: ask ? ['⌘↵ approve'] : [],
-    commands: ask
-      ? [
-          {
-            label: 'Review and approve',
-            icon: 'check',
-            action: { label: 'Review', run: () => {} },
-          },
-          { label: 'Skip this role', icon: 'close', action: skip },
-        ]
-      : [],
+    ...base,
+    meta: `${a.place} · prepared ${a.at}, needs your approval`,
+    actions: [approve, skip],
+    drafts: [key],
+    note: `Sends this note and your ${prepared.resume} resume to ${a.company}.`,
+    hints: ['⌘↵ approve'],
+    commands: [
+      { label: 'Review and approve', icon: 'check', action: { label: 'Review', run: () => {} } },
+      { label: 'Skip this role', icon: 'close', action: skip },
+    ],
   };
 }
 
@@ -90,18 +89,18 @@ export const apply = defineModule<ApplyData>({
   id: 'apply',
   icon: 'apply',
   tint: 'apply',
-  emptyData: { resume: '', applications: [] },
-  load: async (query) => (await query(QUERY)) as ApplyData,
+  emptyData: { sent: 0, applications: [] },
+  load,
   list(data, filter) {
     const only = filter && filter !== 'All' ? filter : null;
     return {
-      count: `${sent(data)} sent`,
+      count: `${data.sent} sent`,
       filters: ['All', 'Needs approval', 'Interview', 'In review', 'Applied'],
-      sections: STAGES.filter((s) => !only || s === only)
+      sections: STAGES.filter((s) => !only || s.label === only)
         .map((s) => ({
-          label: s,
-          heading: s,
-          rows: data.applications.filter((a) => a.status === s).map(row),
+          label: s.label,
+          heading: s.label,
+          rows: data.applications.filter((a) => a.status === s.status).map(row),
         }))
         .filter((s) => s.rows.length),
       empty: {
@@ -116,13 +115,13 @@ export const apply = defineModule<ApplyData>({
   item(data, id, context) {
     if (id === NEW) return findRole(context);
     const a = data.applications.find((x) => x.id === id);
-    return a ? application(data, a, context) : null;
+    return a ? application(a, context) : null;
   },
   entries: (data) =>
     data.applications.map((a) => ({
       id: a.id,
       label: `${a.role} at ${a.company}`,
-      hint: a.status,
+      hint: labelOf(a.status),
       section: 'Applications',
     })),
   newItems: [{ id: NEW, label: 'Find a role' }],

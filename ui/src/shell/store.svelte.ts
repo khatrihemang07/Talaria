@@ -84,6 +84,8 @@ export class App {
   #drafts = new SvelteMap<string, string>();
   #scroll: Record<string, number> = {};
   #ids = 0;
+  /** A layer that has just closed, whose focus has not yet gone back. */
+  #closing: Layer | null = null;
   #refreshing = 0;
   #writing = 0;
 
@@ -373,7 +375,9 @@ export class App {
   }
 
   open(spec: LayerSpec): Layer {
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Opened from something that is closing: return to where that would have returned.
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const back = this.#closing ? this.#closing.back : active;
     const layer = { ...spec, id: ++this.#ids, back } as Layer;
     this.layers = [...this.layers, layer];
     return layer;
@@ -384,7 +388,11 @@ export class App {
     this.layers = this.layers.filter((l) => l.id !== layer.id);
     if (layer.kind === 'item') this.modal.closed();
     if (layer.kind === 'settings') this.settingsMark = null;
+    this.#closing = layer;
     void tick().then(() => {
+      this.#closing = null;
+      // Something opened in its place keeps the focus.
+      if (this.layers.some((l) => l.id > layer.id)) return;
       if (layer.returnFocus) layer.returnFocus();
       else if (layer.back?.isConnected) layer.back.focus({ preventScroll: true });
       else if (layer.back?.id)
