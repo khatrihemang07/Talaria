@@ -593,7 +593,8 @@ body.is-phone .chip {
   border-radius: 12px;
   font-size: 15px;
 }
-body.is-phone .chip[aria-pressed="true"] {
+body.is-phone .chip[aria-pressed="true"],
+body.is-phone .chip[aria-checked="true"] {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 body.is-phone .mf .info {
@@ -751,6 +752,12 @@ body.is-phone .sbody .group > h3 {
   padding-top: 12px;
 }
 body.is-phone .sbody .group > p:last-child {
+  padding-bottom: 12px;
+}
+body.is-phone .sbody .group > h4 {
+  padding-top: 12px;
+}
+body.is-phone .sbody .group > .actions.spaced {
   padding-bottom: 12px;
 }
 /* "Saved" takes no room, so switches reach the edge. */
