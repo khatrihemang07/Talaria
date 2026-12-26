@@ -7,11 +7,8 @@ use serde::Serialize;
 use serde_json::Value;
 pub use talaria_core::api::read as input;
 use talaria_core::{
-    ActivityEntry, AppError, Change, ErrorCode, ItemRef, ModuleContext, SettingControl, SettingDef,
-    SettingValue, Timed, UndoToken,
+    AppError, Change, ErrorCode, ItemRef, ModuleContext, SettingControl, SettingDef, SettingValue,
 };
-
-use crate::{TIME, TODAY};
 
 pub fn output(value: impl Serialize) -> Result<Value, AppError> {
     serde_json::to_value(value).map_err(|e| AppError {
@@ -76,43 +73,21 @@ pub fn line(default: &str, multiline: bool) -> SettingControl {
     }
 }
 
-/// Orders activity across modules and keeps tokens unique.
+/// Keeps tokens unique.
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
-struct Done<T> {
-    token: String,
-    before: T,
-    entry: Timed<ActivityEntry>,
-}
-
-/// What a module has done, with what it takes to undo each thing.
+/// What it takes to undo each thing a module has done.
 pub struct Journal<T> {
     module: &'static str,
-    seeded: Vec<Timed<ActivityEntry>>,
-    done: Vec<Done<T>>,
+    done: Vec<(String, T)>,
 }
 
 impl<T> Journal<T> {
     pub fn new(module: &'static str) -> Self {
         Self {
             module,
-            seeded: Vec::new(),
             done: Vec::new(),
         }
-    }
-
-    /// Something done before today, which cannot be undone.
-    pub fn seed(&mut self, date: &str, when: &str, title: &str, detail: &str, id: &str) {
-        self.seeded.push(Timed {
-            at: date.into(),
-            value: ActivityEntry {
-                title: title.into(),
-                detail: detail.into(),
-                when: when.into(),
-                item: Some(ItemRef::new(self.module, id)),
-                undo: None,
-            },
-        });
     }
 
     /// Remembers an action and returns the result to give the user.
@@ -126,28 +101,13 @@ impl<T> Journal<T> {
     ) -> Change {
         let number = SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let token = format!("{}-{number}", self.module);
-        let undo = UndoToken {
-            module: self.module.into(),
-            token: token.clone(),
-        };
-        let entry = Timed {
-            at: format!("{TODAY}T{TIME}.{number:020}"),
-            value: ActivityEntry {
-                title: title.into(),
-                detail,
-                when: TIME.into(),
-                item: id.map(|id| ItemRef::new(self.module, id)),
-                undo: Some(undo),
-            },
-        };
-        self.done.push(Done {
-            token: token.clone(),
-            before,
-            entry,
-        });
+        self.done.push((token.clone(), before));
         Change {
             message,
             undo: Some(token),
+            title: title.into(),
+            detail,
+            item: id.map(|id| ItemRef::new(self.module, id)),
         }
     }
 
@@ -156,18 +116,9 @@ impl<T> Journal<T> {
         let at = self
             .done
             .iter()
-            .position(|d| d.token == token)
+            .position(|(done, _)| done == token)
             .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
-        Ok(self.done.remove(at).before)
-    }
-
-    pub fn activity(&self) -> Vec<Timed<ActivityEntry>> {
-        self.done
-            .iter()
-            .map(|d| &d.entry)
-            .chain(&self.seeded)
-            .cloned()
-            .collect()
+        Ok(self.done.remove(at).1)
     }
 }
 
@@ -175,5 +126,8 @@ pub fn undone() -> Change {
     Change {
         message: "Undone.".into(),
         undo: None,
+        title: "Undone".into(),
+        detail: String::new(),
+        item: None,
     }
 }

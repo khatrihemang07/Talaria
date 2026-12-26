@@ -19,6 +19,8 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-serde = "=0.0.12"
 specta-typescript = "=0.0.12"
 tempfile = "=3.27.0"
+rusqlite = { version = "=0.40.2", features = ["bundled"] }
+sha2 = "=0.10.9"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

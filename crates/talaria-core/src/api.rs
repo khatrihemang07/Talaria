@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{AppError, Engine, ErrorCode, SettingValue, UndoToken};
+use crate::{AppError, Caller, Engine, ErrorCode, SettingValue, UndoToken};
 
 /// Every method with its parameters and result, as TypeScript.
 pub const METHODS: &[(&str, &str, &str)] = &[
@@ -44,6 +44,16 @@ pub const METHODS: &[(&str, &str, &str)] = &[
         "Outcome",
     ),
     ("undo", "{ undo: UndoToken }", "Outcome"),
+    (
+        "activity_page",
+        "{ before?: number; module?: string; device?: string; words?: string }",
+        "ActivityPage",
+    ),
+    ("devices_list", "null", "DevicesView"),
+    ("device_pair_start", "{ kind: DeviceKind }", "DevicesView"),
+    ("device_pair_cancel", "null", "DevicesView"),
+    ("device_remove", "{ id: string }", "DevicesView"),
+    ("browser_access_set", "{ enabled: boolean }", "DevicesView"),
 ];
 
 #[derive(Deserialize)]
@@ -112,8 +122,14 @@ fn reply(result: impl Serialize) -> Result<Value, AppError> {
     })
 }
 
-/// Runs `method` with `params` against `engine`.
-pub fn dispatch(engine: &Engine, method: &str, params: Value) -> Result<Value, AppError> {
+/// Runs `method` with `params` against `engine`, for `caller`.
+pub fn dispatch(
+    engine: &Engine,
+    caller: &Caller,
+    method: &str,
+    params: Value,
+) -> Result<Value, AppError> {
+    let _ = caller;
     match method {
         "engine_info" => read::<NoParams>(params).and_then(|_| reply(engine.info())),
         "modules_list" => read::<NoParams>(params).and_then(|_| reply(engine.modules())),
@@ -151,6 +167,12 @@ pub fn dispatch(engine: &Engine, method: &str, params: Value) -> Result<Value, A
             let p: Undo = read(params)?;
             reply(engine.undo(&p.undo)?)
         }
+        "activity_page" => reply(engine.activity_page()),
+        "devices_list" | "device_pair_start" | "device_pair_cancel" | "device_remove"
+        | "browser_access_set" => Err(AppError::new(
+            ErrorCode::Prerequisite,
+            "Devices are not available here.",
+        )),
         _ => Err(AppError::not_found(format!(
             "There is no method called {method}."
         ))),

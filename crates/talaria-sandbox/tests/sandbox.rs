@@ -5,14 +5,14 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use talaria_core::{AppError, Engine, ErrorCode, Platform, api};
+use talaria_core::{AppError, Caller, Engine, ErrorCode, Platform, api};
 
 fn open(dir: &Path) -> Engine {
     talaria_sandbox::engine(dir, Platform::Macos, "0.1.0", "Test Mac").unwrap()
 }
 
 fn call(engine: &Engine, method: &str, params: Value) -> Value {
-    api::dispatch(engine, method, params).unwrap()
+    api::dispatch(engine, &Caller::here(engine), method, params).unwrap()
 }
 
 fn query(engine: &Engine, module: &str, name: &str, input: Value) -> Value {
@@ -26,6 +26,7 @@ fn query(engine: &Engine, module: &str, name: &str, input: Value) -> Value {
 fn try_act(engine: &Engine, module: &str, name: &str, input: Value) -> Result<Value, AppError> {
     api::dispatch(
         engine,
+        &Caller::here(engine),
         "module_act",
         json!({"module": module, "name": name, "input": input}),
     )
@@ -211,7 +212,7 @@ fn replying_names_the_interview_time_and_can_be_undone() {
         assert_eq!(after["activity"][0]["undo"], outcome["undo"]);
         undo(&engine, &outcome);
         assert_eq!(snapshot(&engine), before);
-        let twice = api::dispatch(&engine, "undo", json!({"undo": outcome["undo"]}));
+        let twice = api::dispatch(&engine, &Caller::here(&engine), "undo", json!({"undo": outcome["undo"]}));
         assert_eq!(twice.unwrap_err().code, ErrorCode::NotFound);
     }
 }
@@ -334,7 +335,7 @@ fn the_monthly_limit_is_a_checked_setting() {
     let engine = open(dir.path());
     let set = |v: &str| {
         let params = json!({"id": "money", "key": "limit", "value": v});
-        api::dispatch(&engine, "module_setting_set", params)
+        api::dispatch(&engine, &Caller::here(&engine), "module_setting_set", params)
     };
     assert_eq!(set("lots").unwrap_err().code, ErrorCode::Validation);
     assert_eq!(set("0").unwrap_err().code, ErrorCode::Validation);
@@ -445,7 +446,7 @@ fn amounts_are_bounded_and_written_plainly() {
     let add = |amount: f64| {
         let input = json!({"payee": "Corner Market", "amount": amount, "category": "Groceries"});
         let params = json!({"module": "money", "name": "add", "input": input});
-        api::dispatch(&engine, "module_act", params).map_err(|e| e.message)
+        api::dispatch(&engine, &Caller::here(&engine), "module_act", params).map_err(|e| e.message)
     };
     assert_eq!(
         add(1_000_000.01).unwrap_err(),
@@ -457,7 +458,7 @@ fn amounts_are_bounded_and_written_plainly() {
 
     let limit = |value: &str| {
         let params = json!({"id": "money", "key": "limit", "value": value});
-        api::dispatch(&engine, "module_setting_set", params).map_err(|e| e.message)
+        api::dispatch(&engine, &Caller::here(&engine), "module_setting_set", params).map_err(|e| e.message)
     };
     for text in ["1e3", "abc", "12.345", "inf"] {
         assert_eq!(
@@ -482,6 +483,6 @@ fn a_mail_account_cannot_be_emptied() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     let params = json!({"id": "mail", "key": "account", "value": "  "});
-    let refused = api::dispatch(&engine, "module_setting_set", params).unwrap_err();
+    let refused = api::dispatch(&engine, &Caller::here(&engine), "module_setting_set", params).unwrap_err();
     assert_eq!(refused.message, "Enter the address of the mail account.");
 }

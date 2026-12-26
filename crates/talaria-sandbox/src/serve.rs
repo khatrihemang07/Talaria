@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use talaria_core::{AppError, Engine, ErrorCode, api};
+use talaria_core::{AppError, Caller, Engine, ErrorCode, api};
 
 /// The port the interface's dev server runs on.
 const UI_PORT: u16 = 47831;
@@ -248,13 +248,18 @@ impl Site {
             return refuse(400, "The request names no method.");
         };
         let params = call.remove("params").unwrap_or(Value::Null);
-        match api::dispatch(&self.engine, &method, params) {
+        let caller = Caller::here(&self.engine);
+        match api::dispatch(&self.engine, &caller, &method, params) {
             Ok(result) => Reply::json(200, &result),
             Err(error) => {
                 let status = match error.code {
                     ErrorCode::Validation => 400,
                     ErrorCode::NotFound => 404,
-                    ErrorCode::Prerequisite | ErrorCode::ModuleFailed => 409,
+                    ErrorCode::NotPaired => 401,
+                    ErrorCode::Prerequisite
+                    | ErrorCode::ModuleFailed
+                    | ErrorCode::Unconfirmed => 409,
+                    ErrorCode::Unreachable => 503,
                     ErrorCode::Io | ErrorCode::Internal => 500,
                 };
                 Reply::json(status, &json!(error))

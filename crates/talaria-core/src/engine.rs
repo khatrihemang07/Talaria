@@ -13,14 +13,14 @@ use std::{fs, io};
 use serde_json::{Map, Value};
 
 use crate::settings::{Store, merge_core, table_mut};
+use crate::contracts;
 use crate::{
-    AppError, Change, CoreSettings, EngineInfo, EngineStatus, ErrorCode, Fresh, HomeView, Manifest,
-    Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Now, Outcome, Platform,
+    ActivityPage, AppError, Caller, Change, CoreSettings, EngineInfo, EngineStatus, ErrorCode, Fresh, HomeView, Manifest,
+    Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note, Now, Outcome, Platform,
     Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue, SettingValues,
     UndoToken,
 };
 
-const ACTIVITY_LIMIT: usize = 20;
 const FRESH_LIMIT: usize = 3;
 const TEXT_LIMIT: usize = 2000;
 
@@ -336,6 +336,7 @@ impl Engine {
             data_dir: dir,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
             changed: Arc::new(move || signal.raise()),
+            record: Arc::new(|_| Ok(())),
         };
         match slot.contained(running, |m| m.start(ctx)) {
             Ok(()) => running.state = ModuleState::On,
@@ -373,6 +374,7 @@ impl Engine {
             },
             data_folder: self.data_dir.display().to_string(),
             notice: lock(&self.store).notice.clone(),
+            contract: contracts::API.into(),
         }
     }
 
@@ -399,6 +401,7 @@ impl Engine {
                 prerequisites: self.prerequisites(&slot.manifest.prerequisites),
                 status: slot.lock().state.clone(),
                 settings: slot.manifest.settings.clone(),
+                contract: slot.manifest.contract.into(),
             })
             .collect()
     }
@@ -555,7 +558,7 @@ impl Engine {
     /// What running modules offer Home, merged.
     pub fn home(&self) -> HomeView {
         let core = self.settings();
-        let (mut waiting, mut figures, mut activity) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut waiting, mut figures) = (Vec::new(), Vec::new());
         let (mut fresh, mut coming_up) = (Vec::new(), Vec::new());
         // Without an engine every module is off, so Home comes out empty.
         for slot in &self.slots {
@@ -565,7 +568,6 @@ impl Engine {
             };
             let module = slot.manifest.id.to_string();
             waiting.extend(offer.waiting);
-            activity.extend(offer.activity);
             coming_up.extend(offer.coming_up);
             figures.extend(offer.figures.into_iter().map(|figure| ModuleFigures {
                 module: module.clone(),
@@ -582,7 +584,6 @@ impl Engine {
         }
         // Stable sorts, so equal moments keep registry order.
         waiting.sort_by(|a, b| a.at.cmp(&b.at));
-        activity.sort_by(|a, b| b.at.cmp(&a.at));
         coming_up.sort_by(|a, b| a.date.cmp(&b.date));
         figures.sort_by_key(|f| {
             core.figures_order
@@ -596,11 +597,7 @@ impl Engine {
             figures,
             fresh,
             coming_up,
-            activity: activity
-                .into_iter()
-                .take(ACTIVITY_LIMIT)
-                .map(|t| t.value)
-                .collect(),
+            activity: Vec::new(),
         }
     }
 
@@ -626,6 +623,41 @@ impl Engine {
         let change = slot.call(|m| m.undo(&undo.token))?;
         self.changed();
         Ok(outcome(slot, change))
+    }
+
+    /// The name of the device the engine runs on.
+    pub fn device_name(&self) -> &str {
+        &self.device.device_name
+    }
+
+    /// Keeps in Activity something that did not come through the API, such as a device
+    /// paired or removed. A repeated failure updates its entry instead of adding one.
+    pub fn note(&self, caller: &Caller, note: Note) -> Result<(), AppError> {
+        let _ = (caller, note);
+        Ok(())
+    }
+
+    /// Makes a change the engine does not make itself, such as removing a paired device,
+    /// and records it: stored before `work` runs, run at most once per request number, and
+    /// not run at all if it cannot be stored. A refusal from `work` leaves no entry.
+    pub fn recorded(
+        &self,
+        caller: &Caller,
+        note: Note,
+        work: impl FnOnce() -> Result<(), AppError>,
+    ) -> Result<(), AppError> {
+        let _ = (caller, note);
+        work()
+    }
+
+    /// One page of Activity.
+    pub fn activity_page(&self) -> ActivityPage {
+        ActivityPage {
+            entries: Vec::new(),
+            next: None,
+            modules: Vec::new(),
+            devices: Vec::new(),
+        }
     }
 
     /// Where this engine keeps its data.

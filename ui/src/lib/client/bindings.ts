@@ -1,17 +1,38 @@
 // Generated from Rust by `make bindings`. Do not edit by hand.
 
 export type ActivityEntry = {
+	id: number,
+	module: string | null,
+	kind: string,
 	title: string,
 	detail: string,
-	when: string,
+	at: string,
 	item: ItemRef | null,
+	device: string,
+	here: boolean,
+	state: "done" | "failed" | "unconfirmed" | "started",
+	count: number,
 	undo: UndoToken | null,
+	undoneAt: string | null,
+};
+
+export type ActivityPage = {
+	entries: ActivityEntry[],
+	next: number | null,
+	modules: string[],
+	devices: string[],
 };
 
 export type AppError = {
 	code: ErrorCode,
 	message: string,
 	details: string | null,
+};
+
+export type BrowserAccess = {
+	enabled: boolean,
+	state: "off" | "ready" | "not_installed" | "signed_out" | "no_certificates" | "port_in_use" | "failed",
+	address: string | null,
 };
 
 export type ComingUp = {
@@ -32,6 +53,14 @@ export type CoreSettings = {
 	openAtLogin: boolean,
 };
 
+export type DeviceKind = "android" | "browser";
+
+export type DevicesView = {
+	devices: PairedDevice[],
+	pairing: PairingCode | null,
+	browser: BrowserAccess,
+};
+
 export type EngineInfo = {
 	version: string,
 	sandbox: boolean,
@@ -40,9 +69,10 @@ export type EngineInfo = {
 	status: { state: "ready" } | { state: "missing"; prerequisites: Prerequisite[] } | { state: "no_engine" },
 	dataFolder: string,
 	notice: string | null,
+	contract: string,
 };
 
-export type ErrorCode = "validation" | "not_found" | "prerequisite" | "module_failed" | "io" | "internal";
+export type ErrorCode = "validation" | "not_found" | "prerequisite" | "module_failed" | "io" | "internal" | "unreachable" | "not_paired" | "unconfirmed";
 
 export type Figure = {
 	value: string,
@@ -100,6 +130,7 @@ export type ModuleInfo = {
 	prerequisites: Prerequisite[],
 	status: ModuleState,
 	settings: SettingDef[],
+	contract: string,
 };
 
 export type ModuleState = { state: "off" } | { state: "on" } | { state: "failed"; reason: string };
@@ -107,6 +138,24 @@ export type ModuleState = { state: "off" } | { state: "on" } | { state: "failed"
 export type Outcome = {
 	message: string,
 	undo: UndoToken | null,
+};
+
+export type PairedDevice = {
+	id: string,
+	name: string,
+	kind: DeviceKind,
+	connected: boolean,
+	lastSeen: string | null,
+	current: boolean,
+};
+
+export type PairingCode = {
+	kind: DeviceKind,
+	qr: string,
+	qrSize: number,
+	address: string,
+	code: string,
+	secondsLeft: number,
 };
 
 export type Prerequisite = {
@@ -161,4 +210,12 @@ export type Api = {
 	module_query: { params: { module: string; name: string; input: unknown }; result: unknown };
 	module_act: { params: { module: string; name: string; input: unknown }; result: Outcome };
 	undo: { params: { undo: UndoToken }; result: Outcome };
+	activity_page: { params: { before?: number; module?: string; device?: string; words?: string }; result: ActivityPage };
+	devices_list: { params: null; result: DevicesView };
+	device_pair_start: { params: { kind: DeviceKind }; result: DevicesView };
+	device_pair_cancel: { params: null; result: DevicesView };
+	device_remove: { params: { id: string }; result: DevicesView };
+	browser_access_set: { params: { enabled: boolean }; result: DevicesView };
 };
+
+export const CONTRACT = "850b91275895";

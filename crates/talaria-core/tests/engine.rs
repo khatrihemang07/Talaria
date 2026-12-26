@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Change, ComingUp, Device, Engine, ErrorCode, Figure, HomeContribution, Manifest,
+    AppError, Caller, Change, ComingUp, Device, Engine, ErrorCode, Figure, HomeContribution, Manifest,
     Module, ModuleContext, Now, Platform, PrerequisiteDef, SettingControl, SettingDef, Timed,
     WaitingItem, api,
 };
@@ -39,6 +39,8 @@ impl Module for Fake {
                 })
                 .into_iter()
                 .collect(),
+            contract: "",
+            undo_survives_restart: false,
             settings: vec![SettingDef {
                 key: "loud".into(),
                 label: "Loud".into(),
@@ -111,6 +113,9 @@ impl Module for Fake {
         Ok(Change {
             message: "Done.".into(),
             undo: Some("t".into()),
+            title: "Did".into(),
+            detail: String::new(),
+            item: None,
         })
     }
 }
@@ -145,11 +150,11 @@ fn open(dir: &Path) -> Engine {
 }
 
 fn call(engine: &Engine, method: &str, params: Value) -> Value {
-    api::dispatch(engine, method, params).unwrap()
+    api::dispatch(engine, &Caller::here(engine), method, params).unwrap()
 }
 
 fn refuse(engine: &Engine, method: &str, params: Value) -> AppError {
-    api::dispatch(engine, method, params).unwrap_err()
+    api::dispatch(engine, &Caller::here(engine), method, params).unwrap_err()
 }
 
 fn enable(engine: &Engine, id: &str) -> Value {
@@ -172,6 +177,7 @@ fn statuses(engine: &Engine) -> Vec<Value> {
 fn query(engine: &Engine, module: &str, name: &str) -> Result<Value, AppError> {
     api::dispatch(
         engine,
+        &Caller::here(engine),
         "module_query",
         json!({"module": module, "name": name, "input": null}),
     )
@@ -512,7 +518,7 @@ fn a_change_reaches_the_listener_which_may_call_back() {
     engine.on_change(move || {
         count.fetch_add(1, Ordering::SeqCst);
         if let Some(engine) = weak.upgrade() {
-            api::dispatch(&engine, "home", Value::Null).unwrap();
+            api::dispatch(&engine, &Caller::here(&engine), "home", Value::Null).unwrap();
         }
     });
     let outcome = call(

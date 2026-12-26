@@ -8,6 +8,7 @@ use specta::Types;
 use talaria_core::{AppError, Device, Engine, Module, Now, Platform};
 
 mod apply;
+mod contracts;
 mod mail;
 mod money;
 mod resume;
@@ -61,6 +62,34 @@ pub fn engine(
 
 /// Each module's `types.ts`, as (module id, file text).
 pub fn bindings() -> Result<Vec<(&'static str, String)>, String> {
+    Ok(module_types()?
+        .into_iter()
+        .map(|(id, text)| (id, talaria_core::bindings::stamp(&text)))
+        .collect())
+}
+
+/// The generated `contracts.rs` of this crate.
+pub fn contracts_rs() -> Result<String, String> {
+    let types = module_types()?;
+    let constants: Vec<_> = types
+        .iter()
+        .map(|(id, text)| {
+            let what = format!("`{id}/types.ts`");
+            (
+                id.to_uppercase(),
+                what,
+                talaria_core::bindings::contract(text),
+            )
+        })
+        .collect();
+    let constants: Vec<_> = constants
+        .iter()
+        .map(|(name, what, hash)| (name.as_str(), what.as_str(), hash.clone()))
+        .collect();
+    Ok(talaria_core::bindings::contracts(&constants))
+}
+
+fn module_types() -> Result<Vec<(&'static str, String)>, String> {
     [
         (
             "mail",

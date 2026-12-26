@@ -36,7 +36,7 @@ fmt: ## Format Rust code
 	$(RUN) cargo fmt --all
 
 bindings: ## Regenerate the TypeScript from the Rust types
-	$(RUN) cargo test --workspace $(FEATURES) --test bindings regenerate_bindings -- --ignored
+	$(RUN) cargo test -p talaria-core -p talaria-sandbox $(FEATURES) --test bindings regenerate_bindings -- --ignored
 
 serve: ## Sandbox dev server on 127.0.0.1:47832 (ARGS="--port N --data-dir D --reset")
 	$(RUN) cargo run -p talaria-sandbox --features serve --bin serve -- $(ARGS)

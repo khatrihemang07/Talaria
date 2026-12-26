@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use serde_json::Value;
-use talaria_core::{AppError, Engine, ErrorCode};
+use talaria_core::{AppError, Caller, Engine, ErrorCode};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
@@ -36,7 +36,8 @@ async fn call(
 ) -> Result<Value, AppError> {
     let engine = Arc::clone(&engine);
     tauri::async_runtime::spawn_blocking(move || {
-        talaria_core::api::dispatch(&engine, &method, params)
+        let caller = Caller::here(&engine);
+        talaria_core::api::dispatch(&engine, &caller, &method, params)
     })
     .await
     .map_err(|e| AppError {

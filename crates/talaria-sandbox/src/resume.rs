@@ -5,6 +5,7 @@ use serde_json::Value;
 use specta::{Type, Types};
 use talaria_core::{AppError, Change, Figure, HomeContribution, Manifest, Module, ModuleContext};
 
+use crate::contracts;
 use crate::support::{self, Journal};
 
 pub const QUERIES: &[(&str, &str, &str)] = &[
@@ -129,6 +130,8 @@ impl Resume {
 impl Module for Resume {
     fn manifest(&self) -> Manifest {
         Manifest {
+            contract: contracts::RESUME,
+            undo_survives_restart: false,
             id: "resume",
             name: "Resume",
             description: "Keeps tailored versions of your resume",
@@ -158,7 +161,6 @@ impl Module for Resume {
                 bar: None,
                 link: None,
             }],
-            activity: self.journal.activity(),
             ..HomeContribution::default()
         })
     }

@@ -69,3 +69,5 @@ export type MailActs = {
 	no_reply_needed: { input: MailIdInput };
 	send: { input: SendInput };
 };
+
+export const CONTRACT = "360970b3a06b";

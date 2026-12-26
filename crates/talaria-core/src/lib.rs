@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod bindings;
+mod contracts;
 mod engine;
 mod error;
 mod module;

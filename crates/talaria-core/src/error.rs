@@ -17,6 +17,12 @@ pub enum ErrorCode {
     Io,
     /// A fault in Talaria.
     Internal,
+    /// The engine does not answer.
+    Unreachable,
+    /// This device is not paired with the engine.
+    NotPaired,
+    /// A change was asked for and whether it was made is not known.
+    Unconfirmed,
 }
 
 /// The only error that crosses the API.

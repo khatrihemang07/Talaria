@@ -8,6 +8,7 @@ use talaria_core::{
     ModuleContext, PrerequisiteDef, SettingControl, SettingValue, Timed, WaitingItem,
 };
 
+use crate::contracts;
 use crate::support::{self, Journal, choice, line, setting};
 
 pub const QUERIES: &[(&str, &str, &str)] = &[
@@ -362,6 +363,8 @@ impl Mail {
 impl Module for Mail {
     fn manifest(&self) -> Manifest {
         Manifest {
+            contract: contracts::MAIL,
+            undo_survives_restart: false,
             id: "mail",
             name: "Mail",
             description: "Reads, sorts and drafts replies to your mail",
@@ -493,7 +496,6 @@ impl Module for Mail {
                     })
                 })
                 .collect(),
-            activity: self.journal.activity(),
         })
     }
 

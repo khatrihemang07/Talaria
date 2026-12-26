@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::{
-    ActivityEntry, AppError, ComingUp, Figure, FreshRow, SettingDef, SettingValue, SettingValues,
+    AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue, SettingValues,
     WaitingItem,
 };
 
@@ -32,6 +32,10 @@ pub struct Manifest {
     pub prerequisites: Vec<PrerequisiteDef>,
     /// Settings the shell draws for it.
     pub settings: Vec<SettingDef>,
+    /// The hash of its TypeScript, from its generated `contracts.rs`.
+    pub contract: &'static str,
+    /// Whether its undo tokens still work after it starts again.
+    pub undo_survives_restart: bool,
 }
 
 /// What the engine gives a running module.
@@ -40,6 +44,7 @@ pub struct ModuleContext {
     pub(crate) data_dir: PathBuf,
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
+    pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
 }
 
 impl ModuleContext {
@@ -56,6 +61,12 @@ impl ModuleContext {
     /// Tells the interface that something changed.
     pub fn changed(&self) {
         (self.changed)();
+    }
+
+    /// Keeps in Activity something the module did by itself. What the user asks for is
+    /// recorded by the engine and must not be recorded here.
+    pub fn record(&self, note: Note) -> Result<(), AppError> {
+        (self.record)(note)
     }
 }
 
@@ -79,8 +90,6 @@ pub struct HomeContribution {
     pub fresh: Option<(String, Vec<FreshRow>)>,
     /// Dated things ahead.
     pub coming_up: Vec<ComingUp>,
-    /// What it has done.
-    pub activity: Vec<Timed<ActivityEntry>>,
 }
 
 /// The result of an action inside a module.
@@ -90,6 +99,12 @@ pub struct Change {
     pub message: String,
     /// Token for [`Module::undo`].
     pub undo: Option<String>,
+    /// Its title in Activity.
+    pub title: String,
+    /// Its second line in Activity. Never a message body, a setting's value or a secret.
+    pub detail: String,
+    /// The item it was about.
+    pub item: Option<ItemRef>,
 }
 
 /// A self-contained area of Talaria.
