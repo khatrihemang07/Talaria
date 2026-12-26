@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP"' EXIT
 cd "$ROOT_DIR"
 
 render() { # svg, destination folder
-  cargo tauri icon "$1" -o "$TMP/out" >/dev/null
+  cargo tauri icon "$1" -o "$TMP/out" >/dev/null 2>&1
   mkdir -p "$2"
   for f in icon.icns icon.png 32x32.png 128x128.png 128x128@2x.png; do
     cp "$TMP/out/$f" "$2/$f"
@@ -26,7 +26,7 @@ render() { # svg, destination folder
 
 render "$SRC/app-icon.svg" "$ICONS"
 render "$SRC/app-icon-sandbox.svg" "$ICONS/sandbox"
-cargo tauri icon "$SRC/tray.svg" -o "$TMP/tray" -p 44 >/dev/null
+cargo tauri icon "$SRC/tray.svg" -o "$TMP/tray" -p 44 >/dev/null 2>&1
 cp "$TMP/tray/44x44.png" "$ICONS/tray.png"
 
 if [ -d "$RES" ]; then

@@ -2,7 +2,12 @@
   "productName": "Talaria Sandbox",
   "identifier": "com.hemang.talaria.sandbox",
   "build": {
-    "features": ["sandbox"]
+    "features": [
+      "sandbox"
+    ],
+    "frontendDist": "../ui/dist-sandbox",
+    "beforeBuildCommand": "pnpm -C ../ui build:sandbox",
+    "beforeDevCommand": "pnpm -C ../ui dev"
   },
   "bundle": {
     "icon": [
