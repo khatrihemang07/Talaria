@@ -50,11 +50,29 @@
   }
   const stop = () =>
     host.run({ label: 'Stop', stays: true, quiet: true, act: () => acts.stopWriting(conversation.id) });
+  let box = $state<HTMLElement>();
+  let field_ = $state<HTMLTextAreaElement>();
+  /** The line for AI, its button and the field are brought above the footer while typing. */
+  function reveal() {
+    const scroller = box?.closest('.mbody');
+    if (!box || !scroller) return;
+    // Too tall to fit: its end matters, where the words go.
+    box.scrollIntoView({ block: box.offsetHeight > scroller.clientHeight ? 'end' : 'nearest' });
+  }
+  // The keyboard coming up takes room away.
+  $effect(() => {
+    const view = window.visualViewport;
+    const resized = () => {
+      if (document.activeElement === field_) requestAnimationFrame(reveal);
+    };
+    view?.addEventListener('resize', resized);
+    return () => view?.removeEventListener('resize', resized);
+  });
   const swap = () =>
     host.setDraft(reply.choiceKey, reply.byAi ? String(written?.number) : undefined);
 </script>
 
-<div class="draft">
+<div class="draft" bind:this={box}>
   <div class="dh">
     <span class="to">To {namesOf(reply.to)}</span>
     {#if reply.canAll}
@@ -101,6 +119,8 @@
     class="field"
     rows="3"
     id={field}
+    bind:this={field_}
+    onfocus={() => requestAnimationFrame(reveal)}
     value={reply.text}
     use:grow={reply.text}
     aria-invalid={host.problem?.field === field || undefined}

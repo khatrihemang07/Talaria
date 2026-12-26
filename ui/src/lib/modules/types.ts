@@ -205,6 +205,8 @@ export type UiModule<Data = unknown> = {
   open?(query: (name: string, input?: unknown) => Promise<unknown>, id: string): Promise<unknown>;
   /** The quiet change to make when an item that was read is first shown. */
   shown?(id: string): { name: string; input: unknown } | null;
+  /** Something in what was read is still on its way, so it is worth reading again soon. */
+  arriving?(value: unknown): boolean;
   /** Shown on the module's settings page, above its other settings. */
   settings?: Component;
   /** Ids beginning `new:` are the module's forms for adding something. */

@@ -4,7 +4,7 @@
   import { BASE, DARK } from './mail-styles';
   import { safeMail } from './safe-html';
 
-  let { html, dark }: { html: string; dark: boolean } = $props();
+  let { html, dark, loading = false }: { html: string; dark: boolean; loading?: boolean } = $props();
 
   let host = $state<HTMLElement>();
   let page = $state.raw<HTMLElement | null>(null);
@@ -25,6 +25,12 @@
     if (link.hasAttribute('href') && (event as MouseEvent).button !== 2) openLink(link.href);
   }
 
+  /** An image that cannot be drawn leaves its words, not a broken picture. */
+  function broken(event: Event) {
+    const image = event.target;
+    if (image instanceof HTMLImageElement) image.replaceWith(image.alt);
+  }
+
   /** A mail wider than the room is made smaller until it fits. */
   function fit() {
     if (!host || !page) return;
@@ -40,7 +46,7 @@
   $effect(() => {
     if (!host) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-    const mail = safeMail(html);
+    const mail = safeMail(html, loading);
     root.replaceChildren(style(BASE), style(mail.css), style(DARK), mail.page);
     page = mail.page;
     fit();
@@ -54,11 +60,13 @@
     root.addEventListener('click', follow);
     root.addEventListener('auxclick', follow);
     root.addEventListener('load', fit, true);
+    root.addEventListener('error', broken, true);
     return () => {
       resized.disconnect();
       root.removeEventListener('click', follow);
       root.removeEventListener('auxclick', follow);
       root.removeEventListener('load', fit, true);
+      root.removeEventListener('error', broken, true);
     };
   });
 

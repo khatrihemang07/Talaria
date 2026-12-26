@@ -9,6 +9,10 @@ import type { ItemRead } from '../lib/modules/types';
 import { refOf } from './modal-controller.svelte';
 import type { App } from './store.svelte';
 
+/** How soon, and how often, to ask again about something still arriving. */
+const AGAIN = 700;
+const TIMES = 40;
+
 export class ItemReads {
   #held = new SvelteMap<string, ItemRead>();
   /** The newest request for each item. */
@@ -16,6 +20,8 @@ export class ItemReads {
   #told = new Set<string>();
   #current: string | null = null;
   #turn = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #again = 0;
 
   constructor(private app: App) {}
 
@@ -26,11 +32,13 @@ export class ItemReads {
   /** The item on screen and its neighbours. Anything else is let go. */
   want(current: string, around: (string | undefined)[]) {
     untrack(() => {
+      if (current !== this.#current) this.#again = 0;
       this.#current = current;
       const keys = [current, ...around].filter((k): k is string => !!k && this.#reads(k));
       for (const key of [...this.#held.keys()]) if (!keys.includes(key)) this.#drop(key);
       for (const key of keys) if (!this.#held.has(key)) void this.#read(key);
       this.#tell(current);
+      this.#follow(current);
     });
   }
 
@@ -42,6 +50,8 @@ export class ItemReads {
   }
 
   clear() {
+    clearTimeout(this.#timer);
+    this.#again = 0;
     this.#held.clear();
     this.#asked.clear();
     this.#told.clear();
@@ -79,7 +89,19 @@ export class ItemReads {
     // Asked again since, or no longer wanted.
     if (this.#asked.get(key) !== turn) return;
     this.#held.set(key, next);
-    if (this.#current === key) this.#tell(key);
+    if (this.#current !== key) return;
+    this.#tell(key);
+    this.#follow(key);
+  }
+
+  /** Ask again shortly while the item on screen is still arriving. */
+  #follow(key: string) {
+    clearTimeout(this.#timer);
+    const read = this.#held.get(key);
+    const ui = this.app.ui(refOf(key).module);
+    if (!read?.live || this.app.offline || !ui?.arriving?.(read.value)) return;
+    if (this.#again++ >= TIMES) return;
+    this.#timer = setTimeout(() => void this.#read(key), AGAIN);
   }
 
   /** The first time an item is on screen with what it says, the module hears of it once. */
@@ -90,6 +112,13 @@ export class ItemReads {
     if (this.app.locked(module)) return;
     this.#told.add(key);
     const act = this.app.ui(module)?.shown?.(id);
-    if (act) void this.app.quietly(module, act.name, act.input).catch(() => {});
+    if (!act) return;
+    void this.app
+      .quietly(module, act.name, act.input)
+      // What it set going may already show.
+      .then(() => {
+        if (this.#held.has(key)) void this.#read(key);
+      })
+      .catch(() => {});
   }
 }

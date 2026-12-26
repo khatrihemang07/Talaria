@@ -47,13 +47,13 @@
     {/if}
   </button>
   {#if open}
-    {#if message.images === 'loading'}<p class="sub" role="status">Loading images</p>
-    {:else if message.images === 'partly'}<p class="sub">Some images could not be loaded.</p>{/if}
     {#if message.html !== null}
-      <MailBody html={message.html} dark={host.dark} />
+      <MailBody html={message.html} dark={host.dark} loading={message.images === 'loading'} />
     {:else}
       <PlainText text={message.text} />
     {/if}
+    {#if message.images === 'loading'}<p class="sr" role="status">Loading images</p>
+    {:else if message.images === 'partly'}<p class="sub">Some images could not be loaded.</p>{/if}
     {#if message.files.length}<Files {message} {conversation} {host} />{/if}
   {/if}
   <div aria-live="polite">

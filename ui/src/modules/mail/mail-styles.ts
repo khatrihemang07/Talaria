@@ -6,6 +6,8 @@ font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;overflow-wrap:anywhere
 -webkit-user-select:text;user-select:text}
 mail-body{display:block;padding:10px 12px}
 img{max-width:100%;height:auto}
+mail-missing{max-width:100%;font-size:12px}
+mail-html[data-loading] mail-missing{display:inline-block;box-sizing:border-box;vertical-align:bottom;background:var(--mail-missing);border-radius:4px}
 a{color:var(--mail-link)}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--mail-link);outline-offset:1px}
 td[style*="%" i],th[style*="%" i]{width:auto!important}

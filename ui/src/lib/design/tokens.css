@@ -4,6 +4,7 @@
   --mail-page: #ffffff;
   --mail-ink: #1b1c1f;
   --mail-link: #2f6fed;
+  --mail-missing: rgb(127 127 127 / 0.18);
   --mail-dark-ink: #ececee;
   --mail-dark-link: #8ab4ff;
   --mail-dark-quote: #b4b7be;

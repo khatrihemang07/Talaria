@@ -35,7 +35,7 @@
     </span>
     <button type="button" class="hit">
       {#if row.unread}<span class="sr">Unread. </span>{/if}
-      <span class="txt"><span class="ti">{row.title}</span><span class="sub">{row.sub}{#if row.snippet}<span class="snip">{` · ${row.snippet}`}</span>{/if}</span></span>
+      <span class="txt"><span class="ti">{row.title}</span>{#if row.snippet}<span class="sub oneline"><span class="subj">{row.sub}</span><span class="snip">{row.snippet}</span></span>{:else}<span class="sub">{row.sub}</span>{/if}</span>
       {#if row.flag}<span class="flag">{row.flag}</span>{/if}
       {#if row.files}<span class="meta mark"><Icon name="clip" /><span class="sr">Has files.</span></span>{/if}
       {#if row.extra}<span class="meta">{row.extra}</span>{/if}
