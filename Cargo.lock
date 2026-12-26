@@ -3686,6 +3686,7 @@ dependencies = [
  "sha2 0.10.9",
  "specta",
  "talaria-core",
+ "talaria-mail",
  "tempfile",
  "ureq",
 ]

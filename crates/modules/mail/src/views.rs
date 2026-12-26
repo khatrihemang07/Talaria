@@ -14,7 +14,7 @@ use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, files, html, parse, send};
+use crate::{ai, compose, files, html, parse, send};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -74,9 +74,18 @@ pub(crate) fn recipients(letters: &[Letter], me: &str) -> (Vec<MailPerson>, Vec<
             add(&mut reply, &last.head.to, "");
         }
     }
+    let usable = |p: &MailPerson| compose::is_address(&p.address);
+    // Of what the user wrote to, what cannot be written to is left out while something can.
+    if theirs.is_none() && reply.iter().any(usable) {
+        reply.retain(usable);
+    }
+    let mut others = Vec::new();
+    add(&mut others, &last.head.to, me);
+    add(&mut others, &last.head.cc, me);
+    // One of the others that cannot be written to does not stop a reply to all.
+    others.retain(usable);
     let mut all = reply.clone();
-    add(&mut all, &last.head.to, me);
-    add(&mut all, &last.head.cc, me);
+    add(&mut all, &others, me);
     (reply, all)
 }
 

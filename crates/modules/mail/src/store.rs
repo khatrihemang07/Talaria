@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::service::{Head, Letter};
 use crate::types::MailPerson;
 
-const VERSION: i64 = 1;
+/// A file of another version, such as one from an earlier build, is set aside and loaded again.
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -56,7 +57,7 @@ fn connect(path: &Path) -> rusqlite::Result<Connection> {
     db.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if sound != "ok" || version > VERSION {
+    if sound != "ok" || (version != 0 && version != VERSION) {
         return Err(rusqlite::Error::InvalidQuery);
     }
     db.execute_batch(SCHEMA)?;

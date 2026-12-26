@@ -733,31 +733,63 @@ fn a_new_mails_old_id_still_opens_it_also_after_a_restart() {
     }
 }
 
-#[test]
-fn a_fault_while_sending_leaves_the_mail_to_go_out_once() {
+/// Breaks the sender the first time it reaches `step`, and says what was left.
+fn broken_at(step: &'static str) {
     let mut world = World::connected(vec![hello()]);
     let broken = Arc::new(AtomicBool::new(false));
-    let now = world.now.clone();
-    let flag = broken.clone();
-    world.clock = Some(Arc::new(move || {
-        // The time of the first try at sending is asked for last thing before it.
-        let sender = thread::current().name() == Some("talaria-mail-outbox");
-        assert!(!(sender && flag.swap(false, Ordering::SeqCst)), "boom");
-        now.load(Ordering::SeqCst)
+    let once = broken.clone();
+    world.steps = Some(Arc::new(move |reached: &str| {
+        let now = reached == step && !once.swap(true, Ordering::SeqCst);
+        assert!(!now, "boom at {reached}");
     }));
     world.start();
     world.ready();
-    broken.store(true, Ordering::SeqCst);
-    world.act("reply", reply(&world, "t1", "Yes.", false));
-    wait_sent(&world, "t1");
-    assert!(!broken.load(Ordering::SeqCst), "it did break");
-    assert!(
-        world
-            .titles()
-            .contains(&"Mail could not be checked".to_string())
-    );
+    world.act("reply", reply(&world, "t1", "Precious words.", false));
+    // Gmail may have it before Mail has said anything: both are waited for.
+    until(|| {
+        let titles = world.titles();
+        let noted = titles.iter().any(|t| t == "Mail could not be checked");
+        let said = titles.iter().any(|t| t == "Replied");
+        (noted && said && world.google().drafts_left() == 0).then_some(())
+    });
+    assert!(broken.load(Ordering::SeqCst), "{step}: it did break");
     thread::sleep(Duration::from_millis(200));
-    assert_eq!(world.google().sent.len(), 1);
+    let google = world.google();
+    assert_eq!(google.sent.len(), 1, "{step}: {:#?}", google.log);
+    let words = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        "Precious words.",
+    );
+    assert!(google.sent[0].contains(&words), "{step}");
+    assert_eq!(google.drafts_left(), 0, "{step}");
+    drop(google);
+    assert_eq!(mails(&world, "t1"), 2, "{step}");
+    assert_eq!(delivery(&world, "t1"), "sent", "{step}");
+}
+
+#[test]
+fn a_fault_before_the_draft_is_made_leaves_the_mail_to_go_out_once() {
+    broken_at("before_draft_create");
+}
+
+#[test]
+fn a_fault_after_the_draft_is_made_leaves_the_mail_to_go_out_once() {
+    broken_at("after_draft_create");
+}
+
+#[test]
+fn a_fault_just_before_sending_leaves_the_mail_to_go_out_once() {
+    broken_at("before_draft_send");
+}
+
+#[test]
+fn a_fault_just_after_sending_leaves_the_mail_gone_once() {
+    broken_at("after_draft_send");
+}
+
+#[test]
+fn a_fault_while_taking_gmails_copy_leaves_the_mail_gone_once() {
+    broken_at("arrived");
 }
 
 #[test]
@@ -1854,4 +1886,75 @@ fn no_draft_stays_behind_a_mail_taken_back_even_over_a_restart_while_it_was_made
     thread::sleep(Duration::from_secs(5));
     assert_eq!(world.google().drafts_left(), 0, "{:#?}", world.google().log);
     assert!(world.google().sent.is_empty());
+}
+
+#[test]
+fn old_header_forms_can_be_answered_and_one_bad_recipient_does_not_stop_reply_to_all() {
+    let old = hello()
+        .header("From", "priya@fieldnote.example (Priya Raman)")
+        .header(
+            "To",
+            "undisclosed-recipients:;, broken address, Sam <sam@example.com>",
+        )
+        .header("Cc", "Team: ada@example.com, ben@example.com;");
+    let world = World::connected(vec![old]);
+    let talk = world.conversation("t1");
+    assert_eq!(talk["messages"][0]["from"]["name"], "Priya Raman");
+    assert_eq!(shown(&world, "t1", false), ["priya@fieldnote.example"]);
+    assert_eq!(
+        shown(&world, "t1", true),
+        [
+            "priya@fieldnote.example",
+            "ada@example.com",
+            "ben@example.com"
+        ]
+    );
+    world.act("reply", reply(&world, "t1", "All.", true));
+    wait_sent(&world, "t1");
+}
+
+#[test]
+fn a_domain_too_long_to_be_one_costs_nothing_and_is_refused() {
+    let long = format!("x@{}.example", "\u{e9}".repeat(20_000));
+    let world = World::connected(vec![hello().header("Reply-To", &long)]);
+    let start = Instant::now();
+    for _ in 0..5 {
+        world.conversation("t1");
+    }
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    let refused = world
+        .try_act("reply", reply(&world, "t1", "x", false))
+        .unwrap_err();
+    assert!(refused.message.contains("not an address"));
+    for to in [
+        format!("a@{}.example", "b".repeat(64)),
+        format!("a@{}example", "b.".repeat(130)),
+    ] {
+        let new = json!({"to": to, "subject": "x", "body": "y"});
+        assert!(world.try_act("send", new).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn a_database_of_an_earlier_build_is_set_aside_and_loaded_again() {
+    let mut world = World::connected(vec![hello()]);
+    world.quit();
+    let dir = world.module_dir();
+    {
+        let db = rusqlite::Connection::open(dir.join("mail.db")).unwrap();
+        db.execute_batch(
+            "DROP TABLE image;
+             CREATE TABLE image (mail TEXT NOT NULL, key TEXT NOT NULL, data TEXT, PRIMARY KEY (mail, key));
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    world.start();
+    world.ready();
+    world.conversation("t1");
+    assert!(dir.join("mail.db.damaged").exists());
 }

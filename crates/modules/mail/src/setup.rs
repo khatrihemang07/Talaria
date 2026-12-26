@@ -90,7 +90,13 @@ pub struct Setup {
     pub(crate) pace: Pace,
     pub(crate) reach: Reach,
     pub(crate) mark: Marker,
+    #[cfg(feature = "steps")]
+    pub(crate) steps: Option<Steps>,
 }
+
+/// Told the name of each step of a send as it is reached.
+#[cfg(feature = "steps")]
+pub type Steps = Arc<dyn Fn(&str) + Send + Sync>;
 
 impl Setup {
     /// Gmail. Files are saved to `documents`; `open` shows Google's page in the browser.
@@ -148,6 +154,8 @@ impl Setup {
             pace: Pace::default(),
             reach: Arc::new(crate::images::public),
             mark: Arc::new(crate::files::quarantine),
+            #[cfg(feature = "steps")]
+            steps: None,
         }
     }
 
@@ -155,6 +163,14 @@ impl Setup {
     #[must_use]
     pub fn pace(mut self, pace: Pace) -> Self {
         self.pace = pace;
+        self
+    }
+
+    /// Runs `steps` at each step of a send.
+    #[cfg(feature = "steps")]
+    #[must_use]
+    pub fn steps(mut self, steps: Steps) -> Self {
+        self.steps = Some(steps);
         self
     }
 

@@ -20,11 +20,12 @@ pub(crate) fn one_line(text: &str) -> String {
         .to_string()
 }
 
-fn is_address(address: &str) -> bool {
+pub(crate) fn is_address(address: &str) -> bool {
     let Some((name, host)) = address.split_once('@') else {
         return false;
     };
     !name.is_empty()
+        && parse::fits_a_domain(host)
         && host.contains('.')
         && !host.starts_with('.')
         && !host.ends_with('.')
@@ -46,21 +47,38 @@ pub(crate) fn sendable(people: &[MailPerson]) -> Result<(), AppError> {
     }
 }
 
-/// The people of a header or of what was typed: `Name <a@example.com>, b@example.com`.
-pub(crate) fn people(text: &str) -> Vec<MailPerson> {
+/// The parts of a header that each name one mailbox: at its commas, with a group's members read
+/// and its name left out.
+fn mailboxes_of(text: &str) -> Vec<String> {
     let mut parts = vec![String::new()];
-    let (mut quoted, mut angled) = (false, false);
-    let mut escaped = false;
-    for c in text.chars() {
+    let (mut quoted, mut angled, mut escaped, mut group) = (false, false, false, false);
+    let mut comment = 0_usize;
+    let last_end = text.rfind(';');
+    for (at, c) in text.char_indices() {
+        let free = !quoted && !angled && comment == 0;
         if escaped {
             escaped = false;
         } else {
             match c {
-                '\\' if quoted => escaped = true,
-                '"' => quoted = !quoted,
-                '<' if !quoted => angled = true,
-                '>' if !quoted => angled = false,
-                ',' if !quoted && !angled => {
+                '\\' if quoted || comment > 0 => escaped = true,
+                '"' if comment == 0 => quoted = !quoted,
+                '(' if !quoted && !angled => comment += 1,
+                ')' if !quoted && !angled => comment = comment.saturating_sub(1),
+                '<' if free => angled = true,
+                '>' if !quoted && comment == 0 => angled = false,
+                ':' if free && !group && last_end.is_some_and(|end| end > at) => {
+                    group = true;
+                    if let Some(name) = parts.last_mut() {
+                        name.clear();
+                    }
+                    continue;
+                }
+                ';' if free && group => {
+                    group = false;
+                    parts.push(String::new());
+                    continue;
+                }
+                ',' if free => {
                     parts.push(String::new());
                     continue;
                 }
@@ -72,19 +90,52 @@ pub(crate) fn people(text: &str) -> Vec<MailPerson> {
         }
     }
     parts
+}
+
+/// `Name <address>` or an address alone. Anything else is one address as it stands, to be
+/// refused if it is none.
+fn mailbox_in(part: &str) -> (&str, &str) {
+    let angled = part.rsplit_once('<').and_then(|(name, rest)| {
+        let (address, after) = rest.split_once('>')?;
+        after.trim().is_empty().then_some((name, address))
+    });
+    angled.unwrap_or(("", part))
+}
+
+/// A mailbox written with a comment after it, when what is before the comment is an address:
+/// `john@example.com (John Doe)`.
+fn commented(part: &str) -> Option<(&str, &str)> {
+    let inner = part.strip_suffix(')')?;
+    let mut depth = 1_usize;
+    for (at, c) in inner.char_indices().rev() {
+        match c {
+            ')' => depth += 1,
+            '(' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let before = inner[..at].trim();
+            let fits = is_address(mailbox_in(before).1.trim());
+            return fits.then(|| (before, inner[at + 1..].trim()));
+        }
+    }
+    None
+}
+
+/// The people of a header or of what was typed: `Name <a@example.com>, b@example.com`, and the
+/// older forms mail still comes with. No address is changed.
+pub(crate) fn people(text: &str) -> Vec<MailPerson> {
+    mailboxes_of(text)
         .iter()
         .filter_map(|part| {
             let part = part.trim();
-            let angled = part.rsplit_once('<').and_then(|(name, rest)| {
-                let (address, after) = rest.split_once('>')?;
-                after.trim().is_empty().then_some((name, address))
-            });
-            // Anything else is one address as it stands, to be refused if it is none.
-            let (name, address) = angled.unwrap_or(("", part));
+            let (part, comment) = commented(part).unwrap_or((part, ""));
+            let (name, address) = mailbox_in(part);
             let name = name.trim().trim_matches('"').replace("\\\"", "\"");
+            let name = if name.is_empty() { comment } else { &name };
             let address = address.trim().to_string();
             (!address.is_empty()).then(|| MailPerson {
-                name: one_line(&name),
+                name: one_line(name),
                 address,
             })
         })
@@ -240,5 +291,58 @@ mod tests {
         let raw = message(&from, &letter, &payload).unwrap_or_default();
         let raw = String::from_utf8(raw).unwrap_or_default();
         assert!(!raw.contains("\r\nBcc"), "{raw}");
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    fn read(header: &str) -> Vec<(String, String)> {
+        people(header)
+            .into_iter()
+            .map(|p| (p.name, p.address))
+            .collect()
+    }
+
+    fn one(name: &str, address: &str) -> (String, String) {
+        (name.into(), address.into())
+    }
+
+    #[test]
+    fn old_forms_of_a_header_are_read() {
+        assert_eq!(
+            read("john@example.com (John Doe)"),
+            [one("John Doe", "john@example.com")]
+        );
+        assert_eq!(
+            read("John Doe <john@example.com> (via list)"),
+            [one("John Doe", "john@example.com")]
+        );
+        assert_eq!(
+            read("a@example.com (Doe, John (Jr.)), b@example.com"),
+            [
+                one("Doe, John (Jr.)", "a@example.com"),
+                one("", "b@example.com")
+            ]
+        );
+        assert_eq!(read("undisclosed-recipients:;"), []);
+        assert_eq!(
+            read("Team: Ada <ada@example.com>, ben@example.com;, c@example.com"),
+            [
+                one("Ada", "ada@example.com"),
+                one("", "ben@example.com"),
+                one("", "c@example.com")
+            ]
+        );
+        // Where what remains is no address, nothing is taken off.
+        for bad in [
+            "priya@example.com .thief.example (Priya)",
+            "nobody (x)",
+            "<a@example.com> .thief.example (x)",
+            "mailto:a@example.com",
+        ] {
+            assert_eq!(read(bad), [one("", bad)], "{bad}");
+        }
     }
 }

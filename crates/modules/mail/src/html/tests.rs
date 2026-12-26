@@ -387,3 +387,44 @@ fn an_ordinary_newsletter_keeps_all_its_styles() {
     assert!(out.contains("<div style=\"display:none;max-height:0;overflow:hidden\">"));
     assert!(out.contains("<p style=\"display:none\">"));
 }
+
+#[test]
+fn every_kind_of_line_break_is_one_in_css() {
+    for gap in ["\u{c}", "\r", "\r\n", "&#12;", "&#13;"] {
+        let inline =
+            format!("<div style=\"background:url('da\\{gap}ta:image/png;base64,BOMB')\">x</div>");
+        let block =
+            format!("<style>.a{{background:url(\"da\\{gap}ta:image/png;base64,BOMB\")}}</style>");
+        // A style sheet's text is taken as written: no entity is read there.
+        let both = if gap.starts_with('&') {
+            vec![inline]
+        } else {
+            vec![inline, block]
+        };
+        for html in both {
+            let doc = doc(&html);
+            assert!(!body(&doc).contains("BOMB"), "{gap:?}: {}", body(&doc));
+        }
+    }
+    let kept = doc("<style>p {\r\n color: red;\u{c}}\0</style>");
+    assert!(
+        body(&kept).contains("p {\n color: red;\n}</style>"),
+        "{}",
+        body(&kept)
+    );
+}
+
+#[test]
+fn slots_clear_colours_and_clipped_boxes_are_not_read() {
+    for hidden in [
+        "<slot>HIDDEN</slot>",
+        "<p style=\"color:rgb(0 0 0 / 0)\">HIDDEN</p>",
+        "<p style=\"color: hsl(10deg 50% 50% / 0%)\">HIDDEN</p>",
+        "<p style=\"color:hsla(1, 2%, 3%, 0)\">HIDDEN</p>",
+        "<div style=\"height:0;overflow:clip\">HIDDEN</div>",
+    ] {
+        let text = text_of(&format!("<p>Seen</p>{hidden}"));
+        assert_eq!(text, "Seen", "{hidden}");
+    }
+    assert!(text_of("<p style=\"color:rgb(0 0 0 / 0.5)\">SHOWN</p>").contains("SHOWN"));
+}

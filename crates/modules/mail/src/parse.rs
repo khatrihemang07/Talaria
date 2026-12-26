@@ -49,6 +49,15 @@ pub(crate) fn hidden(c: char) -> bool {
 /// The longest display name that is kept.
 const NAME_MAX: usize = 100;
 
+/// Whether a domain is no longer than one can be. Asked before it is spelled out, which costs
+/// the square of its length.
+pub(crate) fn fits_a_domain(domain: &str) -> bool {
+    domain.chars().take(254).count() <= 253
+        && domain
+            .split('.')
+            .all(|label| label.chars().take(64).count() <= 63)
+}
+
 /// One label of a domain in letters outside ASCII, as `xn--…` (RFC 3492).
 fn punycode(label: &str) -> String {
     const BASE: u32 = 36;
@@ -113,7 +122,10 @@ pub(crate) fn ascii_domain(address: &str) -> String {
     let Some((name, domain)) = address.rsplit_once('@') else {
         return address.into();
     };
-    if domain.is_ascii() || domain.chars().any(|c| hidden(c) || c.is_whitespace()) {
+    if domain.is_ascii()
+        || !fits_a_domain(domain)
+        || domain.chars().any(|c| hidden(c) || c.is_whitespace())
+    {
         return address.into();
     }
     let labels: Vec<String> = domain

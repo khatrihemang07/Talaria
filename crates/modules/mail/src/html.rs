@@ -487,14 +487,22 @@ fn take(room: &mut usize, text: &str) -> bool {
 }
 
 /// What the screen drops with everything inside it; neither the document nor AI gets their words.
-const UNSEEN: [&str; 20] = [
+const UNSEEN: [&str; 21] = [
     "applet", "audio", "button", "canvas", "datalist", "iframe", "math", "noembed", "noframes",
-    "noscript", "object", "optgroup", "option", "portal", "select", "svg", "template", "textarea",
-    "video", "xmp",
+    "noscript", "object", "optgroup", "option", "portal", "select", "slot", "svg", "template",
+    "textarea", "video", "xmp",
 ];
+
+/// CSS counts a carriage return and a form feed as line breaks too, and drops NUL.
+fn one_kind_of_line(css: &str) -> String {
+    css.replace("\r\n", "\n")
+        .replace(['\r', '\u{c}'], "\n")
+        .replace('\0', "")
+}
 
 /// A stylesheet or style as its reader takes it: without comments, escapes read.
 fn plain_css(css: &str) -> String {
+    let css = one_kind_of_line(css);
     let mut out = String::with_capacity(css.len());
     let mut chars = css.chars().peekable();
     while let Some(c) = chars.next() {
@@ -673,19 +681,22 @@ fn font_size(value: &str) -> Option<&str> {
 }
 
 fn transparent(value: &str) -> bool {
-    let value = value.replace(' ', "");
-    let alpha = value
-        .strip_prefix("rgba(")
-        .or_else(|| value.strip_prefix("hsla("))
-        .or_else(|| value.strip_prefix("rgb("))
-        .and_then(|inner| {
-            let parts: Vec<_> = inner.trim_end_matches(')').split([',', '/']).collect();
-            (parts.len() == 4).then(|| parts[3].trim_end_matches('%').parse::<f64>().ok())?
+    let none = |alpha: &str| alpha.trim().trim_end_matches('%').parse::<f64>() == Ok(0.0);
+    let function = value
+        .split_once('(')
+        .map(|(name, inner)| (name.trim(), inner.trim_end().trim_end_matches(')')))
+        .is_some_and(|(name, inner)| {
+            // The alpha follows a slash, or is the fourth of those parted by commas.
+            if let Some((_, alpha)) = inner.split_once('/') {
+                return none(alpha);
+            }
+            let parts: Vec<_> = inner.split(',').collect();
+            matches!(name, "rgb" | "rgba" | "hsl" | "hsla") && parts.len() == 4 && none(parts[3])
         });
     let hex = value
         .strip_prefix('#')
         .is_some_and(|h| (h.len() == 4 && h.ends_with('0')) || (h.len() == 8 && h.ends_with("00")));
-    value == "transparent" || alpha == Some(0.0) || hex
+    value == "transparent" || function || hex
 }
 
 /// Why what is inside an element is not seen.
@@ -736,7 +747,9 @@ impl Unseen {
                 "display" => self.gone |= value == "none",
                 "opacity" => self.gone |= zero(value),
                 "width" | "height" | "max-width" | "max-height" => small_box |= hair(value),
-                "overflow" | "overflow-x" | "overflow-y" => cut_off |= value == "hidden",
+                "overflow" | "overflow-x" | "overflow-y" => {
+                    cut_off |= value == "hidden" || value == "clip";
+                }
                 "visibility" => self.invisible = value == "hidden" || value == "collapse",
                 "font-size" => self.tiny = unreadable(value),
                 "font" => {
@@ -857,7 +870,7 @@ fn write_tag(out: &mut String, tag: &Tag, data: &Swap) {
             "src" | "srcset" | "poster" | "lowsrc" | "action" | "formaction" => continue,
             "style" => {
                 // Bounded by the mail itself, so not counted with the style sheets.
-                let css = without_data(&decoded(value));
+                let css = without_data(&one_kind_of_line(&decoded(value)));
                 let css = css_urls(&css, &mut |key| data(&key));
                 (name.clone(), quoted(&css.replace('&', "&amp;")))
             }
@@ -902,7 +915,8 @@ fn content(pieces: &[Piece], data: &Swap) -> String {
             }
             Piece::Css(css) => {
                 // Its start tag was just written, if it was.
-                let css = measured(css).filter(|css| !dropped && take(&mut room, css));
+                let css = one_kind_of_line(css);
+                let css = measured(&css).filter(|css| !dropped && take(&mut room, css));
                 if let Some(css) = css {
                     let css = css_urls(&without_data(&css), &mut |key| data(&key));
                     // `<` means nothing outside a CSS string, and is written so inside one.

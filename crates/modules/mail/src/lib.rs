@@ -33,6 +33,8 @@ mod types;
 mod views;
 
 pub use contracts::MAIL as CONTRACT;
+#[cfg(feature = "steps")]
+pub use setup::Steps;
 pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup};
 pub use types::{ACTS, QUERIES, types};
 

@@ -165,6 +165,7 @@ fn stumbled(run: &Run, entry: Entry, thread: &str, fault: Fault) -> bool {
 
 /// Gmail has it: the copy held until now takes its place, then makes way for Gmail's.
 pub(crate) fn arrived(run: &Run, entry: &Entry, id: &str, thread: &str) {
+    run.at("arrived");
     if let Some(record) = entry.payload.record {
         ai::say_fate(run, record, entry.payload.changed);
     }
@@ -269,8 +270,10 @@ fn drafted(run: &Run, entry: &mut Entry, letter: &Letter, address: String) -> bo
             return false;
         }
     };
+    run.at("before_draft_create");
     match run.service.draft_create(&raw, thread.as_deref()) {
         Ok((draft, gmail_thread)) => {
+            run.at("after_draft_create");
             entry.payload.draft = draft;
             entry.payload.gmail_thread = gmail_thread;
             entry.payload.stray = before;
@@ -326,7 +329,10 @@ pub(crate) fn send(run: &Run, entry: &Entry) {
         return leftover(run, &ours, &entry);
     }
     entry_says(run, &entry, None, false);
-    match run.service.draft_send(&entry.payload.draft) {
+    run.at("before_draft_send");
+    let answer = run.service.draft_send(&entry.payload.draft);
+    run.at("after_draft_send");
+    match answer {
         Ok(Some((id, thread))) => arrived(run, &entry, &id, &thread),
         Ok(None) => missing(run, entry, &letter, lost),
         Err(fault) => {

@@ -10,6 +10,8 @@ publish.workspace = true
 [features]
 # The invented mailbox of the Sandbox. Never in a production build.
 invented = []
+# Lets a test act between the steps of a send. Only tests turn it on: never in an app.
+steps = []
 
 [dependencies]
 talaria-core.workspace = true
@@ -23,6 +25,7 @@ sha2.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
+talaria-mail = { path = ".", features = ["steps"] }
 tempfile.workspace = true
 
 [lints]

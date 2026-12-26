@@ -606,6 +606,7 @@ pub struct World {
     pub reach: Option<talaria_mail::Reach>,
     pub mark: Option<talaria_mail::Marker>,
     pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
+    pub steps: Option<talaria_mail::Steps>,
 }
 
 impl World {
@@ -648,6 +649,7 @@ impl World {
             reach: None,
             mark: None,
             clock: None,
+            steps: None,
         }
     }
 
@@ -705,6 +707,9 @@ impl World {
         .pace(self.pace);
         if let Some(reach) = &self.reach {
             setup = setup.reach(reach.clone());
+        }
+        if let Some(steps) = &self.steps {
+            setup = setup.steps(steps.clone());
         }
         if let Some(mark) = &self.mark {
             setup = setup.mark(mark.clone());
