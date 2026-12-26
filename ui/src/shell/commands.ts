@@ -90,6 +90,14 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.go(p),
     });
   });
+  if (!app.noEngine && !app.outdated) {
+    out.push({
+      sec: 'Go to',
+      label: 'Activity',
+      icon: 'activity',
+      run: () => void app.showActivity(),
+    });
+  }
   out.push({
     sec: 'Go to',
     label: 'Settings',

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import Activity from '../home/Activity.svelte';
   import Home from '../home/Home.svelte';
   import type { Client } from '../lib/client/client';
   import type { UiModule } from '../lib/modules/types';
@@ -181,6 +182,8 @@
               <h2>{app.updateLine('it with your Mac')}</h2>
               <p>The two no longer speak the same way, so nothing can be shown until then.</p>
             </div>
+          {:else if app.screen === 'activity'}
+            <Activity />
           {:else if active}
             <ModuleScreen id={app.screen} />
           {:else}

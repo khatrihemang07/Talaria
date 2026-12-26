@@ -66,9 +66,13 @@ export class ModalController {
     }
     const found = rows().find((r) => r.dataset.key === key && (!list || r.dataset.list === list));
     if (found) {
-      const keys = rows()
+      let keys = rows()
         .filter((r) => r.dataset.list === found.dataset.list)
         .map((r) => r.dataset.key!);
+      // Activity names an item once per change, and some are no longer there to step to.
+      if (found.dataset.list === 'activity') {
+        keys = [...new Set(keys)].filter((k) => this.view(k));
+      }
       return { list: found.dataset.list as ListName, keys, at: keys.indexOf(key) };
     }
     if (waiting.includes(key)) return asWait();
@@ -92,6 +96,7 @@ export class ModalController {
       if (this.app.locked(ref.module)) {
         this.app.toasts.show(this.app.updateLine(this.app.nameOf(ref.module)));
       } else if (this.app.offline) this.app.toasts.show('That is not in the saved copy.');
+      else if (options.list === 'activity') this.app.toasts.show('That is no longer there.');
       return;
     }
     this.queue = queue;

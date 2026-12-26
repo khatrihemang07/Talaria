@@ -16,6 +16,7 @@ import { ApiError, type Client } from '../lib/client/client';
 import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
+import { ActivityController } from './activity.svelte';
 import { localNow } from './dates';
 import { DevicesController } from './devices.svelte';
 import { type Light, lightAt } from './landscape';
@@ -131,6 +132,7 @@ export class App {
   readonly toasts = new Toasts();
   readonly modal: ModalController;
   readonly devices: DevicesController;
+  readonly activity: ActivityController;
   readonly host: boolean;
   /** Unsent text. It outlives the modal. */
   #drafts = new SvelteMap<string, string>();
@@ -152,6 +154,7 @@ export class App {
     this.host = options.host ?? false;
     this.modal = new ModalController(this);
     this.devices = new DevicesController(this);
+    this.activity = new ActivityController(this);
   }
 
   get mode(): Mode {
@@ -261,6 +264,7 @@ export class App {
       this.offline = false;
       this.lastRead = this.clock = Date.now();
       if (this.devices.watched) void this.devices.load();
+      if (this.screen === 'activity') void this.activity.load();
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
       // The device has just learnt it is not paired: ask it what it is now.
@@ -283,7 +287,9 @@ export class App {
     this.broken = got.broken;
     this.error = null;
     this.loading = false;
-    if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
+    const gone = this.noEngine || this.outdated;
+    const known = this.screen === 'home' || (this.screen === 'activity' && !gone);
+    if (!known && !this.places.includes(this.screen)) this.screen = 'home';
   }
 
   /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
@@ -440,6 +446,7 @@ export class App {
       } else this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
+    else if (this.screen === 'activity') void this.leaveActivity();
     else if (this.screen !== 'home') void this.go('home');
     else return false;
     return true;
@@ -651,6 +658,20 @@ export class App {
     await tick();
     if (scroller) scroller.scrollTop = this.#scroll[place] ?? 0;
     document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();
+  }
+
+  /** Activity is a place off the sidebar and tabs, reached from Home and the command menu. */
+  async showActivity() {
+    this.activity.reset();
+    this.#scroll.activity = 0;
+    await this.go('activity');
+    document.querySelector<HTMLElement>('[data-f="back"]')?.focus({ preventScroll: true });
+  }
+
+  /** Back from Activity, to the link it was opened with. */
+  async leaveActivity() {
+    await this.go('home');
+    document.querySelector<HTMLElement>('[data-f="activity"]')?.focus({ preventScroll: true });
   }
 
   toggleSidebar() {

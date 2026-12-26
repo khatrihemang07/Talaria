@@ -12,7 +12,8 @@
   const app = useApp();
 
   const ready = $derived(!app.loading && !app.error && !app.noEngine);
-  const home = $derived(app.screen === 'home' || !app.places.includes(app.screen));
+  const activity = $derived(app.screen === 'activity');
+  const home = $derived(!activity && (app.screen === 'home' || !app.places.includes(app.screen)));
   const ui = $derived(home ? undefined : app.ui(app.screen));
   const view = $derived(
     ui && app.isOn(app.screen) && !app.broken[app.screen]
@@ -28,7 +29,13 @@
     app.handled.filter((h) => app.isOn(h.module)).map((h) => h.message).join(' '),
   );
   const title = $derived(
-    app.noEngine ? 'Talaria' : home ? longDate(app.now.date) : app.nameOf(app.screen),
+    app.noEngine || app.outdated
+      ? 'Talaria'
+      : activity
+        ? 'Activity'
+        : home
+          ? longDate(app.now.date)
+          : app.nameOf(app.screen),
   );
   const count = $derived(
     !ready ? '' : home ? (waiting ? `${waiting} waiting` : '') : (view?.count ?? ''),
@@ -122,6 +129,11 @@
   <div class="gutter" data-tauri-drag-region>
   <div class="bin" data-tauri-drag-region>
     <header class="head" class:stacked data-tauri-drag-region>
+      {#if activity}
+        <button type="button" class="ibtn backbtn" aria-label="Back to Home" data-f="back" onclick={() => app.leaveActivity()}>
+          <Icon name="back" />
+        </button>
+      {/if}
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
       {#if filters}

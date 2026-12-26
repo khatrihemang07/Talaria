@@ -107,3 +107,45 @@ body.is-phone .set:has(> .tile) .l {
 .banner .actions .btn.plain {
   color: var(--text);
 }
+
+/* Activity. */
+.afilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.afilters input.field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+}
+body.is-phone .afilters select.field {
+  flex: 1 1 140px;
+  max-width: none;
+}
+/* Kept in place by the page itself, in every engine. */
+#scroll:has(.activitypage) {
+  overflow-anchor: none;
+}
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 4px;
+}
+.row.still {
+  cursor: default;
+}
+.row.still:hover {
+  background: none;
+}
+.row.still:active {
+  filter: none;
+}
+.head .backbtn {
+  width: var(--edge);
+  min-width: var(--edge);
+  margin-left: calc(-1 * var(--edge));
+  margin-right: -12px;
+  padding: 0;
+}
