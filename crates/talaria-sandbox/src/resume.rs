@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::{Type, Types};
-use talaria_core::{
-    AppError, Change, Figure, HomeContribution, Manifest, Module, ModuleContext,
-};
+use talaria_core::{AppError, Change, Figure, HomeContribution, Manifest, Module, ModuleContext};
 
 use crate::support::{self, Journal};
 
