@@ -17,6 +17,8 @@ use crate::{ai, files, html};
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
 const IMAGE_BUDGET: usize = 9 * 1024 * 1024;
+/// And the most its documents weigh together: an older mail beyond it is shown as plain text.
+const DOCUMENT_BUDGET: usize = 12 * 1024 * 1024;
 
 pub(crate) fn name_of(person: &MailPerson) -> &str {
     if person.name.is_empty() {
@@ -77,7 +79,11 @@ pub(crate) fn who(letters: &[Letter], me: &str) -> String {
     if people.is_empty() {
         add(
             &mut people,
-            &letters.first().map(|l| l.head.from.clone()).into_iter().collect::<Vec<_>>(),
+            &letters
+                .first()
+                .map(|l| l.head.from.clone())
+                .into_iter()
+                .collect::<Vec<_>>(),
             "",
         );
     }
@@ -86,10 +92,11 @@ pub(crate) fn who(letters: &[Letter], me: &str) -> String {
 
 /// A sender and a subject, as Activity names a conversation.
 pub(crate) fn about(letters: &[Letter], me: &str) -> String {
-    let from = letters.iter().rev().find(|l| !l.mine(me)).map_or_else(
-        || who(letters, me),
-        |l| name_of(&l.head.from).to_string(),
-    );
+    let from = letters
+        .iter()
+        .rev()
+        .find(|l| !l.mine(me))
+        .map_or_else(|| who(letters, me), |l| name_of(&l.head.from).to_string());
     let subject = letters.first().map(|l| l.head.subject.as_str());
     format!("{from}, {}", subject.unwrap_or_default())
 }
@@ -153,22 +160,23 @@ fn any(letters: &[Letter], label: &str) -> bool {
     letters.iter().any(|l| l.has(label))
 }
 
-fn visible(part: &&Part) -> bool {
-    !part.inline
-}
-
 fn row(run: &Run, id: &str, letters: &[Letter], me: &str, failed: &HashSet<String>) -> MailRow {
     let last = letters.last();
     MailRow {
         id: id.into(),
         who: who(letters, me),
-        subject: letters.first().map(|l| l.head.subject.clone()).unwrap_or_default(),
+        subject: letters
+            .first()
+            .map(|l| l.head.subject.clone())
+            .unwrap_or_default(),
         snippet: last.map(|l| l.head.snippet.clone()).unwrap_or_default(),
         at: last.map(|l| moment(run, l.at)).unwrap_or_default(),
         unread: any(letters, "UNREAD"),
         in_inbox: any(letters, "INBOX"),
         count: u32::try_from(letters.len()).unwrap_or(u32::MAX),
-        files: letters.iter().any(|l| l.head.files.iter().any(|p| !p.inline)),
+        files: letters
+            .iter()
+            .any(|l| l.head.files.iter().any(|p| !p.inline)),
         unsent: letters.iter().any(|l| failed.contains(&l.id)),
     }
 }
@@ -222,6 +230,7 @@ fn delivery(entry: Option<&Entry>) -> MailDelivery {
         Some(e) if e.state == "failed" => MailDelivery::Failed {
             reason: e.payload.reason.clone(),
         },
+        Some(e) if e.state == "sent" => MailDelivery::Sent,
         Some(e) if e.state == "queued" && e.tries == 0 && e.due > wall() => MailDelivery::Waiting,
         Some(_) => MailDelivery::Sending,
     }
@@ -307,17 +316,22 @@ fn document(letter: &Letter, kept: &Kept, budget: &mut usize) -> (Option<String>
 pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppError> {
     let letters = run.db(|db| store::thread(db, id))?;
     let (Some(first), Some(_)) = (letters.first(), letters.last()) else {
-        return Err(AppError::not_found("That conversation is not here any more."));
+        return Err(AppError::not_found(
+            "That conversation is not here any more.",
+        ));
     };
     let me = run.known_address().unwrap_or_default();
     let outbox = run.db(store::outbox)?;
     let busy = run.memory(|m| m.busy.clone())?;
     let mut budget = IMAGE_BUDGET;
+    let mut room = DOCUMENT_BUDGET;
     let mut messages = Vec::new();
     // Newest first, so that they get their images.
     for letter in letters.iter().rev() {
         let kept = kept(run, &letter.id)?;
         let (html, images) = document(letter, &kept, &mut budget);
+        let html = html.filter(|h| h.len() <= room);
+        room -= html.as_ref().map_or(0, String::len);
         let send = outbox
             .iter()
             .find(|e| e.kind == "send" && e.target == letter.id);
@@ -336,7 +350,7 @@ pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppE
                 .head
                 .files
                 .iter()
-                .filter(visible)
+                .filter(|p| !p.inline)
                 .map(|p| file(run, &letter.id, p, &kept, &busy))
                 .collect(),
             delivery: delivery(send),
@@ -388,7 +402,9 @@ fn when(run: &Run, at: i64) -> String {
         "Yesterday".into()
     } else {
         let month = date.get(5..7).and_then(|m| m.parse::<usize>().ok());
-        let month = month.and_then(|m| MONTHS.get(m.checked_sub(1)?)).unwrap_or(&"");
+        let month = month
+            .and_then(|m| MONTHS.get(m.checked_sub(1)?))
+            .unwrap_or(&"");
         let number = date.get(8..10).unwrap_or_default().trim_start_matches('0');
         format!("{number} {month}")
     }
@@ -428,7 +444,10 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
                 .map(|(id, letters)| FreshRow {
                     item: ItemRef::new("mail", id.as_str()),
                     title: who(letters, &me),
-                    subtitle: letters.first().map(|l| l.head.subject.clone()).unwrap_or_default(),
+                    subtitle: letters
+                        .first()
+                        .map(|l| l.head.subject.clone())
+                        .unwrap_or_default(),
                     when: letters.last().map(|l| when(run, l.at)).unwrap_or_default(),
                 })
                 .collect(),

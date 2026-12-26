@@ -115,7 +115,7 @@ fn letters_where(db: &Connection, sql: &str, value: &str) -> rusqlite::Result<Ve
 pub(crate) fn thread(db: &Connection, id: &str) -> rusqlite::Result<Vec<Letter>> {
     letters_where(
         db,
-        "SELECT id, thread, at, labels, head, body FROM mail WHERE thread = ?1 ORDER BY at, id",
+        "SELECT id, thread, at, labels, head, body FROM mail WHERE thread = ?1 ORDER BY at, rowid",
         id,
     )
 }
@@ -133,7 +133,7 @@ pub(crate) fn one(db: &Connection, id: &str) -> rusqlite::Result<Option<Letter>>
 pub(crate) fn heads(db: &Connection) -> rusqlite::Result<Vec<Letter>> {
     letters_where(
         db,
-        "SELECT id, thread, at, labels, head, '' FROM mail WHERE ?1 = '' ORDER BY at, id",
+        "SELECT id, thread, at, labels, head, '' FROM mail WHERE ?1 = '' ORDER BY at, rowid",
         "",
     )
 }
@@ -187,7 +187,7 @@ pub(crate) struct Entry {
     /// Milliseconds since 1970.
     pub due: i64,
     pub tries: u32,
-    /// `queued`, `sending` or `failed`.
+    /// `queued`, `sending`, `failed`, or `sent` when Gmail took it and it has not been seen yet.
     pub state: String,
 }
 
@@ -206,13 +206,26 @@ pub(crate) struct Payload {
     pub in_reply_to: String,
     #[serde(default)]
     pub reason: String,
+    /// The draft the mail is sent from, and the conversation Gmail put it in.
+    #[serde(default)]
+    pub draft: String,
+    #[serde(default)]
+    pub gmail_thread: String,
+    /// A draft was asked for, so one may be there.
+    #[serde(default)]
+    pub drafting: bool,
+    /// Sending was asked for and the answer is not known.
+    #[serde(default)]
+    pub unknown: bool,
+    /// When it was first sent, in milliseconds on the engine's clock.
+    #[serde(default)]
+    pub since: i64,
 }
 
 /// The outbox, in the order it was filled.
 pub(crate) fn outbox(db: &Connection) -> rusqlite::Result<Vec<Entry>> {
-    let mut statement = db.prepare(
-        "SELECT id, kind, target, payload, due, tries, state FROM outbox ORDER BY id",
-    )?;
+    let mut statement =
+        db.prepare("SELECT id, kind, target, payload, due, tries, state FROM outbox ORDER BY id")?;
     let entries = statement.query_map([], |r| {
         Ok(Entry {
             id: r.get(0)?,
@@ -257,6 +270,30 @@ pub(crate) fn update(db: &Connection, entry: &Entry) -> rusqlite::Result<()> {
 
 pub(crate) fn remove(db: &Connection, id: i64) -> rusqlite::Result<()> {
     db.execute("DELETE FROM outbox WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// The mail Talaria wrote that `entry` sends, among those of its conversation: by its marks, or
+/// else the newest sent after we asked.
+fn arrived(letters: &[Letter], ours: &str, since: i64) -> bool {
+    letters
+        .iter()
+        .filter(|l| l.has("SENT"))
+        .any(|l| l.head.message_id == ours || l.head.ours == ours || l.at >= since - 60_000)
+}
+
+/// Lets go of the copy of a mail that Gmail took without saying so, once it is there.
+pub(crate) fn settle(db: &Connection, id: &str, letters: &[Letter]) -> rusqlite::Result<()> {
+    for entry in outbox(db)? {
+        if entry.state != "sent" || entry.payload.gmail_thread != id {
+            continue;
+        }
+        let ours = one(db, &entry.target)?.map(|l| l.head.message_id);
+        if ours.is_none_or(|ours| arrived(letters, &ours, entry.payload.since)) {
+            db.execute("DELETE FROM mail WHERE id = ?1", [&entry.target])?;
+            remove(db, entry.id)?;
+        }
+    }
     Ok(())
 }
 

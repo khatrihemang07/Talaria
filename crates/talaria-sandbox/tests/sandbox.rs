@@ -263,6 +263,8 @@ fn a_google_account_can_be_disconnected_and_connected_again() {
     let state =
         || query(&engine, "mail", "list", Value::Null)["mailbox"]["status"]["state"].clone();
     assert_eq!(state(), "disconnected");
+    let empty = query(&engine, "mail", "list", json!({"filter": "all"}));
+    assert_eq!(empty["rows"], json!([]));
     let web = try_act(
         &engine,
         "mail",

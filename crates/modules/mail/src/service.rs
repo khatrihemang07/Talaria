@@ -1,6 +1,5 @@
 //! The seam between Mail and a mailbox: Gmail, or the invented one of the Sandbox.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -62,6 +61,9 @@ pub(crate) struct Head {
     pub snippet: String,
     /// The `Message-ID` header.
     pub message_id: String,
+    /// The `Message-ID` Talaria gave it, kept in a header of ours should Gmail replace it.
+    #[serde(default)]
+    pub ours: String,
     pub references: String,
     pub files: Vec<Part>,
 }
@@ -125,14 +127,24 @@ pub(crate) trait Service: Send + Sync {
     fn history(&self, since: &str) -> Result<Option<History>, Fault>;
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault>;
     fn mark_read(&self, messages: &[String]) -> Result<(), Fault>;
-    /// Sends a mail, giving its id and its conversation's.
-    fn send(&self, raw: &[u8], thread: Option<&str>) -> Result<(String, String), Fault>;
-    /// The mail sent with this `Message-ID`.
-    fn find_sent(&self, message_id: &str) -> Result<Option<(String, String)>, Fault>;
+    /// The name its mails are from, as read when signing in; empty when there is none.
+    fn name(&self) -> String;
+    /// Keeps a mail as a draft, giving the draft's id and its conversation's.
+    fn draft_create(&self, raw: &[u8], thread: Option<&str>) -> Result<(String, String), Fault>;
+    /// The draft of a mail of ours, by its `Message-ID`, and its conversation.
+    fn draft_find(
+        &self,
+        message_id: &str,
+        thread: Option<&str>,
+    ) -> Result<Option<(String, String)>, Fault>;
+    /// Sends a draft, which deletes it: the mail's id and conversation. `None` when there is no
+    /// such draft.
+    fn draft_send(&self, draft: &str) -> Result<Option<(String, String)>, Fault>;
+    fn draft_delete(&self, draft: &str) -> Result<(), Fault>;
     /// The content of a part.
     fn part(&self, message: &str, part: &Part) -> Result<Vec<u8>, Fault>;
-    /// The content of a web image; `None` leaves it to be fetched from the web.
-    fn image(&self, url: &str) -> Option<Option<Vec<u8>>> {
+    /// The content of a web image of a local mailbox, which never goes to the web.
+    fn image(&self, url: &str) -> Option<Vec<u8>> {
         let _ = url;
         None
     }
@@ -143,6 +155,3 @@ pub(crate) trait Service: Send + Sync {
     /// Starts the invented mailbox over.
     fn reset(&self) {}
 }
-
-/// Makes the service of one start, which keeps its secrets in the module's folder.
-pub(crate) type Source = Arc<dyn Fn(&Path) -> Arc<dyn Service> + Send + Sync>;

@@ -78,7 +78,10 @@ pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send 
 
 /// One check, with what it means for the status. `false` when it did not work.
 pub(crate) fn check_now(run: &Run) -> bool {
-    let worked = match check(run) {
+    let _ = run.memory(|m| m.checking = true);
+    let result = check(run);
+    let _ = run.memory(|m| m.checking = false);
+    let worked = match result {
         Ok(()) => {
             let at = run.now().to_string();
             let _ = run.set_meta("checked_at", Some(&at));
@@ -208,6 +211,7 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
                 store::put(&all, letter, load)?;
             }
         }
+        store::settle(&all, id, &letters)?;
         for entry in store::outbox(&all)? {
             match entry.kind.as_str() {
                 "archive" if entry.target == id => store::label(&all, id, "INBOX", false)?,
@@ -232,10 +236,11 @@ fn prune(run: &Run, keep: Option<&BTreeSet<String>>) -> Result<(), AppError> {
     let held = run.db(|db| {
         let waiting: HashSet<String> = store::outbox(db)?
             .into_iter()
-            .flat_map(|e| [e.target, e.payload.thread])
+            .flat_map(|e| [e.target, e.payload.thread, e.payload.gmail_thread])
             .collect();
-        let mut statement =
-            db.prepare("SELECT thread, MAX(at) FROM mail WHERE id NOT LIKE 'local-%' GROUP BY thread")?;
+        let mut statement = db.prepare(
+            "SELECT thread, MAX(at) FROM mail WHERE id NOT LIKE 'local-%' GROUP BY thread",
+        )?;
         let threads = statement
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -263,6 +268,6 @@ mod tests {
     fn a_wall_clock_that_ran_ahead_means_the_mac_slept() {
         assert!(!woke(Duration::from_secs(2), Duration::from_secs(1)));
         assert!(woke(Duration::from_hours(1), Duration::from_secs(1)));
-        assert!(!woke(Duration::from_secs(0), Duration::from_secs(60)));
+        assert!(!woke(Duration::from_secs(0), Duration::from_mins(1)));
     }
 }

@@ -24,7 +24,9 @@ fn body(doc: &str) -> &str {
 
 #[test]
 fn the_policy_is_first_and_allows_nothing_from_outside() {
-    let doc = doc("<html><head><title>x</title></head><body><img src=\"https://t.example/p.gif\"><p>Hi</p></body></html>");
+    let doc = doc(
+        "<html><head><title>x</title></head><body><img src=\"https://t.example/p.gif\"><p>Hi</p></body></html>",
+    );
     assert!(doc.starts_with(
         "<!doctype html><html data-dm=\"native\"><head><meta http-equiv=\"Content-Security-Policy\""
     ));
@@ -63,8 +65,22 @@ fn every_kind_of_image_is_found_once() {
     assert!(!without_links.contains("a.example"), "{without_links}");
     assert!(shown.contains("<a href=\"https://a.example/x.png\">"));
     let blocked = doc(html);
-    for bad in ["src=\"http", "url(http", "url('http", "background=\"http", "src=\"//"] {
-        assert!(!body(&blocked).replace("data-blocked-", "x-").replace("x-src=\"", "x=\"").replace("x-srcset=\"", "x=\"").replace("x-background=\"", "x=\"").contains(bad), "{bad}");
+    for bad in [
+        "src=\"http",
+        "url(http",
+        "url('http",
+        "background=\"http",
+        "src=\"//",
+    ] {
+        assert!(
+            !body(&blocked)
+                .replace("data-blocked-", "x-")
+                .replace("x-src=\"", "x=\"")
+                .replace("x-srcset=\"", "x=\"")
+                .replace("x-background=\"", "x=\"")
+                .contains(bad),
+            "{bad}"
+        );
     }
 }
 
@@ -99,14 +115,26 @@ fn hostile_mail_cannot_get_a_tag_past_the_stripping() {
         ] {
             assert!(!body.contains(bad), "{html} gave {body}");
         }
-        assert_eq!(doc.matches("http-equiv=\"Content-Security-Policy\"").count(), 1);
+        assert_eq!(
+            doc.matches("http-equiv=\"Content-Security-Policy\"")
+                .count(),
+            1
+        );
         assert!(doc.ends_with("</body></html>"));
     }
 }
 
 #[test]
+fn a_repeated_attribute_counts_once() {
+    let doc = doc("<img src=\"cid:a\" SRC=\"https://a.example/x.png\">");
+    assert!(!doc.contains("a.example"), "{doc}");
+}
+
+#[test]
 fn a_mails_own_styles_stay_and_a_fragment_is_wrapped() {
-    let doc = doc("<html><head><meta charset=latin1><style>p{color:red}</style></head><body><p>hi</p></body></html>");
+    let doc = doc(
+        "<html><head><meta charset=latin1><style>p{color:red}</style></head><body><p>hi</p></body></html>",
+    );
     assert!(body(&doc).contains("<style>p{color:red}</style><p>hi</p>"));
     assert!(!doc.contains("latin1"));
 }
@@ -145,8 +173,14 @@ fn a_percent_cell_cannot_collapse_the_mail() {
 #[test]
 fn a_mail_without_colours_is_darkened_natively() {
     assert_eq!(mode("<p>Hi,</p><blockquote>quote</blockquote>"), "native");
-    assert_eq!(mode("<p style=\"margin:0\">x</p><a href=\"https://x.example\">l</a>"), "native");
-    assert_eq!(mode("<p style=\"color:inherit;background:transparent\">x</p>"), "native");
+    assert_eq!(
+        mode("<p style=\"margin:0\">x</p><a href=\"https://x.example\">l</a>"),
+        "native"
+    );
+    assert_eq!(
+        mode("<p style=\"color:inherit;background:transparent\">x</p>"),
+        "native"
+    );
 }
 
 #[test]
@@ -182,13 +216,19 @@ fn a_mail_designed_dark_is_kept() {
 
 #[test]
 fn only_the_body_colours_are_taken_and_a_mail_cannot_set_our_root() {
-    let doc = doc("<html data-dm=\"keep\"><body data-dm=\"keep\" bgcolor=\"#101010\" style=\"color: #eee; margin: 9px; background: url(https://a.example/x)\"><p>x</p></body></html>");
-    assert!(doc.contains("<body style=\"background-color:#101010;color:#eee\">"), "{doc}");
+    let doc = doc(
+        "<html data-dm=\"keep\"><body data-dm=\"keep\" bgcolor=\"#101010\" style=\"color: #eee; margin: 9px; background: url(https://a.example/x)\"><p>x</p></body></html>",
+    );
+    assert!(
+        doc.contains("<body style=\"background-color:#101010;color:#eee\">"),
+        "{doc}"
+    );
     assert_eq!(doc.matches("data-dm=").count(), 1);
 }
 
 #[test]
 fn plain_words_come_out_of_html() {
-    let html = "<style>p{}</style><h1>Title</h1><p>Hello&nbsp;there,\n   friend.</p><div>One<br>Two</div>";
+    let html =
+        "<style>p{}</style><h1>Title</h1><p>Hello&nbsp;there,\n   friend.</p><div>One<br>Two</div>";
     assert_eq!(text_of(html), "Title\n\nHello there, friend.\n\nOne\nTwo");
 }

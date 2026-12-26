@@ -1,11 +1,12 @@
 //! What the host provides.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::service::Source;
+use crate::google::Google;
+use crate::service::Service;
 
 /// The time, as the host tells it.
 #[derive(Clone)]
@@ -67,38 +68,86 @@ impl Default for Pace {
 /// Opens a web page in the engine's browser.
 pub type Opener = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// Marks a saved file as downloaded; `false` when it could not.
+pub type Marker = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// Whether an image may be fetched from an address.
 pub type Reach = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
+
+#[derive(Clone)]
+enum Account {
+    Google(Endpoints, Opener),
+    #[cfg(feature = "invented")]
+    Invented(Arc<crate::invented::Invented>),
+}
 
 /// Everything [`crate::Mail`] needs from its host.
 #[derive(Clone)]
 pub struct Setup {
-    pub(crate) source: Source,
+    account: Account,
     pub(crate) documents: PathBuf,
     pub(crate) clock: Clock,
     pub(crate) pace: Pace,
     pub(crate) reach: Reach,
+    pub(crate) mark: Marker,
 }
 
 impl Setup {
-    /// The invented mailbox of the Sandbox. Files are saved to `documents`.
-    #[cfg(feature = "invented")]
-    pub fn invented(documents: PathBuf, clock: Clock) -> Self {
-        let mailbox = Arc::new(crate::invented::Invented::new((clock.now)()));
+    /// Gmail. Files are saved to `documents`; `open` shows Google's page in the browser.
+    pub fn google(documents: PathBuf, clock: Clock, open: Opener) -> Self {
         Self::new(
-            Arc::new(move |_| mailbox.clone()),
+            Account::Google(Endpoints::default(), open),
             documents,
             clock,
         )
     }
 
-    pub(crate) fn new(source: Source, documents: PathBuf, clock: Clock) -> Self {
+    /// Another Google, for tests.
+    #[must_use]
+    pub fn endpoints(mut self, endpoints: Endpoints) -> Self {
+        match &mut self.account {
+            Account::Google(held, _) => *held = endpoints,
+            #[cfg(feature = "invented")]
+            Account::Invented(_) => {}
+        }
+        self
+    }
+
+    /// The invented mailbox of the Sandbox. Files are saved to `documents`.
+    #[cfg(feature = "invented")]
+    pub fn invented(documents: PathBuf, clock: Clock) -> Self {
+        let mailbox = Arc::new(crate::invented::Invented::new((clock.now)()));
+        Self::new(Account::Invented(mailbox), documents, clock)
+    }
+
+    /// The mailbox of one start, which keeps its secrets in `dir`.
+    pub(crate) fn service(&self, dir: &Path) -> Arc<dyn Service> {
+        match &self.account {
+            Account::Google(endpoints, open) => Arc::new(Google::new(
+                dir,
+                endpoints.clone(),
+                open.clone(),
+                self.pace.sign_in,
+            )),
+            #[cfg(feature = "invented")]
+            Account::Invented(mailbox) => mailbox.clone(),
+        }
+    }
+
+    /// Whether the mailbox is the invented one.
+    #[cfg(feature = "invented")]
+    pub(crate) fn invented_mailbox(&self) -> bool {
+        matches!(self.account, Account::Invented(_))
+    }
+
+    fn new(account: Account, documents: PathBuf, clock: Clock) -> Self {
         Self {
-            source,
+            account,
             documents,
             clock,
             pace: Pace::default(),
             reach: Arc::new(crate::images::public),
+            mark: Arc::new(crate::files::quarantine),
         }
     }
 
@@ -106,6 +155,13 @@ impl Setup {
     #[must_use]
     pub fn pace(mut self, pace: Pace) -> Self {
         self.pace = pace;
+        self
+    }
+
+    /// Another way of marking saved files.
+    #[must_use]
+    pub fn mark(mut self, mark: Marker) -> Self {
+        self.mark = mark;
         self
     }
 
