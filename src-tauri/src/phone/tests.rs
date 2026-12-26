@@ -1,26 +1,15 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
 
 use talaria_core::{Device, ErrorCode, Now, Platform};
 
 use super::*;
 
-/// How the Mac is answering.
-#[derive(Default, PartialEq)]
-enum Line {
-    #[default]
-    Up,
-    Away,
-    Slow,
-}
-
 /// The Mac: its settings differ from the phone's defaults everywhere.
 #[derive(Default)]
 struct Mac {
     paired: bool,
-    line: Line,
+    away: bool,
     removed: bool,
     asked: Mutex<Vec<(String, Value)>>,
 }
@@ -36,16 +25,13 @@ impl Remote for &'static Mac {
         CompanionStatus {
             paired: self.paired,
             engine_name: (self.paired || self.removed).then(|| "Example Mac".into()),
-            reachable: self.line != Line::Away,
+            reachable: !self.away,
             removed: self.removed,
         }
     }
     fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
-        if self.line == Line::Away {
+        if self.away {
             return Err(AppError::new(ErrorCode::Unreachable, "Away."));
-        }
-        if self.line == Line::Slow {
-            std::thread::sleep(Duration::from_millis(200));
         }
         self.asked.lock().unwrap().push((method.into(), params));
         Ok(mac_settings())
@@ -92,8 +78,6 @@ fn phone(mac: Mac, sandbox: bool) -> (Phone<&'static Mac>, &'static Mac, tempfil
         name: "Example phone".into(),
         sandbox,
         scan: Box::new(|| Ok("talaria://pair?v=1".into())),
-        checking: Box::new(|| {}),
-        patience: Duration::from_millis(20),
     };
     (phone, mac, folder)
 }
@@ -164,7 +148,7 @@ fn a_patch_is_split_and_the_theme_never_reaches_the_mac() {
 #[test]
 fn the_theme_can_be_changed_while_the_mac_is_away() {
     let away = Mac {
-        line: Line::Away,
+        away: true,
         ..paired()
     };
     let (phone, _, _folder) = phone(away, false);
@@ -177,7 +161,7 @@ fn the_theme_can_be_changed_while_the_mac_is_away() {
 #[test]
 fn a_change_the_mac_cannot_make_leaves_the_phones_alone() {
     let away = Mac {
-        line: Line::Away,
+        away: true,
         ..paired()
     };
     let (phone, _, _folder) = phone(away, false);
@@ -199,24 +183,6 @@ fn only_pairing_links_are_passed_on() {
         *mac.asked.lock().unwrap(),
         vec![("pair_link".to_string(), json!("talaria://pair?v=1"))]
     );
-}
-
-#[test]
-fn the_interface_is_told_when_a_change_is_slow_to_be_answered() {
-    let slow = Mac {
-        line: Line::Slow,
-        ..paired()
-    };
-    let (mut phone, _, _folder) = phone(slow, false);
-    let told = Arc::new(AtomicUsize::new(0));
-    let count = Arc::clone(&told);
-    phone.checking = Box::new(move || {
-        count.fetch_add(1, Ordering::SeqCst);
-    });
-    phone.call("home", Value::Null).unwrap();
-    assert_eq!(told.load(Ordering::SeqCst), 0);
-    phone.call("undo", Value::Null).unwrap();
-    assert_eq!(told.load(Ordering::SeqCst), 1);
 }
 
 #[test]
