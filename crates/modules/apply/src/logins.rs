@@ -152,25 +152,27 @@ impl Vault {
     }
 }
 
-/// The default password when it is long enough; else its first three characters put in again
-/// before the `@`. The reasons never hold the password.
+/// The longest password made: no site's form asks for more.
+const LONGEST: usize = 64;
+
+/// The default password when it is long enough; else its first three characters are put in again
+/// before the `@`, as often as it takes. The reasons never hold the password.
 pub(crate) fn lengthened(password: &str, length: usize) -> Result<String, String> {
     let count = password.chars().count();
     if count >= length {
         return Ok(password.into());
     }
-    let cannot = || {
+    let first: String = password.chars().take(3).collect();
+    let at = password.find('@').filter(|at| *at > 0 && length <= LONGEST);
+    let at = at.ok_or_else(|| {
         format!(
             "The site asks for {length} characters and the default password cannot be made \
              that long."
         )
-    };
-    let at = password.find('@').ok_or_else(cannot)?;
-    let first: String = password.chars().take(3).collect();
-    if count + first.chars().count() < length {
-        return Err(cannot());
-    }
-    Ok(format!("{}{first}{}", &password[..at], &password[at..]))
+    })?;
+    let times = (length - count).div_ceil(first.chars().count());
+    let (before, after) = password.split_at(at);
+    Ok(format!("{before}{}{after}", first.repeat(times)))
 }
 
 #[cfg(test)]
@@ -226,7 +228,12 @@ mod tests {
             lengthened("abcX@123456", 14).as_deref(),
             Ok("abcXabc@123456")
         );
-        for (password, length) in [("abcX@123456", 15), ("abcX123456", 12)] {
+        // As often as it takes.
+        assert_eq!(
+            lengthened("abcX@123456", 15).as_deref(),
+            Ok("abcXabcabc@123456")
+        );
+        for (password, length) in [("abcX@123456", 65), ("abcX123456", 12)] {
             let reason = lengthened(password, length).err().unwrap_or_default();
             assert!(!reason.is_empty() && !reason.contains("abc"), "{reason}");
         }
