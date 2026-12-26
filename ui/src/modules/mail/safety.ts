@@ -94,15 +94,16 @@ export function forget() {
   }
 }
 
-/** Long enough after the second frame that a paint still going on has been felt. */
-const SETTLED = 500;
-
 /**
- * Run once a paint has really happened: two frames, and then a timer. Painting that stalls holds
- * back the next frame and the timer alike, so until then the mail stays noted.
+ * How long after the second frame a mail stays noted. A paint that stalls does not always hold
+ * back the next frame or a timer, so nothing says it is over: this is long enough for someone
+ * facing a stopped screen to have quit instead.
  */
+export const settle = { ms: 10_000 };
+
+/** Run once a mail has had its two frames and nobody has had to quit since. */
 export function whenPainted(run: () => void) {
-  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(run, SETTLED)));
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(run, settle.ms)));
 }
 
 recover();

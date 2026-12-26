@@ -112,7 +112,8 @@ describe('a hostile mail', () => {
     expect(page.querySelector('div')!.style.position).toBe('');
   });
 
-  it('reads a very deep mail without failing', () => {
+  // jsdom's parser takes seconds over this nesting on a busy machine; browsers do not.
+  it('reads a very deep mail without failing', { timeout: 20_000 }, () => {
     expect(shown(`${'<div>'.repeat(5000)}deep`).html.length).toBeLessThan(20_000);
   });
 

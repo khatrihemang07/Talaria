@@ -484,8 +484,7 @@ describe('replying', () => {
     app.engine.refuse('module_act', 'That could not be discarded.');
     await app.user.click(pane().getByRole('button', { name: 'Edit' }));
     await screen.findByText('That could not be discarded.');
-    const field = () =>
-      pane().getByRole('textbox', { name: 'Your reply' }) as HTMLTextAreaElement;
+    const field = () => pane().getByRole('textbox', { name: 'Your reply' }) as HTMLTextAreaElement;
     await waitFor(() => expect(field().value).toBe('Held words'));
     expect(pane().getByText('Not sent. You took it back.')).toBeTruthy();
     await settle();
@@ -499,8 +498,7 @@ describe('replying', () => {
     await writing(app);
     const release = app.engine.hold('module_act');
     await app.user.click(pane().getByRole('button', { name: 'Edit' }));
-    const field = () =>
-      pane().getByRole('textbox', { name: 'Your reply' }) as HTMLTextAreaElement;
+    const field = () => pane().getByRole('textbox', { name: 'Your reply' }) as HTMLTextAreaElement;
     await app.user.type(field(), ' and more');
     release();
     await new Promise((r) => setTimeout(r, 30));

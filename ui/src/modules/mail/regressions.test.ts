@@ -1,10 +1,10 @@
 /** What a tester found: each case here once went wrong. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine } from '../../test/fake-engine';
 import { ME, mailMessage, mailThread, person } from '../../test/fake-mail';
 import { changes, places, renderApp, settle } from '../../test/render';
-import { drawing, KEY, recover } from './safety';
+import { drawing, KEY, recover, settle as settled } from './safety';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -341,7 +341,13 @@ describe('a mail that stopped Talaria', () => {
     return app;
   }
 
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    settled.ms = 300;
+  });
+  afterAll(() => {
+    settled.ms = 10_000;
+  });
 
   it('is forgotten once drawn', async () => {
     await look();
@@ -381,8 +387,14 @@ describe('a mail that stopped Talaria', () => {
       recover();
     }
     expect(stored().once).toHaveLength(50);
-    expect(Object.values(stored()).flat().every((id) => /^m\d+$/.test(id))).toBe(true);
-    await inMail({ mail: { mailbox: { address: null, status: { state: 'disconnected', reason: null } } } });
+    expect(
+      Object.values(stored())
+        .flat()
+        .every((id) => /^m\d+$/.test(id)),
+    ).toBe(true);
+    await inMail({
+      mail: { mailbox: { address: null, status: { state: 'disconnected', reason: null } } },
+    });
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 });

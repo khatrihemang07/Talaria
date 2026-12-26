@@ -132,21 +132,38 @@ describe('a layout that would take for ever', () => {
     expect(sheetOf(`p { display: ${display} }`)).toBe(''),
   );
 
-  it.each(['none', 'block', 'inline', 'inline-block', 'list-item', 'table', 'table-row', 'table-cell', 'table-header-group'])(
-    'keeps display: %s',
-    (display) => expect(sheetOf(`p { display: ${display} }`)).toContain(`display:${display}`),
+  it.each([
+    'none',
+    'block',
+    'inline',
+    'inline-block',
+    'list-item',
+    'table',
+    'table-row',
+    'table-cell',
+    'table-header-group',
+  ])('keeps display: %s', (display) =>
+    expect(sheetOf(`p { display: ${display} }`)).toContain(`display:${display}`),
   );
 });
 
 describe('an attribute to search through', () => {
-  it.each(['[class*=a] b', '[class~=a] b', '[lang|=a] b', `[class="${'a'.repeat(101)}"]`, '[title] b', '[alt^=a]', 'p:not([title$=a])'])(
-    'leaves out %s',
-    (selector) => expect(sheetOf(`${selector} { color: red }`)).toBe(''),
-  );
+  it.each([
+    '[class*=a] b',
+    '[class~=a] b',
+    '[lang|=a] b',
+    `[class="${'a'.repeat(101)}"]`,
+    '[title] b',
+    '[alt^=a]',
+    'p:not([title$=a])',
+  ])('leaves out %s', (selector) => expect(sheetOf(`${selector} { color: red }`)).toBe(''));
 
-  it.each(['[width]', 'td[width="600"]', 'a[href^="https:"]', '[class$=x]'])('keeps %s', (selector) => {
-    expect(sheetOf(`${selector} { color: red }`)).toContain('color:red');
-  });
+  it.each(['[width]', 'td[width="600"]', 'a[href^="https:"]', '[class$=x]'])(
+    'keeps %s',
+    (selector) => {
+      expect(sheetOf(`${selector} { color: red }`)).toContain('color:red');
+    },
+  );
 
   it('is short wherever a selector can see it', () => {
     const long = 'a'.repeat(1000);
@@ -202,17 +219,23 @@ describe('a paint that would take for ever', () => {
   });
 
   it('brings down sizes said in attributes', () => {
-    const { page } = safeMail('<body><table width="999999" border="999999"><tr><td colspan="99999">x</td></tr></table></body>');
+    const { page } = safeMail(
+      '<body><table width="999999" border="999999"><tr><td colspan="99999">x</td></tr></table></body>',
+    );
     expect(page.querySelector('table')!.getAttribute('width')).toBe('10000');
     expect(page.querySelector('table')!.getAttribute('border')).toBe('10000');
     expect(page.querySelector('td')!.getAttribute('colspan')).toBe('1000');
   });
 
   it('keeps opacity only where little is see-through', () => {
-    const few = safeMail('<body><style>.a{opacity:0.5}</style><p class="a" style="opacity:0.9">x</p></body>');
+    const few = safeMail(
+      '<body><style>.a{opacity:0.5}</style><p class="a" style="opacity:0.9">x</p></body>',
+    );
     expect(few.css).toContain('opacity');
     expect(few.page.querySelector('p')!.style.opacity).toBe('0.9');
-    const many = safeMail(`<body><style>b{opacity:0.9;color:red}</style>${'<b>x</b>'.repeat(300)}<p style="opacity:0.9">y</p></body>`);
+    const many = safeMail(
+      `<body><style>b{opacity:0.9;color:red}</style>${'<b>x</b>'.repeat(300)}<p style="opacity:0.9">y</p></body>`,
+    );
     expect(many.css).not.toContain('opacity');
     expect(many.css).toContain('color:red');
     expect(many.page.querySelector('p')!.style.opacity).toBe('');
@@ -346,10 +369,33 @@ describe('a link that is not what it seems', () => {
     expect(doubtful('https://click.lists.example-mailer.net/x', words)).toBeNull();
   });
 
-  it.each(['bank\u2024example', 'bank\ufe52example', 'bank\u2800.example', 'bank . com', 'Bank. co'])(
-    'still asks under %s',
-    (words) => expect(doubtful('https://evil.example/x', words)).toBe('evil.example'),
+  it.each([
+    'bank\u2024example',
+    'bank\ufe52example',
+    'bank\u2800.example',
+    'bank . com',
+    'Bank. co',
+  ])('still asks under %s', (words) =>
+    expect(doubtful('https://evil.example/x', words)).toBe('evil.example'),
   );
+
+  // Invented newsletters, their links all through a sender's own counting address.
+  it('asks nothing about the links of ordinary newsletters', () => {
+    const go = 'https://click.lists.example-mailer.net/x';
+    const letters = [
+      ['View this mail in your browser', 'Read the recipe', 'Shop now. Ends Sunday', 'Unsubscribe'],
+      ['Acme Inc. careers', 'Help. Contact us', 'Manage preferences for sam@example.com'],
+      ['thanks. see you<br>there', 'the end.<br>now', 'ASP.NET guide', 'a/b README.md'],
+      ['Spring sale: up to 40% off.<br>Today only', 'Download the app', 'Privacy | Terms'],
+      ['<b>New.</b> <i>In store</i>', 'Order no. 4821', 'Version 2.0 is here!', 'e.g. this one'],
+    ];
+    const ask = vi.fn();
+    for (const words of letters.flat()) {
+      const { page } = safeMail(`<body><a href="${go}">${words}</a></body>`);
+      followLink(go, seen(page.querySelector('a')!), ask, () => {});
+    }
+    expect(ask).not.toHaveBeenCalled();
+  });
 
   it('compares the whole host where anyone can have a name under it', () => {
     expect(doubtful('https://evil.github.io/', 'bank.github.io')).toBe('evil.github.io');

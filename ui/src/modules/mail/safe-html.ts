@@ -37,7 +37,14 @@ const VALUE_MAX = 1_000;
 const MATCHED_MAX = 200;
 const ELEMENTS_MAX = 12_000;
 const SIZES = new Set([
-  'width', 'height', 'border', 'cellpadding', 'cellspacing', 'colspan', 'rowspan', 'span',
+  'width',
+  'height',
+  'border',
+  'cellpadding',
+  'cellspacing',
+  'colspan',
+  'rowspan',
+  'span',
 ]);
 /** Attributes that say how large: a number past the limit is brought down to it. */
 function sized(name: string, value: string) {
@@ -101,8 +108,27 @@ const FONT_MAX = 200;
 const STOPS_MAX = 8;
 /** Pixels to one of each unit, roughly: enough to say what is past the limit. */
 const UNITS: Record<string, number> = {
-  '': 1, px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 38, mm: 4, q: 1, em: 16, rem: 16, ex: 8, ch: 8,
-  '%': 1, vw: 10, vh: 10, vmin: 10, vmax: 10, deg: 1, turn: 360, rad: 58, grad: 1,
+  '': 1,
+  px: 1,
+  pt: 4 / 3,
+  pc: 16,
+  in: 96,
+  cm: 38,
+  mm: 4,
+  q: 1,
+  em: 16,
+  rem: 16,
+  ex: 8,
+  ch: 8,
+  '%': 1,
+  vw: 10,
+  vh: 10,
+  vmin: 10,
+  vmax: 10,
+  deg: 1,
+  turn: 360,
+  rad: 58,
+  grad: 1,
 };
 const NUMBER = /(\d*\.?\d+(?:e[+-]?\d+)?)(%|[a-z]*)/gi;
 
@@ -151,7 +177,8 @@ function allowed(name: string, value: string): boolean {
   if (name.startsWith('background')) {
     if (layers(value).length > 1) return false;
     if (name === 'background-image' && /\(/.test(rest) && !plainGradient(value)) return false;
-    if (name === 'background-image' && /gradient/i.test(rest) && !plainGradient(value)) return false;
+    if (name === 'background-image' && /gradient/i.test(rest) && !plainGradient(value))
+      return false;
   }
   if (name === 'list-style-image' && /gradient/i.test(rest)) return false;
   if (name === 'display') return DISPLAY.test(value);
@@ -460,8 +487,7 @@ function dress(from: Element, to: HTMLElement) {
     if (ATTRIBUTES.has(name)) {
       const most = name === 'alt' || name === 'title' ? VALUE_MAX : MATCHED_MAX;
       to.setAttribute(name, SIZES.has(name) ? sized(name, value) : value.slice(0, most));
-    }
-    else if (name === 'type' && /^(ol|ul|li)$/.test(to.localName)) to.setAttribute(name, value);
+    } else if (name === 'type' && /^(ol|ul|li)$/.test(to.localName)) to.setAttribute(name, value);
     else if (name === 'background' && DATA_IMAGE.test(value)) to.setAttribute(name, value);
     else if (name === 'role' && /^(presentation|none)$/.test(value)) to.setAttribute(name, value);
   }
