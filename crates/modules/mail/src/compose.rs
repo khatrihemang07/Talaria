@@ -122,19 +122,19 @@ fn mailboxes(people: &[MailPerson]) -> String {
 }
 
 /// The whole mail, as Gmail takes it. Gmail adds the date.
-pub(crate) fn message(from: &str, letter: &Letter, payload: &Payload) -> Vec<u8> {
+pub(crate) fn message(from: &MailPerson, letter: &Letter, payload: &Payload) -> Vec<u8> {
     let mut out = format!(
         "From: {}\r\nTo: {}\r\n",
-        one_line(from),
+        mailbox(from),
         mailboxes(&payload.to)
     );
     if !payload.cc.is_empty() {
         out += &format!("Cc: {}\r\n", mailboxes(&payload.cc));
     }
     out += &format!(
-        "Subject: {}\r\nMessage-ID: {}\r\n",
+        "Subject: {}\r\nMessage-ID: {id}\r\nX-Talaria-Id: {id}\r\n",
         encoded(&one_line(&letter.head.subject)),
-        one_line(&letter.head.message_id)
+        id = one_line(&letter.head.message_id)
     );
     if !payload.in_reply_to.is_empty() {
         out += &format!("In-Reply-To: {}\r\n", one_line(&payload.in_reply_to));
@@ -195,7 +195,7 @@ mod tests {
             }],
             ..Payload::default()
         };
-        let raw = String::from_utf8(message("sam@example.com", &letter, &payload)).unwrap_or_default();
+        let raw = String::from_utf8(message(&payload.to[0], &letter, &payload)).unwrap_or_default();
         assert!(!raw.contains("\r\nBcc"), "{raw}");
     }
 }

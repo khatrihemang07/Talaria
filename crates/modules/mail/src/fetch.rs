@@ -201,7 +201,8 @@ fn save(run: &Run, mail: &str, id: &str) {
 
 /// Puts a held file into Documents and remembers under which name.
 pub(crate) fn keep(run: &Run, mail: &str, part: &Part, bytes: &[u8]) -> Result<String, AppError> {
-    let name = files::save(&run.setup.documents, &part.name, bytes)
+    let setup = &run.setup;
+    let name = files::save(&setup.documents, &part.name, bytes, setup.mark.as_ref())
         .map_err(|e| AppError::io("The file could not be saved.", e))?;
     mark(run, mail, &part.id, Some(&name), None);
     Ok(name)

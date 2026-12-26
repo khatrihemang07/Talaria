@@ -104,7 +104,10 @@ impl Run {
             [],
         )
         .map_err(unreadable)?;
-        let service = (setup.source)(ctx.data_dir());
+        // Waits after failures are over at a new start; the time to take a send back is not.
+        db.execute("UPDATE outbox SET due = 0 WHERE tries > 0", [])
+            .map_err(unreadable)?;
+        let service = setup.service(ctx.data_dir());
         if store::meta(&db, "loaded").map_err(unreadable)?.is_none() {
             service.reset();
         }
@@ -135,7 +138,9 @@ impl Run {
 
     /// Starts the background work.
     pub fn begin(self: &Arc<Self>) -> Result<(), AppError> {
-        // The invented mailbox is at hand, so it is there from the first look.
+        // The invented mailbox is at hand, so it is there from the first look. This runs while the
+        // module's lock is held, which is only right because a local service uses no network: a
+        // remote one is never checked here, only by the worker.
         if self.service.local() {
             sync::check_now(self);
         }

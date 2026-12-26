@@ -222,6 +222,7 @@ fn delivery(entry: Option<&Entry>) -> MailDelivery {
         Some(e) if e.state == "failed" => MailDelivery::Failed {
             reason: e.payload.reason.clone(),
         },
+        Some(e) if e.state == "sent" => MailDelivery::Sent,
         Some(e) if e.state == "queued" && e.tries == 0 && e.due > wall() => MailDelivery::Waiting,
         Some(_) => MailDelivery::Sending,
     }

@@ -15,6 +15,8 @@ mod compose;
 mod contracts;
 mod fetch;
 mod files;
+mod gmail;
+mod google;
 mod html;
 mod images;
 #[cfg(feature = "invented")]
@@ -30,7 +32,7 @@ mod types;
 mod views;
 
 pub use contracts::MAIL as CONTRACT;
-pub use setup::{Clock, Endpoints, Opener, Pace, Reach, Setup};
+pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup};
 pub use types::{ACTS, QUERIES, types};
 
 use run::Run;
@@ -178,7 +180,7 @@ impl Module for Mail {
         self.stop()?;
         #[cfg(feature = "invented")]
         if !std::mem::replace(&mut self.started, true)
-            && (self.setup.source)(ctx.data_dir()).local()
+            && self.setup.invented_mailbox()
         {
             run::erase(ctx.data_dir())?;
         }

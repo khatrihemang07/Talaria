@@ -270,7 +270,7 @@ fn queue(run: &Run, address: &str, mail: Outgoing) -> Result<(String, String, St
         labels: vec!["SENT".into()],
         head: Head {
             from: MailPerson {
-                name: String::new(),
+                name: run.service.name(),
                 address: address.into(),
             },
             to: mail.to.clone(),
@@ -292,7 +292,7 @@ fn queue(run: &Run, address: &str, mail: Outgoing) -> Result<(String, String, St
         to: mail.to,
         cc: mail.cc,
         in_reply_to: mail.in_reply_to,
-        reason: String::new(),
+        ..Payload::default()
     };
     let due = wall() + i64::try_from(run.setup.pace.send.as_millis()).unwrap_or(0);
     run.db(|db| {
@@ -435,6 +435,10 @@ fn discard(run: &Run, id: &str) -> Result<Change, AppError> {
     let (entry, letter) = unsent(run, id)?;
     run.db(|db| {
         store::remove(db, entry.id)?;
+        let draft = &entry.payload.draft;
+        if !draft.is_empty() {
+            store::queue(db, "drop_draft", draft, &Payload::default(), wall())?;
+        }
         db.execute("DELETE FROM mail WHERE id = ?1", [id])
     })?;
     Ok(about(

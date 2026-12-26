@@ -208,6 +208,7 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
                 store::put(&all, letter, load)?;
             }
         }
+        store::settle(&all, id, &letters)?;
         for entry in store::outbox(&all)? {
             match entry.kind.as_str() {
                 "archive" if entry.target == id => store::label(&all, id, "INBOX", false)?,
@@ -232,7 +233,7 @@ fn prune(run: &Run, keep: Option<&BTreeSet<String>>) -> Result<(), AppError> {
     let held = run.db(|db| {
         let waiting: HashSet<String> = store::outbox(db)?
             .into_iter()
-            .flat_map(|e| [e.target, e.payload.thread])
+            .flat_map(|e| [e.target, e.payload.thread, e.payload.gmail_thread])
             .collect();
         let mut statement =
             db.prepare("SELECT thread, MAX(at) FROM mail WHERE id NOT LIKE 'local-%' GROUP BY thread")?;

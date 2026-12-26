@@ -80,6 +80,7 @@ fn add(letters: &mut Vec<Letter>, now: i64, mail: Mail) {
             message_id: format!("<{id}@mail.example.com>"),
             references,
             files: mail.files,
+            ours: String::new(),
         },
         body: Body {
             text,

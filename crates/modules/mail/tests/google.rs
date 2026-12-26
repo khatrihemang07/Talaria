@@ -1,0 +1,505 @@
+//! Mail with a real engine, driven through `api::dispatch`, against a Google of our own.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::*;
+use serde_json::{Value, json};
+use talaria_core::ErrorCode;
+
+fn hello() -> Message {
+    Message::new("m1", "t1", "Priya Raman <priya@fieldnote.example>", "Interview on Tuesday?", "SECRET-BODY hello")
+}
+
+fn thread_of(n: i64) -> Message {
+    Message::new(&format!("m{n}"), &format!("t{n}"), "Jonas <jonas@weld.example>", &format!("Subject {n}"), "text").ago(n * 10)
+}
+
+fn reply(id: &str, text: &str, all: bool) -> Value {
+    json!({"id": id, "text": text, "all": all, "written": null})
+}
+
+fn delivery(world: &World, id: &str) -> String {
+    let talk = world.conversation(id);
+    let last = talk["messages"].as_array().unwrap().last().unwrap();
+    last["delivery"]["state"].as_str().unwrap().into()
+}
+
+fn mails(world: &World, id: &str) -> usize {
+    world.conversation(id)["messages"].as_array().unwrap().len()
+}
+
+fn wait_sent(world: &World, id: &str) {
+    until(|| (delivery(world, id) == "sent" && world.google().sent.len() == 1).then_some(()));
+    until(|| world.try_call("activity_page", json!({})).ok());
+}
+
+#[test]
+fn the_first_load_takes_every_page_and_leaves_out_drafts_spam_and_trash() {
+    let mut messages: Vec<_> = (1..=7).map(thread_of).collect();
+    messages.push(thread_of(8).labels(&["SPAM"]));
+    messages.push(thread_of(9).labels(&["TRASH"]));
+    messages.push(thread_of(10).labels(&["DRAFT"]));
+    let world = World::connected(messages);
+    assert_eq!(world.ids("all"), ["t1", "t2", "t3", "t4", "t5", "t6", "t7"]);
+    assert!(world.google().count("GET /gmail/v1/users/me/threads?") >= 5);
+    let list = world.list("inbox");
+    assert_eq!(list["unread"], 7);
+    assert_eq!(list["mailbox"]["address"], ME);
+    assert_eq!(list["mailbox"]["checkedAt"], "2026-12-26T10:20");
+    let home = world.call("home", Value::Null);
+    assert_eq!(home["figures"][0]["figure"]["value"], "7");
+}
+
+#[test]
+fn changes_come_by_history_and_old_conversations_leave() {
+    let world = World::connected(vec![thread_of(1), thread_of(2).ago(29 * 24 * 60)]);
+    assert_eq!(world.ids("all"), ["t1", "t2"]);
+    let loads = world.google().count("GET /gmail/v1/users/me/threads?max");
+    world.google().add(thread_of(3).ago(1));
+    world.check_until(|| (world.ids("all") == ["t3", "t1", "t2"]).then_some(()));
+    assert_eq!(world.google().count("GET /gmail/v1/users/me/threads?max"), loads, "no full load");
+    world.now.fetch_add(2 * 24 * 60 * 60, Ordering::SeqCst);
+    world.check_until(|| (world.ids("all") == ["t3", "t1"]).then_some(()));
+}
+
+#[test]
+fn history_that_is_gone_loads_everything_again() {
+    let world = World::connected(vec![thread_of(1), thread_of(2)]);
+    {
+        let mut google = world.google();
+        google.messages.remove(0);
+        google.add(thread_of(3).ago(1));
+        google.forget_history();
+    }
+    world.check_until(|| (world.ids("all") == ["t3", "t2"]).then_some(()));
+    world.ready();
+}
+
+#[test]
+fn read_marks_are_sent_together_and_recorded_only_once_accepted() {
+    let world = World::connected(vec![thread_of(1), thread_of(2), thread_of(3)]);
+    world.google().failures.push_back(("batchModify".into(), 503, "{}".into()));
+    for id in ["t1", "t2", "t3"] {
+        world.act("opened", json!({ "id": id }));
+    }
+    assert_eq!(world.list("inbox")["unread"], 0, "shown at once");
+    assert!(!world.titles().iter().any(|t| t.contains("read")), "not yet accepted");
+    until(|| (world.titles()[0] == "Marked 3 conversations read").then_some(()));
+    assert_eq!(world.google().count("batchModify"), 2, "one refused with 503, one accepted");
+    assert_eq!(world.google().labels_of("m1"), ["INBOX"]);
+    world.google().add(thread_of(4).ago(1));
+    world.check_until(|| (world.ids("all").len() == 4).then_some(()));
+    world.act("opened", json!({"id": "t4"}));
+    until(|| (world.titles()[0] == "Marked read").then_some(()));
+    assert_eq!(world.activity()[0]["detail"], "Jonas, Subject 4");
+}
+
+#[test]
+fn a_refusal_is_not_tried_again() {
+    let world = World::connected(vec![thread_of(1)]);
+    world.google().failures.push_back(("threads/t1/modify".into(), 400, "{}".into()));
+    world.act("archive", json!({"id": "t1"}));
+    until(|| world.titles().contains(&"Mail could not be changed".to_string()).then_some(()));
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(world.google().count("threads/t1/modify"), 1);
+    until(|| (world.ids("inbox") == ["t1"]).then_some(()));
+}
+
+#[test]
+fn a_rate_limit_is_waited_out() {
+    let world = World::connected(vec![thread_of(1)]);
+    {
+        let mut google = world.google();
+        google.failures.push_back(("modify".into(), 429, "{}".into()));
+        google.failures.push_back(("modify".into(), 403, r#"{"reason":"userRateLimitExceeded"}"#.into()));
+        google.failures.push_back(("modify".into(), 500, "{}".into()));
+    }
+    world.act("archive", json!({"id": "t1"}));
+    until(|| (world.google().labels_of("m1") == ["UNREAD"]).then_some(()));
+    assert_eq!(world.google().count("threads/t1/modify"), 4);
+}
+
+#[test]
+fn archiving_can_be_undone_also_after_a_restart() {
+    let mut world = World::connected(vec![hello()]);
+    let outcome = world.act("archive", json!({"id": "t1"}));
+    assert_eq!(world.ids("inbox"), Vec::<String>::new());
+    assert_eq!(world.activity()[0]["title"], "Archived");
+    assert_eq!(world.activity()[0]["detail"], "Priya Raman, Interview on Tuesday?");
+    until(|| (!world.google().labels_of("m1").contains(&"INBOX".into())).then_some(()));
+    world.start();
+    world.undo(&outcome).unwrap();
+    assert_eq!(world.ids("inbox"), ["t1"]);
+    until(|| world.google().labels_of("m1").contains(&"INBOX".into()).then_some(()));
+}
+
+#[test]
+fn a_reply_carries_its_thread_and_goes_to_the_right_people() {
+    let first = hello()
+        .header("To", "Sam <SAM@example.com>, Daniel <daniel@fieldnote.example>")
+        .header("Cc", "daniel@fieldnote.example, mei@fieldnote.example")
+        .header("Reply-To", "Hiring <jobs@fieldnote.example>")
+        .header("References", "<r0@x>")
+        .ago(120);
+    let mine = Message::new("m2", "t1", ME, "Re: Interview on Tuesday?", "yes")
+        .header("To", "jobs@fieldnote.example")
+        .header("References", "<r0@x> <m1@mail.example.com>")
+        .labels(&["SENT"]);
+    let world = World::connected(vec![first, mine]);
+    let talk = world.conversation("t1");
+    let addresses = |key: &str| -> Vec<String> {
+        talk[key].as_array().unwrap().iter().map(|p| p["address"].as_str().unwrap().into()).collect()
+    };
+    assert_eq!(addresses("replyTo"), ["jobs@fieldnote.example"]);
+    assert_eq!(
+        addresses("replyAll"),
+        ["jobs@fieldnote.example", "daniel@fieldnote.example", "mei@fieldnote.example"]
+    );
+    let outcome = world.act("reply", reply("t1", "See you then.\nSECRET-REPLY", true));
+    assert_eq!(outcome["message"], "Sending to Hiring, Daniel, mei@fieldnote.example.");
+    wait_sent(&world, "t1");
+    let raw = world.google().sent[0].clone();
+    for wanted in [
+        "From: \"Sam Reed\" <sam@example.com>\r\n",
+        "To: \"Hiring\" <jobs@fieldnote.example>,\r\n \"Daniel\" <daniel@fieldnote.example>,\r\n mei@fieldnote.example\r\n",
+        "Subject: Re: Interview on Tuesday?\r\n",
+        "In-Reply-To: <m2@mail.example.com>\r\n",
+        "References: <r0@x>\r\n <m1@mail.example.com>\r\n <m2@mail.example.com>\r\n",
+    ] {
+        assert!(raw.contains(wanted), "{wanted:?} in {raw}");
+    }
+    assert!(world.google().count("\"threadId\":\"t1\"") == 1);
+    assert_eq!(mails(&world, "t1"), 3, "the held copy made way for Gmail's");
+    assert_eq!(world.titles()[0], "Replied");
+}
+
+#[test]
+fn a_send_can_be_taken_back_and_then_nothing_leaves() {
+    let world = World::connected(vec![hello()]);
+    let outcome = world.act("reply", reply("t1", "Never mind.", false));
+    assert_eq!(delivery(&world, "t1"), "waiting");
+    assert_eq!(world.google().count("drafts"), 0);
+    world.undo(&outcome).unwrap();
+    thread::sleep(Duration::from_millis(900));
+    assert_eq!(mails(&world, "t1"), 1);
+    assert_eq!(world.google().count("drafts"), 0);
+
+    let late = world.act("reply", reply("t1", "Yes.", false));
+    wait_sent(&world, "t1");
+    not_found(&world.undo(&late).unwrap_err());
+}
+
+#[test]
+fn a_mail_waiting_when_talaria_quit_goes_out_at_the_next_start() {
+    let mut world = World::connected(vec![hello()]);
+    world.act("reply", reply("t1", "Yes.", false));
+    world.quit();
+    assert!(world.google().sent.is_empty());
+    world.start();
+    wait_sent(&world, "t1");
+    assert_eq!(mails(&world, "t1"), 2);
+}
+
+fn exactly_once(world: &World, id: &str) {
+    until(|| (delivery(world, id) == "sent").then_some(()));
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(world.google().sent.len(), 1, "{:#?}", world.google().log);
+    until(|| (mails(world, id) == 2).then_some(()));
+    assert!(!world.titles().contains(&"Not sent".to_string()));
+}
+
+#[test]
+fn a_send_whose_answer_is_lost_is_not_sent_twice() {
+    let world = World::connected(vec![hello()]);
+    world.google().lose.push("drafts/send".into());
+    world.act("reply", reply("t1", "Yes.", false));
+    exactly_once(&world, "t1");
+    assert_eq!(world.google().count("POST /gmail/v1/users/me/drafts?"), 1);
+    assert_eq!(world.google().count("drafts/send"), 2);
+}
+
+#[test]
+fn a_lost_send_is_found_even_when_gmail_replaced_our_id_and_across_a_restart() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    {
+        let mut google = world.google();
+        google.lose.push("drafts/send".into());
+        google.rewrite_ids = true;
+    }
+    world.act("reply", reply("t1", "Yes.", false));
+    until(|| (world.google().sent.len() == 1).then_some(()));
+    thread::sleep(Duration::from_millis(100));
+    world.pace.retry = Duration::from_millis(30);
+    world.start();
+    exactly_once(&world, "t1");
+}
+
+#[test]
+fn a_draft_whose_answer_is_lost_is_found_and_not_made_again() {
+    let world = World::connected(vec![hello()]);
+    world.google().lose.push("POST /gmail/v1/users/me/drafts?".into());
+    world.act("reply", reply("t1", "Yes.", false));
+    exactly_once(&world, "t1");
+    assert_eq!(world.google().count("POST /gmail/v1/users/me/drafts?"), 1);
+}
+
+#[test]
+fn a_new_mail_whose_answers_are_lost_is_sent_once() {
+    let world = World::connected(vec![hello()]);
+    {
+        let mut google = world.google();
+        google.lose.push("POST /gmail/v1/users/me/drafts?".into());
+        google.lose.push("drafts/send".into());
+    }
+    world.act("send", json!({"to": "jo@example.com", "subject": "Grüße", "body": "Hallo"}));
+    until(|| (world.ids("all").first().is_some_and(|id| id.starts_with("new-"))).then_some(()));
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(world.google().sent.len(), 1);
+    assert_eq!(world.ids("all").len(), 2);
+    assert_eq!(mails(&world, &world.ids("all")[0]), 1);
+    assert!(world.google().sent[0].contains("Subject: =?UTF-8?B?"));
+}
+
+#[test]
+fn a_draft_is_never_shown() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world.google().failures.push_back(("drafts/send".into(), 503, "{}".into()));
+    world.act("reply", reply("t1", "Yes.", false));
+    until(|| (world.google().count("drafts/send") == 1).then_some(()));
+    world.google().touch("t1");
+    let checks = world.google().count("history");
+    world.check_until(|| (world.google().count("history") > checks).then_some(()));
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(mails(&world, "t1"), 2, "the held copy, not the draft beside it");
+}
+
+#[test]
+fn a_refused_send_is_kept_and_can_be_sent_again_or_discarded() {
+    let world = World::connected(vec![hello()]);
+    world.google().failures.push_back(("drafts/send".into(), 400, r#"{"error":"GOOGLE-WORDS"}"#.into()));
+    world.act("reply", reply("t1", "SECRET-REPLY", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    until(|| (world.titles()[0] == "Not sent").then_some(()));
+    assert_eq!(world.list("inbox")["rows"][0]["unsent"], true);
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(world.google().count("drafts/send"), 1, "no retry after a refusal");
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("send_again", json!({ "id": mail }));
+    wait_sent(&world, "t1");
+
+    world.google().failures.push_back(("drafts/send".into(), 400, "{}".into()));
+    world.act("reply", reply("t1", "Again.", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    let mail = world.conversation("t1")["messages"][2]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    assert_eq!(mails(&world, "t1"), 2);
+    until(|| (world.google().count("DELETE /gmail/v1/users/me/drafts/") == 1).then_some(()));
+}
+
+#[test]
+fn a_draft_gone_before_any_try_is_a_failure_and_not_success() {
+    let world = World::connected(vec![hello()]);
+    world.google().failures.push_back(("drafts/send".into(), 404, "{}".into()));
+    world.act("reply", reply("t1", "Yes.", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    assert!(world.google().sent.is_empty());
+}
+
+#[test]
+fn a_header_cannot_be_injected_by_what_is_typed() {
+    let world = World::connected(vec![hello().header("Subject", "Hi\r\nBcc: evil@example.com")]);
+    for to in ["a@example.com\r\nBcc: evil@example.com", "a@example.com, nobody", ""] {
+        let refused = world.try_act("send", json!({"to": to, "subject": "x", "body": "y"}));
+        assert_eq!(refused.unwrap_err().code, ErrorCode::Validation, "{to:?}");
+    }
+    world.act("send", json!({"to": "a@example.com", "subject": "x\r\nBcc: evil@example.com", "body": "y"}));
+    until(|| (world.google().sent.len() == 1).then_some(()));
+    assert!(!world.google().sent[0].contains("\r\nBcc"));
+}
+
+#[test]
+fn a_call_does_not_wait_for_google() {
+    let world = World::connected(vec![hello(), thread_of(2)]);
+    world.google().delay = Duration::from_secs(2);
+    world.act("check_now", Value::Null);
+    let start = Instant::now();
+    world.act("opened", json!({"id": "t1"}));
+    world.act("archive", json!({"id": "t2"}));
+    world.act("reply", reply("t1", "Yes.", false));
+    world.call("home", Value::Null);
+    world.list("all");
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_sign_in_google_drops_keeps_the_mail_and_the_outbox_until_connected_again() {
+    let mut world = World::connected(vec![hello()]);
+    world.google().refresh_refused = true;
+    // The token of the hour is only in memory.
+    world.start();
+    until(|| (world.status()["state"] == "signed_out").then_some(()));
+    assert_eq!(world.ids("all"), ["t1"]);
+    let refused = world.try_act("reply", reply("t1", "Yes.", false)).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Prerequisite);
+
+    let nth = world.opened.lock().unwrap().len();
+    world.google().address = "other@example.com".into();
+    world.act("connect", json!({ "client": CLIENT }));
+    let page = world.sign_in_page(nth);
+    let (_, said) = world.come_back(&page, &format!("code=good&state={}", World::state_of(&page)));
+    assert!(said.contains("Disconnect it before connecting another account"), "{said}");
+    until(|| (world.status()["state"] == "signed_out").then_some(()));
+
+    world.google().address = ME.into();
+    world.google().refresh_refused = false;
+    world.connect();
+    world.ready();
+    world.act("reply", reply("t1", "Yes.", false));
+    wait_sent(&world, "t1");
+}
+
+#[test]
+fn connecting_uses_pkce_and_state_and_records_it() {
+    let mut world = World::new(vec![hello()]);
+    world.start();
+    assert_eq!(world.status()["state"], "disconnected");
+    world.act("connect", json!({ "client": CLIENT }));
+    assert_eq!(world.status()["state"], "connecting");
+    let page = world.sign_in_page(0);
+    for wanted in ["code_challenge_method=S256", "access_type=offline", "gmail.modify"] {
+        assert!(page.contains(wanted), "{page}");
+    }
+    assert_eq!(world.come_back(&page, "code=good&state=wrong").0, 400);
+    assert_eq!(world.status()["state"], "connecting", "another's page ends nothing");
+    let (status, said) = world.come_back(&page, &format!("code=good&state={}", World::state_of(&page)));
+    assert_eq!(status, 200);
+    assert!(said.contains("Connected.") && said.contains("Return to Talaria"));
+    world.ready();
+    assert_eq!(world.ids("all"), ["t1"]);
+    assert_eq!(world.titles()[0], "Connected");
+    assert_eq!(world.activity()[0]["detail"], ME);
+    let exchange = world.google().log.iter().find(|l| l.contains("authorization_code")).cloned().unwrap();
+    let verifier = value_of(exchange.split(' ').nth(2).unwrap(), "code_verifier");
+    let challenge = value_of(page.split_once('?').unwrap().1, "code_challenge");
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(verifier.as_bytes());
+    assert_eq!(base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, digest), challenge);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let secrets = std::fs::metadata(world.module_dir().join("google.json")).unwrap();
+        assert_eq!(secrets.permissions().mode() & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn a_web_client_a_missing_permission_and_a_slow_user_are_refused() {
+    let mut world = World::new(vec![]);
+    world.pace.sign_in = Duration::from_millis(400);
+    world.start();
+    let web = world.try_act("connect", json!({"client": r#"{"web":{"client_id":"x"}}"#}));
+    assert!(web.unwrap_err().message.contains("Desktop app"));
+    assert!(world.try_act("connect", json!({"client": "nonsense"})).is_err());
+
+    world.google().scope = "openid".into();
+    world.act("connect", json!({ "client": CLIENT }));
+    let page = world.sign_in_page(0);
+    let (_, said) = world.come_back(&page, &format!("code=good&state={}", World::state_of(&page)));
+    assert!(said.contains("Not connected"), "{said}");
+    until(|| (world.status()["state"] == "disconnected").then_some(()));
+    assert!(!world.module_dir().join("google.json").exists());
+    assert_eq!(world.google().count("/revoke"), 1);
+
+    world.act("connect", json!({ "client": CLIENT }));
+    until(|| (world.status()["state"] == "disconnected").then_some(()));
+    world.act("connect", json!({ "client": CLIENT }));
+    world.act("connect_cancel", Value::Null);
+    assert_eq!(world.status()["state"], "disconnected");
+}
+
+#[test]
+fn disconnecting_and_removing_data_leave_nothing() {
+    let mut world = World::connected(vec![hello()]);
+    world.act("reply", reply("t1", "SECRET-REPLY", false));
+    world.act("disconnect", Value::Null);
+    assert_eq!(world.status()["state"], "disconnected");
+    assert!(world.ids("all").is_empty());
+    assert_eq!(world.titles()[0], "Disconnected");
+    until(|| (world.google().count("/revoke") == 1).then_some(()));
+    let left = world.bytes_of(&world.module_dir(), "");
+    for secret in ["SECRET-BODY", "SECRET-REPLY", "SECRET-OF-THE-CLIENT", "REFRESH-TOKEN"] {
+        assert!(!left.contains(secret), "{secret}");
+    }
+
+    world.connect();
+    world.ready();
+    world.call("module_data_remove", json!({"id": "mail"}));
+    thread::sleep(Duration::from_millis(100));
+    assert!(!world.module_dir().exists());
+    world.start();
+    assert_eq!(world.status()["state"], "disconnected");
+}
+
+#[test]
+fn activity_and_errors_hold_no_body_token_or_words_of_google() {
+    let mut world = World::connected(vec![hello()]);
+    world.google().failures.push_back(("history".into(), 500, "GOOGLE-WORDS".into()));
+    world.act("check_now", Value::Null);
+    until(|| world.titles().contains(&"Mail could not be checked".to_string()).then_some(()));
+    world.ready();
+    world.google().failures.push_back(("drafts/send".into(), 400, "GOOGLE-WORDS".into()));
+    world.act("reply", reply("t1", "SECRET-REPLY", false));
+    until(|| world.titles().contains(&"Not sent".to_string()).then_some(()));
+    let status = world.status().to_string();
+    let message = world.conversation("t1")["messages"][1]["delivery"].to_string();
+    world.quit();
+    let kept = world.bytes_of(&world.dir.path().join("data"), "activity.") + &status + &message;
+    for secret in ["SECRET-BODY", "SECRET-REPLY", "SECRET-OF", "REFRESH-TOKEN", "ACCESS-TOKEN", "GOOGLE-WORDS"] {
+        assert!(!kept.contains(secret), "{secret}");
+    }
+}
+
+#[test]
+fn a_damaged_database_is_moved_aside_and_loaded_again() {
+    let mut world = World::connected(vec![hello()]);
+    world.quit();
+    let dir = world.module_dir();
+    let _ = std::fs::remove_file(dir.join("mail.db-wal"));
+    std::fs::write(dir.join("mail.db"), b"not a database at all").unwrap();
+    world.start();
+    world.ready();
+    assert_eq!(world.ids("all"), ["t1"]);
+    assert!(dir.join("mail.db.damaged").exists());
+    assert!(world.titles().contains(&"Mail was loaded again".to_string()));
+}
+
+#[test]
+fn a_fault_in_the_background_is_reported_and_work_goes_on() {
+    let mut world = World::connected(vec![hello()]);
+    let broken = Arc::new(AtomicBool::new(false));
+    let now = world.now.clone();
+    let flag = broken.clone();
+    world.clock = Some(Arc::new(move || {
+        let worker = thread::current().name() == Some("talaria-mail-sync");
+        assert!(!(worker && flag.swap(false, Ordering::SeqCst)), "boom");
+        now.load(Ordering::SeqCst)
+    }));
+    world.start();
+    world.ready();
+    broken.store(true, Ordering::SeqCst);
+    world.act("check_now", Value::Null);
+    until(|| world.titles().contains(&"Mail could not be checked".to_string()).then_some(()));
+    world.google().add(thread_of(2).ago(1));
+    world.check_until(|| (world.ids("all").len() == 2).then_some(()));
+    world.ready();
+}
