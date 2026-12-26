@@ -76,6 +76,19 @@ describe('a Mac that stops answering', () => {
     expect(text(item)).toContain('Changes are off until your Mac answers.');
   });
 
+  it('does not call a module empty when nothing of it was saved', async () => {
+    const engine = fakeEngine({ device: PHONE });
+    await renderApp({}, 390, engine);
+    cleanup();
+    engine.forget('module_query');
+    engine.drop();
+    const { user } = await renderApp({}, 390, engine);
+    await go(user, 'Mail');
+    expect(screen.getByRole('heading', { name: 'Nothing saved for Mail' })).toBeTruthy();
+    expect(screen.queryByText('Your inbox is empty')).toBeNull();
+    expect(screen.queryByText('0 unread')).toBeNull();
+  });
+
   it('has nothing to show where nothing was saved', async () => {
     const engine = fakeEngine({ device: PHONE });
     engine.drop();

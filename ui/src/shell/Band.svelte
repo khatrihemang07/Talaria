@@ -19,7 +19,8 @@
     ui &&
       app.isOn(app.screen) &&
       !app.broken[app.screen] &&
-      !(app.locked(app.screen) && !app.data[app.screen])
+      !(app.locked(app.screen) && !app.data[app.screen]) &&
+      !app.unsaved(app.screen)
       ? ui.list(app.moduleData(app.screen), app.filters[app.screen] ?? '')
       : null,
   );

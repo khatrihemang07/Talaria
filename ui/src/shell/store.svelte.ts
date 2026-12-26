@@ -480,6 +480,10 @@ export class App {
         : [],
     );
   }
+  /** The Mac is away and the saved copy holds nothing of this module. */
+  unsaved(id: string): boolean {
+    return this.offline && this.isOn(id) && !!this.ui(id) && !(id in this.data);
+  }
   moduleData(id: string): unknown {
     return this.data[id] ?? this.ui(id)?.emptyData;
   }

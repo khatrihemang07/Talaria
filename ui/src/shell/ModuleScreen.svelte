@@ -24,6 +24,11 @@
 {/if}
 {#if locked && !(ui && app.data[id])}
   <!-- Nothing saved to show beneath the message. -->
+{:else if app.unsaved(id)}
+  <div class="empty">
+    <h2>Nothing saved for {app.nameOf(id)}</h2>
+    <p>It can be read when your Mac answers.</p>
+  </div>
 {:else if failed}
   <div class="empty" role="alert">
     <h2>{app.nameOf(id)} is not working</h2>

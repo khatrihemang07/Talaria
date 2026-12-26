@@ -498,6 +498,10 @@ export function fakeEngine(options: FakeOptions = {}) {
       down = true;
       silent();
     },
+    /** Drop what was saved of one method, as a saved copy that never held it. */
+    forget(method: string) {
+      for (const key of copies.keys()) if (key.startsWith(`${method} `)) copies.delete(key);
+    },
     /** Answer again. */
     recover() {
       down = false;
