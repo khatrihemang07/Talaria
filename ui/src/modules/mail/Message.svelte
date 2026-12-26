@@ -42,13 +42,16 @@
     const drafts = { get: host.draft, set: host.setDraft };
     try {
       if (takeBack && !(await host.undo(undoOf(m.id)))) return;
-      if (!(await putBack(drafts, ask.act, c, m))) {
-        host.notify('Finish or clear the mail you are writing first.');
-      } else if (isNew(c, m)) {
-        host.run({ label: 'Edit', open: { module: 'mail', id: NEW } });
-      } else host.run({ label: 'Edit', run: () => {}, focus: `reply-${c.id}` });
-    } catch (error) {
-      host.notify(error instanceof Error ? error.message : 'That could not be done.');
+      let filled = true;
+      try {
+        filled = await putBack(drafts, ask.act, c, m);
+      } catch (error) {
+        // The words are in the box already; only the copy may remain.
+        host.notify(error instanceof Error ? error.message : 'That could not be done.');
+      }
+      if (!filled) host.notify('Finish or clear the mail you are writing first.');
+      else if (isNew(c, m)) host.run({ label: 'Edit', open: { module: 'mail', id: NEW } });
+      else host.run({ label: 'Edit', run: () => {}, focus: `reply-${c.id}` });
     } finally {
       working = false;
     }
@@ -78,7 +81,7 @@
   </button>
   {#if open}
     {#if message.html !== null}
-      <MailBody html={message.html} text={message.text} view={host} loading={message.images === 'loading'} />
+      <MailBody id={message.id} html={message.html} text={message.text} view={host} loading={message.images === 'loading'} />
     {:else}
       <PlainText text={message.text} {host} />
     {/if}

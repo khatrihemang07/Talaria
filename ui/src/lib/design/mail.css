@@ -256,3 +256,14 @@ body:not(.is-phone) .google {
 body.is-phone .sbody .group.google > .howto {
   padding-left: 36px;
 }
+.stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+@media (hover: none), (pointer: coarse) {
+  .stopped .btn {
+    min-height: 44px;
+  }
+}

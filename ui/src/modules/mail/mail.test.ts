@@ -477,15 +477,32 @@ describe('replying', () => {
     expect(document.activeElement).toBe(field());
   });
 
-  it('keeps the held copy when it cannot be discarded', async () => {
+  it('has the words in the box before the copy goes, and never twice if it stays', async () => {
     const app = await inMail({ mail: { threads: [held()] } });
     await open(app, /Interview on Tuesday/);
     await pane().findByText('Not sent. You took it back.');
     app.engine.refuse('module_act', 'That could not be discarded.');
     await app.user.click(pane().getByRole('button', { name: 'Edit' }));
     await screen.findByText('That could not be discarded.');
+    const field = () => pane().getByRole('textbox', { name: 'Your reply' }) as HTMLTextAreaElement;
+    await waitFor(() => expect(field().value).toBe('Held words'));
     expect(pane().getByText('Not sent. You took it back.')).toBeTruthy();
-    expect(pane().queryByRole('textbox')).toBeNull();
+    await settle();
+    await app.user.click(pane().getByRole('button', { name: 'Edit' }));
+    await waitFor(() => expect(pane().queryByText('Not sent. You took it back.')).toBeNull());
+    expect(field().value).toBe('Held words');
+  });
+
+  it('keeps what is typed while the copy is being discarded', async () => {
+    const app = await inMail({ mail: { threads: [held()] } });
+    await writing(app);
+    const release = app.engine.hold('module_act');
+    await app.user.click(pane().getByRole('button', { name: 'Edit' }));
+    const field = () => pane().getByRole('textbox', { name: 'Your reply' }) as HTMLTextAreaElement;
+    await app.user.type(field(), ' and more');
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(field().value).toBe('Held words and more');
   });
 
   async function write(app: App, to: string, subject: string, body: string) {
@@ -550,6 +567,17 @@ describe('replying', () => {
       expect(named(app.engine, 'discard_unsent')).toHaveLength(0);
     },
   );
+
+  it('has a new mail in its form even if discarding the copy is never answered', async () => {
+    const engine = fakeEngine({ modules: ['mail'] });
+    await write(await inMail({}, 1440, engine), TO, 'Plans', 'See you');
+    document.body.innerHTML = '';
+    const app = await inMail({}, 1440, engine);
+    await app.user.click(screen.getByRole('radio', { name: 'All mail' }));
+    await open(app, /Plans/);
+    await app.user.click(await pane().findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(form()).toEqual([TO, 'Plans', 'See you']));
+  });
 
   it('brings a new mail back from its conversation after a reload', async () => {
     const engine = fakeEngine({ modules: ['mail'] });

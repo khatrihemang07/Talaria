@@ -15,9 +15,12 @@ const FORM = ['to', 'subject', 'body'].map((k) => `mail:${NEW}:${k}`);
 export const isNew = (c: Conversation, message: Message) => c.id === message.id;
 
 /**
- * Discards the held copy and puts its words back. False, with the copy kept, if another new mail is
- * being written. `restore` puts the box back exactly as it was at sending, where nothing has been
- * written since.
+ * Puts a held mail's words back in its box and then discards the held copy. False, with nothing
+ * changed, if another new mail is being written. The box is filled first, in one go with reading
+ * it, so nothing typed meanwhile is lost and a discard whose answer never comes loses nothing. A
+ * copy that stays after all is known by its words already being in the box. Where the two cannot
+ * both be had, twice is the lesser fault. `restore` puts the box back exactly as it was at sending,
+ * where nothing has been written since.
  */
 export async function putBack(
   drafts: Drafts,
@@ -26,29 +29,48 @@ export async function putBack(
   message: Message,
   restore?: () => void,
 ): Promise<boolean> {
-  const fresh = isNew(c, message);
-  const get = (key: string) => drafts.get(key);
-  const now = replyTo(c, get);
-  const edit = now.edited === now.written ? undefined : now.edited;
-  const own = now.ownKey;
-  /** What the user has written since. */
-  const since = together(edit, now.own)?.trim();
-  if (fresh && FORM.some((key) => drafts.get(key)?.trim())) return false;
+  if (!fill(drafts, c, message, restore)) return false;
   const discard = acts.discard(message.id);
   await act(discard.name, discard.input);
+  return true;
+}
 
-  if (restore && (fresh || !since)) restore();
-  else if (fresh) {
+/** Whether these words stand in the box as paragraphs of their own, not inside other words. */
+function stands(words: string, box: string | undefined): boolean {
+  return !!words.trim() && `\n${box ?? ''}\n`.includes(`\n${words}\n`);
+}
+
+function fill(drafts: Drafts, c: Conversation, message: Message, restore?: () => void) {
+  const get = (key: string) => drafts.get(key);
+  if (isNew(c, message)) {
     const values = [message.to.map((p) => p.address).join(', '), c.subject, message.text];
-    FORM.forEach((key, i) => {
-      drafts.set(key, values[i]);
-    });
-  } else {
-    drafts.set(own, together(message.text, since));
+    if (FORM.some((key) => get(key)?.trim())) {
+      // Already there from an earlier try, perhaps added to since. Another mail that happens to
+      // say the same is not this one.
+      const [to, subject] = FORM.map((key) => (get(key) ?? '').trim());
+      return (
+        to === values[0] && subject === c.subject.trim() && stands(message.text, get(FORM[2]!))
+      );
+    }
+    if (restore) restore();
+    else
+      FORM.forEach((key, i) => {
+        drafts.set(key, values[i]);
+      });
+    return true;
+  }
+  const now = replyTo(c, get);
+  const edit = now.edited === now.written ? undefined : now.edited;
+  /** What the user has written since. */
+  const since = together(edit, now.own);
+  if (restore && !since?.trim()) restore();
+  else {
+    const there = stands(message.text, since);
+    drafts.set(now.ownKey, there ? since : together(message.text, since));
     drafts.set(now.aiKey, undefined);
     drafts.set(now.choiceKey, KEEP_OWN);
   }
-  if (!fresh) drafts.set(`mail:replying:${c.id}`, 'yes');
+  drafts.set(`mail:replying:${c.id}`, 'yes');
   return true;
 }
 

@@ -112,9 +112,17 @@ describe('a hostile mail', () => {
     expect(page.querySelector('div')!.style.position).toBe('');
   });
 
-  it('reads a very long and very deep mail without failing', () => {
+  // jsdom's parser takes seconds over this nesting on a busy machine; browsers do not.
+  it('reads a very deep mail without failing', { timeout: 20_000 }, () => {
     expect(shown(`${'<div>'.repeat(5000)}deep`).html.length).toBeLessThan(20_000);
+  });
+
+  it('reads a very long mail without failing', () => {
     expect(shown(`<p>${'a '.repeat(200_000)}</p>end`).text).toContain('end');
+  });
+
+  // The time is jsdom's own parsing of the string, which no browser shares, and not safeMail's.
+  it('reads no more than its limit of the longest string', { timeout: 20_000 }, () => {
     const long = shown('x'.repeat(HTML_MAX + 10)).text.replaceAll('\u200b', '');
     expect(long.length).toBeLessThanOrEqual(HTML_MAX);
   });
