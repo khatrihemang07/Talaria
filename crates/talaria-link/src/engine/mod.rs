@@ -377,9 +377,11 @@ impl Inner {
                 .collect();
             state.app = serve::bind(Ipv4Addr::UNSPECIFIED, &ports)
                 .and_then(|l| serve::listen(self, l, Kind::App));
-            if let Some(port) = state.app.as_ref().map(|a| a.port) {
-                state.store.set_app_port(port);
-            }
+        }
+        // A port other than the usual one is worth keeping only while a device knows of it.
+        let kept = state.app.as_ref().map(|a| a.port).filter(|_| waiting);
+        if !state.stopped {
+            state.store.set_app_port(kept);
         }
     }
 

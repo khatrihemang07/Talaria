@@ -440,7 +440,8 @@ fn a_peer_that_does_not_read_loses_its_connection() {
         pace: brief,
         ..MacSetup::default()
     });
-    let size = 15 * 1024 * 1024;
+    // Far more than the sockets hold.
+    let size = 8 * 1024 * 1024;
     mac.book.big.store(size, Ordering::SeqCst);
     let (link, _) = mac.show_code();
     let identity = common::raw::pair(&link);
@@ -449,6 +450,11 @@ fn a_peer_that_does_not_read_loses_its_connection() {
     let headers = [("host", "talaria.local")];
     assert!(raw.write(&common::raw::request("POST", "/call", &headers, call)));
     // Once the answer has begun, not reading it is the thing under test.
+    // Writing so large an answer takes a debug build a while, more so on a busy machine.
+    raw.tls
+        .sock
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
     raw.tls.sock.peek(&mut [0]).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     let mut read = 0;
@@ -496,4 +502,52 @@ fn a_call_does_not_wait_for_the_next_attempt_to_follow() {
     phone.list().unwrap();
     // Following again did not wait five minutes either.
     mac.wait(|v| v["devices"][0]["connected"] == true);
+}
+
+/// Counts what `on_checking` says.
+fn checks(phone: &Phone) -> std::sync::mpsc::Receiver<()> {
+    let (tell, told) = std::sync::mpsc::channel();
+    phone.companion.on_checking(move || {
+        let _ = tell.send(());
+    });
+    told
+}
+
+#[test]
+fn a_lost_answer_is_said_to_be_checked_once() {
+    let mac = Mac::new();
+    let (phone, proxy) = through_a_proxy(&mac, pace());
+    let checked = checks(&phone);
+    phone.list().unwrap();
+    // Several askings fail before one gets through.
+    proxy.cut_replies();
+    proxy.refuse(true);
+    let companion = phone.companion.clone();
+    let call = std::thread::spawn(move || companion.call("module_act", act("add", "milk")));
+    checked.recv_timeout(Duration::from_secs(5)).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    proxy.refuse(false);
+    call.join().unwrap().unwrap();
+    assert_eq!(added(&mac), 1);
+    assert!(checked.try_recv().is_err(), "said twice");
+}
+
+#[test]
+fn a_change_that_is_only_slow_is_not_said_to_be_checked() {
+    let mac = Mac::new();
+    let mut brief = pace();
+    // Each asking has ample time to be told "still running", or it would rightly count as not
+    // reached.
+    brief.answer = Duration::from_millis(600);
+    let (phone, _proxy) = through_a_proxy(&mac, brief);
+    let checked = checks(&phone);
+    let (started, release) = mac.book.hold();
+    let companion = phone.companion.clone();
+    let call = std::thread::spawn(move || companion.call("module_act", act("add_slowly", "milk")));
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Given up on and asked for again several times over.
+    std::thread::sleep(Duration::from_secs(2));
+    release.send(()).unwrap();
+    call.join().unwrap().unwrap();
+    assert!(checked.recv_timeout(Duration::from_millis(200)).is_err());
 }

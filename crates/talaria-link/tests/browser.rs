@@ -347,3 +347,27 @@ fn a_removed_browser_is_refused_and_its_stream_ends() {
         401
     );
 }
+
+#[test]
+fn an_ipad_that_calls_itself_a_mac_is_named_an_ipad_when_it_is_touched() {
+    let mac = Mac::new();
+    let port = turn_on(&mac);
+    let headers = [
+        ("host", HOST),
+        ("origin", ORIGIN),
+        ("content-type", "application/json"),
+        (
+            "user-agent",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        ),
+    ];
+    for touch in [true, false] {
+        let (digits, _) = start_pairing(&mac);
+        let body = json!({ "code": digits, "touch": touch }).to_string();
+        let answer = send(port, "POST", "/pair", &headers, &body);
+        assert_eq!(answer.status, 200, "{}", answer.body);
+    }
+    let view = mac.devices();
+    assert_eq!(view["devices"][0]["name"], "iPad browser");
+    assert_eq!(view["devices"][1]["name"], "Mac browser");
+}

@@ -32,8 +32,10 @@ pub(crate) struct Conn {
 pub(crate) enum Failed {
     /// It never left this device.
     NotSent,
-    /// It may have arrived.
+    /// It may have arrived, and its answer is gone with the connection.
     Lost,
+    /// It may have arrived; the answer was given up on, and may only be slow.
+    Slow,
 }
 
 /// Where to try: each entry with its own port or the engine's, and the usual port too, in case

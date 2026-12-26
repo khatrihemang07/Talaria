@@ -208,9 +208,9 @@ impl Store {
         self.contents.app_port
     }
 
-    pub(crate) fn set_app_port(&mut self, port: u16) {
-        if self.contents.app_port != Some(port) {
-            self.contents.app_port = Some(port);
+    pub(crate) fn set_app_port(&mut self, port: Option<u16>) {
+        if self.contents.app_port != port {
+            self.contents.app_port = port;
             // Only a preference for the next launch.
             let _ = self.save();
         }

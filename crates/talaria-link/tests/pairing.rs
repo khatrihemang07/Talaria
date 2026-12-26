@@ -470,3 +470,37 @@ fn a_phone_that_leaves_has_been_told_so_nothing_keeps_listening() {
     phone.companion.unpair();
     mac.wait_closed(Mac::port(&link));
 }
+
+#[test]
+fn a_port_taken_for_a_moment_is_not_held_against_the_usual_one() {
+    let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+    let usual = taken.local_addr().unwrap().port();
+    let mut mac = Mac::with(MacSetup {
+        app_port: usual,
+        ..MacSetup::default()
+    });
+    let stored = |mac: &Mac| {
+        let file = mac.dir.path().join("link/devices.json");
+        let text = std::fs::read_to_string(file).unwrap_or_else(|_| "{}".into());
+        serde_json::from_str::<Value>(&text).unwrap()["appPort"].clone()
+    };
+    let (link, _) = mac.show_code();
+    assert_ne!(Mac::port(&link), usual);
+    assert_eq!(stored(&mac), Value::Null);
+    mac.call("device_pair_cancel", Value::Null).unwrap();
+
+    // With a phone paired on the other port it is kept, and dropped with the phone.
+    let phone = Phone::paired(&mac);
+    let other = stored(&mac);
+    assert!(
+        other.as_u64().is_some_and(|p| p != u64::from(usual)),
+        "{other}"
+    );
+    phone.companion.unpair();
+    mac.wait(|v| v["devices"] == json!([]));
+    drop(taken);
+    mac.restart();
+    assert_eq!(stored(&mac), Value::Null);
+    let (link, _) = mac.show_code();
+    assert_eq!(Mac::port(&link), usual);
+}

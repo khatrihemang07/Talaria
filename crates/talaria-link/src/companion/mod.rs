@@ -111,6 +111,9 @@ struct Inner {
     copies: Copies,
     notify: mpsc::Sender<()>,
     listeners: Listeners,
+    /// Wakes the thread that says an answer was lost.
+    checking: mpsc::Sender<()>,
+    checkers: Listeners,
 }
 
 /// A device that relies on an engine.
@@ -339,8 +342,8 @@ impl Inner {
             answer = tokio::time::timeout(
                 self.pace.answer,
                 conn.send(Method::POST, "/call", body),
-            ) => answer.unwrap_or(Err(Failed::Lost)),
-            _ = wake.wait_for(|w| w.epoch != epoch) => Err(Failed::Lost),
+            ) => answer.unwrap_or(Err(Failed::Slow)),
+            _ = wake.wait_for(|w| w.epoch != epoch) => Err(Failed::Slow),
         };
         if answer.is_ok() {
             self.put_back(conn, epoch);
@@ -369,11 +372,13 @@ impl Inner {
         let mut link = first;
         let pairing = link.pairing;
         let (mut sent, mut failures, mut until) = (false, 0, None);
+        // Given up on once, without yet knowing whether the answer is lost or only slow.
+        let (mut slow, mut said) = (false, false);
         loop {
             match self.once(&link, body.clone()).await {
                 // Still running there: ask again for as long as it says so.
                 Ok((StatusCode::ACCEPTED, _)) if changing => {
-                    (sent, until) = (true, None);
+                    (sent, slow, until) = (true, false, None);
                     self.reached(pairing, true);
                     tokio::time::sleep(self.pace.retry_gap).await;
                     link = self.link()?;
@@ -385,7 +390,15 @@ impl Inner {
                 Ok((status, answer)) => {
                     return self.answer(pairing, &method, &params, status, &answer);
                 }
-                Err(failed) => sent |= failed == Failed::Lost,
+                Err(failed) => {
+                    sent |= failed != Failed::NotSent;
+                    // Lost with its connection, or slow and then not reached either.
+                    if changing && sent && !said && (failed == Failed::Lost || slow) {
+                        said = true;
+                        let _ = self.checking.send(());
+                    }
+                    slow |= failed == Failed::Slow;
+                }
             }
             failures += 1;
             if !changing || !sent {
@@ -617,6 +630,7 @@ impl Companion {
             kept
         };
         let listeners = Arc::default();
+        let checkers = Listeners::default();
         let inner = Arc::new(Inner {
             copies: Copies::new(&data_dir, vault.clone()),
             dir: data_dir,
@@ -638,6 +652,8 @@ impl Companion {
             idle: Mutex::default(),
             notify: caller_back(Arc::clone(&listeners)),
             listeners,
+            checking: caller_back(Arc::clone(&checkers)),
+            checkers,
         });
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -760,6 +776,16 @@ impl Companion {
     /// The device moved to another network.
     pub fn network_changed(&self) {
         self.inner.afresh(None);
+    }
+
+    /// Adds a callback for when a change's answer was lost and it is being asked for again
+    /// under the same number; once per change. A change that is only slow is not told of.
+    pub fn on_checking(&self, listener: impl Fn() + Send + Sync + 'static) {
+        self.inner
+            .checkers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::new(listener));
     }
 
     /// Adds a callback for changes to the status or to what the engine holds.
