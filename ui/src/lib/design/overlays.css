@@ -3,7 +3,8 @@
   position: fixed;
   inset: 0;
   background: var(--scrim);
-  z-index: 20;
+  /* A dialog's own level: a confirmation opened over one covers it too. */
+  z-index: 21;
   animation: fade 0.16s var(--ease);
 }
 .dialog {

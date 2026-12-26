@@ -81,7 +81,7 @@
     <p class="sub" role="status">Reading</p>
   {/if}
 {:else}
-  <section class="stopped" aria-label="Where it stands">
+  <section class="standing" aria-label="Where it stands">
     <h3>{stop ? STOPS[stop] : STATES[row.state]}</h3>
     {#if saysMore(row.line)}<p>{row.line}</p>{/if}
     {#if explain}<p class="sub">{explain}</p>{/if}

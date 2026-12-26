@@ -40,7 +40,7 @@ body.is-phone .item[data-key^="apply:"] .lead:empty {
   padding: 0 4px;
   cursor: pointer;
 }
-.stopped {
+.standing {
   margin: 0;
   display: flex;
   flex-direction: column;
@@ -238,6 +238,17 @@ body:not(.is-phone) .waiting {
   .kept select {
     font-size: 16px;
   }
+}
+/* In a card, rows are parted by straight hairlines, unfolded facts too. */
+body.is-phone .set.fact {
+  border-radius: 0;
+}
+body.is-phone .fold > .set + .set {
+  border-top: 1px solid var(--line);
+}
+/* The ring a picker leaves behind on a touch screen reads as a choice. */
+body.is-phone .kept select:focus-visible {
+  outline: none;
 }
 body.is-phone .set.gap {
   flex-wrap: wrap;
