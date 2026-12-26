@@ -32,8 +32,11 @@ chrono = { version = "=0.4.46", default-features = false, features = ["clock"] }
 [dev-dependencies]
 tempfile.workspace = true
 
-# Mail runs on the engine, which a phone never is.
+# Mail and Auto Apply run on the engine, which a phone never is.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.talaria-mail]
+workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.talaria-apply]
 workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
