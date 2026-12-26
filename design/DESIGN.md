@@ -1,0 +1,120 @@
+# Talaria design guide
+
+The written form of `design/reference/talaria.html`, which wins where the two differ. Values live in `ui/src/lib/design/tokens.css`, the only file that may hold a raw colour.
+
+## Hard rules
+
+- No font weight below 400. Nothing under 12px.
+- Hover changes colour only. Nothing moves, grows or appears.
+- Fixed bars never slice content: scrolled content fades out under the header (14px mask).
+- Touch targets are at least 44px at iPad and phone sizes.
+- Body text contrast is at least 4.5:1; control outlines at least 3:1.
+- Plain cards and lists; no decoration beyond the landscape.
+
+## Colour
+
+Warm off-white and stone, one deep green. Contrast is against the surface named.
+
+| Token | Use | Light | Dark | Contrast (light, dark) |
+|---|---|---|---|---|
+| `--page` | Page | #fdfdfb | #1b1b19 | |
+| `--side` | Sidebar, tab bar | #e9e8e2 | #151513 | |
+| `--soft` | Panels, budget | #f4f3ef | #222220 | |
+| `--card` / `--modal` | Lists / dialogs | #ffffff | #252522 / #2a2a27 | |
+| `--text` | Text | #191917 | #eeede9 | page 17.3, 14.7 |
+| `--text2` | Secondary text | #504e48 | #bab7ae | page 8.2, 8.6; side 6.8, 9.1; chip 7.2, 6.2 |
+| `--accent` | Primary button, switch on, focus ring | #0e6b4b | #3cbd8d | page 6.4, 7.3 |
+| `--on-accent` | Text on accent | #ffffff | #04120c | accent 6.5, 8.1 |
+| `--at` | Green text (links, dates) | #0b5c41 | #6fd6ae | page 7.9, 9.8 |
+| `--ctl` | Field borders, switch off | #817f76 | #8b897f | page 3.9, 4.9 |
+| `--danger` on `--danger-bg` | Removing, errors | #9a2018 | #ffa59b | 7.0, 7.3 |
+| `--ok` | Confirmation | #0b5c41 | #7fdab4 | modal 8.0, 8.6 |
+| `--toast`, `--on-toast`, `--toast-act` | Toasts, rail tooltip | inverted | inverted | text 15, action 6.8 or more |
+| `--hover`, `--side-hover`, `--sel`, `--chip`, `--tint`, `--line` | States and rules | | | |
+
+Module tiles (`--t-mail`, `--t-apply`, `--t-money`, `--t-resume`, `--t-grey`) carry white icons at 4.9:1 or more. Chart series `--c1` to `--c4`; a chart always has a text legend.
+
+Theme follows the system unless chosen. The landscape has four lights (dawn 05 to 09, day 09 to 17, dusk 17 to 21, night), each with its own sky, four ridges and sun in both themes.
+
+## Type
+
+Figtree Variable, bundled. Body 15px/1.45 at weight 450.
+
+| Role | Size / weight |
+|---|---|
+| Page title | 24 / 650 |
+| Modal and pane title | 20 / 650 |
+| Section title | 15 / 650 |
+| Row title | 15 / 550, unread 700 |
+| Secondary | 13.5 (`--fs2`) |
+| Labels, legends | 13 / 600 |
+| Key hints, tab labels, rail badge | 12 / 550 or more |
+| Big figures | 26 to 36 / 700, tabular numbers |
+
+Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
+
+## Spacing, shape, depth
+
+- Steps of 4, 8, 12, 16, 24, 28. Content gutter 36px (24 on iPad, 8 on phone); content at most 1272px (972 when figures are hidden). `--edge` 44px aligns row text past its lead column.
+- Radii: 5 to 7 small marks, 8 controls and rows, 12 cards and toasts, 16 panels and dialogs.
+- Elevation: `--shadow-s` for cards and toasts, `--shadow` for dialogs, `--scrim` behind them. No other shadows.
+
+## Motion
+
+`--ease` cubic-bezier(.25,.8,.25,1). Hover 100ms, dialogs fade and rise 160ms, sheets 220ms, sidebar 180ms, header height 240ms. With reduced motion everything is instant.
+
+## Icons
+
+24px grid, 1.65 stroke, round caps, drawn at 18px (15px inside a 24px tile, 22px in tabs). Set in `ui/src/lib/design/icons.ts`. An icon alone always has a label.
+
+## Components and states
+
+| Component | Rules |
+|---|---|
+| Button | 36px. Default, primary (one per view), plain, danger. Pressed darkens; disabled is flat grey. |
+| Icon button | 36px square, 44px on touch. |
+| Nav item | 36px. Current: `--sel` and weight 650. Waiting count at the right; a badge in the rail, with a tooltip. |
+| Row | 48px, 52px in a card, 58px on phones. Lead (dot or tile), title and one line, extra, meta. Unread: dot, bold, spoken "Unread". The row's inner button is the control. |
+| Waiting list | A card; only the first action is primary. |
+| Segmented, radio cards | One tab stop; arrows move and select. |
+| Switch | 44 by 28, `role="switch"`. |
+| Chip | 40px; pressed has a 2px accent ring and a tick. |
+| Field | 40px, `--ctl` border; invalid turns danger and takes focus, with the reason beside it. |
+| Figures panel | Edit reorders (buttons or drag) and hides; the panel collapses to a header button. |
+| Toast | One at a time, 4s, 8s with Undo; waits while focused. |
+| Scrollbar | 6px, shows only while scrolling. |
+
+## The modal
+
+- Every item opens in the same frame: tile, module, "2 of 5", previous, next, close; title, one meta line, content; footer actions with the main one first.
+- The top edge is fixed at 9vh, so content changing height never moves the header.
+- Finishing an item brings the next into its place. The waiting list wraps to what was skipped; any list closes after its last. Undo puts the item back where it was.
+- A change that is only a correction (recategorising) stays on the item.
+- After finishing, Return and action keys are ignored for 400ms and while held.
+- Focus is trapped inside; on closing it returns to the row shown, else its neighbour, else navigation.
+- Unsent text is a draft: closing never loses it.
+- Return runs the main action (⌘Return while typing), Escape leaves a field and then closes, J K or arrows step.
+
+## Layouts
+
+| | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 |
+|---|---|---|---|
+| Navigation | Sidebar 200 to 340, or a 64px rail | Sidebar starting at 200 | Bottom tabs, More for the rest |
+| Home | Waiting and lists beside a 300px figures panel | Figures across, under waiting | One column, mini figures |
+| Item | Centred dialog, 760px | Same | Bottom sheet, swipe its header down to close |
+| Settings | Two panes, 900 by 680 | Same | Full screen, panes push |
+| Toasts | Bottom left of the content | Same | Top |
+
+Header band: 92px on Home, 60px on a module, 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
+
+## Platforms
+
+- Mac only: menu bar icon, open at login, room for the traffic lights, key hints, the `[` shortcut.
+- Android: edge to edge with safe-area insets; sheets and fields stay above the keyboard; Back closes the top layer, then goes Home, then leaves; no long-press selection, tap highlight or pull to refresh.
+
+## Writing
+
+- Plain, short, sentence case. Buttons say what they do: "Approve and send", "File as Eating out".
+- Toasts say what happened, in the past tense. Errors say what went wrong and what to do.
+- Say what is not available; never offer a control that does nothing.
+- Use the words in `GLOSSARY.md`.

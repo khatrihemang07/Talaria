@@ -65,9 +65,14 @@ body:not(.is-phone) #scroll {
 .modal {
   max-height: min(82vh, calc(100vh - 9vh - 16px - var(--keyboard)));
 }
-.confirm,
+.confirm {
+  top: calc(50% - var(--keyboard) / 2);
+}
 .find {
-  margin-bottom: var(--keyboard);
+  max-height: calc(100vh - 12vh - 12px - var(--keyboard));
+}
+body.is-mini .stop:not(.host) {
+  padding-top: calc(6px + var(--safe-top));
 }
 
 body.is-phone .band {
