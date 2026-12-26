@@ -24,6 +24,10 @@ struct Session {
     reminded: HashSet<String>,
     /// After a first `stuck`: what was done since. Read again, looked, tried another way.
     stuck: Option<[bool; 3]>,
+    /// A picture of the page was looked at.
+    looked: bool,
+    /// The last page that was written down when this session's last click was made.
+    clicked: Option<u32>,
 }
 
 pub(crate) struct SessionDesk {
@@ -114,30 +118,59 @@ fn lined(value: &str, options: &[String], many: bool) -> String {
     }
 }
 
-/// A sensitive answer is given only when the profile, or what the user said, settles it.
+/// A sensitive answer is given only when the profile, or what the user said, settles it. A form may
+/// word its question in any way, so facts of the same kind count, not only one with the same name.
 fn settles(judged: &Judged, kind: Sensitive, proposed: &Proposed, value: &str) -> bool {
-    let from_profile = matches!(
-        proposed.basis,
-        ApplyBasis::Stated | ApplyBasis::WorkedOut | ApplyBasis::You
-    );
-    let direct = judged
-        .profile
-        .find(&proposed.question, &judged.job.company)
-        .is_some();
-    // What the profile says of permits answers them however a form turns the question.
-    let permit = kind == Sensitive::Permit
-        && judged
-            .profile
-            .facts
-            .iter()
-            .any(|f| profile::sensitive(&f.name) == Some(Sensitive::Permit));
     let said = value.len() > 1
         && judged
             .job
             .told
             .iter()
             .any(|t| squash(t).contains(&squash(value)));
-    from_profile && (direct || permit) || said
+    let from_profile = matches!(
+        proposed.basis,
+        ApplyBasis::Stated | ApplyBasis::WorkedOut | ApplyBasis::You
+    );
+    if said || !from_profile {
+        return said;
+    }
+    if judged
+        .profile
+        .find(&proposed.question, &judged.job.company)
+        .is_some()
+    {
+        return true;
+    }
+    let ours = posting::company_key(&judged.job.company);
+    let facts: Vec<_> = judged
+        .profile
+        .facts
+        .iter()
+        .filter(|f| {
+            f.company
+                .as_deref()
+                .is_none_or(|c| posting::company_key(c) == ours)
+        })
+        .filter(|f| {
+            std::iter::once(&f.name)
+                .chain(&f.wordings)
+                .any(|w| profile::sensitive(w) == Some(kind))
+        })
+        .collect();
+    // Figures and numbers that are said to be stated must be there to read.
+    let shown = |digits: &str| {
+        facts.iter().any(|f| {
+            let held: String = f.value.chars().filter(char::is_ascii_digit).collect();
+            held.contains(digits)
+        })
+    };
+    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
+    match (kind, proposed.basis) {
+        _ if facts.is_empty() => false,
+        (Sensitive::Pay, ApplyBasis::WorkedOut) => true,
+        (Sensitive::Pay | Sensitive::Identity, _) => digits.is_empty() || shown(&digits),
+        _ => true,
+    }
 }
 
 /// What an accepted answer rests on, whatever the agent said, and why.
@@ -368,6 +401,9 @@ impl Ending<'_> {
                 run::stuck(self.db, self.memory, self.job, &why, self.now)?;
                 Ok(Ruling::Over)
             }
+            S::Captcha if !session.looked => {
+                not_yet("Look at a picture first: only a challenge that is on the screen counts.")
+            }
             S::Questions
             | S::Review
             | S::Captcha
@@ -493,15 +529,51 @@ impl Desk for SessionDesk {
                 approved: job.approved,
             });
             if let Err(refusal) = decision {
-                return Ok(Gate::Refused(refusal.text().into()));
+                return Ok((Gate::Refused(refusal.text().into()), false));
             }
             // Written down, and on disk, before the click is made.
             if last {
                 store::add(db, job.id, now, &Event::Click(label.into()))?;
             }
+            Ok((Gate::Go, last))
+        })?;
+        if last_made(gate.as_ref()) {
+            self.state().clicked = Some(page);
+        }
+        self.done(2);
+        Ok(gate
+            .map(|(gate, _)| gate)
+            .unwrap_or_else(|| Gate::Refused(GONE.into())))
+    }
+
+    fn not_sent(&self, words: &str) -> Result<Gate, AppError> {
+        let Some(clicked) = self.state().clicked else {
+            return Ok(Gate::Refused("No last click was made.".into()));
+        };
+        let now = self.run.now();
+        let gate = self.on(|db, _, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            let said = squash(words);
+            let shows = |(_, p): &(i64, Page)| {
+                p.number > clicked
+                    && said.split_whitespace().count() > 1
+                    && squash(&p.text).contains(&said)
+                    && !guard::confirmed(&p.text)
+            };
+            if !record.pages.last().is_some_and(shows) {
+                return Ok(Gate::Refused(
+                    "The page does not show that. Read it, and quote word for word the error or \
+                     the next step it asks for. If it shows neither, call done unclear."
+                        .into(),
+                ));
+            }
+            let words = words.trim().chars().take(LINE).collect();
+            store::add(db, job.id, now, &Event::NotSent(words))?;
             Ok(Gate::Go)
         })?;
-        self.done(2);
+        if gate == Some(Gate::Go) {
+            self.state().clicked = None;
+        }
         Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
     }
 
@@ -529,6 +601,7 @@ impl Desk for SessionDesk {
     }
 
     fn looked(&self) {
+        self.state().looked = true;
         self.done(1);
     }
 
@@ -592,6 +665,11 @@ impl Desk for SessionDesk {
             })
         })
     }
+}
+
+/// A last click was allowed, and so made.
+fn last_made(gate: Option<&(Gate, bool)>) -> bool {
+    matches!(gate, Some((Gate::Go, true)))
 }
 
 /// Notes what a real form asks for and the profile does not say.

@@ -414,6 +414,95 @@ fn apply_is_a_last_click_once_the_page_has_answers_and_an_empty_form_is_never_se
     assert!(matches!(gates[3], Gate::Refused(_)));
 }
 
+#[test]
+fn a_click_the_page_shows_sent_nothing_can_be_made_again_and_no_other() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let gates = seen.clone();
+    world.attempt(move |_, desk, _| {
+        let mut gates = gates.lock().unwrap();
+        gates.push(desk.not_sent("Phone is required").unwrap());
+        let form = page(desk, "The form. Phone is required for all");
+        desk.answer(form, vec![name()]).unwrap();
+        gates.push(desk.click(form, "Submit", true).unwrap());
+        // Said of the page before the click, then words that are not there.
+        gates.push(desk.not_sent("Phone is required").unwrap());
+        page(desk, "Fix this: Phone is required");
+        gates.push(desk.not_sent("Address is required").unwrap());
+        gates.push(desk.not_sent("Phone is required").unwrap());
+        gates.push(desk.click(form, "Submit", true).unwrap());
+        // A page that confirms is never taken back.
+        page(desk, &format!("Phone is required. {WORDS}"));
+        gates.push(desk.not_sent("Phone is required").unwrap());
+        gates.push(desk.click(form, "Submit", true).unwrap());
+        assert_eq!(
+            desk.end(Claim::Applied(WORDS.into())).unwrap(),
+            Ruling::Over
+        );
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    let went: Vec<bool> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|g| *g == Gate::Go)
+        .collect();
+    assert_eq!(went, [false, true, false, false, true, true, false, false]);
+}
+
+#[test]
+fn a_captcha_counts_only_once_a_picture_was_looked_at() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        let claim = || Claim::Stopped(ApplyStop::Captcha, "Pick the buses".into());
+        assert!(matches!(desk.end(claim()).unwrap(), Ruling::NotYet(_)));
+        desk.looked();
+        assert_eq!(desk.end(claim()).unwrap(), Ruling::Over);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&id), "captcha");
+}
+
+#[test]
+fn a_question_about_pay_in_other_words_is_answered_when_the_profile_says_it() {
+    let world = World::ready();
+    world.fact("Current pay", "INR 1,600,000 a year, all fixed");
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let ask = |question: &str, value: &str, basis| Proposed {
+            question: question.into(),
+            value: Some(value.into()),
+            basis,
+            required: true,
+            ..name()
+        };
+        let stated = ApplyBasis::Stated;
+        let fine = [
+            ask("What is your last drawn gross salary?", "1600000", stated),
+            ask(
+                "Present monthly salary in USD",
+                "1590",
+                ApplyBasis::WorkedOut,
+            ),
+        ];
+        assert!(desk.answer(form, fine.into()).unwrap().is_empty());
+        let not = [
+            ask("What salary did you draw in 2024?", "900000", stated),
+            ask("Salary you would accept abroad", "50", ApplyBasis::Default),
+            ask("Passport number", "K1234567", stated),
+        ];
+        assert_eq!(desk.answer(form, not.into()).unwrap().len(), 3);
+        let claim = Claim::Stopped(ApplyStop::Questions, "Pay".into());
+        assert_eq!(desk.end(claim).unwrap(), Ruling::Over);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&id), "questions");
+}
+
 /// A session that stays until it is told to go on.
 fn holding(world: &World, click: bool) -> Arc<AtomicBool> {
     let there = Arc::new(AtomicBool::new(false));
@@ -817,6 +906,7 @@ fn only_the_latest_five_stopped_pages_stay_open_and_one_notification_comes() {
     let world = World::ready();
     world.attempt(|_, desk, _| {
         page(desk, "Prove you are a person");
+        desk.looked();
         desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))
             .unwrap();
     });
@@ -1238,6 +1328,7 @@ fn an_answer_of_the_users_is_not_lost_when_the_agent_offers_another() {
         }
         desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
             .unwrap();
+        desk.looked();
         desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))
             .unwrap();
     });

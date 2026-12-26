@@ -138,6 +138,9 @@ pub(crate) trait Desk: Send + Sync {
     /// Whether the button named `label` may be clicked. `last` when it sends the application.
     /// When the answer to a last click is [`Gate::Go`], it is already written down as made.
     fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError>;
+    /// Takes a last click of this session as not having sent anything, if the page it led to shows
+    /// so in these words: an error, or a further step. Then another one may be made.
+    fn not_sent(&self, words: &str) -> Result<Gate, AppError>;
     /// Ends the attempt, if the claim holds.
     fn end(&self, claim: Claim) -> Result<Ruling, AppError>;
     /// The agent looked at a picture of the page.

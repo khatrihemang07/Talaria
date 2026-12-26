@@ -182,6 +182,7 @@ impl Reach for Invented {
             return Ok(());
         }
         if link.contains("captcha") {
+            desk.looked();
             desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))?;
             return Ok(());
         }

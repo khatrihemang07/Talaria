@@ -325,6 +325,8 @@ pub(crate) enum Event {
     Cleared,
     /// A last click, written down before it is made.
     Click(String),
+    /// The page itself showed that the last click sent nothing, in these words.
+    NotSent(String),
     Step {
         text: String,
         trouble: bool,
@@ -401,6 +403,7 @@ pub(crate) fn record(db: &Connection, job: i64, company: &str) -> rusqlite::Resu
                 record.clicked = false;
             }
             Event::Click(_) => record.clicked = true,
+            Event::NotSent(_) => record.clicked = false,
             Event::Step { text, trouble } => record.steps.push((at, text, trouble)),
         }
     }
