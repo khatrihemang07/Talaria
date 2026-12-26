@@ -1,0 +1,28 @@
+/* Connecting, devices, not answering and Activity. */
+.steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 6px;
+}
+.steps li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.steps i {
+  font-style: normal;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--chip);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 650;
+  flex: none;
+}
+.pairform {
+  width: min(100%, 360px);
+}

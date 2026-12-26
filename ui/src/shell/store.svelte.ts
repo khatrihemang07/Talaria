@@ -104,6 +104,8 @@ export class App {
   editingFigures = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
   connecting = $state(false);
+  /** Why pairing from the address bar failed. */
+  pairFailed: string | null = null;
 
   readonly toasts = new Toasts();
   readonly modal: ModalController;
@@ -208,6 +210,7 @@ export class App {
     try {
       const device = await this.client.device();
       if (turn !== this.#refreshing) return this.#latest;
+      this.pairFailed = this.client.pairError() ?? this.pairFailed;
       this.#became(device);
       if (device.role === 'none') return await this.#unconnected(turn);
       const engine = await this.client.call('engine_info', null);
