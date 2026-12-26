@@ -119,6 +119,9 @@ class MainActivity : TauriActivity() {
         styleBars(dark)
         // Shows beside cutouts and behind the keyboard.
         window.decorView.setBackgroundColor(pageColour(dark))
+        // Remembered for the next splash now, in case the app is killed without stopping. The pause
+        // lets the engine finish saving the choice.
+        window.decorView.postDelayed({ followForSplash(savedTheme()) }, 500)
       }
     }
   }
