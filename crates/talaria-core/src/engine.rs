@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::Value;
 
 use crate::activity::{Filter, Log};
-use crate::ai::{self, Ai, Hub, NoAi};
+use crate::ai::{self, Ai, Hub, NoAi, Record};
 use crate::contracts;
 use crate::settings::Store;
 use crate::slot::{Listener, Running, Signal, Slot};
@@ -97,7 +97,8 @@ impl Engine {
         let first_launch = store.first_launch;
         let listener = Arc::new(Listener::new());
         let store = Arc::new(Mutex::new(store));
-        let hub = Arc::new(Hub::new(runner, store.clone(), listener.clone()));
+        let record = Record::open(&data_dir);
+        let hub = Arc::new(Hub::new(runner, store.clone(), record, listener.clone()));
         let slots = manifests
             .into_iter()
             .map(|(manifest, module)| Slot {
@@ -234,6 +235,8 @@ impl Engine {
             name: slot.manifest.name,
             folder: dir.clone(),
             session: self.ai.begin_session(id),
+            purposes: slot.manifest.ai_purposes.clone().into(),
+            device: self.device.clone(),
         };
         let ctx = ModuleContext {
             data_dir: dir,
@@ -292,10 +295,14 @@ impl Engine {
     }
 
     fn notice(&self) -> Option<String> {
-        let notices: Vec<_> = [lock(&self.store).notice.clone(), self.log.notice.clone()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let notices: Vec<_> = [
+            lock(&self.store).notice.clone(),
+            self.log.notice.clone(),
+            self.ai.record.notice.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         (!notices.is_empty()).then(|| notices.join(" "))
     }
 
@@ -447,8 +454,8 @@ impl Engine {
     }
 }
 
-/// The engine's local date and time, as Activity keeps it.
-fn moment(device: &Device) -> String {
+/// The engine's local date and time, as Activity and the AI record keep it.
+pub(crate) fn moment(device: &Device) -> String {
     let now = (device.clock)();
     format!("{}T{}", now.date, now.time)
 }

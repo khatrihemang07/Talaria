@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError, Caller, Change,
-    Device, Engine, ErrorCode, Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef,
-    api,
+    AiAccess, AiAnswer, AiFate, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool,
+    AiTrigger, AiUsage, AppError, Caller, Change, Device, Engine, ErrorCode, ItemRef, Manifest,
+    Module, ModuleContext, Now, Platform, PrerequisiteDef, api,
 };
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -23,6 +23,8 @@ const ADDRESS: &str = "https://ai.example.com/v1";
 
 enum Reply {
     Answer(&'static str),
+    /// Answers or fails, having said this about the run.
+    Said(Box<AiReport>, Option<ErrorCode>),
     Fail(&'static str),
     Panic,
 }
@@ -104,6 +106,17 @@ impl AiRunner for FakeAi {
         request: &AiRequest,
         stop: &AiStop,
     ) -> Result<AiAnswer, AppError> {
+        self.run_reporting(connection, target, request, stop, &mut AiReport::default())
+    }
+
+    fn run_reporting(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+        report: &mut AiReport,
+    ) -> Result<AiAnswer, AppError> {
         let (reply, answer) = channel();
         let run = Run {
             connection: connection.into(),
@@ -123,6 +136,17 @@ impl AiRunner for FakeAi {
                         text: text.into(),
                         ..AiAnswer::default()
                     });
+                }
+                Ok(Reply::Said(said, failed)) => {
+                    *report = *said;
+                    return match failed {
+                        Some(code) => Err(AppError::new(code, "It did not work.")),
+                        None => Ok(AiAnswer {
+                            text: "PRIVATE ANSWER".into(),
+                            usage: report.usage.clone(),
+                            ..AiAnswer::default()
+                        }),
+                    };
                 }
                 Ok(Reply::Fail(reason)) => return Err(AppError::new(ErrorCode::Ai, reason)),
                 Ok(Reply::Panic) => panic!("the runner broke"),
@@ -212,6 +236,7 @@ struct World {
     engine: Engine,
     runs: Receiver<Run>,
     writer: Shared,
+    plain: Shared,
     answers: Receiver<Answer>,
     changes: Receiver<()>,
 }
@@ -250,6 +275,7 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
     };
     let (answered, answers) = channel();
     let writer = Shared::default();
+    let plain = Shared::default();
     let modules: Vec<Box<dyn Module>> = vec![
         Box::new(Writer {
             id: "writer",
@@ -262,7 +288,7 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
             id: "plain",
             name: "Plain",
             needs_ai: false,
-            ctx: Shared::default(),
+            ctx: plain.clone(),
             answers: answered,
         }),
     ];
@@ -277,6 +303,7 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
         engine,
         runs,
         writer,
+        plain,
         answers,
         changes,
     }
@@ -1155,4 +1182,423 @@ fn a_test_only_answers_where_the_tool_can() {
         reply(&run, Reply::Answer("ready"));
         w.until(run.connection.as_str(), "working");
     }
+}
+
+// The record of requests, `ai.db`.
+
+impl World {
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.dir.path().join("ai.db")).unwrap()
+    }
+
+    /// One column set of one row, as text.
+    fn row(&self, id: i64, columns: &str) -> Vec<Option<String>> {
+        let db = self.db();
+        let count = columns.split(',').count();
+        let casts: Vec<_> = columns
+            .split(',')
+            .map(|c| format!("CAST({c} AS TEXT)"))
+            .collect();
+        db.query_row(
+            &format!("SELECT {} FROM request WHERE id = ?1", casts.join(",")),
+            [id],
+            |row| (0..count).map(|i| row.get(i)).collect(),
+        )
+        .unwrap()
+    }
+
+    /// Asks `request` as the writer module, answers with `said` and returns the record's number.
+    fn recorded(&self, request: AiRequest, said: Reply) -> i64 {
+        let (answered, answers) = channel();
+        self.ctx()
+            .ai()
+            .ask(request, move |result| {
+                answered.send(result).ok();
+            })
+            .unwrap();
+        reply(&self.started(), said);
+        let _ = answers.recv_timeout(WAIT).unwrap();
+        self.db()
+            .query_row("SELECT max(id) FROM request", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn usage(&self, period: &str) -> Value {
+        self.call("ai_usage", json!({ "period": period }))
+    }
+
+    fn requests(&self, before: Option<i64>) -> Value {
+        match before {
+            Some(before) => self.call("ai_requests", json!({ "before": before })),
+            None => self.call("ai_requests", Value::Null),
+        }
+    }
+}
+
+fn asking() -> AiRequest {
+    AiRequest::new(
+        AiAccess::Answer,
+        "test",
+        "PRIVATE INSTRUCTIONS",
+        "PRIVATE PROMPT",
+    )
+}
+
+fn texts(values: &[&str]) -> Vec<Option<String>> {
+    values
+        .iter()
+        .map(|v| (!v.is_empty()).then(|| (*v).to_string()))
+        .collect()
+}
+
+fn report() -> AiReport {
+    AiReport {
+        version: Some("2.1.0".into()),
+        model: Some("large-2".into()),
+        first_output: Some(std::time::SystemTime::now()),
+        usage: Some(AiUsage {
+            input_tokens: Some(115),
+            fresh_input_tokens: Some(10),
+            cache_read_tokens: Some(100),
+            cache_write_tokens: Some(5),
+            output_tokens: Some(3),
+            reasoning_tokens: None,
+            usd: Some(0.25),
+            raw: Some(json!({
+                "input_tokens": 10,
+                "service_tier": "standard",
+                "note": "PRIVATE words from the service",
+                "ada@example.com": 1,
+                "nested": [{"output_tokens": 3}],
+            })),
+        }),
+        ..AiReport::default()
+    }
+}
+
+#[test]
+fn a_request_is_recorded_when_asked_and_completed_at_the_end() {
+    let (w, id) = World::writing();
+    let mut request = asking();
+    request.job = Some("job-7".into());
+    request.attempt = 2;
+    request.trigger = AiTrigger::Module;
+    request.item = Some(ItemRef {
+        module: "writer".into(),
+        id: "c-42".into(),
+    });
+    request.prompt_version = 3;
+    request.facts.insert("mails", 4.0);
+    let (answered, answers) = channel();
+    w.ctx()
+        .ai()
+        .ask(request, move |result| {
+            answered.send(result).ok();
+        })
+        .unwrap();
+    let run = w.started();
+    let columns = "module, purpose, job, attempt, trigger_by, item_module, item_id, connection_id, \
+                   connection, service, model_asked, access, prompt_version, asked_local, facts, \
+                   outcome, ended_at";
+    assert_eq!(
+        w.row(1, columns),
+        texts(&[
+            "writer",
+            "test",
+            "job-7",
+            "2",
+            "module",
+            "writer",
+            "c-42",
+            &id,
+            "Home server",
+            "endpoint",
+            "small",
+            "answer",
+            "3",
+            "2026-12-26T10:20",
+            r#"{"mails":4.0}"#,
+            "",
+            "",
+        ])
+    );
+
+    reply(&run, Reply::Said(Box::new(report()), None));
+    let answer = answers.recv_timeout(WAIT).unwrap().unwrap();
+    assert_eq!(answer.record, Some(1));
+    let columns = "outcome, tool_version, model, fresh_input, cache_read, cache_write, output, \
+                   reasoning, usd, usd_reported";
+    assert_eq!(
+        w.row(1, columns),
+        texts(&[
+            "done", "2.1.0", "large-2", "10", "100", "5", "3", "", "0.25", "1"
+        ])
+    );
+    // Only numbers and short codes of what the service said.
+    let raw: Value = serde_json::from_str(w.row(1, "raw")[0].as_deref().unwrap()).unwrap();
+    assert_eq!(
+        raw,
+        json!({"input_tokens": 10, "service_tier": "standard", "nested": [{"output_tokens": 3}]})
+    );
+    for time in w.row(1, "asked_at, started_at, first_output_at, ended_at") {
+        let time = time.unwrap();
+        assert_eq!(time.len(), "2026-12-26T10:20:00.000Z".len(), "{time}");
+        assert!(time.ends_with('Z'), "{time}");
+    }
+
+    w.engine.shutdown();
+    let stored: Vec<u8> = ["ai.db", "ai.db-wal"]
+        .iter()
+        .flat_map(|name| fs::read(w.dir.path().join(name)).unwrap_or_default())
+        .collect();
+    let stored = String::from_utf8_lossy(&stored);
+    for secret in ["PRIVATE", "ada@example", ADDRESS, "ai.example.com", KEY] {
+        assert!(!stored.contains(secret), "{secret} was stored");
+    }
+}
+
+#[test]
+fn words_are_not_kept_where_codes_belong() {
+    let (w, _) = World::writing();
+    let mut request = asking();
+    request.job = Some("A letter to Ada".into());
+    request.item = Some(ItemRef {
+        module: "writer".into(),
+        id: "ada@example.com".into(),
+    });
+    request.facts.insert("Ada Lovelace", 1.0);
+    let record = w.recorded(request, Reply::Answer("ready"));
+    assert_eq!(
+        w.row(record, "job, item_module, item_id, facts"),
+        texts(&["", "", "", "{}"])
+    );
+}
+
+#[test]
+fn how_a_request_ended_is_kept() {
+    let (w, _) = World::writing();
+    let failed = AiReport {
+        failure: Some("usage_limit"),
+        code: Some(429),
+        ..AiReport::default()
+    };
+    let record = w.recorded(asking(), Reply::Said(Box::new(failed), Some(ErrorCode::Ai)));
+    assert_eq!(
+        w.row(record, "outcome, code, usd, usd_reported, fresh_input"),
+        texts(&["usage_limit", "429", "", "0", ""])
+    );
+    let record = w.recorded(asking(), Reply::Fail("No."));
+    assert_eq!(w.row(record, "outcome"), texts(&["failed"]));
+    let record = w.recorded(asking(), Reply::Panic);
+    assert_eq!(w.row(record, "outcome"), texts(&["crashed"]));
+
+    let (stop, answers) = w.ask("A reply.");
+    w.started();
+    stop.stop();
+    answer(&answers).unwrap_err();
+    assert_eq!(w.row(4, "outcome"), texts(&["stopped"]));
+
+    // Stopped while waiting for its turn: it never started.
+    let _first = w.ask("one");
+    let _second = w.ask("two");
+    w.started();
+    w.started();
+    let (stop, answers) = w.ask("three");
+    stop.stop();
+    answer(&answers).unwrap_err();
+    assert_eq!(w.row(7, "outcome, started_at"), texts(&["stopped", ""]));
+}
+
+#[test]
+fn what_is_still_open_at_launch_was_interrupted() {
+    let (w, _) = World::writing();
+    w.recorded(asking(), Reply::Answer("ready"));
+    w.db()
+        .execute("UPDATE request SET outcome = NULL, ended_at = NULL", [])
+        .unwrap();
+    assert_eq!(w.requests(None)["requests"][0]["outcome"], "running");
+    let w = w.restart();
+    assert_eq!(w.row(1, "outcome"), texts(&["interrupted"]));
+}
+
+#[test]
+fn what_cannot_be_recorded_is_not_asked() {
+    let (w, id) = World::writing();
+    w.db().execute("DROP TABLE request", []).unwrap();
+    let error = w.ctx().ai().ask(asking(), drop).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Io);
+    assert_eq!(
+        error.message,
+        "Talaria could not record this, so nothing was sent to AI."
+    );
+    w.nothing_starts();
+    let test = w.try_call("ai_connection_test", json!({ "id": id }));
+    assert_eq!(test.unwrap_err().code, ErrorCode::Io);
+    w.nothing_starts();
+    assert_eq!(w.status(&id), "untested");
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_kept_aside_and_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("ai.db"),
+        "not a database, but long enough to be read as one",
+    )
+    .unwrap();
+    let w = open_in(dir, None);
+    let notice = w.call("engine_info", Value::Null)["notice"].clone();
+    assert!(notice.as_str().unwrap().contains("ai.damaged-"), "{notice}");
+    assert_eq!(w.requests(None)["requests"], json!([]));
+}
+
+#[test]
+fn a_purpose_the_module_does_not_have_is_refused() {
+    let (w, _) = World::writing();
+    let request = AiRequest::new(AiAccess::Answer, "other", "Write.", "A reply.");
+    let error = w.ctx().ai().ask(request, drop).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Validation);
+    w.nothing_starts();
+    assert_eq!(w.requests(None)["requests"], json!([]));
+}
+
+#[test]
+fn the_record_says_from_which_device_it_was_asked() {
+    let (w, _) = World::writing();
+    let caller = Caller {
+        device_id: Some("d-1".into()),
+        device: "Ada's phone".into(),
+        request: None,
+    };
+    let act = json!({"module": "writer", "name": "ask", "input": null});
+    api::dispatch(&w.engine, &caller, "module_act", act).unwrap();
+    w.started();
+    assert_eq!(
+        w.row(1, "device_id, device, trigger_by"),
+        texts(&["d-1", "Ada's phone", "user"])
+    );
+    // Asked by the module on its own, there is no device.
+    w.ask("A reply.");
+    w.started();
+    assert_eq!(w.row(2, "device_id, device"), texts(&["", ""]));
+}
+
+#[test]
+fn a_module_says_what_became_of_its_own_answers() {
+    let (w, _) = World::writing();
+    w.turn("plain", true).unwrap();
+    let record = w.recorded(asking(), Reply::Answer("ready"));
+    let other = w.plain.lock().unwrap().clone().unwrap().ai();
+    other.fate(record, AiFate::Dropped);
+    assert_eq!(w.row(record, "fate, edited"), texts(&["", ""]));
+    w.ctx().ai().fate(record, AiFate::Edited(40));
+    assert_eq!(w.row(record, "fate, edited"), texts(&["edited", "40"]));
+    w.ctx().ai().fate(record, AiFate::Used);
+    assert_eq!(w.row(record, "fate, edited"), texts(&["used", ""]));
+    w.ctx().ai().fate(record, AiFate::Dropped);
+    assert_eq!(w.row(record, "fate, edited"), texts(&["dropped", ""]));
+}
+
+#[test]
+fn removing_a_modules_data_keeps_its_requests_without_their_items() {
+    let (w, _) = World::writing();
+    let mut request = asking();
+    request.job = Some("job-7".into());
+    request.item = Some(ItemRef {
+        module: "writer".into(),
+        id: "c-42".into(),
+    });
+    let record = w.recorded(request, Reply::Answer("ready"));
+    w.call("module_data_remove", json!({"id": "writer"}));
+    assert_eq!(
+        w.row(record, "module, job, item_module, item_id, outcome"),
+        texts(&["writer", "", "", "", "done"])
+    );
+}
+
+#[test]
+fn usage_is_totalled_by_module_and_purpose_for_the_month_or_all_time() {
+    let (w, id) = World::writing();
+    w.recorded(asking(), Reply::Said(Box::new(report()), None));
+    w.recorded(asking(), Reply::Fail("No."));
+    let old = w.recorded(asking(), Reply::Said(Box::new(report()), None));
+    w.call("ai_connection_test", json!({ "id": id }));
+    reply(&w.started(), Reply::Answer("ready"));
+    w.until(&id, "working");
+    let db = w.db();
+    db.execute(
+        "UPDATE request SET asked_local = '2026-11-30T09:00' WHERE id = ?1",
+        [old],
+    )
+    .unwrap();
+    // Two seconds and four, so that the typical time can be seen.
+    db.execute_batch(
+        "UPDATE request SET started_at = '2026-12-26T10:20:00.000Z',
+                            ended_at = '2026-12-26T10:20:02.000Z';
+         UPDATE request SET ended_at = '2026-12-26T10:20:04.000Z' WHERE id = 3;",
+    )
+    .unwrap();
+
+    let month = w.usage("month");
+    assert_eq!(
+        month["total"],
+        json!({"requests": 3, "failed": 1, "tokensIn": 115.0, "tokensOut": 3.0,
+               "usd": 0.25, "noCost": 2})
+    );
+    let all = w.usage("all");
+    assert_eq!(
+        all["total"],
+        json!({"requests": 4, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0,
+               "usd": 0.5, "noCost": 2})
+    );
+    assert_eq!(
+        all["rows"],
+        json!([
+            {"module": "writer", "name": "Writer", "purpose": "test", "label": "Tests",
+             "total": {"requests": 3, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0,
+                       "usd": 0.5, "noCost": 1},
+             "medianSeconds": 3.0},
+            {"module": null, "name": "Talaria", "purpose": "connection_test",
+             "label": "Connection tests",
+             "total": {"requests": 1, "failed": 0, "tokensIn": null, "tokensOut": null,
+                       "usd": null, "noCost": 1},
+             "medianSeconds": 2.0},
+        ])
+    );
+    let error = w.refuse("ai_usage", json!({"period": "week"}));
+    assert_eq!(error.code, ErrorCode::Validation);
+}
+
+#[test]
+fn requests_are_listed_newest_first_a_page_at_a_time() {
+    let (w, _) = World::writing();
+    let first = w.recorded(asking(), Reply::Said(Box::new(report()), None));
+    let db = w.db();
+    for _ in 0..50 {
+        db.execute(
+            "INSERT INTO request (module, purpose, attempt, trigger_by, connection_id, connection,
+                 service, model_asked, access, prompt_version, asked_at, asked_local, outcome)
+             SELECT module, purpose, 1, 'user', connection_id, connection, service, model_asked,
+                 access, 1, asked_at, asked_local, 'timed_out' FROM request WHERE id = ?1",
+            [first],
+        )
+        .unwrap();
+    }
+    let page = w.requests(None);
+    assert_eq!(page["requests"].as_array().unwrap().len(), 50);
+    assert_eq!(page["requests"][0]["id"], 51);
+    assert_eq!(page["requests"][0]["outcome"], "timed_out");
+    assert_eq!(page["next"], 2);
+    let page = w.requests(Some(2));
+    assert_eq!(page["next"], Value::Null);
+    let mut row = page["requests"][0].clone();
+    assert!(row["seconds"].is_number());
+    row["seconds"] = Value::Null;
+    assert_eq!(
+        row,
+        json!({"id": 1, "at": "2026-12-26T10:20", "name": "Writer", "label": "Tests",
+               "connection": "Home server", "model": "large-2", "outcome": "done",
+               "tokensIn": 115.0, "tokensOut": 3.0, "usd": 0.25, "seconds": null})
+    );
+    assert_eq!(w.activity().len(), 2, "reading records nothing");
 }

@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
-use talaria_core::{AiAccess, AiFound, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
+use talaria_core::{AiAccess, AiFound, AiReport, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
 
-const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model"}
+const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model","claude_code_version":"9.1.2"}
 not json at all
 {"type":"assistant","message":{"content":[{"type":"text","text":"Thinking it over."}]}}
 {"type":"a_line_from_the_future","result":7}
-{"type":"result","subtype":"success","is_error":false,"result":"Teal.","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":100,"output_tokens":3},"total_cost_usd":0.25}
+{"type":"result","subtype":"success","is_error":false,"result":"Teal.","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":100,"output_tokens":3,"output_tokens_details":{"thinking_tokens":2}},"total_cost_usd":0.25}
 "#;
 
 const CODEX: &str = r#"{"type":"thread.started","thread_id":"t-1"}
@@ -22,7 +22,7 @@ const CODEX: &str = r#"{"type":"thread.started","thread_id":"t-1"}
 {"type":"error","message":"Reconnecting... 1/5"}
 {broken
 {"type":"item.completed","item":{"id":"2","type":"agent_message","text":"Teal."}}
-{"type":"turn.completed","usage":{"input_tokens":115,"cached_input_tokens":100,"output_tokens":3}}
+{"type":"turn.completed","usage":{"input_tokens":115,"cached_input_tokens":100,"cache_write_input_tokens":5,"output_tokens":3,"reasoning_output_tokens":2}}
 "#;
 
 const CMD: &str = r#"{"type":"event","event":{"type":"run_start","sessionId":"s-1"}}
@@ -48,9 +48,22 @@ fn each_tool_gives_its_text_and_usage_and_gets_the_prompt_on_standard_input() {
         let usage = answer.usage.unwrap();
         assert_eq!(
             (usage.input_tokens, usage.output_tokens),
-            (115, 3),
+            (Some(115), Some(3)),
             "{name}"
         );
+        let split = (
+            usage.fresh_input_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+            usage.reasoning_tokens,
+        );
+        let expected = match tool {
+            AiTool::Claude | AiTool::Codex => (Some(10), Some(100), Some(5), Some(2)),
+            // What it does not say stays unsaid.
+            AiTool::CommandCode => (Some(15), Some(100), None, None),
+        };
+        assert_eq!(split, expected, "{name}");
+        assert!(usage.raw.unwrap().is_object(), "{name}");
         assert_eq!(usage.usd.is_some(), tool == AiTool::Claude);
         assert!(bench.read("stdin").contains("invented sky"), "{name}");
         assert!(!bench.read("args").contains("invented sky"), "{name}");
@@ -296,6 +309,56 @@ fn bytes_that_are_not_text_and_endless_lines_do_no_harm() {
         "printf '\\377\\376\\n'; /usr/bin/head -c 20000000 /dev/zero; echo; /usr/bin/head -c 3000000 /dev/zero >&2",
     );
     assert_eq!(bench.ask(AiTool::Claude).unwrap().text, "Teal.");
+}
+
+/// The report of one run, and whether it answered.
+fn reported(tool: AiTool, name: &str, stream: &str, after: &str) -> (bool, AiReport) {
+    let bench = Bench::new();
+    bench.tool(name, stream, after);
+    let mut report = AiReport::default();
+    let answer = bench.runner().run_reporting(
+        "c1",
+        &target(tool),
+        &bench.request(),
+        &AiStop::default(),
+        &mut report,
+    );
+    (answer.is_ok(), report)
+}
+
+#[test]
+fn a_run_reports_who_answered_and_when_it_began_to() {
+    let (_, claude) = reported(AiTool::Claude, "claude", CLAUDE, "");
+    assert_eq!(claude.version.as_deref(), Some("9.1.2"));
+    assert_eq!(claude.model.as_deref(), Some("invented-model"));
+    for (tool, name, stream) in TOOLS {
+        let (answered, report) = reported(tool, name, stream, "");
+        assert!(answered, "{name}");
+        assert!(report.first_output.is_some(), "{name}");
+        assert_eq!((report.failure, report.code), (None, None), "{name}");
+    }
+}
+
+#[test]
+fn a_failed_run_reports_its_kind_its_exit_code_and_what_it_used() {
+    let claude = r#"{"type":"result","subtype":"error","is_error":true,"api_error_status":429,"usage":{"input_tokens":10,"output_tokens":3},"total_cost_usd":0.5}
+"#;
+    let (answered, report) = reported(AiTool::Claude, "claude", claude, "exit 1");
+    assert!(!answered);
+    assert_eq!(
+        (report.failure, report.code),
+        (Some("usage_limit"), Some(1))
+    );
+    let usage = report.usage.unwrap();
+    assert_eq!((usage.fresh_input_tokens, usage.usd), (Some(10), Some(0.5)));
+    assert_eq!(usage.cache_read_tokens, None);
+
+    let (_, missing) = reported(AiTool::Codex, "not-codex", CODEX, "");
+    assert_eq!(
+        (missing.failure, missing.code),
+        (Some("not_installed"), None)
+    );
+    assert_eq!(missing.usage, None);
 }
 
 fn failure(tool: AiTool, name: &str, stream: &str, after: &str) -> talaria_core::AppError {
