@@ -26,8 +26,12 @@ import java.io.File
 class LinkPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun deviceName(invoke: Invoke) {
-    val chosen = Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)
-    invoke.resolve(JSObject().put("name", chosen?.takeIf { it.isNotBlank() } ?: Build.MODEL))
+    val resolver = activity.contentResolver
+    val chosen = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
+    // Readable without a permission only on some phones; others refuse, and that is fine.
+    val bluetooth = runCatching { Settings.Secure.getString(resolver, "bluetooth_name") }.getOrNull()
+    val name = DeviceName.of(chosen, bluetooth, Build.MANUFACTURER, Build.MODEL)
+    invoke.resolve(JSObject().put("name", name))
   }
 
   /** One line in logcat, which Rust cannot write to itself. Only the Sandbox asks. */
