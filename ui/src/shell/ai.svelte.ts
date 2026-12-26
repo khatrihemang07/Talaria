@@ -4,7 +4,9 @@ import type {
   AiConnection,
   AiDraft,
   AiFound,
+  AiRequestRow,
   AiTool,
+  AiUsageView,
   AiView,
 } from '../lib/client/bindings';
 import { ApiError } from '../lib/client/client';
@@ -65,6 +67,16 @@ export class AiController {
   looking = $state(false);
   failed = $state('');
   form = $state<AiForm | null>(null);
+  period = $state<'month' | 'all'>('month');
+  /** What the period's requests came to. */
+  usage = $state.raw<AiUsageView | null>(null);
+  usageFailed = $state('');
+  /** The latest requests read so far. */
+  requests = $state.raw<AiRequestRow[]>([]);
+  /** Pass as `before` for the older ones; null at the end. */
+  older = $state<number | null>(null);
+  #read = 0;
+  #reading = false;
   /** What the endpoint in the form says it has. */
   models = $state.raw<string[]>([]);
   /** The tools being added. */
@@ -95,6 +107,11 @@ export class AiController {
     this.found = null;
     this.form = null;
     this.failed = '';
+    this.#read++;
+    this.usage = null;
+    this.usageFailed = '';
+    this.requests = [];
+    this.older = null;
   }
 
   /** Settings has closed: what was typed stays, the key does not. */
@@ -116,6 +133,7 @@ export class AiController {
   }
 
   async load() {
+    void this.loadUsage();
     const engine = this.#engine;
     try {
       await this.#take(() => this.app.client.call('ai_view', null));
@@ -124,6 +142,54 @@ export class AiController {
       this.app.noteFailure(error);
       this.failed = messageOf(error);
     }
+  }
+
+  setPeriod(period: 'month' | 'all') {
+    if (period === this.period) return;
+    this.period = period;
+    this.usage = null;
+    void this.loadUsage();
+  }
+
+  /** The totals, and the requests again from the newest back to the oldest shown. */
+  async loadUsage() {
+    const read = ++this.#read;
+    const oldest = this.requests.at(-1)?.id;
+    try {
+      const usage = await this.app.client.call('ai_usage', { period: this.period });
+      let page = await this.app.client.call('ai_requests', {});
+      const requests = [...page.requests];
+      while (oldest !== undefined && page.next !== null && page.next > oldest) {
+        page = await this.app.client.call('ai_requests', { before: page.next });
+        requests.push(...page.requests);
+      }
+      if (read !== this.#read) return;
+      this.usage = usage;
+      this.requests = requests;
+      this.older = page.next;
+      this.usageFailed = '';
+    } catch (error) {
+      if (read !== this.#read) return;
+      this.app.noteFailure(error);
+      this.usageFailed = messageOf(error);
+    }
+  }
+
+  async more() {
+    if (this.older === null || this.#reading || this.app.offline) return;
+    this.#reading = true;
+    const read = this.#read;
+    try {
+      const page = await this.app.client.call('ai_requests', { before: this.older });
+      if (read === this.#read) {
+        this.requests = [...this.requests, ...page.requests];
+        this.older = page.next;
+      }
+    } catch (error) {
+      this.app.noteFailure(error);
+      this.app.toasts.show(messageOf(error));
+    }
+    this.#reading = false;
   }
 
   /** Looking starts the tools to ask who is signed in, so only when the page is opened. */

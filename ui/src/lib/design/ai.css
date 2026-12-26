@@ -99,6 +99,9 @@
 .add {
   padding: 8px 0;
 }
+.group > .seg.period {
+  align-self: flex-start;
+}
 .said {
   padding: 4px 0;
 }
