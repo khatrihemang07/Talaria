@@ -1,0 +1,116 @@
+<script lang="ts">
+  import Icon from '../lib/design/Icon.svelte';
+  import Segmented from '../lib/design/Segmented.svelte';
+  import { useApp } from './store.svelte';
+  import { longDate } from './dates';
+  import Landscape from './Landscape.svelte';
+  import { newMenu } from './new-menu';
+
+  let { mainWidth, mainHeight }: { mainWidth: number; mainHeight: number } = $props();
+  const app = useApp();
+
+  const ready = $derived(!app.loading && !app.error && !app.noEngine);
+  const home = $derived(app.screen === 'home' || !app.places.includes(app.screen));
+  const ui = $derived(home ? undefined : app.ui(app.screen));
+  const view = $derived(
+    ui && app.isOn(app.screen) && !app.broken[app.screen]
+      ? ui.list(app.moduleData(app.screen), app.filters[app.screen] ?? '')
+      : null,
+  );
+  const waiting = $derived(app.home?.waiting.length ?? 0);
+  const cleared = $derived(
+    home && ready && !app.offline && app.home !== null && waiting === 0,
+  );
+  const installed = $derived(app.modules.length > 0);
+  const title = $derived(
+    app.noEngine ? 'Talaria' : home ? longDate(app.now.date) : app.nameOf(app.screen),
+  );
+  const count = $derived(
+    !ready ? '' : home ? (waiting ? `${waiting} waiting` : '') : (view?.count ?? ''),
+  );
+  const filters = $derived(ready ? view?.filters : undefined);
+  const filter = $derived(app.filters[app.screen] || filters?.[0] || '');
+  const options = $derived((filters ?? []).map((f) => ({ value: f, label: f })));
+  const wrap = $derived(app.mode === 'phone' || (mainWidth > 0 && mainWidth < 960));
+  const showFigures = $derived(
+    home && ready && app.mode !== 'phone' && app.settings.figuresCollapsed && app.figureIds.length > 0,
+  );
+
+  const phone = $derived(app.mode === 'phone');
+  const width = $derived(mainWidth || app.width);
+  const height = $derived(
+    cleared
+      ? Math.round((mainHeight || window.innerHeight) * 0.36)
+      : home
+        ? 92
+        : phone && filters
+          ? 104
+          : 60,
+  );
+
+  let band = $state<HTMLElement>();
+  /** How far the words in the header reach, so the hills stay below them. */
+  let words = $state(0);
+  $effect(() => {
+    void [title, count, filter, cleared, width];
+    if (!band) return;
+    const edge = band.getBoundingClientRect().left;
+    words = Math.max(
+      0,
+      ...[...band.querySelectorAll('.head h1, .head .count, .head .filter, .doneline span')].map(
+        (x) => x.getBoundingClientRect().right - edge,
+      ),
+    );
+  });
+
+  const from = $derived(
+    phone ? width * 0.35 : Math.min(width * 0.68, Math.max(words + 24, width * 0.36)),
+  );
+  const low = $derived(cleared ? height * 0.72 : height - (home ? 16 : 8));
+  const high = $derived(
+    cleared ? height * 0.26 : home ? (phone ? height * 0.5 : height * 0.3) : height * 0.34,
+  );
+</script>
+
+<div class="band" class:module={!home} style="height:{height}px" bind:this={band} data-tauri-drag-region>
+  <Landscape {width} {height} {low} {high} {from} {phone} />
+  <div class="bin">
+    <header class="head">
+      <h1>{title}</h1>
+      {#if count}<span class="count">{count}</span>{/if}
+      {#if filters}
+        {#if wrap}
+          <select
+            class="field filter"
+            aria-label="Show"
+            value={filter}
+            onchange={(e) => (app.filters[app.screen] = e.currentTarget.value)}
+          >
+            {#each options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+          </select>
+        {:else}
+          <Segmented label="Show" extra="filter" {options} value={filter} onchange={(v) => (app.filters[app.screen] = v)} />
+        {/if}
+      {/if}
+      <div class="tools">
+        {#if showFigures}
+          <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" onclick={() => app.setFiguresCollapsed(false)}>
+            <Icon name="panel" />
+          </button>
+        {/if}
+        <button type="button" class="ibtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
+          <Icon name="search" />
+          {#if app.keyHints}<span class="kbd">⌘K</span>{/if}
+        </button>
+        {#if app.newItems.length && !app.offline}
+          <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" onclick={(e) => newMenu(app, e.currentTarget)}>
+            <Icon name="plus" /><span>New</span>
+          </button>
+        {/if}
+      </div>
+      {#if cleared && installed && app.modules.some((m) => m.status.state === 'on')}
+        <p class="doneline"><b><span>All clear</span></b><span>Nothing needs you today.</span></p>
+      {/if}
+    </header>
+  </div>
+</div>

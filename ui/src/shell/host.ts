@@ -1,0 +1,57 @@
+/** What the shell offers the app around it: Back, and the theme for the status bar. */
+export type HostBridge = {
+  handleBack(): boolean;
+  theme: 'light' | 'dark';
+};
+
+declare global {
+  interface Window {
+    talaria?: HostBridge;
+  }
+}
+
+export const THEME_EVENT = 'talaria:theme';
+
+export function announceTheme(theme: 'light' | 'dark') {
+  if (window.talaria) window.talaria.theme = theme;
+  window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { theme } }));
+}
+
+type Back = { handleBack(): boolean; readonly canGoBack: boolean };
+
+/**
+ * Makes a browser's Back do what `handleBack` does, by keeping one history entry in front of the
+ * page while there is something to close.
+ */
+export function backHistory(app: Back, win: Window = window) {
+  let held = false;
+  const hold = () => {
+    if (held || !app.canGoBack) return;
+    held = true;
+    win.history.pushState({ talaria: 'back' }, '');
+  };
+  const popped = () => {
+    held = false;
+    if (app.handleBack()) queueMicrotask(hold);
+    else win.history.back();
+  };
+  win.addEventListener('popstate', popped);
+  return { hold, stop: () => win.removeEventListener('popstate', popped) };
+}
+
+/** Keeps sheets and fields above an on-screen keyboard: publishes its height as `--keyboard`. */
+export function trackKeyboard(win: Window = window): () => void {
+  const view = win.visualViewport;
+  if (!view) return () => {};
+  const update = () => {
+    const covered = Math.max(0, win.innerHeight - view.height - view.offsetTop);
+    win.document.documentElement.style.setProperty('--keyboard', `${Math.round(covered)}px`);
+  };
+  view.addEventListener('resize', update);
+  view.addEventListener('scroll', update);
+  update();
+  return () => {
+    view.removeEventListener('resize', update);
+    view.removeEventListener('scroll', update);
+  };
+}

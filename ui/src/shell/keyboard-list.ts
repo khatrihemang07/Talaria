@@ -1,0 +1,15 @@
+export const SHORTCUTS: [string, string][] = [
+  ['Command menu', '⌘K or /, or just type'],
+  ['Home and modules', '⌘1 to ⌘9'],
+  ['Settings', '⌘,'],
+  ['Move in a list or between items', '↑ ↓ or J K'],
+  ['Open the item', 'Return'],
+  ['Main action', 'Return or ⌘Return'],
+  ['Archive mail', 'E'],
+  ['Choose a category', '1 to 4'],
+  ['Close or go back', 'Esc'],
+  ['Undo', 'Z'],
+  ['New', 'N'],
+  ['Show or narrow the sidebar', '['],
+  ['Show shortcuts', '?'],
+];

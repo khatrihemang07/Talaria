@@ -1,0 +1,41 @@
+/* The only file that may hold raw colours. See design/DESIGN.md. */
+:root{
+  color-scheme:light;
+  --page:#fdfdfb; --side:#e9e8e2; --soft:#f4f3ef; --card:#ffffff; --modal:#ffffff; --field:#ffffff;
+  --text:#191917; --text2:#504e48; --line:#e4e2dc; --ctl:#817f76; --hover:#eeede8; --side-hover:#deddd5; --sel:#e1efe8; --chip:#efeee9;
+  --accent:#0e6b4b; --accent-h:#0a573d; --at:#0b5c41; --on-accent:#ffffff; --tint:#e6f1eb;
+  --danger:#9a2018; --danger-bg:#fbebe9; --ok:#0b5c41; --thumb:rgba(45,42,30,.22);
+  --toast:#262624; --on-toast:#ffffff; --toast-act:#8fdcbb;
+  --scrim:rgba(38,35,24,.25);
+  --shadow:0 28px 72px rgba(38,35,24,.24),0 0 0 1px rgba(38,35,24,.08);
+  --shadow-s:0 1px 3px rgba(38,35,24,.12),0 0 0 1px rgba(38,35,24,.07);
+  --t-mail:#5f7058; --t-apply:#945b43; --t-money:#2f6a50; --t-resume:#7a6072; --t-grey:#68665d;
+  --c1:#2f6f53; --c2:#8ca385; --c3:#b88a50; --c4:#8d7d6c;
+  --sw:232px; --edge:44px;
+  --font:"Figtree Variable",Figtree,ui-rounded,-apple-system,system-ui,sans-serif;
+  --on-tile:#ffffff; --tile-edge:rgba(0,0,0,.08); --knob:#ffffff; --knob-shadow:rgba(0,0,0,.3);
+  --paper:#ffffff; --on-paper:#191917; --paper-line:#dcdad3;
+  --mask:#000000; --mask-92:rgba(0,0,0,.92); --mask-73:rgba(0,0,0,.73); --mask-47:rgba(0,0,0,.47); --mask-21:rgba(0,0,0,.21); --fs:15px; --fs2:13.5px; --ease:cubic-bezier(.25,.8,.25,1);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#1b1b19; --side:#151513; --soft:#222220; --card:#252522; --modal:#2a2a27; --field:#20201e;
+  --text:#eeede9; --text2:#bab7ae; --line:#3a3a35; --ctl:#8b897f; --hover:#2d2d29; --side-hover:#222220; --sel:#27382f; --chip:#343430;
+  --accent:#3cbd8d; --accent-h:#55c99c; --at:#6fd6ae; --on-accent:#04120c; --tint:#22342b;
+  --danger:#ffa59b; --danger-bg:#3d2723; --ok:#7fdab4; --thumb:rgba(255,250,230,.2);
+  --toast:#eeede9; --on-toast:#191917; --toast-act:#0b5c41;
+  --scrim:rgba(0,0,0,.45);
+  --shadow:0 28px 72px rgba(0,0,0,.55),0 0 0 1px rgba(255,250,235,.1);
+  --shadow-s:0 1px 3px rgba(0,0,0,.3),0 0 0 1px rgba(255,250,235,.09);
+  --t-mail:#647660; --t-apply:#96624b; --t-money:#3a7359; --t-resume:#7e677a; --t-grey:#6c6a62;
+  --c1:#6fc3a0; --c2:#93a78a; --c3:#d0a56a; --c4:#a39383;
+}
+/* four lights on the landscape: warm sky to a soft horizon, then stone, sage and deep green ridges */
+[data-theme="light"][data-tod="dawn"]{--sky2:#f8ece0;--sky3:#f6dcc6;--k1:#ddd0c2;--k2:#c0bca7;--k3:#919f87;--k4:#5d7862;--sun:#fbe3bd}
+[data-theme="light"][data-tod="day"]{--sky2:#f6f2e6;--sky3:#f1e7cf;--k1:#dbd6c4;--k2:#bbc1a7;--k3:#8a9f82;--k4:#52735a;--sun:#f3dda4}
+[data-theme="light"][data-tod="dusk"]{--sky2:#f6e8dc;--sky3:#f2d3b4;--k1:#d8c6b8;--k2:#b7b09c;--k3:#858f7a;--k4:#556a57;--sun:#f0c68d}
+[data-theme="light"][data-tod="night"]{--sky2:#eeebe2;--sky3:#e3ded0;--k1:#cdc9bb;--k2:#a9ab9a;--k3:#7a8874;--k4:#4e6252;--sun:#d9d3bf}
+[data-theme="dark"][data-tod="dawn"]{--sky2:#2a2520;--sky3:#4d3c2e;--k1:#453d34;--k2:#38392d;--k3:#2b3529;--k4:#222b23;--sun:#e9c9a0}
+[data-theme="dark"][data-tod="day"]{--sky2:#252520;--sky3:#3c3d2e;--k1:#404234;--k2:#343c2e;--k3:#2a372a;--k4:#222d24;--sun:#e6dcae}
+[data-theme="dark"][data-tod="dusk"]{--sky2:#2b241f;--sky3:#57392a;--k1:#46382f;--k2:#37352b;--k3:#2a3128;--k4:#212922;--sun:#e8b487}
+[data-theme="dark"][data-tod="night"]{--sky2:#1f1f1c;--sky3:#2b2c24;--k1:#30322a;--k2:#2a3027;--k3:#242b23;--k4:#1f251f;--sun:#d8d4c2}

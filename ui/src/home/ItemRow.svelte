@@ -1,0 +1,56 @@
+<script lang="ts">
+  import Tile from '../lib/design/Tile.svelte';
+  import type { ItemRef } from '../lib/client/bindings';
+  import type { Row, Tint } from '../lib/modules/types';
+  import type { IconName } from '../lib/design/icons';
+  import { useApp } from '../shell/store.svelte';
+  import { keyOf } from '../shell/modal-controller.svelte';
+
+  let {
+    row,
+    item,
+    list,
+    tile = undefined,
+    action = undefined,
+  }: {
+    row: Row;
+    item: ItemRef;
+    list: string;
+    tile?: { icon: IconName; tint: Tint };
+    action?: { text: string; label: string; primary: boolean; run: () => void };
+  } = $props();
+
+  const app = useApp();
+  const open = () => app.modal.open(item, { list });
+</script>
+
+<div class="item" class:unread={row.unread} data-key={keyOf(item)} data-list={list}>
+  <!-- The button inside is the control; clicking elsewhere on the row is a pointer shortcut. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="row" onclick={open}>
+    <span class="lead">
+      {#if tile}<Tile {...tile} />{:else if row.dot}<span class="dot" aria-hidden="true"></span>{/if}
+    </span>
+    <button type="button" class="hit" aria-haspopup="dialog">
+      {#if row.unread}<span class="sr">Unread. </span>{/if}
+      <span class="txt"><span class="ti">{row.title}</span><span class="sub">{row.sub}</span></span>
+      {#if row.extra}<span class="meta">{row.extra}</span>{/if}
+      {#if row.meta}<span class="meta" class:amt={row.amount}>{row.meta}</span>{/if}
+    </button>
+    {#if action}
+      <button
+        type="button"
+        class="btn act"
+        class:primary={action.primary}
+        aria-label={action.label}
+        disabled={app.offline}
+        onclick={(e) => {
+          e.stopPropagation();
+          action.run();
+        }}
+      >
+        {action.text}
+      </button>
+    {/if}
+  </div>
+</div>

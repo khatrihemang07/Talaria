@@ -1,0 +1,40 @@
+/*
+ * Phones and edge to edge. A host that knows its insets better than the WebView sets
+ * --host-safe-top and --host-safe-bottom on <html>.
+ *
+ * Everything here and in the other sheets works from Chrome 111 (the oldest WebView kept in
+ * mind). The one newer feature used is unprefixed mask-image (Chrome 120); every use has
+ * -webkit-mask-image beside it. scrollbar-width and scrollbar-color (121) sit behind @supports.
+ */
+:root{
+  --safe-top:var(--host-safe-top,env(safe-area-inset-top,0px));
+  --safe-bottom:var(--host-safe-bottom,env(safe-area-inset-bottom,0px));
+  --safe-left:env(safe-area-inset-left,0px);
+  --safe-right:env(safe-area-inset-right,0px);
+  --keyboard:0px;
+}
+html,body,#scroll,.mbody,.sbody,.snav,.results{overscroll-behavior:none}
+*{-webkit-tap-highlight-color:transparent}
+button,[role="button"],.row,.nav,.head,.mh,.sh,#tabs{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.stop{padding-top:var(--safe-top)}
+#main{padding:0 var(--safe-right) 0 0}
+.band{box-sizing:content-box;padding-top:var(--safe-top)}
+.scene{top:0}
+#side{padding-bottom:calc(10px + var(--safe-bottom));padding-left:calc(10px + var(--safe-left))}
+body:not(.is-phone) #scroll{padding-bottom:var(--safe-bottom)}
+.toasts{bottom:calc(14px + var(--safe-bottom) + var(--keyboard))}
+.modal{max-height:min(82vh,calc(100vh - 9vh - 16px - var(--keyboard)))}
+.confirm,.find{margin-bottom:var(--keyboard)}
+
+body.is-phone .band{padding:var(--safe-top) 0 0}
+body.is-phone #tabs{padding-bottom:calc(4px + var(--safe-bottom))}
+body.is-phone .modal{top:calc(60px + var(--safe-top));bottom:var(--keyboard);max-height:none}
+body.is-phone .menu{bottom:var(--keyboard);padding-bottom:calc(12px + var(--safe-bottom))}
+body.is-phone .mf{padding-bottom:calc(10px + var(--safe-bottom))}
+body.is-phone .toasts{top:calc(6px + var(--safe-top));bottom:auto}
+body.is-phone .settings{padding-top:var(--safe-top);bottom:var(--keyboard)}
+body.is-phone .snav,body.is-phone .sbody{padding-bottom:calc(32px + var(--safe-bottom))}
+body.is-phone .find{top:calc(60px + var(--safe-top));height:min(560px,calc(100dvh - 72px - var(--safe-top) - var(--keyboard)))}
+
+/* A field smaller than 16px makes a phone zoom in on focus. */
+@media (pointer:coarse){input,select,textarea{font-size:16px}}

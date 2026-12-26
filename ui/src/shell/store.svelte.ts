@@ -1,0 +1,416 @@
+import { getContext, setContext, tick } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
+import type {
+  CoreSettings,
+  EngineInfo,
+  HomeView,
+  ItemRef,
+  ModuleInfo,
+  UndoToken,
+} from '../lib/client/bindings';
+import { ApiError, type Client } from '../lib/client/client';
+import type { IconName } from '../lib/design/icons';
+import type { Drafts, UiModule } from '../lib/modules/types';
+import { moved, ordered } from '../home/figure-order';
+import { localNow } from './dates';
+import { type Light, lightAt } from './landscape';
+import { ModalController } from './modal-controller.svelte';
+import { Toasts } from './toast-store.svelte';
+
+export type Mode = 'desk' | 'tablet' | 'phone';
+
+export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => void } & (
+  | { kind: 'item' }
+  | { kind: 'settings' }
+  | { kind: 'find'; seed: string; target: ItemRef | null }
+  | { kind: 'menu'; label: string; rows: MenuRow[]; anchor: DOMRect | null }
+  | { kind: 'confirm'; title: string; text: string; yes: string; run: () => void }
+  | { kind: 'shortcuts' }
+);
+type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back'> : never) : never;
+
+export type MenuRow = { label: string; icon: IconName; run: () => void };
+
+const DEFAULTS: CoreSettings = {
+  theme: 'system',
+  scene: 'follow',
+  sidebarWidth: 232,
+  sidebarCollapsed: false,
+  figuresCollapsed: false,
+  figuresOrder: [],
+  figuresHidden: [],
+  menuBarIcon: false,
+  openAtLogin: false,
+};
+
+const SKELETON_AFTER = 300;
+export const phoneBelow = 700;
+export const tabletUpTo = 1100;
+
+export function modeFor(width: number): Mode {
+  if (width < phoneBelow) return 'phone';
+  return width <= tabletUpTo ? 'tablet' : 'desk';
+}
+
+/** Everything the interface knows. The engine owns the data; this holds what it last said. */
+export class App {
+  engine = $state.raw<EngineInfo | null>(null);
+  modules = $state.raw<ModuleInfo[]>([]);
+  settings = $state.raw<CoreSettings>(DEFAULTS);
+  home = $state.raw<HomeView | null>(null);
+  data = $state.raw<Record<string, unknown>>({});
+  /** Modules whose own data could not be read, with the reason. */
+  broken = $state.raw<Record<string, string>>({});
+
+  loading = $state(true);
+  slow = $state(false);
+  error = $state.raw<ApiError | null>(null);
+  offline = $state(false);
+
+  screen = $state('home');
+  /** The window's width; `mode` follows from it. */
+  width = $state(1440);
+  darkSystem = $state(false);
+  filters = $state<Record<string, string>>({});
+  layers = $state.raw<Layer[]>([]);
+  settingsPane = $state('general');
+  settingsMark = $state<string | null>(null);
+  editingFigures = $state(false);
+
+  readonly toasts = new Toasts();
+  readonly modal: ModalController;
+  readonly host: boolean;
+  /** Unsent text. It outlives the modal. */
+  #drafts = new SvelteMap<string, string>();
+  #scroll: Record<string, number> = {};
+  #ids = 0;
+  #refreshing = 0;
+  #writing = 0;
+
+  constructor(
+    readonly client: Client,
+    readonly registry: UiModule[],
+    options: { host?: boolean } = {},
+  ) {
+    this.host = options.host ?? false;
+    this.modal = new ModalController(this);
+  }
+
+  get mode(): Mode {
+    return modeFor(this.width);
+  }
+
+  /* ---------- reading the engine ---------- */
+
+  start(): () => void {
+    const timer = setTimeout(() => {
+      this.slow = true;
+    }, SKELETON_AFTER);
+    void this.refresh().finally(() => clearTimeout(timer));
+    return this.client.subscribe(() => void this.refresh());
+  }
+
+  async retry() {
+    this.error = null;
+    this.loading = true;
+    this.slow = true;
+    await this.refresh();
+  }
+
+  /** Read everything, then replace what is shown in one step. */
+  async refresh(): Promise<void> {
+    const turn = ++this.#refreshing;
+    const writing = this.#writing;
+    try {
+      const engine = await this.client.call('engine_info', null);
+      // With no engine there are no modules to ask: only this device's own settings.
+      const none = engine.status.state === 'no_engine';
+      const [modules, settings, home] = await Promise.all([
+        none ? [] : this.client.call('modules_list', null),
+        this.client.call('settings_get', null),
+        none ? null : this.client.call('home', null),
+      ]);
+      const data: Record<string, unknown> = {};
+      const broken: Record<string, string> = {};
+      await Promise.all(
+        modules
+          .filter((m) => m.status.state === 'on')
+          .map(async (m) => {
+            const ui = this.ui(m.id);
+            if (!ui) return;
+            try {
+              data[m.id] = await ui.load((name, input = null) =>
+                this.client.call('module_query', { module: m.id, name, input }),
+              );
+            } catch (error) {
+              if (error instanceof ApiError && error.code === 'unreachable') throw error;
+              broken[m.id] = messageOf(error);
+            }
+          }),
+      );
+      if (turn !== this.#refreshing) return;
+      this.engine = engine;
+      this.modules = modules;
+      // A setting being saved right now is newer than what was read.
+      if (writing === this.#writing) this.settings = settings;
+      this.home = home;
+      this.data = data;
+      this.broken = broken;
+      this.offline = false;
+      this.error = null;
+      this.loading = false;
+      if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
+    } catch (error) {
+      if (turn !== this.#refreshing) return;
+      // Keep what was last known, read-only; only a first load has nothing to show.
+      if (this.engine) this.offline = true;
+      else this.error = error as ApiError;
+      this.loading = false;
+    }
+  }
+
+  /* ---------- this device ---------- */
+
+  get noEngine(): boolean {
+    return this.engine?.status.state === 'no_engine';
+  }
+  /** Keyboard hints, the sidebar shortcut, traffic lights and menu bar options are for the Mac. */
+  get mac(): boolean {
+    return this.engine?.platform === 'macos';
+  }
+  get keyHints(): boolean {
+    return this.mac && this.mode === 'desk';
+  }
+
+  /* ---------- back ---------- */
+
+  get canGoBack(): boolean {
+    return this.layers.length > 0 || this.editingFigures || this.screen !== 'home';
+  }
+
+  /**
+   * The system's Back: close the top layer, then return to Home. False means there is nothing left
+   * to close and the host may leave the app.
+   */
+  handleBack(): boolean {
+    const top = this.top;
+    if (top) {
+      if (top.kind === 'settings' && this.mode === 'phone' && this.settingsPane) {
+        this.settingsPane = '';
+      } else this.close(top);
+    } else if (this.editingFigures) this.editingFigures = false;
+    else if (this.screen !== 'home') void this.go('home');
+    else return false;
+    return true;
+  }
+
+  /* ---------- modules ---------- */
+
+  ui(id: string): UiModule | undefined {
+    return this.registry.find((m) => m.id === id);
+  }
+  info(id: string): ModuleInfo | undefined {
+    return this.modules.find((m) => m.id === id);
+  }
+  nameOf(id: string): string {
+    return id === 'home' ? 'Home' : (this.info(id)?.name ?? id);
+  }
+  isOn(id: string): boolean {
+    return this.info(id)?.status.state === 'on';
+  }
+  /** Modules that are turned on, failed ones included so their reason can be read. */
+  get active(): ModuleInfo[] {
+    return this.modules.filter((m) => m.status.state !== 'off');
+  }
+  get places(): string[] {
+    return ['home', ...this.active.map((m) => m.id)];
+  }
+  get newItems(): { module: string; id: string; label: string }[] {
+    return this.active.flatMap((m) =>
+      this.isOn(m.id) ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n })) : [],
+    );
+  }
+  moduleData(id: string): unknown {
+    return this.data[id] ?? this.ui(id)?.emptyData;
+  }
+
+  async setEnabled(id: string, enabled: boolean, quiet = false) {
+    const ok = await this.attempt(async () => {
+      this.modules = await this.client.call('module_set_enabled', { id, enabled });
+      await this.refresh();
+    });
+    if (!ok || quiet) return;
+    const name = this.nameOf(id);
+    const status = this.info(id)?.status;
+    if (status?.state === 'failed') this.toasts.show(`${name} could not start. ${status.reason}`);
+    else if (enabled) this.toasts.show(`${name} is on and in your sidebar.`);
+    else this.toasts.show(`${name} turned off.`, () => void this.setEnabled(id, true, true));
+  }
+
+  /* ---------- changing things ---------- */
+
+  /** Run a change; say why if it does not happen. */
+  async attempt(change: () => Promise<unknown>): Promise<boolean> {
+    if (this.offline) {
+      this.toasts.show('Changes are off until the engine answers.');
+      return false;
+    }
+    try {
+      await change();
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unreachable') this.offline = true;
+      this.toasts.show(messageOf(error));
+      return false;
+    }
+  }
+
+  async undoToken(undo: UndoToken): Promise<boolean> {
+    return this.attempt(async () => {
+      await this.client.call('undo', { undo });
+      await this.refresh();
+    });
+  }
+
+  async set(patch: Partial<CoreSettings>): Promise<boolean> {
+    if (this.offline) {
+      this.toasts.show('Changes are off until the engine answers.');
+      return false;
+    }
+    const before = this.settings;
+    const writing = ++this.#writing;
+    this.settings = { ...before, ...patch };
+    try {
+      const saved = await this.client.call('settings_set', { patch });
+      if (writing === this.#writing) this.settings = saved;
+      return true;
+    } catch (error) {
+      this.settings = before;
+      this.toasts.show(messageOf(error));
+      return false;
+    }
+  }
+
+  drafts: Drafts = {
+    get: (key) => this.#drafts.get(key),
+    set: (key, value) => {
+      if (value === undefined) this.#drafts.delete(key);
+      else this.#drafts.set(key, value);
+    },
+  };
+
+  /* ---------- figures ---------- */
+
+  /** Modules offering figures, in the user's order. */
+  get figureIds(): string[] {
+    const offered = (this.home?.figures ?? []).map((f) => f.module);
+    const inModuleOrder = this.modules.map((m) => m.id).filter((id) => offered.includes(id));
+    return ordered(inModuleOrder, this.settings.figuresOrder);
+  }
+  get shownFigureIds(): string[] {
+    return this.figureIds.filter((id) => !this.settings.figuresHidden.includes(id));
+  }
+  moveFigure(id: string, to: number) {
+    const order = moved(this.figureIds, this.settings.figuresOrder, id, to);
+    if (order) void this.set({ figuresOrder: order });
+  }
+  showFigure(id: string, show: boolean) {
+    const hidden = this.settings.figuresHidden.filter((x) => x !== id);
+    void this.set({ figuresHidden: show ? hidden : [...hidden, id] });
+  }
+  async setFiguresCollapsed(collapsed: boolean) {
+    this.editingFigures = false;
+    void this.set({ figuresCollapsed: collapsed });
+    await tick();
+    document.querySelector<HTMLElement>(`[data-f="${collapsed ? 'showfigs' : 'hidefigs'}"]`)?.focus();
+  }
+
+  /* ---------- look ---------- */
+
+  get theme(): 'light' | 'dark' {
+    if (this.settings.theme !== 'system') return this.settings.theme;
+    return this.darkSystem ? 'dark' : 'light';
+  }
+  get now() {
+    return this.home?.now ?? localNow();
+  }
+  get light(): Light {
+    return this.settings.scene === 'follow' ? lightAt(this.now.time) : this.settings.scene;
+  }
+
+  /* ---------- places ---------- */
+
+  async go(place: string) {
+    this.closeAll();
+    const scroller = document.getElementById('scroll');
+    if (place === this.screen) {
+      if (scroller) scroller.scrollTop = 0;
+    } else {
+      if (scroller) this.#scroll[this.screen] = scroller.scrollTop;
+      this.screen = place;
+      this.editingFigures = false;
+    }
+    await tick();
+    if (scroller) scroller.scrollTop = this.#scroll[place] ?? 0;
+    document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();
+  }
+
+  toggleSidebar() {
+    void this.set({ sidebarCollapsed: !this.settings.sidebarCollapsed });
+  }
+
+  /* ---------- layers ---------- */
+
+  get top(): Layer | undefined {
+    return this.layers[this.layers.length - 1];
+  }
+  find(kind: Layer['kind']): Layer | undefined {
+    return this.layers.find((l) => l.kind === kind);
+  }
+
+  open(spec: LayerSpec): Layer {
+    const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const layer = { ...spec, id: ++this.#ids, back } as Layer;
+    this.layers = [...this.layers, layer];
+    return layer;
+  }
+
+  close(layer: Layer | undefined = this.top) {
+    if (!layer || !this.layers.some((l) => l.id === layer.id)) return;
+    this.layers = this.layers.filter((l) => l.id !== layer.id);
+    if (layer.kind === 'item') this.modal.closed();
+    if (layer.kind === 'settings') this.settingsMark = null;
+    void tick().then(() => {
+      if (layer.returnFocus) layer.returnFocus();
+      else if (layer.back?.isConnected) layer.back.focus({ preventScroll: true });
+      else if (layer.back?.id) document.getElementById(layer.back.id)?.focus({ preventScroll: true });
+    });
+  }
+
+  closeAll() {
+    for (const layer of [...this.layers].reverse()) this.close(layer);
+  }
+  closeMenu() {
+    this.close(this.find('menu'));
+  }
+
+  openSettings(pane?: string, mark?: string) {
+    this.closeMenu();
+    this.close(this.find('item'));
+    if (!this.find('settings')) this.open({ kind: 'settings' });
+    this.settingsPane = pane ?? (this.mode === 'phone' ? '' : 'general');
+    this.settingsMark = mark ?? null;
+  }
+
+  confirm(title: string, text: string, yes: string, run: () => void) {
+    this.open({ kind: 'confirm', title, text, yes, run });
+  }
+}
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong.';
+}
+
+const KEY = Symbol('app');
+export const provideApp = (app: App) => setContext(KEY, app);
+export const useApp = () => getContext<App>(KEY);

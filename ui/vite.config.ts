@@ -12,7 +12,7 @@ export default defineConfig({
     // The sandbox dev server, which speaks the same API as the app.
     proxy: { '/call': 'http://127.0.0.1:47832' },
   },
-  build: { target: 'safari15', sourcemap: false },
+  build: { target: ['safari15', 'chrome111'], sourcemap: false },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.ts'],
