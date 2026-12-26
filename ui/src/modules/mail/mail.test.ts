@@ -256,7 +256,7 @@ describe('the list', () => {
   });
 
   it('leads to connecting an account on the Mac, and says where on a phone', async () => {
-    const mailbox = { status: { state: 'disconnected' } as const, address: null };
+    const mailbox = { status: { state: 'disconnected' as const, reason: null }, address: null };
     const app = await inMail({ mail: { mailbox } });
     await app.user.click(screen.getByRole('button', { name: 'Connect Google account' }));
     await screen.findByRole('button', { name: 'Choose client file' });
@@ -357,7 +357,7 @@ describe('the Google account panel', () => {
     return app;
   }
   const disconnected = {
-    mailbox: { status: { state: 'disconnected' } as const, address: null },
+    mailbox: { status: { state: 'disconnected' as const, reason: null }, address: null },
   };
 
   it('takes the client file, never showing it, and says why one is refused', async () => {
