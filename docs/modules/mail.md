@@ -92,13 +92,26 @@ Earlier mails are chosen only by the From address of the newest mail received, o
 
 Facts recorded: `messages`, `earlier`, `characters`, `has_instruction`. `used` or `edited` is recorded once Gmail has the mail, also after a restart; `dropped` when the reply is not used, and for a held mail only when it is discarded.
 
+## Codes for Auto Apply
+
+Mail offers `mails_from_site` (ADR 0008): the newest mails of the site a job's page asks a code for. Asked with that page's host and the moment of the click that asked, it reads Gmail then and there, and only reads: nothing is marked, changed or held.
+
+A mail is handed over only when all of this holds:
+
+- Gmail received it (`internalDate`) after that moment. It is in the inbox or spam, or archived; never a draft, sent or in the trash.
+- Its one `From` address has the same whole registered domain as the page, or that of a known job system (the list is in `handover.rs`): never a suffix, never the display name. Two-part endings such as `co.in` and `com.au` are known; there is no public suffix list.
+- The first `Authentication-Results` header is Gmail's own (`mx.google.com`) and says DMARC passed, or a DKIM signature of that domain did. A line that says `dmarc=fail`, answers DMARC twice or cannot be read for certain says nothing.
+- The page is not on a site where anyone can have a page and whose codes guard the user's own accounts, such as Google's or Microsoft's.
+
+At most 5, newest first, each once per run of Mail. Each is given as sender, subject, time, the words as the reader sees them, and its links to web addresses with their words (of a plain-text mail, the addresses written in it). Each is recorded in Activity as "Handed a mail to Auto Apply", with sender and subject, where anything that could be a code is left out of the subject; never the text.
+
 ## Settings
 
 Google account (own panel), Check for mail, About you, Writing tone.
 
 ## Activity
 
-Sending a reply, Sending a mail and Sending again (which become Replied, Sent, Tried to send, Taken back or Discarded), Archived, Moved to inbox, Marked read, Not sent, May not have been sent, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
+Sending a reply, Sending a mail and Sending again (which become Replied, Sent, Tried to send, Taken back or Discarded), Archived, Moved to inbox, Marked read, Not sent, May not have been sent, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Handed a mail to Auto Apply, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
 
 ## States
 

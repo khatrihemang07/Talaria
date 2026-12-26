@@ -479,7 +479,10 @@ impl Work {
             .into_iter()
             .filter(|g| {
                 let answer = g.answer.as_deref().unwrap_or_default();
-                !self.mailed.iter().any(|(code, _)| answer.contains(code))
+                let mut words = answer
+                    .split_whitespace()
+                    .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
+                !words.any(|word| self.mailed.iter().any(|(code, _)| code == word))
             })
             .collect();
         let Some(element) = snapshot::element(&out.snapshot, &target) else {
