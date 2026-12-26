@@ -10,7 +10,7 @@
     "build:sandbox": "vite build --mode sandbox",
     "check:production": "node scripts/check-production.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "lint": "biome check . && bash scripts/check-colors.sh",
+    "lint": "biome check . && bash scripts/check-colors.sh && bash scripts/check-hover.sh",
     "test": "vitest run"
   },
   "dependencies": {

@@ -1,11 +1,27 @@
 <script lang="ts">
   import Icon from '../lib/design/Icon.svelte';
+  import { calm } from './motion';
   import { useApp } from './store.svelte';
   import PlaceIcon from './PlaceIcon.svelte';
 
   const app = useApp();
   const shown = $derived(app.places.slice(0, 4));
   const rest = $derived(app.places.slice(4));
+  const waiting = $derived(app.home?.waiting.length ?? 0);
+
+  /** The toasts and the keyboard are placed by how tall the bar came out. */
+  let height = $state(0);
+  $effect(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--tabs', `${height}px`);
+    return () => root.removeProperty('--tabs');
+  });
+
+  function press(place: string) {
+    if (app.screen !== place) return void app.go(place);
+    document.getElementById('scroll')?.scrollTo?.({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
+    void app.refresh();
+  }
 
   function more() {
     app.open({
@@ -25,14 +41,23 @@
   }
 </script>
 
-<nav id="tabs" aria-label="Places" data-places>
+<nav id="tabs" aria-label="Places" data-places bind:offsetHeight={height}>
   {#each shown as place (place)}
-    <button type="button" aria-current={app.screen === place ? 'page' : undefined} onclick={() => app.go(place)}>
-      <PlaceIcon {place} plain />
-      <span>{app.nameOf(place)}</span>
+    {@const count = place === 'home' ? waiting : 0}
+    <button
+      type="button"
+      aria-current={app.screen === place ? 'page' : undefined}
+      aria-label={count ? `${app.nameOf(place)}, ${count} waiting` : undefined}
+      onclick={() => press(place)}
+    >
+      <span class="pill">
+        <PlaceIcon {place} plain />
+        {#if count}<span class="badge" aria-hidden="true">{count}</span>{/if}
+      </span>
+      <span class="lbl">{app.nameOf(place)}</span>
     </button>
   {/each}
   <button type="button" aria-current={rest.includes(app.screen) ? 'page' : undefined} onclick={more}>
-    <Icon name="more" /><span>More</span>
+    <span class="pill"><Icon name="more" /></span><span class="lbl">More</span>
   </button>
 </nav>

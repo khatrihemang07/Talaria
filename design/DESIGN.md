@@ -1,17 +1,19 @@
 # Talaria design guide
 
-The written form of `design/reference/talaria.html`, which wins where the two differ. Values live in `ui/src/lib/design/tokens.css`, the only file that may hold a raw colour.
+The written form of `design/reference/talaria.html`, which wins where the two differ, except on the phone: see [The phone](#the-phone). Values live in `ui/src/lib/design/tokens.css`, the only file that may hold a raw colour.
 
 ## Hard rules
 
 - No font weight below 400. Nothing under 12px.
-- Hover changes colour only. Nothing moves, grows or appears.
+- Hover changes colour only. Nothing moves, grows or appears. It is for a mouse alone: every `:hover` sits inside `@media (hover: hover) and (pointer: fine)`, and the lint fails without it.
+- Pressed on touch: rows light up after 50ms, so a scroll never flashes them; buttons shrink to 0.97.
+- Only what is worth copying can be selected. Empty parts of the header and sidebar drag the Mac window.
 - Fixed bars never slice content: scrolled content fades out under the header (14px mask).
 - Touch targets are at least 44px at iPad and phone sizes. A settings row with a switch is all target, with one control.
 - Large system text cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
 - The line being typed stays in view above a sheet's footer and the keyboard.
 - After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
-- On a narrow phone: the header is two rows at most (count left, buttons right when they cannot share the title's line); row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
+- On a narrow phone: a 56px bar with Search stays on top, gaining a small title once the large one has scrolled away; filters are a sideways row of chips; New is a button above the tabs that hides going down the page; row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
 - Dialogs and sheets stay inside all four safe areas and fit a 400px-tall screen with header and footer in view.
 - Nothing is drawn at launch until the navigation is known, for one second at most.
 - A change of layout (rotating, resizing) keeps what is open, its draft and the page beneath.
@@ -36,7 +38,7 @@ Warm off-white and stone, one deep green. Contrast is against the surface named.
 | `--ctl` | Field borders, switch off | #817f76 | #8b897f | page 3.9, 4.9 |
 | `--danger` on `--danger-bg` | Removing, errors | #9a2018 | #ffa59b | 7.0, 7.3 |
 | `--ok` | Confirmation | #0b5c41 | #7fdab4 | modal 8.0, 8.6 |
-| `--toast`, `--on-toast`, `--toast-act` | Toasts, rail tooltip | inverted | inverted | text 15, action 6.8 or more |
+| `--toast`, `--on-toast`, `--toast-act` | Toasts, rail tooltip, with a `--toast-line` hairline and `--toast-shadow` | white | raised stone | text 9 or more, action 6 or more |
 | `--hover`, `--side-hover`, `--sel`, `--chip`, `--tint`, `--line` | States and rules | | | |
 
 Auto Apply's stages are interview `--c3`, in review `--c1`, waiting `--c2`; spending categories take `--c1` to `--c4` in order.
@@ -70,7 +72,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 
 ## Motion
 
-`--ease` cubic-bezier(.25,.8,.25,1). Hover 100ms, dialogs fade and rise 160ms, sheets 220ms, sidebar 180ms, header height 240ms. With reduced motion everything is instant.
+`--ease` cubic-bezier(.25,.8,.25,1). Hover 100ms, dialogs fade and rise 160ms, sheets 280ms in and 220ms out (faster when flicked), pages turn in 220ms, sidebar 180ms, header height 240ms. On the Mac, search unfolds from its button in 220ms and folds back into it. With reduced motion everything is instant.
 
 ## Icons
 
@@ -91,12 +93,12 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Chip | 40px; pressed has a 2px accent ring and a tick. |
 | Field | 40px, `--ctl` border; invalid turns danger and takes focus, with the reason beside it. |
 | Figures panel | Edit reorders (buttons or drag) and hides; the panel collapses to a header button. |
-| Toast | One at a time, 4s, 8s with Undo; waits while focused. |
+| Toast | One at a time, 4s, 8s with Undo; waits while hovered, focused or held. Swipe or drag it sideways or down to dismiss; Mac and iPad also have a close button. |
 | Scrollbar | 6px, shows only while scrolling. |
 
 ## The modal
 
-- Every item opens in the same frame: tile, module, "2 of 5", previous, next, close; title, one meta line, content; footer actions with the main one first.
+- Every item opens in the same frame: tile, module, "2 of 5", previous and next (a sideways swipe on the phone), close; title, one meta line, content; footer actions with the main one first.
 - The top edge is fixed at 9vh, so content changing height never moves the header.
 - Finishing an item brings the next into its place. The waiting list wraps to what was skipped; any list closes after its last. Undo puts the item back where it was.
 - A change that is only a correction (recategorising) stays on the item.
@@ -111,11 +113,22 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 |---|---|---|---|
 | Navigation | Sidebar 200 to 340, or a 64px rail | Sidebar starting at 200 | Bottom tabs, always ending in More |
 | Home | Waiting and lists beside a 300px figures panel | Figures across, under waiting | One column, mini figures |
-| Item | Centred dialog, 760px | Same | Bottom sheet, swipe its header down to close |
+| Item | Centred dialog, 760px | Same | Bottom sheet as tall as its content |
 | Settings | Two panes, 900 by 680 | Same | Full screen, panes push |
-| Toasts | Bottom left of the content | Same | Top |
+| Toasts | Bottom centre of the content, inside an open item or settings | Same | Above the tabs, or in the sheet |
 
-Header band: at least 92px on Home and 60px on a module, 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
+Header band: at least 92px on Home and 60px on a module (on the phone, as tall as its words), 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
+
+## The phone
+
+The Talaria look with the behaviour of a native app. Phone rules hang on the layout (`app.mode === 'phone'`, `body.is-phone`), never on the platform.
+
+- **Cards.** Every group of rows sits in its own card: put the rows in `<div class="list">`, with the heading (`.sh`) outside and above it. Off the phone `.list` has no look of its own, so one markup serves every device. Rows are 66px, 12px from the screen's edge, with hairlines between.
+- **Sheets.** Items and menus come up from the bottom through `Dialog`, which brings the handle and the gestures. Pull down from anywhere to close, from the content only when it is at its top. A flick closes; less than a third springs back.
+- **Pages.** Swipe an item sideways for the next or previous one. The arrows are there for screen readers only.
+- **New** is a button above the tabs. On a module it opens that module's first form.
+- **Search** fills the screen and starts with what is waiting. Settings and its pages slide in from the right, with a back arrow and no Done.
+- **Touch feedback you can feel** (`haptic` in `host.ts`): a tick when a sheet passes its closing point or a page turns, a firmer one when an action is done.
 
 ## Platforms
 

@@ -7,8 +7,8 @@
   const KEY = 'money:new:payment:category';
 </script>
 
-<Field {host} id="c-payee" draft="money:new:payment:payee" label="Paid to" first />
-<Field {host} id="c-amount" draft="money:new:payment:amount" label="Amount" inputmode="decimal" placeholder="0.00" />
+<Field {host} id="c-payee" draft="money:new:payment:payee" label="Paid to" autocapitalize="words" first />
+<Field {host} id="c-amount" draft="money:new:payment:amount" label="Amount" inputmode="decimal" placeholder="0.00" enterkeyhint="done" />
 <div>
   <span class="label">Category</span>
   <Categories

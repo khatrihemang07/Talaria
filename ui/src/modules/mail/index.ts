@@ -146,5 +146,5 @@ export const mail = defineModule<MailData>({
   },
   entries: (data) =>
     data.messages.map((m) => ({ id: m.id, label: m.subject, hint: m.from, section: 'Mail' })),
-  newItems: [{ id: NEW, label: 'Write a mail' }],
+  newItems: [{ id: NEW, label: 'Write a mail', short: 'Write' }],
 });

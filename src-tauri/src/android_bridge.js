@@ -5,9 +5,10 @@
   window.__talariaInsets = () => {
     const root = document.documentElement;
     if (!host() || !root) return;
-    const { top, bottom } = JSON.parse(host().insets());
-    root.style.setProperty('--host-safe-top', `${top}px`);
-    root.style.setProperty('--host-safe-bottom', `${bottom}px`);
+    const insets = JSON.parse(host().insets());
+    for (const [side, size] of Object.entries(insets)) {
+      root.style.setProperty(`--host-safe-${side}`, `${size}px`);
+    }
   };
   window.addEventListener('DOMContentLoaded', window.__talariaInsets);
 })();

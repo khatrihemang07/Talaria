@@ -20,7 +20,13 @@ import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
 
-export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => void } & (
+export type Layer = {
+  id: number;
+  back: HTMLElement | null;
+  returnFocus?: () => void;
+  /** Goes back one step inside the layer; false when there is none left. */
+  stepBack?: () => boolean;
+} & (
   | { kind: 'item' }
   | { kind: 'settings' }
   | { kind: 'find'; seed: string; target: ItemRef | null }
@@ -254,7 +260,7 @@ export class App {
     if (top) {
       if (top.kind === 'settings' && this.mode === 'phone' && this.settingsPane) {
         this.settingsPane = '';
-      } else this.close(top);
+      } else if (this.mode !== 'phone' || !top.stepBack?.()) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.screen !== 'home') void this.go('home');
     else return false;
@@ -282,7 +288,7 @@ export class App {
   get places(): string[] {
     return ['home', ...this.active.map((m) => m.id)];
   }
-  get newItems(): { module: string; id: string; label: string }[] {
+  get newItems(): { module: string; id: string; label: string; short?: string }[] {
     return this.active.flatMap((m) =>
       this.isOn(m.id) ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n })) : [],
     );
@@ -464,10 +470,11 @@ export class App {
 
   /* ---------- layers ---------- */
 
-  /** On a phone a toast goes inside the sheet that is open, so it covers none of it. */
-  get toastSheet(): 'item' | 'settings' | null {
+  /** A toast goes inside an open item, settings or a phone's menu sheet, so it covers none of it. */
+  get toastSheet(): 'item' | 'settings' | 'menu' | null {
     const kind = this.top?.kind;
-    return this.mode === 'phone' && (kind === 'item' || kind === 'settings') ? kind : null;
+    if (kind === 'menu') return this.mode === 'phone' ? kind : null;
+    return kind === 'item' || kind === 'settings' ? kind : null;
   }
 
   get top(): Layer | undefined {
@@ -500,6 +507,12 @@ export class App {
       else if (layer.back?.isConnected) layer.back.focus({ preventScroll: true });
       else if (layer.back?.id)
         document.getElementById(layer.back.id)?.focus({ preventScroll: true });
+      // The layout changed under it, and what opened it is no longer there.
+      const now = document.activeElement;
+      if (!this.top && (now === document.body || now?.closest('.dialog')))
+        document
+          .querySelector<HTMLElement>('[data-places] [aria-current="page"]')
+          ?.focus({ preventScroll: true });
     });
   }
 

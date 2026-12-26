@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -17,7 +18,7 @@ import java.io.File
 
 class MainActivity : TauriActivity() {
   // Safe-area insets in CSS pixels, read by the page (src/android_bridge.js).
-  @Volatile private var insets = """{"top":0,"bottom":0}"""
+  @Volatile private var insets = """{"top":0,"bottom":0,"left":0,"right":0}"""
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -76,8 +77,8 @@ class MainActivity : TauriActivity() {
     webView.post { handleBack(webView) }
   }
 
-  // Edge to edge: the page draws under the system bars and pads itself from the insets; the
-  // keyboard and side cutouts shrink the page.
+  // Edge to edge: the page draws under the system bars and cutouts and pads itself from the
+  // insets; only the keyboard shrinks the page.
   private fun followInsets(webView: WebView) {
     val content = findViewById<android.view.View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, all ->
@@ -85,10 +86,10 @@ class MainActivity : TauriActivity() {
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       )
       val keyboard = all.getInsets(WindowInsetsCompat.Type.ime()).bottom
-      view.setPadding(bars.left, 0, bars.right, keyboard)
+      view.setPadding(0, 0, 0, keyboard)
       val density = resources.displayMetrics.density
       val bottom = if (keyboard > 0) 0 else bars.bottom
-      insets = """{"top":${bars.top / density},"bottom":${bottom / density}}"""
+      insets = """{"top":${bars.top / density},"bottom":${bottom / density},"left":${bars.left / density},"right":${bars.right / density}}"""
       webView.evaluateJavascript("window.__talariaInsets && window.__talariaInsets()", null)
       // Consumed, so the WebView does not count them a second time.
       WindowInsetsCompat.CONSUMED
@@ -111,13 +112,24 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun insets(): String = this@MainActivity.insets
 
+    // Felt only if the phone's own touch feedback is on, and needs no permission.
+    @JavascriptInterface
+    fun haptic(kind: String) {
+      val effect = when {
+        kind == "done" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> HapticFeedbackConstants.CONFIRM
+        kind == "done" -> HapticFeedbackConstants.VIRTUAL_KEY
+        else -> HapticFeedbackConstants.CLOCK_TICK
+      }
+      runOnUiThread { window.decorView.performHapticFeedback(effect) }
+    }
+
     // Called from a WebView thread; window changes need the UI thread.
     @JavascriptInterface
     fun setTheme(theme: String) {
       val dark = theme == "dark"
       runOnUiThread {
         styleBars(dark)
-        // Shows beside cutouts and behind the keyboard.
+        // Shows behind the keyboard.
         window.decorView.setBackgroundColor(pageColour(dark))
         // Remembered for the next splash now, in case the app is killed without stopping. The pause
         // lets the engine finish saving the choice.

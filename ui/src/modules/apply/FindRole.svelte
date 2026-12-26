@@ -5,4 +5,4 @@
   let { host }: { host: BodyHost } = $props();
 </script>
 
-<Field {host} id="c-role" draft="apply:new:role:role" label="Role and preferences" placeholder="Product engineer, remote" first />
+<Field {host} id="c-role" draft="apply:new:role:role" label="Role and preferences" placeholder="Product engineer, remote" enterkeyhint="done" first />

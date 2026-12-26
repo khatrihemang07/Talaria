@@ -46,8 +46,10 @@ section {
   margin-right: -8px;
   transition: background-color 0.1s;
 }
-.link:hover {
-  background: var(--tint);
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    background: var(--tint);
+  }
 }
 .quiet {
   padding: 8px 8px 8px var(--edge);
@@ -84,8 +86,10 @@ section {
   transition: background-color 0.1s;
   cursor: pointer;
 }
-.row:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--hover);
+  }
 }
 .surface .row {
   min-height: 52px;
@@ -170,7 +174,7 @@ section {
   flex: 1;
   min-width: 0;
 }
-.compactrow .tile {
+body:not(.is-phone) .compactrow .tile {
   background: none;
   box-shadow: none;
   color: var(--text2);
@@ -185,8 +189,10 @@ section {
   border-radius: 8px;
   transition: background-color 0.1s;
 }
-.up:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .up:hover {
+    background: var(--hover);
+  }
 }
 .up .d {
   width: 86px;
@@ -282,8 +288,10 @@ section {
   transition: background-color 0.1s;
   align-self: flex-start;
 }
-.fg .fh:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .fg .fh:hover {
+    background: var(--hover);
+  }
 }
 .fg .fh > svg {
   color: var(--text2);
@@ -368,8 +376,10 @@ section {
   color: var(--at);
   transition: background-color 0.1s;
 }
-.meet:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .meet:hover {
+    background: var(--hover);
+  }
 }
 .meet svg {
   margin-left: auto;
@@ -405,24 +415,26 @@ section {
 }
 .minis {
   display: flex;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 8px;
+  margin: 16px 4px 0;
 }
 .minis button {
   flex: 1;
   min-width: 0;
   background: var(--soft);
-  border-radius: 12px;
-  padding: 8px 10px;
+  border-radius: 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   transition: background-color 0.1s;
 }
-.minis button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .minis button:hover {
+    background: var(--hover);
+  }
 }
 .minis span {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text2);
   white-space: nowrap;
   overflow: hidden;
@@ -430,7 +442,8 @@ section {
 }
 .minis b {
   white-space: nowrap;
-  font-size: 18px;
+  font-size: 22px;
+  line-height: 1.2;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -525,8 +538,10 @@ section {
 div.up {
   cursor: default;
 }
-div.up:hover {
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  div.up:hover {
+    background: none;
+  }
 }
 .legend.stagel {
   display: flex;

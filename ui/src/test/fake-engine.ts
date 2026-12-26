@@ -45,6 +45,8 @@ export type FakeOptions = {
   failed?: { id: 'mail' | 'money'; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
+  /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
+  past?: boolean;
   /** The waiting rows' button label. */
   action?: string;
 };
@@ -164,8 +166,18 @@ export function fakeEngine(options: FakeOptions = {}) {
               },
             ]
           : [],
-      comingUp: [],
-      activity: [],
+      comingUp: options.past ? [{ date: '2026-12-29', title: 'Rent is due', item: null }] : [],
+      activity: options.past
+        ? [
+            {
+              when: 'Today',
+              title: 'Corner Market',
+              detail: 'Groceries',
+              item: null,
+              undo: { module: 'money', token: 'u1' },
+            },
+          ]
+        : [],
     };
   }
 
