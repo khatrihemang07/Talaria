@@ -72,15 +72,17 @@
         <h2>{group.heading}</h2>
         <button type="button" class="link" aria-label="Show all {app.nameOf(group.module)}" onclick={() => app.go(group.module)}>Show all</button>
       </div>
-      {#each group.rows as r (keyOf(r.item))}
-        <ItemRow
-          row={{ id: r.item.id, title: r.title, sub: r.subtitle, meta: r.when, unread: true, dot: true }}
-          item={r.item}
-          list="fresh"
-        />
-      {:else}
-        <p class="quiet">Nothing new.</p>
-      {/each}
+      <div class="list">
+        {#each group.rows as r (keyOf(r.item))}
+          <ItemRow
+            row={{ id: r.item.id, title: r.title, sub: r.subtitle, meta: r.when, unread: true, dot: true }}
+            item={r.item}
+            list="fresh"
+          />
+        {:else}
+          <p class="quiet">Nothing new.</p>
+        {/each}
+      </div>
     </section>
   {/each}
 {/snippet}
@@ -89,16 +91,18 @@
   {#if home?.comingUp.length}
     <section aria-label="Coming up">
       <div class="sh"><h2>Coming up</h2></div>
-      {#each home.comingUp as c, i (i)}
-        {#if c.item}
-          {@const item = c.item}
-          <button type="button" class="up" onclick={() => open(item)}>
-            <span class="d">{shortDate(c.date)}</span><span class="t">{c.title}</span>
-          </button>
-        {:else}
-          <div class="up"><span class="d">{shortDate(c.date)}</span><span class="t">{c.title}</span></div>
-        {/if}
-      {/each}
+      <div class="list">
+        {#each home.comingUp as c, i (i)}
+          {#if c.item}
+            {@const item = c.item}
+            <button type="button" class="up" onclick={() => open(item)}>
+              <span class="d">{shortDate(c.date)}</span><span class="t">{c.title}</span>
+            </button>
+          {:else}
+            <div class="up"><span class="d">{shortDate(c.date)}</span><span class="t">{c.title}</span></div>
+          {/if}
+        {/each}
+      </div>
     </section>
   {/if}
 {/snippet}
@@ -110,7 +114,7 @@
         <h2>Activity</h2>
         <button type="button" class="link" data-f="activity" aria-label="Show all activity" onclick={() => app.showActivity()}>Show all</button>
       </div>
-      <div class="compactrow">
+      <div class="compactrow list">
         {#each home.activity as entry (entry.id)}
           <ActivityRow {entry} when={whenOf(entry.at)} />
         {/each}

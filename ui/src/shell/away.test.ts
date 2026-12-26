@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
 import { dialog, places, renderApp, settle, waitingList } from '../test/render';
+import { Toasts } from './toast-store.svelte';
 
 afterEach(() => vi.useRealTimers());
 
@@ -183,6 +184,19 @@ describe('a change the Mac never had', () => {
 });
 
 describe('a lost answer', () => {
+  it('stays said for as long as asking again takes, however the message is touched', () => {
+    vi.useFakeTimers();
+    const toasts = new Toasts();
+    toasts.show('Checking.', undefined, 35_000);
+    // A finger resting on it, then leaving.
+    toasts.pause();
+    toasts.hold();
+    vi.advanceTimersByTime(30_000);
+    expect(toasts.current?.message).toBe('Checking.');
+    vi.advanceTimersByTime(6000);
+    expect(toasts.current).toBeNull();
+  });
+
   it('is checked, and an unconfirmed change leaves the item where it is', async () => {
     const { user, engine } = await phone();
     engine.lose({
@@ -210,12 +224,15 @@ describe('another version on the Mac', () => {
     await screen.findByText('Update Talaria on this phone to use Mail.');
     expect(disabled('Reply: Lunch on Friday?')).toBe(true);
 
-    await go(user, 'Mail');
-    expect(screen.getByText('Update Talaria on this phone to use Mail.')).toBeTruthy();
+    // Home's New offers only what still works, and Mail's own screen has no New at all.
     await user.click(screen.getByRole('button', { name: 'New' }));
     expect(screen.getByRole('menuitem', { name: 'Add a payment' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Write a mail' })).toBeNull();
     await user.keyboard('{Escape}');
+    await settle();
+    await go(user, 'Mail');
+    expect(screen.getByText('Update Talaria on this phone to use Mail.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Write/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: /Ada Vale/ }));
     const item = dialog('Lunch on Friday?');
     expect(within(item).getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(

@@ -27,7 +27,13 @@ import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
 
-export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => void } & (
+export type Layer = {
+  id: number;
+  back: HTMLElement | null;
+  returnFocus?: () => void;
+  /** Goes back one step inside the layer; false when there is none left. */
+  stepBack?: () => boolean;
+} & (
   | { kind: 'item' }
   | { kind: 'settings' }
   | { kind: 'find'; seed: string; target: ItemRef | null }
@@ -186,9 +192,8 @@ export class App {
     const stops = [
       this.client.subscribe(() => void this.refresh()),
       this.client.onChecking(() => {
-        this.toasts.show(CHECKING);
         // Asking again takes up to half a minute.
-        this.toasts.hold(35_000);
+        this.toasts.show(CHECKING, undefined, 35_000);
       }),
       // Silence means not answering, until a read says otherwise.
       this.client.onSilence(() => {
@@ -448,7 +453,7 @@ export class App {
     if (top) {
       if (top.kind === 'settings' && this.mode === 'phone' && this.settingsPane) {
         this.settingsPane = '';
-      } else this.close(top);
+      } else if (this.mode !== 'phone' || !top.stepBack?.()) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
@@ -478,7 +483,7 @@ export class App {
   get places(): string[] {
     return this.noEngine ? ['home'] : ['home', ...this.active.map((m) => m.id)];
   }
-  get newItems(): { module: string; id: string; label: string }[] {
+  get newItems(): { module: string; id: string; label: string; short?: string }[] {
     return this.active.flatMap((m) =>
       this.isOn(m.id) && !this.locked(m.id)
         ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n }))
@@ -700,10 +705,11 @@ export class App {
 
   /* ---------- layers ---------- */
 
-  /** On a phone a toast goes inside the sheet that is open, so it covers none of it. */
-  get toastSheet(): 'item' | 'settings' | null {
+  /** A toast goes inside an open item, settings or a phone's menu sheet, so it covers none of it. */
+  get toastSheet(): 'item' | 'settings' | 'menu' | null {
     const kind = this.top?.kind;
-    return this.mode === 'phone' && (kind === 'item' || kind === 'settings') ? kind : null;
+    if (kind === 'menu') return this.mode === 'phone' ? kind : null;
+    return kind === 'item' || kind === 'settings' ? kind : null;
   }
 
   get top(): Layer | undefined {

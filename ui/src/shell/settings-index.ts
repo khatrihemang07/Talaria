@@ -5,7 +5,7 @@ import type { App } from './store.svelte';
 export type Pane = { id: string; name: string };
 
 export function corePanes(app: App): Pane[] {
-  const touch = app.device.platform === 'android';
+  const touch = app.mode === 'phone' || app.device.platform === 'android';
   const full = !app.noEngine;
   // The Mac's own options: in its own window, and on whatever is connected to it.
   const general = (app.host && app.mac) || (app.isCompanion && full);

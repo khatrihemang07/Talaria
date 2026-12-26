@@ -142,7 +142,7 @@
               {:else if control_.multiline}
                 <textarea class="field" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} rows="2" use:grow={String(valueOf(def))} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={off} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
               {:else}
-                <input class="field" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} onkeydown={(e) => e.key === 'Enter' && flush()} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={off} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
+                <input class="field" autocomplete="off" enterkeyhint="done" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} onkeydown={(e) => e.key === 'Enter' && flush()} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={off} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
               {/if}
               {#if errors[def.key]}<div class="err" role="alert">{errors[def.key]}</div>{/if}
               {#if example}<div class="example">{example}</div>{/if}

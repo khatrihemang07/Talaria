@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import Segmented from '../lib/design/Segmented.svelte';
   import { useApp } from './store.svelte';
   import { longDate } from './dates';
   import type { Box } from './landscape';
   import Landscape from './Landscape.svelte';
-  import { stacksHead } from './fit';
   import { newMenu } from './new-menu';
 
   let { mainWidth, mainHeight }: { mainWidth: number; mainHeight: number } = $props();
@@ -47,7 +47,7 @@
   const filters = $derived(ready ? view?.filters : undefined);
   const filter = $derived(app.filters[app.screen] || filters?.[0] || '');
   const options = $derived((filters ?? []).map((f) => ({ value: f, label: f })));
-  const wrap = $derived(app.mode === 'phone' || (mainWidth > 0 && mainWidth < 960));
+  const wrap = $derived(mainWidth > 0 && mainWidth < 960);
   const showFigures = $derived(
     home && ready && app.mode !== 'phone' && app.settings.figuresCollapsed && app.figureIds.length > 0,
   );
@@ -55,42 +55,44 @@
   const phone = $derived(app.mode === 'phone');
   const width = $derived(mainWidth || app.width);
   /** The least the header is; large text makes it taller. */
-  const base = $derived(
-    cleared
-      ? Math.round((mainHeight || window.innerHeight) * 0.36)
-      : home
-        ? 92
-        : phone && filters
-          ? 104
-          : 60,
-  );
+  let barHeight = $state(0);
+  const base = $derived.by(() => {
+    const tall = cleared ? Math.round((mainHeight || window.innerHeight) * 0.36) : 0;
+    // The phone's bar lies over the top of the header, and its words set the rest.
+    if (phone) return Math.max(0, tall - (barHeight || 56));
+    return tall || (home ? 92 : 60);
+  });
 
   let band = $state<HTMLElement>();
-  /** On a phone, the count moves beside the buttons when they cannot share the title's line. */
-  let stacked = $state(false);
+  let bar = $state<HTMLElement>();
+  let under = $state(false);
+  let titleGone = $state(false);
+  function scrolled() {
+    const scroller = bar?.parentElement;
+    const h1 = band?.querySelector('h1');
+    if (!bar || !scroller || !h1) return;
+    under = scroller.scrollTop > 0;
+    titleGone = under && h1.getBoundingClientRect().bottom <= bar.getBoundingClientRect().bottom;
+  }
   $effect(() => {
-    void [title, count, width, app.zoom];
-    const head = band?.querySelector<HTMLElement>('.head');
-    const h1 = head?.querySelector('h1');
-    if (!phone || !head || !h1) {
-      stacked = false;
-      return;
-    }
-    const style = getComputedStyle(head);
-    const padding =
-      (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
-    h1.style.whiteSpace = 'nowrap';
-    // Already stacked, it fills the line: measure the words, not the line.
-    h1.style.flex = '0 0 auto';
-    stacked = stacksHead({
-      available: head.clientWidth - padding,
-      title: h1.scrollWidth,
-      // A module's count shares the title's line; Home's sits beneath it.
-      inline: home ? 0 : (head.querySelector<HTMLElement>('.count')?.offsetWidth ?? 0),
-      tools: head.querySelector<HTMLElement>('.tools')?.offsetWidth ?? 0,
-    });
-    h1.style.whiteSpace = '';
-    h1.style.flex = '';
+    void title;
+    const scroller = bar?.parentElement;
+    if (!scroller) return;
+    scroller.addEventListener('scroll', scrolled, { passive: true });
+    untrack(scrolled);
+    return () => scroller.removeEventListener('scroll', scrolled);
+  });
+
+  let chips = $state<HTMLElement>();
+  $effect(() => {
+    void filter;
+    const chosen = chips?.querySelector('[aria-checked="true"]');
+    if (!chips || !chosen) return;
+    // Sideways only: scrollIntoView would move the page too.
+    const row = chips.getBoundingClientRect();
+    const chip = chosen.getBoundingClientRect();
+    if (chip.left < row.left + 16) chips.scrollLeft += chip.left - row.left - 16;
+    else if (chip.right > row.right - 16) chips.scrollLeft += chip.right - row.right + 16;
   });
   let grown = $state(0);
   /** What the hills are drawn to: the header as it came out. */
@@ -100,11 +102,13 @@
   /** Where each line of words and each button is, so the sun is never behind one. */
   let covered = $state.raw<Box[]>([]);
   $effect(() => {
-    void [title, count, filter, cleared, width, height, done, stacked];
+    void [title, count, filter, cleared, width, height, done, barHeight];
     if (!band) return;
     const { left: edge, top } = band.getBoundingClientRect();
     // The words themselves, not the full-width blocks that hold them.
     const boxes = [...band.querySelectorAll('.head h1, .head .count, .doneline span, .head .filter, .head .ibtn')];
+    const search = bar?.querySelector('.ibtn');
+    if (search) boxes.push(search);
     covered = boxes.map((el) => {
       let r = el.getBoundingClientRect();
       if (el.matches('h1, span') && typeof Range.prototype.getBoundingClientRect === 'function') {
@@ -131,19 +135,40 @@
   );
 </script>
 
-<div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region>
+{#snippet backButton()}
+  <button type="button" class="ibtn backbtn" aria-label="Back to Home" data-f="back" onclick={() => app.leaveActivity()}>
+    <Icon name="back" />
+  </button>
+{/snippet}
+
+{#snippet searchButton()}
+  <button type="button" class="ibtn" id="searchbtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
+    <Icon name="search" />
+    {#if app.keyHints}<span class="kbd">⌘K</span>{/if}
+  </button>
+{/snippet}
+
+{#if phone}
+  <div class="topbar" class:under class:on={titleGone} style:margin-bottom={barHeight ? `-${barHeight}px` : null} bind:this={bar} bind:offsetHeight={barHeight}>
+    <!-- On the phone Back stays in the bar, where scrolling cannot take it away. -->
+    {#if activity}{@render backButton()}{/if}
+    <!-- The h1 below says this to a screen reader. -->
+    <b aria-hidden="true">{home && !app.noEngine && !app.outdated ? 'Today' : title}</b>
+    {@render searchButton()}
+  </div>
+{/if}
+
+<div class="band" class:module={!home} style="min-height:{base}px" style:padding-top={phone && barHeight ? `${barHeight}px` : null} bind:this={band} bind:clientHeight={grown} data-tauri-drag-region="deep">
   <Landscape {width} {height} {low} {high} {from} {phone} avoid={covered} />
-  <div class="gutter" data-tauri-drag-region>
-  <div class="bin" data-tauri-drag-region>
-    <header class="head" class:stacked data-tauri-drag-region>
-      {#if activity}
-        <button type="button" class="ibtn backbtn" aria-label="Back to Home" data-f="back" onclick={() => app.leaveActivity()}>
-          <Icon name="back" />
-        </button>
+  <div class="gutter">
+  <div class="bin">
+    <header class="head">
+      {#if activity && !phone}
+        {@render backButton()}
       {/if}
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
-      {#if filters}
+      {#if filters && !phone}
         {#if wrap}
           <select
             class="field filter"
@@ -157,22 +182,21 @@
           <Segmented label="Show" extra="filter" {options} value={filter} onchange={(v) => (app.filters[app.screen] = v)} />
         {/if}
       {/if}
-      <div class="tools">
-        {#if showFigures}
-          <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" disabled={app.offline} onclick={() => app.setFiguresCollapsed(false)}>
-            <Icon name="panel" />
-          </button>
-        {/if}
-        <button type="button" class="ibtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
-          <Icon name="search" />
-          {#if app.keyHints}<span class="kbd">⌘K</span>{/if}
-        </button>
-        {#if app.newItems.length}
-          <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? app.offlineReason : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
-            <Icon name="plus" /><span>New</span>
-          </button>
-        {/if}
-      </div>
+      {#if !phone}
+        <div class="tools">
+          {#if showFigures}
+            <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" disabled={app.offline} onclick={() => app.setFiguresCollapsed(false)}>
+              <Icon name="panel" />
+            </button>
+          {/if}
+          {@render searchButton()}
+          {#if app.newItems.length}
+            <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? app.offlineReason : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
+              <Icon name="plus" /><span>New</span>
+            </button>
+          {/if}
+        </div>
+      {/if}
       {#if cleared && installed && app.modules.some((m) => m.status.state === 'on')}
         <p class="doneline"><b><span>All clear</span></b><span>{done || 'Nothing needs you today.'}</span></p>
       {/if}
@@ -180,3 +204,9 @@
   </div>
 </div>
 </div>
+
+{#if phone && filters}
+  <div class="chiprow" bind:this={chips}>
+    <Segmented label="Show" {options} value={filter} onchange={(v) => (app.filters[app.screen] = v)} />
+  </div>
+{/if}

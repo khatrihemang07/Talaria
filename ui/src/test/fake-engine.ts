@@ -63,6 +63,8 @@ export type FakeOptions = {
   payment?: boolean;
   /** The waiting rows' button archives at once, without opening the item. */
   quick?: boolean;
+  /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
+  past?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -253,8 +255,20 @@ export function fakeEngine(options: FakeOptions = {}) {
               },
             ]
           : [],
-      comingUp: [],
-      activity: activity.slice(0, 5),
+      comingUp: options.past ? [{ date: '2026-12-29', title: 'Rent is due', item: null }] : [],
+      activity: options.past
+        ? [
+            entry(
+              {
+                module: 'money',
+                title: 'Corner Market',
+                detail: 'Groceries',
+                undo: { module: 'money', token: 'u1' },
+              },
+              1,
+            ),
+          ]
+        : activity.slice(0, 5),
     };
   }
 

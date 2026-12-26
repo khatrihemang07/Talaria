@@ -7,8 +7,9 @@ export class Toasts {
   current = $state<Toast | null>(null);
   #timer: ReturnType<typeof setTimeout> | undefined;
   #next = 0;
+  #lasts: number = LASTS.plain;
 
-  show(message: string, undo?: () => void) {
+  show(message: string, undo?: () => void, lasts?: number) {
     const id = ++this.#next;
     this.current = {
       id,
@@ -20,7 +21,8 @@ export class Toasts {
           }
         : null,
     };
-    this.hold(undo ? LASTS.undoable : LASTS.plain);
+    this.#lasts = lasts ?? (undo ? LASTS.undoable : LASTS.plain);
+    this.hold();
   }
 
   /** Keep it up while the pointer or focus is on it. */
@@ -28,9 +30,9 @@ export class Toasts {
     clearTimeout(this.#timer);
   }
 
-  hold(ms: number = LASTS.plain) {
+  hold() {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.dismiss(), ms);
+    this.#timer = setTimeout(() => this.dismiss(), this.#lasts);
   }
 
   dismiss() {

@@ -1,6 +1,6 @@
 /*
  * Phones and edge to edge. A host that knows its insets better than the WebView sets
- * --host-safe-top and --host-safe-bottom on <html>.
+ * --host-safe-top, -bottom, -left and -right on <html>.
  *
  * Everything here and in the other sheets works from Chrome 111 (the oldest WebView kept in
  * mind). The one newer feature used is unprefixed mask-image (Chrome 120); every use has
@@ -9,8 +9,8 @@
 :root {
   --safe-top: var(--host-safe-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--host-safe-bottom, env(safe-area-inset-bottom, 0px));
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-left: var(--host-safe-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--host-safe-right, env(safe-area-inset-right, 0px));
   --keyboard: 0px;
 }
 html,
@@ -25,17 +25,25 @@ body,
 * {
   -webkit-tap-highlight-color: transparent;
 }
-button,
-[role="button"],
-.row,
-.nav,
-.head,
-.mh,
-.sh,
-#tabs {
+/*
+ * Only what is worth copying can be selected: what an item says, and messages. A drag that starts
+ * anywhere else, as when moving the window, selects nothing.
+ */
+body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+input,
+textarea,
+.mc :is(h2, p, dd, li span),
+.paper,
+.banner span,
+.empty p,
+.example,
+.err {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .stop {
   padding-top: var(--safe-top);
@@ -53,14 +61,25 @@ button,
   pointer-events: none;
 }
 #side {
+  width: calc(var(--sw) + var(--safe-left));
   padding-bottom: calc(10px + var(--safe-bottom));
   padding-left: calc(10px + var(--safe-left));
+}
+body.is-mini #side {
+  padding-left: calc(6px + var(--safe-left));
+}
+body.is-phone #app {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+body.is-phone #main {
+  padding: 0;
 }
 body:not(.is-phone) #scroll {
   padding-bottom: var(--safe-bottom);
 }
 .toasts {
-  bottom: calc(14px + var(--safe-bottom) + var(--keyboard));
+  bottom: calc(20px + var(--safe-bottom) + var(--keyboard));
 }
 .modal {
   max-height: min(82vh, calc(100vh - 9vh - 16px - var(--keyboard)));
@@ -75,39 +94,40 @@ body.is-mini .stop:not(.host) {
   padding-top: calc(6px + var(--safe-top));
 }
 
+/* The hills reach up under the bar and the status bar; the bar's measured height replaces this. */
 body.is-phone .band {
-  padding: var(--safe-top) 0 0;
+  padding: calc(56px + var(--safe-top)) 0 0;
+}
+body.is-phone #scroll {
+  scroll-padding: calc(56px + var(--safe-top)) 0 96px;
 }
 body.is-phone #tabs {
-  padding-bottom: calc(4px + var(--safe-bottom));
+  padding-bottom: max(6px, var(--safe-bottom));
 }
 body.is-phone .modal {
-  top: calc(60px + var(--safe-top));
   bottom: var(--keyboard);
-  max-height: none;
+  max-height: calc(100dvh - var(--safe-top) - 36px - var(--keyboard));
 }
 body.is-phone .menu {
   bottom: var(--keyboard);
   padding-bottom: calc(12px + var(--safe-bottom));
 }
 body.is-phone .mf {
-  padding-bottom: calc(10px + var(--safe-bottom));
+  padding-bottom: calc(14px + var(--safe-bottom));
 }
-body.is-phone .toasts {
-  top: calc(6px + var(--safe-top));
-  bottom: auto;
+/* Above the tabs, or above the keyboard where that reaches higher. */
+body.is-phone .toasts:not(.inline) {
+  bottom: calc(8px + max(var(--tabs, 0px), var(--keyboard)));
 }
 body.is-phone .settings {
   padding-top: var(--safe-top);
+  /* Text never runs behind the navigation buttons. */
+  padding-bottom: var(--safe-bottom);
   bottom: var(--keyboard);
 }
-body.is-phone .snav,
-body.is-phone .sbody {
-  padding-bottom: calc(32px + var(--safe-bottom));
-}
 body.is-phone .find {
-  top: calc(60px + var(--safe-top));
-  height: min(560px, calc(100dvh - 72px - var(--safe-top) - var(--keyboard)));
+  bottom: var(--keyboard);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 /* A field smaller than 16px makes a phone zoom in on focus. */
@@ -126,10 +146,6 @@ body.is-phone .find {
 .head h1 {
   min-width: 0;
   white-space: normal;
-}
-body.is-phone .head h1 {
-  line-height: 1.25;
-  padding: 8px 0;
 }
 .set:has(> .switch),
 .erow {
@@ -155,33 +171,18 @@ body.is-phone .compactrow .txt > span,
   flex-wrap: wrap;
 }
 .surface.below .hit {
-  flex: 1 0 calc(100% - 36px);
+  flex: 1 0 calc(100% - 42px);
 }
 .surface.below .act {
   margin-left: auto;
   margin-bottom: 4px;
-}
-/* The title and buttons do not share a line: count at the left of the second, buttons at its right. */
-body.is-phone .head.stacked {
-  align-items: center;
-}
-body.is-phone .head.stacked h1 {
-  flex-basis: 100%;
-}
-body.is-phone .head.stacked .count {
-  order: 1;
-  flex: 0 1 auto;
-  margin: 0;
-}
-body.is-phone .head.stacked .tools {
-  order: 2;
 }
 /* A figure is never cut: the cards wrap to a second line instead. */
 .minis {
   flex-wrap: wrap;
 }
 .minis button {
-  flex: 1 1 72px;
+  flex: 1 1 104px;
   min-width: min-content;
 }
 .minis span {
@@ -193,7 +194,7 @@ body.is-phone .head.stacked .tools {
   min-width: min-content;
   font-size: calc(12px * var(--chrome-scale, 1));
 }
-#tabs span:not(.tile) {
+#tabs .lbl {
   white-space: normal;
   overflow-wrap: normal;
   word-break: keep-all;
@@ -272,15 +273,6 @@ body.is-phone .head.stacked .tools {
   line-clamp: 2;
   overflow: hidden;
 }
-/* In a sheet it takes its own room above the footer, over nothing. */
-body.is-phone .toasts.inline {
-  position: static;
-  flex: none;
-  padding: 0 12px;
-}
-body.is-phone .toasts.inline:not(:empty) {
-  padding-bottom: 8px;
-}
 /* A row's focus ring is drawn where its hover colour is, clear of the words. */
 .row:has(.hit:focus-visible) {
   outline: 2px solid var(--accent);
@@ -353,4 +345,26 @@ body.is-phone .menu {
     padding-top: 4px;
     padding-bottom: 4px;
   }
+}
+
+/* Figures are dragged with a mouse; a finger has the up and down buttons. */
+@media (pointer: coarse) {
+  .erow .grip {
+    display: none;
+  }
+  .erow .ibtn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+/* On a narrow phone a long name takes its own line, and the controls stay together at the right. */
+body.is-phone .erow {
+  flex-wrap: wrap;
+}
+body.is-phone .erow .nm {
+  flex-basis: 7em;
+  white-space: normal;
+}
+body.is-phone .erow .nm + .ibtn {
+  margin-left: auto;
 }

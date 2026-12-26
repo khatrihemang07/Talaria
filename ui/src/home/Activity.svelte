@@ -86,7 +86,7 @@
   {#each days as day (day.date)}
     <section aria-label={day.heading}>
       <div class="sh"><h2>{day.heading}</h2></div>
-      <div class="compactrow">
+      <div class="compactrow list">
         {#each day.entries as entry (entry.id)}
           <ActivityRow {entry} when={entry.at.slice(11, 16)} />
         {/each}

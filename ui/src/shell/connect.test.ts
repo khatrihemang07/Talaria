@@ -9,7 +9,13 @@ const web = { platform: 'web', name: 'This browser', role: 'none', canPair: true
 const names = () =>
   within(places())
     .getAllByRole('button')
-    .map((b) => b.textContent?.trim().replace(/\d+$/, '').trim());
+    // A tab's badge comes before its name, a sidebar's count after it.
+    .map((b) =>
+      b.textContent
+        ?.trim()
+        .replace(/^\d+|\d+$/g, '')
+        .trim(),
+    );
 const title = () => screen.queryByRole('heading', { name: 'Connect to your Mac' });
 
 describe('a phone that is not connected', () => {

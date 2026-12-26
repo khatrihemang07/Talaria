@@ -171,8 +171,10 @@ body:not(.is-phone) .afilters select.field {
 .row.still {
   cursor: default;
 }
-.row.still:hover {
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  .row.still:hover {
+    background: none;
+  }
 }
 .row.still:active {
   filter: none;
@@ -246,8 +248,7 @@ body:not(.is-phone) .compactrow .activity .row .txt > span + span {
   background: var(--ctl);
   box-shadow: none;
 }
-.seg button:disabled,
-.seg button:disabled:hover {
+.seg button:disabled {
   color: var(--text2);
   background: none;
   cursor: default;
@@ -260,7 +261,6 @@ body:not(.is-phone) .compactrow .activity .row .txt > span + span {
 .field[readonly],
 .field:disabled,
 .chip:disabled,
-.chip:disabled:hover,
 .tods button:disabled {
   background: var(--chip);
   color: var(--text2);
@@ -296,5 +296,47 @@ button[aria-busy="true"]:not(.switch, :has(.spin))::before {
   button[aria-busy="true"]::before,
   .switch[aria-busy="true"]::after {
     animation-duration: 0.7s !important;
+  }
+}
+
+/* On a phone these follow its cards and sheets. */
+body.is-phone .steps {
+  gap: 0;
+  align-self: stretch;
+}
+body.is-phone .steps li {
+  min-height: 56px;
+  padding: 8px 14px;
+}
+body.is-phone .banner {
+  border-radius: 18px;
+}
+body.is-phone .confirm.adddlg {
+  top: auto;
+  bottom: var(--keyboard);
+  left: 0;
+  right: 0;
+  transform: none;
+  width: auto;
+  max-height: calc(100dvh - var(--safe-top) - var(--keyboard) - 24px);
+  border-radius: 24px 24px 0 0;
+  border-top: 1px solid var(--line);
+  box-shadow: none;
+  padding: 0 16px calc(16px + var(--safe-bottom));
+}
+body.is-phone .adddlg > .actions {
+  bottom: calc(-16px - var(--safe-bottom));
+  margin-bottom: calc(-16px - var(--safe-bottom));
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+body.is-phone .adddlg > .actions .btn {
+  flex: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .seg button:not([aria-checked="true"]):disabled:hover {
+    background: none;
+  }
+  .chip:disabled:hover {
+    background: var(--chip);
   }
 }

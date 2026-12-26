@@ -16,7 +16,7 @@ describe('a phone connected to a Mac', () => {
     expect(document.querySelector('.kbd')).toBeNull();
     const panes = await openSettings(user);
     expect(panes.queryByRole('button', { name: 'Shortcuts' })).toBeNull();
-    await user.click(panes.getByRole('button', { name: 'Done' }));
+    await user.click(panes.getByRole('button', { name: 'Close Settings' }));
     await user.click(screen.getByRole('button', { name: 'Search and commands' }));
     await user.type(screen.getByRole('combobox'), 'sidebar');
     expect(screen.queryByRole('option', { name: /sidebar/i })).toBeNull();

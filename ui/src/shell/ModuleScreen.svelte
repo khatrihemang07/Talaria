@@ -48,9 +48,13 @@
   {#each view.sections as section (section.label)}
     <section aria-label={section.label}>
       {#if section.heading}<div class="sh"><h2>{section.heading}</h2></div>{/if}
-      {#each section.rows as row (row.id)}
-        <ItemRow {row} item={{ module: id, id: row.id }} list="all" />
-      {/each}
+      {#if section.rows.length}
+        <div class="list">
+          {#each section.rows as row (row.id)}
+            <ItemRow {row} item={{ module: id, id: row.id }} list="all" />
+          {/each}
+        </div>
+      {/if}
     </section>
   {/each}
   {#if view.sections.every((s) => !s.rows.length)}
