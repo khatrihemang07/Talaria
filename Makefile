@@ -70,12 +70,14 @@ sandbox: ## Debug Sandbox .app, signed (target/debug/bundle/macos)
 	@$(MAC_SIGN); $(RUN) cargo tauri build --debug --bundles app $(SANDBOX_CONF)
 
 build: ## Signed Mac release .app and .dmg (CI=true if the DMG layout step fails)
+	@$(call UI,check:production)
 	@$(MAC_SIGN); $(RUN) cargo tauri build
 
 build-sandbox: ## Signed Mac release Sandbox .app and .dmg
 	@$(MAC_SIGN); $(RUN) cargo tauri build $(SANDBOX_CONF)
 
 android: ## Signed arm64 release APK (build only)
+	@$(call UI,check:production)
 	@set -e; $(ANDROID_ENV); unset TALARIA_ANDROID_SANDBOX; env="$$(./scripts/signing-env.sh android)"; eval "$$env"; \
 	$(RUN) cargo tauri android build --target aarch64 --apk; \
 	./scripts/check-no-test-hook.sh $(APKS)/universal/release/app-universal-release.apk; \
