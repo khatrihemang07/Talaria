@@ -1,0 +1,33 @@
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { svelteTesting } from '@testing-library/svelte/vite';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig(({ command, mode }) => {
+  // The dev server, the tests and `--mode sandbox` are the Sandbox; a plain build is production.
+  const sandbox = command === 'serve' || mode === 'sandbox';
+  return {
+    define: { __SANDBOX__: JSON.stringify(sandbox) },
+    plugins: [svelte(), svelteTesting()],
+    clearScreen: false,
+    server: {
+      host: '127.0.0.1',
+      port: 47831,
+      strictPort: true,
+      // The sandbox dev server, which speaks the same API as the app.
+      proxy: { '/call': 'http://127.0.0.1:47832' },
+    },
+    build: {
+      target: ['safari15', 'chrome111'],
+      sourcemap: false,
+      // An inlined font is a data: URL, which the content security policy refuses.
+      assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
+      outDir: sandbox ? 'dist-sandbox' : 'dist',
+    },
+    test: {
+      environment: 'jsdom',
+      include: ['src/**/*.test.ts'],
+      setupFiles: ['src/test/setup.ts'],
+      maxWorkers: 2,
+    },
+  };
+});

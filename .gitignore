@@ -1,0 +1,12 @@
+# Rust
+target/
+# JS
+node_modules/
+dist/
+# OS
+.DS_Store
+# Local environment and secrets
+.env.local
+keystore.properties
+*.keystore
+*.jks

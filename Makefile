@@ -1,0 +1,92 @@
+# Talaria tasks. Every build runs with CARGO_BUILD_JOBS=2 (8 GB dev machine) through
+# scripts/with-env.sh, which kills the whole child process tree on exit or Ctrl-C.
+
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+RUN := ./scripts/with-env.sh
+# The dev server is behind a feature so the apps never build it.
+FEATURES := --features talaria-sandbox/serve
+# pnpm runs only once the interface project exists.
+UI = if [ -f ui/package.json ]; then $(RUN) pnpm -C ui $(1); fi
+
+.PHONY: help test test-rust test-ui lint lint-rust lint-ui fmt bindings serve check-android trim
+
+help: ## Show this help
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+test: test-rust test-ui ## Rust and interface tests
+
+test-rust: ## Rust tests
+	$(RUN) cargo test --workspace $(FEATURES)
+
+test-ui: ## Interface tests
+	$(call UI,test)
+
+lint: lint-rust lint-ui ## clippy, rustfmt and the interface checks
+
+lint-rust: ## clippy -D warnings and rustfmt check
+	$(RUN) cargo clippy --workspace --all-targets $(FEATURES) -- -D warnings
+	$(RUN) cargo fmt --all --check
+
+lint-ui: ## Interface lint and type check
+	$(call UI,lint)
+	$(call UI,check)
+
+fmt: ## Format Rust code
+	$(RUN) cargo fmt --all
+
+bindings: ## Regenerate the TypeScript from the Rust types
+	$(RUN) cargo test --workspace $(FEATURES) --test bindings regenerate_bindings -- --ignored
+
+serve: ## Sandbox dev server on 127.0.0.1:47832 (ARGS="--port N --data-dir D --reset")
+	$(RUN) cargo run -p talaria-sandbox --features serve --bin serve -- $(ARGS)
+
+check-android: ## Check the Rust crates compile for Android
+	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-sandbox
+
+trim: ## Free disk, keeping compiled dependencies
+	@rm -rf target/*/incremental target/*/*/incremental target/doc target/*/doc; du -sh target 2>/dev/null || true
+
+# --- The apps (src-tauri). Android needs the git-ignored .env.local (ANDROID_HOME, NDK_HOME, JAVA_HOME).
+
+SANDBOX_CONF := --config src-tauri/tauri.sandbox.conf.json
+APK_OUT := target/apk
+APKS := src-tauri/gen/android/app/build/outputs/apk
+MAC_SIGN := set -e; env="$$(./scripts/signing-env.sh mac)"; eval "$$env"
+ANDROID_ENV := set -a; . ./.env.local; set +a
+
+.PHONY: dev sandbox build build-sandbox android android-sandbox android-install-sandbox setup-signing icons
+
+dev: ## Run the Mac app with hot reload (real data)
+	$(RUN) cargo tauri dev
+
+sandbox: ## Debug Sandbox .app, signed (target/debug/bundle/macos)
+	@$(MAC_SIGN); $(RUN) cargo tauri build --debug --bundles app $(SANDBOX_CONF)
+
+build: ## Signed Mac release .app and .dmg (CI=true if the DMG layout step fails)
+	@$(MAC_SIGN); $(RUN) cargo tauri build
+
+build-sandbox: ## Signed Mac release Sandbox .app and .dmg
+	@$(MAC_SIGN); $(RUN) cargo tauri build $(SANDBOX_CONF)
+
+android: ## Signed arm64 release APK (build only)
+	@set -e; $(ANDROID_ENV); unset TALARIA_ANDROID_SANDBOX; env="$$(./scripts/signing-env.sh android)"; eval "$$env"; \
+	$(RUN) cargo tauri android build --target aarch64 --apk; \
+	mkdir -p $(APK_OUT); cp $(APKS)/universal/release/app-universal-release.apk $(APK_OUT)/Talaria-android-arm64.apk; \
+	echo "Built $(APK_OUT)/Talaria-android-arm64.apk"
+
+android-sandbox: ## Debug Sandbox APK (build only)
+	@set -e; $(ANDROID_ENV); export TALARIA_ANDROID_SANDBOX=1; \
+	$(RUN) cargo tauri android build --debug --target aarch64 --apk --features sandbox \
+		--config src-tauri/tauri.sandbox-android.conf.json; \
+	mkdir -p $(APK_OUT); cp $(APKS)/universal/debug/app-universal-debug.apk $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk; \
+	echo "Built $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk"
+
+android-install-sandbox: ## Install the Sandbox APK on the connected phone (updates only the Sandbox)
+	$(RUN) adb install -r $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk
+
+setup-signing: ## Create the signing certificate and Android keystore (safe to re-run)
+	@./scripts/setup-signing.sh
+
+icons: ## Regenerate every icon from src-tauri/icons/source
+	@./scripts/make-icons.sh

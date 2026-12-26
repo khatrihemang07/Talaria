@@ -1,0 +1,80 @@
+//! The Sandbox dev server: `serve [--port N] [--data-dir DIR] [--dist DIR] [--reset]`.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use talaria_core::Platform;
+use talaria_sandbox::serve::Server;
+
+const PORT: u16 = 47832;
+
+struct Options {
+    port: u16,
+    data_dir: PathBuf,
+    dist: PathBuf,
+    reset: bool,
+}
+
+fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
+    let mut options = Options {
+        port: PORT,
+        data_dir: std::env::temp_dir().join("talaria-sandbox"),
+        dist: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist-sandbox"),
+        reset: false,
+    };
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--port" => options.port = value()?.parse().map_err(|_| "--port needs a number")?,
+            "--data-dir" => options.data_dir = value()?.into(),
+            "--dist" => options.dist = value()?.into(),
+            "--reset" => options.reset = true,
+            _ => return Err(format!("unknown argument {arg}")),
+        }
+    }
+    Ok(options)
+}
+
+/// Removes only what Talaria itself wrote, whatever folder was named.
+fn reset(data_dir: &Path) -> std::io::Result<()> {
+    let ignore_missing = |result: std::io::Result<()>| match result {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    ignore_missing(std::fs::remove_file(data_dir.join("settings.toml")))?;
+    ignore_missing(std::fs::remove_dir_all(data_dir.join("modules")))
+}
+
+fn run() -> Result<(), String> {
+    let options = options(std::env::args().skip(1))?;
+    if options.reset {
+        reset(&options.data_dir).map_err(|e| format!("could not reset: {e}"))?;
+    }
+    let engine = talaria_sandbox::engine(
+        &options.data_dir,
+        if cfg!(target_os = "macos") {
+            Platform::Macos
+        } else {
+            Platform::Other
+        },
+        env!("CARGO_PKG_VERSION"),
+        "this Mac",
+    )
+    .map_err(|e| e.message)?;
+    let server = Server::bind(options.port, engine, options.dist)
+        .map_err(|e| format!("could not listen on port {}: {e}", options.port))?;
+    println!("Talaria Sandbox on http://127.0.0.1:{}", server.port());
+    println!("Data in {}", options.data_dir.display());
+    server.run();
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("serve: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}

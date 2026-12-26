@@ -11,3 +11,17 @@ The five default triage labels, unchanged. See `docs/agents/triage-labels.md`.
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Architecture and design
+
+Read `docs/architecture.md` before changing Rust or adding a module, and `design/DESIGN.md` before changing the interface. `design/reference/talaria.html` is the approved design; match it.
+
+## Working rules
+
+- 8 GB Mac: run cargo through `make` or with `CARGO_BUILD_JOBS=2`, one build at a time, prefer `cargo check`. No language servers. Stop every process you start.
+- Need a worktree? Use `wt switch --create <branch>`, never `git worktree add`: it shares compiled dependencies.
+- This repo is public. Only invented data in code, tests, screenshots and issues.
+- Test on the MacBook's built-in display only, never on the external BenQ monitor: apps and browser windows alike. The BenQ is the main display, so new windows land there; place the window first, then verify.
+- Test in the Sandbox only. Never open System Settings or change permissions.
+- Browser checks use the `ego-browser` skill, not agent-browser.
+- Pin exact dependency versions, and add one only when needed.

@@ -1,0 +1,266 @@
+import { tick } from 'svelte';
+import type { ItemRef, UndoToken } from '../lib/client/bindings';
+import { ApiError } from '../lib/client/client';
+import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
+import { complete, type ListName, type Queue, restore, step } from './queue';
+import type { App } from './store.svelte';
+
+/** A double or held press must never act on the item that has just arrived. */
+export const PRESS_GUARD = 400;
+
+export const keyOf = (ref: ItemRef) => `${ref.module}:${ref.id}`;
+export const refOf = (key: string): ItemRef => {
+  const at = key.indexOf(':');
+  return { module: key.slice(0, at), id: key.slice(at + 1) };
+};
+
+const rows = () => [...document.querySelectorAll<HTMLElement>('#col .item')];
+const rowFor = (key: string, list: ListName) => {
+  const all = rows().filter((r) => r.dataset.key === key);
+  return all.find((r) => r.dataset.list === list) ?? all[0];
+};
+const focusRow = (row: Element | undefined) =>
+  row?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
+const focusDialog = () => document.getElementById('modal')?.focus({ preventScroll: true });
+
+export class ModalController {
+  queue = $state.raw<Queue | null>(null);
+  problem = $state.raw<Problem | null>(null);
+  busy = $state(false);
+  /** Set when the item was opened to do its main thing. */
+  wantsMain = $state(false);
+  lastDone = 0;
+  /** Where the opened row sat, to find a neighbour if it has gone on closing. */
+  #rowIndex = -1;
+
+  constructor(private app: App) {}
+
+  get key(): string | null {
+    return this.queue ? (this.queue.keys[this.queue.at] ?? null) : null;
+  }
+
+  view(key: string | null = this.key): ItemView | null {
+    if (!key) return null;
+    const { module, id } = refOf(key);
+    const ui = this.app.ui(module);
+    if (!ui || !this.app.isOn(module)) return null;
+    return ui.item(this.app.moduleData(module), id, {
+      drafts: this.app.drafts,
+      wantsMain: this.wantsMain,
+      isOn: (other) => this.app.isOn(other),
+    });
+  }
+
+  get guarded(): boolean {
+    return Date.now() - this.lastDone < PRESS_GUARD;
+  }
+
+  /* ---------- opening ---------- */
+
+  /** The list an item is being opened from: the rows around it, else the waiting items. */
+  #queueFor(key: string, list?: ListName): Queue {
+    const waiting = (this.app.home?.waiting ?? []).map((w) => keyOf(w.item));
+    const asWait = (): Queue => ({ list: 'wait', keys: waiting, at: waiting.indexOf(key) });
+    if (list === 'wait' || (!list && this.app.screen === 'home' && waiting.includes(key))) {
+      if (waiting.includes(key)) return asWait();
+    }
+    const found = rows().find((r) => r.dataset.key === key && (!list || r.dataset.list === list));
+    if (found) {
+      const keys = rows()
+        .filter((r) => r.dataset.list === found.dataset.list)
+        .map((r) => r.dataset.key!);
+      return { list: found.dataset.list as ListName, keys, at: keys.indexOf(key) };
+    }
+    if (waiting.includes(key)) return asWait();
+    const { module } = refOf(key);
+    const ui = this.app.ui(module);
+    const all = ui
+      ? ui.entries(this.app.moduleData(module)).map((e) => keyOf({ module, id: e.id }))
+      : [];
+    const keys = all.includes(key) ? all : [key];
+    return { list: 'all', keys, at: keys.indexOf(key) };
+  }
+
+  open(ref: ItemRef, options: { list?: ListName; main?: boolean } = {}) {
+    const key = keyOf(ref);
+    const queue: Queue = ref.id.startsWith('new:')
+      ? { list: 'form', keys: [key], at: 0 }
+      : this.#queueFor(key, options.list);
+    this.wantsMain = options.main ?? false;
+    if (!this.view(key)) return;
+    this.queue = queue;
+    this.problem = null;
+    const row = rowFor(key, queue.list);
+    this.#rowIndex = row ? rows().indexOf(row) : -1;
+    if (this.app.find('item')) {
+      void tick().then(focusDialog);
+      return;
+    }
+    void this.app.refresh();
+    const layer = this.app.open({ kind: 'item' });
+    const from = layer.back;
+    layer.returnFocus = () => {
+      const now = this.#last;
+      const current = now && now.list !== 'form' ? rowFor(now.key, now.list) : undefined;
+      const all = rows();
+      if (current) focusRow(current);
+      else if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
+      else if (this.#rowIndex >= 0 && all.length) {
+        focusRow(all[Math.min(this.#rowIndex, all.length - 1)]);
+      } else {
+        const nav = document.querySelector<HTMLElement>('[data-places] [aria-current="page"]');
+        if (all.length && !nav) focusRow(all[0]);
+        else nav?.focus({ preventScroll: true });
+      }
+    };
+  }
+
+  #last: { key: string; list: ListName } | null = null;
+
+  /** Called by the shell when the modal's layer goes. Drafts stay. */
+  closed() {
+    const key = this.key;
+    this.#last = key && this.queue ? { key, list: this.queue.list } : null;
+    this.queue = null;
+    this.problem = null;
+  }
+
+  close() {
+    this.app.close(this.app.find('item'));
+  }
+
+  step(by: number) {
+    if (!this.queue) return;
+    const next = step(this.queue, by);
+    if (next === this.queue) return;
+    this.queue = next;
+    this.wantsMain = false;
+    this.problem = null;
+    // The control pressed may have gone with the old item.
+    void tick().then(() => {
+      const dialog = document.getElementById('modal');
+      if (dialog && !dialog.contains(document.activeElement)) focusDialog();
+    });
+  }
+
+  /* ---------- acting ---------- */
+
+  /** A rule the engine applied: say so beside the field, not in passing. */
+  #refused(error: unknown, field: string | undefined): boolean {
+    if (!(error instanceof ApiError) || error.code !== 'validation') return false;
+    this.problem = { field: field ?? null, message: error.message };
+    if (field) document.getElementById(field)?.focus();
+    return true;
+  }
+
+  host(): BodyHost {
+    const controller = this;
+    return {
+      draft: (key) => this.app.drafts.get(key),
+      setDraft: (key, value) => this.app.drafts.set(key, value),
+      run: (action) => void this.run(action),
+      notify: (message, undo) => this.app.toasts.show(message, undo),
+      get problem() {
+        return controller.problem;
+      },
+      clearProblem: () => {
+        this.problem = null;
+      },
+      get keyHints() {
+        return controller.app.keyHints;
+      },
+    };
+  }
+
+  /**
+   * Run an action on an item: the one in the modal, or a row on the screen behind it.
+   * A reversible change lets the next item take its place; Undo puts it back where it was.
+   */
+  async run(action: Action, key: string | null = this.key, view = this.view(key)) {
+    if (this.busy || this.guarded) return;
+    if (action.close) return this.close();
+    if (action.open) return this.open(action.open);
+    if (action.run) {
+      action.run();
+      if (action.focus) {
+        await tick();
+        document.getElementById(action.focus)?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!action.act || !key) return;
+    const problem = action.check?.() ?? null;
+    this.problem = problem;
+    if (problem) {
+      if (problem.field) document.getElementById(problem.field)?.focus();
+      return;
+    }
+
+    const { module } = refOf(key);
+    const inModal = this.key === key;
+    const before = this.queue;
+    const index = before?.keys.indexOf(key) ?? -1;
+    const list =
+      before?.list ??
+      (rows().find((r) => r.dataset.key === key)?.dataset.list as ListName | undefined) ??
+      'all';
+    const behind = rows().findIndex((r) => r.dataset.key === key && r.dataset.list === list);
+    const spent = (view?.drafts ?? []).map((k) => [k, this.app.drafts.get(k)] as const);
+    const { name, input } = action.act();
+    const wasWaiting = (this.app.home?.waiting ?? []).some((w) => keyOf(w.item) === key);
+
+    this.busy = true;
+    let message = '';
+    let undo: UndoToken | null = null;
+    const done = await this.app.attempt(
+      async () => {
+        const outcome = await this.app.client.call('module_act', { module, name, input });
+        message = outcome.message;
+        undo = outcome.undo;
+        if (!action.stays) for (const [k] of spent) this.app.drafts.set(k, undefined);
+        // Leave the queue first, so the finished item is never drawn again.
+        if (!action.stays && this.queue && index >= 0) {
+          const next = complete(this.queue, key);
+          await this.app.refresh(() => {
+            if (!this.queue) return;
+            // What is under the pointer changes now.
+            this.lastDone = Date.now();
+            if (next) this.queue = next;
+            else this.close();
+          });
+        } else await this.app.refresh();
+      },
+      inModal ? (error) => this.#refused(error, action.errorField) : undefined,
+    );
+    this.busy = false;
+    if (!done) return;
+    if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
+
+    this.wantsMain = false;
+    if (!action.stays) {
+      this.lastDone = Date.now();
+      await tick();
+      if (this.queue) focusDialog();
+      else if (!inModal && behind >= 0) {
+        const all = rows();
+        focusRow(all[Math.min(behind, all.length - 1)]);
+      }
+    }
+
+    const token = undo as UndoToken | null;
+    const reverse = async () => {
+      if (!token || !(await this.app.undoToken(token))) return;
+      if (action.stays) return;
+      for (const [k, v] of spent) this.app.drafts.set(k, v);
+      if (before && index >= 0 && this.queue?.list === before.list) {
+        this.queue = restore(this.queue, key, index);
+        await tick();
+        focusDialog();
+      } else if (!this.queue) {
+        await tick();
+        focusRow(rowFor(key, list));
+      }
+    };
+    this.app.toasts.show(message, token ? () => void reverse() : undefined);
+  }
+}

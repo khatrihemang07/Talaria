@@ -1,0 +1,138 @@
+//! The contract every module implements. Modules never import each other.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::Value;
+
+use crate::{
+    ActivityEntry, AppError, ComingUp, Figure, FreshRow, SettingDef, SettingValue, SettingValues,
+    WaitingItem,
+};
+
+/// A capability a module needs from the device.
+#[derive(Debug, Clone)]
+pub struct PrerequisiteDef {
+    /// Capability id the host reports.
+    pub id: &'static str,
+    /// What it is, for the user, such as "A mail account".
+    pub label: &'static str,
+}
+
+/// What a module is. Constant for the life of the module.
+#[derive(Debug, Clone)]
+pub struct Manifest {
+    /// Stable id, also its settings table and data folder.
+    pub id: &'static str,
+    /// Display name.
+    pub name: &'static str,
+    /// One line about it.
+    pub description: &'static str,
+    /// What the device must have before it can be turned on.
+    pub prerequisites: Vec<PrerequisiteDef>,
+    /// Settings the shell draws for it.
+    pub settings: Vec<SettingDef>,
+}
+
+/// What the engine gives a running module.
+#[derive(Clone)]
+pub struct ModuleContext {
+    pub(crate) data_dir: PathBuf,
+    pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
+    pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl ModuleContext {
+    /// The module's own data folder.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Its settings as they are now, defaults filled in.
+    pub fn settings(&self) -> SettingValues {
+        (self.settings)()
+    }
+
+    /// Tells the interface that something changed.
+    pub fn changed(&self) {
+        (self.changed)();
+    }
+}
+
+/// An entry with the moment it belongs to, used to merge modules' lists.
+#[derive(Debug, Clone)]
+pub struct Timed<T> {
+    /// Sortable moment, such as `2026-12-26T10:20`.
+    pub at: String,
+    /// The entry.
+    pub value: T,
+}
+
+/// What a module offers Home.
+#[derive(Debug, Default)]
+pub struct HomeContribution {
+    /// Waiting items, timed by when they started waiting.
+    pub waiting: Vec<Timed<WaitingItem>>,
+    /// Figures.
+    pub figures: Vec<Figure>,
+    /// A heading and new things under it.
+    pub fresh: Option<(String, Vec<FreshRow>)>,
+    /// Dated things ahead.
+    pub coming_up: Vec<ComingUp>,
+    /// What it has done.
+    pub activity: Vec<Timed<ActivityEntry>>,
+}
+
+/// The result of an action inside a module.
+#[derive(Debug, Clone)]
+pub struct Change {
+    /// What happened, for the user.
+    pub message: String,
+    /// Token for [`Module::undo`].
+    pub undo: Option<String>,
+}
+
+/// A self-contained area of Talaria.
+pub trait Module: Send {
+    /// Identity, prerequisites and settings.
+    fn manifest(&self) -> Manifest;
+
+    /// Called when turned on, and at launch. Must cope with being called again after a failure.
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError>;
+
+    /// Called when turned off, and at quit. Data is kept.
+    fn stop(&mut self) -> Result<(), AppError>;
+
+    /// What it offers Home.
+    fn home(&self) -> Result<HomeContribution, AppError> {
+        Ok(HomeContribution::default())
+    }
+
+    /// Reads its own data.
+    fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
+        let _ = input;
+        Err(AppError::not_found(format!(
+            "There is nothing called {name} to read."
+        )))
+    }
+
+    /// Changes something.
+    fn act(&mut self, name: &str, input: Value) -> Result<Change, AppError> {
+        let _ = input;
+        Err(AppError::not_found(format!(
+            "There is no action called {name}."
+        )))
+    }
+
+    /// Takes an action back.
+    fn undo(&mut self, token: &str) -> Result<Change, AppError> {
+        let _ = token;
+        Err(AppError::not_found("That can no longer be undone."))
+    }
+
+    /// Rules a setting must meet beyond its definition.
+    fn check_setting(&self, key: &str, value: &SettingValue) -> Result<(), AppError> {
+        let _ = (key, value);
+        Ok(())
+    }
+}

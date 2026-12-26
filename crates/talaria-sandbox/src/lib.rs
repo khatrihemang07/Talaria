@@ -1,0 +1,112 @@
+//! Four sample modules filled with invented data. Never part of a production build.
+
+use std::collections::BTreeSet;
+use std::fmt::Write;
+use std::path::PathBuf;
+
+use specta::Types;
+use talaria_core::{AppError, Device, Engine, Module, Now, Platform};
+
+mod apply;
+mod mail;
+mod money;
+mod resume;
+#[cfg(feature = "serve")]
+pub mod serve;
+mod support;
+
+/// The sample day.
+const TODAY: &str = "2026-12-26";
+const TIME: &str = "10:20";
+const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
+
+/// The sample modules, in the order they are shown.
+pub fn modules() -> Vec<Box<dyn Module>> {
+    vec![
+        Box::new(mail::Mail::default()),
+        Box::new(apply::Apply::default()),
+        Box::new(money::Money::default()),
+        Box::new(resume::Resume::default()),
+    ]
+}
+
+/// The Sandbox engine, for any host. It runs on the device itself on every platform.
+pub fn engine(
+    data_dir: impl Into<PathBuf>,
+    platform: Platform,
+    version: &str,
+    device_name: &str,
+) -> Result<Engine, AppError> {
+    let device = Device {
+        version: version.into(),
+        sandbox: true,
+        device_name: device_name.into(),
+        platform,
+        can_be_engine: true,
+        capabilities: BTreeSet::from(["mail_account".into(), "ai_connection".into()]),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: TODAY.into(),
+            time: TIME.into(),
+        }),
+    };
+    let engine = Engine::new(data_dir, modules(), device)?;
+    if engine.first_launch() {
+        for id in FIRST_LAUNCH {
+            engine.set_enabled(id, true)?;
+        }
+    }
+    Ok(engine)
+}
+
+/// Each module's `types.ts`, as (module id, file text).
+pub fn bindings() -> Result<Vec<(&'static str, String)>, String> {
+    [
+        (
+            "mail",
+            "Mail",
+            mail::types(Types::default()),
+            mail::QUERIES,
+            mail::ACTS,
+        ),
+        (
+            "apply",
+            "Apply",
+            apply::types(Types::default()),
+            apply::QUERIES,
+            apply::ACTS,
+        ),
+        (
+            "money",
+            "Money",
+            money::types(Types::default()),
+            money::QUERIES,
+            money::ACTS,
+        ),
+        (
+            "resume",
+            "Resume",
+            resume::types(Types::default()),
+            resume::QUERIES,
+            resume::ACTS,
+        ),
+    ]
+    .into_iter()
+    .map(|(id, prefix, types, queries, acts)| {
+        let mut out = talaria_core::bindings::export(&types)?;
+        out.push_str("\n/** `module_query` names, inputs and results. */\n");
+        // Writing to a String cannot fail.
+        let _ = writeln!(out, "export type {prefix}Queries = {{");
+        for (name, input, result) in queries {
+            let _ = writeln!(out, "\t{name}: {{ input: {input}; result: {result} }};");
+        }
+        out.push_str("};\n\n/** `module_act` names and inputs. Each returns an `Outcome`. */\n");
+        let _ = writeln!(out, "export type {prefix}Acts = {{");
+        for (name, input) in acts {
+            let _ = writeln!(out, "\t{name}: {{ input: {input} }};");
+        }
+        out.push_str("};\n");
+        Ok((id, out))
+    })
+    .collect()
+}

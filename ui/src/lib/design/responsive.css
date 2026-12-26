@@ -1,0 +1,353 @@
+/* iPad: touch sizes, no traffic lights, no key hints */
+@media (max-width: 1100px) {
+  .stop {
+    justify-content: flex-end;
+  }
+  body.is-mini .stop {
+    padding-top: 6px;
+  }
+  .nav,
+  .btn,
+  .chip,
+  .ibtn,
+  .link,
+  .seg button,
+  .toast button,
+  .up,
+  .meet,
+  .crumb,
+  .fg .fh,
+  .act,
+  .compactrow .row {
+    min-height: 44px;
+  }
+  .ibtn {
+    min-width: 44px;
+    height: 44px;
+  }
+  .erow .ibtn,
+  .phead .ibtn {
+    height: 44px;
+    min-width: 44px;
+  }
+  .field,
+  .head select.field {
+    min-height: 44px;
+  }
+  .switch {
+    margin: 8px 0;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
+  }
+  .cfoot,
+  .kbd,
+  .hints {
+    display: none !important;
+  }
+  .bin,
+  #col {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .cats {
+    gap: 16px;
+  }
+  .budget {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* phone */
+body.is-phone {
+  --fs: 16.5px;
+  --fs2: 14.5px;
+  --edge: 44px;
+}
+body.is-phone #side {
+  display: none;
+}
+body.is-phone #app {
+  flex-direction: column;
+}
+body.is-phone #main {
+  flex: 1;
+  min-height: 0;
+}
+body.is-phone .bin,
+body.is-phone #col {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+body.is-phone .head {
+  padding: 12px 0 0 var(--edge);
+  column-gap: 8px;
+}
+body.is-phone .head h1 {
+  font-size: clamp(19px, 5.6vw, 23px);
+  line-height: 44px;
+}
+body.is-phone .head .count {
+  order: 3;
+  flex-basis: 100%;
+  margin-top: -6px;
+}
+body.is-phone .band.module .head {
+  padding-top: 8px;
+}
+body.is-phone .band.module .head .count {
+  order: 0;
+  flex-basis: auto;
+  margin: 0;
+  font-size: 13px;
+}
+body.is-phone .head .filter {
+  order: 4;
+  flex-basis: 100%;
+  margin: 0;
+}
+body.is-phone .head select.field {
+  margin: 0;
+}
+body.is-phone .doneline {
+  order: 5;
+}
+body.is-phone .band {
+  padding: 0;
+}
+body.is-phone .tools .new {
+  padding: 0;
+  min-width: 44px;
+}
+body.is-phone .tools .new span {
+  display: none;
+}
+body.is-phone #scroll {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+body.is-phone #scroll::-webkit-scrollbar {
+  display: none;
+}
+body.is-phone .two,
+body.is-phone .homegrid {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.is-phone .row,
+body.is-phone .surface .row {
+  min-height: 58px;
+}
+body.is-phone .compactrow .row {
+  min-height: 48px;
+}
+body.is-phone .compactrow .txt {
+  display: block;
+}
+body.is-phone .compactrow .txt > span:first-child {
+  max-width: none;
+}
+body.is-phone .act {
+  padding: 0 10px;
+  min-width: 0;
+}
+body.is-phone .cats {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+body.is-phone .budget {
+  padding-left: 16px;
+}
+body.is-phone #tabs {
+  display: flex;
+  flex: none;
+  background: var(--side);
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+}
+#tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 52px;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text2);
+  border-radius: 8px;
+}
+#tabs button[aria-current="page"] {
+  color: var(--text);
+  font-weight: 700;
+  background: var(--sel);
+}
+#tabs svg {
+  width: 22px;
+  height: 22px;
+}
+#tabs span:not(.tile) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+body.is-phone .field,
+body.is-phone select.field {
+  font-size: 16.5px;
+}
+body.is-phone .kbd,
+body.is-phone .hints {
+  display: none;
+}
+body.is-phone .sample {
+  padding: 24px 12px 0;
+}
+body.is-phone .find {
+  top: 60px;
+  height: min(560px, calc(100dvh - 72px));
+}
+body.is-phone .modal {
+  top: 60px;
+  bottom: 0;
+  width: 100%;
+  max-height: none;
+  border-radius: 16px 16px 0 0;
+  animation: rise 0.22s var(--ease);
+}
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+body.is-phone .grab {
+  display: block;
+  height: 16px;
+  flex: none;
+  position: relative;
+  touch-action: none;
+}
+body.is-phone .grab::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 20px);
+  top: 7px;
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--ctl);
+}
+body.is-phone .mh {
+  touch-action: none;
+  padding-left: 16px;
+  gap: 8px;
+}
+body.is-phone .mc {
+  padding: 16px;
+}
+body.is-phone .mf {
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+}
+body.is-phone .mf .btn {
+  flex: 1 1 auto;
+}
+body.is-phone .mf .info {
+  flex-basis: 100%;
+  text-align: center;
+  order: -1;
+  margin: 0;
+}
+body.is-phone .paper {
+  padding: 20px;
+}
+body.is-phone .menu {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 16px 16px 0 0;
+  padding: 8px 8px calc(12px + env(safe-area-inset-bottom));
+  animation: rise 0.22s var(--ease);
+}
+body.is-phone .toasts {
+  top: 6px;
+  bottom: auto;
+  left: 8px;
+  right: 8px;
+  max-width: none;
+}
+body.is-phone .settings {
+  inset: 0;
+  margin: 0;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  flex-direction: column;
+  background: var(--side);
+}
+body.is-phone .spane {
+  background: var(--page);
+  min-height: 0;
+  flex: 1;
+}
+body.is-phone .snav {
+  width: auto;
+  flex: 1;
+  padding: 8px 16px 32px;
+}
+body.is-phone .snav .group,
+body.is-phone .sbody .group {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 4px 14px;
+}
+body.is-phone .snav .nav {
+  min-height: 48px;
+}
+body.is-phone .sbody .group > h3 {
+  padding-top: 8px;
+}
+body.is-phone .shead {
+  padding: 8px 12px;
+  gap: 4px;
+}
+body.is-phone .sbody {
+  padding: 4px 16px 32px;
+}
+body.is-phone .set {
+  flex-wrap: wrap;
+}
+body.is-phone .set:not(.col):not(.mrow) .l {
+  min-width: 140px;
+}
+body.is-phone .mrow {
+  flex-wrap: nowrap;
+  position: relative;
+  gap: 8px;
+}
+body.is-phone .mrow .saved {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.push {
+  animation: push 0.24s var(--ease);
+}
+@keyframes push {
+  from {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001s !important;
+    animation-delay: 0s !important;
+    transition-duration: 0s !important;
+  }
+  .spin {
+    animation-duration: 0.7s !important;
+  }
+}

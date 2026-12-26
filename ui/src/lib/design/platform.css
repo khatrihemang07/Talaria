@@ -1,0 +1,356 @@
+/*
+ * Phones and edge to edge. A host that knows its insets better than the WebView sets
+ * --host-safe-top and --host-safe-bottom on <html>.
+ *
+ * Everything here and in the other sheets works from Chrome 111 (the oldest WebView kept in
+ * mind). The one newer feature used is unprefixed mask-image (Chrome 120); every use has
+ * -webkit-mask-image beside it. scrollbar-width and scrollbar-color (121) sit behind @supports.
+ */
+:root {
+  --safe-top: var(--host-safe-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--host-safe-bottom, env(safe-area-inset-bottom, 0px));
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --keyboard: 0px;
+}
+html,
+body,
+#scroll,
+.mbody,
+.sbody,
+.snav,
+.results {
+  overscroll-behavior: none;
+}
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+[role="button"],
+.row,
+.nav,
+.head,
+.mh,
+.sh,
+#tabs {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.stop {
+  padding-top: var(--safe-top);
+}
+#main {
+  padding: 0 var(--safe-right) 0 0;
+}
+.band {
+  box-sizing: content-box;
+  padding-top: var(--safe-top);
+}
+/* Clicks pass through the hills, so the band can drag the window. */
+.scene {
+  top: 0;
+  pointer-events: none;
+}
+#side {
+  padding-bottom: calc(10px + var(--safe-bottom));
+  padding-left: calc(10px + var(--safe-left));
+}
+body:not(.is-phone) #scroll {
+  padding-bottom: var(--safe-bottom);
+}
+.toasts {
+  bottom: calc(14px + var(--safe-bottom) + var(--keyboard));
+}
+.modal {
+  max-height: min(82vh, calc(100vh - 9vh - 16px - var(--keyboard)));
+}
+.confirm {
+  top: calc(50% - var(--keyboard) / 2);
+}
+.find {
+  max-height: calc(100vh - 12vh - 12px - var(--keyboard));
+}
+body.is-mini .stop:not(.host) {
+  padding-top: calc(6px + var(--safe-top));
+}
+
+body.is-phone .band {
+  padding: var(--safe-top) 0 0;
+}
+body.is-phone #tabs {
+  padding-bottom: calc(4px + var(--safe-bottom));
+}
+body.is-phone .modal {
+  top: calc(60px + var(--safe-top));
+  bottom: var(--keyboard);
+  max-height: none;
+}
+body.is-phone .menu {
+  bottom: var(--keyboard);
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+body.is-phone .mf {
+  padding-bottom: calc(10px + var(--safe-bottom));
+}
+body.is-phone .toasts {
+  top: calc(6px + var(--safe-top));
+  bottom: auto;
+}
+body.is-phone .settings {
+  padding-top: var(--safe-top);
+  bottom: var(--keyboard);
+}
+body.is-phone .snav,
+body.is-phone .sbody {
+  padding-bottom: calc(32px + var(--safe-bottom));
+}
+body.is-phone .find {
+  top: calc(60px + var(--safe-top));
+  height: min(560px, calc(100dvh - 72px - var(--safe-top) - var(--keyboard)));
+}
+
+/* A field smaller than 16px makes a phone zoom in on focus. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Large system text: nothing fixed in height, and words that matter wrap rather than cut. */
+.head {
+  padding-bottom: 8px;
+}
+.head h1 {
+  min-width: 0;
+  white-space: normal;
+}
+body.is-phone .head h1 {
+  line-height: 1.25;
+  padding: 8px 0;
+}
+.set:has(> .switch),
+.erow {
+  cursor: pointer;
+}
+body.is-phone .txt > span,
+body.is-phone .compactrow .txt > span,
+.up .t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.up .d {
+  width: auto;
+  min-width: 86px;
+}
+/* Where rows are too narrow for button and words, every button in the list goes underneath. */
+.surface.below .row {
+  flex-wrap: wrap;
+}
+.surface.below .hit {
+  flex: 1 0 calc(100% - 36px);
+}
+.surface.below .act {
+  margin-left: auto;
+  margin-bottom: 4px;
+}
+/* The title and buttons do not share a line: count at the left of the second, buttons at its right. */
+body.is-phone .head.stacked {
+  align-items: center;
+}
+body.is-phone .head.stacked h1 {
+  flex-basis: 100%;
+}
+body.is-phone .head.stacked .count {
+  order: 1;
+  flex: 0 1 auto;
+  margin: 0;
+}
+body.is-phone .head.stacked .tools {
+  order: 2;
+}
+/* A figure is never cut: the cards wrap to a second line instead. */
+.minis {
+  flex-wrap: wrap;
+}
+.minis button {
+  flex: 1 1 72px;
+  min-width: min-content;
+}
+.minis span {
+  white-space: normal;
+}
+/* Tab and rail labels break between words only, and stop growing at 1.15 times. */
+#tabs button {
+  flex: 1 1 auto;
+  min-width: min-content;
+  font-size: calc(12px * var(--chrome-scale, 1));
+}
+#tabs span:not(.tile) {
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  text-align: center;
+  line-height: 1.2;
+}
+@media (max-width: 1100px) {
+  #side .nav,
+  #side .sample {
+    font-size: calc(var(--fs) * var(--chrome-scale, 1));
+  }
+}
+
+/* Long unbroken text wraps where it is; it never runs under a button. */
+.mc h2,
+.mc p,
+.mh b,
+.dl dd,
+.confirm p,
+.confirm h2,
+.toast span,
+.up .t,
+.erow .nm {
+  overflow-wrap: anywhere;
+}
+.txt > span,
+.compactrow .txt > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.compactrow .txt > span + span {
+  min-width: 0;
+}
+.mc h2,
+.toast span {
+  min-width: 0;
+}
+.toast button {
+  flex: none;
+}
+/* "Saved" takes no room of its own in a tall row. */
+.set.col {
+  position: relative;
+}
+.set.col > .saved {
+  position: absolute;
+  right: 0;
+  top: 8px;
+  min-height: 0;
+}
+
+/* Empty states read on the same edge as what is above them. */
+.sbody .quiet {
+  padding-left: 0;
+}
+.snav .quiet {
+  padding-left: 10px;
+}
+.results .quiet {
+  padding-left: 12px;
+}
+/* Where the engine knows it (newer than Chrome 111), no word is left alone on a line. */
+.empty p {
+  text-wrap: pretty;
+}
+
+/* A toast is two lines at most; Undo stays beside it. */
+.toast span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+/* In a sheet it takes its own room above the footer, over nothing. */
+body.is-phone .toasts.inline {
+  position: static;
+  flex: none;
+  padding: 0 12px;
+}
+body.is-phone .toasts.inline:not(:empty) {
+  padding-bottom: 8px;
+}
+/* A row's focus ring is drawn where its hover colour is, clear of the words. */
+.row:has(.hit:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.row .hit:focus-visible {
+  outline: none;
+}
+
+/*
+ * Every dialog and sheet stays inside all four safe areas, and on a low screen (a phone on its
+ * side, about 400px) keeps its header and footer in view with the middle scrolling.
+ */
+body:not(.is-phone) .modal {
+  left: var(--safe-left);
+  right: var(--safe-right);
+  top: max(9vh, calc(var(--safe-top) + 8px));
+  max-height: min(
+    82vh,
+    calc(100vh - max(9vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+  width: min(760px, calc(100vw - var(--safe-left) - var(--safe-right) - 32px));
+}
+body:not(.is-phone) .settings {
+  top: var(--safe-top);
+  bottom: calc(var(--safe-bottom) + var(--keyboard));
+  left: var(--safe-left);
+  right: var(--safe-right);
+  width: min(900px, calc(100vw - var(--safe-left) - var(--safe-right) - 16px));
+  height: min(
+    680px,
+    calc(100vh - 48px),
+    calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px)
+  );
+}
+body:not(.is-phone) .find {
+  top: max(12vh, calc(var(--safe-top) + 8px));
+  height: min(
+    540px,
+    76vh,
+    calc(100vh - max(12vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+}
+.confirm {
+  top: calc(50% + (var(--safe-top) - var(--safe-bottom) - var(--keyboard)) / 2);
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px);
+}
+body:not(.is-phone) .menu {
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 16px);
+  overflow: auto;
+}
+body.is-phone .modal,
+body.is-phone .menu,
+body.is-phone .settings {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+body.is-phone .menu {
+  max-height: calc(100vh - var(--safe-top) - 16px);
+  overflow: auto;
+}
+@media (max-height: 500px) {
+  body:not(.is-phone) .modal {
+    top: calc(var(--safe-top) + 8px);
+    max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px);
+  }
+  .mh,
+  .mf {
+    min-height: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}

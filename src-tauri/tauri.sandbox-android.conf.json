@@ -1,0 +1,6 @@
+{
+  "build": {
+    "frontendDist": "../ui/dist-sandbox",
+    "beforeBuildCommand": "pnpm -C ../ui build:sandbox"
+  }
+}
