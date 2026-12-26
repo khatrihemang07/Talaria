@@ -13,6 +13,8 @@
     placeholder = undefined,
     inputmode = undefined,
     first = false,
+    autocapitalize = undefined,
+    enterkeyhint = 'next',
   }: {
     host: BodyHost;
     draft: string;
@@ -23,6 +25,8 @@
     placeholder?: string;
     inputmode?: 'decimal';
     first?: boolean;
+    autocapitalize?: 'off' | 'words';
+    enterkeyhint?: 'next' | 'done';
   } = $props();
 
   const value = $derived(host.draft(draft) ?? '');
@@ -36,8 +40,8 @@
 <div>
   <label class="label" for={id}>{label}</label>
   {#if rows}
-    <textarea class="field" {id} {rows} {value} use:grow={value} data-first={first || undefined} aria-invalid={invalid} oninput={typed}></textarea>
+    <textarea class="field" {id} {rows} {value} {autocapitalize} use:grow={value} data-first={first || undefined} aria-invalid={invalid} oninput={typed}></textarea>
   {:else}
-    <input class="field" {id} {type} {placeholder} {inputmode} {value} data-first={first || undefined} aria-invalid={invalid} oninput={typed} />
+    <input class="field" {id} {type} {placeholder} {inputmode} {value} {autocapitalize} {enterkeyhint} autocomplete="off" data-first={first || undefined} aria-invalid={invalid} oninput={typed} />
   {/if}
 </div>
