@@ -49,7 +49,8 @@ export type ListView = {
   sections: Section[];
   empty: { title: string; text: string; action?: ListAction };
   /** Something about the whole list, said above it. */
-  notice?: { text: string; action?: ListAction };
+  /** `alert`: something just went wrong, so it is announced at once. */
+  notice?: { text: string; action?: ListAction; alert?: boolean };
   /** The rows asked for have not arrived. */
   loading?: string;
   /** There is another page. */
