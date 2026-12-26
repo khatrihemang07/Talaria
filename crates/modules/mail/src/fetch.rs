@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use rusqlite::OptionalExtension as _;
 use talaria_core::AppError;
 
 use crate::run::Run;
@@ -44,9 +45,7 @@ pub(crate) fn step(run: &Arc<Run>) -> Duration {
     let done = Done(run, job.clone());
     match &job {
         Job::Images(mail) => pictures(run, mail),
-        Job::Get(mail, part) => {
-            let _ = content(run, mail, part);
-        }
+        Job::Get(mail, part) => get(run, mail, part),
         Job::Save(mail, part) => save(run, mail, part),
     }
     drop(done);
@@ -148,9 +147,14 @@ fn bytes(run: &Run, mail: &str, part: &Part) -> Result<Vec<u8>, &'static str> {
     run.service.part(mail, part).map_err(Fault::reason)
 }
 
-fn find(run: &Run, mail: &str, part: &str) -> Option<Part> {
+fn find_in(run: &Run, mail: &str, part: &str) -> Option<(Part, String)> {
     let letter = run.db(|db| store::one(db, mail)).ok()??;
-    letter.head.files.into_iter().find(|p| p.id == part)
+    let found = letter.head.files.into_iter().find(|p| p.id == part)?;
+    Some((found, letter.thread))
+}
+
+fn find(run: &Run, mail: &str, part: &str) -> Option<Part> {
+    find_in(run, mail, part).map(|(part, _)| part)
 }
 
 /// Makes sure the content of a part is on disk, noting why when it cannot be.
@@ -186,30 +190,77 @@ fn mark(run: &Run, mail: &str, part: &str, saved: Option<&str>, failed: Option<&
     });
 }
 
-fn save(run: &Run, mail: &str, id: &str) {
-    let Some(part) = find(run, mail, id) else {
-        return;
-    };
-    let saved = content(run, mail, id).and_then(|bytes| keep(run, mail, &part, &bytes).ok());
-    if saved.is_none() {
-        mark(run, mail, id, None, Some("The file could not be saved."));
+/// Holds a file so that a phone or a browser can read it.
+fn get(run: &Run, mail: &str, id: &str) {
+    if let Some((part, thread)) = find_in(run, mail, id)
+        && content(run, mail, id).is_some()
+    {
+        let name = files::clean_name(&part.name);
         run.note(
             "action",
-            "A file could not be saved",
-            &files::clean_name(&part.name),
-            None,
-            true,
+            "Sent a file to a device",
+            &name,
+            Some(&thread),
+            false,
         );
     }
 }
 
-/// Puts a held file into Documents and remembers under which name.
-fn keep(run: &Run, mail: &str, part: &Part, bytes: &[u8]) -> Result<String, AppError> {
+fn save(run: &Run, mail: &str, id: &str) {
+    let Some((part, thread)) = find_in(run, mail, id) else {
+        return;
+    };
+    let name = files::clean_name(&part.name);
+    let saved = content(run, mail, id).and_then(|bytes| {
+        // Already there under the name it was saved as: asking twice saves once.
+        let before = run.db(|db| {
+            db.query_row(
+                "SELECT saved FROM file WHERE mail = ?1 AND part = ?2 AND saved IS NOT NULL",
+                (mail, id),
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+        });
+        let same = before.ok().flatten().is_some_and(|name| {
+            fs::read(run.setup.documents.join(name)).is_ok_and(|held| held == bytes)
+        });
+        if same {
+            return Some(false);
+        }
+        keep(run, mail, &part, &bytes).ok().map(|()| true)
+    });
+    match saved {
+        Some(true) => run.note("action", "Saved a file", &name, Some(&thread), false),
+        Some(false) => {}
+        None => {
+            mark(run, mail, id, None, Some("The file could not be saved."));
+            run.note(
+                "action",
+                "A file could not be saved",
+                &name,
+                Some(&thread),
+                true,
+            );
+        }
+    }
+}
+
+/// Puts a held file into Documents and remembers under which name. Under the lock, so that nothing
+/// is written once Mail has stopped.
+fn keep(run: &Run, mail: &str, part: &Part, bytes: &[u8]) -> Result<(), AppError> {
     let setup = &run.setup;
-    let name = files::save(&setup.documents, &part.name, bytes, setup.mark.as_ref())
-        .map_err(|e| AppError::io("The file could not be saved.", e))?;
-    mark(run, mail, &part.id, Some(&name), None);
-    Ok(name)
+    run.with(|db, _| {
+        let name = files::save(&setup.documents, &part.name, bytes, setup.mark.as_ref());
+        if let Ok(name) = &name {
+            db.execute(
+                "INSERT OR REPLACE INTO file VALUES (?1, ?2, ?3, NULL)",
+                (mail, &part.id, name),
+            )?;
+        }
+        Ok(name)
+    })?
+    .map(drop)
+    .map_err(|e| AppError::io("The file could not be saved.", e))
 }
 
 /// Drops the files of mails that are no longer held.

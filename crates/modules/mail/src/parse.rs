@@ -33,6 +33,19 @@ pub(crate) fn text(bytes: &[u8], charset: &str) -> String {
     }
 }
 
+/// Text as it goes into an address: everything but the unreserved characters as `%XX`.
+pub(crate) fn percent(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
 fn quoted_printable(word: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let mut bytes = word.bytes();

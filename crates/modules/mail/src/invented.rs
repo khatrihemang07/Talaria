@@ -104,7 +104,12 @@ impl Service for Invented {
                 }
                 thread::sleep(Duration::from_millis(20));
             }
-            self.state().connected = true;
+            let mut state = self.state();
+            if cancel.load(Ordering::SeqCst) {
+                return Err(None);
+            }
+            state.connected = true;
+            drop(state);
             Ok(ADDRESS.into())
         }))
     }

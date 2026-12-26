@@ -7,12 +7,12 @@ use talaria_core::{AppError, Figure, FreshRow, HomeContribution, ItemRef};
 use crate::fetch::{self, Job};
 use crate::run::{Run, wall};
 use crate::service::{Letter, Part};
-use crate::store::{self, Entry};
+use crate::store::{self, Entry, Kind, Phase};
 use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, files, html};
+use crate::{ai, files, html, parse};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -124,6 +124,12 @@ pub(crate) fn mailbox(run: &Run) -> Result<Mailbox, AppError> {
         MailboxState::SignedOut {
             reason: crate::service::Fault::SignedOut.reason().into(),
         }
+    } else if !loaded && checked.is_none() {
+        // Nothing has been complete yet: an empty list must not look like an empty inbox.
+        MailboxState::Loading {
+            have,
+            reason: behind,
+        }
     } else if let Some(reason) = behind {
         MailboxState::Behind { reason }
     } else if loaded {
@@ -193,7 +199,7 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
     let failed: HashSet<String> = run
         .db(store::outbox)?
         .into_iter()
-        .filter(|e| e.kind == "send" && e.state == "failed")
+        .filter(|e| e.kind == Kind::Send && matches!(e.state, Phase::Failed | Phase::Held))
         .map(|e| e.target)
         .collect();
     let threads = conversations(run)?;
@@ -226,15 +232,30 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
     })
 }
 
-fn delivery(entry: Option<&Entry>) -> MailDelivery {
-    match entry {
-        None => MailDelivery::Sent,
-        Some(e) if e.state == "failed" => MailDelivery::Failed {
-            reason: e.payload.reason.clone(),
+/// Where a mail stands. `sending` only while a try runs; otherwise what it waits for.
+fn delivery(entry: Option<&Entry>, connected: bool) -> MailDelivery {
+    let Some(entry) = entry else {
+        return MailDelivery::Sent;
+    };
+    let reason = || entry.payload.reason.clone();
+    match entry.state {
+        Phase::Sent => MailDelivery::Sent,
+        Phase::Sending => MailDelivery::Sending,
+        Phase::Held => MailDelivery::Held,
+        Phase::Failed => MailDelivery::Failed { reason: reason() },
+        // Untried: still in its time to be taken back, or about to be picked up.
+        Phase::Queued if entry.tries == 0 && (connected || entry.due > wall()) => {
+            MailDelivery::Waiting
+        }
+        Phase::Queued => MailDelivery::Queued {
+            reason: if !connected {
+                "Waiting until you connect Google again".into()
+            } else if entry.payload.reason.is_empty() {
+                "Waiting to be sent".into()
+            } else {
+                reason()
+            },
         },
-        Some(e) if e.state == "sent" => MailDelivery::Sent,
-        Some(e) if e.state == "queued" && e.tries == 0 && e.due > wall() => MailDelivery::Waiting,
-        Some(_) => MailDelivery::Sending,
     }
 }
 
@@ -325,6 +346,7 @@ pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppE
     };
     let me = run.known_address().unwrap_or_default();
     let outbox = run.db(store::outbox)?;
+    let connected = run.connected();
     let busy = run.memory(|m| m.busy.clone())?;
     let mut budget = IMAGE_BUDGET;
     let mut room = DOCUMENT_BUDGET;
@@ -337,7 +359,7 @@ pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppE
         room -= html.as_ref().map_or(0, String::len);
         let send = outbox
             .iter()
-            .find(|e| e.kind == "send" && e.target == letter.id);
+            .find(|e| e.kind == Kind::Send && e.target == letter.id);
         messages.push(MailMessage {
             id: letter.id.clone(),
             from: letter.head.from.clone(),
@@ -356,22 +378,13 @@ pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppE
                 .filter(|p| !p.inline)
                 .map(|p| file(run, &letter.id, p, &kept, &busy))
                 .collect(),
-            delivery: delivery(send),
+            delivery: delivery(send, connected),
         });
     }
     messages.reverse();
     let (reply_to, reply_all) = recipients(&letters, &me);
     let (writing, written) = ai::standing(run, id)?;
-    let account: String = me
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"@.-_".contains(&b) {
-                char::from(b).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect();
+    let account = parse::percent(&me);
     let place = if id.starts_with("local-") {
         "sent".into()
     } else {

@@ -11,7 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
@@ -22,9 +22,6 @@ use crate::fetch::Job;
 use crate::service::Service;
 use crate::setup::Setup;
 use crate::{store, sync};
-
-/// How long stopping waits for a thread. One still waiting on the network is left to end alone.
-const PATIENCE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -57,7 +54,6 @@ pub(crate) struct Run {
     rung: Mutex<u64>,
     bell: Condvar,
     stopped: AtomicBool,
-    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -70,6 +66,13 @@ pub(crate) fn wall() -> i64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// A pause that doubles with each try, up to `most`.
+pub(crate) fn backoff(first: Duration, tries: u32, most: Duration) -> Duration {
+    first
+        .saturating_mul(2_u32.saturating_pow(tries.min(16)))
+        .min(most)
 }
 
 /// Deletes held mail, the outbox, files and secrets from the module's folder.
@@ -124,7 +127,6 @@ impl Run {
             rung: Mutex::new(0),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
-            threads: Mutex::default(),
         });
         if damaged {
             run.note(
@@ -147,11 +149,9 @@ impl Run {
         if checked {
             sync::check_now(self);
         }
-        let mut threads = lock(&self.threads);
-        threads.push(self.spawn("sync", sync::worker(checked))?);
-        threads.push(self.spawn("outbox", crate::outbox::step)?);
-        threads.push(self.spawn("fetch", crate::fetch::step)?);
-        Ok(())
+        self.spawn("sync", sync::worker(checked))?;
+        self.spawn("outbox", crate::outbox::step)?;
+        self.spawn("fetch", crate::fetch::step)
     }
 
     /// Runs `step` again and again, after the wait it asks for or when something rings.
@@ -159,7 +159,7 @@ impl Run {
         self: &Arc<Self>,
         name: &str,
         mut step: impl FnMut(&Arc<Run>) -> Duration + Send + 'static,
-    ) -> Result<JoinHandle<()>, AppError> {
+    ) -> Result<(), AppError> {
         let run = self.clone();
         thread::Builder::new()
             .name(format!("talaria-mail-{name}"))
@@ -174,6 +174,7 @@ impl Run {
                     run.sleep(heard, wait);
                 }
             })
+            .map(drop)
             .map_err(|e| AppError::io("Mail could not start.", e))
     }
 
@@ -213,9 +214,11 @@ impl Run {
         self.stopped.load(Ordering::SeqCst)
     }
 
+    /// Ends the threads without waiting for them: one may be waiting on the network, and the
+    /// caller holds the module's lock. With the database closed, under the same lock as every
+    /// write, none of them can keep anything afterwards.
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
-        self.ring();
         {
             let mut state = lock(&self.state);
             if let Some(cancel) = state.memory.connecting.take() {
@@ -224,16 +227,7 @@ impl Run {
             state.db = None;
             state.memory = Memory::default();
         }
-        let threads = std::mem::take(&mut *lock(&self.threads));
-        let end = Instant::now() + PATIENCE;
-        for handle in threads {
-            while !handle.is_finished() && Instant::now() < end {
-                thread::sleep(Duration::from_millis(5));
-            }
-            if handle.is_finished() {
-                let _ = handle.join();
-            }
-        }
+        self.ring();
     }
 
     /// Does `work` on the database and the memory, unless Mail has stopped.
@@ -266,6 +260,12 @@ impl Run {
 
     pub fn set_meta(&self, key: &str, value: Option<&str>) -> Result<(), AppError> {
         self.db(|db| store::set_meta(db, key, value))
+    }
+
+    /// The number of the load whose mail is held.
+    pub fn load_number(&self) -> i64 {
+        let load = self.meta("load").ok().flatten();
+        load.and_then(|n| n.parse().ok()).unwrap_or(0)
     }
 
     /// The conversation an id stands for: a new mail's changes once Gmail has it.
