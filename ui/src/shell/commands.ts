@@ -70,7 +70,7 @@ function choice(
       options.map(([value, label]) => ({
         sec: title,
         label,
-        icon: 'today',
+        icon: 'sun',
         hint: current === value ? 'Current' : '',
         run: () => set(value),
       })),
@@ -85,7 +85,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     out.push({
       sec: 'Go to',
       label: app.nameOf(p),
-      icon: p === 'home' ? 'today' : (app.ui(p)?.icon ?? 'gear'),
+      icon: p === 'home' ? 'home' : (app.ui(p)?.icon ?? 'gear'),
       key: `⌘${i + 1}`,
       run: () => void app.go(p),
     });
@@ -106,10 +106,17 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     });
   }
   const { settings } = app;
+  const quick = app.themeSwitch;
+  out.push({
+    sec: 'Appearance',
+    label: quick.label,
+    icon: quick.icon,
+    run: () => app.toggleTheme(),
+  });
   out.push({
     sec: 'Appearance',
     label: 'Change theme',
-    icon: 'today',
+    icon: 'sun',
     step: choice(
       'Theme',
       [
@@ -124,7 +131,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
   out.push({
     sec: 'Appearance',
     label: 'Change landscape light',
-    icon: 'today',
+    icon: 'sun',
     step: choice(
       'Light',
       [['follow', 'Follow the time of day'], ...LIGHTS.map((l): [string, string] => [l, cap(l)])],

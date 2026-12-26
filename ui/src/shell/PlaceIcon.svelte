@@ -9,7 +9,7 @@
 </script>
 
 {#if place === 'home'}
-  <Icon name="today" />
+  <Icon name="home" />
 {:else if plain}
   <Icon name={ui?.icon ?? 'gear'} />
 {:else}

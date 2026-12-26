@@ -85,6 +85,22 @@
     {/each}
   </nav>
   <div class="foot">
+    <button
+      type="button"
+      class="nav"
+      aria-label={app.themeSwitch.label}
+      onclick={(e) => {
+        app.toggleTheme();
+        showTip(app.themeSwitch.label, e.currentTarget);
+      }}
+      onmouseenter={(e) => showTip(app.themeSwitch.label, e.currentTarget)}
+      onmouseleave={hideTip}
+      onfocus={(e) => showTip(app.themeSwitch.label, e.currentTarget)}
+      onblur={hideTip}
+    >
+      <Icon name={app.themeSwitch.icon} />
+      <span class="lbl">{app.themeSwitch.label}</span>
+    </button>
     <NavItem
       place="settings"
       id="setbtn"

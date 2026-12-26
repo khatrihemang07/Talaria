@@ -32,6 +32,8 @@ Warm off-white and stone, one deep green. Contrast is against the surface named.
 | `--toast`, `--on-toast`, `--toast-act` | Toasts, rail tooltip | inverted | inverted | text 15, action 6.8 or more |
 | `--hover`, `--side-hover`, `--sel`, `--chip`, `--tint`, `--line` | States and rules | | | |
 
+Auto Apply's stages are interview `--c3`, in review `--c1`, waiting `--c2`; spending categories take `--c1` to `--c4` in order.
+
 Module tiles (`--t-mail`, `--t-apply`, `--t-money`, `--t-resume`, `--t-grey`) carry white icons at 4.9:1 or more. Chart series `--c1` to `--c4`; a chart always has a text legend.
 
 Theme follows the system unless chosen. The landscape has four lights (dawn 05 to 09, day 09 to 17, dusk 17 to 21, night), each with its own sky, four ridges and sun in both themes.
@@ -65,7 +67,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 
 ## Icons
 
-24px grid, 1.65 stroke, round caps, drawn at 18px (15px inside a 24px tile, 22px in tabs). Set in `ui/src/lib/design/icons.ts`. An icon alone always has a label.
+24px grid, 1.65 stroke, round caps, drawn at 18px (15px inside a 24px tile, 22px in tabs). Set in `ui/src/lib/design/icons.ts`. Home is a house; the sun means light mode. An icon alone always has a label.
 
 ## Components and states
 
@@ -74,6 +76,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Button | 36px. Default, primary (one per view), plain, danger. Pressed darkens; disabled is flat grey. |
 | Icon button | 36px square, 44px on touch. |
 | Nav item | 36px. Current: `--sel` and weight 650. Waiting count at the right; a badge in the rail, with a tooltip. |
+| Theme switch | A nav item directly above Settings (in More on phones, and in the command menu). Names what you get: "Dark mode" with a moon while light is showing, "Light mode" with a sun while dark is. Saves `light` or `dark`; System is chosen in Appearance. Switches at once. |
 | Row | 48px, 52px in a card, 58px on phones. Lead (dot or tile), title and one line, extra, meta. Unread: dot, bold, spoken "Unread". The row's inner button is the control. |
 | Waiting list | A card; only the first action is primary. |
 | Segmented, radio cards | One tab stop; arrows move and select. |

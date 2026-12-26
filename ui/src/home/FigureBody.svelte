@@ -3,10 +3,11 @@
   import type { Figure } from '../lib/client/bindings';
   import { useApp } from '../shell/store.svelte';
 
-  let { figure }: { figure: Figure } = $props();
+  let { module, figure }: { module: string; figure: Figure } = $props();
   const app = useApp();
   const COLOURS = 4;
-  const colour = (i: number) => `var(--c${(i % COLOURS) + 1})`;
+  const colour = (i: number) =>
+    `var(--c${app.ui(module)?.figureColours?.[i] ?? (i % COLOURS) + 1})`;
   /** Small whole counts read as a line of stages; anything else as a two-column legend. */
   const counts = $derived(figure.bar?.segments.every((s) => /^\d{1,3}$/.test(s.display)) ?? false);
 </script>

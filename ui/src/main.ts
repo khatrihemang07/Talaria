@@ -5,6 +5,9 @@ import { createClient } from './lib/client/client';
 import { defaultTransport } from './lib/client/transport';
 import { registry } from './modules';
 import App from './shell/App.svelte';
+import { paintRememberedTheme } from './shell/theme';
+
+paintRememberedTheme();
 
 const transport = defaultTransport();
 

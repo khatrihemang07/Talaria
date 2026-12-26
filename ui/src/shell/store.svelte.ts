@@ -337,6 +337,15 @@ export class App {
     if (this.settings.theme !== 'system') return this.settings.theme;
     return this.darkSystem ? 'dark' : 'light';
   }
+  /** The quick switch names what you get, judged by what is showing. */
+  get themeSwitch() {
+    return this.theme === 'dark'
+      ? ({ label: 'Light mode', icon: 'sun', next: 'light' } as const)
+      : ({ label: 'Dark mode', icon: 'moon', next: 'dark' } as const);
+  }
+  toggleTheme() {
+    void this.set({ theme: this.themeSwitch.next });
+  }
   get now() {
     return this.home?.now ?? localNow();
   }

@@ -114,6 +114,8 @@ export type UiModule<Data = unknown> = {
   id: string;
   icon: IconName;
   tint: Tint;
+  /** Which of the chart colours 1 to 4 its figure's segments take, in order. */
+  figureColours?: number[];
   /** Read the module's data through `module_query`. */
   load(query: (name: string, input?: unknown) => Promise<unknown>): Promise<Data>;
   list(data: Data, filter: string): ListView;

@@ -34,7 +34,7 @@
               <Icon name="chevron" />
             </button>
           </h2>
-          <FigureBody {figure} />
+          <FigureBody module={id} {figure} />
         </div>
       {/if}
     {:else}

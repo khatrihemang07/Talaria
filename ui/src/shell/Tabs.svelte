@@ -20,6 +20,7 @@
           icon: app.ui(p)?.icon ?? ('gear' as const),
           run: () => void app.go(p),
         })),
+        { label: app.themeSwitch.label, icon: app.themeSwitch.icon, run: () => app.toggleTheme() },
         { label: 'Settings', icon: 'gear' as const, run: () => app.openSettings() },
       ],
     });

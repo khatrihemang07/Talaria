@@ -89,6 +89,8 @@ export const apply = defineModule<ApplyData>({
   id: 'apply',
   icon: 'apply',
   tint: 'apply',
+  // Interview ochre, in review deep green, waiting sage.
+  figureColours: [3, 1, 2],
   emptyData: { sent: 0, applications: [] },
   load,
   list(data, filter) {

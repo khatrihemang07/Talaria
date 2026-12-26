@@ -9,6 +9,7 @@
   import CommandMenu from './CommandMenu.svelte';
   import Confirm from './Confirm.svelte';
   import { announceTheme, backHistory, trackKeyboard } from './host';
+  import { rememberTheme } from './theme';
   import { onKey } from './keys';
   import Menu from './Menu.svelte';
   import Modal from './Modal.svelte';
@@ -47,9 +48,12 @@
     classes.toggle('is-narrow', app.screen === 'home' && app.settings.figuresCollapsed);
   });
   $effect(() => {
+    // Until the settings arrive, keep what was painted first.
+    if (!app.engine) return;
     const root = document.documentElement;
     root.setAttribute('data-theme', app.theme);
     root.setAttribute('data-tod', app.light);
+    rememberTheme(app.theme);
     announceTheme(app.theme);
   });
 

@@ -5,9 +5,13 @@ import { registry } from '../modules';
 import App from '../shell/App.svelte';
 import { type FakeOptions, fakeEngine } from './fake-engine';
 
-export async function renderApp(options: FakeOptions = {}, width = 1440) {
+export async function renderApp(
+  options: FakeOptions = {},
+  width = 1440,
+  /** Pass an engine from an earlier render to start again with what it remembers. */
+  engine = fakeEngine(options),
+) {
   window.innerWidth = width;
-  const engine = fakeEngine(options);
   const user = userEvent.setup();
   const view = render(App, { client: createClient(engine.transport), registry });
   await screen.findByRole('heading', {
