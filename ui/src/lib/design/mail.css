@@ -211,3 +211,7 @@ body:not(.is-phone) .modal:has(.mailitem) {
     min-height: 44px;
   }
 }
+
+body:not(.is-phone) .google {
+  margin-top: 16px;
+}

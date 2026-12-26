@@ -286,6 +286,17 @@ select.field{width:auto;max-width:220px;flex:none}
 .mc h2+.sub{margin-top:-10px}
 .mc p{max-width:68ch;overflow-wrap:break-word}
 .mailbody{display:flex;flex-direction:column;gap:8px}
+.msg{display:flex;flex-direction:column;gap:8px}
+.msg+.msg{border-top:1px solid var(--line);padding-top:2px;margin-top:2px}
+.msghead{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;width:100%;padding:4px 0;text-align:left;border-radius:8px}
+.msghead b{font-weight:650}.msghead .when{margin-left:auto;color:var(--text2);font-size:var(--fs2);white-space:nowrap}
+.msghead .to{flex-basis:100%;color:var(--text2);font-size:var(--fs2)}
+.msghead .snip{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.snip{color:var(--text2);font-weight:450}
+.filerow{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
+.filerow .l{flex:1;min-width:0;display:flex;flex-direction:column}
+.gmail{align-self:flex-start;padding-left:0}
+.steps{display:flex;flex-direction:column;gap:6px;padding-left:20px}
 .draft{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
 .draft .dh{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .draft .label{margin:0}
@@ -554,10 +565,10 @@ var SCREENS = {home:'Home', mail:'Mail', apply:'Auto Apply', money:'Transactions
 var CATS = D.budget.byCategory.map(function(c){ return c[0]; });
 var S = {
   screen:'home', engine:true, scroll:{}, drafts:{}, handled:{}, archived:{}, replying:{}, toneOf:{},
-  filter:{mail:'All', apply:'All', money:'All'}, settings:null, squery:'', loading:false, offline:false,
+  filter:{mail:'Inbox', apply:'All', money:'All'}, settings:null, squery:'', loading:false, offline:false,
   theme:'system', still:false, tod:'auto', undo:null,
   side:{w:null, mini:false}, figs:{order:['mail','apply','money','resume'], hidden:{}, collapsed:false, edit:false},
-  mail:{account:'sam@example.com', freq:'15 minutes', drafting:true, tone:'Neutral', notify:'People only', signature:'Sam', login:true},
+  mail:{account:'sam@example.com', freq:'5 minutes', tone:'Neutral', about:''},
   prefs:{login:true, clock:'24-hour', week:'Monday', companions:true, crash:false, role:'Product engineering, remote or hybrid', limit:D.budget.limit, resume:'Product engineering'},
   ai:{module:{mail:'default', apply:'default', money:'default', resume:'default'}, found:[['Codex','Signed in'], ['Command Code','Not signed in']], form:null, errors:{}}
 };
@@ -730,7 +741,7 @@ function toast(msg, undo){
 /* ---------- rows: one grammar for every list ---------- */
 function rowText(key){
   var k = key.split(':')[0], x = thing(key);
-  if(k === 'mail') return {title:x.from, sub:x.subject, meta:x.at, unread:x.unread, dot:true};
+  if(k === 'mail') return {title:x.from + (x.older ? ' (' + (x.older.length + 1) + ')' : ''), sub:x.subject, snip:x.body[1] || x.body[0], meta:x.at, unread:x.unread, dot:true};
   if(k === 'apply') return {title:x.role + ' at ' + x.company, sub:x.place + (x.status === 'Needs approval' ? ', ready for your approval' : ''), meta:x.at};
   if(k === 'money') return {title:x.payee, sub:x.category || 'No category yet', extra:x.at, meta:num(x.amount), amt:true};
   return {title:x.name, sub:'Edited ' + x.edited + ', used by ' + x.usedBy + ' applications', meta:S.prefs.resume === x.name ? 'Default' : ''};
@@ -750,7 +761,7 @@ function item(key, list){
   var el = h('div.item' + (d.unread ? '.unread' : ''), {'data-key':key, 'data-list':list});
   var hit = h('button.hit', {'aria-haspopup':'dialog'},
     d.unread && h('span.sr', {text:'Unread. '}),
-    h('span.txt', null, h('span.ti', {text:d.title}), h('span.sub', {text:d.sub})),
+    h('span.txt', null, h('span.ti', {text:d.title}), h('span.sub', null, d.sub, d.snip && h('span.snip', {text:' · ' + d.snip}))),
     d.extra && h('span.meta', {text:d.extra}),
     d.meta ? h('span.meta' + (d.amt ? '.amt' : ''), {text:d.meta}) : null);
   var row = h('div.row', {onclick:function(){ openModal(key, {list:list}); }},
@@ -807,10 +818,6 @@ function act(key, msg, doIt, undoIt){
 }
 function handle(id){ S.handled[id] = true; }
 function unhandle(id){ delete S.handled[id]; }
-function noReply(m){
-  var n = needFor(m.id), was = m.unread;
-  act('mail:' + m.id, 'No reply needed to ' + m.from + '.', function(){ handle(n.id); m.unread = false; }, function(){ unhandle(n.id); m.unread = was; });
-}
 function approve(a){
   var n = needFor(a.id), at = a.at;
   act('apply:' + a.id, 'Approved. Application to ' + a.company + ' queued to send.', function(){ a.status = 'Applied'; a.at = 'Today'; if(n) handle(n.id); },
@@ -836,39 +843,24 @@ function archive(m){
   act('mail:' + m.id, 'Archived “' + m.subject + '”.', function(){ S.archived[m.id] = true; if(n) handle(n.id); },
     function(){ delete S.archived[m.id]; if(n && !wasH) unhandle(n.id); });
 }
+/* A reply stays on its conversation: it waits, and Undo gives the words back. */
 function send(m){
-  var n = needFor(m.id), was = m.unread, text = valueFor(m), wasH = n && S.handled[n.id];
-  act('mail:' + m.id, 'Reply to ' + m.from + ' sent.',
-    function(){ m.replied = true; m.unread = false; S.drafts[m.id] = ''; delete S.replying[m.id]; if(n) handle(n.id); },
-    function(){ m.replied = false; m.unread = was; S.drafts[m.id] = text; S.replying[m.id] = true; if(n && !wasH) unhandle(n.id); });
+  var text = valueFor(m);
+  delete S.replying[m.id]; S.drafts[m.id] = ''; drawModal(false);
+  toast('Sending to ' + m.from + '.', function(){ S.drafts[m.id] = text; S.replying[m.id] = true; if(M) drawModal(false); });
 }
 
-/* ---------- drafts ---------- */
-function drafting(){ return S.mail.drafting && S.ai.module.mail !== 'off'; }
-var TONES = {
-  m1:{Brief:'Hi Priya,\n\nTuesday at 14:00 works.\n\nSam', Warm:'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.\n\nLooking forward to it,\nSam'},
-  m2:{Brief:'Hi Jonas,\n\nLooks right. I will confirm the start date by Wednesday.\n\nSam', Warm:'Morning Jonas,\n\nThank you for going through it so carefully. The changes look right to me, and I will confirm the start date by Wednesday.\n\nAll the best,\nSam'},
-  m4:{Brief:'Hi Aiko,\n\nGreat photos. Yes to spring.\n\nSam', Warm:'Hi Aiko,\n\nThese made my day, thank you. I stand by my reading of the map. A definite yes to the longer route in spring.\n\nSam'}
-};
-function toneOf(m){ return S.toneOf[m.id] || S.mail.tone; }
-function draftFor(m){ return drafting() && m.draft ? (TONES[m.id] && TONES[m.id][toneOf(m)]) || m.draft : ''; }
-function valueFor(m){ return S.drafts[m.id] !== undefined ? S.drafts[m.id] : draftFor(m); }
-function hasReply(m){ return !m.replied && !!(S.replying[m.id] || (drafting() && m.draft)); }
+/* ---------- replies: the user writes, or asks AI to ---------- */
+function writes(){ return S.ai.module.mail !== 'off'; }
+function valueFor(m){ return S.drafts[m.id] !== undefined ? S.drafts[m.id] : ''; }
 function toneChoice(m){
-  return h('div.seg', {role:'radiogroup', 'aria-label':'Draft tone'}, ['Brief','Neutral','Warm'].map(function(t, i){
-    function pick(tone){
-      if(toneOf(m) === tone) return;
-      var was = toneOf(m), text = S.drafts[m.id];
-      var apply = function(to, draft){ S.toneOf[m.id] = to; if(draft === undefined) delete S.drafts[m.id]; else S.drafts[m.id] = draft; if(M) drawModal(false); };
-      apply(tone);
-      var b = M && M.layer.node.querySelector('[data-tone="' + tone + '"]'); if(b) b.focus({preventScroll:true});
-      if(text !== undefined && text !== '') toast('Draft rewritten.', function(){ apply(was, text); });
-    }
-    return h('button', {role:'radio', 'aria-checked':String(toneOf(m) === t), tabindex:toneOf(m) === t ? '0' : '-1', 'data-tone':t, text:t, onclick:function(){ pick(t); },
-      onkeydown:function(e){ var d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0; if(!d) return; e.preventDefault(); e.stopPropagation(); pick(['Brief','Neutral','Warm'][(i + d + 3) % 3]); }});
+  var tones = ['Brief','Neutral','Warm'], now = S.toneOf[m.id] || S.mail.tone;
+  function pick(t){ S.toneOf[m.id] = t; drawModal(false); var b = M && M.layer.node.querySelector('[data-tone="' + t + '"]'); if(b) b.focus({preventScroll:true}); }
+  return h('div.seg', {role:'radiogroup', 'aria-label':'Reply tone'}, tones.map(function(t, i){
+    return h('button', {role:'radio', 'aria-checked':String(now === t), tabindex:now === t ? '0' : '-1', 'data-tone':t, text:t, onclick:function(){ pick(t); },
+      onkeydown:function(e){ var d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0; if(!d) return; e.preventDefault(); e.stopPropagation(); pick(tones[(i + d + 3) % 3]); }});
   }));
 }
-
 /* ---------- what the modal shows, per kind: title, one meta line, content, footer ---------- */
 function btn(text, run, cls, attrs){
   var a = {onclick:run, text:text}; for(var k in (attrs || {})) a[k] = attrs[k];
@@ -876,24 +868,41 @@ function btn(text, run, cls, attrs){
 }
 function mainBtn(text, run){ return btn(text, run, '.primary', {'data-main':true}); }
 function closeBtn(){ return btn('Done', closeModal, '', {'data-main':true}); }
+/* One mail of a conversation: a line until it is opened. The newest starts open. */
+function message(x, newest){
+  var open = newest, body = h('div.mailbody', null, x.body.map(function(p){ return h('p', {text:p}); }));
+  var head = h('button.msghead', {'aria-expanded':String(open)}), box = h('article.msg', null, head);
+  function draw(){
+    head.textContent = ''; head.setAttribute('aria-expanded', String(open));
+    head.appendChild(h('b', {text:x.from}));
+    if(!open) head.appendChild(h('span.snip', {text:x.body.join(' ')}));
+    head.appendChild(h('span.when', {text:x.at}));
+    if(open){ head.appendChild(h('span.to', {text:'to ' + (x.from === 'You' ? x.to : 'you')})); box.appendChild(body); } else if(body.parentNode) body.remove();
+  }
+  head.addEventListener('click', function(){ open = !open; draw(); });
+  draw(); return box;
+}
 function mailView(m){
-  var show = hasReply(m), value = valueFor(m), err = h('div.err', {role:'alert'}), area = null;
-  var ai = drafting() && m.draft;
+  var show = !!S.replying[m.id], value = valueFor(m), err = h('div.err', {role:'alert'}), area = null;
   if(show){
     area = h('textarea.field', {rows:3, id:'reply-' + m.id, value:value, oninput:function(e){ S.drafts[m.id] = e.target.value; grow(e.target); e.target.removeAttribute('aria-invalid'); err.textContent = ''; }});
     area.textContent = value;
   }
-  var waiting = needFor(m.id) && !S.handled[needFor(m.id).id];
   var main = S.archived[m.id] ? closeBtn() : show ? mainBtn('Send reply', function(){
       if(!area.value.trim()){ area.setAttribute('aria-invalid','true'); err.textContent = 'Write a reply before sending.'; area.focus(); return; }
       S.drafts[m.id] = area.value; send(m); })
-    : m.replied ? closeBtn()
     : mainBtn('Reply', function(){ S.replying[m.id] = true; drawModal(false); var a = $('reply-' + m.id); if(a) a.focus({preventScroll:true}); });
-  return {mod:'mail', title:m.subject, meta:[m.from + (m.org ? ', ' + m.org : ''), m.at, 'to ' + S.mail.account].join(' · '),
-    body:[h('div.mailbody', null, m.body.map(function(p){ return h('p', {text:p}); })),
-      m.replied && h('p.okt', {text:'You replied to this mail.'}),
-      show && h('div.draft', null, h('div.dh', null, h('label.label', {for:'reply-' + m.id, text:ai ? 'Draft written by AI. Edit anything.' : 'Your reply'}), ai && toneChoice(m)), area, err)],
-    foot:[main, !S.archived[m.id] && btn('Archive', function(){ archive(m); }), waiting && btn('No reply needed', function(){ noReply(m); }, '.plain')],
+  var all = (m.older || []).concat([{from:m.from, at:m.at, body:m.body}]);
+  return {mod:'mail', title:m.subject, meta:m.from + ' · ' + m.at,
+    body:[h('div', null, all.map(function(x, i){ return message(x, i === all.length - 1); })),
+      (m.files || []).map(function(f){ return h('div.filerow', null, h('span.l', null, h('b', {text:f[0]}), h('span.sub', {text:f[1]})), h('button.btn', {text:'Save', 'aria-label':'Save ' + f[0], onclick:function(){ toast('Saved ' + f[0] + ' to Documents/Talaria.'); }})); }),
+      h('button.link.gmail', {text:'Open in Gmail'}),
+      show && h('div.draft', null,
+        h('div.dh', null, h('b', {text:'To ' + m.from}), m.cc && h('span.actions', null, h('span', {'aria-hidden':'true', text:'Reply to all'}), sw('Reply to all', !!S.replying[m.id + ':all'], function(v){ S.replying[m.id + ':all'] = v; }))),
+        writes() && h('div.dh', null, toneChoice(m)),
+        writes() && h('div.actions', null, h('input.field', {'aria-label':'What should it say? Optional', placeholder:'What should it say? (optional)', style:'flex:1 1 220px;width:auto'}), busyButton('Write with AI', 'Writing a reply', 'The reply is in the box.')),
+        h('label.label', {for:'reply-' + m.id, text:'Your reply'}), area, err)],
+    foot:[main, !S.archived[m.id] && btn('Archive', function(){ archive(m); })],
     note:show ? 'Sends from ' + S.mail.account + '.' : '', hints:[show ? '⌘↵ send' : '↵ reply', 'E archive']};
 }
 function fact(t, gap){ return h('li' + (gap ? '.gapline' : ''), null, icon(gap ? 'alert' : 'check'), h('span', {text:(gap ? 'Gap: ' : '') + t})); }
@@ -1264,13 +1273,11 @@ var views = {
   },
   mail:function(){
     var all = mails(), un = all.filter(function(m){ return m.unread; });
-    var f = S.filter.mail, list = f === 'Unread' ? un : all;
-    var out = [head('Mail', un.length + ' unread', filterControl('mail', ['All','Unread']))];
-    var a = list.filter(function(m){ return m.unread; }), b = list.filter(function(m){ return !m.unread; });
-    if(!list.length) out.push(f === 'Unread' && all.length ? emptyBox('Nothing unread', 'Show all mail to see what you have read.', btn('Show all mail', function(){ S.filter.mail = 'All'; render(); }))
-      : emptyBox('Your inbox is empty', 'Mail is checked every ' + S.mail.freq + '.'));
-    if(a.length) out.push(h('section', {'aria-label':'Unread'}, a.map(function(m){ return item('mail:' + m.id, 'all'); })));
-    if(b.length) out.push(section('Earlier', null, b.map(function(m){ return item('mail:' + m.id, 'all'); })));
+    var f = S.filter.mail, list = f === 'Unread' ? un : f === 'All mail' ? D.mail : all;
+    var out = [head('Mail', un.length + ' unread', filterControl('mail', ['Inbox','Unread','All mail']))];
+    if(!list.length) out.push(f === 'Unread' ? emptyBox('Nothing unread', 'You have read everything in your inbox.', btn('Show the inbox', function(){ S.filter.mail = 'Inbox'; render(); }))
+      : emptyBox('Your inbox is empty', 'New mail appears here.'));
+    else out.push(h('section', {'aria-label':f}, list.map(function(m){ return item('mail:' + m.id, 'all'); })));
     return out;
   },
   apply:function(){
@@ -1456,9 +1463,8 @@ function itemActions(key){
   var open = M && M.keys[M.i] === key;
   function push(label, ic, run, k, step){ out.push({sec:'For ' + name, label:label, icon:ic, run:run, key:k, step:step}); }
   if(kind === 'mail' && !S.archived[x.id]){
-    if(!x.replied) push('Reply', 'reply', function(){ S.replying[x.id] = true; showKey(key); drawModal(false); var a = $('reply-' + x.id); if(a) a.focus(); });
+    push('Reply', 'reply', function(){ S.replying[x.id] = true; showKey(key); drawModal(false); var a = $('reply-' + x.id); if(a) a.focus(); });
     push('Archive', 'archive', function(){ archive(x); }, 'E');
-    var n = needFor(x.id); if(n && !S.handled[n.id]) push('No reply needed', 'check', function(){ noReply(x); });
   }
   if(kind === 'apply' && x.status === 'Needs approval'){
     push('Review and approve', 'check', function(){ showKey(key); });
@@ -1573,7 +1579,7 @@ var SETTINGS = [
   ['engine','Engine'],['engine','Allow companions'],
   ['privacy','Crash reports'],['privacy','Export data'],['privacy','Delete all data'],
   ['about','Version'],['modules','Modules'],
-  ['s-mail','Mail module'],['s-mail','Account'],['s-mail','Check for mail'],['s-mail','AI drafting'],['s-mail','Writing tone'],['s-mail','Notifications'],['s-mail','Signature'],['s-mail','Remove mail data'],
+  ['s-mail','Mail module'],['s-mail','Google account'],['s-mail','Check for mail'],['s-mail','About you'],['s-mail','Writing tone'],['s-mail','Remove mail data'],
   ['s-apply','Role preferences'],['s-apply','Resume used'],['s-money','Monthly limit'],['s-resume','Default version']];
 function paneName(p){
   if(p === 'modules') return 'Modules';
@@ -1772,7 +1778,7 @@ function aiPane(){
 }
 function toneExample(){
   var t = {Brief:'Hi Priya,\n\nTuesday at 14:00 works.', Neutral:'Hi Priya,\n\nThank you, I would be glad to talk. Tuesday at 14:00 works well for me.', Warm:'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.'}[S.mail.tone];
-  return t + '\n\n' + S.mail.signature;
+  return t;
 }
 function lightCards(){
   var cur = light(), theme = document.documentElement.getAttribute('data-theme');
@@ -1830,27 +1836,24 @@ var panes = {
   's-mail':function(){
     var M = S.mail, example = h('div.example', {text:toneExample()});
     if(!on('mail')) return group(null, moduleSwitch('mail'));
-    return [group(null, moduleSwitch('mail'),
-      row('Account', M.account || 'No account connected', h('button.btn', {text:M.account ? 'Change' : 'Add account', 'data-f':'account', onclick:function(e){
-        var wrap = e.currentTarget.parentNode;
-        var inp = h('input.field', {type:'email', value:M.account, 'aria-label':'Account address', style:'flex:1;min-width:0'});
-        var msg = h('small.err', {role:'alert'});
-        var ok = h('button.btn', {text:'Save', onclick:function(){
-          if(!/^\S+@\S+\.\S+$/.test(inp.value)){ msg.textContent = 'Enter a full email address.'; inp.focus(); return; }
-          M.account = inp.value; change('Account'); }});
-        wrap.querySelector('.l').appendChild(h('div.actions', {style:'flex-wrap:nowrap;margin-top:6px'}, inp, ok));
-        wrap.querySelector('.l').appendChild(msg); e.currentTarget.remove(); inp.focus();
-      }})),
-      row('Check for mail', null, select('Check for mail', ['5 minutes','15 minutes','30 minutes','hour'].map(function(v){ return [v, 'Every ' + v]; }), M.freq, function(v){ M.freq = v; })),
-      row('AI drafting', 'Suggest replies you can edit', sw('AI drafting', M.drafting, function(v){ M.drafting = v; }))),
+    var account = M.account
+      ? [h('p', null, h('b', {text:M.account})), h('p.sub', {text:'Connected. Last checked today at 10:15.'}),
+         h('div.actions', null, busyButton('Check now', 'Checking', 'No new mail.'), h('button.btn.danger', {text:'Disconnect', onclick:function(){
+           confirmBox('Disconnect Google account?', 'This deletes the sign-in and the mail Talaria holds. Your mail in Gmail stays. Files you saved stay in Documents.', 'Disconnect', function(){ M.account = ''; drawSettings(); });
+         }}))]
+      : [h('p.sub', {text:'Talaria reads your mail through a Google project of your own. You make it once.'}),
+         h('ol.steps', null, ['Open Google Cloud Console and create a project.', 'Under APIs and services, turn on the Gmail API.', 'Set up the consent screen for external users, then publish the app. Left in testing, you would be signed out every seven days.', 'Under Clients, create a client of type Desktop app and download its JSON file.', 'Choose that file here. Google opens in your browser.', 'Google warns that the app is not verified, because it is yours. Continue, and leave the Gmail permission ticked.'].map(function(t){ return h('li', {text:t}); })),
+         h('div.actions', null, h('button.btn.primary', {text:'Choose client file', onclick:function(){ M.account = 'sam@example.com'; drawSettings(); }}))];
+    account.push(h('p.sub', null, h('button.link', {text:'Remove Talaria’s permission at Google'}), ' Other tools that use the same Google project lose access too.'));
+    return [group(null, moduleSwitch('mail')),
+      group('Google account', h('div.set.col', {'data-set':'Google account'}, account)),
       group(null,
-        row('Writing tone', M.drafting ? 'Example of a drafted reply' : 'Used when AI drafting is on', [seg('Writing tone', ['Brief','Neutral','Warm'], M.tone, function(v){ M.tone = v; }), example], true),
-        row('Notifications', null, select('Notifications', ['All new mail','People only','Off'], M.notify, function(v){ M.notify = v; })),
-        row('Signature', 'Added to drafts', h('textarea.field', {rows:2, 'aria-label':'Signature', value:M.signature, text:M.signature, oninput:function(e){ M.signature = e.target.value; example.textContent = toneExample(); saved('Signature'); }}), true)),
-      group(null, row('Remove mail data', 'Deletes the copy on the engine. Your mail account is not touched.', h('button.btn.danger', {text:'Remove', 'data-f':'rmmail', onclick:function(){
-        confirmBox('Remove mail data?', 'All mail and drafts held by Talaria will be deleted from the engine. This cannot be undone.', 'Remove data', function(){
-          D.mail.length = 0; D.attention = D.attention.filter(function(n){ return n.module !== 'mail'; }); 
-          drawSettings(); render(); toast('Mail data removed.'); });
+        row('Check for mail', null, select('Check for mail', ['5 minutes','15 minutes','30 minutes','hour'].map(function(v){ return [v, 'Every ' + v]; }), M.freq, function(v){ M.freq = v; })),
+        row('About you', null, h('textarea.field', {rows:2, 'aria-label':'About you', placeholder:'Who you are and how you write, for replies by AI', value:M.about, text:M.about, oninput:function(e){ M.about = e.target.value; saved('About you'); }}), true),
+        row('Writing tone', null, [seg('Writing tone', ['Brief','Neutral','Warm'], M.tone, function(v){ M.tone = v; }), example], true)),
+      group(null, row('Remove mail data', 'Deletes what Talaria holds. Your mail in Gmail is not touched.', h('button.btn.danger', {text:'Remove', 'data-f':'rmmail', onclick:function(){
+        confirmBox('Remove mail data?', 'The sign-in and all mail held by Talaria will be deleted from the engine. This cannot be undone.', 'Remove data', function(){
+          D.mail.length = 0; drawSettings(); render(); toast('Mail data removed.'); });
       }}), false, true))];
   },
   's-apply':function(){ return group(null, moduleSwitch('apply'),
@@ -1995,7 +1998,7 @@ function init(){
   if(scr === 'clear'){
     D.attention.forEach(function(n){ S.handled[n.id] = true; });
     var a = find(D.applications, 'a1'); a.status = 'Applied'; a.at = 'Today';
-    find(D.mail, 'm1').unread = false; find(D.mail, 'm1').replied = true;
+    find(D.mail, 'm1').unread = false;
     find(D.transactions, 't1').category = 'Eating out';
   }
   setMode(); applyLook(); wireEdge(); render();
