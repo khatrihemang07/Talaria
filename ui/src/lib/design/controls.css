@@ -52,8 +52,7 @@
 .minis button:active,
 .res:active,
 .seg button:active,
-.link:active,
-#tabs button:active {
+.link:active {
   filter: brightness(0.95);
 }
 .spin {
