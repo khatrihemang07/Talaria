@@ -116,6 +116,8 @@ impl Engine {
         let typed = key.map(str::trim).filter(|k| !k.is_empty());
         let saved = match (typed, id) {
             (None, Some(id)) => {
+                // The address and the key are read as one.
+                let _edit = self.ai.edits.lock().unwrap_or_else(PoisonError::into_inner);
                 let target = Book::read(&lock(&self.store))
                     .get(id)
                     .map(|c| c.target.clone());
@@ -225,15 +227,15 @@ impl Engine {
         let redirected = before
             .as_ref()
             .is_some_and(|b| address(b) != address(&target));
-        // A run on its way to the old address must not pick up the new key.
+        let save = || {
+            self.with_key(&id, key, || {
+                lock(&self.store).update(|doc| store::put(doc, &id, name, &written, first))
+            })
+        };
         if redirected {
-            self.ai.stop_connection(&id);
-        }
-        self.with_key(&id, key, || {
-            lock(&self.store).update(|doc| store::put(doc, &id, name, &written, first))
-        })?;
-        if redirected {
-            self.ai.stop_connection(&id);
+            self.ai.holding(&id, save)?;
+        } else {
+            save()?;
         }
         self.ai.forget(&id);
         Ok(())
@@ -324,6 +326,7 @@ impl Engine {
     fn start_test(&self, id: &str) -> Result<bool, AppError> {
         let mut runs = self.ai.runs();
         let target = Book::read(&lock(&self.store)).find(id)?.target.clone();
+        runs.settled(id)?;
         if *runs.testing(id) {
             return Ok(false);
         }

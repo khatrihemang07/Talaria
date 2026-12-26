@@ -38,6 +38,8 @@ struct FakeAi {
     keys: Mutex<HashMap<String, String>>,
     started: Mutex<Sender<Run>>,
     refuse_keys: AtomicBool,
+    /// Called once, just after a key is saved and before the settings are.
+    on_key: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl AiRunner for FakeAi {
@@ -88,6 +90,10 @@ impl AiRunner for FakeAi {
             Some(key) => keys.insert(connection.into(), key.into()),
             None => keys.remove(connection),
         };
+        drop(keys);
+        if let Some(then) = self.on_key.lock().unwrap().take() {
+            then();
+        }
         Ok(())
     }
 
@@ -230,6 +236,7 @@ fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
             keys: Mutex::default(),
             started: Mutex::new(started),
             refuse_keys: AtomicBool::new(false),
+            on_key: Mutex::default(),
         })
     };
     let (answered, answers) = channel();
@@ -455,6 +462,27 @@ fn a_saved_key_cannot_be_sent_to_another_address() {
     let view = w.save(edit(&id, tool("Renamed", "codex", None)));
     assert_eq!(view["connections"][0]["hasKey"], false);
     assert!(w.ai.keys.lock().unwrap().is_empty());
+}
+
+#[test]
+fn nothing_is_asked_while_an_address_and_its_key_change() {
+    let (w, id) = World::writing();
+    let ai = w.ctx().ai();
+    let (tell, told) = channel();
+    *w.ai.on_key.lock().unwrap() = Some(Box::new(move || {
+        let asked = ai.ask(AiRequest::new("Write.", "A reply."), |_| ());
+        tell.send(asked.unwrap_err().message).unwrap();
+    }));
+    w.save(edit(
+        &id,
+        draft("Work", "https://new.example.com/v1", Some("sk-new")),
+    ));
+    assert_eq!(
+        told.recv_timeout(WAIT).unwrap(),
+        "This connection is being changed. Try again in a moment."
+    );
+    w.nothing_starts();
+    w.ctx().ai().ready().unwrap();
 }
 
 #[test]

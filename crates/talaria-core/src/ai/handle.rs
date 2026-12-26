@@ -81,6 +81,7 @@ impl Ai {
         let store = lock(&self.hub.store);
         let book = Book::read(&store);
         let Saved { id, target, .. } = book.resolve(self.module, self.name)?;
+        runs.settled(id)?;
         Ok((id.clone(), target.clone()))
     }
 }

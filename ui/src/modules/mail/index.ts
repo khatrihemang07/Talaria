@@ -16,12 +16,20 @@ const EXAMPLES: Record<string, string> = {
   warm: 'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.',
 };
 
-/** The draft offered for a mail, in the chosen tone. What AI wrote for it comes first. */
-export function suggested(m: Message, tone: string | undefined): string {
-  const wanted = (tone as Tone | undefined) ?? m.draft?.tone;
-  if (m.writing.state === 'done' && (!m.draft || wanted === m.writing.tone)) return m.writing.text;
-  return m.draft && wanted ? m.draft[wanted] : '';
-}
+/** The tone a mail is answered in until another is chosen: the one AI wrote in, if it did. */
+export const toneOf = (m: Message, chosen: string | undefined): Tone =>
+  (chosen as Tone | undefined) ??
+  (m.writing.state === 'done' ? m.writing.tone : (m.draft?.tone ?? 'neutral'));
+
+/** What AI wrote for a mail, if that is what is offered in the chosen tone. */
+export const written = (m: Message, tone: string | undefined): string | undefined =>
+  m.writing.state === 'done' && (!m.draft || toneOf(m, tone) === m.writing.tone)
+    ? m.writing.text
+    : undefined;
+
+/** The draft offered for a mail, in the chosen tone. */
+export const suggested = (m: Message, tone: string | undefined): string =>
+  written(m, tone) ?? m.draft?.[toneOf(m, tone)] ?? '';
 const row = (m: Message) => ({
   id: m.id,
   title: m.from,
@@ -71,7 +79,11 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     label: 'Send reply',
     style: 'primary',
     main: true,
-    check: () => (text().trim() ? null : { field, message: 'Write a reply before sending.' }),
+    check: () => {
+      if (m.writing.state === 'busy')
+        return { field, message: 'Wait for the reply, or stop writing it.' };
+      return text().trim() ? null : { field, message: 'Write a reply before sending.' };
+    },
     errorField: field,
     act: () => acts.reply(m.id, text()),
   };

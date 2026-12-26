@@ -3,12 +3,12 @@
   import { grow } from '../../shell/grow';
   import Segmented from '../../lib/design/Segmented.svelte';
   import { acts, type Message, type Tone } from './adapter';
-  import { suggested } from './index';
+  import { suggested, toneOf, written } from './index';
 
   let { message, show, host }: { message: Message; show: boolean; host: BodyHost } = $props();
   const key = $derived(`mail:${message.id}`);
   const toneKey = $derived(`mail:tone:${message.id}`);
-  const tone = $derived((host.draft(toneKey) as Tone | undefined) ?? message.draft?.tone ?? 'neutral');
+  const tone = $derived(toneOf(message, host.draft(toneKey)));
   const value = $derived(host.draft(key) ?? suggested(message, tone));
   const TONES = [
     { value: 'brief', label: 'Brief' },
@@ -35,26 +35,29 @@
   const writing = $derived(message.writing);
   const busy = $derived(writing.state === 'busy');
   const heading = $derived(
-    writing.state === 'done'
+    written(message, tone) !== undefined
       ? 'Written by AI. Edit anything.'
       : message.draft
         ? 'Suggested reply. Edit anything.'
         : 'Your reply',
   );
-  // What was typed makes way for the new reply and is kept until the mail is finished with. A
+  // What was typed makes way for the new reply, and is kept until the mail is finished with. A
   // message with Undo would not do: the next message takes its place.
   const asideKey = $derived(`mail:aside:${message.id}`);
-  const aside = $derived(host.draft(asideKey));
+  const aside = $derived<string[]>(JSON.parse(host.draft(asideKey) ?? '[]'));
+  const keepAside = (texts: string[]) =>
+    host.setDraft(asideKey, texts.length ? JSON.stringify(texts) : undefined);
   function write() {
     const text = host.draft(key);
-    if (text?.trim()) host.setDraft(asideKey, text);
+    if (text?.trim()) keepAside([...aside, text]);
     host.setDraft(toneKey, tone);
     host.setDraft(key, undefined);
+    host.clearProblem();
     host.run({ label: 'Write with AI', stays: true, act: () => acts.writeReply(message.id, tone) });
   }
   function bringBack() {
-    host.setDraft(key, aside);
-    host.setDraft(asideKey, undefined);
+    host.setDraft(key, aside.at(-1));
+    keepAside(aside.slice(0, -1));
   }
   const stop = () =>
     host.run({ label: 'Stop', stays: true, act: () => acts.stopWriting(message.id) });
@@ -83,15 +86,15 @@
         host.clearProblem();
       }}
     ></textarea>
-    {#if writing.state !== 'off'}
+    {#if writing.state !== 'off' || aside.length}
       <div class="ask">
         {#if busy}
           <button type="button" class="btn" onclick={stop}>Stop</button>
         {:else}
-          <button type="button" class="btn" onclick={write}>
+          {#if writing.state !== 'off'}<button type="button" class="btn" onclick={write}>
             {writing.state === 'done' ? 'Write again' : writing.state === 'failed' ? 'Try again' : 'Write with AI'}
-          </button>
-          {#if aside !== undefined}
+          </button>{/if}
+          {#if aside.length}
             <button type="button" class="btn" onclick={bringBack}>Bring back my text</button>
           {/if}
         {/if}

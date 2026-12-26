@@ -3,7 +3,7 @@
 //! Locking: the runs lock is taken after a module's lock and before the state lock, never the other
 //! way round. It is not held while calling the runner, a `done` or the change listener.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -44,6 +44,8 @@ pub(crate) struct Runs {
     /// The modules that are running now.
     sessions: HashMap<&'static str, u64>,
     status: HashMap<String, Status>,
+    /// Connections whose address and key are changing.
+    held: HashSet<String>,
     pub(crate) closed: bool,
 }
 
@@ -95,6 +97,17 @@ impl Runs {
     /// Which version of a connection a result belongs to.
     pub(crate) fn generation(&mut self, connection: &str) -> u64 {
         self.entry(connection).generation
+    }
+
+    /// Refuses while a connection's address and key are changing, so that neither address is ever
+    /// asked with the other's key.
+    pub(crate) fn settled(&self, connection: &str) -> Result<(), AppError> {
+        if self.held.contains(connection) {
+            return Err(AppError::validation(
+                "This connection is being changed. Try again in a moment.",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn status(&self, connection: &str) -> AiStatus {
@@ -328,6 +341,19 @@ impl Hub {
     /// Stops a module's runs; it may ask again.
     pub(crate) fn stop_module(&self, module: &str) {
         self.runs().stop_where(|l| l.module == Some(module));
+    }
+
+    /// Stops a connection's runs and lets none start during `change`. A run that already has its
+    /// address reads the key later, and looks whether it was stopped after that.
+    pub(crate) fn holding<T>(&self, connection: &str, change: impl FnOnce() -> T) -> T {
+        {
+            let mut runs = self.runs();
+            runs.held.insert(connection.into());
+            runs.stop_where(|l| l.connection == connection);
+        }
+        let result = change();
+        self.runs().held.remove(connection);
+        result
     }
 
     pub(crate) fn stop_connection(&self, connection: &str) {

@@ -86,6 +86,8 @@ export type FakeOptions = {
   needsAi?: boolean;
   /** Mail can ask AI for a reply. */
   mailAi?: boolean;
+  /** The first mail comes with a sample draft in each tone. */
+  mailDraft?: boolean;
 };
 
 export type FakeAi = {
@@ -277,7 +279,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   /** Calls waiting to be let through, by method. */
   const gates: { method: string; open: Promise<void> }[] = [];
   const messages = [
-    message('m1', 'Ada Vale', 'Lunch on Friday?', null),
+    message('m1', 'Ada Vale', 'Lunch on Friday?', options.mailDraft ? 'Sample words' : null),
     message('m2', 'Ben Orr', 'Draft contract', null),
     message('m3', 'Cleo Park', 'Walk on Sunday', null),
   ];
