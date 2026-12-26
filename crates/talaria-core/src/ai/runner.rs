@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::types::{AiFound, AiTarget};
-use crate::AppError;
+use crate::{AppError, ErrorCode};
 
 /// Something to ask AI.
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ impl AiRequest {
             prompt: prompt.into(),
             schema: None,
             folder: None,
-            time_limit: Duration::from_secs(600),
+            time_limit: Duration::from_mins(10),
         }
     }
 }
@@ -112,4 +112,53 @@ pub trait AiRunner: Send + Sync {
         request: &AiRequest,
         stop: &AiStop,
     ) -> Result<AiAnswer, AppError>;
+}
+
+/// What a host that offers no AI provides.
+pub(crate) struct NoAi;
+
+impl NoAi {
+    fn none() -> AppError {
+        AppError::new(ErrorCode::Prerequisite, "This app cannot use AI.")
+    }
+}
+
+impl AiRunner for NoAi {
+    fn tools(&self) -> bool {
+        false
+    }
+
+    fn found(&self) -> Vec<AiFound> {
+        Vec::new()
+    }
+
+    fn check(&self, _target: &AiTarget) -> Result<AiTarget, AppError> {
+        Err(Self::none())
+    }
+
+    fn models(&self, _address: &str, _key: Option<&str>) -> Result<Vec<String>, AppError> {
+        Err(Self::none())
+    }
+
+    fn has_key(&self, _connection: &str) -> bool {
+        false
+    }
+
+    fn key(&self, _connection: &str) -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
+
+    fn set_key(&self, _connection: &str, key: Option<&str>) -> Result<(), AppError> {
+        key.map_or(Ok(()), |_| Err(Self::none()))
+    }
+
+    fn run(
+        &self,
+        _connection: &str,
+        _target: &AiTarget,
+        _request: &AiRequest,
+        _stop: &AiStop,
+    ) -> Result<AiAnswer, AppError> {
+        Err(Self::none())
+    }
 }
