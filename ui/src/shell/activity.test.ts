@@ -126,6 +126,23 @@ describe('the Activity page', () => {
     expect(row.hasAttribute('aria-haspopup')).toBe(false);
   });
 
+  it('keeps focus on the row after Undo from the keyboard', async () => {
+    const app = await page();
+    const release = app.engine.hold('activity_page');
+    screen.getByRole('button', { name: 'Undo: Reply sent, Ada Vale' }).focus();
+    await app.user.keyboard('{Enter}');
+    await settle();
+    release();
+    await waitFor(() => expect(line('Reply sent')).toContain('Undone at 10:24'));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Reply sent/ }));
+  });
+
+  it('gives the year of a day in another year', async () => {
+    await page({ activity: [{ title: 'Old news', at: '2025-12-30T09:00' }] });
+    expect(headings()).toEqual(['Tuesday 30 December 2025']);
+  });
+
   it('opens an item', async () => {
     const app = await page();
     await app.user.click(screen.getByRole('button', { name: /^Reply sent/ }));

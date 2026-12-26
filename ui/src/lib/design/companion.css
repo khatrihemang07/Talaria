@@ -120,13 +120,44 @@ body.is-phone .set:has(> .tile) .l {
   width: auto;
   min-width: 0;
 }
+/* In ems, so that large text stacks them instead of cutting their words. */
 body.is-phone .afilters input.field {
   flex-basis: 100%;
 }
-body.is-phone .afilters select.field {
-  flex: 1 1 140px;
+.afilters select.field {
+  flex: 1 1 10em;
   min-width: 0;
-  max-width: none;
+  max-width: 100%;
+}
+body:not(.is-phone) .afilters select.field {
+  flex-grow: 0;
+}
+/* An entry's words come first: where there is no room beside them, time and Undo go under. */
+.activity {
+  flex-wrap: wrap;
+}
+.activity .item,
+.activity > .grow {
+  flex: 1 1 13em;
+}
+.activity > .btn {
+  margin-left: auto;
+}
+.activity .hit {
+  flex-wrap: wrap;
+}
+.activity .txt {
+  flex: 1 1 9em;
+  flex-wrap: wrap;
+}
+.activity .meta {
+  margin-left: auto;
+}
+.compactrow .activity .row .txt > span {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* Kept in place by the page itself, in every engine. */
 #scroll:has(.activitypage) {
@@ -152,6 +183,21 @@ body.is-phone .afilters select.field {
   margin-left: calc(-1 * var(--edge));
   margin-right: -12px;
   padding: 0;
+}
+/* The title is right beside it: the ring is drawn inside the button. */
+.head .backbtn:focus-visible {
+  outline-offset: -2px;
+}
+/* The search fields' clear cross, in the text colour instead of the engine's own blue. */
+.field[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  background:
+    linear-gradient(45deg, transparent 45%, var(--text2) 45% 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, var(--text2) 45% 55%, transparent 55%);
 }
 
 /* The way out stays in view while the middle scrolls, down to a phone on its side. */
@@ -182,4 +228,8 @@ body.is-phone .afilters select.field {
     width: 168px;
     height: 168px;
   }
+}
+/* Beside the title only while it has room there, else under it. */
+body:not(.is-phone) .compactrow .activity .row .txt > span + span {
+  flex: 1 1 9em;
 }

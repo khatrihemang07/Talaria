@@ -18,7 +18,8 @@
         const today = app.now.date;
         const heading =
           date === today ? 'Today' : date === dayBefore(today) ? 'Yesterday' : longDate(date);
-        out.push({ date, heading, entries: [] });
+        const year = date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`;
+        out.push({ date, heading: heading + year, entries: [] });
       }
       out.at(-1)!.entries.push(entry);
     }
