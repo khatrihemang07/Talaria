@@ -1,9 +1,11 @@
 import { defineModule } from '../../lib/modules/types';
 import { acts, load, type ResumeData } from './adapter';
 import Paper from './Paper.svelte';
+import { CONTRACT } from './types';
 
 export const resume = defineModule<ResumeData>({
   id: 'resume',
+  contract: CONTRACT,
   icon: 'resume',
   tint: 'resume',
   emptyData: { resumes: [] },

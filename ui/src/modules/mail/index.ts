@@ -7,6 +7,7 @@ import {
 import { acts, load, type MailData, type Message, type Tone } from './adapter';
 import Compose from './Compose.svelte';
 import MessageBody from './MessageBody.svelte';
+import { CONTRACT } from './types';
 
 const NEW = 'new:mail';
 const EXAMPLES: Record<string, string> = {
@@ -108,6 +109,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
 
 export const mail = defineModule<MailData>({
   id: 'mail',
+  contract: CONTRACT,
   icon: 'mail',
   tint: 'mail',
   shortcuts: [['Archive mail', 'E']],

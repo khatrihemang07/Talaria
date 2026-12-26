@@ -1,4 +1,4 @@
-import type { Api, ErrorCode } from './pending';
+import type { Api, ErrorCode } from './bindings';
 import type { DeviceInfo, PairControls, Saved, Transport } from './transport';
 
 /** The one error the interface handles. `message` is written for the user. */

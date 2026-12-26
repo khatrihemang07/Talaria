@@ -1,19 +1,20 @@
 /** An in-memory engine behind the same `call` API, with invented data. */
-import type { CoreSettings } from '../lib/client/bindings';
 import {
   type ActivityEntry,
   type BrowserAccess,
   CONTRACT,
+  type CoreSettings,
   type DeviceKind,
   type EngineInfo,
   type HomeView,
-  MODULE_CONTRACTS,
   type ModuleInfo,
   type PairedDevice,
   type PairingCode,
-} from '../lib/client/pending';
+} from '../lib/client/bindings';
 import type { DeviceInfo, Saved, Transport } from '../lib/client/transport';
 import type { Message } from '../modules/mail/adapter';
+import { CONTRACT as MAIL } from '../modules/mail/types';
+import { CONTRACT as MONEY } from '../modules/money/types';
 
 type Params = Record<string, never> & {
   id: string;
@@ -41,7 +42,7 @@ const message = (id: string, from: string, subject: string, draft: string | null
 });
 
 const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
-  contract: MODULE_CONTRACTS[id],
+  contract: id === 'mail' ? MAIL : MONEY,
   id,
   name,
   description: `${name} module`,

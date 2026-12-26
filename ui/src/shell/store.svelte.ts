@@ -1,9 +1,16 @@
 import { getContext, setContext, tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { moved, ordered } from '../home/figure-order';
-import type { CoreSettings, ItemRef, SettingValue, UndoToken } from '../lib/client/bindings';
+import type {
+  CoreSettings,
+  EngineInfo,
+  HomeView,
+  ItemRef,
+  ModuleInfo,
+  SettingValue,
+  UndoToken,
+} from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
-import type { EngineInfo, HomeView, ModuleInfo } from '../lib/client/pending';
 import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';

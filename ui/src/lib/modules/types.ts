@@ -115,6 +115,8 @@ export type Entry = { id: string; label: string; hint: string; section: string; 
 
 export type UiModule<Data = unknown> = {
   id: string;
+  /** The generated `CONTRACT` of the module's types: what this screen was written against. */
+  contract: string;
   icon: IconName;
   tint: Tint;
   /** Which of the chart colours 1 to 4 its figure's segments take, in order. */
