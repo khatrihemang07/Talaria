@@ -18,7 +18,8 @@
         const today = app.now.date;
         const heading =
           date === today ? 'Today' : date === dayBefore(today) ? 'Yesterday' : longDate(date);
-        out.push({ date, heading, entries: [] });
+        const year = date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`;
+        out.push({ date, heading: heading + year, entries: [] });
       }
       out.at(-1)!.entries.push(entry);
     }
@@ -85,7 +86,7 @@
   {#each days as day (day.date)}
     <section aria-label={day.heading}>
       <div class="sh"><h2>{day.heading}</h2></div>
-      <div class="compactrow">
+      <div class="compactrow list">
         {#each day.entries as entry (entry.id)}
           <ActivityRow {entry} when={entry.at.slice(11, 16)} />
         {/each}

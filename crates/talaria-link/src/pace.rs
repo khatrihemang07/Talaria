@@ -17,7 +17,7 @@ pub struct Pace {
     pub connect: Duration,
     /// For one answer to a call, before it counts as lost.
     pub answer: Duration,
-    /// How long a change whose answer was lost is asked for again.
+    /// How long a change whose answer was lost is asked for again, without reaching the engine.
     pub retry_for: Duration,
     /// Between those askings.
     pub retry_gap: Duration,
@@ -25,6 +25,11 @@ pub struct Pace {
     pub backoff: Vec<Duration>,
     /// The wait once those are used up.
     pub backoff_steady: Duration,
+    /// How long a peer may leave an answer unread before its connection is ended.
+    pub unread: Duration,
+    /// How long the engine still listens after telling a removed device, in case that answer
+    /// was lost.
+    pub told_grace: Duration,
     /// How long an idle connection is kept for the next call.
     pub idle: Duration,
     /// The least time between two stored `lastSeen` moments of a device.
@@ -45,8 +50,10 @@ impl Default for Pace {
             answer: secs(20),
             retry_for: secs(30),
             retry_gap: Duration::from_millis(500),
-            backoff: [5, 15, 60].map(secs).to_vec(),
-            backoff_steady: secs(300),
+            backoff: [1, 2, 5].map(secs).to_vec(),
+            backoff_steady: secs(10),
+            unread: secs(30),
+            told_grace: secs(60),
             idle: secs(5),
             last_seen_every: secs(60),
             command: secs(10),

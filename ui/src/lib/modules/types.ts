@@ -85,6 +85,8 @@ export type BodyHost = {
   notify(message: string, undo?: () => void): void;
   problem: Problem | null;
   clearProblem(): void;
+  /** Changes are off: the Mac is away, or this device is behind it. */
+  off: boolean;
   /** Show the J K style number hints. */
   keyHints: boolean;
 };
@@ -138,7 +140,8 @@ export type UiModule<Data = unknown> = {
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */
   entries(data: Data): Entry[];
-  newItems?: { id: string; label: string }[];
+  /** `short` is the word on a phone's New button. */
+  newItems?: { id: string; label: string; short?: string }[];
   emptyData: Data;
 };
 

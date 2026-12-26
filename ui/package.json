@@ -1,7 +1,7 @@
 {
   "name": "talaria-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
@@ -10,7 +10,7 @@
     "build:sandbox": "vite build --mode sandbox",
     "check:production": "node scripts/check-production.mjs",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "lint": "biome check . && bash scripts/check-colors.sh",
+    "lint": "biome check . && bash scripts/check-colors.sh && bash scripts/check-hover.sh",
     "test": "vitest run"
   },
   "dependencies": {

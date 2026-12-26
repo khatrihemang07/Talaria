@@ -29,12 +29,12 @@ pub(crate) enum Try {
 }
 
 #[derive(Default)]
-pub(crate) struct Slot {
+pub(crate) struct Codes {
     showing: Option<Showing>,
     serials: u64,
 }
 
-impl Slot {
+impl Codes {
     /// Shows a new code, replacing any other.
     pub(crate) fn show(
         &mut self,
@@ -115,39 +115,39 @@ mod tests {
 
     use super::*;
 
-    fn slot() -> (Slot, u64) {
-        let mut slot = Slot::default();
+    fn codes() -> (Codes, u64) {
+        let mut codes = Codes::default();
         let ends = Instant::now() + Duration::from_mins(1);
-        let serial = slot.show(
+        let serial = codes.show(
             DeviceKind::Android,
             "secret".into(),
             "48210937".into(),
             ends,
         );
-        (slot, serial)
+        (codes, serial)
     }
 
     #[test]
     fn a_code_works_once() {
-        let (mut slot, serial) = slot();
-        assert_eq!(slot.settle(serial, true), Try::Right);
-        assert_eq!(slot.settle(serial, true), Try::Gone);
+        let (mut codes, serial) = codes();
+        assert_eq!(codes.settle(serial, true), Try::Right);
+        assert_eq!(codes.settle(serial, true), Try::Gone);
     }
 
     #[test]
     fn the_third_wrong_try_ends_it() {
-        let (mut slot, serial) = slot();
-        assert_eq!(slot.settle(serial, false), Try::Wrong(2));
-        assert_eq!(slot.settle(serial, false), Try::Wrong(1));
-        assert_eq!(slot.settle(serial, false), Try::Wrong(0));
-        assert_eq!(slot.settle(serial, true), Try::Gone);
+        let (mut codes, serial) = codes();
+        assert_eq!(codes.settle(serial, false), Try::Wrong(2));
+        assert_eq!(codes.settle(serial, false), Try::Wrong(1));
+        assert_eq!(codes.settle(serial, false), Try::Wrong(0));
+        assert_eq!(codes.settle(serial, true), Try::Gone);
     }
 
     #[test]
     fn a_replaced_or_run_out_code_is_gone() {
-        let (mut slot, old) = slot();
-        let new = slot.show(DeviceKind::Android, "s".into(), "1".into(), Instant::now());
-        assert_eq!(slot.settle(old, true), Try::Gone);
-        assert_eq!(slot.settle(new, true), Try::Gone);
+        let (mut codes, old) = codes();
+        let new = codes.show(DeviceKind::Android, "s".into(), "1".into(), Instant::now());
+        assert_eq!(codes.settle(old, true), Try::Gone);
+        assert_eq!(codes.settle(new, true), Try::Gone);
     }
 }

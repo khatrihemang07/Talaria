@@ -32,6 +32,14 @@ pub(crate) struct Device {
     pub seen_at: u64,
 }
 
+/// An Android key that was removed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Removed {
+    key: String,
+    /// When the device was first sent the answer saying so, in milliseconds since 1970.
+    told_at: Option<u64>,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Contents {
@@ -39,7 +47,7 @@ struct Contents {
     browser_access: bool,
     app_port: Option<u16>,
     devices: Vec<Device>,
-    removed: Vec<String>,
+    removed: Vec<Removed>,
 }
 
 pub(crate) struct Store {
@@ -106,7 +114,28 @@ impl Store {
     }
 
     pub(crate) fn was_removed(&self, key: &PublicKey) -> bool {
-        self.contents.removed.contains(&key.to_hex())
+        let key = key.to_hex();
+        self.contents.removed.iter().any(|r| r.key == key)
+    }
+
+    /// Whether a removed device has yet to hear of it, or was told less than `grace` ago and
+    /// may not have received the answer.
+    pub(crate) fn has_waiting(&self, now: u64, grace: u64) -> bool {
+        let mut removed = self.contents.removed.iter();
+        removed.any(|r| r.told_at.is_none_or(|at| now < at.saturating_add(grace)))
+    }
+
+    /// Notes that a removed device has been sent the answer. Whether that was the first time.
+    pub(crate) fn told(&mut self, key: &PublicKey, now: u64) -> bool {
+        let key = key.to_hex();
+        let untold = self.contents.removed.iter_mut().find(|r| r.key == key);
+        let Some(removed) = untold.filter(|r| r.told_at.is_none()) else {
+            return false;
+        };
+        removed.told_at = Some(now);
+        // At worst it is told once more after a restart.
+        let _ = self.save();
+        true
     }
 
     /// Every Android key TLS lets in: paired ones, and removed ones so they hear of it.
@@ -114,7 +143,7 @@ impl Store {
         self.devices()
             .iter()
             .filter_map(|d| d.key.as_deref())
-            .chain(self.contents.removed.iter().map(String::as_str))
+            .chain(self.contents.removed.iter().map(|r| r.key.as_str()))
             .filter_map(PublicKey::from_hex)
     }
 
@@ -129,7 +158,7 @@ impl Store {
             self.contents
                 .devices
                 .retain(|d| d.key.as_ref() != Some(key));
-            self.contents.removed.retain(|k| k != key);
+            self.contents.removed.retain(|r| r.key != *key);
         }
         self.contents.devices.push(device);
         self.save().inspect_err(|_| {
@@ -143,9 +172,16 @@ impl Store {
             return Err(AppError::not_found("That device is no longer paired."));
         };
         if let Some(key) = self.contents.devices.remove(at).key {
-            self.contents.removed.push(key);
-            let excess = self.contents.removed.len().saturating_sub(REMEMBERED);
-            self.contents.removed.drain(..excess);
+            self.contents.removed.push(Removed { key, told_at: None });
+            // Those that have heard are forgotten first.
+            while self.contents.removed.len() > REMEMBERED {
+                let oldest = self
+                    .contents
+                    .removed
+                    .iter()
+                    .position(|r| r.told_at.is_some());
+                self.contents.removed.remove(oldest.unwrap_or(0));
+            }
         }
         self.save()
     }
@@ -178,9 +214,9 @@ impl Store {
         self.contents.app_port
     }
 
-    pub(crate) fn set_app_port(&mut self, port: u16) {
-        if self.contents.app_port != Some(port) {
-            self.contents.app_port = Some(port);
+    pub(crate) fn set_app_port(&mut self, port: Option<u16>) {
+        if self.contents.app_port != port {
+            self.contents.app_port = port;
             // Only a preference for the next launch.
             let _ = self.save();
         }

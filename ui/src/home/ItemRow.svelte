@@ -32,7 +32,7 @@
     <span class="lead">
       {#if tile}<Tile {...tile} />{:else if row.dot}<span class="dot" aria-hidden="true"></span>{/if}
     </span>
-    <button type="button" class="hit" aria-haspopup="dialog">
+    <button type="button" class="hit">
       {#if row.unread}<span class="sr">Unread. </span>{/if}
       <span class="txt"><span class="ti">{row.title}</span><span class="sub">{row.sub}</span></span>
       {#if row.extra}<span class="meta">{row.extra}</span>{/if}

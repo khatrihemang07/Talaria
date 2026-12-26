@@ -38,6 +38,11 @@
       app.connecting = false;
       app.pairFailed = null;
       await app.refresh();
+      await tick();
+      // The screen that was typed in has gone.
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();
+      }
     } catch (error) {
       refuse(messageOf(error), how === 'code' ? 'code' : null);
     }
@@ -101,7 +106,7 @@
       {@render typed()}
     {:else}
       <p>Talaria runs on your Mac, which holds your data and does the work.</p>
-      <ol class="steps">
+      <ol class="steps list">
         {#each STEPS as step, i (step)}<li><i aria-hidden="true">{i + 1}</i><span>{step}</span></li>{/each}
       </ol>
       <div class="actions">

@@ -10,7 +10,7 @@
 </script>
 
 <div class="group">
-  {#if app.remote}<h3>{app.engineName}</h3>{/if}
+  {#if app.isCompanion}<h3>{app.engineName}</h3>{/if}
   <Row name={SETTING.menuBar} help="Keep Talaria in the menu bar">
     {#snippet control()}
       <Switch label="Menu bar icon" checked={app.settings.menuBarIcon} disabled={app.offline} onchange={(v) => set(SETTING.menuBar, { menuBarIcon: v })} />

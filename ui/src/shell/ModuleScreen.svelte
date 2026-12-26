@@ -24,6 +24,11 @@
 {/if}
 {#if locked && !(ui && app.data[id])}
   <!-- Nothing saved to show beneath the message. -->
+{:else if app.unsaved(id)}
+  <div class="empty">
+    <h2>Nothing saved for {app.nameOf(id)}</h2>
+    <p>It can be read when your Mac answers.</p>
+  </div>
 {:else if failed}
   <div class="empty" role="alert">
     <h2>{app.nameOf(id)} is not working</h2>
@@ -43,9 +48,13 @@
   {#each view.sections as section (section.label)}
     <section aria-label={section.label}>
       {#if section.heading}<div class="sh"><h2>{section.heading}</h2></div>{/if}
-      {#each section.rows as row (row.id)}
-        <ItemRow {row} item={{ module: id, id: row.id }} list="all" />
-      {/each}
+      {#if section.rows.length}
+        <div class="list">
+          {#each section.rows as row (row.id)}
+            <ItemRow {row} item={{ module: id, id: row.id }} list="all" />
+          {/each}
+        </div>
+      {/if}
     </section>
   {/each}
   {#if view.sections.every((s) => !s.rows.length)}

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use http_body_util::{BodyExt, Limited};
 use hyper::body::{Bytes, Incoming};
+use hyper::header::HeaderValue;
 use hyper::{Method, Request, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ use super::serve::asked;
 use super::showing::Try;
 use super::{Inner, store};
 use crate::net::identity::PublicKey;
-use crate::net::wire::{Call, MOST_IN};
+use crate::net::wire::{CONTRACT_HEADER, Call, MOST_IN};
 use crate::net::{hex, random, unhex};
 use crate::pair::exchange::{Exchange, Side};
 
@@ -134,7 +135,13 @@ pub(crate) async fn handle(
     end: watch::Receiver<bool>,
     request: Request<Incoming>,
 ) -> Result<Response<Reply>, Infallible> {
-    Ok(route(inner, conn, end, request).await)
+    let key = conn.key;
+    let response = route(inner.clone(), conn, end, request).await;
+    // On this listener only a removed device is told it is not paired.
+    if response.status() == StatusCode::UNAUTHORIZED {
+        inner.told(&key);
+    }
+    Ok(response)
 }
 
 async fn route(
@@ -287,11 +294,13 @@ async fn finish(
         last_seen: None,
         seen_at: 0,
     };
+    let paired_id = device.id.clone();
     let inner = inner.clone();
     let stored = tokio::task::spawn_blocking(move || inner.add(device).map(|()| inner.hello()));
     let hello = stored.await.map_err(failed)??;
     Ok(json!({
         "proof": hex(&shared.proof(Side::Engine)),
+        "id": paired_id,
         "name": hello.name,
         "addresses": hello.addresses,
     }))
@@ -301,6 +310,38 @@ fn failed(cause: impl std::fmt::Display) -> AppError {
     AppError {
         details: Some(cause.to_string()),
         ..AppError::new(ErrorCode::Internal, "Talaria could not do that.")
+    }
+}
+
+/// A change under way, listed until it has finished.
+struct Running {
+    inner: Arc<Inner>,
+    change: (String, String),
+}
+
+impl Running {
+    /// `None` if the same change is under way already.
+    fn begin(inner: &Arc<Inner>, device: &str, request: &str) -> Option<Self> {
+        let change = (device.to_owned(), request.to_owned());
+        let new = inner
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(change.clone());
+        new.then(|| Self {
+            inner: inner.clone(),
+            change,
+        })
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.inner
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.change);
     }
 }
 
@@ -327,20 +368,42 @@ pub(crate) async fn call(
         return reply::error(&AppError::validation("The request was not understood."));
     };
     inner.seen(&id);
+    let running = match &call.request {
+        Some(request) => match Running::begin(&inner, &id, request) {
+            Some(running) => Some(running),
+            // Asked again while it runs: say so, and be asked later.
+            None => return reply::json(StatusCode::ACCEPTED, &json!({})),
+        },
+        None => None,
+    };
     let caller = Caller {
         device_id: Some(id.clone()),
         device: name,
         request: call.request,
     };
+    let contract = match call.params["module"].as_str() {
+        Some(module) if call.method == "module_query" => inner.contracts.get(module),
+        _ => Some(&inner.contract),
+    }
+    .cloned();
     let run = inner.clone();
     // On a thread of its own, so it finishes even if the connection is lost.
-    let result =
-        tokio::task::spawn_blocking(move || run.dispatch(&caller, &call.method, call.params)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _running = running;
+        run.dispatch(&caller, &call.method, call.params)
+    })
+    .await;
     if inner.state().store.get(&id).is_none() {
         return reply::removed();
     }
     match result.map_err(failed).and_then(|r| r) {
-        Ok(value) => reply::json(StatusCode::OK, &value),
+        Ok(value) => {
+            let mut response = reply::json(StatusCode::OK, &value);
+            if let Some(contract) = contract.and_then(|c| HeaderValue::from_str(&c).ok()) {
+                response.headers_mut().insert(CONTRACT_HEADER, contract);
+            }
+            response
+        }
         Err(e) => reply::error(&e),
     }
 }

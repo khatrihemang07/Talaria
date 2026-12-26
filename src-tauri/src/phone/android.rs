@@ -4,7 +4,6 @@
 #![allow(unsafe_code)]
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
 
 use jni::JNIEnv;
 use jni::objects::JClass;
@@ -18,11 +17,8 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
-use super::{Phone, Remote};
+use super::{EngineLink, Phone};
 use crate::host_api::Host;
-
-/// Longer than a change normally takes on a home network.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 struct Kotlin(PluginHandle<Wry>);
 
@@ -90,11 +86,13 @@ impl Vault for Keys {
 /// What Android said, kept because it speaks before the app is set up.
 struct Early {
     front: bool,
+    #[cfg(feature = "sandbox")]
     link: Option<String>,
 }
 
 static EARLY: Mutex<Early> = Mutex::new(Early {
     front: true,
+    #[cfg(feature = "sandbox")]
     link: None,
 });
 
@@ -125,44 +123,44 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Arc<dyn Host> {
         Pace::default(),
     ));
     let scan = move || ask::<Scanned>(&handle, "scan", Value::Null).map(|scanned| scanned.link);
-    let told = app.clone();
     let host: Arc<dyn Host> = Arc::new(Phone {
         engine,
-        remote: Arc::clone(&companion),
+        link: Arc::clone(&companion),
         name,
         sandbox: crate::SANDBOX,
         scan: Box::new(scan),
-        checking: Box::new(move || {
-            if let Err(e) = told.emit("checking", ()) {
-                eprintln!("could not tell the interface it is checking: {e}");
-            }
-        }),
-        patience: PATIENCE,
     });
 
     watch(app, &companion);
     let _ = PHONE.set((app.clone(), Arc::clone(&host), Arc::clone(&companion)));
-    let (front, link) = {
-        let mut early = early();
-        (early.front, early.link.take())
-    };
-    companion.foreground(front);
-    if let Some(link) = link {
-        pair(app.clone(), Arc::clone(&host), link);
+    companion.foreground(early().front);
+    #[cfg(feature = "sandbox")]
+    {
+        let link = early().link.take();
+        if let Some(link) = link {
+            pair(app.clone(), Arc::clone(&host), link);
+        }
     }
     host
 }
 
-/// `device-changed` when this device's standing changes, `engine-changed` otherwise.
+/// `checking` while a lost answer is asked for again; `device-changed` when this device's standing
+/// changes, `engine-changed` otherwise.
 fn watch(app: &AppHandle, companion: &Arc<Companion>) {
+    let told = app.clone();
+    companion.on_checking(move || {
+        if let Err(e) = told.emit("checking", ()) {
+            eprintln!("could not tell the interface it is checking: {e}");
+        }
+    });
     let app = app.clone();
     let weak = Arc::downgrade(companion);
-    let last = Mutex::new(Remote::status(companion));
+    let last = Mutex::new(EngineLink::status(companion));
     companion.on_change(move || {
         let Some(companion) = weak.upgrade() else {
             return;
         };
-        let status = Remote::status(&companion);
+        let status = EngineLink::status(&companion);
         let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
         let event = if *last == status {
             crate::CHANGED
@@ -176,11 +174,15 @@ fn watch(app: &AppHandle, companion: &Arc<Companion>) {
     });
 }
 
-/// Pairs off the main thread with a link Android handed over. Only the Sandbox is handed any.
+/// Pairs off the main thread with a link the test hook handed over.
+#[cfg(feature = "sandbox")]
 fn pair(app: AppHandle, host: Arc<dyn Host>, link: String) {
     std::thread::spawn(move || {
-        if let Err(e) = host.pair_link(&link) {
-            eprintln!("could not pair: {e}");
+        let paired = host.pair_link(&link);
+        if let Err(e) = &paired {
+            let note = serde_json::json!({ "message": super::failure_line(e) });
+            // Nothing to do if even the log cannot be written.
+            let _ = ask::<Value>(&app.state::<Kotlin>().0, "warn", note);
         }
         if let Err(e) = app.emit("device-changed", ()) {
             eprintln!("could not tell the interface about a change: {e}");

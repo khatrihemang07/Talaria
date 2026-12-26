@@ -66,6 +66,12 @@ export type FakeOptions = {
   failed?: { id: 'mail' | 'money'; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
+  /** One payment with no category yet. */
+  payment?: boolean;
+  /** The waiting rows' button archives at once, without opening the item. */
+  quick?: boolean;
+  /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
+  past?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -301,7 +307,7 @@ export function fakeEngine(options: FakeOptions = {}) {
               subtitle: m.subject,
               since: '1 h',
               action: options.action ?? 'Reply',
-              quickAct: null,
+              quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
             }))
         : [],
       figures: modules
@@ -333,8 +339,20 @@ export function fakeEngine(options: FakeOptions = {}) {
               },
             ]
           : [],
-      comingUp: [],
-      activity: activity.slice(0, 5),
+      comingUp: options.past ? [{ date: '2026-12-29', title: 'Rent is due', item: null }] : [],
+      activity: options.past
+        ? [
+            entry(
+              {
+                module: 'money',
+                title: 'Corner Market',
+                detail: 'Groceries',
+                undo: { module: 'money', token: 'u1' },
+              },
+              1,
+            ),
+          ]
+        : activity.slice(0, 5),
     };
   }
 
@@ -376,7 +394,24 @@ export function fakeEngine(options: FakeOptions = {}) {
           const mails = messages.filter((m) => !gone.has(m.id));
           return { unread: mails.length, account: 'sam@example.com', mails };
         }
-        return { month: 'December', limit: 100, spent: 0, categories: [], payments: [] };
+        return {
+          month: 'December',
+          limit: 100,
+          spent: 0,
+          categories: options.payment ? [{ name: 'Eating out', total: 0 }] : [],
+          payments: options.payment
+            ? [
+                {
+                  id: 't1',
+                  payee: 'Corner Shop',
+                  amount: 3,
+                  category: null,
+                  suggest: null,
+                  at: 'Today',
+                },
+              ]
+            : [],
+        };
       case 'module_settings_get':
       case 'module_setting_set': {
         const q = p as unknown as { key?: string; value?: string };
@@ -500,6 +535,7 @@ export function fakeEngine(options: FakeOptions = {}) {
 
   let down = false;
   let lost: { code: string; message: string } | null = null;
+  let frozen: Promise<void> | null = null;
   let changed = () => {};
   let checking = () => {};
   let silent = () => {};
@@ -525,6 +561,12 @@ export function fakeEngine(options: FakeOptions = {}) {
         method === 'settings_set' &&
         Object.keys((params as { patch: object }).patch).join() === 'theme';
       if (down && !own) throw new TypeError('Failed to fetch');
+      if (frozen && method === 'module_act') {
+        const thawed = frozen;
+        frozen = null;
+        await thawed;
+        throw { code: 'unreachable', message: 'Could not reach your Mac.' };
+      }
       if (lost && method === 'module_act') {
         checking();
         const error = lost;
@@ -538,7 +580,15 @@ export function fakeEngine(options: FakeOptions = {}) {
       }
       const reply = structuredClone(answer(method, (params ?? {}) as Params));
       if (SAVED.includes(method)) {
-        copies.set(copyKey(method, params), { value: structuredClone(reply), at: Date.now() });
+        const asked = (params as { module?: string } | null)?.module;
+        copies.set(copyKey(method, params), {
+          value: structuredClone(reply),
+          at: Date.now(),
+          contract:
+            method === 'module_query'
+              ? modules.find((m) => m.id === asked)!.contract
+              : (options.engine?.contract ?? CONTRACT),
+        });
       }
       const at = gates.findIndex((g) => g.method === method);
       if (at >= 0) await gates.splice(at, 1)[0]!.open;
@@ -627,6 +677,14 @@ export function fakeEngine(options: FakeOptions = {}) {
     lose(error: { code: string; message: string }) {
       lost = error;
     },
+    /** The next change waits, and ends unsent: the Mac never had it. */
+    freeze() {
+      let release = () => {};
+      frozen = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => release();
+    },
     /** Add an entry to Activity, newest first. */
     log(partial: Partial<ActivityEntry>) {
       activity.unshift(entry(partial, (activity[0]?.id ?? 0) + 1));
@@ -636,6 +694,16 @@ export function fakeEngine(options: FakeOptions = {}) {
     silence: () => {
       down = true;
       silent();
+    },
+    /** Drop what was saved of one method, as a saved copy that never held it. */
+    forget(method: string) {
+      for (const key of copies.keys()) if (key.startsWith(`${method} `)) copies.delete(key);
+    },
+    /** As if what is saved of one method had been read under another contract. */
+    savedUnder(method: string, contract: string) {
+      for (const [key, copy] of copies) {
+        if (key.startsWith(`${method} `)) copies.set(key, { ...copy, contract });
+      }
     },
     /** Answer again. */
     recover() {

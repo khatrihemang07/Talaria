@@ -12,7 +12,8 @@ export type DeviceInfo = {
   canPair: boolean;
 };
 
-export type Saved<T = unknown> = { value: T; at: number };
+/** `contract`: the module's for `module_query`, the engine's for everything else. */
+export type Saved<T = unknown> = { value: T; at: number; contract: string };
 
 export type PairControls = {
   scan(): Promise<DeviceInfo>;

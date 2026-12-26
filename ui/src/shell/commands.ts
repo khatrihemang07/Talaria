@@ -4,11 +4,14 @@ import type { IconName } from '../lib/design/icons';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
 import type { Searchable } from './search';
+import { SETTING } from './setting-names';
 import { settingsIndex } from './settings-index';
 import type { App } from './store.svelte';
 
 export type Command = Searchable & {
   icon: IconName;
+  /** Whose tile stands for it on a phone. */
+  module?: string;
   key?: string;
   run?: () => void;
   step?: () => Step;
@@ -84,6 +87,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
   app.places.forEach((p, i) => {
     out.push({
       sec: 'Go to',
+      module: p === 'home' ? undefined : p,
       label: app.nameOf(p),
       icon: p === 'home' ? 'home' : (app.ui(p)?.icon ?? 'gear'),
       key: `⌘${i + 1}`,
@@ -105,10 +109,12 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     key: '⌘,',
     run: () => app.openSettings(),
   });
-  if (!app.noEngine && (app.device.role === 'engine' || app.remote)) {
+  if (!app.noEngine && (app.device.role === 'engine' || app.isCompanion)) {
     out.push({
       sec: 'Devices',
       label: 'Add a device',
+      // Also found by what someone would call it.
+      hint: 'Pair or connect a phone, iPad or browser',
       icon: 'phone',
       run: () => {
         app.openSettings('devices');
@@ -119,6 +125,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
   for (const n of app.newItems) {
     out.push({
       sec: 'New',
+      module: n.module,
       label: n.label,
       icon: 'plus',
       run: () => app.modal.open({ module: n.module, id: n.id }),
@@ -175,7 +182,8 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.setFiguresCollapsed(!settings.figuresCollapsed),
     });
   }
-  if (app.device.platform !== 'android') {
+  // A phone has no keyboard to speak of, whatever the engine is.
+  if (app.mode !== 'phone' && app.device.platform !== 'android') {
     out.push({
       sec: 'Appearance',
       label: 'Keyboard shortcuts',
@@ -188,12 +196,15 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     const on = m.status.state !== 'off';
     out.push({
       sec: 'Modules',
+      module: m.id,
       label: `Turn ${m.name} ${on ? 'off' : 'on'}`,
       icon: app.ui(m.id)?.icon ?? 'gear',
       run: () => void app.setEnabled(m.id, !on),
     });
   }
   for (const s of settingsIndex(app)) {
+    // Already a command of its own, which goes further than showing the row.
+    if (s.name === SETTING.addDevice) continue;
     out.push({
       sec: 'Settings',
       label: s.name,
@@ -209,6 +220,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     for (const e of ui.entries(app.moduleData(m.id))) {
       out.push({
         sec: e.section,
+        module: m.id,
         label: e.label,
         hint: e.hint,
         icon: ui.icon,
@@ -219,4 +231,20 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     }
   }
   return out;
+}
+
+/** A phone's list before anything is typed: what is waiting, then New, then the rest. */
+export function phoneOrder(app: App, all: Command[]): Command[] {
+  const waiting = (app.home?.waiting ?? []).map(
+    (w): Command => ({
+      sec: 'Waiting for you',
+      module: w.item.module,
+      label: w.title,
+      hint: w.subtitle,
+      icon: app.ui(w.item.module)?.icon ?? 'gear',
+      run: () => app.modal.open(w.item, { list: 'wait' }),
+    }),
+  );
+  const made = all.filter((c) => c.sec === 'New');
+  return [...waiting, ...made, ...all.filter((c) => c.sec !== 'New')];
 }

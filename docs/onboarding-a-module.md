@@ -47,6 +47,10 @@ The engine records every `act` and `undo` itself. The module supplies the words,
 - **Refusals** (`validation`, `not_found`, `prerequisite`) must mean nothing happened: they leave no entry and may be run again. After a partial change, return another error.
 - **Undo**: set `undo_survives_restart` to true only if a token still works after the Mac restarts, because what it needs is on disk. Otherwise the engine drops the module's offers each time it starts. Answer `not_found` for a token that can no longer be honoured.
 
+### Lists and items
+
+A phone reads everything over the link and keeps what it read. So a screen's `load` asks only for lists, a page at a time where they can grow, and an item is read when it is opened. A list never carries bodies. The sample Mail reads every mail at once; do not copy that: with a real mailbox it would be slow on a phone and would save mail the user never opened there.
+
 ### Contracts
 
 Set `Manifest.contract` to the module's constant in the generated `contracts.rs`, and export the generated `CONTRACT` as the screen's `contract`. It changes when the generated TypeScript does, so a phone that is behind says so instead of misreading.

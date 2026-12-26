@@ -8,8 +8,12 @@ use std::time::Duration;
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConnection, StreamOwned};
+use serde_json::{Value, json};
 use talaria_link::net::identity::{DeviceIdentity, PublicKey};
 use talaria_link::net::tls::{Trust, client_config, public_key_of};
+use talaria_link::net::{hex, unhex};
+use talaria_link::pair::exchange::{Exchange, Side};
+use talaria_link::pair::link::PairLink;
 
 pub struct Answer {
     pub status: u16,
@@ -82,15 +86,15 @@ pub fn tcp(port: u16) -> TcpStream {
 /// A TLS connection to the app port under a key of its own.
 pub struct Raw {
     pub tls: StreamOwned<ClientConnection, TcpStream>,
-    pub identity: DeviceIdentity,
+    pub identity: Arc<DeviceIdentity>,
 }
 
 impl Raw {
     pub fn connect(port: u16) -> Self {
-        Self::with(port, DeviceIdentity::generate().unwrap())
+        Self::with(port, Arc::new(DeviceIdentity::generate().unwrap()))
     }
 
-    pub fn with(port: u16, identity: DeviceIdentity) -> Self {
+    pub fn with(port: u16, identity: Arc<DeviceIdentity>) -> Self {
         let trust = Trust::new();
         trust.set_open(true);
         let config = client_config(&identity, &trust).unwrap();
@@ -121,4 +125,27 @@ impl Raw {
     pub fn engine_key(&self) -> PublicKey {
         public_key_of(&self.tls.conn.peer_certificates().unwrap()[0]).unwrap()
     }
+}
+
+/// Pairs a device of the test's own with the code `link` shows, and returns its identity.
+pub fn pair(link: &str) -> Arc<DeviceIdentity> {
+    let link = PairLink::read(link).unwrap();
+    let mut raw = Raw::connect(link.port);
+    let exchange = Exchange::start(Side::Companion, &link.secret);
+    let start = json!({
+        "step": "start", "by": "qr", "sandbox": false, "spake": hex(exchange.message()),
+    });
+    let reply = raw.ask("POST", "/pair", &start.to_string()).unwrap();
+    let reply: Value = serde_json::from_str(&reply.body).unwrap();
+    let theirs = unhex(reply["spake"].as_str().unwrap()).unwrap();
+    let engine = raw.engine_key();
+    let shared = exchange
+        .finish(&theirs, &raw.identity.public_key(), &engine)
+        .unwrap();
+    let finish = json!({
+        "step": "finish", "proof": hex(&shared.proof(Side::Companion)), "name": "Test device",
+    });
+    let done = raw.ask("POST", "/pair", &finish.to_string()).unwrap();
+    assert_eq!(done.status, 200, "{}", done.body);
+    raw.identity
 }

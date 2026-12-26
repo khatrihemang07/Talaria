@@ -157,8 +157,12 @@ fn file(inner: &Inner, path: &str) -> Response<Reply> {
     }
 }
 
-/// What a browser calls itself, from what it says it runs on.
-fn browser_name(agent: &str) -> &'static str {
+/// What a browser calls itself, from what it says it runs on. `touch` is the page saying the
+/// screen is touched: an iPad's Safari claims to be a Mac.
+fn browser_name(agent: &str, touch: bool) -> &'static str {
+    if touch && agent.contains("Macintosh") {
+        return "iPad browser";
+    }
     [
         ("iPad", "iPad browser"),
         ("iPhone", "iPhone browser"),
@@ -177,11 +181,13 @@ fn browser_name(agent: &str) -> &'static str {
 struct Offer {
     secret: Option<String>,
     code: Option<String>,
+    touch: Option<bool>,
 }
 
 async fn pair(inner: Arc<Inner>, request: Request<Incoming>) -> Response<Reply> {
-    let agent = text(request.headers(), &header::USER_AGENT).unwrap_or_default();
-    let name = browser_name(agent);
+    let agent = text(request.headers(), &header::USER_AGENT)
+        .unwrap_or_default()
+        .to_owned();
     let serial = {
         let state = inner.state();
         state
@@ -212,6 +218,7 @@ async fn pair(inner: Arc<Inner>, request: Request<Incoming>) -> Response<Reply> 
         return reply::error(&app::gone());
     };
     let token = base64url(&token);
+    let name = browser_name(&agent, offer.touch == Some(true));
     let device = store::Device {
         id: hex(&id),
         name: name.into(),

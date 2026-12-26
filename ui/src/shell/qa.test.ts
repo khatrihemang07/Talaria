@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { dialog, places, renderApp, settle, waitingList } from '../test/render';
-import { actionsBelow, chromeScale, stacksHead } from './fit';
+import { actionsBelow, chromeScale } from './fit';
 
 type User = Awaited<ReturnType<typeof renderApp>>['user'];
 const settingsPane = async (user: User, name: string) => {
@@ -111,11 +111,6 @@ describe('as in the reference', () => {
 });
 
 describe('fitting large text into a phone', () => {
-  it('puts the count beside the buttons only when title and buttons do not share a line', () => {
-    expect(stacksHead({ available: 300, title: 208, inline: 0, tools: 96 })).toBe(true);
-    expect(stacksHead({ available: 330, title: 215, inline: 0, tools: 96 })).toBe(false);
-  });
-
   it("places every row's button the same way", () => {
     expect(actionsBelow(360, 1)).toBe(false);
     expect(actionsBelow(360, 1.3)).toBe(true);

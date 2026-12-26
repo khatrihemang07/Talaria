@@ -14,6 +14,8 @@
 
   async function undo() {
     if (!a.undo || !(await app.undoToken(a.undo))) return;
+    // The page reads itself again; wait for that, so the button has gone before focus is placed.
+    if (app.screen === 'activity') await app.activity.load();
     await tick();
     // The button has gone with what it undid.
     if (document.activeElement === document.body) {

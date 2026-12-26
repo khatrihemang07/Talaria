@@ -7,7 +7,7 @@ use hyper::{Method, StatusCode};
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode};
 
-use super::conn::{self, Conn};
+use super::conn::{self, Answer, Conn};
 use crate::Pace;
 use crate::net::address::Address;
 use crate::net::identity::{DeviceIdentity, PublicKey};
@@ -21,10 +21,11 @@ use crate::pair::link::PairLink;
 /// What a successful pairing gives.
 pub(crate) struct Paired {
     pub key: PublicKey,
+    /// What the engine calls this device.
+    pub id: Option<String>,
     pub name: String,
     pub addresses: Vec<String>,
     pub port: u16,
-    pub contract: String,
 }
 
 /// What this device offers and how it proves it.
@@ -119,7 +120,7 @@ impl Offer<'_> {
             Bytes::from(body.to_string())
         };
         let answered = tokio::time::timeout(self.pace.request, conn.send(method, path, body)).await;
-        let Ok(Ok((status, body))) = answered else {
+        let Ok(Ok(Answer { status, body, .. })) = answered else {
             return Err(gone());
         };
         if status == StatusCode::OK {
@@ -176,10 +177,10 @@ impl Offer<'_> {
         let addresses = serde_json::from_value(reply["addresses"].clone()).unwrap_or_default();
         Ok(Paired {
             key: engine,
+            id: reply["id"].as_str().map(str::to_owned),
             name: reply["name"].as_str().unwrap_or(&hello.name).to_owned(),
             addresses,
             port,
-            contract: hello.contract,
         })
     }
 }

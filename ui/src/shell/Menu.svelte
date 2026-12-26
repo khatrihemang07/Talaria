@@ -2,6 +2,7 @@
   import Icon from '../lib/design/Icon.svelte';
   import { type Layer, useApp } from './store.svelte';
   import Dialog from './Dialog.svelte';
+  import Toasts from './Toasts.svelte';
 
   let { layer }: { layer: Extract<Layer, { kind: 'menu' }> } = $props();
   const app = useApp();
@@ -28,4 +29,5 @@
       </button>
     {/each}
   </div>
+  {#if app.toastSheet === 'menu'}<Toasts inline />{/if}
 </Dialog>

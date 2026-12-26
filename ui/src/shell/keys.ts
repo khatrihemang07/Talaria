@@ -13,7 +13,7 @@ const within = (t: EventTarget | null, selector: string) =>
 const focusables = (root: Element | null) =>
   root
     ? [...root.querySelectorAll<HTMLElement>('button, input, select, textarea')].filter(
-        (x) => !x.matches(':disabled') && x.tabIndex >= 0 && !x.closest('[hidden]'),
+        (x) => !x.matches(':disabled') && x.tabIndex >= 0 && !x.closest('[hidden], [inert]'),
       )
     : [];
 

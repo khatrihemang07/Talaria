@@ -12,6 +12,8 @@ const SILENT: u8 = 1;
 const ARMED: u8 = 2;
 /// The next thing the Mac says is lost and the connection ends.
 const CUT_REPLY: u8 = 3;
+/// A new connection: its handshake passes, its first answer is lost.
+const LOSE_FIRST: u8 = 4;
 
 #[derive(Default)]
 struct Shared {
@@ -21,6 +23,7 @@ struct Shared {
     /// New connections are closed at once.
     refusing: AtomicBool,
     cut: AtomicUsize,
+    lose_next: AtomicBool,
 }
 
 pub struct Proxy {
@@ -39,18 +42,29 @@ impl Proxy {
                 if kept.refusing.load(Ordering::SeqCst) {
                     continue;
                 }
-                let wire = Arc::new(AtomicU8::new(if kept.silent.load(Ordering::SeqCst) {
+                let state = if kept.silent.load(Ordering::SeqCst) {
                     SILENT
+                } else if kept.lose_next.swap(false, Ordering::SeqCst) {
+                    LOSE_FIRST
                 } else {
                     PASSING
-                }));
+                };
+                let wire = Arc::new(AtomicU8::new(state));
                 kept.wires.lock().unwrap().push(wire.clone());
                 let target = SocketAddr::from(([127, 0, 0, 1], to));
                 let Ok(to) = TcpStream::connect(target) else {
                     continue;
                 };
-                pump(&from, &to, wire.clone(), kept.clone(), false);
-                pump(&to, &from, wire, kept.clone(), true);
+                let spoken = Arc::new(AtomicBool::new(false));
+                pump(
+                    &from,
+                    &to,
+                    wire.clone(),
+                    kept.clone(),
+                    false,
+                    spoken.clone(),
+                );
+                pump(&to, &from, wire, kept.clone(), true, spoken);
             }
         });
         Self { port, shared }
@@ -88,6 +102,11 @@ impl Proxy {
         self.set(ARMED);
     }
 
+    /// The first answer on the next connection is lost, after the Mac has sent it.
+    pub fn lose_first_answer(&self) {
+        self.shared.lose_next.store(true, Ordering::SeqCst);
+    }
+
     /// Whether new connections are turned away.
     pub fn refuse(&self, on: bool) {
         self.shared.refusing.store(on, Ordering::SeqCst);
@@ -105,15 +124,29 @@ fn pump(
     wire: Arc<AtomicU8>,
     shared: Arc<Shared>,
     from_mac: bool,
+    spoken: Arc<AtomicBool>,
 ) {
     let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
     std::thread::spawn(move || {
         let mut buffer = [0; 4096];
+        // In TLS 1.3 the Mac's handshake follows the phone's first words; anything it says
+        // after the phone has spoken again is an answer.
+        let mut said = 0;
         while let Ok(read @ 1..) = from.read(&mut buffer) {
             if !from_mac {
                 let _ = wire.compare_exchange(ARMED, CUT_REPLY, Ordering::SeqCst, Ordering::SeqCst);
             }
+            if !from_mac {
+                said += 1;
+                if said == 2 {
+                    spoken.store(true, Ordering::SeqCst);
+                }
+            }
             match wire.load(Ordering::SeqCst) {
+                LOSE_FIRST if from_mac && spoken.load(Ordering::SeqCst) => {
+                    shared.cut.fetch_add(1, Ordering::SeqCst);
+                    break;
+                }
                 SILENT => {}
                 CUT_REPLY if from_mac => {
                     shared.cut.fetch_add(1, Ordering::SeqCst);

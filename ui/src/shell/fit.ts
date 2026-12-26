@@ -1,12 +1,5 @@
 /** Decisions about fitting a narrow screen with large system text, where CSS alone cannot tell. */
 
-const GAP = 8;
-
-/** Whether the header's title (with anything beside it) and its buttons need two lines. */
-export function stacksHead(w: { available: number; title: number; inline: number; tools: number }) {
-  return w.title + (w.inline ? w.inline + GAP : 0) + GAP + w.tools > w.available;
-}
-
 /** Narrower than this, in unzoomed pixels, a waiting row's button goes under its words. */
 const ROOM_BESIDE = 340;
 export const actionsBelow = (width: number, zoom: number) => width / zoom < ROOM_BESIDE;

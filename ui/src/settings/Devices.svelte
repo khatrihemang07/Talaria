@@ -5,26 +5,33 @@
   import Switch from '../lib/design/Switch.svelte';
   import { whenSeen } from '../shell/dates';
   import { SETTING } from '../shell/setting-names';
+  import { PROBLEMS } from '../shell/tailscale';
   import { useApp } from '../shell/store.svelte';
   import Row from './Row.svelte';
 
   const app = useApp();
   const devices = app.devices;
   const unconnected = $derived(app.device.role === 'none' || app.device.role === 'samples');
-  const view = $derived(devices.view);
-  const mac = $derived(app.remote ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
-  const link = $derived(app.offline ? 'Not answering.' : app.remote ? 'Connected.' : 'This device.');
+  /** While the Mac is away a list never read is still shown, as the Mac and what is off. */
+  const view = $derived(
+    devices.view ??
+      (app.offline
+        ? { devices: [], browser: { enabled: false, state: 'off' as const, address: null } }
+        : null),
+  );
+  const mac = $derived(app.isCompanion ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
+  const link = $derived(app.offline ? 'Not answering.' : app.isCompanion ? 'Connected.' : 'This device.');
 
   const seen = (d: PairedDevice) => {
     if (d.current) return 'This device';
     if (d.connected) return 'Connected now';
-    return d.lastSeen ? `Last seen ${whenSeen(d.lastSeen, app.now.date)}` : 'Not seen yet';
+    return d.lastSeen ? `Last seen ${whenSeen(d.lastSeen)}` : 'Not seen yet';
   };
   const access = $derived.by(() => {
     const b = view?.browser;
     if (!b?.enabled) return 'For an iPad or another computer. Needs Tailscale.';
     if (b.state === 'ready') return `Private address on your Tailscale network: ${b.address}`;
-    return 'Not working yet. Choose Add a device, then iPad or browser, to see why.';
+    return PROBLEMS[b.state][1];
   });
 
   function connect() {
@@ -68,7 +75,7 @@
       <div class="set device">
         <span class="tile grey" aria-hidden="true"><Icon name={d.kind === 'android' ? 'phone' : 'tablet'} /></span>
         <div class="l"><b>{d.name}</b><small>{d.kind === 'android' ? 'Android phone' : 'Browser'}. {seen(d)}</small></div>
-        <button type="button" class="btn danger" aria-label="Remove {d.name}" disabled={app.offline} onclick={() => devices.remove(d)}>Remove</button>
+        <button type="button" class="btn danger" aria-label="Remove {d.name}" data-f="remove-{d.id}" disabled={app.offline} onclick={() => devices.remove(d)}>Remove</button>
       </div>
     {/each}
   </div>
@@ -76,9 +83,9 @@
     <div class="set" data-set={SETTING.addDevice}>
       <div class="l">
         <b>{view.devices.length ? 'Add another device' : 'Use Talaria on your phone or iPad'}</b>
-        <small>Devices see and change what is on {app.remote ? mac : 'this Mac'} while it is awake.</small>
+        <small>Devices see and change what is on {app.isCompanion ? mac : 'this Mac'} while it is awake.</small>
       </div>
-      <button type="button" class="btn" class:primary={!view.devices.length} disabled={app.offline} onclick={() => devices.add()}>Add a device</button>
+      <button type="button" class="btn" class:primary={!view.devices.length} data-f="adddevice" disabled={app.offline} onclick={() => devices.add()}>Add a device</button>
     </div>
   </div>
   <div class="group">

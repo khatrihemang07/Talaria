@@ -57,6 +57,29 @@
   white-space: nowrap;
   margin-right: auto;
 }
+/* The open item, and beside it the ones a finger can turn to. */
+.pages {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.track {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.mbody.near {
+  position: absolute;
+  inset: 0;
+  left: 100%;
+  width: 100%;
+}
+.mbody.near.prev {
+  left: -100%;
+}
 .mbody {
   flex: 1 1 auto;
   min-height: 0;
@@ -234,6 +257,21 @@
   flex-direction: column;
   height: min(540px, 76vh);
 }
+/* A sheet's edge is a line: its wide shadow made every frame of a drag slow. */
+body.is-phone .dialog:is(.modal, .menu, .settings, .find) {
+  box-shadow: none;
+}
+body.is-phone :is(.modal, .menu) {
+  border-top: 1px solid var(--line);
+  will-change: transform;
+}
+body.is-phone .track {
+  will-change: transform;
+}
+/* These bring their own way of coming and going: see motion.ts. */
+.dialog.own {
+  animation: none;
+}
 .cin {
   display: flex;
   align-items: center;
@@ -266,8 +304,10 @@
   font-weight: 650;
   white-space: nowrap;
 }
-.crumb:hover {
-  background: var(--sel);
+@media (hover: hover) and (pointer: fine) {
+  .crumb:hover {
+    background: var(--sel);
+  }
 }
 .csec {
   font-size: 13px;
@@ -308,8 +348,10 @@
   padding: 4px 12px;
   border-radius: 8px;
 }
-.res:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .res:hover {
+    background: var(--hover);
+  }
 }
 .res[aria-selected="true"] {
   background: var(--sel);
@@ -333,26 +375,38 @@
 .toasts {
   position: fixed;
   z-index: 40;
-  left: calc(var(--sw, 0px) + 16px);
-  bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(520px, calc(100vw - 32px));
+  left: var(--sw, 0px);
+  right: 0;
+  display: grid;
+  justify-items: center;
+  padding: 0 16px;
   pointer-events: none;
 }
+/* In a dialog it takes its own room, over nothing. */
+.toasts.inline {
+  position: static;
+  flex: none;
+  padding: 0 12px;
+}
+.toasts.inline:not(:empty) {
+  padding-top: 4px;
+  padding-bottom: 12px;
+}
 .toast {
+  grid-area: 1 / 1;
+  max-width: min(520px, 100%);
   pointer-events: auto;
+  touch-action: none;
   background: var(--toast);
   color: var(--on-toast);
+  border: 1px solid var(--toast-line);
   border-radius: 12px;
   min-height: 44px;
   padding: 4px 6px 4px 14px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: var(--shadow-s);
-  animation: fade 0.16s;
+  box-shadow: var(--toast-shadow);
   font-weight: 500;
   font-size: 14px;
 }
@@ -370,4 +424,24 @@
 }
 .toast button:focus-visible {
   outline-color: var(--toast-act);
+}
+.toast .dismiss {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--on-toast);
+}
+.toast .dismiss svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 1100px), (pointer: coarse) {
+  .toast .dismiss {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }

@@ -17,8 +17,10 @@
   flex-direction: column;
   gap: 2px;
 }
-.snav .nav:hover {
-  background: var(--side-hover);
+@media (hover: hover) and (pointer: fine) {
+  .snav .nav:hover {
+    background: var(--side-hover);
+  }
 }
 .snav .nav[aria-current="page"] {
   background: var(--sel);
@@ -51,6 +53,7 @@
   font-size: 20px;
 }
 .sbody {
+  flex: 1;
   overflow: auto;
   padding: 4px 28px 32px;
   display: flex;
@@ -147,8 +150,10 @@
   text-align: center;
   transition: background-color 0.1s;
 }
-.tods button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .tods button:hover {
+    background: var(--hover);
+  }
 }
 .tods button[aria-checked="true"] {
   background: var(--sel);

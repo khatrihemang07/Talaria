@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use talaria_core::api::DEVICE_METHODS;
 use talaria_core::{AppError, Caller, Engine, ErrorCode};
 use talaria_link::{Link, LinkConfig, Pace, SystemAddresses, TailscaleCli};
 use tauri::{AssetResolver, Runtime};
@@ -52,11 +53,6 @@ impl EngineHost {
     }
 }
 
-/// The methods only the link can answer.
-fn is_about_devices(method: &str) -> bool {
-    method.starts_with("device") || method == "browser_access_set"
-}
-
 /// Why Devices has nothing to show.
 fn unavailable(why: &AppError) -> AppError {
     AppError {
@@ -71,7 +67,7 @@ impl Host for EngineHost {
         let caller = Caller::here(&self.engine);
         match &self.link {
             Ok(link) => link.dispatch(&caller, method, params),
-            Err(why) if is_about_devices(method) => Err(unavailable(why)),
+            Err(why) if DEVICE_METHODS.contains(&method) => Err(unavailable(why)),
             Err(_) => talaria_core::api::dispatch(&self.engine, &caller, method, params),
         }
     }

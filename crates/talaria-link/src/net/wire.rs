@@ -3,6 +3,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The header of a `/call` answer naming the contract it was made under: the module's for
+/// `module_query`, the engine's for anything else.
+pub const CONTRACT_HEADER: &str = "talaria-contract";
 /// The largest request body.
 pub const MOST_IN: usize = 1024 * 1024;
 /// The largest answer body.

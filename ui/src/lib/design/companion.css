@@ -28,11 +28,19 @@
 }
 
 /* Devices and the code for a new one. A QR code stays dark on white in both themes. */
+/* In ems, so large text puts Remove under the words instead of off the side. */
+.set.device {
+  flex-wrap: wrap;
+}
 .set.device .l {
+  flex: 1 1 7em;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-body.is-phone .set.device,
-body.is-phone .set:has(> .tile) {
+.set.device > .btn {
+  margin-left: auto;
+}
+body.is-phone .set:has(> .tile):not(.device) {
   flex-wrap: nowrap;
 }
 body.is-phone .set:has(> .tile) .l {
@@ -120,13 +128,44 @@ body.is-phone .set:has(> .tile) .l {
   width: auto;
   min-width: 0;
 }
+/* In ems, so that large text stacks them instead of cutting their words. */
 body.is-phone .afilters input.field {
   flex-basis: 100%;
 }
-body.is-phone .afilters select.field {
-  flex: 1 1 140px;
+.afilters select.field {
+  flex: 1 1 10em;
   min-width: 0;
-  max-width: none;
+  max-width: 100%;
+}
+body:not(.is-phone) .afilters select.field {
+  flex-grow: 0;
+}
+/* An entry's words come first: where there is no room beside them, time and Undo go under. */
+.activity {
+  flex-wrap: wrap;
+}
+.activity .item,
+.activity > .grow {
+  flex: 1 1 13em;
+}
+.activity > .btn {
+  margin-left: auto;
+}
+.activity .hit {
+  flex-wrap: wrap;
+}
+.activity .txt {
+  flex: 1 1 7em;
+  flex-wrap: wrap;
+}
+.activity .meta {
+  margin-left: auto;
+}
+.compactrow .activity .row .txt > span {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* Kept in place by the page itself, in every engine. */
 #scroll:has(.activitypage) {
@@ -140,8 +179,10 @@ body.is-phone .afilters select.field {
 .row.still {
   cursor: default;
 }
-.row.still:hover {
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  .row.still:hover {
+    background: none;
+  }
 }
 .row.still:active {
   filter: none;
@@ -153,10 +194,34 @@ body.is-phone .afilters select.field {
   margin-right: -12px;
   padding: 0;
 }
+/* The title is right beside it: the ring is drawn inside the button. */
+.head .backbtn:focus-visible {
+  outline-offset: -2px;
+}
+/* The search fields' clear cross, in the text colour instead of the engine's own blue. */
+.field[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  background:
+    linear-gradient(45deg, transparent 45%, var(--text2) 45% 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, var(--text2) 45% 55%, transparent 55%);
+}
 
 /* The way out stays in view while the middle scrolls, down to a phone on its side. */
 .adddlg > * {
   flex: none;
+}
+/* Large text: the two kinds of device wrap, and nothing runs off the side. */
+.adddlg .seg {
+  flex-wrap: wrap;
+}
+.adddlg .seg button {
+  flex: 1 1 auto;
+  white-space: normal;
+  text-align: center;
 }
 .adddlg > .actions {
   position: sticky;
@@ -172,5 +237,114 @@ body.is-phone .afilters select.field {
   .qr {
     width: 168px;
     height: 168px;
+  }
+}
+/* Beside the title only while it has room there, else under it. */
+body:not(.is-phone) .compactrow .activity .row .txt > span + span {
+  flex: 1 1 9em;
+}
+
+/* Off is flat grey, so nothing that cannot change looks as if it could. */
+.switch:disabled,
+.switch[aria-checked="true"]:disabled {
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: default;
+}
+.switch:disabled::after,
+.switch[aria-checked="true"]:disabled::after {
+  background: var(--ctl);
+  box-shadow: none;
+}
+.seg button:disabled {
+  color: var(--text2);
+  background: none;
+  cursor: default;
+}
+.seg button[aria-checked="true"]:disabled {
+  background: var(--line);
+  box-shadow: none;
+}
+/* Read only, not disabled, so that a field being typed in keeps the focus. */
+.field[readonly],
+.field:disabled,
+.chip:disabled,
+.tods button:disabled {
+  background: var(--chip);
+  color: var(--text2);
+  cursor: default;
+}
+.tods button:disabled .art {
+  filter: grayscale(1);
+}
+
+/* A press still waiting for its answer. */
+button[aria-busy="true"]:not(.switch, :has(.spin))::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+/* A switch's knob turns instead; `rotate` leaves its position to `transform`. */
+.switch[aria-busy="true"]::after {
+  border: 2px solid var(--ctl);
+  border-right-color: transparent;
+  animation: turn 0.7s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::before,
+  .switch[aria-busy="true"]::after {
+    animation-duration: 0.7s !important;
+  }
+}
+
+/* On a phone these follow its cards and sheets. */
+body.is-phone .steps {
+  gap: 0;
+  align-self: stretch;
+}
+body.is-phone .steps li {
+  min-height: 56px;
+  padding: 8px 14px;
+}
+body.is-phone .banner {
+  border-radius: 18px;
+}
+body.is-phone .confirm.adddlg {
+  top: auto;
+  bottom: var(--keyboard);
+  left: 0;
+  right: 0;
+  transform: none;
+  width: auto;
+  max-height: calc(100dvh - var(--safe-top) - var(--keyboard) - 24px);
+  border-radius: 24px 24px 0 0;
+  border-top: 1px solid var(--line);
+  box-shadow: none;
+  padding: 0 16px calc(16px + var(--safe-bottom));
+}
+body.is-phone .adddlg > .actions {
+  bottom: calc(-16px - var(--safe-bottom));
+  margin-bottom: calc(-16px - var(--safe-bottom));
+  padding-bottom: calc(12px + var(--safe-bottom));
+}
+body.is-phone .adddlg > .actions .btn {
+  flex: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .seg button:not([aria-checked="true"]):disabled:hover {
+    background: none;
+  }
+  .chip:disabled:hover {
+    background: var(--chip);
   }
 }

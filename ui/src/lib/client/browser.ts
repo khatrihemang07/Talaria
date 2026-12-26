@@ -2,44 +2,43 @@
  * The interface served to a browser by the Mac itself: same-origin calls, a stream of changes and
  * pairing by cookie. Where there is no /hello this is the Sandbox's dev server instead.
  */
+import { DEFAULT_SETTINGS } from './defaults';
 import { type DeviceInfo, httpTransport, type Transport } from './transport';
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** Calls that change something, and so are numbered and never run twice. */
-const CHANGES = [
-  'module_act',
-  'undo',
-  'module_set_enabled',
-  'settings_set',
-  'module_setting_set',
-  'module_data_remove',
-  'device_pair_start',
-  'device_pair_cancel',
-  'device_remove',
-  'browser_access_set',
+/**
+ * Calls that change nothing. Every other one is numbered, so that a method nobody has listed here
+ * is still never run twice.
+ */
+export const READS = [
+  'engine_info',
+  'modules_list',
+  'settings_get',
+  'module_settings_get',
+  'home',
+  'module_query',
+  'activity_page',
+  'devices_list',
 ];
 const READ_WAIT = 10_000;
-const CHANGE_WAIT = 30_000;
+/** How long one go at a change is waited for before it is asked again. */
+const ANSWER_WAIT = 20_000;
+/** A change is given up only after this long without reaching the Mac. */
+const RETRY_FOR = 30_000;
 const RESEND_EVERY = 2000;
 const SILENCE = 25_000;
 const LONGEST_BACKOFF = 10_000;
 
 const THEME_KEY = 'talaria.ownTheme';
 const PAIRED_KEY = 'talaria.paired';
-const DEFAULTS = {
-  theme: 'system',
-  scene: 'follow',
-  sidebarWidth: 232,
-  sidebarCollapsed: false,
-  figuresCollapsed: false,
-  figuresOrder: [],
-  figuresHidden: [],
-  menuBarIcon: false,
-  openAtLogin: false,
-};
-
 const unreachable = { code: 'unreachable', message: 'Could not reach your Mac.' };
+/** Waited for long enough to ask again, which alone does not say the Mac was not reached. */
+const slow = { ...unreachable };
+const missed = (error: unknown) => error === unreachable || error === slow;
+/** The Mac's 202: the change under this number is still running. */
+const PENDING = Symbol('still running');
+
 const unconfirmed = {
   code: 'unconfirmed',
   message: 'Your Mac did not confirm this. Check before trying again.',
@@ -82,7 +81,7 @@ export function browserTransport(
   let authorised = true;
   let removed = false;
   let engineName: string | null = null;
-  let settings: Record<string, unknown> = DEFAULTS;
+  let settings: Record<string, unknown> = DEFAULT_SETTINGS;
   let dev: Transport | null = null;
   let found: Promise<void> | null = null;
   let changed: (() => void) | null = null;
@@ -90,6 +89,10 @@ export function browserTransport(
   const checking = new Set<() => void>();
   const silent = new Set<() => void>();
 
+  /**
+   * The Mac's answer, or `PENDING`. Its refusals are thrown; anything that is not from it (an
+   * empty 502 from a proxy, a page) is the same as no answer.
+   */
   async function request(url: string, body: unknown, wait: number): Promise<unknown> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), wait);
@@ -106,16 +109,24 @@ export function browserTransport(
             }),
         signal: abort.signal,
       });
-      const text = await response.text();
-      value = text ? JSON.parse(text) : {};
+      value = JSON.parse(await response.text());
     } catch {
-      // No answer, or one that is not from the engine (a proxy with nothing behind it).
-      throw unreachable;
+      throw abort.signal.aborted ? slow : unreachable;
     } finally {
       clearTimeout(timer);
     }
-    if (response.status === 401) lose();
-    if (!response.ok) throw value;
+    if (response.status === 202) return PENDING;
+    if (response.ok) return value;
+    const { code, message } = (value ?? {}) as { code?: unknown; message?: unknown };
+    if (typeof code !== 'string' || typeof message !== 'string') throw unreachable;
+    if (code === 'not_paired') lose();
+    throw value;
+  }
+
+  /** An answer that must be there now: only a change can be still running. */
+  async function answered(url: string, body: unknown): Promise<unknown> {
+    const value = await request(url, body, READ_WAIT);
+    if (value === PENDING) throw unreachable;
     return value;
   }
 
@@ -137,6 +148,12 @@ export function browserTransport(
         throw unreachable;
       }
       const answer = response.ok ? await response.json().catch(() => null) : null;
+      // Only an answer, or no such page, says this is not the Mac's link. A proxy with nothing
+      // behind it says neither.
+      if (!response.ok && response.status !== 404) {
+        found = null;
+        throw unreachable;
+      }
       if (answer?.product === 'talaria') engineName = answer.name;
       else if (__SANDBOX__)
         dev = httpTransport(fetcher as (i: string, n: RequestInit) => Promise<Response>);
@@ -149,9 +166,40 @@ export function browserTransport(
   }
 
   async function pair(body: { secret: string } | { code: string }) {
-    await request('/pair', body, READ_WAIT);
+    // An iPad's browser calls itself a Mac's: the touch screen tells them apart.
+    await answered('/pair', { ...body, touch: navigator.maxTouchPoints > 1 });
     authorised = true;
     removed = false;
+    listen();
+  }
+
+  let ready: Promise<void> | null = null;
+
+  /**
+   * Who is answering, and then the pairing the address asked for. Nothing else is asked before
+   * both are settled: a call without the cookie would answer 401 and undo the pairing.
+   */
+  async function settled(): Promise<void> {
+    await hello();
+    ready ??= (async () => {
+      if (dev || !secret) return;
+      const once = secret;
+      secret = null;
+      // A browser that is already signed in has no use for the link, used or not.
+      const signedIn = await answered('/call', { method: 'engine_info', params: null }).then(
+        () => true,
+        () => false,
+      );
+      if (signedIn) {
+        store(PAIRED_KEY, 'yes');
+        return;
+      }
+      await pair({ secret: once }).catch((error) => {
+        failure = (error as { message: string }).message;
+      });
+    })();
+    await ready;
+    // Listening that could not start while nothing answered starts now.
     listen();
   }
 
@@ -164,30 +212,40 @@ export function browserTransport(
     canPair: true,
   });
 
+  /** Asked under one number until the Mac says what became of it. */
   async function change(method: string, params: unknown): Promise<unknown> {
     const body = { request: requestNumber(), method, params };
-    const until = Date.now() + CHANGE_WAIT;
+    let until: number | null = null;
+    let waited = false;
     let told = false;
     for (;;) {
       try {
-        return await request('/call', body, CHANGE_WAIT);
+        const value = await request('/call', body, ANSWER_WAIT);
+        if (value !== PENDING) return value;
+        until = null;
+        waited = false;
       } catch (error) {
-        if (error !== unreachable) throw error;
-        if (!told) for (const listener of checking) listener();
-        told = true;
-        if (Date.now() + RESEND_EVERY >= until) throw unconfirmed;
-        await new Promise((resolve) => setTimeout(resolve, RESEND_EVERY));
+        if (!missed(error)) throw error;
+        // Lost, or slow and then not reached either: not merely taking its time.
+        if (!told && (error === unreachable || waited)) {
+          told = true;
+          for (const listener of checking) listener();
+        }
+        waited ||= error === slow;
+        until ??= Date.now() + RETRY_FOR;
+        if (Date.now() >= until) throw unconfirmed;
       }
+      await new Promise((resolve) => setTimeout(resolve, RESEND_EVERY));
     }
   }
 
   async function read(method: string, params: unknown): Promise<unknown> {
     const body = { method, params };
     try {
-      return await request('/call', body, READ_WAIT);
+      return await answered('/call', body);
     } catch (error) {
-      if (error !== unreachable) throw error;
-      return request('/call', body, READ_WAIT);
+      if (!missed(error)) throw error;
+      return answered('/call', body);
     }
   }
 
@@ -198,7 +256,7 @@ export function browserTransport(
   };
 
   async function send(method: string, params: unknown): Promise<unknown> {
-    await hello();
+    await settled();
     if (dev) return dev.send(method, params);
     if (method === 'settings_get') {
       return withOwnTheme(authorised ? await read(method, params) : settings);
@@ -209,7 +267,7 @@ export function browserTransport(
       if (!Object.keys(patch).length) return withOwnTheme(settings);
       return withOwnTheme(await change(method, { patch }));
     }
-    const value = await (CHANGES.includes(method) ? change : read)(method, params);
+    const value = await (READS.includes(method) ? read : change)(method, params);
     store(PAIRED_KEY, 'yes');
     return value;
   }
@@ -288,17 +346,11 @@ export function browserTransport(
 
   return {
     async device() {
-      await hello();
-      if (dev) return dev.device();
-      if (secret) {
-        const once = secret;
-        secret = null;
-        await pair({ secret: once }).catch((error) => {
-          authorised = false;
-          failure = (error as { message: string }).message;
-        });
-      }
-      return info();
+      // A Mac that does not answer changes nothing about what this browser is.
+      await settled().catch((error) => {
+        if (!missed(error)) throw error;
+      });
+      return dev ? dev.device() : info();
     },
     send,
     pair: {
@@ -333,7 +385,7 @@ export function browserTransport(
       changed = onChange;
       // The dev server has no stream: it is asked again when the window is focused.
       window.addEventListener('focus', onChange);
-      void hello().then(listen, () => {});
+      void settled().then(listen, () => {});
       return () => {
         window.removeEventListener('focus', onChange);
         changed = null;

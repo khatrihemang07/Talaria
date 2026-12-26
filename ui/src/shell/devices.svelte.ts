@@ -1,4 +1,5 @@
 /** Settings, Devices: what the engine says about paired devices, and the code being shown. */
+import { tick } from 'svelte';
 import type { DeviceKind, DevicesView, PairedDevice } from '../lib/client/bindings';
 import { type App, type Layer, messageOf } from './store.svelte';
 
@@ -53,6 +54,12 @@ export class DevicesController {
     this.#known = new Set(this.view?.devices.map((d) => d.id));
     this.until = 0;
     this.#adding = this.app.open({ kind: 'adddevice' });
+    // Opened from the command menu there is nothing behind to go back to but this button.
+    const back = this.#adding.back;
+    this.#adding.returnFocus = () => {
+      const button = document.querySelector<HTMLElement>('[data-f="adddevice"]');
+      (button ?? back)?.focus({ preventScroll: true });
+    };
     await this.start(this.kind);
   }
 
@@ -90,17 +97,27 @@ export class DevicesController {
       `Remove ${device.name}?`,
       device.current
         ? 'This device loses access at once and its saved copy is erased. You can pair it again later.'
-        : 'It loses access at once. Its saved copy is erased the next time it tries to connect.',
+        : device.kind === 'browser'
+          ? 'It loses access at once.'
+          : 'It loses access at once. Its saved copy is erased the next time it tries to connect.',
       'Remove',
       () => void this.#remove(device.id),
     );
   }
 
   async #remove(id: string) {
+    const at = this.view?.devices.findIndex((d) => d.id === id) ?? 0;
     await this.#change(async () => {
       this.#took(await this.app.client.call('device_remove', { id }));
       await this.app.refresh();
     });
+    await tick();
+    // The row and its button have gone, or the toast that undid it.
+    const active = document.activeElement;
+    if (active && active !== document.body && active.getAttribute('role') !== 'dialog') return;
+    const next = this.view?.devices[at];
+    const target = next ? `[data-f="remove-${next.id}"]` : '[data-f="adddevice"]';
+    document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }
 
   #change(run: () => Promise<void>) {

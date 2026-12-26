@@ -1,16 +1,19 @@
 //! The engine side of the link: listeners, routes, pairing, the device store, browser access.
 
 mod app;
+mod gate;
 mod reply;
 mod serve;
 mod showing;
 mod store;
 mod tail;
+mod unread;
 mod web;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,16 +26,17 @@ use talaria_core::{
     Note, PairedDevice, PairingCode, api,
 };
 use tokio::runtime::{Handle, Runtime};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::watch;
 
-use crate::net::identity::DeviceIdentity;
+use crate::net::identity::{DeviceIdentity, PublicKey};
 use crate::net::tls::{self, Trust};
 use crate::net::wire::{self, Hello};
 use crate::net::{address::Address, hex, random};
 use crate::pair::{code, link, qr};
 use crate::{Addresses, Pace, Tailscale, WebFiles};
-use serve::{Kind, Listening, MOST_CONNECTIONS, MOST_STRANGERS};
-use showing::{Slot, Try};
+use gate::Gate;
+use serve::{Kind, Listening};
+use showing::{Codes, Try};
 use store::Store;
 
 /// What the host tells the link.
@@ -62,7 +66,7 @@ pub(crate) type Listeners = Arc<Mutex<Vec<Listener>>>;
 
 struct State {
     store: Store,
-    code: Slot,
+    code: Codes,
     app: Option<Listening>,
     browser: Option<Listening>,
     browsers: BrowserState,
@@ -81,6 +85,9 @@ struct Inner {
     trust: Trust,
     tls: Arc<ServerConfig>,
     boot: String,
+    /// The engine's contract, and each module's by id. They do not change while it runs.
+    contract: String,
+    contracts: HashMap<String, String>,
     handle: Handle,
     state: Mutex<State>,
     /// Counts changes, for the change streams.
@@ -88,13 +95,25 @@ struct Inner {
     /// Counts removals.
     revoked: watch::Sender<u64>,
     stopping: watch::Sender<bool>,
-    slots: Arc<Semaphore>,
-    strangers: Arc<Semaphore>,
+    gate: Arc<Gate>,
+    /// Connections open now.
+    connections: AtomicUsize,
+    /// Changes under way, by device and request number.
+    running: Mutex<HashSet<(String, String)>>,
     /// Wakes the thread that calls the host back.
     notify: mpsc::Sender<()>,
     listeners: Listeners,
     /// One run of Tailscale at a time.
     tailscale: Mutex<()>,
+}
+
+/// Counts one open connection for as long as it lives.
+struct Connection<'a>(&'a AtomicUsize);
+
+impl Drop for Connection<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// The listeners, routes and paired devices of an engine.
@@ -146,6 +165,12 @@ impl Link {
             .build()
             .map_err(|e| internal(START_FAILED, e))?;
         let boot = random::<16>().ok_or_else(|| internal(START_FAILED, "no randomness"))?;
+        let contract = engine.info().contract;
+        let contracts = engine
+            .modules()
+            .into_iter()
+            .map(|m| (m.id, m.contract))
+            .collect();
         let listeners = Listeners::default();
         let inner = Arc::new(Inner {
             engine,
@@ -153,10 +178,12 @@ impl Link {
             trust,
             tls,
             boot: hex(&boot),
+            contract,
+            contracts,
             handle: runtime.handle().clone(),
             state: Mutex::new(State {
                 store,
-                code: Slot::default(),
+                code: Codes::default(),
                 app: None,
                 browser: None,
                 browsers: BrowserState::Off,
@@ -167,14 +194,20 @@ impl Link {
             signal: watch::channel(0).0,
             revoked: watch::channel(0).0,
             stopping: watch::channel(false).0,
-            slots: Arc::new(Semaphore::new(MOST_CONNECTIONS)),
-            strangers: Arc::new(Semaphore::new(MOST_STRANGERS)),
+            gate: Arc::default(),
+            connections: AtomicUsize::new(0),
+            running: Mutex::default(),
             notify: caller_back(listeners.clone()),
             listeners,
             tailscale: Mutex::new(()),
             config,
         });
         inner.reconcile(&mut inner.state());
+        // Any told just before Talaria quit still have their time.
+        let grace = inner.told_grace();
+        if inner.state().store.has_waiting(now_millis(), grace) {
+            inner.reconcile_after_grace();
+        }
         // Tailscale can take a while to answer; the app does not wait for it to open.
         let browsers = inner.clone();
         inner
@@ -231,7 +264,7 @@ impl Link {
         }
         // Wait for the connections to let go, so the engine can be opened again.
         let end = Instant::now() + Duration::from_secs(2);
-        while self.inner.slots.available_permits() < MOST_CONNECTIONS && Instant::now() < end {
+        while self.inner.connections.load(Ordering::SeqCst) > 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -268,6 +301,12 @@ struct SetAccess {
 #[serde(deny_unknown_fields)]
 struct Nothing {}
 
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -295,6 +334,20 @@ fn utc(seconds: u64) -> String {
     )
 }
 
+/// Why browsers cannot connect, if they cannot.
+fn unready(state: BrowserState) -> Option<&'static str> {
+    match state {
+        BrowserState::Off | BrowserState::Ready => None,
+        BrowserState::NotInstalled => Some("Tailscale is not installed on this Mac."),
+        BrowserState::SignedOut => Some("Tailscale is signed out on this Mac."),
+        BrowserState::NoCertificates => {
+            Some("HTTPS certificates are off for your Tailscale network.")
+        }
+        BrowserState::PortInUse => Some("The port Talaria serves browsers on is already in use."),
+        BrowserState::Failed => Some("Tailscale could not serve Talaria."),
+    }
+}
+
 fn note(kind: &str, title: &str, detail: &str) -> Note {
     Note {
         kind: kind.into(),
@@ -310,6 +363,39 @@ impl Inner {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn connection(&self) -> Connection<'_> {
+        self.connections.fetch_add(1, Ordering::SeqCst);
+        Connection(&self.connections)
+    }
+
+    /// A removed device has been sent the answer saying so.
+    fn told(self: &Arc<Self>, key: &PublicKey) {
+        let first = self.state().store.told(key, now_millis());
+        if first {
+            self.reconcile_after_grace();
+        }
+    }
+
+    /// How long after being told a removed device may still ask, in milliseconds.
+    fn told_grace(&self) -> u64 {
+        u64::try_from(self.config.pace.told_grace.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Looks again, once those just told have had their time to ask again.
+    fn reconcile_after_grace(self: &Arc<Self>) {
+        // A little over, so the clock has surely passed the moment.
+        let wait = self.config.pace.told_grace + Duration::from_millis(100);
+        let inner = self.clone();
+        self.handle.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                inner.reconcile(&mut inner.state());
+                inner.tell();
+            })
+            .await;
+        });
+    }
+
     /// Tells the change streams and the host.
     fn tell(&self) {
         self.signal.send_modify(|n| *n += 1);
@@ -317,7 +403,8 @@ impl Inner {
     }
 
     /// Makes TLS trust and the app listener match the store and the code. The listener runs
-    /// only while an Android device is paired or an Android code shows.
+    /// only while an Android device is paired, a removed one has yet to hear of it, or an
+    /// Android code shows.
     fn reconcile(self: &Arc<Self>, state: &mut State) {
         self.reconcile_then(state, true);
     }
@@ -328,7 +415,9 @@ impl Inner {
         let showing = state.code.current_for(DeviceKind::Android).is_some();
         self.trust.replace(state.store.keys());
         self.trust.set_open(showing);
-        let wanted = !state.stopped && (showing || state.store.has_android());
+        let waiting =
+            state.store.has_android() || state.store.has_waiting(now_millis(), self.told_grace());
+        let wanted = !state.stopped && (showing || waiting);
         if !wanted {
             if let Some(listening) = state.app.take() {
                 listening.close(false, wait);
@@ -343,9 +432,11 @@ impl Inner {
                 .collect();
             state.app = serve::bind(Ipv4Addr::UNSPECIFIED, &ports)
                 .and_then(|l| serve::listen(self, l, Kind::App));
-            if let Some(port) = state.app.as_ref().map(|a| a.port) {
-                state.store.set_app_port(port);
-            }
+        }
+        // A port other than the usual one is worth keeping only while a device knows of it.
+        let kept = state.app.as_ref().map(|a| a.port).filter(|_| waiting);
+        if !state.stopped {
+            state.store.set_app_port(kept);
         }
     }
 
@@ -598,15 +689,28 @@ impl Inner {
         result
     }
 
+    /// The choice is stored whatever happens next; its entry says whether browsers can
+    /// connect.
     fn set_access(self: &Arc<Self>, caller: &Caller, enabled: bool) -> Result<(), AppError> {
         let detail = if enabled { "Turned on" } else { "Turned off" };
         let changed = note("browser_access", "Browser access", detail);
-        self.engine.recorded(caller, changed, || {
-            self.state().store.set_browser_access(enabled)
-        })?;
-        self.refresh_browser(!enabled);
+        let result = self.engine.recorded(caller, changed, || {
+            self.state().store.set_browser_access(enabled)?;
+            self.refresh_browser(!enabled);
+            let state = self.state().browsers;
+            match unready(state).filter(|_| enabled) {
+                // Not the caller's doing, so the entry is kept as failed.
+                Some(why) => Err(AppError::new(ErrorCode::Io, why)),
+                None => Ok(()),
+            }
+        });
         self.tell();
-        Ok(())
+        // Browsers not being served is in the view; only a choice not stored is an error.
+        if self.state().store.browser_access() == enabled {
+            Ok(())
+        } else {
+            result
+        }
     }
 
     fn pairing_text(&self, state: &State) -> Option<String> {

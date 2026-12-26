@@ -33,9 +33,12 @@ export function localNow(now = new Date()) {
 export const dayBefore = (iso: string) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
-/** "today at 10:20", "yesterday at 18:05", "Tue 22 Dec". */
-export function whenSeen(at: string, today: string): string {
-  const [date = '', time = ''] = at.split('T');
+/** A UTC moment on this device's clock: "today at 10:20", "yesterday at 18:05", "Tue 22 Dec". */
+export function whenSeen(utc: string, now = new Date()): string {
+  const moment = new Date(utc);
+  if (Number.isNaN(moment.getTime())) return utc;
+  const { date, time } = localNow(moment);
+  const today = localNow(now).date;
   if (date === today) return `today at ${time}`;
   if (date === dayBefore(today)) return `yesterday at ${time}`;
   return shortDate(date);

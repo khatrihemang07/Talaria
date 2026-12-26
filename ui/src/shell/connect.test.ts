@@ -9,7 +9,13 @@ const web = { platform: 'web', name: 'This browser', role: 'none', canPair: true
 const names = () =>
   within(places())
     .getAllByRole('button')
-    .map((b) => b.textContent?.trim().replace(/\d+$/, '').trim());
+    // A tab's badge comes before its name, a sidebar's count after it.
+    .map((b) =>
+      b.textContent
+        ?.trim()
+        .replace(/^\d+|\d+$/g, '')
+        .trim(),
+    );
 const title = () => screen.queryByRole('heading', { name: 'Connect to your Mac' });
 
 describe('a phone that is not connected', () => {
@@ -72,6 +78,17 @@ describe('a phone that is not connected', () => {
       screen.getByText(`This device was removed from ${MAC}. Its saved copy has been erased.`),
     ).toBeTruthy();
     expect(names()).toEqual(['Home', 'More']);
+  });
+});
+
+describe('connecting from the keyboard', () => {
+  it('leaves the focus on Home once the code has connected', async () => {
+    const { user } = await renderApp({ device: web }, 800);
+    await user.type(screen.getByRole('textbox', { name: 'Code' }), '48210937{Enter}');
+    expect(await screen.findByText(`Connected to ${MAC}.`)).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(places()).getByRole('button', { name: /Home/ })),
+    );
   });
 });
 

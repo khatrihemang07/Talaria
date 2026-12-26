@@ -35,7 +35,7 @@ export type Client = {
   saved<M extends keyof Api>(
     method: M,
     params: Api[M]['params'],
-  ): Promise<{ value: Api[M]['result']; at: number } | null>;
+  ): Promise<Saved<Api[M]['result']> | null>;
   pair: PairControls | null;
   /** A change's answer was lost and is being asked for again. Returns a stop function. */
   onChecking(listener: () => void): () => void;

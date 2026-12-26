@@ -58,8 +58,9 @@
     (app.home?.waiting ?? []).filter((w) => place === 'home' || w.item.module === place).length;
 </script>
 
-<aside id="side" aria-label="Sidebar">
-  <div class="stop" class:host={app.host && app.mac} data-tauri-drag-region>
+<!-- Everything here that is not a control drags the window. -->
+<aside id="side" aria-label="Sidebar" data-tauri-drag-region="deep">
+  <div class="stop" class:host={app.host && app.mac}>
     <button
       type="button"
       class="ibtn"

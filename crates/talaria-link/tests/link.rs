@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use common::proxy::Proxy;
 use common::raw::Raw;
-use common::{Mac, Phone, act, list, pace};
+use common::{Mac, MacSetup, Phone, act, list, pace};
 use serde_json::{Value, json};
 use talaria_core::ErrorCode;
 
@@ -305,19 +305,31 @@ fn the_saved_copy_is_read_while_the_mac_is_away_and_only_with_its_key() {
 }
 
 #[test]
-fn a_new_module_contract_drops_what_that_module_said() {
+fn a_changed_contract_drops_nothing_and_each_copy_says_what_it_was_read_under() {
     let mut mac = Mac::new();
     let phone = Phone::paired(&mac);
     phone.call("modules_list", Value::Null).unwrap();
     phone.list().unwrap();
+    let info = phone.call("engine_info", Value::Null).unwrap();
     phone.call("home", Value::Null).unwrap();
     mac.link.stop();
     phone.wait("the Mac going", |c| !c.status().reachable);
     mac.contract = "v2";
     mac.restart();
-    phone.wait("the drop", |c| c.saved("module_query", list()).is_none());
-    // What is not the module's stays.
-    assert!(phone.companion.saved("home", Value::Null).is_some());
+    // Followed again, which asks the Mac nothing on the interface's behalf.
+    phone.wait_reachable();
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+    let saved = |method: &str, params: Value| phone.companion.saved(method, params).unwrap();
+    let module = saved("module_query", list());
+    assert_eq!(module.contract, "v1");
+    let modules = saved("modules_list", Value::Null);
+    assert_eq!(modules.value[0]["contract"], "v1");
+    let home = saved("home", Value::Null);
+    assert_eq!(Value::String(home.contract), info["contract"]);
+
+    // Asked for again, the answer read now takes the old one's place.
+    phone.list().unwrap();
+    assert_eq!(saved("module_query", list()).contract, "v2");
 }
 
 #[test]
@@ -349,14 +361,256 @@ fn what_is_too_large_is_refused_in_both_directions() {
 }
 
 #[test]
-fn only_so_many_connections_are_taken() {
+fn unpaired_devices_get_only_a_few_places() {
     let mac = Mac::new();
     let (link, _) = mac.show_code();
     let port = Mac::port(&link);
-    // Eight strangers may be connected at once.
-    let mut held: Vec<Raw> = (0..8).map(|_| Raw::connect(port)).collect();
+    // Four at once from one address.
+    let mut held: Vec<Raw> = (0..4).map(|_| Raw::connect(port)).collect();
     for raw in &mut held {
         assert_eq!(raw.ask("GET", "/hello", "").unwrap().status, 200);
     }
     assert!(Raw::connect(port).ask("GET", "/hello", "").is_none());
+}
+
+#[test]
+fn a_paired_device_gets_through_while_a_hundred_unknown_sockets_sit_open() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let (link, _) = mac.show_code();
+    let port = Mac::port(&link);
+    // Half never start TLS; the others do, with keys nobody knows.
+    let silent: Vec<_> = (0..50).map(|_| common::raw::tcp(port)).collect();
+    let mut strangers: Vec<Raw> = (0..50).map(|_| Raw::connect(port)).collect();
+    for stranger in &mut strangers {
+        let _ = stranger.ask("GET", "/hello", "");
+    }
+    for n in 0..3 {
+        phone.companion.network_changed();
+        phone.add("milk").unwrap();
+        assert_eq!(added(&mac), n + 1);
+    }
+    drop((silent, strangers));
+}
+
+/// Pace that leaves quiet connections open while a test fills the places.
+fn unhurried() -> talaria_link::Pace {
+    let mut unhurried = pace();
+    unhurried.request = Duration::from_secs(20);
+    unhurried
+}
+
+#[test]
+fn paired_devices_have_sixty_four_places() {
+    let mac = Mac::with(MacSetup {
+        pace: unhurried(),
+        ..MacSetup::default()
+    });
+    let (link, _) = mac.show_code();
+    let port = Mac::port(&link);
+    let identity = common::raw::pair(&link);
+    let connect = || {
+        let mut raw = Raw::with(port, identity.clone());
+        let answered = raw.ask("GET", "/hello", "").is_some();
+        answered.then_some(raw)
+    };
+    let mut held: Vec<Raw> = (0..64).filter_map(|_| connect()).collect();
+    assert_eq!(held.len(), 64);
+    assert!(connect().is_none());
+    // A place given up is taken again.
+    held.pop();
+    let end = Instant::now() + Duration::from_secs(5);
+    while connect().is_none() {
+        assert!(Instant::now() < end, "the place never came free");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_body_that_stops_coming_is_given_up() {
+    let mut brief = pace();
+    brief.request = Duration::from_millis(300);
+    let mac = Mac::with(MacSetup {
+        pace: brief,
+        ..MacSetup::default()
+    });
+    let (link, _) = mac.show_code();
+    let identity = common::raw::pair(&link);
+    let mut raw = Raw::with(Mac::port(&link), identity);
+    let started = Instant::now();
+    raw.write("POST /call HTTP/1.1\r\nhost: talaria.local\r\ncontent-length: 100\r\n\r\n{\"me");
+    let answer = common::raw::read_answer(&mut raw.tls).unwrap();
+    assert_eq!(answer.status, 408);
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn a_peer_that_does_not_read_loses_its_connection() {
+    let mut brief = pace();
+    brief.unread = Duration::from_millis(300);
+    let mac = Mac::with(MacSetup {
+        pace: brief,
+        ..MacSetup::default()
+    });
+    // Far more than the sockets hold.
+    let size = 8 * 1024 * 1024;
+    mac.book.big.store(size, Ordering::SeqCst);
+    let (link, _) = mac.show_code();
+    let identity = common::raw::pair(&link);
+    let mut raw = Raw::with(Mac::port(&link), identity);
+    let call = r#"{"method":"module_query","params":{"module":"notes","name":"big"}}"#;
+    let headers = [("host", "talaria.local")];
+    assert!(raw.write(&common::raw::request("POST", "/call", &headers, call)));
+    // Once the answer has begun, not reading it is the thing under test.
+    // Writing so large an answer takes a debug build a while, more so on a busy machine.
+    raw.tls
+        .sock
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    raw.tls.sock.peek(&mut [0]).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let mut read = 0;
+    let mut buffer = vec![0; 64 * 1024];
+    while let Ok(more @ 1..) = std::io::Read::read(&mut raw.tls, &mut buffer) {
+        read += more;
+    }
+    assert!(read < size, "the whole answer was still sent: {read}");
+}
+
+#[test]
+fn a_change_still_running_is_waited_for_however_long_it_takes() {
+    let mac = Mac::new();
+    let mut brief = pace();
+    brief.answer = Duration::from_millis(200);
+    brief.retry_for = Duration::from_millis(400);
+    let (link, _) = mac.show_code();
+    let phone = Phone::with(false, brief);
+    phone.companion.pair_link(&link).unwrap();
+    let (started, release) = mac.book.hold();
+    let companion = phone.companion.clone();
+    let call = std::thread::spawn(move || companion.call("module_act", act("add_slowly", "milk")));
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Several times what an unanswered change is given.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!call.is_finished());
+    release.send(()).unwrap();
+    assert_eq!(call.join().unwrap().unwrap()["message"], "Note added.");
+    assert_eq!(added(&mac), 1);
+}
+
+#[test]
+fn a_call_does_not_wait_for_the_next_attempt_to_follow() {
+    let mut mac = Mac::new();
+    let (link, _) = mac.show_code();
+    let mut slow = pace();
+    slow.backoff = vec![];
+    slow.backoff_steady = Duration::from_mins(5);
+    let phone = Phone::with(false, slow);
+    phone.companion.pair_link(&link).unwrap();
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+    mac.link.stop();
+    phone.wait("the Mac going", |c| !c.status().reachable);
+    mac.restart();
+    phone.list().unwrap();
+    // Following again did not wait five minutes either.
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+}
+
+/// Counts what `on_checking` says.
+fn checks(phone: &Phone) -> std::sync::mpsc::Receiver<()> {
+    let (tell, told) = std::sync::mpsc::channel();
+    phone.companion.on_checking(move || {
+        let _ = tell.send(());
+    });
+    told
+}
+
+#[test]
+fn a_lost_answer_is_said_to_be_checked_once() {
+    let mac = Mac::new();
+    let (phone, proxy) = through_a_proxy(&mac, pace());
+    let checked = checks(&phone);
+    phone.list().unwrap();
+    // Several askings fail before one gets through.
+    proxy.cut_replies();
+    proxy.refuse(true);
+    let companion = phone.companion.clone();
+    let call = std::thread::spawn(move || companion.call("module_act", act("add", "milk")));
+    checked.recv_timeout(Duration::from_secs(5)).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    proxy.refuse(false);
+    call.join().unwrap().unwrap();
+    assert_eq!(added(&mac), 1);
+    assert!(checked.try_recv().is_err(), "said twice");
+}
+
+#[test]
+fn a_change_that_is_only_slow_is_not_said_to_be_checked() {
+    let mac = Mac::new();
+    let mut brief = pace();
+    // Each asking has ample time to be told "still running", or it would rightly count as not
+    // reached.
+    brief.answer = Duration::from_millis(600);
+    let (phone, _proxy) = through_a_proxy(&mac, brief);
+    let checked = checks(&phone);
+    let (started, release) = mac.book.hold();
+    let companion = phone.companion.clone();
+    let call = std::thread::spawn(move || companion.call("module_act", act("add_slowly", "milk")));
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Given up on and asked for again several times over.
+    std::thread::sleep(Duration::from_secs(2));
+    release.send(()).unwrap();
+    call.join().unwrap().unwrap();
+    assert!(checked.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+#[test]
+fn a_removal_whose_answer_is_lost_is_heard_at_the_next_asking() {
+    let mut pace_of_mac = pace();
+    pace_of_mac.told_grace = Duration::from_secs(2);
+    let mac = Mac::with(MacSetup {
+        pace: pace_of_mac,
+        ..MacSetup::default()
+    });
+    let (phone, proxy) = through_a_proxy(&mac, pace());
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+    let id = mac.device_id("Sam's phone");
+    let dir = phone.close();
+    mac.wait(|v| v["devices"][0]["connected"] == false);
+    mac.call("device_remove", json!({ "id": id })).unwrap();
+
+    proxy.lose_first_answer();
+    let phone = Phone::opened(dir);
+    phone.wait("removal", |c| c.status().removed);
+    assert_eq!(proxy.cut(), 1, "the first answer was not lost");
+}
+
+#[test]
+fn a_removal_the_phone_asked_for_is_not_announced_to_it() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let _other = Phone::paired(&mac);
+    let own = |phone: &Phone| {
+        let view = phone.call("devices_list", Value::Null).unwrap();
+        let all = view["devices"].as_array().unwrap();
+        all.iter().find(|d| d["current"] == true).unwrap()["id"].clone()
+    };
+    phone.list().unwrap();
+    let view = phone
+        .call("device_remove", json!({ "id": own(&phone) }))
+        .unwrap();
+    assert_eq!(view["devices"], json!([]));
+    let status = phone.companion.status();
+    assert!(!status.paired && !status.removed, "{status:?}");
+    assert!(!phone.dir.path().join("saved").exists());
+
+    // One made on the Mac is announced, until the phone is paired again.
+    let (link, _) = mac.show_code();
+    phone.companion.pair_link(&link).unwrap();
+    mac.call("device_remove", json!({ "id": own(&phone) }))
+        .unwrap();
+    phone.wait("removal", |c| c.status().removed);
+    let (link, _) = mac.show_code();
+    let status = phone.companion.pair_link(&link).unwrap();
+    assert!(status.paired && !status.removed);
 }

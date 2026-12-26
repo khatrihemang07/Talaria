@@ -1,6 +1,6 @@
 //! How long to wait before reaching for the engine again: the steps in turn, then the steady
 //! wait for as long as the app is in front. A success, a network change or the app coming to the
-//! front starts over.
+//! front starts over. A call never waits for any of this.
 
 use std::time::Duration;
 
@@ -36,6 +36,11 @@ impl Backoff {
     }
 }
 
+/// `wait` made up to a tenth longer or shorter, so devices do not all come at once.
+pub(crate) fn jittered(wait: Duration, chance: u8) -> Duration {
+    wait / 1275 * (1148 + u32::from(chance))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,8 +56,8 @@ mod tests {
     }
 
     #[test]
-    fn waits_5_then_15_then_60_seconds_and_then_5_minutes_for_good() {
-        assert_eq!(secs(&mut usual(), 7), [5, 15, 60, 300, 300, 300, 300]);
+    fn waits_1_then_2_then_5_seconds_and_then_10_for_good() {
+        assert_eq!(secs(&mut usual(), 6), [1, 2, 5, 10, 10, 10]);
     }
 
     #[test]
@@ -60,13 +65,24 @@ mod tests {
         let mut b = usual();
         secs(&mut b, 5);
         b.reset();
-        assert_eq!(secs(&mut b, 3), [5, 15, 60]);
+        assert_eq!(secs(&mut b, 3), [1, 2, 5]);
     }
 
     #[test]
     fn a_reset_with_nothing_failed_changes_nothing() {
         let mut b = usual();
         b.reset();
-        assert_eq!(b.next_delay(), Duration::from_secs(5));
+        assert_eq!(b.next_delay(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn jitter_stays_within_a_tenth() {
+        let ten = Duration::from_secs(10);
+        for chance in 0..=u8::MAX {
+            let wait = jittered(ten, chance);
+            assert!(wait >= Duration::from_millis(8990), "{wait:?}");
+            assert!(wait <= Duration::from_millis(11_010), "{wait:?}");
+        }
+        assert!(jittered(ten, 0) < jittered(ten, u8::MAX));
     }
 }

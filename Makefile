@@ -75,6 +75,7 @@ android: ## Signed arm64 release APK (build only)
 	@set -e; $(ANDROID_ENV); unset TALARIA_ANDROID_SANDBOX; env="$$(./scripts/signing-env.sh android)"; eval "$$env"; \
 	$(RUN) cargo tauri android build --target aarch64 --apk; \
 	./scripts/check-no-test-hook.sh $(APKS)/universal/release/app-universal-release.apk; \
+	./scripts/check-no-telemetry.sh $(APKS)/universal/release/app-universal-release.apk; \
 	mkdir -p $(APK_OUT); cp $(APKS)/universal/release/app-universal-release.apk $(APK_OUT)/Talaria-android-arm64.apk; \
 	echo "Built $(APK_OUT)/Talaria-android-arm64.apk"
 
@@ -82,6 +83,7 @@ android-sandbox: ## Debug Sandbox APK (build only)
 	@set -e; $(ANDROID_ENV); export TALARIA_ANDROID_SANDBOX=1; \
 	$(RUN) cargo tauri android build --debug --target aarch64 --apk --features sandbox \
 		--config src-tauri/tauri.sandbox-android.conf.json; \
+	./scripts/check-no-telemetry.sh $(APKS)/universal/debug/app-universal-debug.apk; \
 	mkdir -p $(APK_OUT); cp $(APKS)/universal/debug/app-universal-debug.apk $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk; \
 	echo "Built $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk"
 
