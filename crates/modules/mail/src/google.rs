@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use talaria_core::{AppError, ErrorCode};
 
+use crate::parse::percent;
 use crate::service::{Fault, History, Letter, Part, Service, SignIn};
 use crate::setup::{Endpoints, Opener};
 use crate::{actions, files, gmail};
@@ -50,18 +51,6 @@ struct Shared {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn percent(text: &str) -> String {
-    text.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                char::from(b).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
 }
 
 fn unpercent(text: &str) -> String {
@@ -345,7 +334,8 @@ impl Service for Google {
     /// The token is deleted here and never revoked: Google's permission is per user and project,
     /// so revoking ours could end that of the user's other tools.
     fn sign_out(&self) {
-        *lock(&self.0.secrets) = None;
+        let mut secrets = lock(&self.0.secrets);
+        *secrets = None;
         *lock(&self.0.access) = None;
     }
 
@@ -589,14 +579,16 @@ impl Shared {
             .unwrap_or_default();
         secrets.refresh_token = tokens.refresh_token;
         let kept = serde_json::to_vec(&secrets).map_err(|_| refused())?;
-        // Nothing is written once Mail has given the sign-in up.
+        // Nothing is written once Mail has given the sign-in up: stopping raises `cancel` before
+        // anything is deleted, and deleting waits for this lock.
+        let mut held = lock(&self.secrets);
         if cancel.load(Ordering::SeqCst) {
             return Err(None);
         }
         files::write_private(&self.file, &kept)
             .map_err(|_| Some("The sign-in could not be kept.".to_string()))?;
         let address = secrets.address.clone();
-        *lock(&self.secrets) = Some(secrets);
+        *held = Some(secrets);
         *lock(&self.access) = Some((tokens.access_token, Instant::now() + life));
         Ok(address)
     }

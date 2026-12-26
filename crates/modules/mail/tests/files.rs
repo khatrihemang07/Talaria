@@ -68,10 +68,8 @@ fn a_file_is_fetched_when_asked_and_its_parts_rebuild_it() {
     assert_eq!(parts, 3);
     assert_eq!(rebuilt.len(), big().len());
     assert!(rebuilt.iter().eq(big().iter()));
-    assert!(
-        !world.titles().contains(&"Fetched a file".to_string()),
-        "quiet"
-    );
+    until(|| (world.titles()[0] == "Sent a file to a device").then_some(()));
+    assert_eq!(world.activity()[0]["detail"], "notes.bin");
 }
 
 #[test]
@@ -82,6 +80,8 @@ fn saving_cleans_the_name_numbers_a_taken_one_and_marks_the_file() {
     )]);
     assert_eq!(file_of(&world)["name"], "notes.txt");
     for wanted in ["notes.txt", "notes 2.txt"] {
+        // Asked twice, saved once.
+        world.act("file_save", json!({"message": "m1", "file": "2"}));
         world.act("file_save", json!({"message": "m1", "file": "2"}));
         until(|| {
             (file_of(&world)["state"] == json!({"state": "saved", "name": wanted})).then_some(())
@@ -96,6 +96,19 @@ fn saving_cleans_the_name_numbers_a_taken_one_and_marks_the_file() {
                 .unwrap();
             assert!(String::from_utf8_lossy(&mark.stdout).contains("Talaria"));
         }
+        let saved = || {
+            world
+                .titles()
+                .iter()
+                .filter(|t| *t == "Saved a file")
+                .count()
+        };
+        until(|| (saved() > 0).then_some(()));
+        // The same content under that name is the same save.
+        world.act("file_save", json!({"message": "m1", "file": "2"}));
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(saved(), if wanted == "notes.txt" { 1 } else { 2 });
+        std::fs::write(&path, b"changed since").unwrap();
     }
     assert_eq!(world.titles()[0], "Saved a file");
     assert_eq!(std::fs::read_dir(world.documents()).unwrap().count(), 2);
@@ -115,6 +128,7 @@ fn a_file_that_cannot_be_marked_is_not_kept() {
             .then_some(())
     });
     assert_eq!(std::fs::read_dir(world.documents()).unwrap().count(), 0);
+    assert!(!world.titles().contains(&"Saved a file".to_string()));
     assert_eq!(world.status()["state"], "ready");
 }
 
@@ -362,6 +376,12 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
     let reply =
         json!({"id": "t1", "text": "Tuesday at three suits me.", "all": false, "written": number});
     world.act("reply", reply);
+    assert_eq!(
+        newest(&world)["fate"],
+        Value::Null,
+        "Gmail does not have it yet"
+    );
+    until(|| (!newest(&world)["fate"].is_null()).then_some(()));
     let listed = newest(&world);
     assert_eq!(
         (&listed["name"], &listed["label"], &listed["outcome"]),
@@ -377,4 +397,49 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
     until(|| (world.conversation("t1")["written"]["number"] != number).then_some(()));
     world.act("archive", json!({"id": "t1"}));
     assert_eq!(newest(&world)["fate"], "dropped");
+}
+
+#[test]
+fn an_answer_in_a_mail_not_yet_gone_keeps_its_fate_for_later() {
+    let mut world = World::new(vec![hello()]);
+    world.pace.send = Duration::from_secs(3);
+    world.start();
+    world.connect();
+    world.ready();
+    connect_ai(&world);
+    let ask = json!({"id": "t1", "tone": "brief", "instruction": ""});
+    let write = |world: &World| {
+        let before = world.conversation("t1")["written"]["number"].clone();
+        world.act("write_reply", ask.clone());
+        until(|| {
+            let written = world.conversation("t1")["written"].clone();
+            (!written.is_null() && written["number"] != before).then_some(written)
+        })
+    };
+    let send = |world: &World, written: &Value| {
+        let text = written["text"].clone();
+        let input = json!({"id": "t1", "text": text, "all": false, "written": written["number"]});
+        world.act("reply", input)
+    };
+    let written = write(&world);
+    let outcome = send(&world, &written);
+    world.undo(&outcome).unwrap();
+    assert_eq!(
+        newest(&world)["fate"],
+        Value::Null,
+        "held, so not yet decided"
+    );
+    world.start();
+    let held = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": held }));
+    assert_eq!(newest(&world)["fate"], "dropped");
+
+    let written = write(&world);
+    send(&world, &written);
+    assert_eq!(newest(&world)["fate"], Value::Null);
+    // Gone only after a restart, which forgot the answer but not whose it was.
+    world.start();
+    let held = world.conversation("t1")["messages"][1]["id"].clone();
+    assert!(held.is_string());
+    until(|| (newest(&world)["fate"] == "used").then_some(()));
 }

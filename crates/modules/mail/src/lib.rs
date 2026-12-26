@@ -169,6 +169,8 @@ impl Module for Mail {
                 "connect_cancel",
                 "stop_writing",
                 "file_get",
+                // Recorded once the file is there.
+                "file_save",
             ],
         }
     }

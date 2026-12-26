@@ -254,8 +254,11 @@ fn a_send_can_be_taken_back_and_then_nothing_leaves() {
     assert_eq!(world.google().count("drafts"), 0);
     world.undo(&outcome).unwrap();
     thread::sleep(Duration::from_millis(900));
-    assert_eq!(mails(&world, "t1"), 1);
+    assert_eq!(delivery(&world, "t1"), "held", "kept with its text");
     assert_eq!(world.google().count("drafts"), 0);
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    assert_eq!(mails(&world, "t1"), 1);
 
     let late = world.act("reply", reply("t1", "Yes.", false));
     wait_sent(&world, "t1");
@@ -851,4 +854,162 @@ fn a_fault_in_the_background_is_reported_and_work_goes_on() {
     world.google().add(thread_of(2).ago(1));
     world.check_until(|| (world.ids("all").len() == 2).then_some(()));
     world.ready();
+}
+
+#[test]
+fn a_send_taken_back_after_a_restart_keeps_the_mail_and_its_text() {
+    let mut world = World::new(vec![hello()]);
+    world.pace.send = Duration::from_mins(1);
+    world.start();
+    world.connect();
+    world.ready();
+    let reply_outcome = world.act("reply", reply("t1", "Kept words.", false));
+    let new = json!({"to": "jo@example.com", "subject": "New", "body": "Other words."});
+    let new_outcome = world.act("send", new);
+    world.start();
+    world.undo(&reply_outcome).unwrap();
+    world.undo(&new_outcome).unwrap();
+    world.start();
+    let id = new_outcome["undo"]["token"]
+        .as_str()
+        .unwrap()
+        .replace("send:", "");
+    for (thread, words) in [("t1", "Kept words."), (id.as_str(), "Other words.")] {
+        let talk = world.conversation(thread);
+        let mail = talk["messages"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(mail["delivery"], json!({"state": "held"}));
+        assert_eq!(mail["text"], words);
+    }
+    let rows = world.list("all")["rows"].clone();
+    assert!(
+        rows.as_array().unwrap().iter().all(|r| r["unsent"] == true),
+        "{rows}"
+    );
+    assert!(world.google().sent.is_empty());
+
+    let held = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("send_again", json!({ "id": held }));
+    wait_sent(&world, "t1");
+    world.act("discard_unsent", json!({ "id": id }));
+    assert_eq!(world.ids("all"), ["t1"]);
+}
+
+#[test]
+fn a_mail_that_cannot_go_yet_says_what_it_waits_for() {
+    let mut world = World::new(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world.connect();
+    world.ready();
+    // Nothing answers: as without the internet.
+    world
+        .google()
+        .lose
+        .push("POST /gmail/v1/users/me/drafts?".into());
+    let outcome = world.act("reply", reply("t1", "Yes.", false));
+    until(|| (delivery(&world, "t1") == "queued").then_some(()));
+    let waiting = world.conversation("t1")["messages"][1]["delivery"].clone();
+    assert_eq!(waiting["reason"], "Waiting for the internet");
+    // Nothing can have been sent, so it can still be taken back.
+    world.undo(&outcome).unwrap();
+    assert_eq!(delivery(&world, "t1"), "held");
+
+    let held = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("send_again", json!({ "id": held }));
+    wait_sent(&world, "t1");
+}
+
+#[test]
+fn a_mail_queued_while_signed_out_says_so() {
+    let mut world = World::new(vec![hello()]);
+    world.pace.send = Duration::from_secs(2);
+    world.start();
+    world.connect();
+    world.ready();
+    world.act("reply", reply("t1", "Yes.", false));
+    world.google().refresh_refused = true;
+    world.start();
+    until(|| (world.status()["state"] == "signed_out").then_some(()));
+    until(|| (delivery(&world, "t1") == "queued").then_some(()));
+    assert_eq!(
+        world.conversation("t1")["messages"][1]["delivery"]["reason"],
+        "Waiting until you connect Google again"
+    );
+}
+
+#[test]
+fn a_first_load_that_fails_never_looks_like_an_empty_inbox() {
+    let mut world = World::new(vec![hello()]);
+    world.pace.retry = Duration::from_millis(300);
+    world.start();
+    world
+        .google()
+        .failures
+        .push_back(("threads?".into(), 503, "{}".into()));
+    world.connect();
+    let status = until(|| {
+        let status = world.status();
+        assert!(
+            status["state"] != "behind" && status["state"] != "ready"
+                || !world.ids("all").is_empty(),
+            "{status}"
+        );
+        status["reason"].as_str().map(|_| status.clone())
+    });
+    assert_eq!(
+        status,
+        json!({"state": "loading", "have": 0, "reason": "Google is busy."})
+    );
+    world.ready();
+}
+
+#[test]
+fn read_marks_google_refuses_are_said_once_and_taken_back() {
+    let world = World::connected(vec![thread_of(1), thread_of(2)]);
+    world
+        .google()
+        .failures
+        .push_back(("batchModify".into(), 400, "{}".into()));
+    world.act("opened", json!({"id": "t1"}));
+    world.act("opened", json!({"id": "t2"}));
+    until(|| (world.list("inbox")["unread"] == 2).then_some(()));
+    until(|| {
+        world
+            .titles()
+            .contains(&"Mail could not be changed".to_string())
+            .then_some(())
+    });
+    let failed: Vec<_> = world
+        .activity()
+        .into_iter()
+        .filter(|e| e["state"] == "failed")
+        .collect();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["count"], 1);
+}
+
+#[test]
+fn disconnecting_does_not_wait_and_nothing_is_written_afterwards() {
+    let world = World::connected(vec![hello()]);
+    world.google().delay = Duration::from_millis(1500);
+    world.google().add(thread_of(2).ago(1));
+    world.act("check_now", Value::Null);
+    world.act("reply", reply("t1", "SECRET-REPLY", false));
+    let seen = world.google().log.len();
+    // A check and a send are now waiting for an answer.
+    until(|| (world.google().log.len() > seen).then_some(()));
+    let start = Instant::now();
+    world.act("disconnect", Value::Null);
+    assert!(
+        start.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        start.elapsed()
+    );
+    thread::sleep(Duration::from_secs(4));
+    assert_eq!(world.status()["state"], "disconnected");
+    assert!(world.ids("all").is_empty());
+    let left = World::bytes_of(&world.module_dir(), "");
+    for secret in ["SECRET", "REFRESH-TOKEN", "Priya"] {
+        assert!(!left.contains(secret), "{secret}");
+    }
 }

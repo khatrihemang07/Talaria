@@ -13,7 +13,7 @@ use talaria_core::{AppError, Change, ErrorCode, ItemRef};
 use crate::fetch::{self, Job};
 use crate::run::{Run, wall};
 use crate::service::{Body, Head, Letter, Part, SignIn};
-use crate::store::{self, Entry, Payload};
+use crate::store::{self, Entry, Kind, Payload, Phase};
 use crate::types::{
     MailConnectInput, MailFileInput, MailIdInput, MailPerson, MailReplyInput, MailSendInput,
     MailWriteReplyInput,
@@ -145,7 +145,7 @@ fn opened(run: &Run, id: &str) -> Result<Change, AppError> {
             if read.has("UNREAD") {
                 read.labels.retain(|l| l != "UNREAD");
                 store::set_labels(db, &read)?;
-                store::queue(db, "read", &letter.id, &payload, due)?;
+                store::queue(db, Kind::Read, &letter.id, &payload, due)?;
             }
             // Those that failed are tried again.
             db.execute(
@@ -169,15 +169,15 @@ fn opened(run: &Run, id: &str) -> Result<Change, AppError> {
 /// Shows a conversation in or out of the inbox, and lines the same up for the mailbox.
 fn move_thread(run: &Run, id: &str, to_inbox: bool, payload: &Payload) -> Result<(), AppError> {
     let (kind, opposite) = if to_inbox {
-        ("to_inbox", "archive")
+        (Kind::ToInbox, Kind::Archive)
     } else {
-        ("archive", "to_inbox")
+        (Kind::Archive, Kind::ToInbox)
     };
     run.db(|db| {
         store::label(db, id, "INBOX", to_inbox)?;
-        let pending = store::outbox(db)?
-            .into_iter()
-            .find(|e| e.kind == opposite && e.target == id && e.tries == 0 && e.state == "queued");
+        let pending = store::outbox(db)?.into_iter().find(|e| {
+            e.kind == opposite && e.target == id && e.tries == 0 && e.state == Phase::Queued
+        });
         match pending {
             // Never made there, so there is nothing to take back.
             Some(entry) => store::remove(db, entry.id),
@@ -245,28 +245,32 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
             move_thread(run, id, kind == "archive", &payload)?;
             about("Undone.", "Undone", payload.about, id)
         }
-        "send" => {
-            // Taken back only while nothing has been tried: the same lock marks it as going.
-            let removed = run.db(|db| {
-                let entry = store::outbox(db)?.into_iter().find(|e| {
-                    e.kind == "send" && e.target == id && e.state == "queued" && e.tries == 0
-                });
-                let Some(entry) = entry else {
-                    return Ok(false);
-                };
-                store::remove(db, entry.id)?;
-                db.execute("DELETE FROM mail WHERE id = ?1", [id])?;
-                Ok(true)
-            })?;
-            if !removed {
-                return Err(AppError::not_found("That has already been sent."));
-            }
-            change("Not sent.", "Undone", String::new())
-        }
+        "send" => hold(run, id)?,
         _ => return Err(late()),
     };
     run.ring();
     Ok(change_back)
+}
+
+/// Takes a mail back while nothing of it can have been sent. It stays, with its text, until it is
+/// sent again or discarded: the undo may come from Activity, another device or a later day.
+fn hold(run: &Run, id: &str) -> Result<Change, AppError> {
+    // Under the same lock as the one that marks it as going.
+    let held = run.db(|db| {
+        let entry = store::outbox(db)?.into_iter().find(|e| {
+            e.kind == Kind::Send && e.target == id && e.state == Phase::Queued && !e.payload.unknown
+        });
+        let Some(mut entry) = entry else {
+            return Ok(None);
+        };
+        entry.state = Phase::Held;
+        entry.payload.reason = String::new();
+        store::update(db, &entry)?;
+        Ok(store::one(db, id)?.map(|letter| (letter.thread, entry.payload.about)))
+    })?;
+    let (thread, detail) =
+        held.ok_or_else(|| AppError::not_found("That has already been sent."))?;
+    Ok(about("Not sent. It is kept.", "Undone", detail, &thread))
 }
 
 /// A new mail of the user's, held until it is sent.
@@ -278,6 +282,8 @@ struct Outgoing {
     cc: Vec<MailPerson>,
     in_reply_to: String,
     references: String,
+    /// The AI reply it answers with: its record and how much was changed.
+    ai: Option<(i64, Option<u8>)>,
 }
 
 /// Keeps a mail and lines it up to be sent once the time to take it back has passed.
@@ -320,13 +326,15 @@ fn queue(run: &Run, address: &str, mail: Outgoing) -> Result<(String, String, St
         to: mail.to,
         cc: mail.cc,
         in_reply_to: mail.in_reply_to,
+        record: mail.ai.map(|(record, _)| record),
+        changed: mail.ai.and_then(|(_, changed)| changed),
         ..Payload::default()
     };
     let due = wall() + i64::try_from(run.setup.pace.send.as_millis()).unwrap_or(0);
     run.db(|db| {
         let all = db.unchecked_transaction()?;
         store::put(&all, &letter, 0)?;
-        store::queue(&all, "send", &id, &payload, due)?;
+        store::queue(&all, Kind::Send, &id, &payload, due)?;
         all.commit()
     })?;
     Ok((id, thread, detail))
@@ -399,9 +407,9 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
         cc: Vec::new(),
         in_reply_to: last.head.message_id.clone(),
         references: references.join(" "),
+        ai: ai::taken(run, &id, written, &text)?,
     };
     let (local, ..) = queue(run, &me, mail)?;
-    ai::sent(run, &id, written, &text)?;
     Ok(Change {
         undo: Some(format!("send:{local}")),
         ..about(&message, "Replied", detail_about, &id)
@@ -426,6 +434,7 @@ fn send(run: &Run, input: MailSendInput) -> Result<Change, AppError> {
         cc: Vec::new(),
         in_reply_to: String::new(),
         references: String::new(),
+        ai: None,
     };
     let (local, thread, detail) = queue(run, &me, mail)?;
     Ok(Change {
@@ -434,12 +443,11 @@ fn send(run: &Run, input: MailSendInput) -> Result<Change, AppError> {
     })
 }
 
-/// The outbox entry of a mail that could not be sent.
+/// The outbox entry of a mail that was not sent: it failed, or was taken back.
 fn unsent(run: &Run, mail: &str) -> Result<(Entry, Letter), AppError> {
-    let entry = run
-        .db(store::outbox)?
-        .into_iter()
-        .find(|e| e.kind == "send" && e.target == mail && e.state == "failed");
+    let entry = run.db(store::outbox)?.into_iter().find(|e| {
+        e.kind == Kind::Send && e.target == mail && matches!(e.state, Phase::Failed | Phase::Held)
+    });
     let letter = run.db(|db| store::one(db, mail))?;
     entry
         .zip(letter)
@@ -449,7 +457,7 @@ fn unsent(run: &Run, mail: &str) -> Result<(Entry, Letter), AppError> {
 fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
     sender(run)?;
     let (mut entry, letter) = unsent(run, id)?;
-    entry.state = "queued".into();
+    entry.state = Phase::Queued;
     entry.due = wall();
     entry.payload.reason = String::new();
     run.db(|db| store::update(db, &entry))?;
@@ -472,10 +480,13 @@ fn discard(run: &Run, id: &str) -> Result<Change, AppError> {
         store::remove(db, entry.id)?;
         let draft = &entry.payload.draft;
         if !draft.is_empty() {
-            store::queue(db, "drop_draft", draft, &Payload::default(), wall())?;
+            store::queue(db, Kind::DropDraft, draft, &Payload::default(), wall())?;
         }
         db.execute("DELETE FROM mail WHERE id = ?1", [id])
     })?;
+    if let Some(record) = entry.payload.record {
+        ai::discarded(run, &letter.thread, record)?;
+    }
     Ok(about(
         "Discarded.",
         "Discarded an unsent mail",
@@ -493,20 +504,18 @@ fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError>
     });
     let (part, thread) = part.ok_or_else(|| AppError::not_found("That file is not here."))?;
     let name = files::clean_name(&part.name);
-    let held = files::held(run.ctx.data_dir(), &message, &file).exists();
     run.db(|db| {
         db.execute(
             "DELETE FROM file WHERE mail = ?1 AND part = ?2 AND failed IS NOT NULL",
             (&message, &file),
         )
     })?;
+    // Both go to the worker: a disk that will not take it must not stop Mail, and Activity says
+    // what really happened.
     if !save {
-        if !held && part.data.is_none() {
-            run.memory(|m| fetch::queue(m, Job::Get(message, file)))?;
-        }
-        return Ok(about("", "Fetched a file", name, &thread));
+        run.memory(|m| fetch::queue(m, Job::Get(message, file)))?;
+        return Ok(about("", "Sent a file to a device", name, &thread));
     }
-    // On the worker, held or not: a disk that will not take it must not stop Mail.
     run.memory(|m| fetch::queue(m, Job::Save(message, file)))?;
     let text = format!("Saving {name} to Documents/Talaria.");
     Ok(about(&text, "Saved a file", name, &thread))

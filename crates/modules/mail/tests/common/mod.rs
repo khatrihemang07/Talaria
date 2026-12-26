@@ -798,7 +798,9 @@ impl World {
             if entry.path().is_dir() {
                 out += &Self::bytes_of(&entry.path(), name);
             } else if entry.file_name().to_string_lossy().contains(name) {
-                out += &String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap());
+                // SQLite may remove its side files as they are listed.
+                let bytes = std::fs::read(entry.path()).unwrap_or_default();
+                out += &String::from_utf8_lossy(&bytes);
             }
         }
         out

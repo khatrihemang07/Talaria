@@ -6,8 +6,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use talaria_core::{AppError, SettingValue};
 
-use crate::run::Run;
+use crate::run::{Run, backoff};
 use crate::service::{Fault, Letter};
+use crate::store::Kind;
 use crate::{fetch, store};
 
 /// Conversations quiet for longer than this are dropped.
@@ -59,7 +60,7 @@ pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send 
         let wait = if failures == 0 {
             interval
         } else {
-            (run.setup.pace.retry * 2_u32.saturating_pow(failures - 1)).min(interval)
+            backoff(run.setup.pace.retry, failures - 1, interval)
         };
         let asked = run
             .memory(|m| std::mem::take(&mut m.check_now))
@@ -124,7 +125,7 @@ fn check(run: &Run) -> Result<(), Trouble> {
         run.set_meta("load_history", None)?;
         return load(run);
     };
-    let load = number(run, "load")?;
+    let load = run.load_number();
     let mut seen = HashSet::new();
     for id in history.threads {
         if run.stopped() {
@@ -139,18 +140,14 @@ fn check(run: &Run) -> Result<(), Trouble> {
     Ok(())
 }
 
-fn number(run: &Run, key: &str) -> Result<i64, AppError> {
-    Ok(run.meta(key)?.and_then(|n| n.parse().ok()).unwrap_or(0))
-}
-
 /// Loads every conversation of the last 30 days. One cut short carries on where it was.
 fn load(run: &Run) -> Result<(), Trouble> {
     let (start, load) = if let Some(start) = run.meta("load_history")? {
-        (start, number(run, "load")?)
+        (start, run.load_number())
     } else {
         // Asked first, so that what changes during the load is caught by the next check.
         let start = run.service.now()?;
-        let load = number(run, "load")? + 1;
+        let load = run.load_number() + 1;
         run.set_meta("load", Some(&load.to_string()))?;
         run.set_meta("load_history", Some(&start))?;
         (start, load)
@@ -213,10 +210,10 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
         }
         store::settle(&all, id, &letters)?;
         for entry in store::outbox(&all)? {
-            match entry.kind.as_str() {
-                "archive" if entry.target == id => store::label(&all, id, "INBOX", false)?,
-                "to_inbox" if entry.target == id => store::label(&all, id, "INBOX", true)?,
-                "read" if entry.payload.thread == id => {
+            match entry.kind {
+                Kind::Archive if entry.target == id => store::label(&all, id, "INBOX", false)?,
+                Kind::ToInbox if entry.target == id => store::label(&all, id, "INBOX", true)?,
+                Kind::Read if entry.payload.thread == id => {
                     if let Some(mut letter) = store::one(&all, &entry.target)? {
                         letter.labels.retain(|l| l != "UNREAD");
                         store::set_labels(&all, &letter)?;
@@ -256,8 +253,7 @@ fn prune(run: &Run, keep: Option<&BTreeSet<String>>) -> Result<(), AppError> {
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()
     })?;
-    fetch::sweep(run, &held);
-    Ok(())
+    run.memory(|_| fetch::sweep(run, &held))
 }
 
 #[cfg(test)]

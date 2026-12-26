@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use talaria_core::AppError;
 
-use crate::run::{Run, wall};
+use crate::run::{Run, backoff, wall};
 use crate::service::Fault;
-use crate::store::{self, Entry};
+use crate::store::{self, Entry, Kind, Phase};
 use crate::types::MailPerson;
-use crate::{compose, sync};
+use crate::{ai, compose, sync};
 
 const LONGEST: Duration = Duration::from_mins(10);
 const IDLE: Duration = Duration::from_secs(1);
@@ -42,12 +42,12 @@ pub(crate) fn step(run: &Arc<Run>) -> Duration {
     match next(run) {
         Ok(Due::Now(entries)) => {
             if let Some(first) = entries.first() {
-                match first.kind.as_str() {
-                    "send" if first.state == "sent" => look(run, first),
-                    "send" => send(run, first),
-                    "drop_draft" => drop_draft(run, first),
-                    "read" => read(run, &entries),
-                    _ => label(run, first),
+                match first.kind {
+                    Kind::Send if first.state == Phase::Sent => look(run, first),
+                    Kind::Send => send(run, first),
+                    Kind::DropDraft => drop_draft(run, first),
+                    Kind::Read => read(run, &entries),
+                    Kind::Archive | Kind::ToInbox => label(run, first),
                 }
                 return Duration::ZERO;
             }
@@ -72,7 +72,7 @@ fn next(run: &Run) -> Result<Due, AppError> {
         let mut held = HashSet::new();
         let mut wait = IDLE;
         let mut found = None;
-        let waiting = |e: &&Entry| e.state == "queued" || e.state == "sent";
+        let waiting = |e: &&Entry| matches!(e.state, Phase::Queued | Phase::Sent);
         for entry in entries.iter().filter(waiting) {
             if entry.due > now {
                 let left = Duration::from_millis(u64::try_from(entry.due - now).unwrap_or(0));
@@ -86,10 +86,10 @@ fn next(run: &Run) -> Result<Due, AppError> {
         let Some(found) = found else {
             return Ok(Due::In(wait));
         };
-        let mut picked = if found.kind == "read" {
+        let mut picked = if found.kind == Kind::Read {
             entries
                 .into_iter()
-                .filter(|e| e.kind == "read" && e.state == "queued")
+                .filter(|e| e.kind == Kind::Read && e.state == Phase::Queued)
                 .take(1000)
                 .collect()
         } else {
@@ -97,16 +97,10 @@ fn next(run: &Run) -> Result<Due, AppError> {
         };
         for entry in &mut picked {
             let mut marked = entry.clone();
-            if marked.state == "sent" {
-                let pause = run
-                    .setup
-                    .pace
-                    .retry
-                    .saturating_mul(2_u32.saturating_pow(marked.tries.min(16)))
-                    .min(LONGEST);
-                marked.due = now + i64::try_from(pause.as_millis()).unwrap_or(0);
+            if marked.state == Phase::Sent {
+                marked.due = after(run, marked.tries, now);
             } else {
-                marked.state = "sending".into();
+                marked.state = Phase::Sending;
             }
             marked.tries += 1;
             store::update(db, &marked)?;
@@ -125,28 +119,34 @@ fn drop_draft(run: &Run, entry: &Entry) {
     }
 }
 
+/// When to try again, counted from `now`.
+fn after(run: &Run, tries: u32, now: i64) -> i64 {
+    let pause = backoff(run.setup.pace.retry, tries, LONGEST);
+    now + i64::try_from(pause.as_millis()).unwrap_or(0)
+}
+
 /// Puts an entry back, to be tried after a pause that grows.
-fn later(run: &Run, entry: &Entry) {
-    let pause = run
-        .setup
-        .pace
-        .retry
-        .saturating_mul(2_u32.saturating_pow(entry.tries.min(16)))
-        .min(LONGEST);
+fn later(run: &Run, entry: &Entry, fault: Fault) {
     let mut entry = entry.clone();
-    entry.state = "queued".into();
+    entry.payload.reason = match fault {
+        Fault::Offline => "Waiting for the internet",
+        Fault::ApiOff => "Waiting until the Gmail API is on in your Google project",
+        _ => "Waiting for Google",
+    }
+    .into();
+    entry.state = Phase::Queued;
+    entry.due = after(run, entry.tries, wall());
     entry.tries += 1;
-    entry.due = wall() + i64::try_from(pause.as_millis()).unwrap_or(0);
     let _ = run.db(|db| store::update(db, &entry));
 }
 
 /// What to do when it did not work. `false` when it was refused for good.
 fn put_off(run: &Run, entry: &Entry, fault: Fault) -> bool {
     if fault == Fault::SignedOut {
-        later(run, entry);
+        later(run, entry, fault);
         run.signed_out();
     } else if fault.passes() {
-        later(run, entry);
+        later(run, entry, fault);
     } else {
         return false;
     }
@@ -159,7 +159,7 @@ fn made(run: &Run) {
 }
 
 fn label(run: &Run, entry: &Entry) {
-    let (add, remove): (&[&str], &[&str]) = if entry.kind == "to_inbox" {
+    let (add, remove): (&[&str], &[&str]) = if entry.kind == Kind::ToInbox {
         (&["INBOX"], &[])
     } else {
         (&[], &["INBOX"])
@@ -170,7 +170,7 @@ fn label(run: &Run, entry: &Entry) {
             let _ = run.db(|db| store::remove(db, entry.id));
         }
         Err(fault) if put_off(run, entry, fault) => {}
-        Err(fault) => {
+        Err(_) => {
             let _ = run.db(|db| store::remove(db, entry.id));
             run.note(
                 "action",
@@ -180,11 +180,7 @@ fn label(run: &Run, entry: &Entry) {
                 true,
             );
             // Shown as the mailbox has it again.
-            if fault != Fault::Offline {
-                let load = run.meta("load").ok().flatten();
-                let load = load.and_then(|n| n.parse().ok()).unwrap_or(0);
-                let _ = sync::refresh(run, &entry.target, load);
-            }
+            let _ = sync::refresh(run, &entry.target, run.load_number());
             run.changed();
         }
     }
@@ -212,30 +208,53 @@ fn read(run: &Run, entries: &[Entry]) {
             }
             run.changed();
         }
-        Err(fault) => {
+        Err(fault) if fault.passes() || fault == Fault::SignedOut => {
             for entry in entries {
-                if !put_off(run, entry, fault) {
-                    let _ = run.db(|db| store::remove(db, entry.id));
-                }
+                put_off(run, entry, fault);
             }
         }
+        Err(_) => refused(run, entries),
     }
 }
 
-fn keep(run: &Run, entry: &Entry) {
-    let _ = run.db(|db| store::update(db, entry));
+/// Gmail would not mark them read: said once, and shown as Gmail has them again.
+fn refused(run: &Run, entries: &[Entry]) {
+    let _ = run.db(|db| entries.iter().try_for_each(|e| store::remove(db, e.id)));
+    let threads: BTreeSet<&str> = entries.iter().map(|e| e.payload.thread.as_str()).collect();
+    for thread in &threads {
+        let _ = sync::refresh(run, thread, run.load_number());
+    }
+    let (detail, item) = match (threads.len(), entries.first()) {
+        (1, Some(first)) => (
+            first.payload.about.clone(),
+            Some(first.payload.thread.as_str()),
+        ),
+        (many, _) => (format!("{many} conversations were not marked read"), None),
+    };
+    run.note("read", "Mail could not be changed", &detail, item, true);
+    run.changed();
 }
 
-fn load_number(run: &Run) -> i64 {
-    let load = run.meta("load").ok().flatten();
-    load.and_then(|n| n.parse().ok()).unwrap_or(0)
+/// Keeps how far a send has come. `false` once Mail has stopped: nothing may then be asked of
+/// Gmail that could not be remembered.
+fn keep(run: &Run, entry: &Entry) -> bool {
+    run.db(|db| store::update(db, entry)).is_ok()
+}
+
+/// Says what became of the AI reply a mail began as, now that Gmail has the mail.
+fn said(run: &Run, entry: &Entry) {
+    if let Some(record) = entry.payload.record {
+        ai::say_fate(run, record, entry.payload.changed);
+    }
 }
 
 /// The mail cannot be sent: it stays, with why, until it is sent again or discarded.
 fn give_up(run: &Run, mut entry: Entry, thread: &str, reason: &str) {
-    entry.state = "failed".into();
+    entry.state = Phase::Failed;
     entry.payload.reason = reason.into();
-    keep(run, &entry);
+    if !keep(run, &entry) {
+        return;
+    }
     run.note("send", "Not sent", &entry.payload.about, Some(thread), true);
     run.changed();
 }
@@ -251,6 +270,7 @@ fn stumbled(run: &Run, entry: Entry, thread: &str, fault: Fault) {
 
 /// Gmail has it: the copy held until now takes its place, then makes way for Gmail's.
 fn arrived(run: &Run, entry: &Entry, id: &str, thread: &str) {
+    said(run, entry);
     let _ = run.db(|db| {
         let all = db.unchecked_transaction()?;
         if store::one(&all, id)?.is_some() {
@@ -268,7 +288,7 @@ fn arrived(run: &Run, entry: &Entry, id: &str, thread: &str) {
         all.commit()
     });
     // Without it the mail is shown as it was written until the next check.
-    let _ = sync::refresh(run, thread, load_number(run));
+    let _ = sync::refresh(run, thread, run.load_number());
     run.changed();
 }
 
@@ -293,7 +313,9 @@ fn send(run: &Run, entry: &Entry) {
             Ok(Some((draft, gmail_thread))) => {
                 entry.payload.draft = draft;
                 entry.payload.gmail_thread = gmail_thread;
-                keep(run, &entry);
+                if !keep(run, &entry) {
+                    return;
+                }
             }
             Ok(None) => {}
             Err(fault) => return stumbled(run, entry, &shown, fault),
@@ -301,7 +323,9 @@ fn send(run: &Run, entry: &Entry) {
     }
     if entry.payload.draft.is_empty() {
         entry.payload.drafting = true;
-        keep(run, &entry);
+        if !keep(run, &entry) {
+            return;
+        }
         let from = MailPerson {
             name: run.service.name(),
             address,
@@ -311,7 +335,9 @@ fn send(run: &Run, entry: &Entry) {
             Ok((draft, gmail_thread)) => {
                 entry.payload.draft = draft;
                 entry.payload.gmail_thread = gmail_thread;
-                keep(run, &entry);
+                if !keep(run, &entry) {
+                    return;
+                }
             }
             Err(fault) => return stumbled(run, entry, &shown, fault),
         }
@@ -322,13 +348,17 @@ fn send(run: &Run, entry: &Entry) {
         entry.payload.since = run.now() * 1000;
     }
     // Kept before asking, so that a quit in between is taken as a lost answer.
-    keep(run, &entry);
+    if !keep(run, &entry) {
+        return;
+    }
     match run.service.draft_send(&entry.payload.draft) {
         Ok(Some((id, thread))) => arrived(run, &entry, &id, &thread),
         Ok(None) if lost => {
             // Sent at the try whose answer was lost. It is looked for, never written again.
             let gmail_thread = entry.payload.gmail_thread.clone();
-            entry.state = "sent".into();
+            entry.state = Phase::Sent;
+            said(run, &entry);
+            entry.payload.record = None;
             let _ = run.db(|db| {
                 db.execute(
                     "UPDATE mail SET thread = ?2 WHERE id = ?1",
@@ -339,7 +369,7 @@ fn send(run: &Run, entry: &Entry) {
                 }
                 store::update(db, &entry)
             });
-            let _ = sync::refresh(run, &gmail_thread, load_number(run));
+            let _ = sync::refresh(run, &gmail_thread, run.load_number());
             run.changed();
         }
         Ok(None) => {
@@ -363,7 +393,7 @@ fn send(run: &Run, entry: &Entry) {
 fn look(run: &Run, entry: &Entry) {
     let thread = &entry.payload.gmail_thread;
     // Only a reading that worked says it is not there.
-    let read = sync::refresh(run, thread, load_number(run)).is_ok();
+    let read = sync::refresh(run, thread, run.load_number()).is_ok();
     let still = read
         && run
             .db(store::outbox)

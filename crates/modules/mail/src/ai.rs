@@ -378,34 +378,49 @@ pub(crate) fn dropped(run: &Run, thread: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// A reply was sent: says what became of the one AI wrote.
-pub(crate) fn sent(
+/// A reply is on its way with this text: the record of the answer it replaces or began as, and how
+/// much of that was changed. It is said once Gmail has the mail.
+pub(crate) fn taken(
     run: &Run,
     thread: &str,
     written: Option<u32>,
     text: &str,
-) -> Result<(), AppError> {
+) -> Result<Option<(i64, Option<u8>)>, AppError> {
     end(run, thread)?;
-    let told = run.memory(|m| {
+    run.memory(|m| {
         let asked = m.writing.get_mut(thread)?;
         let answer = asked.answer.as_ref()?;
-        let fate = if written == Some(answer.written.number) {
-            fate(&answer.written.text, text)
-        } else {
-            AiFate::Dropped
-        };
-        untold(asked).map(|record| (record, fate))
+        let changed =
+            (written == Some(answer.written.number)).then(|| changed(&answer.written.text, text));
+        untold(asked).map(|record| (record, changed))
+    })
+}
+
+pub(crate) fn say_fate(run: &Run, record: i64, changed: Option<u8>) {
+    let fate = match changed {
+        None => AiFate::Dropped,
+        Some(0) => AiFate::Used,
+        Some(share) => AiFate::Edited(share),
+    };
+    say(run, Some(record), fate);
+}
+
+/// The mail that held an answer was discarded. The answer may still be used in another.
+pub(crate) fn discarded(run: &Run, thread: &str, record: i64) -> Result<(), AppError> {
+    run.memory(|m| {
+        let answer = m.writing.get_mut(thread).and_then(|a| a.answer.as_mut());
+        if let Some(answer) = answer.filter(|a| a.record == Some(record)) {
+            answer.told = false;
+        }
     })?;
-    if let Some((record, fate)) = told {
-        say(run, Some(record), fate);
-    }
+    say(run, Some(record), AiFate::Dropped);
     Ok(())
 }
 
-/// How much of what was written the user changed, by words.
-fn fate(written: &str, sent: &str) -> AiFate {
+/// How much of what was written the user changed, by words, in percent: 0 for none.
+fn changed(written: &str, sent: &str) -> u8 {
     if written.trim() == sent.trim() {
-        return AiFate::Used;
+        return 0;
     }
     let a: Vec<_> = written.split_whitespace().take(2000).collect();
     let b: Vec<_> = sent.split_whitespace().take(2000).collect();
@@ -424,8 +439,8 @@ fn fate(written: &str, sent: &str) -> AiFate {
         }
     }
     let longest = a.len().max(b.len()).max(1);
-    let changed = (longest - row[b.len()]) * 100 / longest;
-    AiFate::Edited(u8::try_from(changed.clamp(1, 100)).unwrap_or(100))
+    let share = (longest - row[b.len()]) * 100 / longest;
+    u8::try_from(share.clamp(1, 100)).unwrap_or(100)
 }
 
 #[cfg(test)]
@@ -434,12 +449,9 @@ mod tests {
 
     #[test]
     fn a_sent_reply_says_how_much_was_changed() {
-        assert_eq!(fate("Yes, Tuesday.", " Yes, Tuesday. "), AiFate::Used);
-        assert_eq!(
-            fate("one two three four", "one two three five"),
-            AiFate::Edited(25)
-        );
-        assert_eq!(fate("one two", "other words here"), AiFate::Edited(100));
+        assert_eq!(changed("Yes, Tuesday.", " Yes, Tuesday. "), 0);
+        assert_eq!(changed("one two three four", "one two three five"), 25);
+        assert_eq!(changed("one two", "other words here"), 100);
     }
 
     #[test]

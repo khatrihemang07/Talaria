@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -176,20 +177,71 @@ pub(crate) fn label(db: &Connection, id: &str, label: &str, on: bool) -> rusqlit
     Ok(())
 }
 
+macro_rules! words {
+    ($(#[$doc:meta])* $name:ident { $($variant:ident = $word:literal),+ $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum $name {
+            $($variant),+
+        }
+
+        impl ToSql for $name {
+            fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+                Ok(match self {
+                    $(Self::$variant => $word),+
+                }
+                .into())
+            }
+        }
+
+        impl FromSql for $name {
+            fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+                match value.as_str()? {
+                    $($word => Ok(Self::$variant),)+
+                    _ => Err(FromSqlError::InvalidType),
+                }
+            }
+        }
+    };
+}
+
+words!(
+    /// What an entry of the outbox does.
+    Kind {
+        Archive = "archive",
+        ToInbox = "to_inbox",
+        Read = "read",
+        Send = "send",
+        DropDraft = "drop_draft",
+    }
+);
+
+words!(
+    /// How an entry of the outbox stands.
+    Phase {
+        Queued = "queued",
+        // A try is under way.
+        Sending = "sending",
+        Failed = "failed",
+        // Gmail took it and it has not been seen yet.
+        Sent = "sent",
+        // Taken back: it stays until it is sent again or discarded.
+        Held = "held",
+    }
+);
+
 /// What is left to do in the mailbox.
 #[derive(Debug, Clone)]
 pub(crate) struct Entry {
     pub id: i64,
-    /// `archive`, `to_inbox`, `read` or `send`.
-    pub kind: String,
+    pub kind: Kind,
     /// A conversation's id; for `read` and `send`, a mail's.
     pub target: String,
     pub payload: Payload,
     /// Milliseconds since 1970.
     pub due: i64,
     pub tries: u32,
-    /// `queued`, `sending`, `failed`, or `sent` when Gmail took it and it has not been seen yet.
-    pub state: String,
+    pub state: Phase,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -205,8 +257,15 @@ pub(crate) struct Payload {
     pub cc: Vec<MailPerson>,
     #[serde(default)]
     pub in_reply_to: String,
+    /// Why it failed, or what it waits for.
     #[serde(default)]
     pub reason: String,
+    /// The record of the AI reply this mail answers with, until its fate is said.
+    #[serde(default)]
+    pub record: Option<i64>,
+    /// How much of that reply was changed, in percent; absent when it was not used.
+    #[serde(default)]
+    pub changed: Option<u8>,
     /// The draft the mail is sent from, and the conversation Gmail put it in.
     #[serde(default)]
     pub draft: String,
@@ -243,7 +302,7 @@ pub(crate) fn outbox(db: &Connection) -> rusqlite::Result<Vec<Entry>> {
 
 pub(crate) fn queue(
     db: &Connection,
-    kind: &str,
+    kind: Kind,
     target: &str,
     payload: &Payload,
     due: i64,
@@ -286,7 +345,7 @@ fn arrived(letters: &[Letter], ours: &str, since: i64) -> bool {
 /// Lets go of the copy of a mail that Gmail took without saying so, once it is there.
 pub(crate) fn settle(db: &Connection, id: &str, letters: &[Letter]) -> rusqlite::Result<()> {
     for entry in outbox(db)? {
-        if entry.state != "sent" || entry.payload.gmail_thread != id {
+        if entry.state != Phase::Sent || entry.payload.gmail_thread != id {
             continue;
         }
         let ours = one(db, &entry.target)?.map(|l| l.head.message_id);

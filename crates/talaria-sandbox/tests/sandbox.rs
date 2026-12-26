@@ -236,6 +236,9 @@ fn a_reply_waits_can_be_taken_back_and_one_address_fails() {
     };
     assert_eq!(talk()["messages"][4]["delivery"]["state"], "waiting");
     undo(&engine, &outcome);
+    let held = talk()["messages"][4].clone();
+    assert_eq!(held["delivery"]["state"], "held");
+    act(&engine, "mail", "discard_unsent", json!({"id": held["id"]}));
     assert_eq!(talk()["messages"].as_array().unwrap().len(), 4);
 
     let send = json!({"to": "fail@example.com", "subject": "Try", "body": "Hello"});
@@ -336,8 +339,22 @@ fn every_other_action_takes_effect_and_can_be_undone() {
             "{module} {name}"
         );
         undo(&engine, &outcome);
-        assert_eq!(snapshot(&engine), before, "{module} {name}");
         let newest = home(&engine)["activity"][0].clone();
+        if name == "reply" {
+            // A mail taken back is kept until it is discarded.
+            let talk = query(&engine, "mail", "conversation", json!({"id": "t-contract"}));
+            let held = talk["messages"].as_array().unwrap().last().unwrap().clone();
+            assert_eq!(held["delivery"]["state"], "held");
+            act(&engine, "mail", "discard_unsent", json!({"id": held["id"]}));
+        }
+        if name == "send" {
+            let all = query(&engine, "mail", "list", json!({"filter": "all"}));
+            let id = all["rows"][0]["id"].clone();
+            let talk = query(&engine, "mail", "conversation", json!({"id": id}));
+            let held = talk["messages"][0]["id"].clone();
+            act(&engine, "mail", "discard_unsent", json!({"id": held}));
+        }
+        assert_eq!(snapshot(&engine), before, "{module} {name}");
         assert_eq!(newest["undo"], Value::Null, "{module} {name}");
         assert_eq!(newest["undoneAt"], "2026-12-26T10:20", "{module} {name}");
     }
