@@ -365,6 +365,7 @@ async function round() {
     }
   }
   if (CFG.cmd === "press") {
+    if (!block(await full(), CFG.ref)) return { ...(await result()), refused: "That button is gone. Run page and use its refs." };
     const found = await state(CFG.ref);
     if (found?.disabled) return { ...(await result()), refused: "That button is disabled. The page wants something first." };
     const before = words(await full());

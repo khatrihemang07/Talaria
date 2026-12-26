@@ -76,27 +76,36 @@ fn label(name: &str) -> String {
         .to_lowercase()
 }
 
-/// Whether a button's whole name says it sends.
+/// A label about a code or an address to check sends no application.
+const ABOUT_CHECKING: [&str; 7] = [
+    "code",
+    "otp",
+    "link",
+    "email",
+    "mail",
+    "verification",
+    "verify",
+];
+
+/// Whether a button's name says it sends: it begins with submit or send.
 pub(crate) fn submit_label(name: &str) -> bool {
-    [
-        "submit",
-        "submit my",
-        "submit your",
-        "submit application",
-        "submit my application",
-        "submit your application",
-        "send application",
-        "send my application",
-        "save and submit",
-        "save & submit",
-        "submit and finish",
-        "complete application",
-        "finish application",
-    ]
-    .contains(&label(name).as_str())
+    let name = label(name);
+    let checks = name
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| ABOUT_CHECKING.contains(&w));
+    let sends = name.starts_with("submit")
+        || name.starts_with("send")
+        || [
+            "save and submit",
+            "save & submit",
+            "complete application",
+            "finish application",
+        ]
+        .contains(&name.as_str());
+    sends && !checks
 }
 
-/// An Apply button opens the form on a posting, and sends it on a page that has answers.
+/// An Apply button opens the form on a posting, and sends it once there are answers.
 pub(crate) fn apply_label(name: &str) -> bool {
     [
         "apply",
@@ -109,13 +118,94 @@ pub(crate) fn apply_label(name: &str) -> bool {
     .contains(&label(name).as_str())
 }
 
+/// Buttons that end a form that has been filled.
+fn finishing_label(name: &str) -> bool {
+    [
+        "finish",
+        "confirm",
+        "complete",
+        "done",
+        "place application",
+        "place my application",
+    ]
+    .contains(&label(name).as_str())
+}
+
+/// Whether a click on a button of this name is a last click, whatever the agent says.
+/// `this_attempt` when it has given an answer, `ever` when the job has one.
+pub(crate) fn last_label(name: &str, this_attempt: bool, ever: bool) -> bool {
+    submit_label(name) || this_attempt && apply_label(name) || ever && finishing_label(name)
+}
+
+/// Whether a button plainly belongs to a form that is not finished. "Apply" is left out: a page
+/// that confirms often offers other jobs.
+pub(crate) fn goes_on(name: &str) -> bool {
+    [
+        "submit",
+        "submit application",
+        "send application",
+        "next",
+        "next step",
+        "continue",
+        "save and continue",
+        "save & continue",
+        "review",
+        "review application",
+        "verify",
+        "sign in",
+        "log in",
+        "create account",
+        "register",
+    ]
+    .contains(&label(name).as_str())
+}
+
+/// Words near a button that sent nothing.
+const ERRORS: [&str; 12] = [
+    "required",
+    "invalid",
+    "error",
+    "errors",
+    "must",
+    "please",
+    "missing",
+    "select",
+    "enter",
+    "incorrect",
+    "fix",
+    "failed",
+];
+
+/// Whether an error is worded on the lines that hold `words`, or next to them.
+pub(crate) fn error_near(page: &str, words: &str) -> bool {
+    let plain = |t: &str| {
+        t.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let lines: Vec<String> = page.lines().map(plain).collect();
+    let words = plain(words);
+    let named = |line: &String| {
+        line.split(|c: char| !c.is_alphanumeric())
+            .any(|w| ERRORS.contains(&w))
+    };
+    let holds =
+        |line: &String| line.contains(&words) || !line.is_empty() && words.contains(line.as_str());
+    (0..lines.len()).filter(|i| holds(&lines[*i])).any(|i| {
+        lines[i.saturating_sub(1)..lines.len().min(i + 2)]
+            .iter()
+            .any(named)
+    })
+}
+
 /// Before the words, these make a sentence a condition, a promise or a denial.
 const NOT_YET: [&str; 9] = [
     "once", "until", "unless", "if", "when", "after", "before", "will", "not",
 ];
 
 /// Whole phrases that say it happened.
-const PHRASES: [&str; 14] = [
+const PHRASES: [&str; 20] = [
     "application submitted",
     "application successfully submitted",
     "application received",
@@ -130,10 +220,18 @@ const PHRASES: [&str; 14] = [
     "thank you for submitting your application",
     "thank you for submitting your job application",
     "received your application",
+    "application sent",
+    "application has been sent",
+    "submission has been received",
+    "you have successfully applied",
+    "you've successfully applied",
+    "you have applied",
 ];
 
 /// Said of an application named earlier in the sentence.
-const ENDINGS: [&str; 8] = [
+const ENDINGS: [&str; 10] = [
+    "was sent",
+    "has been sent",
     "was submitted",
     "was received",
     "was successfully submitted",
@@ -168,12 +266,63 @@ fn confirms(sentence: &str) -> bool {
         .any(|w| NOT_YET.contains(&w) || w == "cannot" || w.ends_with("n't") || w.ends_with("n’t"));
     let file_only = words.iter().any(|w| w == "resume" || w == "cv")
         && !words.iter().any(|w| w == "application" || w == "applying");
-    !denied && !file_only
+    // "Jobs you have applied for" is a list's name.
+    let listed = line[at..].starts_with(" you have applied")
+        && words
+            .iter()
+            .any(|w| ["jobs", "positions", "roles", "filter", "filters"].contains(&w.as_str()));
+    !denied && !file_only && !listed
+}
+
+/// The sentences of a text that say the application went through, as written.
+pub(crate) fn confirmations(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['\n', '.', '!', '?'])
+        .map(str::trim)
+        .filter(|sentence| confirms(sentence))
 }
 
 /// Whether the text says the application went through.
 pub(crate) fn confirmed(text: &str) -> bool {
-    text.split(['\n', '.', '!', '?']).any(confirms)
+    confirmations(text).next().is_some()
+}
+
+/// Whether a page says, in words of its own, why nothing more can be sent there.
+pub(crate) fn says_closed(page: &str) -> bool {
+    holds(
+        page,
+        &[
+            "no longer accepting",
+            "no longer available",
+            "no longer open",
+            "not accepting applications",
+            "has been filled",
+            "applications are closed",
+            "is now closed",
+            "job is closed",
+            "position is closed",
+            "has expired",
+        ],
+    )
+}
+
+pub(crate) fn says_applied_before(page: &str) -> bool {
+    holds(
+        page,
+        &[
+            "already applied",
+            "already submitted",
+            "already received your application",
+        ],
+    )
+}
+
+fn holds(page: &str, phrases: &[&str]) -> bool {
+    let page = page
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    phrases.iter().any(|p| page.contains(p))
 }
 
 #[cfg(test)]
@@ -215,6 +364,14 @@ mod tests {
     }
 
     #[test]
+    fn only_a_forms_own_buttons_say_it_goes_on() {
+        assert!(goes_on("Submit") && goes_on("Save and Continue") && goes_on("Next →"));
+        for name in ["Send feedback", "Apply", "Easy Apply", "Search", "Done"] {
+            assert!(!goes_on(name), "{name}");
+        }
+    }
+
+    #[test]
     fn submit_and_apply_labels_are_whole_names() {
         for name in [
             "Submit",
@@ -228,7 +385,8 @@ mod tests {
             "Apply",
             "Next",
             "Save and Continue",
-            "Submit resume",
+            "Send OTP",
+            "Submit code",
             "Review",
         ] {
             assert!(!submit_label(name), "{name}");

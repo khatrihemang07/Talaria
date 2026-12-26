@@ -111,6 +111,12 @@ fn collect(pipe: impl Read + Send + 'static, done: mpsc::Sender<String>) {
 }
 
 impl Ego {
+    /// A stand-in, for tests.
+    #[cfg(test)]
+    pub fn at(program: PathBuf) -> Self {
+        Self { program }
+    }
+
     /// In `~/.local/bin`, where it installs itself, or on the login shell's `PATH`.
     pub fn find() -> Option<Self> {
         let usual = std::env::var_os("HOME")
@@ -122,12 +128,6 @@ impl Ego {
                 .find(|path| runnable(path))
         })?;
         Some(Self { program })
-    }
-
-    /// A program of a test's own, standing for ego-browser.
-    #[cfg(test)]
-    pub(super) fn at(program: PathBuf) -> Self {
-        Self { program }
     }
 
     /// Runs one round as `config` says. `folder` is private to this work: the script watches it
@@ -193,23 +193,26 @@ impl Ego {
             .find_map(|line| line.strip_prefix(MARK))
             .and_then(|json| serde_json::from_str(json).ok());
         let Some(out) = out else {
-            return Err(failed(
-                if late {
-                    "The browser took too long."
-                } else {
-                    "The browser did not answer. Open ego lite and try again."
-                },
-                "no result from ego-browser",
-            ));
+            // A page that takes too long is its own fault; a browser that says nothing is not.
+            return Err(if late {
+                AppError::not_found("The browser took too long over the page.")
+            } else {
+                failed(
+                    "The browser did not answer. Open ego lite and try again.",
+                    "no result from ego-browser",
+                )
+            });
         };
         match out.kind.as_str() {
             _ if out.ok => Ok(out),
-            "user" => Err(AppError::new(
-                ErrorCode::Prerequisite,
+            "user" => Err(AppError::validation(
                 "The job's page is with you in the browser. Hand it back to Talaria there, or close it, then try again.",
             )),
             "gone" => Err(AppError::not_found("The page is no longer open.")),
-            _ => Err(failed("The browser ran into trouble.", out.error)),
+            _ => Err(AppError {
+                details: Some(out.error),
+                ..AppError::validation("The browser ran into trouble with the page.")
+            }),
         }
     }
 }

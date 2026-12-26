@@ -30,6 +30,8 @@ struct Session {
     clicked: Option<u32>,
     /// Why Mail could not be asked for a code.
     no_code: Option<String>,
+    /// Values that were not accepted and may still stand in the form, by meaning.
+    wrong: Vec<(String, String)>,
 }
 
 pub(crate) struct SessionDesk {
@@ -41,6 +43,7 @@ pub(crate) struct SessionDesk {
 }
 
 const GONE: &str = "This session is over. Stop.";
+pub(crate) const UNSAFE: &str = "Nothing was typed: a password is only typed on an https page.";
 
 impl SessionDesk {
     pub fn new(run: Arc<Run>, job: i64, session: u32, brief: &Brief) -> Self {
@@ -236,6 +239,12 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
             )),
         };
     }
+    if let Some(value) = value
+        && declines(value)
+    {
+        let why = Some("Declines to say".into());
+        return Verdict::Keep(value.into(), ApplyBasis::Default, why);
+    }
     let fact = judged
         .profile
         .find(question, company)
@@ -306,6 +315,58 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
     Verdict::Keep(value.into(), basis, reason)
 }
 
+/// Whether an answer only says that it will not say: always allowed, whatever it rests on.
+fn declines(value: &str) -> bool {
+    let value = squash(&value.replace(['’', '\''], "").replace('-', " "));
+    // A long answer that holds such words says more than that.
+    let short = value.split(' ').count() <= 14;
+    short
+        && [
+            "prefer not to",
+            "do not wish to",
+            "dont wish to",
+            "i dont wish",
+            "do not want to answer",
+            "dont want to answer",
+            "decline to",
+            "choose not to",
+            "rather not say",
+        ]
+        .iter()
+        .any(|p| value.contains(p))
+}
+
+/// Whether two values are one, written another way: case, spacing and punctuation aside, and the
+/// order of several choices.
+fn same_value(a: &str, b: &str) -> bool {
+    let plain = |value: &str| {
+        let mut lines: Vec<String> = value
+            .lines()
+            .map(|line| {
+                let chars: Vec<char> = line.to_lowercase().chars().collect();
+                let digit = |i: Option<usize>| {
+                    i.and_then(|i| chars.get(i))
+                        .is_some_and(char::is_ascii_digit)
+                };
+                chars
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, c)| {
+                        c.is_alphanumeric()
+                            // A decimal point changes a number.
+                            || **c == '.' && digit(i.checked_sub(1)) && digit(Some(i + 1))
+                    })
+                    .map(|(_, c)| *c)
+                    .collect()
+            })
+            .filter(|line: &String| !line.is_empty())
+            .collect();
+        lines.sort_unstable();
+        lines
+    };
+    plain(a) == plain(b)
+}
+
 /// Takes what must not be kept out of a line: answers and passwords.
 fn scrubbed(text: &str, secrets: &[String]) -> String {
     let mut text = text.replace(['\n', '\r'], " ");
@@ -313,6 +374,112 @@ fn scrubbed(text: &str, secrets: &[String]) -> String {
         text = text.replace(secret.as_str(), "[hidden]");
     }
     text.chars().take(LINE).collect()
+}
+
+/// The answers of one call, taken one at a time against one record.
+struct Answering<'a> {
+    db: &'a Connection,
+    job: &'a Job,
+    page: u32,
+    now: i64,
+    resume: &'a str,
+    description: &'a str,
+    profile: &'a mut Profile,
+    record: &'a mut Record,
+    reminded: &'a mut HashSet<String>,
+    wrong: &'a mut Vec<(String, String)>,
+    notes: &'a mut Vec<String>,
+}
+
+impl Answering<'_> {
+    fn keep(&mut self, event: Event) -> rusqlite::Result<()> {
+        let id = store::add(self.db, self.job.id, self.now, &event)?;
+        self.record.take(id, self.now, event, &self.job.company);
+        Ok(())
+    }
+
+    fn answer(&self, question: &str, value: String, basis: ApplyBasis) -> Answer {
+        Answer {
+            page: self.page,
+            question: question.into(),
+            value,
+            basis,
+            reason: None,
+            consent: false,
+        }
+    }
+
+    /// Takes one answer. `true` when it is not what the job had before.
+    fn one(&mut self, one: &Proposed) -> rusqlite::Result<bool> {
+        let company = self.job.company.clone();
+        let meaning = profile::key(&one.question, &company);
+        if one.consent {
+            if one.required {
+                let ticked = Answer {
+                    reason: Some("The form requires it".into()),
+                    consent: true,
+                    ..self.answer(&one.question, "Ticked".into(), ApplyBasis::Default)
+                };
+                self.keep(Event::Answer(ticked))?;
+            } else {
+                self.notes
+                    .push(format!("Leave \"{}\" unticked.", one.question));
+            }
+            return Ok(false);
+        }
+        self.wrong.retain(|(k, _)| *k != meaning);
+        let seen = self
+            .record
+            .answers
+            .iter()
+            .find(|(_, k, a)| *k == meaning && !a.consent)
+            .map(|(_, _, a)| a.value.clone());
+        let mut judged = Judged {
+            job: self.job,
+            profile: &mut *self.profile,
+            record: self.record,
+            resume: self.resume,
+            description: self.description,
+        };
+        let verdict = judge(&mut judged, one, self.reminded);
+        let blank = one.value.as_deref().is_none_or(|v| v.trim().is_empty());
+        match verdict {
+            Verdict::Keep(value, basis, reason) => {
+                let changed = seen.is_none_or(|s| !same_value(&s, &value));
+                let kept = Answer {
+                    reason,
+                    ..self.answer(&one.question, value, basis)
+                };
+                self.keep(Event::Answer(kept))?;
+                Ok(changed)
+            }
+            Verdict::Theirs(note) => {
+                self.wrong.push((meaning, note.clone()));
+                self.notes.push(note);
+                Ok(false)
+            }
+            Verdict::Not { note, suggested } => {
+                if !blank && let Some(note) = &note {
+                    self.wrong.push((meaning.clone(), note.clone()));
+                }
+                self.notes.extend(note);
+                if one.required {
+                    let asked = Asked {
+                        page: self.page,
+                        question: one.question.clone(),
+                        options: one.options.clone(),
+                        many: one.many,
+                        suggested,
+                    };
+                    self.keep(Event::Asked(asked))?;
+                    gap(self.profile, &one.question, &company);
+                } else if self.record.open.iter().any(|(_, k, _)| *k == meaning) {
+                    self.keep(Event::Settled(one.question.clone()))?;
+                }
+                Ok(!blank || seen.is_some())
+            }
+        }
+    }
 }
 
 /// The end of an attempt, as the desk rules on the claim.
@@ -336,10 +503,18 @@ impl Ending<'_> {
 
     fn applied(&mut self, words: &str) -> rusqlite::Result<Ruling> {
         let said = squash(words);
-        if said.is_empty() || !squash(self.page()).contains(&said) || !guard::confirmed(words) {
+        let said = said.trim_end_matches(['.', '!']);
+        let new = self.record.new_confirmations();
+        let quoted = !said.is_empty()
+            && squash(self.page()).contains(said)
+            && guard::confirmed(words)
+            && new
+                .iter()
+                .any(|s| s.contains(said) || said.contains(s.as_str()));
+        if !quoted {
             return Ok(Ruling::NotYet(
-                "Read the page again and quote, word for word, the sentence on it that says the \
-                 application went through."
+                "Read the page again and quote, word for word, a sentence on it that says the \
+                 application went through and was not there before it was sent."
                     .into(),
             ));
         }
@@ -348,7 +523,7 @@ impl Ending<'_> {
     }
 
     fn unclear(&mut self) -> rusqlite::Result<Ruling> {
-        if guard::confirmed(self.page()) {
+        if !self.record.new_confirmations().is_empty() {
             return Ok(Ruling::NotYet(
                 "The page says it went through: call done applied with those words.".into(),
             ));
@@ -372,6 +547,11 @@ impl Ending<'_> {
         let not_yet = |text: &str| Ok(Ruling::NotYet(text.into()));
         match kind {
             S::Unclear => self.unclear(),
+            S::Questions | S::Review if self.record.clicked => not_yet(
+                "A last click was made. If it sent nothing, say so first with talaria-apply \
+                 not-sent \"<the error or the next step, as the page words it>\", then stop; else \
+                 say how it ended.",
+            ),
             S::Questions if self.record.open.is_empty() => {
                 not_yet("Nothing is open for the user. Go on.")
             }
@@ -425,7 +605,12 @@ impl Ending<'_> {
                 }
                 Ok(ruling)
             }
-            S::Questions | S::Review | S::Captcha | S::Trouble | S::Closed | S::AlreadyApplied => {
+            S::Trouble => {
+                let why = "Something outside the job got in the way";
+                run::fault(self.db, self.memory, self.job, why, self.now)?;
+                Ok(Ruling::Over)
+            }
+            S::Questions | S::Review | S::Captcha | S::Closed | S::AlreadyApplied => {
                 self.stop(kind)
             }
         }
@@ -437,19 +622,31 @@ impl Desk for SessionDesk {
         let now = self.run.now();
         let number = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
-            let number = record.pages.last().map_or(0, |(_, p)| p.number) + 1;
+            let last = record.pages.last().map(|(_, p)| p);
+            // The same page again is the one written down, unless a click came between.
+            let same = last.filter(|p| {
+                p.text == page.text
+                    && p.address == page.address
+                    && !(record.clicked && record.unread_since_click())
+                    && (p.picture || page.picture.is_empty())
+            });
+            let number = same.map_or_else(|| last.map_or(0, |p| p.number) + 1, |p| p.number);
             let picture = !page.picture.is_empty();
             if picture {
                 store::save_picture(db, job.id, number, &page.picture)?;
             }
-            let event = Event::Page(Page {
-                number,
-                title: page.title,
-                address: page.address,
-                text: page.text,
-                picture,
-            });
-            store::add(db, job.id, now, &event)?;
+            if same.is_none() {
+                let event = Event::Page(Page {
+                    number,
+                    title: page.title,
+                    address: page.address,
+                    text: page.text,
+                    picture,
+                    fields: page.fields,
+                    buttons: page.buttons,
+                });
+                store::add(db, job.id, now, &event)?;
+            }
             Ok(number)
         })?;
         self.done(0);
@@ -460,66 +657,47 @@ impl Desk for SessionDesk {
     fn answer(&self, page: u32, proposed: Vec<Proposed>) -> Result<Vec<String>, AppError> {
         let now = self.run.now();
         let mut session = self.state();
-        let reminded = &mut session.reminded;
-        let notes = self.on(|db, _, job| {
+        let Session {
+            reminded, wrong, ..
+        } = &mut *session;
+        let notes = self.on(|db, memory, job| {
             let mut profile = store::profile(db)?;
             let description = store::description(db, job.id)?;
+            let mut record = store::record(db, job.id, &job.company)?;
             let mut notes = Vec::new();
+            let mut changed = false;
+            let mut answering = Answering {
+                db,
+                job,
+                page,
+                now,
+                resume: &self.resume,
+                description: &description,
+                profile: &mut profile,
+                record: &mut record,
+                reminded,
+                wrong,
+                notes: &mut notes,
+            };
             for one in &proposed {
-                let record = store::record(db, job.id, &job.company)?;
-                if one.consent {
-                    if one.required {
-                        let answer = Answer {
-                            page,
-                            question: one.question.clone(),
-                            value: "Ticked".into(),
-                            basis: ApplyBasis::Default,
-                            reason: Some("The form requires it".into()),
-                            consent: true,
-                        };
-                        store::add(db, job.id, now, &Event::Answer(answer))?;
-                    } else {
-                        notes.push(format!("Leave \"{}\" unticked.", one.question));
-                    }
-                    continue;
-                }
-                let mut judged = Judged {
-                    job,
-                    profile: &mut profile,
-                    record: &record,
-                    resume: &self.resume,
-                    description: &description,
-                };
-                match judge(&mut judged, one, reminded) {
-                    Verdict::Keep(value, basis, reason) => {
-                        let answer = Answer {
-                            page,
-                            question: one.question.clone(),
-                            value,
-                            basis,
-                            reason,
-                            consent: false,
-                        };
-                        store::add(db, job.id, now, &Event::Answer(answer))?;
-                    }
-                    Verdict::Theirs(note) => notes.push(note),
-                    Verdict::Not { note, suggested } => {
-                        notes.extend(note);
-                        if one.required {
-                            let asked = Asked {
-                                page,
-                                question: one.question.clone(),
-                                options: one.options.clone(),
-                                many: one.many,
-                                suggested,
-                            };
-                            store::add(db, job.id, now, &Event::Asked(asked))?;
-                            gap(&mut profile, &one.question, &job.company);
-                        }
-                    }
-                }
+                changed |= answering.one(one)?;
             }
             store::save_profile(db, &profile)?;
+            // What was approved is what was seen: anything else is looked at again.
+            if job.approved && changed {
+                job.approved = false;
+                let kind = if record.open.is_empty() {
+                    ApplyStop::Review
+                } else {
+                    ApplyStop::Questions
+                };
+                run::stopped_by_itself(db, memory, job, kind, now)?;
+                notes.push(
+                    "These are not the answers the user approved, so nothing is sent: the job \
+                     waits to be looked at again. End the session."
+                        .into(),
+                );
+            }
             Ok(notes)
         })?;
         drop(session);
@@ -530,13 +708,11 @@ impl Desk for SessionDesk {
 
     fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError> {
         let now = self.run.now();
+        let wrong: Vec<String> = self.state().wrong.iter().map(|(_, n)| n.clone()).collect();
         let gate = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
-            let filled = record
-                .answers
-                .iter()
-                .any(|(_, _, a)| a.page == page && !a.consent);
-            let last = last || guard::submit_label(label) || filled && guard::apply_label(label);
+            let last =
+                last || guard::last_label(label, record.attempt_answered, record.answered() > 0);
             let decision = guard::decide(Click {
                 open: !record.open.is_empty(),
                 last,
@@ -547,6 +723,14 @@ impl Desk for SessionDesk {
             });
             if let Err(refusal) = decision {
                 return Ok((Gate::Refused(refusal.text().into()), false));
+            }
+            if !wrong.is_empty() {
+                let why = format!(
+                    "The form may hold values that were not accepted:\n- {}\nPut each right in the \
+                     form, or clear it, and give the answer again (null for one left blank).",
+                    wrong.join("\n- ")
+                );
+                return Ok((Gate::Refused(why), false));
             }
             // Written down, and on disk, before the click is made.
             if last {
@@ -573,9 +757,11 @@ impl Desk for SessionDesk {
                 p.number > clicked
                     && said.split_whitespace().count() > 1
                     && squash(&p.text).contains(&said)
-                    && !guard::confirmed(&p.text)
+                    // Something must say that nothing was sent, or be left to send.
+                    && (guard::error_near(&p.text, words)
+                        || p.fields > 0 && p.buttons.iter().any(|b| guard::goes_on(b)))
             };
-            if !record.pages.last().is_some_and(shows) {
+            if !record.new_confirmations().is_empty() || !record.pages.last().is_some_and(shows) {
                 return Ok(Gate::Refused(
                     "The page does not show that. Read it, and quote word for word the error or \
                      the next step it asks for. If it shows neither, call done unclear."
@@ -590,6 +776,19 @@ impl Desk for SessionDesk {
             self.state().clicked = None;
         }
         Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
+    }
+
+    fn unmade(&self) -> Result<(), AppError> {
+        if self.state().clicked.is_none() {
+            return Ok(());
+        }
+        let now = self.run.now();
+        self.on(|db, _, job| {
+            let event = Event::NotSent("The button did not click".into());
+            store::add(db, job.id, now, &event).map(drop)
+        })?;
+        self.state().clicked = None;
+        Ok(())
     }
 
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
@@ -659,6 +858,9 @@ impl Desk for SessionDesk {
     }
 
     fn login(&self, address: &str) -> Option<Login> {
+        if !posting::secure(address) {
+            return None;
+        }
         let company = self.on(|_, _, job| Ok(job.company.clone())).ok()??;
         let host = posting::account_site(address);
         let vault = self.run.sheet().ok()?;
@@ -669,6 +871,9 @@ impl Desk for SessionDesk {
     }
 
     fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError> {
+        if !posting::secure(address) {
+            return Err(AppError::validation(UNSAFE));
+        }
         let company = self
             .on(|_, _, job| Ok(job.company.clone()))?
             .ok_or_else(|| AppError::validation(GONE))?;

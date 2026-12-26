@@ -12,9 +12,10 @@ use std::thread;
 use std::time::Duration;
 
 use rusqlite::Connection;
-use talaria_core::{AppError, ItemRef, ModuleContext, Note};
+use talaria_core::{AppError, ErrorCode, ItemRef, ModuleContext, Note};
 
 use crate::desk::SessionDesk;
+use crate::guard;
 use crate::logins::Vault;
 use crate::posting;
 use crate::reach::{Brief, Halt, Posting, Reach};
@@ -37,8 +38,30 @@ pub(crate) struct Memory {
     pub lacks: Option<Vec<ApplyMissing>>,
     /// Places in the browser to close.
     pub closing: Vec<String>,
+    /// The queue waits out a fault of the world.
+    pub hold: Option<Hold>,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
+}
+
+/// Why the queue waits after the browser, AI, the network or a usage limit failed.
+#[derive(Debug, Clone)]
+pub(crate) struct Hold {
+    pub reason: String,
+    /// Faults in a row.
+    tries: u32,
+    /// When it is tried again.
+    pub until: i64,
+    /// The user was told.
+    told: bool,
+}
+
+/// The waits after the first, second and every later fault.
+const WAITS: [i64; 3] = [60, 300, 900];
+
+/// Whether a fault is the browser's, AI's or the network's, and not one of this page.
+pub(crate) fn of_the_world(error: &AppError) -> bool {
+    !matches!(error.code, ErrorCode::NotFound | ErrorCode::Validation)
 }
 
 struct State {
@@ -140,7 +163,9 @@ pub(crate) fn stop(
     trim_pages(db, memory)
 }
 
-/// As [`stop`], for what Auto Apply did by itself: Activity says so.
+/// As [`stop`], for what Auto Apply did by itself: Activity says so. Once a last click counts,
+/// every such stop is unclear, unless the page itself says the posting is closed or was applied
+/// to before.
 pub(crate) fn stopped_by_itself(
     db: &Connection,
     memory: &mut Memory,
@@ -148,6 +173,18 @@ pub(crate) fn stopped_by_itself(
     kind: ApplyStop,
     now: i64,
 ) -> rusqlite::Result<()> {
+    let record = store::record(db, job.id, &job.company)?;
+    let page = record.pages.last().map_or("", |(_, p)| &p.text);
+    let said = match kind {
+        ApplyStop::Closed => guard::says_closed(page),
+        ApplyStop::AlreadyApplied => guard::says_applied_before(page),
+        _ => false,
+    };
+    let kind = if record.clicked && !said {
+        ApplyStop::Unclear
+    } else {
+        kind
+    };
     stop(db, memory, job, kind, now)?;
     note(
         memory,
@@ -219,7 +256,14 @@ pub(crate) fn rivals(
     let mut stopped = false;
     for mut other in waiting {
         let now_running = other.id == job.id;
-        if !other.picked && (other.state == ApplyState::Queued || now_running) {
+        // What the user approved or had tried already is left alone. A job being read for the
+        // first time is in its first attempt and has not been tried yet.
+        let tried = other.approved
+            || other.attempt > u32::from(now_running)
+            || !store::record(db, other.id, &other.company)?
+                .answers
+                .is_empty();
+        if !other.picked && !tried && (other.state == ApplyState::Queued || now_running) {
             stopped |= now_running;
             stop(db, memory, &mut other, ApplyStop::Pick, now)?;
         }
@@ -244,6 +288,28 @@ pub(crate) fn recover(
         job.state = ApplyState::Queued;
         store::save(db, job)
     }
+}
+
+/// A fault of one page: one fresh attempt, then the job's trouble.
+pub(crate) fn fault(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    why: &str,
+    now: i64,
+) -> rusqlite::Result<()> {
+    if job.fresh || store::record(db, job.id, &job.company)?.clicked {
+        stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;
+        if job.stop == Some(ApplyStop::Trouble) {
+            job.why = why.into();
+        }
+    } else {
+        job.fresh = true;
+        job.state = ApplyState::Queued;
+        job.before.push(format!("Ran into trouble: {why}"));
+        memory.closing.push(job.space());
+    }
+    store::save(db, job)
 }
 
 /// The sticking point of an attempt that did not get through: one fresh one, then it stops.
@@ -290,15 +356,47 @@ fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<St
     {
         return Some(sentence.clone());
     }
-    let place = posting.place.to_lowercase();
-    let here = limits.places.iter().any(|p| {
-        let p = p.trim().to_lowercase();
-        !p.is_empty() && (place.contains(&p) || p.contains(&place))
-    });
-    if !(limits.places.is_empty() || place.is_empty() || here || posting.remote && limits.remote) {
-        return Some(format!("The job is in {}.", posting.place));
+    elsewhere(posting, limits)
+}
+
+/// One name for a country that goes by several.
+fn country_name(name: &str) -> String {
+    let name = squash(&name.replace('.', ""));
+    match name.as_str() {
+        "usa" | "us" | "united states of america" | "america" => "united states",
+        "uk" | "great britain" | "england" => "united kingdom",
+        "uae" => "united arab emirates",
+        "bharat" => "india",
+        other => other,
     }
-    None
+    .to_string()
+}
+
+/// A place rules a job out only when its country is known and neither it nor the city is wanted.
+fn elsewhere(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
+    let country = country_name(&posting.country);
+    if limits.places.is_empty() || country.is_empty() || posting.remote && limits.remote {
+        return None;
+    }
+    let place = squash(&posting.place);
+    let wanted = limits.places.iter().any(|wanted| {
+        let name = squash(wanted);
+        !name.is_empty()
+            && (country_name(wanted) == country
+                || !place.is_empty() && (place.contains(&name) || name.contains(&place)))
+    });
+    let said = posting.country.trim();
+    let city = posting.place.trim();
+    (!wanted).then(|| {
+        if city.is_empty() || squash(city).contains(&squash(said)) {
+            format!(
+                "The job is in {}.",
+                if city.is_empty() { said } else { city }
+            )
+        } else {
+            format!("The job is in {city}, {said}.")
+        }
+    })
 }
 
 /// Text as quotes are compared: one space, lower case.
@@ -449,7 +547,8 @@ pub(crate) fn missing(db: &Connection, memory: &Memory) -> rusqlite::Result<Vec<
 
 impl Run {
     pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
-        let (db, damaged) = store::open(ctx.data_dir()).map_err(unreadable)?;
+        let (db, damaged) =
+            store::open(ctx.data_dir()).map_err(|e| AppError::new(ErrorCode::Io, e.to_string()))?;
         let reach = setup.reach(&ctx);
         let run = Arc::new(Self {
             setup,
@@ -534,12 +633,15 @@ impl Run {
     fn take(&self) -> Result<Option<(i64, u32, Halt, Brief, bool)>, AppError> {
         let now = self.now();
         self.with(|db, memory| {
-            if store::meta(db, "paused")?.is_some() || !missing(db, memory)?.is_empty() {
+            let waits = memory.hold.as_ref().is_some_and(|h| h.until > now);
+            if waits || store::meta(db, "paused")?.is_some() || !missing(db, memory)?.is_empty() {
                 return Ok(None);
             }
             let next = store::jobs(db)?
                 .into_iter()
-                .find(|j| j.state == ApplyState::Queued);
+                .filter(|j| j.state == ApplyState::Queued)
+                // One whose turn failed lets the others go first.
+                .min_by_key(|j| j.faults);
             let Some(mut job) = next else {
                 return Ok(None);
             };
@@ -591,13 +693,17 @@ impl Run {
                 crate::run::brief(self, db, job).map(Some)
             });
             let Ok(Some(Some(next))) = goes_on else {
+                let _ = self.memory(|m| m.hold = None);
                 return;
             };
             brief = next;
             self.changed();
         }
         let _ = self.on_job(id, session, |db, _, job| {
-            job.sent_with = resume_for(&store::profile(db)?, job).map(|r| r.name.clone());
+            let profile = store::profile(db)?;
+            let resume = resume_for(&profile, job);
+            job.sent_with = resume.map(|r| r.name.clone());
+            job.sent_resume = resume.map(|r| r.id.clone());
             store::save(db, job)
         });
         let desk = Arc::new(SessionDesk::new(self.clone(), id, session, &brief));
@@ -608,6 +714,8 @@ impl Run {
         if let Err(e) = result {
             return self.trouble(id, session, &e);
         }
+        // The browser and AI did their part.
+        let _ = self.memory(|m| m.hold = None);
         // The session is over and said nothing.
         let now = self.now();
         let _ = self.on_job(id, session, |db, memory, job| {
@@ -615,15 +723,34 @@ impl Run {
         });
     }
 
+    /// The browser or AI failed. A fault of the world puts the job back and holds the queue; one
+    /// of this page is the job's own.
     fn trouble(&self, id: i64, session: u32, error: &AppError) {
         let now = self.now();
         let _ = self.on_job(id, session, |db, memory, job| {
             if store::record(db, job.id, &job.company)?.clicked {
                 return stopped_by_itself(db, memory, job, ApplyStop::Unclear, now);
             }
-            stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;
-            job.why.clone_from(&error.message);
-            store::save(db, job)
+            if !of_the_world(error) {
+                return fault(db, memory, job, &error.message, now);
+            }
+            let before = memory.hold.take();
+            // It fails while others go through: the fault is its own after all.
+            if before.is_none() && job.faults >= 3 {
+                return fault(db, memory, job, &error.message, now);
+            }
+            job.faults += 1;
+            job.state = ApplyState::Queued;
+            store::save(db, job)?;
+            let tries = before.as_ref().map_or(0, |h| h.tries) + 1;
+            let wait = WAITS[usize::try_from(tries - 1).map_or(2, |n| n.min(2))];
+            memory.hold = Some(Hold {
+                reason: error.message.clone(),
+                tries,
+                until: now + wait,
+                told: before.is_some_and(|h| h.told),
+            });
+            Ok(())
         });
     }
 
@@ -646,6 +773,17 @@ impl Run {
 
     /// One notification, when nothing more can run and something waits.
     fn tell(&self) {
+        // A first fault may pass by itself; one that stays is worth a word, once.
+        let held = self.memory(|m| {
+            let hold = m.hold.as_mut().filter(|h| h.tries > 1)?;
+            (!std::mem::replace(&mut hold.told, true)).then(|| hold.reason.clone())
+        });
+        if let Ok(Some(reason)) = held {
+            (self.setup.tell)("Auto Apply is waiting", &reason);
+        }
+        if matches!(self.memory(|m| m.hold.is_some()), Ok(true)) {
+            return;
+        }
         let waiting = self.with(|db, memory| {
             // Before the first look, nothing is known.
             if store::meta(db, "tell")?.is_none() || memory.lacks.is_none() {
@@ -774,6 +912,16 @@ impl Run {
             .data_dir()
             .join("resumes")
             .join(format!("{id}.pdf"))
+    }
+
+    /// What was deleted leaves the database's log as well.
+    pub fn scrub_deleted(&self) -> Result<(), AppError> {
+        let state = lock(&self.state);
+        if let Some(db) = &state.db {
+            db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .map_err(unreadable)?;
+        }
+        Ok(())
     }
 
     /// The sign-ins as they are.

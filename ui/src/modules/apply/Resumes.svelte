@@ -31,6 +31,11 @@
     void back(id ? `[data-resume="${id}"]` : '[data-choose]');
   }
 
+  /** The most a paired device's one request carries, with the file written out as text. */
+  const FROM_AFAR = 750_000;
+  const size = (bytes: number) =>
+    bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+
   const base64 = (file: File) =>
     new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -43,6 +48,10 @@
     input.value = '';
     if (!file) return;
     unreadable = '';
+    if (app.device.role !== 'engine' && file.size > FROM_AFAR) {
+      unreadable = `That file is ${size(file.size)}. From this device a resume can be ${size(FROM_AFAR)} at most: add it on the Mac.`;
+      return;
+    }
     try {
       added = { name: file.name.replace(/\.pdf$/i, ''), about: '', data: await base64(file) };
     } catch {
@@ -63,7 +72,7 @@
   }
   function remove(event: MouseEvent & { currentTarget: HTMLElement }, r: ApplyResume) {
     event.currentTarget.focus();
-    app.confirm('Remove this resume?', `${r.name} is deleted from Talaria.`, 'Remove', () => {
+    app.confirm('Remove this resume?', `${r.name} is deleted from Talaria. Its file is kept only if an application was sent with it.`, 'Remove', () => {
       editing = null;
       void change.run(acts.resumeRemove(r.id));
     });

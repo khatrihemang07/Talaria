@@ -105,6 +105,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
             ))
         }
         "resume" => {
+            run.memory(try_at_once)?;
             run.db(|db| store::set_meta(db, "paused", None))?;
             Ok(change("The queue is running again.", "Resumed", ""))
         }
@@ -123,6 +124,13 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
     run.flush();
     run.ring();
     changed
+}
+
+/// A queue that waits out a fault is tried again now.
+fn try_at_once(memory: &mut Memory) {
+    if let Some(hold) = &mut memory.hold {
+        hold.until = 0;
+    }
 }
 
 fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Job {
@@ -146,11 +154,13 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         removed: false,
         resume: input.resume.clone(),
         sent_with: None,
+        sent_resume: None,
         rule: None,
         confirmation: None,
         read: false,
         fresh: false,
         attempt: 0,
+        faults: 0,
         page_open: false,
         stopped: 0,
         why: String::new(),
@@ -174,6 +184,7 @@ fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
         return Err(AppError::not_found("That resume is not here."));
     }
     let now = run.now();
+    run.memory(try_at_once)?;
     let (added, already) = run.with(|db, memory| {
         let mut added = Vec::new();
         let mut already = Vec::new();
@@ -407,9 +418,30 @@ fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> 
     store::add(db, job.id, now, &Event::Cleared).map(drop)
 }
 
+/// Whether a last click of this job may have gone through.
+fn clicked(run: &Run, id: &str) -> Result<bool, AppError> {
+    let job = views::one(run, id)?;
+    run.db(|db| Ok(store::record(db, job.id, &job.company)?.clicked))
+}
+
 fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
     let text = said(&input.text, "Say what should be done differently.")?;
     let now = run.now();
+    // What may have been sent is never tried again by being told something.
+    if clicked(run, &input.id)? {
+        let mut job = views::one(run, &input.id)?;
+        if job.state != ApplyState::Stopped {
+            return Err(AppError::validation("That job is not stopped."));
+        }
+        job.told.push(text);
+        run.with(|db, memory| run::stop(db, memory, &mut job, ApplyStop::Unclear, now))?;
+        return Ok(about(
+            "Noted. It may have gone through already, so it is not tried again by itself: say it \
+             went through, or choose Try again.",
+            "Told what to change",
+            &job,
+        ));
+    }
     let job = queue_again(
         run,
         &input.id,
@@ -428,8 +460,14 @@ fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
 
 fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
     let now = run.now();
+    let twice = clicked(run, id)?;
     let job = queue_again(run, id, |_| None, |db, job| start_over(db, job, now))?;
-    Ok(about("Queued again.", "Trying again", &job))
+    let message = if twice {
+        "Queued again. The last try may have gone through, so it may be sent twice."
+    } else {
+        "Queued again."
+    };
+    Ok(about(message, "Trying again", &job))
 }
 
 fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -870,17 +908,69 @@ fn resume_save(run: &Run, input: ApplyResumeInput) -> Result<Change, AppError> {
     })
 }
 
+/// Whether an application that may have been sent went with this resume.
+fn sent_with(db: &Connection, resume: &Resume) -> rusqlite::Result<bool> {
+    for job in store::all_jobs(db)? {
+        let with = match &job.sent_resume {
+            Some(id) => *id == resume.id,
+            None => job.sent_with.as_ref() == Some(&resume.name),
+        };
+        if with && (job.applied.is_some() || store::record(db, job.id, &job.company)?.clicked) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn without_resume(profile: &mut Profile, id: &str) -> Result<(), AppError> {
+    remove(&mut profile.resumes, |r| r.id == id)?;
+    if !profile.resumes.iter().any(|r| r.usual)
+        && let Some(first) = profile.resumes.first_mut()
+    {
+        first.usual = true;
+    }
+    Ok(())
+}
+
+/// A resume that went with an application is kept; any other is deleted, file and text.
 fn resume_remove(run: &Run, id: &str) -> Result<Change, AppError> {
-    // The file stays, so this can be taken back.
-    change_profile(run, None, "Removed.", "Resumes", |p| {
-        remove(&mut p.resumes, |r| r.id == id)?;
-        if !p.resumes.iter().any(|r| r.usual)
-            && let Some(first) = p.resumes.first_mut()
+    let mut profile = run.db(store::profile)?;
+    let resume = profile.resumes.iter().find(|r| r.id == id).cloned();
+    let resume = resume.ok_or_else(|| AppError::not_found("That resume is not here."))?;
+    if run.db(|db| sent_with(db, &resume))? {
+        return change_profile(
+            run,
+            None,
+            "Removed. Its file is kept, because an application was sent with it.",
+            "Resumes",
+            |p| without_resume(p, id),
+        );
+    }
+    let earlier = run.db(|db| store::meta(db, "undoable"))?;
+    without_resume(&mut profile, id)?;
+    run.db(|db| {
+        let mut profile = store::profile(db)?;
+        profile.resumes.retain(|r| r.id != id);
+        if !profile.resumes.iter().any(|r| r.usual)
+            && let Some(first) = profile.resumes.first_mut()
         {
             first.usual = true;
         }
-        Ok(())
-    })
+        store::save_profile(db, &profile)?;
+        next_change(db)?;
+        // Earlier states of the profile hold its text.
+        store::drop_profile_undos(db)?;
+        store::set_meta(db, "undoable", None)
+    })?;
+    run.scrub_deleted()?;
+    match fs::remove_file(run.resume_file(id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(AppError::io("The resume's file could not be deleted.", e));
+        }
+        _ => {}
+    }
+    withdraw(run, earlier.as_deref());
+    Ok(change("Removed and deleted.", "Profile changed", "Resumes"))
 }
 
 fn login_remove(run: &Run, id: &str) -> Result<Change, AppError> {

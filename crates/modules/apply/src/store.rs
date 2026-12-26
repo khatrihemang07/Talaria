@@ -4,12 +4,15 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::guard;
 use crate::profile::{self, Profile};
+use crate::run::squash;
 use crate::types::{ApplyBasis, ApplyState, ApplyStop};
 
 const VERSION: i64 = 1;
@@ -28,34 +31,100 @@ CREATE TABLE IF NOT EXISTS picture (
 CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
 ";
 
-/// Opens `apply.db`. A damaged one is moved aside, and `true` says so.
-pub(crate) fn open(dir: &Path) -> rusqlite::Result<(Connection, bool)> {
-    let path = dir.join("apply.db");
-    match connect(&path) {
-        Ok(db) => Ok((db, false)),
-        Err(e) => {
-            if !path.exists() {
-                return Err(e);
-            }
-            for suffix in ["", "-wal", "-shm"] {
-                let name = format!("apply.db{suffix}");
-                let _ = fs::rename(dir.join(&name), dir.join(format!("{name}.damaged")));
-            }
-            Ok((connect(&path)?, true))
+/// Why `apply.db` cannot be used.
+#[derive(Debug)]
+pub(crate) enum Closed {
+    /// A newer Talaria wrote it. It is left alone.
+    Newer,
+    /// The file may be fine and only out of reach for now. It is left alone.
+    Passing(rusqlite::Error),
+}
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Newer => write!(
+                f,
+                "A newer Talaria wrote what Auto Apply holds. Update Talaria to use it."
+            ),
+            Self::Passing(e) => write!(
+                f,
+                "Auto Apply could not open what it holds ({e}). Turn it on again later."
+            ),
         }
     }
 }
 
-fn connect(path: &Path) -> rusqlite::Result<Connection> {
+/// Whether the file may be fine and only out of reach for now.
+fn passing(error: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode as Sqlite;
+    matches!(
+        error.sqlite_error_code(),
+        Some(
+            Sqlite::DatabaseBusy
+                | Sqlite::DatabaseLocked
+                | Sqlite::DiskFull
+                | Sqlite::CannotOpen
+                | Sqlite::PermissionDenied
+                | Sqlite::SystemIoFailure
+        )
+    )
+}
+
+/// Moves a damaged database out of the way, under a name of its own.
+fn set_aside(dir: &Path) -> std::io::Result<()> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut name = format!("apply.damaged-{stamp}.db");
+    let mut n = 1;
+    while dir.join(&name).exists() {
+        n += 1;
+        name = format!("apply.damaged-{stamp}-{n}.db");
+    }
+    fs::rename(dir.join("apply.db"), dir.join(&name))?;
+    for suffix in ["-wal", "-shm"] {
+        let beside = dir.join(format!("apply.db{suffix}"));
+        if beside.exists() {
+            fs::rename(beside, dir.join(format!("{name}{suffix}")))?;
+        }
+    }
+    Ok(())
+}
+
+/// Opens `apply.db`. A damaged one is moved aside, and `true` says so.
+pub(crate) fn open(dir: &Path) -> Result<(Connection, bool), Closed> {
+    let path = dir.join("apply.db");
+    match connect(&path) {
+        Ok(db) => Ok((db, false)),
+        Err(Some(e)) if passing(&e) => Err(Closed::Passing(e)),
+        Err(None) => Err(Closed::Newer),
+        Err(Some(e)) => {
+            if !path.exists() || set_aside(dir).is_err() {
+                return Err(Closed::Passing(e));
+            }
+            connect(&path)
+                .map(|db| (db, true))
+                .map_err(|again| again.map_or(Closed::Newer, Closed::Passing))
+        }
+    }
+}
+
+/// `Err(None)` for a database of a newer version.
+fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
     let db = Connection::open(path)?;
     private(path);
-    db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    // A last click is on disk before it is made.
-    db.execute_batch("PRAGMA synchronous = FULL")?;
-    let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    db.busy_timeout(Duration::from_secs(1))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if sound != "ok" || version > VERSION {
-        return Err(rusqlite::Error::InvalidQuery);
+    if version > VERSION {
+        return Err(None);
+    }
+    db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    // A last click is on disk before it is made, and what is deleted is gone.
+    db.execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON")?;
+    let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if sound != "ok" {
+        return Err(Some(rusqlite::Error::InvalidQuery));
     }
     db.execute_batch(SCHEMA)?;
     db.pragma_update(None, "user_version", VERSION)?;
@@ -152,6 +221,9 @@ pub(crate) struct Job {
     /// The name of the resume the latest attempt was given.
     #[serde(default)]
     pub sent_with: Option<String>,
+    /// And its id, while it is kept.
+    #[serde(default)]
+    pub sent_resume: Option<String>,
     #[serde(default)]
     pub rule: Option<String>,
     #[serde(default)]
@@ -164,6 +236,9 @@ pub(crate) struct Job {
     pub fresh: bool,
     #[serde(default)]
     pub attempt: u32,
+    /// How often the browser or AI failed on its turn.
+    #[serde(default)]
+    pub faults: u32,
     #[serde(default)]
     pub page_open: bool,
     /// The order in which jobs stopped.
@@ -293,6 +368,10 @@ pub(crate) struct Page {
     pub address: String,
     pub text: String,
     pub picture: bool,
+    #[serde(default)]
+    pub fields: usize,
+    #[serde(default)]
+    pub buttons: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -356,9 +435,88 @@ pub(crate) struct Record {
     pub steps: Vec<(i64, String, bool)>,
     /// A last click may have gone through.
     pub clicked: bool,
+    /// How many pages were written down before that click.
+    before_click: usize,
+    /// The last page that got an answer.
+    answered_page: Option<u32>,
+    /// This attempt has given an answer.
+    pub attempt_answered: bool,
 }
 
 impl Record {
+    /// The sentences of the last page that say the application went through and were not there
+    /// before: not up to the last click, or, with none, not up to the last page that got answers.
+    pub fn new_confirmations(&self) -> Vec<String> {
+        let before = if self.clicked {
+            self.before_click
+        } else if let Some(answered) = self.answered_page {
+            self.pages
+                .iter()
+                .filter(|(_, p)| p.number <= answered)
+                .count()
+        } else {
+            return Vec::new();
+        };
+        let Some((_, last)) = self.pages.get(before..).and_then(<[_]>::last) else {
+            return Vec::new();
+        };
+        let earlier: Vec<String> = self.pages[..before]
+            .iter()
+            .map(|(_, p)| squash(&p.text))
+            .collect();
+        guard::confirmations(&last.text)
+            .map(squash)
+            .filter(|s| !earlier.iter().any(|page| page.contains(s)))
+            .collect()
+    }
+
+    /// No page was written down since the last click.
+    pub fn unread_since_click(&self) -> bool {
+        self.pages.len() == self.before_click
+    }
+
+    /// Takes one more event in.
+    pub fn take(&mut self, id: i64, at: i64, event: Event, company: &str) {
+        match event {
+            Event::Attempt => self.attempt_answered = false,
+            Event::Page(page) => self.pages.push((at, page)),
+            Event::Answer(answer) => {
+                if !answer.consent {
+                    self.attempt_answered = true;
+                    self.answered_page = self.answered_page.max(Some(answer.page));
+                }
+                let meaning = profile::key(&answer.question, company);
+                self.open.retain(|(_, k, _)| *k != meaning);
+                match self.answers.iter_mut().find(|(_, k, _)| *k == meaning) {
+                    Some(old) => old.2 = answer,
+                    None => self.answers.push((id, meaning, answer)),
+                }
+            }
+            Event::Asked(asked) => {
+                let meaning = profile::key(&asked.question, company);
+                self.answers.retain(|(_, k, _)| *k != meaning);
+                match self.open.iter_mut().find(|(_, k, _)| *k == meaning) {
+                    Some(old) => old.2 = asked,
+                    None => self.open.push((id, meaning, asked)),
+                }
+            }
+            Event::Settled(question) => {
+                let meaning = profile::key(&question, company);
+                self.open.retain(|(_, k, _)| *k != meaning);
+            }
+            Event::Cleared => {
+                self.open.clear();
+                self.clicked = false;
+            }
+            Event::Click(_) => {
+                self.clicked = true;
+                self.before_click = self.pages.len();
+            }
+            Event::NotSent(_) => self.clicked = false,
+            Event::Step { text, trouble } => self.steps.push((at, text, trouble)),
+        }
+    }
+
     /// The questions answered, without the boxes that were ticked.
     pub fn answered(&self) -> usize {
         self.answers.iter().filter(|(_, _, a)| !a.consent).count()
@@ -378,37 +536,7 @@ pub(crate) fn record(db: &Connection, job: i64, company: &str) -> rusqlite::Resu
     let mut record = Record::default();
     for row in rows {
         let (id, at, event) = row?;
-        match event {
-            Event::Attempt => {}
-            Event::Page(page) => record.pages.push((at, page)),
-            Event::Answer(answer) => {
-                let meaning = profile::key(&answer.question, company);
-                record.open.retain(|(_, k, _)| *k != meaning);
-                match record.answers.iter_mut().find(|(_, k, _)| *k == meaning) {
-                    Some(old) => old.2 = answer,
-                    None => record.answers.push((id, meaning, answer)),
-                }
-            }
-            Event::Asked(asked) => {
-                let meaning = profile::key(&asked.question, company);
-                record.answers.retain(|(_, k, _)| *k != meaning);
-                match record.open.iter_mut().find(|(_, k, _)| *k == meaning) {
-                    Some(old) => old.2 = asked,
-                    None => record.open.push((id, meaning, asked)),
-                }
-            }
-            Event::Settled(question) => {
-                let meaning = profile::key(&question, company);
-                record.open.retain(|(_, k, _)| *k != meaning);
-            }
-            Event::Cleared => {
-                record.open.clear();
-                record.clicked = false;
-            }
-            Event::Click(_) => record.clicked = true,
-            Event::NotSent(_) => record.clicked = false,
-            Event::Step { text, trouble } => record.steps.push((at, text, trouble)),
-        }
+        record.take(id, at, event, company);
     }
     Ok(record)
 }
@@ -465,7 +593,60 @@ pub(crate) fn take_undo<T: DeserializeOwned>(
     found.map(|text| from_json(&text)).transpose()
 }
 
+/// Forgets every way back to an earlier profile.
+pub(crate) fn drop_profile_undos(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM undo WHERE data LIKE '{\"Profile\"%'", [])?;
+    Ok(())
+}
+
 pub(crate) fn drop_undo(db: &Connection, id: i64) -> rusqlite::Result<()> {
     db.execute("DELETE FROM undo WHERE id = ?1", [id])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aside(dir: &Path) -> usize {
+        fs::read_dir(dir).map_or(0, |d| {
+            d.filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().contains(".damaged"))
+                .count()
+        })
+    }
+
+    #[test]
+    fn only_a_damaged_database_is_set_aside() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("apply.db");
+        let db = Connection::open(&path)?;
+        db.pragma_update(None, "user_version", VERSION + 1)?;
+        drop(db);
+        assert!(matches!(open(dir.path()), Err(Closed::Newer)));
+        assert_eq!(aside(dir.path()), 0);
+
+        fs::remove_file(&path)?;
+        let (held, _) = open(dir.path()).map_err(|e| e.to_string())?;
+        drop(held);
+        let locker = Connection::open(&path)?;
+        locker
+            .execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; CREATE TABLE x(y)")?;
+        assert!(matches!(open(dir.path()), Err(Closed::Passing(_))));
+        assert_eq!(aside(dir.path()), 0);
+        drop(locker);
+
+        for round in 1..3 {
+            for suffix in ["-wal", "-shm"] {
+                let _ = fs::remove_file(dir.path().join(format!("apply.db{suffix}")));
+            }
+            fs::write(
+                &path,
+                "not a database at all, but long enough to be read as one",
+            )?;
+            assert!(matches!(open(dir.path()), Ok((_, true))));
+            assert_eq!(aside(dir.path()), round);
+        }
+        Ok(())
+    }
 }
