@@ -37,6 +37,7 @@ pub const ACTS: &[(&str, &str)] = &[
     ("login_remove", "ApplyIdInput"),
     ("import", "ApplyImportInput"),
     ("import_accept", "null"),
+    ("import_drop", "null"),
 ];
 
 /// Registers every type.
@@ -50,6 +51,7 @@ pub fn types(types: Types) -> Types {
         .register::<ApplyPictureInput>()
         .register::<ApplyPicture>()
         .register::<ApplyProfile>()
+        .register::<ApplyWaiting>()
         .register::<ApplyAddInput>()
         .register::<ApplyAnswerInput>()
         .register::<ApplyTellInput>()
@@ -249,7 +251,8 @@ pub(crate) struct ApplyQuestion {
     pub question: String,
     /// Empty when any text will do.
     pub options: Vec<String>,
-    /// Several options may be chosen.
+    /// Several options may be chosen; they are then written one per line, in `suggested` and in
+    /// the answer.
     pub many: bool,
     pub suggested: Option<String>,
     /// Where the answer goes unless the user says otherwise.
@@ -430,11 +433,25 @@ pub(crate) struct ApplyProfile {
     pub gaps: Vec<String>,
     pub conflicts: Vec<ApplyConflict>,
     /// An import that waits for the user's word; nothing uses it before.
-    pub import_waiting: bool,
+    pub waiting: Option<ApplyWaiting>,
     pub limits: ApplyLimits,
     pub resumes: Vec<ApplyResume>,
     pub logins: Vec<ApplyLogin>,
     /// New accounts can be made: there is an address and a default password.
+    pub sign_up: bool,
+}
+
+/// What an import would bring, as far as it may be shown: never a password.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ApplyWaiting {
+    pub facts: Vec<ApplyFact>,
+    pub gaps: Vec<String>,
+    pub conflicts: Vec<ApplyConflict>,
+    pub limits: ApplyLimits,
+    /// How many sign-ins it holds.
+    pub logins: u32,
+    /// It holds an address and password for new accounts.
     pub sign_up: bool,
 }
 

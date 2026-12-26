@@ -845,7 +845,10 @@ fn a_posting_already_here_is_refused_by_name() {
     let again = json!({"links": "see https://jobs.globex.example/roles/backend/apply?utm_source=x",
         "review": false, "resume": null});
     let error = world.try_act("add", again.clone()).unwrap_err();
-    assert_eq!(error.message, "Already here: backend at globex.");
+    assert_eq!(
+        error.message,
+        "That posting is already here: backend at globex."
+    );
     // Removing it does not let it be sent a second time.
     world.act("remove", json!({"id": id}));
     assert!(world.try_act("add", again).is_err());
@@ -935,13 +938,24 @@ fn an_import_waits_until_accepted_and_no_password_leaves() {
     let world = World::empty();
     world.act("import", json!({"text": IMPORT}));
     let profile = world.query("profile", Value::Null);
-    assert_eq!(profile["importWaiting"], true);
+    let waiting = &profile["waiting"];
+    assert_eq!(
+        waiting["facts"][1]["value"],
+        "1.5 years. Whole numbers only: 1"
+    );
+    assert_eq!(waiting["gaps"], json!(["Marital status"]));
+    assert_eq!(waiting["conflicts"][0]["values"], json!(["1", "1.5"]));
+    assert_eq!(waiting["limits"]["maxYears"], 3);
+    assert_eq!(waiting["logins"], 1);
+    assert_eq!(waiting["signUp"], true);
+    assert!(!profile.to_string().contains(PASSWORD));
     assert_eq!(profile["facts"], json!([]));
     let list = world.query("list", Value::Null);
     assert_eq!(list["missing"], json!(["profile", "resume", "import"]));
     let outcome = world.act("import_accept", Value::Null);
     let profile = world.query("profile", Value::Null);
-    assert_eq!(profile["importWaiting"], false);
+    assert_eq!(profile["waiting"], Value::Null);
+    assert!(world.try_act("import_drop", Value::Null).is_err());
     assert_eq!(
         profile["facts"][1]["value"],
         "1.5 years. Whole numbers only: 1"
@@ -1108,4 +1122,132 @@ fn an_added_invented_link_ends_as_its_words_say() {
     assert_eq!(stop("captcha"), (json!("stopped"), json!("captcha")));
     assert_eq!(stop("closed"), (json!("stopped"), json!("closed")));
     assert_eq!(stop("senior"), (json!("stopped"), json!("not_eligible")));
+}
+
+#[test]
+fn a_waiting_import_can_be_turned_away() {
+    let world = World::empty();
+    let outcome = world.act("import", json!({"text": IMPORT}));
+    assert_eq!(outcome["message"], "Read 2 facts. Check them, then accept.");
+    world.act("import_drop", Value::Null);
+    let profile = world.query("profile", Value::Null);
+    assert_eq!(profile["waiting"], Value::Null);
+    assert_eq!(profile["facts"], json!([]));
+    assert!(world.try_act("import_accept", Value::Null).is_err());
+}
+
+#[test]
+fn several_choices_are_written_one_per_line() {
+    let world = World::ready();
+    let given = Arc::new(Mutex::new(Vec::new()));
+    let kept = given.clone();
+    world.attempt(move |brief, desk, _| {
+        let many = |question: &str, value: Option<&str>| Proposed {
+            options: vec!["Go".into(), "Rust".into(), "C".into()],
+            many: true,
+            ..ask(question, value, ApplyBasis::Supported)
+        };
+        let answered = |question: &str| brief.answered.iter().find(|(q, _)| q == question);
+        let known = answered("Which to learn?");
+        let visas = answered("Which visas do you hold?").map_or("Go\nC", |(_, a)| a);
+        kept.lock().unwrap().extend(known.map(|(_, a)| a.clone()));
+        let proposed = vec![
+            name(),
+            many("Which do you know?", Some("Go, Rust")),
+            // Never guessed, so asked with the agent's value as the suggestion.
+            many("Which visas do you hold?", Some(visas)),
+            many("Which to learn?", known.map(|(_, a)| a.as_str())),
+        ];
+        fill(desk, proposed);
+    });
+    let id = world.add("globex", "a");
+    world.run();
+    assert_eq!(world.stop_of(&id), "questions");
+    assert_eq!(world.job(&id)["answers"][1]["value"], "Go\nRust");
+    let questions = world.questions();
+    let of = |text: &str| questions.iter().find(|q| q["question"] == text).unwrap();
+    assert_eq!(of("Which visas do you hold?")["suggested"], "Go\nC");
+    world.act("pause", Value::Null);
+    let wrong = json!({"id": of("Which to learn?")["id"], "value": "Rust\nCobol", "scope": "job"});
+    let refused = world.try_act("answer", json!({"answers": [wrong]}));
+    assert!(refused.is_err());
+    world.answer(of("Which to learn?"), "Rust\nC");
+    world.answer(of("Which visas do you hold?"), "C");
+    // Nothing is open any more, so it is queued.
+    assert_eq!(world.job(&id)["row"]["state"], "queued");
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    assert_eq!(*given.lock().unwrap(), ["Rust\nC"]);
+}
+
+#[test]
+fn a_saved_fact_settles_its_conflict_and_fills_its_gap_and_no_gap_blocks() {
+    let world = World::ready();
+    world.act("import", json!({"text": IMPORT}));
+    world.act("import_accept", Value::Null);
+    let id = world.add("globex", "a");
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    world.fact("Experience", "1.5");
+    world.fact("Marital status", "Single");
+    let profile = world.query("profile", Value::Null);
+    assert_eq!(profile["conflicts"], json!([]));
+    assert_eq!(profile["gaps"], json!([]));
+}
+
+#[test]
+fn what_is_told_queues_the_job_again_and_rivals_leave_out_the_job_itself() {
+    let world = World::ready();
+    let ids: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|t| world.add("globex", t))
+        .collect();
+    let rivals = world.job(&ids[0])["rivals"].clone();
+    let rivals: Vec<_> = rivals
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(rivals, ids[1..]);
+    world.act(
+        "tell",
+        json!({"id": ids[0], "text": "Use the backend resume."}),
+    );
+    assert_eq!(world.job(&ids[0])["row"]["state"], "queued");
+    let links = "https://jobs.umbra.example/roles/a https://jobs.globex.example/roles/b \
+                 https://jobs.globex.example/roles/c";
+    let added = world.act(
+        "add",
+        json!({"links": links, "review": false, "resume": null}),
+    );
+    assert_eq!(added["message"], "Added 1 job. 2 are already here.");
+}
+
+#[test]
+fn an_answer_of_the_users_is_not_lost_when_the_agent_offers_another() {
+    let world = World::ready();
+    world.attempt(|brief, desk, _| {
+        let form = page(desk, "The form");
+        let value = (!brief.answered.is_empty()).then_some("something else");
+        let notes = desk
+            .answer(form, vec![ask("Nickname", value, ApplyBasis::Default)])
+            .unwrap();
+        if !brief.answered.is_empty() {
+            assert!(notes[0].contains("Sammy"), "{notes:?}");
+        }
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))
+            .unwrap();
+    });
+    let id = world.add("globex", "a");
+    world.run();
+    assert_eq!(world.stop_of(&id), "questions");
+    world.act("pause", Value::Null);
+    world.answer(&world.questions()[0], "Sammy");
+    world.run();
+    assert_eq!(world.stop_of(&id), "captcha");
+    assert_eq!(world.job(&id)["answers"][0]["value"], "Sammy");
+    assert_eq!(world.job(&id)["open"], json!([]));
 }

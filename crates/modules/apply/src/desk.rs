@@ -77,6 +77,8 @@ struct Judged<'a> {
 /// What becomes of one proposed answer.
 enum Verdict {
     Keep(String, ApplyBasis, Option<String>),
+    /// The user's own answer stands; the agent is told to use it.
+    Theirs(String),
     /// Not accepted. A required field stays open; the note tells the agent what to do.
     Not {
         note: Option<String>,
@@ -93,12 +95,23 @@ fn refuse(note: impl Into<String>) -> Verdict {
 
 fn offered(value: &str, options: &[String], many: bool) -> bool {
     let is = |v: &str| options.iter().any(|o| squash(o) == squash(v));
-    options.is_empty()
-        || is(value)
-        || many
-            && value
-                .split([',', ';'])
-                .all(|v| v.trim().is_empty() || is(v))
+    options.is_empty() || is(value) || many && value.lines().all(|v| v.trim().is_empty() || is(v))
+}
+
+/// Several choices are kept one per line, however the agent separated them.
+fn lined(value: &str, options: &[String], many: bool) -> String {
+    let is = |v: &str| options.iter().any(|o| squash(o) == squash(v));
+    let apart: Vec<&str> = value
+        .split(['\n', ';', ','])
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .collect();
+    // An option may itself hold a comma.
+    if many && !value.contains('\n') && !is(value) && apart.iter().all(|v| is(v)) {
+        apart.join("\n")
+    } else {
+        value.into()
+    }
 }
 
 /// A sensitive answer is given only when the profile, or what the user said, settles it.
@@ -167,7 +180,12 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
     let question = &proposed.question;
     let company = &judged.job.company;
     let meaning = profile::key(question, company);
-    let value = proposed.value.as_deref().filter(|v| !v.trim().is_empty());
+    let value = proposed
+        .value
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| lined(v, &proposed.options, proposed.many));
+    let value = value.as_deref();
     if let Some((_, _, own)) = judged.record.answers.iter().find(|(_, k, a)| {
         *k == meaning
             && a.basis == ApplyBasis::You
@@ -177,7 +195,7 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
             Some(v) if squash(v) == squash(&own.value) => {
                 Verdict::Keep(own.value.clone(), ApplyBasis::You, None)
             }
-            _ => refuse(format!(
+            _ => Verdict::Theirs(format!(
                 "The user answered \"{question}\": {}. Use exactly that.",
                 own.value
             )),
@@ -431,6 +449,7 @@ impl Desk for SessionDesk {
                         };
                         store::add(db, job.id, now, &Event::Answer(answer))?;
                     }
+                    Verdict::Theirs(note) => notes.push(note),
                     Verdict::Not { note, suggested } => {
                         notes.extend(note);
                         if one.required {
@@ -536,7 +555,10 @@ impl Desk for SessionDesk {
                     .answers
                     .into_iter()
                     .filter(|(_, _, a)| !a.consent)
-                    .map(|(_, _, a)| a.value),
+                    .flat_map(|(_, _, a)| {
+                        let lines = a.value.lines().map(str::to_string);
+                        lines.collect::<Vec<_>>()
+                    }),
             );
             let text = scrubbed(text, &secrets);
             store::add(db, job.id, now, &Event::Step { text, trouble }).map(drop)

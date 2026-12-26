@@ -63,6 +63,11 @@ fn about(message: impl Into<String>, title: &str, job: &Job) -> Change {
     }
 }
 
+/// "1 job", "3 jobs".
+fn counted(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
 fn late() -> AppError {
     AppError::not_found("That can no longer be undone.")
 }
@@ -93,11 +98,15 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "pick" => pick(run, read(value)?),
         "pause" => {
             run.db(|db| store::set_meta(db, "paused", Some("1")))?;
-            Ok(change("Paused. The running job finishes.", "Paused", ""))
+            Ok(change(
+                "Paused. A job that is running still finishes.",
+                "Paused",
+                "",
+            ))
         }
         "resume" => {
             run.db(|db| store::set_meta(db, "paused", None))?;
-            Ok(change("Going on.", "Resumed", ""))
+            Ok(change("The queue is running again.", "Resumed", ""))
         }
         "fact_save" => fact_save(run, read(value)?),
         "fact_remove" => fact_remove(run, &read::<ApplyIdInput>(value)?.id),
@@ -108,6 +117,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "login_remove" => login_remove(run, &read::<ApplyIdInput>(value)?.id),
         "import" => import(run, read(value)?),
         "import_accept" => import_accept(run),
+        "import_drop" => import_drop(run),
         _ => Err(AppError::not_found(format!("Auto Apply cannot {name}."))),
     };
     run.flush();
@@ -207,21 +217,24 @@ fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
         Ok((added, already))
     })?;
     if added.is_empty() {
+        let those = if already.len() == 1 {
+            "That posting is"
+        } else {
+            "Those postings are"
+        };
         return Err(AppError::validation(format!(
-            "Already here: {}.",
+            "{those} already here: {}.",
             already.join("; ")
         )));
     }
-    let jobs = if added.len() == 1 {
-        "1 job".to_string()
-    } else {
-        format!("{} jobs", added.len())
-    };
+    let jobs = counted(added.len(), "job");
     let mut message = format!("Added {jobs}.");
-    if !already.is_empty() {
-        // Writing to a String cannot fail.
-        let _ = write!(message, " Already here: {}.", already.join("; "));
-    }
+    // Writing to a String cannot fail.
+    let _ = match already.as_slice() {
+        [] => Ok(()),
+        [one] => write!(message, " 1 is already here: {one}."),
+        more => write!(message, " {} are already here.", more.len()),
+    };
     Ok(Change {
         item: match added.as_slice() {
             [one] => Some(ItemRef::new("apply", &one.key())),
@@ -284,10 +297,13 @@ fn answer(run: &Run, input: ApplyAnswerInput) -> Result<Change, AppError> {
             .find(|g| g.id == answer.id)
             .ok_or_else(|| AppError::not_found("That question is not open any more."))?;
         let value = said(&answer.value, "Write an answer.")?;
-        if !group.options.is_empty()
-            && !group.many
-            && !group.options.iter().any(|o| o.trim() == value)
-        {
+        let chosen = |v: &str| group.options.iter().any(|o| o.trim() == v.trim());
+        let fits = if group.many {
+            value.lines().all(chosen)
+        } else {
+            chosen(&value)
+        };
+        if !group.options.is_empty() && !fits {
             return Err(AppError::validation("Choose one of the options."));
         }
         given.push((group, value, answer.scope));
@@ -325,8 +341,7 @@ fn answer(run: &Run, input: ApplyAnswerInput) -> Result<Change, AppError> {
         next_change(db)?;
         settle(db, &before, &profile, now)
     })?;
-    let count = given.len();
-    let detail = format!("{count} question{}", if count == 1 { "" } else { "s" });
+    let detail = counted(given.len(), "question");
     let message = match freed {
         0 => "Saved.".to_string(),
         1 => "Saved. 1 job goes on.".to_string(),
@@ -636,8 +651,12 @@ fn pick(run: &Run, input: ApplyPickInput) -> Result<Change, AppError> {
         Ok(())
     })?;
     let kept = input.keep.len();
+    let message = match kept {
+        0 => "Not applying to any of them.".to_string(),
+        n => format!("Going on with {}.", counted(n, "job")),
+    };
     Ok(change(
-        format!("Going on with {kept}."),
+        message,
         "Picked jobs",
         format!("{kept} of {} at {}", at_company.len(), input.company),
     ))
@@ -828,21 +847,21 @@ fn login_remove(run: &Run, id: &str) -> Result<Change, AppError> {
 /// The shape of an import file; see `docs/modules/apply.md`. It holds passwords.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Import {
-    facts: Vec<Fact>,
+pub(crate) struct Import {
+    pub facts: Vec<Fact>,
     #[serde(default)]
-    gaps: Vec<String>,
+    pub gaps: Vec<String>,
     #[serde(default)]
-    conflicts: Vec<ApplyConflict>,
+    pub conflicts: Vec<ApplyConflict>,
     #[serde(default)]
-    limits: ApplyLimits,
+    pub limits: ApplyLimits,
     #[serde(default)]
-    sign_up: Option<Signup>,
+    pub sign_up: Option<Signup>,
     #[serde(default)]
-    logins: Vec<Saved>,
+    pub logins: Vec<Saved>,
 }
 
-fn import_of(text: &[u8]) -> Result<Import, AppError> {
+pub(crate) fn import_of(text: &[u8]) -> Result<Import, AppError> {
     // The parser's own words can quote the file, which holds passwords.
     serde_json::from_slice(text)
         .map_err(|_| AppError::validation("That is not an import file Auto Apply understands."))
@@ -852,9 +871,20 @@ fn import(run: &Run, input: ApplyImportInput) -> Result<Change, AppError> {
     let facts = import_of(input.text.as_bytes())?.facts.len();
     write_private(&run.ctx.data_dir().join(IMPORT), input.text.as_bytes())
         .map_err(|e| AppError::io("The import could not be kept.", e))?;
+    let facts = counted(facts, "fact");
     Ok(change(
-        format!("Read {facts} facts. Check them, then accept."),
+        format!("Read {facts}. Check them, then accept."),
         "Imported a profile",
+        "",
+    ))
+}
+
+fn import_drop(run: &Run) -> Result<Change, AppError> {
+    fs::remove_file(run.ctx.data_dir().join(IMPORT))
+        .map_err(|_| AppError::not_found("No import waits."))?;
+    Ok(change(
+        "The import was dropped. Your profile is as it was.",
+        "Dropped an import",
         "",
     ))
 }
@@ -878,18 +908,23 @@ fn import_accept(run: &Run) -> Result<Change, AppError> {
             vault.add(login);
         }
     });
-    let change = change_profile(run, Some(sign_ins), "The profile is in use.", |profile| {
-        profile.facts.clear();
-        // Kept as written, one for one: no value is merged, cut or reworded.
-        for fact in facts {
-            let id = profile.id('f');
-            profile.facts.push(Fact { id, ..fact });
-        }
-        profile.gaps = gaps;
-        profile.conflicts = conflicts;
-        profile.limits = limits;
-        Ok(())
-    })?;
+    let change = change_profile(
+        run,
+        Some(sign_ins),
+        "The imported profile is in use now.",
+        |profile| {
+            profile.facts.clear();
+            // Kept as written, one for one: no value is merged, cut or reworded.
+            for fact in facts {
+                let id = profile.id('f');
+                profile.facts.push(Fact { id, ..fact });
+            }
+            profile.gaps = gaps;
+            profile.conflicts = conflicts;
+            profile.limits = limits;
+            Ok(())
+        },
+    )?;
     fs::remove_file(&file).map_err(|e| AppError::io("The import file could not be deleted.", e))?;
     Ok(change)
 }

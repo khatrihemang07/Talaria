@@ -1,19 +1,23 @@
 //! What is read: the list, one job, the open questions, the profile and what Home shows.
 
+use std::fs;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rusqlite::Connection;
 use talaria_core::{AppError, Figure, HomeContribution, ItemRef, Timed, WaitingItem};
 
+use crate::actions::import_of;
 use crate::logins::Vault;
 use crate::posting;
-use crate::profile::{self, Profile};
+use crate::profile::{self, Fact, Profile};
 use crate::run::{Memory, Run, missing, why};
 use crate::store::{self, Job, Record};
 use crate::types::{
     ApplyAnswer, ApplyFact, ApplyFilter, ApplyJob, ApplyList, ApplyListInput, ApplyLogin,
     ApplyMissing, ApplyPage, ApplyPicture, ApplyPictureInput, ApplyProfile, ApplyQuestion,
     ApplyQuestions, ApplyResume, ApplyRow, ApplyScope, ApplyState, ApplyStep, ApplyStop,
+    ApplyWaiting,
 };
 
 const PAGE: usize = 50;
@@ -355,25 +359,47 @@ pub(crate) fn picture(run: &Run, input: ApplyPictureInput) -> Result<ApplyPictur
     })
 }
 
+/// What a waiting import would bring. One that cannot be read brings nothing to show.
+fn waiting_import(run: &Run) -> Option<ApplyWaiting> {
+    let text = fs::read(run.ctx.data_dir().join(IMPORT)).ok()?;
+    let import = import_of(&text).ok()?;
+    let facts = import.facts.into_iter().enumerate();
+    Some(ApplyWaiting {
+        facts: facts
+            .map(|(n, f)| {
+                fact(Fact {
+                    id: format!("i{n}"),
+                    ..f
+                })
+            })
+            .collect(),
+        gaps: import.gaps,
+        conflicts: import.conflicts,
+        limits: import.limits,
+        logins: u32::try_from(import.logins.len()).unwrap_or(u32::MAX),
+        sign_up: import.sign_up.is_some(),
+    })
+}
+
+fn fact(f: Fact) -> ApplyFact {
+    ApplyFact {
+        id: f.id,
+        name: f.name,
+        value: f.value,
+        group: f.group,
+        company: f.company,
+        wordings: f.wordings,
+    }
+}
+
 pub(crate) fn profile(run: &Run) -> Result<ApplyProfile, AppError> {
     let profile = run.db(store::profile)?;
     let Vault { sheet, .. } = run.sheet()?;
     Ok(ApplyProfile {
-        facts: profile
-            .facts
-            .into_iter()
-            .map(|f| ApplyFact {
-                id: f.id,
-                name: f.name,
-                value: f.value,
-                group: f.group,
-                company: f.company,
-                wordings: f.wordings,
-            })
-            .collect(),
+        facts: profile.facts.into_iter().map(fact).collect(),
         gaps: profile.gaps,
         conflicts: profile.conflicts,
-        import_waiting: run.ctx.data_dir().join(IMPORT).exists(),
+        waiting: waiting_import(run),
         limits: profile.limits,
         resumes: profile
             .resumes
