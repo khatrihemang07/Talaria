@@ -1,0 +1,578 @@
+//! Command-line tools, with fake scripts in their place.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use common::{Bench, alive, eventually, stop_later, target};
+use serde_json::json;
+use talaria_core::{AiFound, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
+
+const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model"}
+not json at all
+{"type":"assistant","message":{"content":[{"type":"text","text":"Thinking it over."}]}}
+{"type":"a_line_from_the_future","result":7}
+{"type":"result","subtype":"success","is_error":false,"result":"Teal.","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":100,"output_tokens":3},"total_cost_usd":0.25}
+"#;
+
+const CODEX: &str = r#"{"type":"thread.started","thread_id":"t-1"}
+{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"Looking."}}
+{"type":"error","message":"Reconnecting... 1/5"}
+{broken
+{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"Teal."}}
+{"type":"turn.completed","usage":{"input_tokens":115,"cached_input_tokens":100,"output_tokens":3}}
+"#;
+
+const CMD: &str = r#"{"type":"event","event":{"type":"run_start","sessionId":"s-1"}}
+{"type":"event","event":{"type":"message_update","content":[{"type":"text","text":"Te"}]}}
+[1,2,3]
+{"type":"result","subtype":"success","usage":{"inputTokens":115,"outputTokens":3,"cacheReadTokens":100},"finalText":"Teal."}
+"#;
+
+const TOOLS: [(AiTool, &str, &str); 3] = [
+    (AiTool::Claude, "claude", CLAUDE),
+    (AiTool::Codex, "codex", CODEX),
+    (AiTool::CommandCode, "cmd", CMD),
+];
+
+#[test]
+fn each_tool_gives_its_text_and_usage_and_gets_the_prompt_on_standard_input() {
+    for (tool, name, stream) in TOOLS {
+        let bench = Bench::new();
+        bench.tool(name, stream, "");
+        let answer = bench.ask(tool).unwrap();
+        assert_eq!(answer.text, "Teal.", "{name}");
+        assert_eq!(answer.value, None);
+        let usage = answer.usage.unwrap();
+        assert_eq!(
+            (usage.input_tokens, usage.output_tokens),
+            (115, 3),
+            "{name}"
+        );
+        assert_eq!(usage.usd.is_some(), tool == AiTool::Claude);
+        assert!(bench.read("stdin").contains("invented sky"), "{name}");
+        assert!(!bench.read("args").contains("invented sky"), "{name}");
+        assert!(!bench.read("args").contains("Be brief"), "{name}");
+        assert_eq!(
+            fs::canonicalize(bench.read("pwd").trim()).unwrap(),
+            fs::canonicalize(bench.path("work")).unwrap()
+        );
+    }
+}
+
+#[test]
+fn every_request_has_full_access_and_the_expected_flags() {
+    let args = |tool, name, stream| {
+        let bench = Bench::new();
+        bench.tool(name, stream, "");
+        bench.ask(tool).unwrap();
+        (bench.read("args").replace('\n', " "), bench)
+    };
+
+    let (claude, bench) = args(AiTool::Claude, "claude", CLAUDE);
+    assert!(claude.starts_with("-p --output-format stream-json --verbose --no-session-persistence --permission-mode bypassPermissions "), "{claude}");
+    assert_eq!(bench.read("instructions"), "Be brief.");
+    assert!(bench.read("instructions.mode").starts_with("-rw-------"));
+    assert!(!claude.contains("privacy"));
+
+    let (codex, bench) = args(AiTool::Codex, "codex", CODEX);
+    let start = "exec --json --ephemeral --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -C ";
+    assert!(codex.starts_with(start), "{codex}");
+    assert!(codex.trim_end().ends_with(" -"), "{codex}");
+    assert!(bench.read("stdin").starts_with("Be brief.\n\n"));
+
+    let (cmd, bench) = args(AiTool::CommandCode, "cmd", CMD);
+    assert_eq!(
+        cmd.trim_end(),
+        "-p --output-format json --no-session --skip-onboarding --no-auto-update --yolo"
+    );
+    assert!(bench.read("stdin").starts_with("Be brief.\n\n"));
+}
+
+#[test]
+fn a_model_is_passed_on() {
+    for (tool, name, stream) in TOOLS {
+        let bench = Bench::new();
+        bench.tool(name, stream, "");
+        let target = AiTarget::Tool {
+            tool,
+            model: Some("invented-large".into()),
+            token_file: None,
+        };
+        bench
+            .runner()
+            .run("c1", &target, &bench.request(), &AiStop::default())
+            .unwrap();
+        assert!(bench.read("args").contains("invented-large\n"), "{name}");
+    }
+}
+
+fn with_schema(
+    tool: AiTool,
+    name: &str,
+    stream: &str,
+) -> (
+    Bench,
+    Result<talaria_core::AiAnswer, talaria_core::AppError>,
+) {
+    let bench = Bench::new();
+    bench.tool(name, stream, "");
+    let mut request = bench.request();
+    request.schema = Some(json!({"type": "object", "properties": {"colour": {"type": "string"}}}));
+    let answer = bench
+        .runner()
+        .run("c1", &target(tool), &request, &AiStop::default());
+    (bench, answer)
+}
+
+#[test]
+fn a_schema_is_handed_over_and_the_answer_has_a_value() {
+    let teal = json!({"colour": "teal"});
+
+    let stream = r#"{"type":"result","subtype":"success","result":"","structured_output":{"colour":"teal"}}"#;
+    let (bench, answer) = with_schema(AiTool::Claude, "claude", stream);
+    assert_eq!(answer.unwrap().value, Some(teal.clone()));
+    assert!(bench.read("args").contains("--json-schema\n{"));
+
+    let stream = r#"{"type":"item.completed","item":{"type":"agent_message","text":"{\"colour\":\"teal\"}"}}
+{"type":"turn.completed"}"#;
+    let (bench, answer) = with_schema(AiTool::Codex, "codex", stream);
+    assert_eq!(answer.unwrap().value, Some(teal.clone()));
+    assert!(bench.read("schema").contains("colour"));
+
+    let stream = r#"{"type":"result","subtype":"success","finalText":"```json\n{\"colour\":\"teal\"}\n```"}"#;
+    let (bench, answer) = with_schema(AiTool::CommandCode, "cmd", stream);
+    assert_eq!(answer.unwrap().value, Some(teal));
+    assert!(bench.read("stdin").contains("JSON only"));
+    assert!(bench.read("stdin").contains("colour"));
+
+    let stream = r#"{"type":"result","subtype":"success","finalText":"It is teal."}"#;
+    let (_, answer) = with_schema(AiTool::CommandCode, "cmd", stream);
+    assert!(answer.unwrap_err().message.contains("could not read"));
+}
+
+#[test]
+fn an_answer_that_cannot_be_read_says_so() {
+    for stream in [
+        "",
+        "nonsense\n{\"type\":",
+        "{\"type\":\"result\"}",
+        "{\"type\":\"result\",\"subtype\":\"success\",\"result\":42}",
+    ] {
+        for (tool, name, _) in TOOLS {
+            let bench = Bench::new();
+            bench.tool(name, stream, "");
+            let error = bench.ask(tool).unwrap_err();
+            assert_eq!(error.code, ErrorCode::Ai);
+            assert!(
+                error.message.contains("could not read"),
+                "{name} {stream}: {}",
+                error.message
+            );
+        }
+    }
+}
+
+#[test]
+fn bytes_that_are_not_text_and_endless_lines_do_no_harm() {
+    let bench = Bench::new();
+    bench.tool(
+        "claude",
+        CLAUDE,
+        "printf '\\377\\376\\n'; /usr/bin/head -c 20000000 /dev/zero; echo; /usr/bin/head -c 3000000 /dev/zero >&2",
+    );
+    assert_eq!(bench.ask(AiTool::Claude).unwrap().text, "Teal.");
+}
+
+fn failure(tool: AiTool, name: &str, stream: &str, after: &str) -> talaria_core::AppError {
+    let bench = Bench::new();
+    bench.tool(name, stream, after);
+    let error = bench.ask(tool).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Ai);
+    let all = format!("{} {:?}", error.message, error.details);
+    assert!(!all.contains("zebra"), "text from the tool leaked: {all}");
+    error
+}
+
+#[test]
+fn a_signed_out_tool_names_the_command_to_run() {
+    let claude = r#"{"type":"assistant","error":"authentication_failed","message":{"content":[]}}
+{"type":"result","subtype":"success","is_error":true,"result":"Not logged in zebra · Please run /login"}"#;
+    assert!(
+        failure(AiTool::Claude, "claude", claude, "exit 1")
+            .message
+            .contains("claude auth login")
+    );
+    let codex =
+        r#"{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: zebra"}}"#;
+    assert!(
+        failure(AiTool::Codex, "codex", codex, "exit 1")
+            .message
+            .contains("codex login")
+    );
+    assert!(
+        failure(AiTool::CommandCode, "cmd", "", "echo zebra >&2; exit 3")
+            .message
+            .contains("cmd login")
+    );
+}
+
+#[test]
+fn a_usage_limit_is_named() {
+    let claude = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}
+{"type":"result","subtype":"success","is_error":true,"result":"zebra"}"#;
+    let codex =
+        r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit. zebra"}}"#;
+    for error in [
+        failure(AiTool::Claude, "claude", claude, "exit 1"),
+        failure(AiTool::Codex, "codex", codex, "exit 1"),
+        failure(AiTool::CommandCode, "cmd", "", "exit 5"),
+        failure(AiTool::CommandCode, "cmd", "", "exit 10"),
+    ] {
+        assert!(error.message.contains("usage limit"), "{}", error.message);
+    }
+}
+
+#[test]
+fn an_unknown_model_a_long_prompt_and_no_network_are_told_apart() {
+    let result = |text: &str| {
+        format!(r#"{{"type":"result","subtype":"success","is_error":true,"result":"{text}"}}"#)
+    };
+    let model = result("There is an issue with the selected model (zebra). It may not exist.");
+    assert!(
+        failure(AiTool::Claude, "claude", &model, "exit 1")
+            .message
+            .contains("model")
+    );
+    let long = result("Prompt is too long zebra");
+    assert!(
+        failure(AiTool::Claude, "claude", &long, "exit 1")
+            .message
+            .contains("too long")
+    );
+    let offline = result("API Error: Connection error. zebra");
+    assert!(
+        failure(AiTool::Claude, "claude", &offline, "exit 1")
+            .message
+            .contains("could not reach")
+    );
+    assert!(
+        failure(AiTool::CommandCode, "cmd", "", "exit 6")
+            .message
+            .contains("could not reach")
+    );
+}
+
+#[test]
+fn any_other_failure_keeps_only_the_exit_code() {
+    let error = failure(AiTool::Codex, "codex", "", "echo zebra >&2; exit 7");
+    assert!(
+        error.message.contains("stopped with an error"),
+        "{}",
+        error.message
+    );
+    assert_eq!(error.details.as_deref(), Some("exit code 7"));
+}
+
+#[test]
+fn a_missing_tool_is_not_installed() {
+    let bench = Bench::new();
+    let error = bench.ask(AiTool::Codex).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Ai);
+    assert!(error.message.contains("not installed"), "{}", error.message);
+}
+
+#[test]
+fn a_phone_cannot_run_tools() {
+    let bench = Bench::new();
+    let phone = talaria_ai::Runner::endpoints_only(bench.path("keys"));
+    assert!(!phone.tools());
+    assert!(phone.found().is_empty());
+    let run = phone.run(
+        "c1",
+        &target(AiTool::Claude),
+        &bench.request(),
+        &AiStop::default(),
+    );
+    assert_eq!(run.unwrap_err().code, ErrorCode::Prerequisite);
+    assert_eq!(
+        phone.check(&target(AiTool::Claude)).unwrap_err().code,
+        ErrorCode::Prerequisite
+    );
+    assert!(bench.runner().tools());
+}
+
+/// A tool that starts a child of its own and then waits on it.
+const HANGING: &str = "/bin/sleep 30 &\necho $! > \"$T/grandchild\"\necho $$ > \"$T/child\"\nwait";
+/// The same, with both ignoring the polite signal.
+const STUBBORN: &str =
+    "trap '' TERM\n/bin/sleep 30 &\necho $! > \"$T/grandchild\"\necho $$ > \"$T/child\"\nwait";
+
+#[test]
+fn stopping_ends_the_tool_and_everything_it_started() {
+    for after in [HANGING, STUBBORN] {
+        let bench = Bench::new();
+        bench.tool("claude", "", after);
+        let began = Instant::now();
+        let error = bench
+            .runner()
+            .run(
+                "c1",
+                &target(AiTool::Claude),
+                &bench.request(),
+                &stop_later(Duration::from_millis(500)),
+            )
+            .unwrap_err();
+        assert!(error.message.contains("stopped"), "{}", error.message);
+        assert!(began.elapsed() < Duration::from_secs(4));
+        eventually("child gone", || !alive(&bench.read("child")));
+        eventually("grandchild gone", || !alive(&bench.read("grandchild")));
+    }
+}
+
+#[test]
+fn the_time_limit_ends_the_tool_and_everything_it_started() {
+    let bench = Bench::new();
+    bench.tool("codex", "", HANGING);
+    let mut request = bench.request();
+    request.time_limit = Duration::from_millis(700);
+    let error = bench
+        .runner()
+        .run("c1", &target(AiTool::Codex), &request, &AiStop::default())
+        .unwrap_err();
+    assert!(error.message.contains("too long"), "{}", error.message);
+    eventually("grandchild gone", || !alive(&bench.read("grandchild")));
+}
+
+#[test]
+fn a_child_left_holding_the_pipe_does_not_hold_up_the_answer() {
+    let bench = Bench::new();
+    bench.tool(
+        "claude",
+        CLAUDE,
+        "/bin/sleep 30 &\necho $! > \"$T/grandchild\"",
+    );
+    let began = Instant::now();
+    assert_eq!(bench.ask(AiTool::Claude).unwrap().text, "Teal.");
+    assert!(began.elapsed() < Duration::from_secs(5));
+    eventually("grandchild gone", || !alive(&bench.read("grandchild")));
+}
+
+#[test]
+fn inherited_markers_of_a_session_are_removed_and_the_path_is_given() {
+    let bench = Bench::new();
+    bench.tool("claude", CLAUDE, "");
+    let mut environment = bench.environment();
+    for name in [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "AI_AGENT",
+        "ANTHROPIC_API_KEY",
+        "INVENTED_KEPT",
+    ] {
+        environment.push((name.into(), "1".into()));
+    }
+    bench
+        .runner()
+        .environment(environment)
+        .run(
+            "c1",
+            &target(AiTool::Claude),
+            &bench.request(),
+            &AiStop::default(),
+        )
+        .unwrap();
+    let env = bench.read("env");
+    assert!(!env.contains("CLAUDECODE"), "{env}");
+    assert!(!env.contains("CLAUDE_CODE_"), "{env}");
+    assert!(!env.contains("AI_AGENT"), "{env}");
+    assert!(env.contains("INVENTED_KEPT=1"));
+    // Without a different account, the tool's own sign-in stays as it is.
+    assert!(env.contains("ANTHROPIC_API_KEY=1"));
+    assert!(env.contains(&format!("PATH={}:", bench.path("bin").display())));
+}
+
+fn account(token_file: &str) -> AiTarget {
+    AiTarget::Tool {
+        tool: AiTool::Claude,
+        model: None,
+        token_file: Some(token_file.into()),
+    }
+}
+
+#[test]
+fn a_different_account_uses_its_token_and_nothing_that_would_beat_it() {
+    let bench = Bench::new();
+    bench.tool("claude", CLAUDE, "");
+    fs::write(bench.path("home").join("token"), "  invented-token-1 \n").unwrap();
+    let mut environment = bench.environment();
+    for name in [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+    ] {
+        environment.push((name.into(), "inherited".into()));
+    }
+    let runner = bench.runner().environment(environment);
+    let ask = || {
+        runner.run(
+            "c1",
+            &account("~/token"),
+            &bench.request(),
+            &AiStop::default(),
+        )
+    };
+    ask().unwrap();
+    let env = bench.read("env");
+    assert!(
+        env.contains("CLAUDE_CODE_OAUTH_TOKEN=invented-token-1\n"),
+        "{env}"
+    );
+    assert!(!env.contains("inherited"), "{env}");
+    assert!(!bench.read("args").contains("invented-token"));
+    // Read again at each use.
+    fs::write(bench.path("home").join("token"), "invented-token-2").unwrap();
+    ask().unwrap();
+    assert!(bench.read("env").contains("=invented-token-2\n"));
+}
+
+#[test]
+fn a_token_is_in_no_error_and_a_missing_file_is_named() {
+    let bench = Bench::new();
+    bench.tool(
+        "claude",
+        "",
+        "echo \"$CLAUDE_CODE_OAUTH_TOKEN 401 unauthorized\" >&2; exit 1",
+    );
+    let ask = |file: &str| {
+        bench
+            .runner()
+            .run("c1", &account(file), &bench.request(), &AiStop::default())
+            .unwrap_err()
+    };
+    fs::write(bench.path("home").join("token"), "invented-token-1").unwrap();
+    let refused = ask("~/token");
+    let all = format!("{refused:?}");
+    assert!(!all.contains("invented-token-1"), "{all}");
+    assert!(refused.message.contains("~/token"));
+    assert!(refused.message.contains("claude setup-token"));
+    assert!(ask("~/gone").message.contains("no token file at ~/gone"));
+    fs::write(bench.path("home").join("blank"), "\n").unwrap();
+    assert!(ask("~/blank").message.contains("empty"));
+}
+
+#[test]
+fn found_lists_the_installed_tools_and_whether_each_is_signed_in() {
+    let bench = Bench::new();
+    bench.script(
+        "claude",
+        "[ \"$1 $2\" = 'auth status' ] && echo '{\"loggedIn\": true, \"email\": \"someone\"}'",
+    );
+    bench.script(
+        "codex",
+        "[ \"$1 $2\" = 'login status' ] && echo 'Not logged in' >&2; exit 1",
+    );
+    bench.script(
+        "cmd",
+        "[ \"$1\" = status ] && echo '{\"authenticated\": false, \"error\": \"offline\"}'; exit 1",
+    );
+    let found = bench.runner().found();
+    assert_eq!(
+        found,
+        [
+            AiFound {
+                tool: AiTool::Claude,
+                signed_in: Some(true)
+            },
+            AiFound {
+                tool: AiTool::Codex,
+                signed_in: Some(false)
+            },
+            AiFound {
+                tool: AiTool::CommandCode,
+                signed_in: None
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_status_command_that_hangs_is_unclear_and_asked_beside_the_others() {
+    let bench = Bench::new();
+    bench.script("claude", "/bin/sleep 30");
+    bench.script("codex", "/bin/sleep 30");
+    bench.script("cmd", "echo '{\"authenticated\": true}'");
+    let began = Instant::now();
+    let found = bench.runner().probe_timeout(Duration::from_secs(1)).found();
+    assert!(began.elapsed() < Duration::from_millis(2500));
+    assert_eq!(
+        found.iter().map(|f| f.signed_in).collect::<Vec<_>>(),
+        [None, None, Some(true)]
+    );
+    assert!(
+        bench
+            .runner()
+            .search_path(vec![bench.path("work")])
+            .found()
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_login_shell_gives_the_path_despite_noisy_startup_files() {
+    let bench = Bench::new();
+    fs::create_dir(bench.path("shellbin")).unwrap();
+    bench.tool("claude", CLAUDE, "");
+    fs::rename(
+        bench.path("bin").join("claude"),
+        bench.path("shellbin").join("claude"),
+    )
+    .unwrap();
+    // Stands for a login shell: chatter, a changed PATH, then the command it was given.
+    let shell = bench.script(
+        "shell",
+        "echo 'Welcome back'; echo 'PATH=/wrong'; echo oops >&2\nPATH=\"$T/shellbin:/bin:/usr/bin\"; export PATH\n\
+         while [ $# -gt 1 ]; do shift; done\n/bin/sh -c \"$1\"\necho bye",
+    );
+    let runner = talaria_ai::Runner::new(bench.path("keys"))
+        .home(bench.path("home"))
+        .environment(bench.environment())
+        .login_shell(shell);
+    let answer = runner.run(
+        "c1",
+        &target(AiTool::Claude),
+        &bench.request(),
+        &AiStop::default(),
+    );
+    assert_eq!(answer.unwrap().text, "Teal.");
+}
+
+#[test]
+fn a_tool_in_the_home_folder_is_found_when_the_shell_hangs() {
+    let bench = Bench::new();
+    let local = bench.path("home").join(".local/bin");
+    fs::create_dir_all(&local).unwrap();
+    bench.tool("claude", CLAUDE, "");
+    fs::rename(bench.path("bin").join("claude"), local.join("claude")).unwrap();
+    let shell = bench.script("shell", "/bin/sleep 30");
+    let runner = talaria_ai::Runner::new(bench.path("keys"))
+        .home(bench.path("home"))
+        .environment(bench.environment())
+        .probe_timeout(Duration::from_millis(500))
+        .login_shell(shell);
+    let began = Instant::now();
+    let answer = runner.run(
+        "c1",
+        &target(AiTool::Claude),
+        &bench.request(),
+        &AiStop::default(),
+    );
+    assert_eq!(answer.unwrap().text, "Teal.");
+    assert!(began.elapsed() < Duration::from_secs(4));
+}

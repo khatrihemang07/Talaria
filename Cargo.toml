@@ -37,6 +37,8 @@ spake2 = { version = "=0.4.0", features = ["std"] }
 subtle = "=2.6.1"
 # Asking OpenAI-compatible endpoints (crates/talaria-ai).
 ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
+# Signalling a tool's process group and finding the login shell without unsafe (talaria-ai).
+nix = { version = "=0.31.4", default-features = false, features = ["signal", "user"] }
 base64 = "=0.23.1"
 if-addrs = "=0.15.0"
 qrcode = { version = "=0.14.1", default-features = false }
