@@ -3,11 +3,13 @@
 mod activity;
 pub mod api;
 pub mod bindings;
+mod changes;
 mod contracts;
 mod engine;
 mod error;
 mod module;
 mod settings;
+mod slot;
 mod types;
 
 pub use engine::{Device, Engine};
