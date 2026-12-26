@@ -215,8 +215,8 @@ impl Engine {
         Ok(engine)
     }
 
-    /// Sets the one callback that tells the host to refresh. It must not call back synchronously
-    /// from a module's own thread while that thread holds module state.
+    /// Sets the one callback that tells the host to refresh. The engine holds none of its locks
+    /// while calling it, so it may call back.
     pub fn on_change(&self, listener: impl Fn() + Send + Sync + 'static) {
         // Only the first listener is kept.
         let _ = self.listener.set(Box::new(listener));
