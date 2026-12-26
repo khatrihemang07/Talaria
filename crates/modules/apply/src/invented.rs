@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use rusqlite::Connection;
 use talaria_core::AppError;
 
+use crate::codes::{self, Inbox, Mails, Outcome, Patience};
 use crate::logins::{Saved, Signup, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
@@ -63,12 +64,17 @@ pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
 #[derive(Clone)]
 pub(crate) struct Invented {
     pub step: Duration,
+    /// Where codes come from, and the time, as one start has them.
+    pub mails: Arc<dyn Mails>,
+    pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 
 impl Default for Invented {
     fn default() -> Self {
         Self {
             step: Duration::from_millis(1500),
+            mails: Arc::new(codes::NoMails),
+            now: Arc::new(codes::clock),
         }
     }
 }
@@ -186,7 +192,39 @@ impl Reach for Invented {
             desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))?;
             return Ok(());
         }
+        let asked = (self.now)();
         desk.click(form, "Next", false)?;
+        if link.contains("code") {
+            let page = Self::page(
+                brief,
+                desk,
+                "Waiting for a code",
+                "Enter the code we sent you",
+            )?;
+            let patience = Patience {
+                total: self.step * 2,
+                every: self.step / 2,
+                ..Patience::default()
+            };
+            let site = codes::host(&brief.link).unwrap_or_default();
+            let found = Inbox::default().wait(self.mails.as_ref(), site, asked, patience, halt);
+            if halt.halted() {
+                return Ok(());
+            }
+            match found {
+                Outcome::Found(_) => {
+                    desk.step("Got a code from Mail.", false);
+                    desk.click(page, "Verify", false)?;
+                }
+                other => {
+                    if let Outcome::Missing(line) = other {
+                        desk.no_code(Some(&line));
+                    }
+                    desk.end(Claim::Stopped(ApplyStop::Code, String::new()))?;
+                    return Ok(());
+                }
+            }
+        }
         let more = Self::page(brief, desk, "Answering questions", "A few questions")?;
         let mut proposed = vec![
             ask("Notice period", Some("30 days"), ApplyBasis::Stated, None),

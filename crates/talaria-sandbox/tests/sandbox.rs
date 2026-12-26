@@ -824,3 +824,60 @@ fn the_sample_ai_says_what_it_used_and_only_claude_what_it_cost() {
     assert_eq!(chosen.model.as_deref(), Some("sample-large"));
     assert_eq!(chosen.usage.unwrap().usd, None);
 }
+
+#[test]
+fn a_code_is_got_from_the_invented_mail_only_once_that_is_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    // The invented jobs ahead in the queue would run first.
+    let ahead = query(&engine, "apply", "list", json!({"filter": "all"}));
+    for row in ahead["rows"].as_array().unwrap() {
+        if row["state"] == "queued" || row["state"] == "running" {
+            act(&engine, "apply", "remove", json!({"id": row["id"]}));
+        }
+    }
+    let link = "https://jobs.globex.example/roles/code";
+    act(
+        &engine,
+        "apply",
+        "add",
+        json!({"links": link, "review": false, "resume": null}),
+    );
+    let job = || {
+        let list = query(&engine, "apply", "list", json!({"filter": "all"}));
+        list["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["company"] == "Globex" || r["site"] == "jobs.globex.example")
+            .unwrap()
+            .clone()
+    };
+    let allow = "Allow Auto Apply to get codes from Mail, or enter it yourself";
+    let stopped = until(|| Some(job()).filter(|j| j["state"] == "stopped"));
+    assert_eq!(
+        (&stopped["stop"], &stopped["line"]),
+        (&json!("code"), &json!(allow))
+    );
+
+    let links = &call(&engine, "modules_list", Value::Null)[1]["links"];
+    assert_eq!(links[0]["unavailable"], Value::Null);
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "apply", "key": "mail_codes", "value": true}),
+    );
+    act(&engine, "apply", "try_again", json!({"id": stopped["id"]}));
+    until(|| Some(job()).filter(|j| j["state"] == "applied"));
+
+    let page = call(&engine, "activity_page", json!({}));
+    let handed: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["title"] == "Handed a mail to Auto Apply")
+        .map(|e| e["detail"].as_str().unwrap())
+        .collect();
+    assert_eq!(handed, ["no-reply@globex.example: Your verification code"]);
+    assert!(!page.to_string().contains("482913"));
+}

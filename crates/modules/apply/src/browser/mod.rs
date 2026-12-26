@@ -335,6 +335,7 @@ impl Reach for Browser {
             resume,
         );
         work.window.clone_from(&self.window);
+        work.mails = Arc::new(self.ctx.clone());
         let server = Server::start(work, &self.program)
             .map_err(|e| AppError::io("The session could not be prepared.", e))?;
 

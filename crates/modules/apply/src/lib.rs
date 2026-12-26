@@ -6,11 +6,13 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{
     AiPurpose, AppError, Change, ErrorCode, HomeContribution, Manifest, Module, ModuleContext,
+    SettingControl, SettingDef, Take,
 };
 
 mod actions;
 mod browser;
 mod claims;
+mod codes;
 mod contracts;
 mod desk;
 mod guard;
@@ -88,7 +90,16 @@ impl Module for Apply {
             name: "Auto Apply",
             description: "Applies to jobs from the links you give it",
             prerequisites: Vec::new(),
-            settings: Vec::new(),
+            settings: vec![SettingDef {
+                key: codes::SETTING.into(),
+                label: "Get sign-up codes from Mail".into(),
+                help: Some(
+                    "A code or link a job site mails you is used to sign up. The mail is never shown to AI."
+                        .into(),
+                ),
+                group: None,
+                control: SettingControl::Toggle { default: false },
+            }],
             contract: CONTRACT,
             undo_survives_restart: true,
             ai_purposes: vec![
@@ -102,6 +113,12 @@ impl Module for Apply {
                 },
             ],
             quiet_acts: &["open_browser"],
+            offers: &[],
+            takes: &[Take {
+                from: codes::FROM,
+                offer: codes::OFFER,
+                setting: codes::SETTING,
+            }],
         }
     }
 

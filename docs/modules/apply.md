@@ -13,6 +13,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, answers and what they rest on, page text, one WebP picture per page |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
+| From Mail | Sign-up codes and links, only once "Get sign-up codes from Mail" is on. See below |
 | Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection |
 | Waiting items | One for all open questions together, and one for each job that waits for something else |
 | Home | Jobs applied to this week |
@@ -55,6 +56,17 @@ The session gets a folder with the resume, the instructions and one program, `ta
 New accounts use the default password, lengthened by code when a site asks for more: its first three characters are put in again before the `@`. If that is refused too, the job asks.
 
 Pages of the latest five stopped jobs stay open. Older ones are closed and filled again from the saved answers.
+
+## Codes and links by mail
+
+With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply the newest mails of the site that asks (ADR 0008, `docs/modules/mail.md`). Plain code picks from them (`codes.rs`); no AI reads a mail.
+
+- `code` waits up to 90 seconds, asking every 8, for mail received since the last `next`, `submit` or `sign-up`.
+- A code is 4 to 8 digits, or capitals and digits, also with a dash (`G-123456`, `123-456`), near words such as code, verification, one-time, OTP, passcode or PIN. Never a year, a price, a phone, order or postal number, or simply the first number at hand. Two as likely in one mail are none; in two mails, the newer one's.
+- A link is one whose words or address say verify, confirm, activate, reset or password, on the site's own registered domain or that of the job system that wrote. A code is taken before a link.
+- The session is told the code and types it. A link Talaria opens in the job's page itself, and says only `opened`. Both are kept out of steps, stored pages, errors and answers, as passwords are; a picture of a page that shows one is not kept.
+- When Mail cannot be asked (not allowed, off, not connected, offline) the session stops the job for `code`, and its line says what to do, such as "Allow Auto Apply to get codes from Mail, or enter it yourself". No other interruption.
+- A forgotten password can now be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
 
 ## Import
 

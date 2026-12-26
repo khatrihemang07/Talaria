@@ -1,5 +1,6 @@
 //! Gmail, over its API, with the user's own Google project.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -17,7 +18,7 @@ use sha2::{Digest, Sha256};
 use talaria_core::{AppError, ErrorCode};
 
 use crate::parse::percent;
-use crate::service::{Fault, History, Letter, Part, Service, SignIn};
+use crate::service::{Arrived, Fault, History, Letter, Part, Service, SignIn};
 use crate::setup::{Endpoints, Opener};
 use crate::{actions, files, gmail};
 
@@ -258,6 +259,40 @@ fn decode(data: &str) -> Option<Vec<u8>> {
 impl Service for Google {
     fn address(&self) -> Option<String> {
         lock(&self.0.secrets).as_ref().map(|s| s.address.clone())
+    }
+
+    /// Gmail's search lags, so the newest mails are listed and read instead.
+    fn arrived(
+        &self,
+        since: i64,
+        _site: &str,
+        skip: &HashSet<String>,
+    ) -> Result<Vec<Arrived>, Fault> {
+        let answer = self.0.get("messages?maxResults=25&includeSpamTrash=true")?;
+        let mut out = Vec::new();
+        // Listed newest first, though not to the second: a few older ones end the reading.
+        let mut older = 0;
+        for listed in answer["messages"].as_array().into_iter().flatten() {
+            let id = named(&listed["id"])?;
+            if skip.contains(&id) {
+                continue;
+            }
+            let path = format!("messages/{}?format=full", percent(&id));
+            let Some(message) = found(self.0.get(&path))? else {
+                continue;
+            };
+            let at = message["internalDate"].as_str();
+            if at.and_then(|at| at.parse::<i64>().ok()).unwrap_or(0) < since {
+                older += 1;
+                if older == 3 {
+                    break;
+                }
+                continue;
+            }
+            let fetch = |mail: &str, attachment: &str| self.attachment(mail, attachment);
+            out.extend(gmail::arrived(&message, &fetch)?);
+        }
+        Ok(out)
     }
 
     fn name(&self) -> String {

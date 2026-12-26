@@ -20,13 +20,14 @@ use serde_json::Value;
 use crate::activity::{Filter, Log};
 use crate::ai::{self, Ai, Hub, NoAi, Record};
 use crate::contracts;
+use crate::offers;
 use crate::settings::Store;
 use crate::slot::{Listener, Running, Signal, Slot};
 use crate::{
     ActivityPage, AiRunner, AppError, Caller, CoreSettings, EngineInfo, EngineStatus, ErrorCode,
-    Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note,
-    Now, Platform, Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue,
-    SettingValues,
+    Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleLink,
+    ModuleState, Note, Now, Offers, Platform, Prerequisite, PrerequisiteDef, SettingControl,
+    SettingDef, SettingValue, SettingValues,
 };
 
 const FRESH_LIMIT: usize = 3;
@@ -59,7 +60,7 @@ pub struct Engine {
     pub(crate) device: Arc<Device>,
     pub(crate) store: Arc<Mutex<Store>>,
     pub(crate) log: Arc<Log>,
-    pub(crate) slots: Vec<Slot>,
+    pub(crate) slots: Arc<Vec<Slot>>,
     listener: Arc<Listener>,
     pub(crate) ai: Arc<Hub>,
     first_launch: bool,
@@ -114,6 +115,7 @@ impl Engine {
                 ai: hub.clone(),
             })
             .collect();
+        let slots = Arc::new(slots);
         let log = Arc::new(Log::open(&data_dir));
         let engine = Self {
             log,
@@ -158,7 +160,7 @@ impl Engine {
     /// Stops every running module and request to AI, at quit.
     pub fn shutdown(&self) {
         self.ai.close();
-        for slot in &self.slots {
+        for slot in self.slots.iter() {
             slot.with(|running| {
                 if running.state == ModuleState::On {
                     // Nothing left to tell at quit.
@@ -239,9 +241,15 @@ impl Engine {
             purposes: slot.manifest.ai_purposes.clone().into(),
             device: self.device.clone(),
         };
+        let offers = Offers {
+            slots: Arc::downgrade(&self.slots),
+            store: self.store.clone(),
+            asker: id,
+        };
         let ctx = ModuleContext {
             data_dir: dir,
             ai,
+            offers,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
             changed: Arc::new(move || signal.raise()),
             record: Arc::new(move |note| {
@@ -339,6 +347,16 @@ impl Engine {
                 status: slot.lock().state.clone(),
                 settings: slot.manifest.settings.clone(),
                 contract: slot.manifest.contract.into(),
+                links: slot
+                    .manifest
+                    .takes
+                    .iter()
+                    .map(|take| ModuleLink {
+                        from: take.from.into(),
+                        setting: take.setting.into(),
+                        unavailable: offers::unavailable(&self.slots, take),
+                    })
+                    .collect(),
             })
             .collect()
     }
@@ -364,7 +382,7 @@ impl Engine {
         let (mut waiting, mut figures) = (Vec::new(), Vec::new());
         let (mut fresh, mut coming_up) = (Vec::new(), Vec::new());
         // Without an engine every module is off, so Home comes out empty.
-        for slot in &self.slots {
+        for slot in self.slots.iter() {
             // A module that is off or failed offers nothing.
             let Ok(offer) = slot.call(|m| m.home()) else {
                 continue;
@@ -481,7 +499,7 @@ pub(crate) fn accepts(control: &SettingControl, value: &SettingValue) -> bool {
     }
 }
 
-fn values(store: &Store, id: &str, defs: &[SettingDef]) -> SettingValues {
+pub(crate) fn values(store: &Store, id: &str, defs: &[SettingDef]) -> SettingValues {
     let table = store.table(id);
     defs.iter()
         .map(|def| {

@@ -11,6 +11,7 @@ use talaria_core::AppError;
 
 use super::ego::{Ego, Out};
 use super::snapshot::{self, Element};
+use crate::codes::{self, Found, Inbox, Mails, Outcome, Patience};
 use crate::guard;
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Proposed, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyStop};
@@ -22,7 +23,7 @@ const MOVES_ON: [&str; 16] = [
     "submit", "send", "apply", "next", "continue", "save and", "save &", "finish", "complete",
     "proceed", "sign in", "sign up", "log in", "login", "register", "create",
 ];
-const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref> <password ref> [confirm ref] [--length n] | code | not-sent \"<words on the page>\" | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
+const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref or -> <password ref> [confirm ref] [--length n] | code | not-sent \"<words on the page>\" | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
 
 /// What a command says back, and whether it did what was asked.
 #[derive(Debug)]
@@ -132,6 +133,17 @@ pub(super) struct Work {
     snapshot: String,
     /// Passwords typed, kept out of everything printed or written down.
     secrets: Vec<String>,
+    /// Codes and links taken from mail, kept out the same way, with what stands for each.
+    mailed: Vec<(String, &'static str)>,
+    /// Where codes and links come from. None unless the reach says.
+    pub mails: Arc<dyn Mails>,
+    pub patience: Patience,
+    /// What arrived, and what was taken from it.
+    inbox: Inbox,
+    /// The time, in seconds since 1970.
+    pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// When the click was made that may have the site send a code: mail from before is not it.
+    pub since: i64,
     /// What the desk last said was wrong with the answers.
     problems: Vec<String>,
     pictures: u32,
@@ -182,6 +194,12 @@ impl Work {
             page: "p1".into(),
             snapshot: String::new(),
             secrets: Vec::new(),
+            mailed: Vec::new(),
+            mails: Arc::new(codes::NoMails),
+            patience: Patience::default(),
+            inbox: Inbox::default(),
+            now: Arc::new(codes::clock),
+            since: codes::clock(),
             problems: Vec::new(),
             pictures: 0,
             written: None,
@@ -193,26 +211,32 @@ impl Work {
         }
     }
 
+    /// What is kept out, and what stands for it.
+    fn hidden(&self) -> impl Iterator<Item = (&str, &str)> {
+        let passwords = self.secrets.iter().map(|s| (s.as_str(), "(password)"));
+        let mailed = self.mailed.iter().map(|(s, stands)| (s.as_str(), *stands));
+        passwords.chain(mailed).filter(|(s, _)| !s.is_empty())
+    }
+
     fn scrub(&self, text: &str) -> String {
-        self.secrets
-            .iter()
-            .filter(|secret| !secret.is_empty())
-            .fold(text.to_owned(), |text, secret| {
-                text.replace(secret, "(password)")
+        self.hidden()
+            .fold(text.to_owned(), |text, (secret, stands)| {
+                text.replace(secret, stands)
             })
     }
 
     fn shows_a_secret(&self, out: &Out) -> bool {
-        self.secrets.iter().any(|s| {
-            !s.is_empty() && (out.snapshot.contains(s) || out.fields.iter().any(|f| f.contains(s)))
-        })
+        self.hidden()
+            .any(|(s, _)| out.snapshot.contains(s) || out.fields.iter().any(|f| f.contains(s)))
     }
 
     /// Runs one round, with a picture at `picture` when given one.
     fn round(&mut self, mut config: Value, picture: Option<&PathBuf>) -> Result<Out, AppError> {
         config["space"] = json!(space_name(&self.brief.space));
         config["page"] = json!(self.page);
-        config["link"] = json!(self.brief.link);
+        if config.get("link").is_none() {
+            config["link"] = json!(self.brief.link);
+        }
         config["create"] = json!(true);
         config["settle"] = json!(12_000);
         config["resume"] = json!(self.resume);
@@ -277,7 +301,7 @@ impl Work {
             _ => error.message.clone(),
         };
         let text = self.scrub(&text);
-        self.desk.step(&error.message, true);
+        self.desk.step(&self.scrub(&error.message), true);
         no(text)
     }
 
@@ -297,7 +321,7 @@ impl Work {
         }
         let text = self.scrub(&text);
         let number = self.desk.seen(Seen {
-            address: out.url.clone(),
+            address: self.scrub(&out.url),
             title: self.scrub(&out.title),
             text: text.clone(),
             picture,
@@ -450,6 +474,17 @@ impl Work {
             Ok(seen) => seen,
             Err(error) => return self.trouble(&error),
         };
+        // A code from mail is not an answer to keep.
+        let given: Vec<Given> = given
+            .into_iter()
+            .filter(|g| {
+                let answer = g.answer.as_deref().unwrap_or_default();
+                let mut words = answer
+                    .split_whitespace()
+                    .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
+                !words.any(|word| self.mailed.iter().any(|(code, _)| code == word))
+            })
+            .collect();
         let Some(element) = snapshot::element(&out.snapshot, &target) else {
             return no(format!(
                 "Nothing was clicked: {target} is not on the page now.\n{}",
@@ -488,6 +523,7 @@ impl Work {
         let sends = last || guard::submit_label(label) || answered && guard::apply_label(label);
         self.sent |= sends;
         self.problems.clear();
+        self.since = (self.now)();
         // What a last click led to is written down at once: the session may end before it is read.
         let file = sends.then(|| self.folder.join("seen.webp"));
         match self.round(json!({"cmd": "press", "ref": target}), file.as_ref()) {
@@ -591,6 +627,9 @@ impl Work {
                     Some(n) if n <= 64 => length = n,
                     _ => return no("--length takes a number up to 64."),
                 }
+            } else if word == "-" && refs.is_empty() {
+                // No email box, as where a password is reset.
+                refs.push(String::new());
             } else {
                 match reference(word) {
                     Some(target) => refs.push(target),
@@ -603,7 +642,7 @@ impl Work {
             [email, password, confirm] => (email, password, Some(confirm)),
             _ => {
                 return no(
-                    "Name the boxes: sign-up <email ref> <password ref> [confirm ref] [--length n]",
+                    "Name the boxes: sign-up <email ref or -> <password ref> [confirm ref] [--length n]",
                 );
             }
         };
@@ -619,13 +658,14 @@ impl Work {
             return no("This site is signed in to with Google: click its Google button with next.");
         };
         self.secrets.push(secret.clone());
-        let mut boxes = vec![
-            (email.clone(), login.username, false),
-            (password.clone(), secret.clone(), true),
-        ];
+        let mut boxes = vec![(password.clone(), secret.clone(), true)];
+        if !email.is_empty() {
+            boxes.insert(0, (email.clone(), login.username, false));
+        }
         if let Some(confirm) = confirm {
             boxes.push((confirm.clone(), secret, true));
         }
+        self.since = (self.now)();
         let reply = self.type_login(boxes);
         if reply.ok {
             self.desk.step("Typed a new account's sign-in.", false);
@@ -651,6 +691,75 @@ impl Work {
             }
             Ok(Gate::Refused(why)) => no(why),
             Err(error) => self.trouble(&error),
+        }
+    }
+
+    /// Keeps a code, also as a box may take it: without its dash or its letters before one.
+    fn keep_code(&mut self, code: &str) {
+        let mut forms = vec![code.to_owned(), code.replace('-', "")];
+        if let Some((letters, digits)) = code.split_once('-')
+            && letters.bytes().all(|b| b.is_ascii_uppercase())
+        {
+            forms.push(digits.to_owned());
+        }
+        forms.dedup();
+        self.mailed
+            .extend(forms.into_iter().map(|form| (form, "(code)")));
+    }
+
+    /// Keeps a link out, and the long words in it that a page may show again.
+    fn keep_link(&mut self, link: &str) {
+        self.mailed.push((link.to_owned(), "(link)"));
+        let after = link.splitn(4, '/').nth(3).unwrap_or_default();
+        let tokens = after
+            .split(['/', '?', '&', '=', '#'])
+            .filter(|part| part.len() >= 16);
+        self.mailed
+            .extend(tokens.map(|part| (part.to_owned(), "(link)")));
+    }
+
+    /// Waits for the code or the link the page says was mailed. A code is told; a link is opened
+    /// here, and never told.
+    fn code(&mut self) -> Reply {
+        let out = match self.record() {
+            Ok((_, out)) => out,
+            Err(error) => return self.trouble(&error),
+        };
+        let site = codes::host(&out.url).unwrap_or_default().to_owned();
+        let mails = self.mails.clone();
+        let outcome = self
+            .inbox
+            .wait(mails.as_ref(), &site, self.since, self.patience, &self.halt);
+        match outcome {
+            Outcome::Found(Found::Code(code)) => {
+                self.desk.no_code(None);
+                self.keep_code(&code);
+                self.desk.step("Got a code from Mail.", false);
+                said(format!(
+                    "Code: {code}\nType it into the page with do (leave the dash out if the box takes digits only), then click the button with next."
+                ))
+            }
+            Outcome::Found(Found::Link(link)) => {
+                self.desk.no_code(None);
+                self.keep_link(&link);
+                let open = json!({"cmd": "look", "restart": true, "link": link});
+                match self.round(open, None) {
+                    Ok(out) => {
+                        self.desk.step("Opened the link from a mail.", false);
+                        said(self.scrub(&format!("opened\n{}", self.show(&out, None))))
+                    }
+                    Err(error) => self.trouble(&error),
+                }
+            }
+            Outcome::Missing(line) => {
+                self.desk.no_code(Some(&line));
+                no(format!(
+                    "No code: {line}\nRun: talaria-apply stop code \"<what the page asks for>\""
+                ))
+            }
+            Outcome::Nothing => no(
+                "No mail with a code or a link arrived. If the page can send it again, do that and run code once more; else run: talaria-apply stop code \"<what the page asks for>\"",
+            ),
         }
     }
 
@@ -726,20 +835,23 @@ impl Work {
         let Some((command, rest)) = args.split_first() else {
             return no(USAGE);
         };
-        match command.as_str() {
+        // The one reply that tells a code.
+        if command == "code" {
+            return self.code();
+        }
+        let mut reply = match command.as_str() {
             "page" => self.page(rest),
             "do" => self.act(input),
             "next" => self.click(rest, input, false),
             "submit" => self.click(rest, input, true),
             "sign-in" => self.sign_in(rest),
             "sign-up" => self.sign_up(rest),
-            "code" => no(
-                "Talaria cannot read mail yet. Run: talaria-apply stop code \"<what the page asks for>\"",
-            ),
             "not-sent" => self.not_sent(rest),
             "done" => self.done(rest),
             "stop" => self.stop(rest),
             _ => no(USAGE),
-        }
+        };
+        reply.text = self.scrub(&reply.text);
+        reply
     }
 }

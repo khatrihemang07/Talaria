@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
-use crate::service::{Body, Fault, Head, Letter, Part};
+use crate::service::{Arrived, Body, Fault, Head, Letter, Part};
 use crate::{actions, compose, html, parse};
 
 /// The most of a text body that is held, in characters.
@@ -122,6 +122,58 @@ impl Reading<'_> {
         });
         Ok(())
     }
+}
+
+/// One message as it arrived; `None` for what was not received: a draft, a sent mail or what is
+/// in the trash.
+pub(crate) fn arrived(message: &Value, fetch: &Fetch) -> Result<Option<Arrived>, Fault> {
+    let labelled = |label: &str| {
+        message["labelIds"]
+            .as_array()
+            .is_some_and(|all| all.iter().any(|l| l == label))
+    };
+    let (Some(id), Some(at)) = (
+        message["id"].as_str().filter(|id| !id.is_empty()),
+        message["internalDate"]
+            .as_str()
+            .and_then(|d| d.parse().ok()),
+    ) else {
+        return Ok(None);
+    };
+    if ["DRAFT", "SENT", "TRASH"].into_iter().any(labelled) {
+        return Ok(None);
+    }
+    let payload = &message["payload"];
+    let mut reading = Reading {
+        id,
+        fetch,
+        text: None,
+        html: None,
+        files: Vec::new(),
+    };
+    reading.walk(payload, 0)?;
+    let all = |name: &str| {
+        payload["headers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|h| {
+                h["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+            .filter_map(|h| h["value"].as_str().map(String::from))
+            .collect::<Vec<_>>()
+    };
+    Ok(Some(Arrived {
+        id: id.into(),
+        at,
+        from: all("From"),
+        auth: all("Authentication-Results").into_iter().next(),
+        subject: compose::one_line(&parse::words(header(payload, "Subject"))),
+        text: reading.text.unwrap_or_default(),
+        html: reading.html,
+    }))
 }
 
 /// One message as held; `None` for a draft, spam or what is in the trash.

@@ -312,6 +312,8 @@ impl Module for Money {
             undo_survives_restart: false,
             ai_purposes: Vec::new(),
             quiet_acts: &[],
+            offers: &[],
+            takes: &[],
             id: "money",
             name: "Transactions",
             description: "Tracks spending and sorts it into categories",

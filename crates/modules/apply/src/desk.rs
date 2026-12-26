@@ -28,6 +28,8 @@ struct Session {
     looked: bool,
     /// The last page that was written down when this session's last click was made.
     clicked: Option<u32>,
+    /// Why Mail could not be asked for a code.
+    no_code: Option<String>,
 }
 
 pub(crate) struct SessionDesk {
@@ -415,13 +417,17 @@ impl Ending<'_> {
             S::Captcha if !session.looked => {
                 not_yet("Look at a picture first: only a challenge that is on the screen counts.")
             }
-            S::Questions
-            | S::Review
-            | S::Captcha
-            | S::Code
-            | S::Trouble
-            | S::Closed
-            | S::AlreadyApplied => self.stop(kind),
+            S::Code => {
+                let ruling = self.stop(kind)?;
+                if let Some(line) = &session.no_code {
+                    self.job.why.clone_from(line);
+                    store::save(self.db, self.job)?;
+                }
+                Ok(ruling)
+            }
+            S::Questions | S::Review | S::Captcha | S::Trouble | S::Closed | S::AlreadyApplied => {
+                self.stop(kind)
+            }
         }
     }
 }
@@ -607,6 +613,10 @@ impl Desk for SessionDesk {
         drop(session);
         self.run.changed();
         Ok(ruling.unwrap_or(Ruling::Over))
+    }
+
+    fn no_code(&self, line: Option<&str>) {
+        self.state().no_code = line.map(str::to_owned);
     }
 
     fn looked(&self) {

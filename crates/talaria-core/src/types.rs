@@ -50,6 +50,19 @@ pub struct ModuleInfo {
     pub settings: Vec<SettingDef>,
     /// Which shape of its queries and actions it speaks.
     pub contract: String,
+    /// What it may get from other modules, when the user allows it.
+    pub links: Vec<ModuleLink>,
+}
+
+/// A module's way to another's offer, as its settings show it.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct ModuleLink {
+    /// The module that gives.
+    pub from: String,
+    /// The setting that allows it.
+    pub setting: String,
+    /// Why it could not give now, such as being turned off.
+    pub unavailable: Option<String>,
 }
 
 /// One setting a module declares.

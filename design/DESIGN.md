@@ -131,7 +131,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Add links | One large box; each pasted link lands on its own line. Review before sending, and the resume (Best match first). |
 | Questions | Each question once, with the jobs that wait. Chips, a select beyond six options, else a field with the suggestion in it. A quiet "Saved to" line opens the choice; a replaced fact shows old and new. Return moves to the next, ⌘Return sends. What is answered goes; the rest stays. |
 | A job | First where it stands, in plain words, with one main action for why it stopped. Send application and Apply anyway are deliberate. What needs the Mac is said elsewhere, not offered. Then answers it chose with why, the rest folded, ticked boxes, page pictures (read when shown, pressed to enlarge), the posting and what it did, folded. Copy link, Not applying and Remove are quiet buttons at the end. |
-| Settings | Pause, a waiting import (what it holds, facts to read, Accept or Discard), profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15), limits, resumes, sign-ins without passwords. |
+| Settings | Pause, a waiting import (what it holds, facts to read, Accept or Discard), profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15), limits, resumes, sign-ins without passwords. Last, "Get sign-up codes from Mail" with one line on what it does; while Mail could give nothing the line says why, and the switch can only be turned off. |
 | Home | Jobs applied to this week; no bar. |
 
 ## Layouts

@@ -83,6 +83,8 @@ impl Module for Fake {
             undo_survives_restart: self.survives,
             ai_purposes: Vec::new(),
             quiet_acts: &[],
+            offers: &[],
+            takes: &[],
         }
     }
 

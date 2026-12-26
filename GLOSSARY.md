@@ -104,6 +104,10 @@ _Avoid_: Filters, preferences
 An answer the profile does not state, given because the resume supports it or because it is a sensible default. It is listed with its reason.
 _Avoid_: Guess, assumption
 
+**Offer**:
+Something one module hands another when asked, only once the user has allowed that link.
+_Avoid_: Event, integration, permission
+
 **Sandbox**:
 The separate copy of Talaria filled with invented data, for trying the design and new modules without touching real data.
 _Avoid_: Demo, test mode, mock

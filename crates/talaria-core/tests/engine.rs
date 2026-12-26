@@ -43,6 +43,8 @@ impl Module for Fake {
             undo_survives_restart: false,
             ai_purposes: Vec::new(),
             quiet_acts: &[],
+            offers: &[],
+            takes: &[],
             settings: vec![SettingDef {
                 key: "loud".into(),
                 label: "Loud".into(),

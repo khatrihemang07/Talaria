@@ -41,6 +41,10 @@
     });
   });
 
+  /** Why the module a setting reaches could not give now. */
+  const unreachable = (def: SettingDef) =>
+    info?.links.find((l) => l.setting === def.key)?.unavailable ?? null;
+
   const groups = $derived.by(() => {
     const out = new Map<string, SettingDef[]>();
     for (const def of info?.settings ?? []) {
@@ -134,10 +138,12 @@
         {#each defs as def (def.key)}
           {@const control_ = def.control}
           {@const example = app.ui(id)?.settingExample?.(def.key, (k) => String(valueOf(info.settings.find((d) => d.key === k) ?? def)))}
-          <Row name={def.label} help={def.help} column={control_.type === 'text' || !!example}>
+          {@const why = unreachable(def)}
+          <Row name={def.label} help={why ? [def.help, why].filter(Boolean).join(' ') : def.help} column={control_.type === 'text' || !!example}>
             {#snippet control()}
               {#if control_.type === 'toggle'}
-                <Switch label={def.label} checked={valueOf(def) === true} disabled={off} onchange={(v) => save(def, v)} />
+                <!-- What is on can always be turned off. -->
+                <Switch label={def.label} checked={valueOf(def) === true} disabled={off || (!!why && valueOf(def) !== true)} onchange={(v) => save(def, v)} />
               {:else if control_.type === 'choice' && control_.options.length <= 3}
                 <Segmented label={def.label} options={control_.options} value={String(valueOf(def))} disabled={off} onchange={(v) => save(def, v)} />
               {:else if control_.type === 'choice'}

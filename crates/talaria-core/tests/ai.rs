@@ -189,6 +189,8 @@ impl Module for Writer {
                 label: "Tests",
             }],
             quiet_acts: &[],
+            offers: &[],
+            takes: &[],
         }
     }
 

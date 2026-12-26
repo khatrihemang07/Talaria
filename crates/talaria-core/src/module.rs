@@ -9,6 +9,7 @@ use crate::{
     Ai, AiPurpose, AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue,
     SettingValues, WaitingItem,
 };
+use crate::{OfferWork, Offers, Take};
 
 /// A capability a module needs from the device.
 #[derive(Debug, Clone)]
@@ -41,6 +42,10 @@ pub struct Manifest {
     /// Actions Activity does not record, because they change nothing worth reading later or the
     /// module records their result itself. They must be safe to run twice.
     pub quiet_acts: &'static [&'static str],
+    /// What it gives other modules the user allows, through [`Module::offer`].
+    pub offers: &'static [&'static str],
+    /// What it asks of other modules, each allowed by a switch of its own settings.
+    pub takes: &'static [Take],
 }
 
 /// Rewords an entry by its undo token.
@@ -56,6 +61,7 @@ pub struct ModuleContext {
     pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
     pub(crate) amend: Amend,
     pub(crate) ai: Ai,
+    pub(crate) offers: Offers,
 }
 
 impl ModuleContext {
@@ -91,6 +97,11 @@ impl ModuleContext {
         undoable: bool,
     ) -> Result<bool, AppError> {
         (self.amend)(token, title, undoable)
+    }
+
+    /// The way to what other modules offer.
+    pub fn offers(&self) -> Offers {
+        self.offers.clone()
     }
 
     /// The way to AI, for as long as the module runs.
@@ -172,6 +183,22 @@ pub trait Module: Send {
     fn undo(&mut self, token: &str) -> Result<Change, AppError> {
         let _ = token;
         Err(AppError::not_found("That can no longer be undone."))
+    }
+
+    /// Answers a module the user allowed to ask, named `to`, for an offer in the manifest.
+    /// Called with the module's lock held, so it only takes what the work needs: the work then
+    /// runs with no lock held and may use the network.
+    fn offer(&self, offer: &str, to: &str, input: Value) -> Result<OfferWork, AppError> {
+        let _ = (to, input);
+        Err(AppError::not_found(format!(
+            "There is no offer called {offer}."
+        )))
+    }
+
+    /// Whether an offer could be answered now, or why not.
+    fn offer_ready(&self, offer: &str) -> Result<(), AppError> {
+        let _ = offer;
+        Ok(())
     }
 
     /// Rules a setting must meet beyond its definition.

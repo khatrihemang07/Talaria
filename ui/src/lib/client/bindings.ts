@@ -215,6 +215,13 @@ export type ModuleInfo = {
 	status: ModuleState,
 	settings: SettingDef[],
 	contract: string,
+	links: ModuleLink[],
+};
+
+export type ModuleLink = {
+	from: string,
+	setting: string,
+	unavailable: string | null,
 };
 
 export type ModuleState = { state: "off" } | { state: "on" } | { state: "failed"; reason: string };
@@ -312,4 +319,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "aabfcc173563";
+export const CONTRACT = "38efe828684e";
