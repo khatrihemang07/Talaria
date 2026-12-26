@@ -42,8 +42,32 @@
   const offered = $derived.by(() => {
     const typed = form.endpointModel.trim().toLowerCase();
     if (ai.models.some((m) => m.toLowerCase() === typed)) return [];
-    return ai.models.filter((m) => m.toLowerCase().includes(typed)).slice(0, MOST_OFFERED);
+    return ai.models.filter((m) => m.toLowerCase().includes(typed));
   });
+  /** Keeps the offers above a phone's keyboard, which opens after the field has the focus. */
+  function inSight(offers: HTMLElement) {
+    const field = element?.querySelector<HTMLElement>('#ai-model');
+    const show = () => {
+      if (document.activeElement === field) offers.scrollIntoView?.({ block: 'nearest' });
+    };
+    // After the keyboard's own scrolling to the field.
+    let timer: ReturnType<typeof setTimeout>;
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(show, 150);
+    };
+    soon();
+    const views = [window, window.visualViewport];
+    field?.addEventListener('focus', soon);
+    field?.addEventListener('input', soon);
+    for (const view of views) view?.addEventListener('resize', soon);
+    return () => {
+      clearTimeout(timer);
+      field?.removeEventListener('focus', soon);
+      field?.removeEventListener('input', soon);
+      for (const view of views) view?.removeEventListener('resize', soon);
+    };
+  }
   function pick(model: string) {
     form.endpointModel = model;
     clear('model');
@@ -117,10 +141,11 @@
       <input class="field" id="ai-model" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-invalid={form.errors.model ? true : undefined} aria-describedby={form.errors.model ? 'ai-model-err' : undefined} value={form.endpointModel} oninput={(e) => { form.endpointModel = e.currentTarget.value; clear('model'); }} />
       {@render error('model')}
       {#if offered.length}
-        <div class="offers" role="group" aria-label="Models this endpoint offers">
-          {#each offered as model (model)}
+        <div class="offers" role="group" aria-label="Models this endpoint offers" {@attach inSight}>
+          {#each offered.slice(0, MOST_OFFERED) as model (model)}
             <button type="button" class="chip" onclick={() => pick(model)}>{model}</button>
           {/each}
+          {#if offered.length > MOST_OFFERED}<small>Type to find {offered.length - MOST_OFFERED} more</small>{/if}
         </div>
       {/if}
     </div>

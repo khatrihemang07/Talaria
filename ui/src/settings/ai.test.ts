@@ -207,6 +207,21 @@ describe('tools found on the engine', () => {
 });
 
 describe('adding a connection', () => {
+  it('keeps the models offered in sight of the field, and says when there are more', async () => {
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const app = await withAi({ models: Array.from({ length: 10 }, (_, n) => `model-${n}`) });
+    await openForm(app);
+    await app.user.type(field(app, 'Endpoint address'), 'https://example.com/v1');
+    await app.user.tab();
+    const offers = await app.pane.findByRole('group', { name: 'Models this endpoint offers' });
+    expect(offers.querySelectorAll('button')).toHaveLength(8);
+    expect(offers.textContent).toContain('Type to find 2 more');
+    shown.mockClear();
+    await app.user.click(field(app, 'Model'));
+    await waitFor(() => expect(shown.mock.contexts).toContain(offers));
+    shown.mockRestore();
+  });
+
   it('moves on with Enter on a phone and sends the form only from the last field', async () => {
     const app = await ai({ device: PHONE }, 390);
     await openForm(app);
