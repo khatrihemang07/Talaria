@@ -287,8 +287,10 @@
   font-weight: 650;
   white-space: nowrap;
 }
-.crumb:hover {
-  background: var(--sel);
+@media (hover: hover) and (pointer: fine) {
+  .crumb:hover {
+    background: var(--sel);
+  }
 }
 .csec {
   font-size: 13px;
@@ -329,8 +331,10 @@
   padding: 4px 12px;
   border-radius: 8px;
 }
-.res:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .res:hover {
+    background: var(--hover);
+  }
 }
 .res[aria-selected="true"] {
   background: var(--sel);

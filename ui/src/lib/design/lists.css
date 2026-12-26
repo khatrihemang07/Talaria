@@ -46,8 +46,10 @@ section {
   margin-right: -8px;
   transition: background-color 0.1s;
 }
-.link:hover {
-  background: var(--tint);
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    background: var(--tint);
+  }
 }
 .quiet {
   padding: 8px 8px 8px var(--edge);
@@ -84,8 +86,10 @@ section {
   transition: background-color 0.1s;
   cursor: pointer;
 }
-.row:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--hover);
+  }
 }
 .surface .row {
   min-height: 52px;
@@ -185,8 +189,10 @@ section {
   border-radius: 8px;
   transition: background-color 0.1s;
 }
-.up:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .up:hover {
+    background: var(--hover);
+  }
 }
 .up .d {
   width: 86px;
@@ -282,8 +288,10 @@ section {
   transition: background-color 0.1s;
   align-self: flex-start;
 }
-.fg .fh:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .fg .fh:hover {
+    background: var(--hover);
+  }
 }
 .fg .fh > svg {
   color: var(--text2);
@@ -368,8 +376,10 @@ section {
   color: var(--at);
   transition: background-color 0.1s;
 }
-.meet:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .meet:hover {
+    background: var(--hover);
+  }
 }
 .meet svg {
   margin-left: auto;
@@ -418,8 +428,10 @@ section {
   flex-direction: column;
   transition: background-color 0.1s;
 }
-.minis button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .minis button:hover {
+    background: var(--hover);
+  }
 }
 .minis span {
   font-size: 13px;
@@ -525,8 +537,10 @@ section {
 div.up {
   cursor: default;
 }
-div.up:hover {
-  background: none;
+@media (hover: hover) and (pointer: fine) {
+  div.up:hover {
+    background: none;
+  }
 }
 .legend.stagel {
   display: flex;

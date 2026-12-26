@@ -67,11 +67,15 @@ body.is-drag {
   white-space: nowrap;
   overflow: hidden;
 }
-.nav:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .nav:hover {
+    background: var(--hover);
+  }
 }
-#side .nav:hover {
-  background: var(--side-hover);
+@media (hover: hover) and (pointer: fine) {
+  #side .nav:hover {
+    background: var(--side-hover);
+  }
 }
 #side .nav[aria-current="page"],
 .nav[aria-current="page"] {
@@ -143,7 +147,11 @@ body.is-drag {
   opacity: 0;
   transition: opacity 0.1s;
 }
-#edge:hover::after,
+@media (hover: hover) and (pointer: fine) {
+  #edge:hover::after {
+    opacity: 1;
+  }
+}
 #edge:focus-visible::after,
 body.is-drag #edge::after {
   opacity: 1;
@@ -332,20 +340,26 @@ body.is-narrow #col {
   transition: background-color 0.1s;
   flex: none;
 }
-.ibtn:hover {
-  background: var(--hover);
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .ibtn:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
 }
-#side .ibtn:hover {
-  background: var(--side-hover);
+@media (hover: hover) and (pointer: fine) {
+  #side .ibtn:hover {
+    background: var(--side-hover);
+  }
 }
 .tools .ibtn {
   background: var(--card);
   box-shadow: var(--shadow-s);
   color: var(--text);
 }
-.tools .ibtn:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .tools .ibtn:hover {
+    background: var(--hover);
+  }
 }
 .tools .new {
   padding: 0 14px 0 10px;

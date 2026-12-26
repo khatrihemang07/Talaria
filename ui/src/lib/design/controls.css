@@ -14,28 +14,36 @@
     filter 0.1s;
   white-space: nowrap;
 }
-.btn:hover {
-  background: var(--sel);
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover {
+    background: var(--sel);
+  }
 }
 .btn.primary {
   background: var(--accent);
   color: var(--on-accent);
 }
-.btn.primary:hover {
-  background: var(--accent-h);
+@media (hover: hover) and (pointer: fine) {
+  .btn.primary:hover {
+    background: var(--accent-h);
+  }
 }
 .btn.plain {
   background: none;
 }
-.btn.plain:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .btn.plain:hover {
+    background: var(--hover);
+  }
 }
 .btn.danger {
   color: var(--danger);
   background: var(--danger-bg);
 }
-.btn.danger:hover {
-  filter: brightness(0.96);
+@media (hover: hover) and (pointer: fine) {
+  .btn.danger:hover {
+    filter: brightness(0.96);
+  }
 }
 .btn:disabled {
   background: var(--chip);
@@ -85,8 +93,10 @@
   gap: 8px;
   transition: background-color 0.1s;
 }
-.chip:hover {
-  background: var(--sel);
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    background: var(--sel);
+  }
 }
 .chip[aria-pressed="true"] {
   background: var(--sel);
@@ -163,8 +173,10 @@ select.field {
   transition: background-color 0.1s;
   white-space: nowrap;
 }
-.seg button:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  .seg button:hover {
+    background: var(--hover);
+  }
 }
 .seg button[aria-checked="true"] {
   background: var(--card);
