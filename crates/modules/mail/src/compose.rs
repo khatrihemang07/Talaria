@@ -1,5 +1,7 @@
 //! Writing a mail as it goes over the wire, and reading the addresses the user typed.
 
+use std::fmt::Write;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
@@ -118,7 +120,11 @@ fn mailbox(person: &MailPerson) -> String {
 }
 
 fn mailboxes(people: &[MailPerson]) -> String {
-    people.iter().map(mailbox).collect::<Vec<_>>().join(",\r\n ")
+    people
+        .iter()
+        .map(mailbox)
+        .collect::<Vec<_>>()
+        .join(",\r\n ")
 }
 
 /// The whole mail, as Gmail takes it. Gmail adds the date.
@@ -128,20 +134,27 @@ pub(crate) fn message(from: &MailPerson, letter: &Letter, payload: &Payload) -> 
         mailbox(from),
         mailboxes(&payload.to)
     );
+    // Writing to a String cannot fail.
     if !payload.cc.is_empty() {
-        out += &format!("Cc: {}\r\n", mailboxes(&payload.cc));
+        let _ = write!(out, "Cc: {}\r\n", mailboxes(&payload.cc));
     }
-    out += &format!(
-        "Subject: {}\r\nMessage-ID: {id}\r\nX-Talaria-Id: {id}\r\n",
-        encoded(&one_line(&letter.head.subject)),
-        id = one_line(&letter.head.message_id)
+    let id = one_line(&letter.head.message_id);
+    let subject = encoded(&one_line(&letter.head.subject));
+    let _ = write!(
+        out,
+        "Subject: {subject}\r\nMessage-ID: {id}\r\nX-Talaria-Id: {id}\r\n"
     );
     if !payload.in_reply_to.is_empty() {
-        out += &format!("In-Reply-To: {}\r\n", one_line(&payload.in_reply_to));
+        let _ = write!(out, "In-Reply-To: {}\r\n", one_line(&payload.in_reply_to));
     }
     if !letter.head.references.is_empty() {
-        let ids: Vec<_> = letter.head.references.split_whitespace().map(one_line).collect();
-        out += &format!("References: {}\r\n", ids.join("\r\n "));
+        let ids: Vec<_> = letter
+            .head
+            .references
+            .split_whitespace()
+            .map(one_line)
+            .collect();
+        let _ = write!(out, "References: {}\r\n", ids.join("\r\n "));
     }
     out += "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\
             Content-Transfer-Encoding: base64\r\n\r\n";

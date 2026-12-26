@@ -196,7 +196,11 @@ impl Shared {
                     .header("authorization", &bearer)
                     .header("content-type", "application/json")
                     .send(body.to_string()),
-                None if delete => self.agent.delete(&url).header("authorization", &bearer).call(),
+                None if delete => self
+                    .agent
+                    .delete(&url)
+                    .header("authorization", &bearer)
+                    .call(),
                 None => self.agent.get(&url).header("authorization", &bearer).call(),
             }
             .map_err(|_| Fault::Offline)?;
@@ -265,11 +269,8 @@ impl Service for Google {
         let secrets = client_of(client)?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|l| l.set_nonblocking(true).map(|()| l))
-            .map_err(|e| AppError::io("Signing in could not be started.", e))?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| AppError::io("Signing in could not be started.", e))?
-            .port();
+            .map_err(unstarted)?;
+        let port = listener.local_addr().map_err(unstarted)?.port();
         let redirect = format!("http://127.0.0.1:{port}");
         let state = actions::random()?;
         let verifier = actions::random()? + &actions::random()?;
@@ -283,8 +284,9 @@ impl Service for Google {
             percent(SCOPE),
         );
         if !(self.0.open)(&page) {
+            // Refused, not failed: Mail itself is well.
             return Err(AppError::new(
-                ErrorCode::Io,
+                ErrorCode::Prerequisite,
                 "The browser could not be opened.",
             ));
         }
@@ -358,7 +360,8 @@ impl Service for Google {
     fn list(&self, page: Option<&str>) -> Result<(Vec<String>, Option<String>), Fault> {
         let mut path = "threads?maxResults=100&q=newer_than%3A30d".to_string();
         if let Some(page) = page {
-            path += &format!("&pageToken={}", percent(page));
+            path.push_str("&pageToken=");
+            path.push_str(&percent(page));
         }
         let answer = self.0.get(&path)?;
         let ids = answer["threads"]
@@ -391,7 +394,8 @@ impl Service for Google {
         loop {
             let mut path = format!("history?maxResults=500&startHistoryId={}", percent(since));
             if let Some(page) = &page {
-                path += &format!("&pageToken={}", percent(page));
+                path.push_str("&pageToken=");
+                path.push_str(&percent(page));
             }
             let Some(answer) = found(self.0.get(&path))? else {
                 return Ok(None);
@@ -411,7 +415,10 @@ impl Service for Google {
 
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault> {
         let body = json!({"addLabelIds": add, "removeLabelIds": remove});
-        match self.0.post(&format!("threads/{}/modify", percent(id)), &body) {
+        match self
+            .0
+            .post(&format!("threads/{}/modify", percent(id)), &body)
+        {
             // Gone from there, so there is nothing to change.
             Err(Fault::Refused(404)) | Ok(_) => Ok(()),
             Err(fault) => Err(fault),
@@ -461,7 +468,11 @@ impl Service for Google {
     }
 
     fn draft_delete(&self, draft: &str) -> Result<(), Fault> {
-        found(self.0.call(&format!("drafts/{}", percent(draft)), None, true)).map(drop)
+        found(
+            self.0
+                .call(&format!("drafts/{}", percent(draft)), None, true),
+        )
+        .map(drop)
     }
 
     fn part(&self, message: &str, part: &Part) -> Result<Vec<u8>, Fault> {
@@ -471,8 +482,8 @@ impl Service for Google {
             Err(Fault::Refused(_)) => {
                 let path = format!("messages/{}?format=full", percent(message));
                 let whole = self.0.get(&path)?;
-                let now = gmail::attachment_of(&whole["payload"], &part.id)
-                    .ok_or(Fault::Refused(404))?;
+                let now =
+                    gmail::attachment_of(&whole["payload"], &part.id).ok_or(Fault::Refused(404))?;
                 self.attachment(message, &now)
             }
             other => other,
@@ -595,6 +606,13 @@ impl Shared {
     }
 }
 
+fn unstarted(e: std::io::Error) -> AppError {
+    AppError {
+        details: Some(e.to_string()),
+        ..AppError::new(ErrorCode::Prerequisite, "Signing in could not be started.")
+    }
+}
+
 /// The client of the file downloaded from Google.
 fn client_of(text_of_file: &str) -> Result<Secrets, AppError> {
     let bad = || {
@@ -624,7 +642,9 @@ fn client_of(text_of_file: &str) -> Result<Secrets, AppError> {
 fn request(stream: &TcpStream) -> Option<String> {
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
-    stream.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .ok()?;
     let mut line = String::new();
     BufReader::new(stream.take(16 * 1024))
         .read_line(&mut line)

@@ -224,9 +224,8 @@ pub(crate) struct Payload {
 
 /// The outbox, in the order it was filled.
 pub(crate) fn outbox(db: &Connection) -> rusqlite::Result<Vec<Entry>> {
-    let mut statement = db.prepare(
-        "SELECT id, kind, target, payload, due, tries, state FROM outbox ORDER BY id",
-    )?;
+    let mut statement =
+        db.prepare("SELECT id, kind, target, payload, due, tries, state FROM outbox ORDER BY id")?;
     let entries = statement.query_map([], |r| {
         Ok(Entry {
             id: r.get(0)?,
@@ -277,9 +276,10 @@ pub(crate) fn remove(db: &Connection, id: i64) -> rusqlite::Result<()> {
 /// The mail Talaria wrote that `entry` sends, among those of its conversation: by its marks, or
 /// else the newest sent after we asked.
 fn arrived(letters: &[Letter], ours: &str, since: i64) -> bool {
-    letters.iter().filter(|l| l.has("SENT")).any(|l| {
-        l.head.message_id == ours || l.head.ours == ours || l.at >= since - 60_000
-    })
+    letters
+        .iter()
+        .filter(|l| l.has("SENT"))
+        .any(|l| l.head.message_id == ours || l.head.ours == ours || l.at >= since - 60_000)
 }
 
 /// Lets go of the copy of a mail that Gmail took without saying so, once it is there.

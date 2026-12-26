@@ -179,9 +179,7 @@ impl Module for Mail {
     fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
         self.stop()?;
         #[cfg(feature = "invented")]
-        if !std::mem::replace(&mut self.started, true)
-            && self.setup.invented_mailbox()
-        {
+        if !std::mem::replace(&mut self.started, true) && self.setup.invented_mailbox() {
             run::erase(ctx.data_dir())?;
         }
         self.open(ctx)

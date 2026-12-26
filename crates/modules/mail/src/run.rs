@@ -35,6 +35,8 @@ pub(crate) struct Memory {
     /// How many conversations the first load has so far.
     pub have: u32,
     pub check_now: bool,
+    /// A check is reading the mailbox.
+    pub checking: bool,
     /// By conversation.
     pub writing: HashMap<String, Asked>,
     pub jobs: VecDeque<Job>,
@@ -141,11 +143,11 @@ impl Run {
         // The invented mailbox is at hand, so it is there from the first look. This runs while the
         // module's lock is held, which is only right because a local service uses no network: a
         // remote one is never checked here, only by the worker.
-        if self.service.local() {
+        let checked = self.service.local() && self.connected();
+        if checked {
             sync::check_now(self);
         }
         let mut threads = lock(&self.threads);
-        let checked = self.service.local();
         threads.push(self.spawn("sync", sync::worker(checked))?);
         threads.push(self.spawn("outbox", crate::outbox::step)?);
         threads.push(self.spawn("fetch", crate::fetch::step)?);
@@ -289,14 +291,7 @@ impl Run {
     }
 
     /// Keeps in Activity something Mail did by itself. Never call it holding the lock.
-    pub fn note(
-        &self,
-        kind: &str,
-        title: &str,
-        detail: &str,
-        thread: Option<&str>,
-        failed: bool,
-    ) {
+    pub fn note(&self, kind: &str, title: &str, detail: &str, thread: Option<&str>, failed: bool) {
         if self.stopped() {
             return;
         }

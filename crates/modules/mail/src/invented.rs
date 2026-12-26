@@ -170,7 +170,9 @@ impl Service for Invented {
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault> {
         let mut state = self.state();
         for letter in state.letters.iter_mut().filter(|l| l.thread == id) {
-            letter.labels.retain(|l| !remove.contains(&l.as_str()) && !add.contains(&l.as_str()));
+            letter
+                .labels
+                .retain(|l| !remove.contains(&l.as_str()) && !add.contains(&l.as_str()));
             letter.labels.extend(add.iter().map(|l| (*l).to_string()));
         }
         state.touch(id);
@@ -231,7 +233,11 @@ impl Service for Invented {
         let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((raw, ""));
         let to = compose::people(&header(head, "To"));
         let cc = compose::people(&header(head, "Cc"));
-        if to.iter().chain(&cc).any(|p| p.address == "fail@example.com") {
+        if to
+            .iter()
+            .chain(&cc)
+            .any(|p| p.address == "fail@example.com")
+        {
             return Err(Fault::Refused(400));
         }
         let text = STANDARD
@@ -275,8 +281,8 @@ impl Service for Invented {
             .ok_or(Fault::Refused(404))
     }
 
-    fn image(&self, url: &str) -> Option<Option<Vec<u8>>> {
-        Some(samples::content(url.rsplit('/').next().unwrap_or_default()))
+    fn image(&self, url: &str) -> Option<Vec<u8>> {
+        samples::content(url.rsplit('/').next().unwrap_or_default())
     }
 
     fn local(&self) -> bool {

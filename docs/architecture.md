@@ -9,7 +9,8 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 | `crates/talaria-core` | `Engine`, the `Module` contract, settings store, Activity, API dispatch. No Tauri. |
 | `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
 | `crates/talaria-ai` | Reaches AI for the engine: the command-line tools, OpenAI-compatible endpoints and saved API keys. |
-| `crates/talaria-sandbox` | Four sample modules and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
+| `crates/modules/<id>` | One real module each. Depends on `talaria-core` and nothing else of Talaria's. |
+| `crates/talaria-sandbox` | Three sample modules, Mail on an invented mailbox, and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
 | `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
 ## The contract

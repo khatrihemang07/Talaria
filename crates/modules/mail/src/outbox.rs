@@ -134,6 +134,11 @@ fn put_off(run: &Run, entry: &Entry, fault: Fault) -> bool {
     true
 }
 
+/// A check under way may have read the mailbox before this change: look once more after it.
+fn made(run: &Run) {
+    let _ = run.memory(|m| m.check_now |= m.checking);
+}
+
 fn label(run: &Run, entry: &Entry) {
     let (add, remove): (&[&str], &[&str]) = if entry.kind == "to_inbox" {
         (&["INBOX"], &[])
@@ -142,6 +147,7 @@ fn label(run: &Run, entry: &Entry) {
     };
     match run.service.label_thread(&entry.target, add, remove) {
         Ok(()) => {
+            made(run);
             let _ = run.db(|db| store::remove(db, entry.id));
         }
         Err(fault) if put_off(run, entry, fault) => {}
@@ -169,6 +175,7 @@ fn read(run: &Run, entries: &[Entry]) {
     let ids: Vec<String> = entries.iter().map(|e| e.target.clone()).collect();
     match run.service.mark_read(&ids) {
         Ok(()) => {
+            made(run);
             let _ = run.db(|db| entries.iter().try_for_each(|e| store::remove(db, e.id)));
             let threads: BTreeSet<&str> =
                 entries.iter().map(|e| e.payload.thread.as_str()).collect();

@@ -58,7 +58,10 @@ struct Reading<'a> {
 
 impl Reading<'_> {
     fn walk(&mut self, node: &Value, depth: u32) -> Result<(), Fault> {
-        let mime = node["mimeType"].as_str().unwrap_or_default().to_ascii_lowercase();
+        let mime = node["mimeType"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let name = node["filename"].as_str().unwrap_or_default();
         let disposition = header(node, "Content-Disposition").to_ascii_lowercase();
         let body = &node["body"];

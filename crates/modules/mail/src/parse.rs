@@ -13,7 +13,13 @@ pub(crate) fn text(bytes: &[u8], charset: &str) -> String {
         'ž', 'Ÿ',
     ];
     let charset = charset.to_ascii_lowercase();
-    let latin = ["iso-8859-1", "iso-8859-15", "windows-1252", "cp1252", "latin1"];
+    let latin = [
+        "iso-8859-1",
+        "iso-8859-15",
+        "windows-1252",
+        "cp1252",
+        "latin1",
+    ];
     if latin.contains(&charset.trim_matches('"')) {
         bytes
             .iter()

@@ -143,8 +143,8 @@ pub(crate) trait Service: Send + Sync {
     fn draft_delete(&self, draft: &str) -> Result<(), Fault>;
     /// The content of a part.
     fn part(&self, message: &str, part: &Part) -> Result<Vec<u8>, Fault>;
-    /// The content of a web image; `None` leaves it to be fetched from the web.
-    fn image(&self, url: &str) -> Option<Option<Vec<u8>>> {
+    /// The content of a web image of a local mailbox, which never goes to the web.
+    fn image(&self, url: &str) -> Option<Vec<u8>> {
         let _ = url;
         None
     }

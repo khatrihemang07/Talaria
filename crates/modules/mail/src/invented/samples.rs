@@ -107,7 +107,13 @@ fn conversations(letters: &mut Vec<Letter>, now: i64) {
     let daniel = person("Daniel Okoro", "daniel@fieldnote.example");
     let mei = person("Mei Tanaka", "mei@fieldnote.example");
     let interview = |ago, from: &MailPerson, text| {
-        let mut mail = Mail::new("t-interview", ago, from.clone(), "Interview on Tuesday?", text);
+        let mut mail = Mail::new(
+            "t-interview",
+            ago,
+            from.clone(),
+            "Interview on Tuesday?",
+            text,
+        );
         mail.to = vec![sam()];
         mail.cc = vec![mei.clone()];
         mail
@@ -156,7 +162,12 @@ fn conversations(letters: &mut Vec<Letter>, now: i64) {
          start date. Could you confirm it by Wednesday?\n\nJonas",
     );
     contract.labels = &["INBOX", "UNREAD"];
-    contract.files = vec![attached("2", "Contract draft.pdf", "application/pdf", "contract.pdf")];
+    contract.files = vec![attached(
+        "2",
+        "Contract draft.pdf",
+        "application/pdf",
+        "contract.pdf",
+    )];
     add(letters, now, contract);
 
     let mut newsletter = Mail::new(
@@ -257,12 +268,30 @@ const SENDERS: [(&str, &str); 10] = [
 ];
 
 const TOPICS: [(&str, &str); 6] = [
-    ("Notes from Thursday", "My notes are below. The main decision was to move the review to January."),
-    ("Your order is on its way", "It left this morning and should arrive within three days."),
-    ("Saturday plans", "Are you still free on Saturday? We could meet at ten by the bridge."),
-    ("A change to opening hours", "Over the holidays we open at ten and close at four."),
-    ("Your receipt", "Thank you. This is your receipt for the amount of 18.50."),
-    ("The spare key", "I left the spare key with the neighbour at number twelve."),
+    (
+        "Notes from Thursday",
+        "My notes are below. The main decision was to move the review to January.",
+    ),
+    (
+        "Your order is on its way",
+        "It left this morning and should arrive within three days.",
+    ),
+    (
+        "Saturday plans",
+        "Are you still free on Saturday? We could meet at ten by the bridge.",
+    ),
+    (
+        "A change to opening hours",
+        "Over the holidays we open at ten and close at four.",
+    ),
+    (
+        "Your receipt",
+        "Thank you. This is your receipt for the amount of 18.50.",
+    ),
+    (
+        "The spare key",
+        "I left the spare key with the neighbour at number twelve.",
+    ),
 ];
 
 /// Every invented mail.
@@ -341,7 +370,7 @@ fn crc(bytes: &[u8]) -> u32 {
     })
 }
 
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
     out.extend(u32::try_from(data.len()).unwrap_or(0).to_be_bytes());
     let from = out.len();
     out.extend(kind);
@@ -361,11 +390,12 @@ fn picture(width: u32, height: u32, sky: [u8; 3], ground: [u8; 3]) -> Vec<u8> {
                 let d = x.abs_diff(at).min(wide);
                 high * (wide * wide - d * d) / (wide * wide)
             };
-            let top = height - hill(width / 3, width / 2, height / 2).max(hill(
-                width * 3 / 4,
-                width / 3,
-                height / 3,
-            ));
+            let top = height
+                - hill(width / 3, width / 2, height / 2).max(hill(
+                    width * 3 / 4,
+                    width / 3,
+                    height / 3,
+                ));
             rows.extend(if y >= top { ground } else { sky });
         }
     }
@@ -389,9 +419,9 @@ fn picture(width: u32, height: u32, sky: [u8; 3], ground: [u8; 3]) -> Vec<u8> {
     header.extend(height.to_be_bytes());
     header.extend([8, 2, 0, 0, 0]);
     let mut out = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n'];
-    chunk(&mut out, b"IHDR", &header);
-    chunk(&mut out, b"IDAT", &packed);
-    chunk(&mut out, b"IEND", &[]);
+    chunk(&mut out, *b"IHDR", &header);
+    chunk(&mut out, *b"IDAT", &packed);
+    chunk(&mut out, *b"IEND", &[]);
     out
 }
 
@@ -416,12 +446,12 @@ fn pdf(lines: &[&str]) -> Vec<u8> {
     let mut places = Vec::new();
     for (at, object) in objects.iter().enumerate() {
         places.push(out.len());
-        let _ = write!(out, "{} 0 obj\n{object}\nendobj\n", at + 1);
+        let _ = writeln!(out, "{} 0 obj\n{object}\nendobj", at + 1);
     }
     let table = out.len();
-    let _ = write!(out, "xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    let _ = writeln!(out, "xref\n0 {}\n0000000000 65535 f ", objects.len() + 1);
     for place in places {
-        let _ = write!(out, "{place:010} 00000 n \n");
+        let _ = writeln!(out, "{place:010} 00000 n ");
     }
     let _ = write!(
         out,

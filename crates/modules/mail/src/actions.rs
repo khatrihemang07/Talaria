@@ -1,5 +1,6 @@
 //! What the user asks for. Everything is kept and shown at once; the mailbox is told later.
 
+use std::fmt::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -39,12 +40,20 @@ pub(crate) fn about(message: &str, title: &str, detail: String, thread: &str) ->
     }
 }
 
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, b| {
+        // Writing to a String cannot fail.
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
 pub(crate) fn random() -> Result<String, AppError> {
     let mut bytes = [0; 16];
-    SystemRandom::new().fill(&mut bytes).map_err(|_| {
-        AppError::new(ErrorCode::Internal, "Mail could not make a random number.")
-    })?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| AppError::new(ErrorCode::Internal, "Mail could not make a random number."))?;
+    Ok(hex(&bytes))
 }
 
 fn gone() -> AppError {
@@ -62,9 +71,8 @@ fn thread(run: &Run, id: &str) -> Result<Vec<Letter>, AppError> {
 
 /// The account, when there is mail to act on.
 fn account(run: &Run) -> Result<String, AppError> {
-    run.known_address().ok_or_else(|| {
-        AppError::new(ErrorCode::Prerequisite, "Connect a Google account first.")
-    })
+    run.known_address()
+        .ok_or_else(|| AppError::new(ErrorCode::Prerequisite, "Connect a Google account first."))
 }
 
 /// The account, when it can send.
@@ -96,14 +104,22 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "check_now" => {
             account(run)?;
             run.memory(|m| m.check_now = true)?;
-            Ok(change("Checking for mail.", "Check for mail", String::new()))
+            Ok(change(
+                "Checking for mail.",
+                "Check for mail",
+                String::new(),
+            ))
         }
         "connect" => connect(run, &read::<MailConnectInput>(value)?.client),
         "connect_cancel" => {
             if let Some(cancel) = run.memory(|m| m.connecting.take())? {
                 cancel.store(true, Ordering::SeqCst);
             }
-            Ok(change("Stopped connecting.", "Stopped connecting", String::new()))
+            Ok(change(
+                "Stopped connecting.",
+                "Stopped connecting",
+                String::new(),
+            ))
         }
         _ => Err(AppError::not_found(format!("Mail cannot {name}."))),
     };
@@ -130,7 +146,10 @@ fn opened(run: &Run, id: &str) -> Result<Change, AppError> {
                 store::queue(db, "read", &letter.id, &payload, due)?;
             }
             // Those that failed are tried again.
-            db.execute("DELETE FROM image WHERE mail = ?1 AND data IS NULL", [&letter.id])?;
+            db.execute(
+                "DELETE FROM image WHERE mail = ?1 AND data IS NULL",
+                [&letter.id],
+            )?;
             let held: i64 = db.query_row(
                 "SELECT COUNT(*) FROM image WHERE mail = ?1",
                 [&letter.id],
@@ -210,7 +229,7 @@ fn file_away(run: &Run, id: &str, to_inbox: bool) -> Result<Change, AppError> {
 pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     let late = || AppError::not_found("That can no longer be undone.");
     let (kind, id) = token.split_once(':').ok_or_else(late)?;
-    let undone = match kind {
+    let change_back = match kind {
         "archive" | "inbox" => {
             let letters = thread(run, id)?;
             let me = run.known_address().unwrap_or_default();
@@ -224,7 +243,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         }
         "send" => {
             // Taken back only while nothing has been tried: the same lock marks it as going.
-            let taken = run.db(|db| {
+            let removed = run.db(|db| {
                 let entry = store::outbox(db)?.into_iter().find(|e| {
                     e.kind == "send" && e.target == id && e.state == "queued" && e.tries == 0
                 });
@@ -235,7 +254,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
                 db.execute("DELETE FROM mail WHERE id = ?1", [id])?;
                 Ok(true)
             })?;
-            if !taken {
+            if !removed {
                 return Err(AppError::not_found("That has already been sent."));
             }
             change("Not sent.", "Undone", String::new())
@@ -243,7 +262,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         _ => return Err(late()),
     };
     run.ring();
-    Ok(undone)
+    Ok(change_back)
 }
 
 /// A new mail of the user's, held until it is sent.
@@ -261,7 +280,12 @@ struct Outgoing {
 fn queue(run: &Run, address: &str, mail: Outgoing) -> Result<(String, String, String), AppError> {
     let id = format!("local-{}", random()?);
     let thread = mail.thread.clone().unwrap_or_else(|| id.clone());
-    let names = mail.to.iter().map(views::name_of).collect::<Vec<_>>().join(", ");
+    let names = mail
+        .to
+        .iter()
+        .map(views::name_of)
+        .collect::<Vec<_>>()
+        .join(", ");
     let detail = format!("{names}, {}", mail.subject);
     let letter = Letter {
         id: id.clone(),
@@ -349,8 +373,14 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
     }
     let first = letters.first().map(|l| l.head.subject.as_str());
     let first = compose::one_line(first.unwrap_or_default());
-    let answered = first.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:"));
-    let subject = if answered { first } else { format!("Re: {first}") };
+    let answered = first
+        .get(..3)
+        .is_some_and(|p| p.eq_ignore_ascii_case("re:"));
+    let subject = if answered {
+        first
+    } else {
+        format!("Re: {first}")
+    };
     let references = format!("{} {}", last.head.references, last.head.message_id);
     // The newest twenty are enough to keep it in its conversation.
     let mut references: Vec<_> = references.split_whitespace().rev().take(20).collect();
@@ -458,7 +488,7 @@ fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError>
     });
     let (part, thread) = part.ok_or_else(|| AppError::not_found("That file is not here."))?;
     let name = files::clean_name(&part.name);
-    let held = std::fs::read(files::held(run.ctx.data_dir(), &message, &file)).ok();
+    let held = files::held(run.ctx.data_dir(), &message, &file).exists();
     run.db(|db| {
         db.execute(
             "DELETE FROM file WHERE mail = ?1 AND part = ?2 AND failed IS NOT NULL",
@@ -466,18 +496,14 @@ fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError>
         )
     })?;
     if !save {
-        if held.is_none() && part.data.is_none() {
+        if !held && part.data.is_none() {
             run.memory(|m| fetch::queue(m, Job::Get(message, file)))?;
         }
         return Ok(about("", "Fetched a file", name, &thread));
     }
-    let text = if let Some(bytes) = held {
-        let saved = fetch::keep(run, &message, &part, &bytes)?;
-        format!("Saved {saved} to Documents/Talaria.")
-    } else {
-        run.memory(|m| fetch::queue(m, Job::Save(message, file)))?;
-        format!("Saving {name} to Documents/Talaria.")
-    };
+    // On the worker, held or not: a disk that will not take it must not stop Mail.
+    run.memory(|m| fetch::queue(m, Job::Save(message, file)))?;
+    let text = format!("Saving {name} to Documents/Talaria.");
     Ok(about(&text, "Saved a file", name, &thread))
 }
 
@@ -492,7 +518,7 @@ fn connect(run: &Arc<Run>, client: &str) -> Result<Change, AppError> {
     thread::Builder::new()
         .name("talaria-mail-connect".into())
         .spawn(move || finish(&waiting, sign_in, &cancel))
-        .map_err(|e| AppError::io("Signing in could not be started.", e))?;
+        .map_err(|_| AppError::validation("Signing in could not be started."))?;
     Ok(change(
         "Finish connecting in the browser.",
         "Connecting",
@@ -504,7 +530,10 @@ fn connect(run: &Arc<Run>, client: &str) -> Result<Change, AppError> {
 fn finish(run: &Run, sign_in: SignIn, cancel: &Arc<AtomicBool>) {
     let result = sign_in(cancel);
     let current = run.memory(|m| {
-        let current = m.connecting.as_ref().is_some_and(|c| Arc::ptr_eq(c, cancel));
+        let current = m
+            .connecting
+            .as_ref()
+            .is_some_and(|c| Arc::ptr_eq(c, cancel));
         if current {
             m.connecting = None;
         }

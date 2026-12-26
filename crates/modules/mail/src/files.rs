@@ -9,11 +9,7 @@ use sha2::{Digest, Sha256};
 const NAME_LIMIT: usize = 150;
 
 fn hashed(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .take(16)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::actions::hex(&Sha256::digest(text.as_bytes())[..16])
 }
 
 /// The folder of one mail's files.
@@ -171,6 +167,6 @@ mod tests {
             assert_eq!(clean_name(given), wanted, "{given:?}");
         }
         let long = clean_name(&format!("{}.pdf", "é".repeat(400)));
-        assert!(long.len() <= NAME_LIMIT && long.ends_with(".pdf"));
+        assert!(long.len() <= NAME_LIMIT && long.ends_with("é.pdf"));
     }
 }

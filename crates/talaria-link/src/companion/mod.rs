@@ -335,7 +335,7 @@ impl Inner {
 
     /// Keeps an answer the interface asked for, in place of any read before.
     fn keep(&self, pairing: u64, method: &str, params: &Value, read: &Saved) {
-        if !saved::kept(method) {
+        if !saved::kept(method, params) {
             return;
         }
         // Under the lock, so nothing is written after a removal has erased the copies.

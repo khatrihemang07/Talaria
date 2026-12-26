@@ -24,7 +24,8 @@ use talaria_mail::{Clock, Endpoints, Mail, Pace, Setup};
 pub const NOW: i64 = 1_798_280_400;
 pub const ME: &str = "sam@example.com";
 pub const SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
-pub const CLIENT: &str = r#"{"installed":{"client_id":"id-1","client_secret":"SECRET-OF-THE-CLIENT"}}"#;
+pub const CLIENT: &str =
+    r#"{"installed":{"client_id":"id-1","client_secret":"SECRET-OF-THE-CLIENT"}}"#;
 
 pub fn b64(text: &str) -> String {
     URL_SAFE.encode(text)
@@ -191,16 +192,30 @@ impl Google {
     }
 
     pub fn labels_of(&self, id: &str) -> Vec<String> {
-        self.messages.iter().find(|m| m.id == id).unwrap().labels.clone()
+        self.messages
+            .iter()
+            .find(|m| m.id == id)
+            .unwrap()
+            .labels
+            .clone()
     }
 
     pub fn count(&self, piece: &str) -> usize {
         self.log.iter().filter(|l| l.contains(piece)).count()
     }
 
-    fn answer(&mut self, method: &str, path: &str, query: &str, body: &str) -> Option<(u16, String)> {
+    fn answer(
+        &mut self,
+        method: &str,
+        path: &str,
+        query: &str,
+        body: &str,
+    ) -> Option<(u16, String)> {
         let line = format!("{method} {path}?{query}");
-        let lost = self.lose.iter().position(|piece| line.contains(piece.as_str()));
+        let lost = self
+            .lose
+            .iter()
+            .position(|piece| line.contains(piece.as_str()));
         let answer = self.respond(method, path, query, body);
         if let Some(at) = lost {
             self.lose.remove(at);
@@ -209,7 +224,14 @@ impl Google {
         answer
     }
 
-    fn respond(&mut self, method: &str, path: &str, query: &str, body: &str) -> Option<(u16, String)> {
+    #[allow(clippy::too_many_lines)] // One route after another.
+    fn respond(
+        &mut self,
+        method: &str,
+        path: &str,
+        query: &str,
+        body: &str,
+    ) -> Option<(u16, String)> {
         let line = format!("{method} {path}?{query} {body}");
         self.log.push(line.clone());
         let failure = self
@@ -223,7 +245,10 @@ impl Google {
         let ok = |value: Value| Some((200, value.to_string()));
         if path == "/token" {
             if value_of(body, "grant_type") == "refresh_token" && self.refresh_refused {
-                return Some((400, r#"{"error":"invalid_grant","error_description":"GOOGLE-WORDS"}"#.into()));
+                return Some((
+                    400,
+                    r#"{"error":"invalid_grant","error_description":"GOOGLE-WORDS"}"#.into(),
+                ));
             }
             return ok(json!({
                 "access_token": "ACCESS-TOKEN", "refresh_token": "REFRESH-TOKEN",
@@ -273,7 +298,9 @@ impl Google {
                 };
                 let (add, remove) = (list("addLabelIds"), list("removeLabelIds"));
                 for message in self.messages.iter_mut().filter(|m| m.thread == *id) {
-                    message.labels.retain(|l| !remove.contains(l) && !add.contains(l));
+                    message
+                        .labels
+                        .retain(|l| !remove.contains(l) && !add.contains(l));
                     message.labels.extend(add.clone());
                 }
                 self.touch(id);
@@ -303,7 +330,12 @@ impl Google {
             ("POST", ["drafts"]) => {
                 let body: Value = serde_json::from_str(body).unwrap();
                 let raw = URL_SAFE_NO_PAD
-                    .decode(body["message"]["raw"].as_str().unwrap().trim_end_matches('='))
+                    .decode(
+                        body["message"]["raw"]
+                            .as_str()
+                            .unwrap()
+                            .trim_end_matches('='),
+                    )
                     .unwrap();
                 let raw = String::from_utf8(raw).unwrap();
                 self.drafted += 1;
@@ -312,9 +344,10 @@ impl Google {
                     .as_str()
                     .map_or_else(|| format!("new-{}", self.drafted), Into::into);
                 self.drafts.push((id.clone(), thread.clone(), raw.clone()));
-                let mut message = Message::new(&format!("dm{id}"), &thread, ME, "draft", "DRAFT-TEXT")
-                    .labels(&["DRAFT"])
-                    .ago(0);
+                let mut message =
+                    Message::new(&format!("dm{id}"), &thread, ME, "draft", "DRAFT-TEXT")
+                        .labels(&["DRAFT"])
+                        .ago(0);
                 message = message.header("Message-ID", &header_of(&raw, "Message-ID: "));
                 self.add(message);
                 ok(json!({"id": id, "message": {"id": format!("dm{id}"), "threadId": thread}}))
@@ -326,9 +359,11 @@ impl Google {
                 let Some((_, thread, raw)) = self.drafts.iter().find(|d| d.0 == *id) else {
                     return Some((404, "{}".into()));
                 };
-                ok(json!({"id": id, "message": {"threadId": thread, "payload": {"headers": [
-                    {"name": "Message-Id", "value": header_of(raw, "Message-ID: ")},
-                ]}}}))
+                ok(
+                    json!({"id": id, "message": {"threadId": thread, "payload": {"headers": [
+                        {"name": "Message-Id", "value": header_of(raw, "Message-ID: ")},
+                    ]}}}),
+                )
             }
             ("DELETE", ["drafts", id]) => {
                 self.drafts.retain(|d| d.0 != *id);
@@ -344,10 +379,11 @@ impl Google {
                 let (id, thread, raw) = self.drafts.remove(at);
                 self.messages.retain(|m| m.id != format!("dm{id}"));
                 let sent = format!("sent-{}", self.sent.len() + 1);
-                let mut message = Message::new(&sent, &thread, ME, &header_of(&raw, "Subject: "), "sent")
-                    .labels(&["SENT"])
-                    .ago(0)
-                    .header("To", &header_of(&raw, "To: "));
+                let mut message =
+                    Message::new(&sent, &thread, ME, &header_of(&raw, "Subject: "), "sent")
+                        .labels(&["SENT"])
+                        .ago(0)
+                        .header("To", &header_of(&raw, "To: "));
                 let ours = header_of(&raw, "Message-ID: ");
                 message = if self.rewrite_ids {
                     message
@@ -412,7 +448,12 @@ pub fn read_request(stream: &TcpStream) -> Option<(String, String, String, Strin
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-    Some((method, path.into(), query.into(), String::from_utf8_lossy(&body).into_owned()))
+    Some((
+        method,
+        path.into(),
+        query.into(),
+        String::from_utf8_lossy(&body).into_owned(),
+    ))
 }
 
 /// Serves `answer` on a port of its own until the test ends. `None` hangs up.
@@ -438,7 +479,7 @@ pub fn serve(
                         body.len()
                     );
                     for (name, value) in headers {
-                        head += &format!("{name}: {value}\r\n");
+                        head = head + &name + ": " + &value + "\r\n";
                     }
                     let _ = stream.write_all(format!("{head}\r\n").as_bytes());
                     let _ = stream.write_all(&body);
@@ -478,7 +519,13 @@ impl AiRunner for Recorder {
     fn set_key(&self, _: &str, _: Option<&str>) -> Result<(), AppError> {
         Ok(())
     }
-    fn run(&self, _: &str, _: &AiTarget, request: &AiRequest, _: &AiStop) -> Result<AiAnswer, AppError> {
+    fn run(
+        &self,
+        _: &str,
+        _: &AiTarget,
+        request: &AiRequest,
+        _: &AiStop,
+    ) -> Result<AiAnswer, AppError> {
         self.asked.lock().unwrap().push(request.clone());
         Ok(AiAnswer {
             text: "Tuesday at two suits me.".into(),
@@ -645,11 +692,17 @@ impl World {
     }
 
     pub fn query(&self, name: &str, input: Value) -> Value {
-        self.call("module_query", json!({"module": "mail", "name": name, "input": input}))
+        self.call(
+            "module_query",
+            json!({"module": "mail", "name": name, "input": input}),
+        )
     }
 
     pub fn try_act(&self, name: &str, input: Value) -> Result<Value, AppError> {
-        self.try_call("module_act", json!({"module": "mail", "name": name, "input": input}))
+        self.try_call(
+            "module_act",
+            json!({"module": "mail", "name": name, "input": input}),
+        )
     }
 
     pub fn act(&self, name: &str, input: Value) -> Value {
@@ -701,7 +754,7 @@ impl World {
     }
 
     /// What the browser is sent back to, with `query`. Gives the status and the page.
-    pub fn come_back(&self, page: &str, query: &str) -> (u16, String) {
+    pub fn come_back(page: &str, query: &str) -> (u16, String) {
         let query_of_page = page.split_once('?').unwrap().1;
         let redirect = value_of(query_of_page, "redirect_uri");
         let response = ureq::Agent::config_builder()
@@ -724,7 +777,8 @@ impl World {
         let nth = self.opened.lock().unwrap().len();
         self.act("connect", json!({ "client": CLIENT }));
         let page = self.sign_in_page(nth);
-        let (status, _) = self.come_back(&page, &format!("code=good&state={}", Self::state_of(&page)));
+        let (status, _) =
+            Self::come_back(&page, &format!("code=good&state={}", Self::state_of(&page)));
         assert_eq!(status, 200);
     }
 
@@ -739,11 +793,11 @@ impl World {
     }
 
     /// Every byte of the files under the data folder whose name contains `name`.
-    pub fn bytes_of(&self, folder: &Path, name: &str) -> String {
+    pub fn bytes_of(folder: &Path, name: &str) -> String {
         let mut out = String::new();
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             if entry.path().is_dir() {
-                out += &self.bytes_of(&entry.path(), name);
+                out += &Self::bytes_of(&entry.path(), name);
             } else if entry.file_name().to_string_lossy().contains(name) {
                 out += &String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap());
             }
@@ -768,7 +822,11 @@ fn local(seconds: i64) -> String {
     } else {
         (11, day - december_first + 31)
     };
-    format!("2026-{month:02}-{date:02}T{:02}:{:02}", rest / 3600, rest / 60 % 60)
+    format!(
+        "2026-{month:02}-{date:02}T{:02}:{:02}",
+        rest / 3600,
+        rest / 60 % 60
+    )
 }
 
 pub fn until<T>(mut look: impl FnMut() -> Option<T>) -> T {
