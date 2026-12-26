@@ -44,6 +44,11 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 
+# `cargo tauri build --debug` sets MACOSX_DEPLOYMENT_TARGET, and this proc-macro stripped then
+# fails to load ("can't find crate for tauri_macros").
+[profile.dev.package.tauri-macros]
+strip = false
+
 [profile.release]
 lto = false
 codegen-units = 16
