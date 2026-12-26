@@ -37,7 +37,7 @@ use state::Kept;
 const KEY_FILE: &str = "companion-key.pk8";
 
 /// Methods that change nothing: they are retried once and need no number.
-const READS: [&str; 8] = [
+const READS: [&str; 11] = [
     "engine_info",
     "modules_list",
     "settings_get",
@@ -46,6 +46,9 @@ const READS: [&str; 8] = [
     "module_query",
     "activity_page",
     "devices_list",
+    "ai_view",
+    "ai_found",
+    "ai_models",
 ];
 
 /// Where this device stands with its engine.

@@ -1,6 +1,7 @@
 //! Talaria's engine. It knows nothing about Tauri: hosts call [`api::dispatch`].
 
 mod activity;
+mod ai;
 pub mod api;
 pub mod bindings;
 mod changes;
@@ -12,6 +13,7 @@ mod settings;
 mod slot;
 mod types;
 
+pub use ai::*;
 pub use engine::{Device, Engine};
 pub use error::{AppError, ErrorCode};
 pub use module::{

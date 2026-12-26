@@ -55,6 +55,22 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("device_pair_cancel", "null", "DevicesView"),
     ("device_remove", "{ id: string }", "DevicesView"),
     ("browser_access_set", "{ enabled: boolean }", "DevicesView"),
+    ("ai_view", "null", "AiView"),
+    ("ai_found", "null", "AiFound[]"),
+    (
+        "ai_models",
+        "{ address: string; key: string | null; id: string | null }",
+        "string[]",
+    ),
+    ("ai_connection_save", "{ draft: AiDraft }", "AiView"),
+    ("ai_connection_remove", "{ id: string }", "Outcome"),
+    ("ai_connection_test", "{ id: string }", "AiView"),
+    ("ai_default_set", "{ id: string }", "AiView"),
+    (
+        "ai_module_set",
+        "{ module: string; choice: AiChoice }",
+        "AiView",
+    ),
 ];
 
 #[derive(Deserialize)]

@@ -21,6 +21,8 @@ pub enum ErrorCode {
     Unreachable,
     /// This device is not paired with the engine.
     NotPaired,
+    /// AI could not be reached or did not answer. The module that asked is still healthy.
+    Ai,
     /// A change was asked for and whether it was made is not known.
     Unconfirmed,
 }
@@ -68,7 +70,7 @@ impl AppError {
     pub(crate) fn is_callers(&self) -> bool {
         matches!(
             self.code,
-            ErrorCode::Validation | ErrorCode::NotFound | ErrorCode::Prerequisite
+            ErrorCode::Validation | ErrorCode::NotFound | ErrorCode::Prerequisite | ErrorCode::Ai
         )
     }
 }

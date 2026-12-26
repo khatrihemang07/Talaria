@@ -1,0 +1,115 @@
+//! What the host provides so the engine can reach AI. Core itself starts no process and opens no
+//! connection; `talaria-ai` does.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::types::{AiFound, AiTarget};
+use crate::AppError;
+
+/// Something to ask AI.
+#[derive(Debug, Clone)]
+pub struct AiRequest {
+    /// What the AI is and how it should answer.
+    pub instructions: String,
+    /// The question, with whatever it is about.
+    pub prompt: String,
+    /// A JSON schema the answer must follow. The answer then has a `value`.
+    pub schema: Option<Value>,
+    /// The folder a command-line tool works in; the module's own when absent.
+    pub folder: Option<PathBuf>,
+    /// How long it may take.
+    pub time_limit: Duration,
+}
+
+impl AiRequest {
+    /// A request for text, with the usual ten minutes.
+    pub fn new(instructions: impl Into<String>, prompt: impl Into<String>) -> Self {
+        Self {
+            instructions: instructions.into(),
+            prompt: prompt.into(),
+            schema: None,
+            folder: None,
+            time_limit: Duration::from_secs(600),
+        }
+    }
+}
+
+/// What came back.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AiAnswer {
+    /// The final text.
+    pub text: String,
+    /// The answer as JSON, when a schema was given.
+    pub value: Option<Value>,
+    /// What it used, where that is reported.
+    pub usage: Option<AiUsage>,
+}
+
+/// Tokens and cost of one answer.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AiUsage {
+    /// Tokens read, cached ones included.
+    pub input_tokens: u64,
+    /// Tokens written.
+    pub output_tokens: u64,
+    /// Dollars, where reported.
+    pub usd: Option<f64>,
+}
+
+/// Asks a run to stop. Clones share one flag.
+#[derive(Debug, Clone, Default)]
+pub struct AiStop(Arc<AtomicBool>);
+
+impl AiStop {
+    /// Stops it.
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether it was asked to stop.
+    pub fn stopped(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Reaches AI, and keeps the keys. Called from several threads, never with an engine lock held.
+/// Every error's `message` is for the user; neither it nor `details` holds a key, a token, the
+/// prompt or text copied from the service.
+pub trait AiRunner: Send + Sync {
+    /// Whether command-line tools can run here.
+    fn tools(&self) -> bool;
+
+    /// The tools installed here. May take a few seconds.
+    fn found(&self) -> Vec<AiFound>;
+
+    /// Checks a target as typed and returns it tidied, or says what is wrong with it.
+    fn check(&self, target: &AiTarget) -> Result<AiTarget, AppError>;
+
+    /// The models an endpoint offers. `key` is what was typed.
+    fn models(&self, address: &str, key: Option<&str>) -> Result<Vec<String>, AppError>;
+
+    /// Whether a key is saved for a connection.
+    fn has_key(&self, connection: &str) -> bool;
+
+    /// Reads a connection's saved key.
+    fn key(&self, connection: &str) -> Result<Option<String>, AppError>;
+
+    /// Saves a connection's key, or removes it.
+    fn set_key(&self, connection: &str, key: Option<&str>) -> Result<(), AppError>;
+
+    /// Asks and waits for the whole answer. `connection` is the id its key is saved under.
+    /// `request.folder` is always set and exists. Returns soon after `stop` is asked for or the
+    /// time limit passes, leaving nothing running.
+    fn run(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+    ) -> Result<AiAnswer, AppError>;
+}

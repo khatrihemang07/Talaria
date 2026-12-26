@@ -89,7 +89,10 @@ fn api_types() -> Result<String, String> {
         .register::<crate::HomeView>()
         .register::<crate::Outcome>()
         .register::<crate::ActivityPage>()
-        .register::<crate::DevicesView>();
+        .register::<crate::DevicesView>()
+        .register::<crate::AiView>()
+        .register::<crate::AiFound>()
+        .register::<crate::AiDraft>();
     let mut out = export(&types)?;
     out.push_str("\n/** Every call: method name, its parameters and its result. */\n");
     out.push_str("export type Api = {\n");

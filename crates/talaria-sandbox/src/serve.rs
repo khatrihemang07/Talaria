@@ -268,7 +268,7 @@ impl Site {
                         409
                     }
                     ErrorCode::Unreachable => 503,
-                    ErrorCode::Io | ErrorCode::Internal => 500,
+                    ErrorCode::Io | ErrorCode::Internal | ErrorCode::Ai => 500,
                 };
                 Reply::json(status, &json!(error))
             }
