@@ -98,7 +98,7 @@ body.is-phone .menu {
   padding-bottom: calc(12px + var(--safe-bottom));
 }
 body.is-phone .mf {
-  padding-bottom: calc(10px + var(--safe-bottom));
+  padding-bottom: calc(14px + var(--safe-bottom));
 }
 body.is-phone .toasts {
   top: calc(6px + var(--safe-top));
@@ -113,8 +113,11 @@ body.is-phone .sbody {
   padding-bottom: calc(32px + var(--safe-bottom));
 }
 body.is-phone .find {
-  top: calc(60px + var(--safe-top));
-  height: min(560px, calc(100dvh - 72px - var(--safe-top) - var(--keyboard)));
+  bottom: var(--keyboard);
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+}
+body.is-phone .results {
+  padding-bottom: calc(16px + var(--safe-bottom));
 }
 
 /* A field smaller than 16px makes a phone zoom in on focus. */
@@ -360,4 +363,26 @@ body.is-phone .menu {
     padding-top: 4px;
     padding-bottom: 4px;
   }
+}
+
+/* Figures are dragged with a mouse; a finger has the up and down buttons. */
+@media (pointer: coarse) {
+  .erow .grip {
+    display: none;
+  }
+  .erow .ibtn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+/* On a narrow phone a long name takes its own line, and the controls stay together at the right. */
+body.is-phone .erow {
+  flex-wrap: wrap;
+}
+body.is-phone .erow .nm {
+  flex-basis: 7em;
+  white-space: normal;
+}
+body.is-phone .erow .nm + .ibtn {
+  margin-left: auto;
 }

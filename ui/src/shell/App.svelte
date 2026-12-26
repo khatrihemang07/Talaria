@@ -47,6 +47,7 @@
     classes.toggle('is-tablet', app.mode === 'tablet');
     classes.toggle('is-mini', app.settings.sidebarCollapsed && app.mode !== 'phone');
     classes.toggle('is-narrow', app.screen === 'home' && app.settings.figuresCollapsed);
+    classes.toggle('is-behind', app.mode === 'phone' && !!app.find('settings'));
   });
   $effect(() => {
     // Until the settings arrive, keep what was painted first.

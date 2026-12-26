@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import KeyRows from '../shell/KeyRows.svelte';
   import { type Layer, useApp } from '../shell/store.svelte';
   import Dialog from '../shell/Dialog.svelte';
+  import { depart, arrive } from '../shell/motion';
   import Toasts from '../shell/Toasts.svelte';
   import PlaceIcon from '../shell/PlaceIcon.svelte';
   import { corePanes, paneName, settingsIndex } from '../shell/settings-index';
@@ -36,10 +37,27 @@
     return q ? settingsIndex(app).filter((s) => `${s.name} ${s.paneName}`.toLowerCase().includes(q)) : [];
   });
 
+  const focus = (selector: string) =>
+    element?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
   async function show(id: string) {
     app.settingsPane = id;
     await tick();
-    element?.querySelector<HTMLElement>(phone ? '.shead button' : `[data-nav="${id}"]`)?.focus();
+    focus(phone ? `[data-pane="${id}"] .shead button` : `[data-nav="${id}"]`);
+  }
+  // On a phone, coming back by either Back returns to the row that was left.
+  let left = '';
+  $effect(() => {
+    const now = pane;
+    untrack(() => {
+      if (phone && left && !now) focus(`[data-nav="${left}"]`);
+      left = now;
+    });
+  });
+  /** Going back, a pane slides away. One that another replaces waits under it. */
+  function leave(node: HTMLElement) {
+    if (!pane) return depart(node, { look: 'push' });
+    node.style.zIndex = '0';
+    return { duration: arrive(node, { look: 'push' }).duration };
   }
   function jump(to: string, name: string) {
     query = '';
@@ -60,6 +78,8 @@
   <input
     class="field"
     type="search"
+    autocomplete="off"
+    enterkeyhint="search"
     placeholder="Search settings"
     aria-label="Search settings"
     bind:value={query}
@@ -92,7 +112,7 @@
   {/if}
 {/snippet}
 
-{#snippet body()}
+{#snippet body(pane: string)}
   <div class="sbody">
     {#key pane}
       {#if pane === 'general'}<General />
@@ -107,31 +127,35 @@
   </div>
 {/snippet}
 
-{#snippet done()}
-  <button type="button" class="btn" onclick={() => app.close(layer)}>Done</button>
-{/snippet}
-
 <Dialog {layer} kind="settings" label="Settings" bind:element>
-  {#if phone && !pane}
-    <div class="shead"><h1 style="flex:1;padding-left:4px">Settings</h1>{@render done()}</div>
-    <div class="snav">
-      {@render list()}
-      {#if app.engine?.sandbox}<div class="sample">Sample data</div>{/if}
-    </div>
-  {:else if phone}
-    <div class="spane push">
-      <div class="shead">
-        <button type="button" class="ibtn" aria-label="Back to Settings" onclick={() => (app.settingsPane = '')}><Icon name="back" /></button>
-        <h2>{paneName(app, pane)}</h2>
-        {@render done()}
+  {#if phone}
+    <!-- The list stays under an open pane, so going back uncovers it as it was. -->
+    <div class="sstack">
+      <div class="slist" inert={!!pane}>
+        <div class="shead">
+          <button type="button" class="ibtn" aria-label="Close Settings" onclick={() => app.close(layer)}><Icon name="back" /></button>
+          <h1>Settings</h1>
+        </div>
+        <div class="snav">
+          {@render list()}
+          {#if app.engine?.sandbox}<div class="sample">Sample data</div>{/if}
+        </div>
       </div>
-      {@render body()}
+      {#each pane ? [pane] : [] as shown (shown)}
+        <div class="spane" data-pane={shown} in:arrive={{ look: 'push' }} out:leave>
+          <div class="shead">
+            <button type="button" class="ibtn" aria-label="Back to Settings" onclick={() => (app.settingsPane = '')}><Icon name="back" /></button>
+            <h2>{paneName(app, shown)}</h2>
+          </div>
+          {@render body(shown)}
+        </div>
+      {/each}
     </div>
   {:else}
     <div class="snav">{@render list()}</div>
     <div class="spane">
-      <div class="shead"><h2>{paneName(app, pane)}</h2>{@render done()}</div>
-      {@render body()}
+      <div class="shead"><h2>{paneName(app, pane)}</h2><button type="button" class="btn" onclick={() => app.close(layer)}>Done</button></div>
+      {@render body(pane)}
     </div>
   {/if}
   {#if app.toastSheet === 'settings'}<Toasts inline />{/if}
