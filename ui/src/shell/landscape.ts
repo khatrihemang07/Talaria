@@ -32,10 +32,12 @@ function place(
       (b) => x + reach > b.left && x - reach < b.right && y + reach > b.top && y - reach < b.bottom,
     );
   let { x, y } = at;
-  for (let box = hit(x, y); box; box = hit(x, y)) x = box.right + reach;
+  // A hair past each box: adding the reach and taking it off again can round back inside.
+  const past = reach + 0.01;
+  for (let box = hit(x, y); box; box = hit(x, y)) x = box.right + past;
   if (x + at.r <= W) return { x, y, r: at.r };
   x = at.x;
-  for (let box = hit(x, y); box; box = hit(x, y)) y = box.bottom + reach;
+  for (let box = hit(x, y); box; box = hit(x, y)) y = box.bottom + past;
   return y + at.r <= H ? { x, y, r: at.r } : null;
 }
 
