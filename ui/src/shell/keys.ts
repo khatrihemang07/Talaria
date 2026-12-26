@@ -70,9 +70,12 @@ export function onKey(app: App, e: KeyboardEvent) {
     return;
   }
   if (e.key === 'Tab' && top) {
+    // A toast inside the sheet would otherwise be listed twice.
     const list = [
-      ...focusables(document.querySelector(`[data-layer="${top.id}"]`)),
-      ...focusables(document.querySelector('.toasts')),
+      ...new Set([
+        ...focusables(document.querySelector(`[data-layer="${top.id}"]`)),
+        ...focusables(document.querySelector('.toasts')),
+      ]),
     ];
     if (!list.length) return;
     e.preventDefault();

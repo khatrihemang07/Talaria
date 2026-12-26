@@ -263,3 +263,29 @@ body.is-phone .head.stacked .tools {
 .empty p {
   text-wrap: pretty;
 }
+
+/* A toast is two lines at most; Undo stays beside it. */
+.toast span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+/* In a sheet it takes its own room above the footer, over nothing. */
+body.is-phone .toasts.inline {
+  position: static;
+  flex: none;
+  padding: 0 12px;
+}
+body.is-phone .toasts.inline:not(:empty) {
+  padding-bottom: 8px;
+}
+/* A row's focus ring is drawn where its hover colour is, clear of the words. */
+.row:has(.hit:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.row .hit:focus-visible {
+  outline: none;
+}

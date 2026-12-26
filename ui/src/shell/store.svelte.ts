@@ -464,6 +464,12 @@ export class App {
 
   /* ---------- layers ---------- */
 
+  /** On a phone a toast goes inside the sheet that is open, so it covers none of it. */
+  get toastSheet(): 'item' | 'settings' | null {
+    const kind = this.top?.kind;
+    return this.mode === 'phone' && (kind === 'item' || kind === 'settings') ? kind : null;
+  }
+
   get top(): Layer | undefined {
     return this.layers[this.layers.length - 1];
   }

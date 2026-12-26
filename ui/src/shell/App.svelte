@@ -178,4 +178,4 @@
   {/if}
 {/each}
 
-<Toasts sidebar={app.mode === 'phone' ? 0 : width} />
+{#if !app.toastSheet}<Toasts sidebar={app.mode === 'phone' ? 0 : width} />{/if}

@@ -3,6 +3,7 @@
   import Segmented from '../lib/design/Segmented.svelte';
   import { OFFLINE_REASON, useApp } from './store.svelte';
   import { longDate } from './dates';
+  import type { Box } from './landscape';
   import Landscape from './Landscape.svelte';
   import { stacksHead } from './fit';
   import { newMenu } from './new-menu';
@@ -82,10 +83,23 @@
   const height = $derived(Math.max(base, grown));
   /** How far the words in the header reach, so the hills stay below them. */
   let words = $state(0);
+  /** Where each line of words and each button is, so the sun is never behind one. */
+  let covered = $state.raw<Box[]>([]);
   $effect(() => {
-    void [title, count, filter, cleared, width];
+    void [title, count, filter, cleared, width, height, done, stacked];
     if (!band) return;
-    const edge = band.getBoundingClientRect().left;
+    const { left: edge, top } = band.getBoundingClientRect();
+    // The words themselves, not the full-width blocks that hold them.
+    const boxes = [...band.querySelectorAll('.head h1, .head .count, .doneline span, .head .filter, .head .ibtn')];
+    covered = boxes.map((el) => {
+      let r = el.getBoundingClientRect();
+      if (el.matches('h1, span') && typeof Range.prototype.getBoundingClientRect === 'function') {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        r = range.getBoundingClientRect();
+      }
+      return { left: r.left - edge, top: r.top - top, right: r.right - edge, bottom: r.bottom - top };
+    });
     words = Math.max(
       0,
       ...[...band.querySelectorAll('.head h1, .head .count, .head .filter, .doneline span')].map(
@@ -104,7 +118,7 @@
 </script>
 
 <div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region>
-  <Landscape {width} {height} {low} {high} {from} {phone} />
+  <Landscape {width} {height} {low} {high} {from} {phone} avoid={covered} />
   <div class="gutter" data-tauri-drag-region>
   <div class="bin" data-tauri-drag-region>
     <header class="head" class:stacked data-tauri-drag-region>

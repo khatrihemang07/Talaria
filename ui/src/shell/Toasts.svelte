@@ -1,12 +1,12 @@
 <script lang="ts">
   import { useApp } from './store.svelte';
 
-  let { sidebar }: { sidebar: number } = $props();
+  let { sidebar = 0, inline = false }: { sidebar?: number; inline?: boolean } = $props();
   const app = useApp();
   const toast = $derived(app.toasts.current);
 </script>
 
-<div class="toasts" style="--sw:{sidebar}px" role="status" aria-live="polite">
+<div class="toasts" class:inline style="--sw:{sidebar}px" role="status" aria-live="polite">
   {#if toast}
     {#key toast.id}
       <!-- svelte-ignore a11y_no_static_element_interactions -->

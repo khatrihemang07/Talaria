@@ -10,7 +10,34 @@ export type SceneInput = {
   high: number;
   from: number;
   phone: boolean;
+  /** Where the words and buttons are; the sun keeps clear of them. */
+  avoid?: Box[];
 };
+
+export type Box = { left: number; top: number; right: number; bottom: number };
+
+/** Room left between the sun and anything on top of the scene. */
+const CLEARANCE = 12;
+
+/** Where the design puts the sun if that is free; else further right, else lower, else no sun. */
+function place(
+  at: { x: number; y: number; r: number },
+  avoid: Box[],
+  W: number,
+  H: number,
+): Scene['sun'] {
+  const reach = at.r + CLEARANCE;
+  const hit = (x: number, y: number) =>
+    avoid.find(
+      (b) => x + reach > b.left && x - reach < b.right && y + reach > b.top && y - reach < b.bottom,
+    );
+  let { x, y } = at;
+  for (let box = hit(x, y); box; box = hit(x, y)) x = box.right + reach;
+  if (x + at.r <= W) return { x, y, r: at.r };
+  x = at.x;
+  for (let box = hit(x, y); box; box = hit(x, y)) y = box.bottom + reach;
+  return y + at.r <= H ? { x, y, r: at.r } : null;
+}
 
 const LAYERS = [
   { seed: 311, base: 0, step: 190 },
@@ -32,7 +59,8 @@ const smooth = (t: number) => {
   return c * c * (3 - 2 * c);
 };
 
-export function scene({ width: W, height: H, low, high, from, phone }: SceneInput): Scene {
+export function scene(input: SceneInput): Scene {
+  const { width: W, height: H, low, high, from, phone, avoid = [] } = input;
   const limit = (x: number) => low + (high - low) * smooth((x - from) / Math.max(200, W * 0.3));
   const f = (v: number) => v.toFixed(1);
 
@@ -59,7 +87,7 @@ export function scene({ width: W, height: H, low, high, from, phone }: SceneInpu
   const sun =
     phone && H < 150
       ? null
-      : { x: W * (phone ? 0.79 : 0.7), y: high + 2, r: Math.min(22, H * 0.14) };
+      : place({ x: W * (phone ? 0.79 : 0.7), y: high + 2, r: Math.min(22, H * 0.14) }, avoid, W, H);
   return { ridges, sun };
 }
 

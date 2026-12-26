@@ -6,6 +6,7 @@
   import Dialog from './Dialog.svelte';
   import { refOf } from './modal-controller.svelte';
   import { swipeDown } from './swipe';
+  import Toasts from './Toasts.svelte';
 
   let { layer }: { layer: Layer } = $props();
   const app = useApp();
@@ -56,6 +57,7 @@
         </div>
       {/key}
     </div>
+    {#if app.toastSheet === 'item'}<Toasts inline />{/if}
     <footer class="mf">
       <!-- By position: a label may change as the form is filled in. -->
       {#each view.actions as action, i (i)}

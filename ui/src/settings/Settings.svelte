@@ -4,6 +4,7 @@
   import KeyRows from '../shell/KeyRows.svelte';
   import { type Layer, useApp } from '../shell/store.svelte';
   import Dialog from '../shell/Dialog.svelte';
+  import Toasts from '../shell/Toasts.svelte';
   import PlaceIcon from '../shell/PlaceIcon.svelte';
   import { corePanes, paneName, settingsIndex } from '../shell/settings-index';
   import About from './About.svelte';
@@ -133,4 +134,5 @@
       {@render body()}
     </div>
   {/if}
+  {#if app.toastSheet === 'settings'}<Toasts inline />{/if}
 </Dialog>
