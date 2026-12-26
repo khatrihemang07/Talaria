@@ -39,8 +39,8 @@ describe('a reply written by AI', () => {
 
     app.engine.wrote('m1', 'Friday is lovely.', 'warm');
     await waitFor(() => expect(app.field().value).toBe('Friday is lovely.'));
-    expect(app.pane.getByText('Written by AI. Edit anything.')).toBeTruthy();
-    expect(app.pane.getByText('Reply written').closest('[aria-live]')).toBeTruthy();
+    const heading = app.pane.getByText('Written by AI. Edit anything.');
+    expect(heading.closest('[aria-live]')).toBeTruthy();
     expect(app.acts()).toHaveLength(1);
 
     await app.user.type(app.field(), ' Ada');

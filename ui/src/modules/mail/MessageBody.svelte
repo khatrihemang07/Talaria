@@ -65,7 +65,7 @@
 {#if show}
   <div class="draft">
     <div class="dh">
-      <label class="label" for={field}>{heading}</label>
+      <label class="label" for={field} aria-live="polite">{heading}</label>
       {#if message.draft || writing.state !== 'off'}<Segmented label="Draft tone" options={TONES} value={reply.tone} disabled={busy} onchange={retone} />{/if}
     </div>
     {#if writing.state !== 'off' || message.written}
@@ -81,8 +81,7 @@
         {/if}
         <span aria-live="polite">
           {#if busy}<span class="sub">Writing a reply</span>
-          {:else if writing.state === 'failed'}<span class="err">{writing.reason}</span>
-          {:else if reply.byAi}<span class="sub">Reply written</span>{/if}
+          {:else if writing.state === 'failed'}<span class="err">{writing.reason}</span>{/if}
         </span>
       </div>
     {/if}
