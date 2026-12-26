@@ -39,8 +39,9 @@ pub(crate) struct Sheet {
 pub(crate) struct Vault {
     #[serde(flatten)]
     pub sheet: Sheet,
-    /// What an undo would put back, by its number. Secrets stay in this file.
-    pub kept: BTreeMap<i64, Sheet>,
+    /// What an undo would put back, by its number, with the last id given by then. Secrets stay
+    /// in this file.
+    pub kept: BTreeMap<i64, (Sheet, u64)>,
     pub next: u64,
 }
 
@@ -91,6 +92,19 @@ impl Vault {
             })
             .filter(|l| l.company.as_deref().is_none_or(|c| company_key(c) == ours))
             .max_by_key(|l| (l.company.is_some(), l.site.len()))
+    }
+
+    /// Puts an earlier sheet back, keeping the sign-ins made since `last`.
+    pub fn put_back(&mut self, mut earlier: Sheet, last: u64) {
+        let made_since = |l: &Saved| {
+            l.id.trim_start_matches('l')
+                .parse::<u64>()
+                .is_ok_and(|n| n > last)
+        };
+        earlier
+            .logins
+            .extend(self.sheet.logins.drain(..).filter(made_since));
+        self.sheet = earlier;
     }
 
     pub fn add(&mut self, mut login: Saved) {

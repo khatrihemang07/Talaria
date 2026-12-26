@@ -13,7 +13,7 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{AppError, Change, ItemRef};
 
-use crate::logins::{Saved, Signup, write_private};
+use crate::logins::{Saved, Signup, Vault, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
 use crate::run::{self, Memory, Run};
@@ -372,6 +372,7 @@ fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> 
         job.read = false;
     }
     job.fresh = false;
+    job.approved = false;
     store::add(db, job.id, now, &Event::Cleared).map(drop)
 }
 
@@ -519,7 +520,8 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
             }
             if sheet {
                 run.vault(|vault| {
-                    vault.sheet = vault.kept.remove(&number).ok_or_else(late)?;
+                    let (earlier, last) = vault.kept.remove(&number).ok_or_else(late)?;
+                    vault.put_back(earlier, last);
                     Ok(())
                 })?;
             }
@@ -641,21 +643,25 @@ fn pick(run: &Run, input: ApplyPickInput) -> Result<Change, AppError> {
     ))
 }
 
-/// Changes the profile in a way that can be taken back. `sheet` when the sign-ins change too.
+/// A change to the sign-ins that goes with one to the profile.
+type Sheets = Box<dyn FnOnce(&mut Vault)>;
+
+/// Changes the profile in a way that can be taken back, and the sign-ins with it.
 fn change_profile(
     run: &Run,
-    sheet: bool,
+    sign_ins: Option<Sheets>,
     message: &str,
     work: impl FnOnce(&mut Profile) -> Result<(), AppError>,
 ) -> Result<Change, AppError> {
-    let before = run.db(store::profile)?;
-    let mut after = before.clone();
-    work(&mut after)?;
-    let kept = sheet
-        .then(|| run.sheet().map(|vault| vault.sheet))
-        .transpose()?;
     let now = run.now();
-    let token = run.db(|db| {
+    let sheet = sign_ins.is_some();
+    // Read and written under one lock: a session notes gaps in it too.
+    let token = run.with(|db, _| {
+        let before = store::profile(db)?;
+        let mut after = before.clone();
+        if let Err(refused) = work(&mut after) {
+            return Ok(Err(refused));
+        }
         store::save_profile(db, &after)?;
         let change = next_change(db)?;
         settle(db, &before, &after, now)?;
@@ -667,10 +673,13 @@ fn change_profile(
                 sheet,
             },
         )
-    })?;
-    if let Some(kept) = kept {
+        .map(Ok)
+    })??;
+    if let Some(sign_ins) = sign_ins {
         run.vault(|vault| {
-            vault.kept.insert(token, kept);
+            let before = vault.sheet.clone();
+            sign_ins(vault);
+            vault.kept.insert(token, (before, vault.next));
             Ok(())
         })?;
     }
@@ -683,7 +692,7 @@ fn change_profile(
 fn fact_save(run: &Run, input: ApplyFactInput) -> Result<Change, AppError> {
     let name = said(&input.name, "Say what it is.")?;
     let value = said(&input.value, "Write its value.")?;
-    change_profile(run, false, "Saved.", |profile| {
+    change_profile(run, None, "Saved.", |profile| {
         if let Some(id) = &input.id
             && !profile.facts.iter().any(|f| f.id == *id)
         {
@@ -713,13 +722,13 @@ fn remove<T>(list: &mut Vec<T>, found: impl Fn(&T) -> bool) -> Result<(), AppErr
 }
 
 fn fact_remove(run: &Run, id: &str) -> Result<Change, AppError> {
-    change_profile(run, false, "Removed.", |p| {
+    change_profile(run, None, "Removed.", |p| {
         remove(&mut p.facts, |f| f.id == id)
     })
 }
 
 fn limits_save(run: &Run, limits: ApplyLimits) -> Result<Change, AppError> {
-    change_profile(run, false, "Saved.", |p| {
+    change_profile(run, None, "Saved.", |p| {
         p.limits = limits;
         Ok(())
     })
@@ -762,7 +771,7 @@ fn resume_add(run: &Run, input: ApplyResumeAddInput) -> Result<Change, AppError>
             return Err(AppError::validation(reason));
         }
     };
-    change_profile(run, false, "Resume added.", |profile| {
+    change_profile(run, None, "Resume added.", |profile| {
         let usual = !profile.resumes.iter().any(|r| r.usual);
         profile.resumes.push(Resume {
             id,
@@ -777,7 +786,7 @@ fn resume_add(run: &Run, input: ApplyResumeAddInput) -> Result<Change, AppError>
 
 fn resume_save(run: &Run, input: ApplyResumeInput) -> Result<Change, AppError> {
     let name = said(&input.name, "Name the resume.")?;
-    change_profile(run, false, "Saved.", |profile| {
+    change_profile(run, None, "Saved.", |profile| {
         if !profile.resumes.iter().any(|r| r.id == input.id) {
             return Err(AppError::not_found("That resume is not here."));
         }
@@ -796,7 +805,7 @@ fn resume_save(run: &Run, input: ApplyResumeInput) -> Result<Change, AppError> {
 
 fn resume_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     // The file stays, so this can be taken back.
-    change_profile(run, false, "Removed.", |p| {
+    change_profile(run, None, "Removed.", |p| {
         remove(&mut p.resumes, |r| r.id == id)?;
         if !p.resumes.iter().any(|r| r.usual)
             && let Some(first) = p.resumes.first_mut()
@@ -811,9 +820,9 @@ fn login_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     if !run.sheet()?.sheet.logins.iter().any(|l| l.id == id) {
         return Err(AppError::not_found("That sign-in is not here."));
     }
-    let change = change_profile(run, true, "Removed.", |_| Ok(()))?;
-    run.vault(|vault| remove(&mut vault.sheet.logins, |l| l.id == id))?;
-    Ok(change)
+    let id = id.to_string();
+    let forget: Sheets = Box::new(move |vault| vault.sheet.logins.retain(|l| l.id != id));
+    change_profile(run, Some(forget), "Removed.", |_| Ok(()))
 }
 
 /// The shape of an import file; see `docs/modules/apply.md`. It holds passwords.
@@ -856,7 +865,20 @@ fn import_accept(run: &Run) -> Result<Change, AppError> {
     let import = import_of(&text)?;
     let (facts, gaps, conflicts, limits) =
         (import.facts, import.gaps, import.conflicts, import.limits);
-    let change = change_profile(run, true, "The profile is in use.", |profile| {
+    let (sign_up, logins) = (import.sign_up, import.logins);
+    let sign_ins: Sheets = Box::new(move |vault| {
+        if sign_up.is_some() {
+            vault.sheet.sign_up = sign_up;
+        }
+        for login in logins {
+            vault
+                .sheet
+                .logins
+                .retain(|l| l.site != login.site || l.username != login.username);
+            vault.add(login);
+        }
+    });
+    let change = change_profile(run, Some(sign_ins), "The profile is in use.", |profile| {
         profile.facts.clear();
         // Kept as written, one for one: no value is merged, cut or reworded.
         for fact in facts {
@@ -866,19 +888,6 @@ fn import_accept(run: &Run) -> Result<Change, AppError> {
         profile.gaps = gaps;
         profile.conflicts = conflicts;
         profile.limits = limits;
-        Ok(())
-    })?;
-    run.vault(|vault| {
-        if import.sign_up.is_some() {
-            vault.sheet.sign_up = import.sign_up;
-        }
-        for login in import.logins {
-            vault
-                .sheet
-                .logins
-                .retain(|l| l.site != login.site || l.username != login.username);
-            vault.add(login);
-        }
         Ok(())
     })?;
     fs::remove_file(&file).map_err(|e| AppError::io("The import file could not be deleted.", e))?;

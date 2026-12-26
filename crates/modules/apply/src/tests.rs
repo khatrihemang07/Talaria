@@ -900,6 +900,27 @@ fn what_the_user_ends_can_be_taken_back_after_a_restart() {
     assert_eq!(world.query("profile", Value::Null)["facts"], facts);
 }
 
+#[test]
+fn taking_an_import_back_keeps_the_account_made_since() {
+    let world = World::ready();
+    world.act("import", json!({"text": IMPORT}));
+    let outcome = world.act("import_accept", Value::Null);
+    world.attempt(|_, desk, _| {
+        desk.new_login("https://careers.initech.example/join", 8)
+            .unwrap();
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("initech", "a");
+    world.run();
+    world.over(&id);
+    world
+        .call("undo", json!({"undo": outcome["undo"]}))
+        .unwrap();
+    let logins = world.query("profile", Value::Null)["logins"].clone();
+    assert_eq!(logins.as_array().unwrap().len(), 1);
+    assert_eq!(logins[0]["site"], "careers.initech.example");
+}
+
 const IMPORT: &str = r#"{"facts": [{"name": "Full name", "value": "Sam Rivers", "group": "g",
     "company": null, "wordings": ["Your name"]},
     {"name": "Experience", "value": "1.5 years. Whole numbers only: 1", "group": "Work"}],
