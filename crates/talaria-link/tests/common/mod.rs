@@ -88,6 +88,8 @@ impl Module for Notes {
             undo_survives_restart: false,
             ai_purposes: Vec::new(),
             quiet_acts: &[],
+            offers: &[],
+            takes: &[],
         }
     }
 

@@ -102,6 +102,8 @@ impl Module for Apply {
                 },
             ],
             quiet_acts: &["open_browser"],
+            offers: &[],
+            takes: &[],
         }
     }
 

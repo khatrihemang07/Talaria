@@ -10,6 +10,7 @@ mod db;
 mod engine;
 mod error;
 mod module;
+mod offers;
 mod settings;
 mod slot;
 mod types;
@@ -20,4 +21,5 @@ pub use error::{AppError, ErrorCode};
 pub use module::{
     Change, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef, Timed,
 };
+pub use offers::{OfferWork, Offered, Offers, Take};
 pub use types::*;

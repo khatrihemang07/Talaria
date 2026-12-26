@@ -175,6 +175,8 @@ impl Module for Mail {
                 // Recorded once the file is there.
                 "file_save",
             ],
+            offers: &[],
+            takes: &[],
         }
     }
 
