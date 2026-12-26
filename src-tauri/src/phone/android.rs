@@ -4,6 +4,7 @@
 #![allow(unsafe_code)]
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
 use jni::JNIEnv;
 use jni::objects::JClass;
@@ -19,6 +20,9 @@ use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use super::{Phone, Remote};
 use crate::host_api::Host;
+
+/// Longer than a change normally takes on a home network.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 struct Kotlin(PluginHandle<Wry>);
 
@@ -121,12 +125,19 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Arc<dyn Host> {
         Pace::default(),
     ));
     let scan = move || ask::<Scanned>(&handle, "scan", Value::Null).map(|scanned| scanned.link);
+    let told = app.clone();
     let host: Arc<dyn Host> = Arc::new(Phone {
         engine,
         remote: Arc::clone(&companion),
         name,
         sandbox: crate::SANDBOX,
         scan: Box::new(scan),
+        checking: Box::new(move || {
+            if let Err(e) = told.emit("checking", ()) {
+                eprintln!("could not tell the interface it is checking: {e}");
+            }
+        }),
+        patience: PATIENCE,
     });
 
     watch(app, &companion);

@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use talaria_core::{Device, ErrorCode, Now, Platform};
 
@@ -11,6 +13,7 @@ struct Mac {
     paired: bool,
     away: bool,
     removed: bool,
+    slow: bool,
     asked: Mutex<Vec<(String, Value)>>,
 }
 
@@ -32,6 +35,9 @@ impl Remote for &'static Mac {
     fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
         if self.away {
             return Err(AppError::new(ErrorCode::Unreachable, "Away."));
+        }
+        if self.slow {
+            std::thread::sleep(Duration::from_millis(200));
         }
         self.asked.lock().unwrap().push((method.into(), params));
         Ok(mac_settings())
@@ -78,6 +84,8 @@ fn phone(mac: Mac, sandbox: bool) -> (Phone<&'static Mac>, &'static Mac, tempfil
         name: "Example phone".into(),
         sandbox,
         scan: Box::new(|| Ok("talaria://pair?v=1".into())),
+        checking: Box::new(|| {}),
+        patience: Duration::from_millis(20),
     };
     (phone, mac, folder)
 }
@@ -183,4 +191,22 @@ fn only_pairing_links_are_passed_on() {
         *mac.asked.lock().unwrap(),
         vec![("pair_link".to_string(), json!("talaria://pair?v=1"))]
     );
+}
+
+#[test]
+fn the_interface_is_told_when_a_change_is_slow_to_be_answered() {
+    let slow = Mac {
+        slow: true,
+        ..paired()
+    };
+    let (mut phone, _, _folder) = phone(slow, false);
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&told);
+    phone.checking = Box::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    phone.call("home", Value::Null).unwrap();
+    assert_eq!(told.load(Ordering::SeqCst), 0);
+    phone.call("undo", Value::Null).unwrap();
+    assert_eq!(told.load(Ordering::SeqCst), 1);
 }

@@ -2,6 +2,8 @@
 //! the few settings that are the phone's own.
 
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use talaria_core::api::dispatch;
@@ -16,6 +18,18 @@ mod settings;
 
 #[cfg(test)]
 mod tests;
+
+/// What only reads: nothing is in doubt however long it takes.
+const READS: [&str; 8] = [
+    "engine_info",
+    "modules_list",
+    "settings_get",
+    "module_settings_get",
+    "home",
+    "module_query",
+    "activity_page",
+    "devices_list",
+];
 
 /// The part of [`Companion`] the phone uses, so that tests can stand in for the Mac.
 pub trait Remote: Send + Sync {
@@ -69,11 +83,33 @@ pub struct Phone<R> {
     pub sandbox: bool,
     /// The QR scanner.
     pub scan: Scanner,
+    /// Tells the interface that a change is still being asked about.
+    pub checking: Box<dyn Fn() + Send + Sync>,
+    /// How long a change may go unanswered before that is said.
+    pub patience: Duration,
 }
 
 impl<R: Remote> Phone<R> {
     fn local(&self, method: &str, params: Value) -> Result<Value, AppError> {
         dispatch(&self.engine, &Caller::here(&self.engine), method, params)
+    }
+
+    /// Asks the Mac, saying so if a change takes long: an answer that is lost is asked for again.
+    fn ask(&self, method: &str, params: Value) -> Result<Value, AppError> {
+        if READS.contains(&method) {
+            return self.remote.call(method, params);
+        }
+        let (answered, waiting) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                if waiting.recv_timeout(self.patience) == Err(RecvTimeoutError::Timeout) {
+                    (self.checking)();
+                }
+            });
+            let answer = self.remote.call(method, params);
+            drop(answered);
+            answer
+        })
     }
 
     /// The Mac's settings with this phone's own on top.
@@ -107,7 +143,7 @@ impl<R: Remote> Phone<R> {
     fn set_settings(&self, params: Value) -> Result<Value, AppError> {
         let Some(patch) = params.get("patch").and_then(Value::as_object) else {
             // Not a patch: let the engine say what is wrong with it.
-            return self.remote.call("settings_set", params);
+            return self.ask("settings_set", params);
         };
         let (own, theirs): (Map<_, _>, Map<_, _>) = patch
             .clone()
@@ -117,7 +153,7 @@ impl<R: Remote> Phone<R> {
             None
         } else {
             let params = json!({ "patch": theirs });
-            Some(self.remote.call("settings_set", params)?)
+            Some(self.ask("settings_set", params)?)
         };
         if !own.is_empty() {
             self.local("settings_set", json!({ "patch": own }))?;
@@ -135,9 +171,9 @@ impl<R: Remote> Host for Phone<R> {
             return self.local(method, params);
         }
         match method {
-            "settings_get" => self.merged(self.remote.call(method, params)?),
+            "settings_get" => self.merged(self.ask(method, params)?),
             "settings_set" => self.set_settings(params),
-            _ => self.remote.call(method, params),
+            _ => self.ask(method, params),
         }
     }
 
