@@ -5,6 +5,9 @@ import { type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
 import { dialog, places, renderApp, settle, waitingList } from '../test/render';
 import { Toasts } from './toast-store.svelte';
 
+/** A Mac newer than any release of this interface, so that releasing changes no test. */
+const NEWER = '99.0.0';
+
 afterEach(() => vi.useRealTimers());
 
 const banner = () => screen.getByText('Your Mac is not answering.').closest('.banner')!;
@@ -215,7 +218,7 @@ describe('a lost answer', () => {
 });
 
 describe('another version on the Mac', () => {
-  const newer = { engine: { version: '0.2.0' } };
+  const newer = { engine: { version: NEWER } };
 
   it('shows a module’s saved copy read only, on its screen and on Home', async () => {
     const { user, engine } = await phone(newer);
@@ -242,14 +245,14 @@ describe('another version on the Mac', () => {
   });
 
   it('shows no count or filters for a module it has nothing saved of', async () => {
-    const { user } = await phone({ engine: { version: '0.2.0' }, contracts: { mail: 'other' } });
+    const { user } = await phone({ engine: { version: NEWER }, contracts: { mail: 'other' } });
     await go(user, 'Mail');
     expect(screen.queryByText('0 unread')).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Show' })).toBeNull();
   });
 
   it('keeps showing the last copy this phone could read, also after a restart away', async () => {
-    const engine = fakeEngine({ device: PHONE, engine: { version: '0.2.0' } });
+    const engine = fakeEngine({ device: PHONE, engine: { version: NEWER } });
     await renderApp({}, 390, engine);
     engine.modules.find((m) => m.id === 'mail')!.contract = 'newer';
     const before = engine.calls.length;
@@ -299,14 +302,14 @@ describe('another version on the Mac', () => {
 
   it.each([
     ['0.0.9', 'Update Talaria on your Mac to use Mail.'],
-    ['0.1.0', 'The two versions of Talaria differ. Update the older one to use Mail.'],
+    [__VERSION__, 'The two versions of Talaria differ. Update the older one to use Mail.'],
   ])('says who to update when the Mac has %s', async (version, line) => {
     await phone({ engine: { version }, contracts: { mail: 'other' } });
     expect(screen.getByText(line)).toBeTruthy();
   });
 
   it('shows only the update message when the core differs', async () => {
-    await phone({ engine: { version: '0.2.0', contract: 'other' } });
+    await phone({ engine: { version: NEWER, contract: 'other' } });
     expect(
       screen.getByRole('heading', {
         name: 'Update Talaria on this phone to use it with your Mac.',
