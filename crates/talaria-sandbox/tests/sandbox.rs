@@ -7,7 +7,10 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use talaria_core::{AppError, Caller, Engine, ErrorCode, Platform, api};
+use talaria_core::{
+    AiAccess, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError, Caller, Engine,
+    ErrorCode, Platform, api,
+};
 use talaria_sandbox::SampleAi;
 
 fn open_with(dir: &Path, pace: Duration) -> Engine {
@@ -749,4 +752,45 @@ fn mail_stays_usable_while_a_reply_is_written_and_writing_can_be_stopped() {
         "answered, so no longer written"
     );
     engine.shutdown();
+}
+
+/// So that the Usage page, and its "no cost reported", can be tried.
+#[test]
+fn the_sample_ai_says_what_it_used_and_only_claude_what_it_cost() {
+    let ask = |target: AiTarget| {
+        let request = AiRequest::new(AiAccess::Answer, "reply", "Be brief.", "word ".repeat(400));
+        let mut report = AiReport::default();
+        let answer = SampleAi::new(Duration::ZERO)
+            .run_reporting("c1", &target, &request, &AiStop::default(), &mut report)
+            .unwrap();
+        assert_eq!(answer.usage, report.usage);
+        report
+    };
+    let tool = |tool| AiTarget::Tool {
+        tool,
+        model: None,
+        token_file: None,
+    };
+    for (target, costs) in [(tool(AiTool::Claude), true), (tool(AiTool::Codex), false)] {
+        let report = ask(target);
+        assert!(report.model.is_some() && report.version.is_some());
+        let usage = report.usage.unwrap();
+        let read = [
+            usage.fresh_input_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+        ];
+        // About four characters to a token.
+        let all: u64 = read.iter().map(|part| part.unwrap()).sum();
+        assert_eq!(usage.input_tokens, Some(all));
+        assert!((500..600).contains(&all), "{all}");
+        assert!(usage.output_tokens.unwrap() > 0);
+        assert_eq!(usage.usd.is_some(), costs);
+    }
+    let chosen = ask(AiTarget::Endpoint {
+        address: "https://example.com/v1".into(),
+        model: "sample-large".into(),
+    });
+    assert_eq!(chosen.model.as_deref(), Some("sample-large"));
+    assert_eq!(chosen.usage.unwrap().usd, None);
 }

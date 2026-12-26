@@ -252,7 +252,8 @@ fn connect_ai(world: &World) {
     world.call("ai_connection_save", json!({ "draft": draft }));
 }
 
-/// What Mail said became of the newest answer. The API does not show it, so the record is read.
+/// What Mail said became of the newest answer. `ai_requests` lists the request but not this, so
+/// the record behind it is read.
 fn fate(world: &World) -> (Option<String>, Option<i64>) {
     let db = rusqlite::Connection::open(world.dir.path().join("data/ai.db")).unwrap();
     db.query_row(
@@ -333,6 +334,12 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
     let reply =
         json!({"id": "t1", "text": "Tuesday at three suits me.", "all": false, "written": number});
     world.act("reply", reply);
+    let listed = world.call("ai_requests", json!({}))["requests"][0].clone();
+    assert_eq!(
+        (&listed["name"], &listed["label"], &listed["outcome"]),
+        (&json!("Mail"), &json!("Replies"), &json!("done")),
+        "{listed}"
+    );
     assert_eq!(fate(&world), (Some("edited".into()), Some(20)));
 
     world.act("write_reply", ask);

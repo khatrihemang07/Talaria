@@ -18,6 +18,14 @@ const phone = (options: FakeOptions = {}) => renderApp({ device: PHONE, ...optio
 const go = (user: Awaited<ReturnType<typeof renderApp>>['user'], place: string) =>
   user.click(within(places()).getByRole('button', { name: new RegExp(`^${place}`) }));
 
+/** Read one mail, then close it, so that the phone has a copy of it. */
+async function seen({ user }: Awaited<ReturnType<typeof renderApp>>) {
+  await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+  await screen.findByText('Hello, this is Ada Vale.');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
 describe('a Mac that stops answering', () => {
   it('says so, with Try again and Why, and turns changes off', async () => {
     const { user, engine } = await phone();
@@ -73,7 +81,7 @@ describe('a Mac that stops answering', () => {
 
   it('shows the saved copy on a cold start, with its age, and opens items from it', async () => {
     const engine = fakeEngine({ device: PHONE });
-    await renderApp({}, 390, engine);
+    await seen(await renderApp({}, 390, engine));
     cleanup();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 12 * 60_000);
@@ -88,6 +96,16 @@ describe('a Mac that stops answering', () => {
       true,
     );
     expect(text(item)).toContain('Changes are off until your Mac answers.');
+  });
+
+  it('says so for a mail that was never read', async () => {
+    const engine = fakeEngine({ device: PHONE });
+    await renderApp({}, 390, engine);
+    cleanup();
+    engine.drop();
+    const { user } = await renderApp({}, 390, engine);
+    await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+    await screen.findByText('That mail is not in the saved copy.');
   });
 
   it('does not call a module empty when nothing of it was saved', async () => {
@@ -253,7 +271,7 @@ describe('another version on the Mac', () => {
 
   it('keeps showing the last copy this phone could read, also after a restart away', async () => {
     const engine = fakeEngine({ device: PHONE, engine: { version: NEWER } });
-    await renderApp({}, 390, engine);
+    await seen(await renderApp({}, 390, engine));
     engine.modules.find((m) => m.id === 'mail')!.contract = 'newer';
     const before = engine.calls.length;
     engine.changed();

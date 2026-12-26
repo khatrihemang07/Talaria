@@ -111,11 +111,6 @@
   max-width: 68ch;
   overflow-wrap: break-word;
 }
-.mailbody {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .draft {
   border-top: 1px solid var(--line);
   padding-top: 12px;

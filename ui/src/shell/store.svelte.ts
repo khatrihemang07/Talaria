@@ -24,6 +24,7 @@ import { DevicesController } from './devices.svelte';
 import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
 import { updateLine } from './outdated';
+import { ItemReads } from './reads.svelte';
 import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
@@ -111,7 +112,11 @@ export class App {
   lastRead = $state(0);
   clock = $state(0);
   /** Module settings as last read, to show while the engine cannot be asked. */
-  readonly knownSettings: Record<string, Record<string, SettingValue>> = {};
+  knownSettings = $state<Record<string, Record<string, SettingValue>>>({});
+  /** How many pages of each module's list have been asked for. */
+  pages = $state<Record<string, number>>({});
+  /** The Undo of actions that asked for it to be kept. */
+  readonly undos = new SvelteMap<string, () => void>();
 
   screen = $state('home');
   /** The system's text zoom. */
@@ -134,6 +139,7 @@ export class App {
   readonly devices: DevicesController;
   readonly activity: ActivityController;
   readonly ai: AiController;
+  readonly reads: ItemReads;
   readonly host: boolean;
   /** Unsent text. It outlives the modal. */
   #drafts = new SvelteMap<string, string>();
@@ -157,6 +163,7 @@ export class App {
     this.devices = new DevicesController(this);
     this.activity = new ActivityController(this);
     this.ai = new AiController(this);
+    this.reads = new ItemReads(this);
   }
 
   get mode(): Mode {
@@ -265,6 +272,7 @@ export class App {
       this.#show(got, writing === this.#writing);
       this.offline = false;
       this.lastRead = this.clock = Date.now();
+      this.reads.refresh();
       if (this.devices.watched) void this.devices.load();
       if (this.ai.watched) void this.ai.load();
       if (this.screen === 'activity') void this.activity.load();
@@ -363,8 +371,9 @@ export class App {
           const differs = companion && m.contract !== ui.contract;
           const from = differs ? saved : read;
           try {
-            data[m.id] = await ui.load((name, input = null) =>
-              from('module_query', { module: m.id, name, input }),
+            data[m.id] = await ui.load(
+              (name, input = null) => from('module_query', { module: m.id, name, input }),
+              this.#viewOf(m.id),
             );
           } catch (error) {
             const missing = error instanceof ApiError && error.code === 'unreachable';
@@ -391,6 +400,59 @@ export class App {
     this.offline = false;
     this.error = null;
     this.loading = false;
+  }
+
+  #viewOf(id: string) {
+    return { filter: this.filters[id] ?? '', pages: this.pages[id] ?? 1 };
+  }
+
+  /** One item, from the engine, or from the saved copy when it does not answer. */
+  async readItem(module: string, id: string): Promise<{ value: unknown; live: boolean }> {
+    const ui = this.ui(module)!;
+    const open = (read: Read) =>
+      ui.open!((name, input = null) => read('module_query', { module, name, input }), id);
+    if (!this.locked(module)) {
+      try {
+        const value = await open((method, params) => this.client.call(method, params));
+        return { value, live: true };
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'unreachable') throw error;
+        this.noteFailure(error);
+        if (!this.isCompanion) throw error;
+      }
+    }
+    return { value: await open(this.#savedReader()), live: false };
+  }
+
+  /** A change nobody is told about, such as marking what has been seen. */
+  async quietly(module: string, name: string, input: unknown): Promise<void> {
+    await this.client.call('module_act', { module, name, input });
+  }
+
+  /** Another filter or page of a module that asks the engine for them. */
+  setFilter(id: string, filter: string) {
+    this.filters[id] = filter;
+    this.pages[id] = 1;
+    void this.#reload(id);
+  }
+  showMore(id: string) {
+    this.pages[id] = (this.pages[id] ?? 1) + 1;
+    void this.#reload(id);
+  }
+  async #reload(id: string) {
+    const ui = this.ui(id);
+    if (!ui?.queried) return;
+    if (!this.offline) return void (await this.refresh());
+    const read = this.#savedReader();
+    try {
+      const data = await ui.load(
+        (name, input = null) => read('module_query', { module: id, name, input }),
+        this.#viewOf(id),
+      );
+      this.data = { ...this.data, [id]: data };
+    } catch {
+      // Not in the saved copy, which the list says.
+    }
   }
 
   /* ---------- this device ---------- */

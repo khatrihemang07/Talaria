@@ -1,0 +1,76 @@
+<!-- A mail's own design, in a shadow root where neither it nor Talaria can touch the other. -->
+<script lang="ts">
+  import { openLink } from '../../lib/client/open-link';
+  import { BASE, DARK } from './mail-styles';
+  import { safeMail } from './safe-html';
+
+  let { html, dark }: { html: string; dark: boolean } = $props();
+
+  let host = $state<HTMLElement>();
+  let page = $state.raw<HTMLElement | null>(null);
+
+  const style = (css: string) => {
+    const element = document.createElement('style');
+    element.textContent = css;
+    return element;
+  };
+
+  /** A link leaves Talaria; the mail never navigates it. */
+  function follow(event: Event) {
+    const link = event
+      .composedPath()
+      .find((x): x is HTMLAnchorElement => x instanceof HTMLAnchorElement);
+    if (!link) return;
+    event.preventDefault();
+    if (link.hasAttribute('href') && (event as MouseEvent).button !== 2) openLink(link.href);
+  }
+
+  /** A mail wider than the room is made smaller until it fits. */
+  function fit() {
+    if (!host || !page) return;
+    page.style.removeProperty('width');
+    page.style.removeProperty('zoom');
+    const room = host.clientWidth;
+    const needs = page.scrollWidth;
+    if (!room || needs <= room + 1) return;
+    page.style.width = `${needs}px`;
+    page.style.zoom = String(room / needs);
+  }
+
+  $effect(() => {
+    if (!host) return;
+    const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+    const mail = safeMail(html);
+    root.replaceChildren(style(BASE), style(mail.css), style(DARK), mail.page);
+    page = mail.page;
+    fit();
+    let width = host.clientWidth;
+    const resized = new ResizeObserver(() => {
+      if (!host || host.clientWidth === width) return;
+      width = host.clientWidth;
+      fit();
+    });
+    resized.observe(host);
+    root.addEventListener('click', follow);
+    root.addEventListener('auxclick', follow);
+    root.addEventListener('load', fit, true);
+    return () => {
+      resized.disconnect();
+      root.removeEventListener('click', follow);
+      root.removeEventListener('auxclick', follow);
+      root.removeEventListener('load', fit, true);
+    };
+  });
+
+  $effect(() => {
+    page?.toggleAttribute('data-dark', dark);
+  });
+</script>
+
+<!-- `all: initial` so nothing of ours is inherited; contained so nothing of the mail gets out. -->
+<div
+  class="mailframe"
+  data-shadow
+  bind:this={host}
+  style="all: initial; display: block; position: relative; overflow: hidden; contain: layout paint style; isolation: isolate"
+></div>

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { dialog, renderApp, settle, waitingList } from '../test/render';
+import { changes, dialog, renderApp, settle, waitingList } from '../test/render';
 
 const open = async (user: Awaited<ReturnType<typeof renderApp>>['user'], from: string) => {
   await user.click(
@@ -44,7 +44,7 @@ describe('the modal', () => {
     await user.keyboard('e');
     await user.click(screen.getByRole('button', { name: 'Archive' }));
 
-    expect(engine.calls.filter((c) => c.method === 'module_act')).toHaveLength(1);
+    expect(changes(engine)).toHaveLength(1);
     expect(dialog().textContent).toContain('Draft contract');
   });
 
@@ -68,7 +68,7 @@ describe('the modal', () => {
     await user.click(screen.getByRole('button', { name: 'Send reply' }));
 
     expect(screen.getByRole('alert').textContent).toBe('Write a reply before sending.');
-    expect(engine.calls.some((c) => c.method === 'module_act')).toBe(false);
+    expect(changes(engine)).toHaveLength(0);
   });
 
   it('returns focus to the row it was showing', async () => {

@@ -162,7 +162,11 @@ describe('a form on a phone', () => {
     await user.type(field(), 'write a mail');
     await user.keyboard('{Enter}');
     const to = await screen.findByRole('textbox', { name: 'To' });
-    expect([to.getAttribute('type'), to.getAttribute('autocapitalize')]).toEqual(['email', 'off']);
+    // Several addresses, so the keyboard for them without the rule for one.
+    expect([to.getAttribute('inputmode'), to.getAttribute('autocapitalize')]).toEqual([
+      'email',
+      'off',
+    ]);
     expect(to.getAttribute('enterkeyhint')).toBe('next');
     await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Hello{Enter}');
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));

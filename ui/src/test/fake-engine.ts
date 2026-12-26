@@ -5,6 +5,8 @@ import {
   type AiConnection,
   type AiDraft,
   type AiFound,
+  type AiRequestRow,
+  type AiUsageView,
   type AiView,
   type BrowserAccess,
   CONTRACT,
@@ -17,9 +19,9 @@ import {
   type PairingCode,
 } from '../lib/client/bindings';
 import type { DeviceInfo, Saved, Transport } from '../lib/client/transport';
-import type { Message } from '../modules/mail/adapter';
 import { CONTRACT as MAIL } from '../modules/mail/types';
 import { CONTRACT as MONEY } from '../modules/money/types';
+import { type FakeMail, fakeMail } from './fake-mail';
 
 type Params = Record<string, never> & {
   id: string;
@@ -30,23 +32,6 @@ type Params = Record<string, never> & {
   input: Record<string, string>;
   undo: { module: string; token: string };
 };
-
-const message = (id: string, from: string, subject: string, draft: string | null): Message => ({
-  id,
-  from,
-  org: '',
-  subject,
-  at: '09:00',
-  to: 'sam@example.com',
-  unread: true,
-  replied: false,
-  archived: false,
-  body: [`Hello, this is ${from}.`],
-  draft: draft ? { tone: 'neutral', brief: draft, neutral: draft, warm: draft } : null,
-  needsReply: true,
-  writing: { state: 'off' },
-  written: null,
-});
 
 const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
   contract: id === 'mail' ? MAIL : MONEY,
@@ -93,8 +78,8 @@ export type FakeOptions = {
   needsAi?: boolean;
   /** Mail can ask AI for a reply. */
   mailAi?: boolean;
-  /** The first mail comes with a sample draft in each tone. */
-  mailDraft?: boolean;
+  /** What Mail holds, where it differs from three short mails. */
+  mail?: FakeMail;
 };
 
 export type FakeAi = {
@@ -104,6 +89,15 @@ export type FakeAi = {
   choices?: Record<string, AiChoice>;
   /** What an endpoint answers when asked for its models; absent when it cannot be asked. */
   models?: string[];
+  /** What the requests came to; nothing unless said. */
+  usage?: Partial<Record<'month' | 'all', AiUsageView>>;
+  /** The requests made, newest first, listed two at a time. */
+  requests?: AiRequestRow[];
+};
+
+const NO_USAGE: AiUsageView = {
+  total: { requests: 0, failed: 0, tokensIn: null, tokensOut: null, usd: null, noCost: 0 },
+  rows: [],
 };
 
 export const MAC = 'Sam’s MacBook';
@@ -285,30 +279,23 @@ export function fakeEngine(options: FakeOptions = {}) {
   const stored: Record<string, string> = {};
   /** Calls waiting to be let through, by method. */
   const gates: { method: string; open: Promise<void> }[] = [];
-  const messages = [
-    message('m1', 'Ada Vale', 'Lunch on Friday?', options.mailDraft ? 'Sample words' : null),
-    message('m2', 'Ben Orr', 'Draft contract', null),
-    message('m3', 'Cleo Park', 'Walk on Sunday', null),
-  ];
-  if (options.mailAi) for (const m of messages) m.writing = { state: 'ready' };
-  const gone = new Set<string>();
+  const mail = fakeMail({ ai: !!options.mailAi, ...options.mail });
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
 
   function home(): HomeView {
     return {
       now: { date: '2026-12-26', time: '10:20' },
+      // The real Mail offers nothing waiting; these exercise the shell's waiting list.
       waiting: on('mail')
-        ? messages
-            .filter((m) => m.needsReply && !gone.has(m.id))
-            .map((m) => ({
-              item: { module: 'mail', id: m.id },
-              title: `Reply to ${m.from}`,
-              subtitle: m.subject,
-              since: '1 h',
-              action: options.action ?? 'Reply',
-              quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
-            }))
+        ? mail.waiting().map((m) => ({
+            item: { module: 'mail', id: m.id },
+            title: `Reply to ${m.who}`,
+            subtitle: m.subject,
+            since: '1 h',
+            action: options.action ?? 'Reply',
+            quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
+          }))
         : [],
       figures: modules
         .filter((m) => m.status.state === 'on')
@@ -389,11 +376,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'home':
         return home();
       case 'module_query':
-        if (p.module === 'mail') {
-          if (p.name === 'read') return messages.find((m) => m.id === p.input.id);
-          const mails = messages.filter((m) => !gone.has(m.id));
-          return { unread: mails.length, account: 'sam@example.com', mails };
-        }
+        if (p.module === 'mail') return mail.query(p.name, p.input);
         return {
           month: 'December',
           limit: 100,
@@ -424,26 +407,10 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_data_remove':
         return { message: 'Data removed.', undo: null };
       case 'module_act': {
-        const { id } = p.input;
-        if (p.name === 'send') {
-          if (!/@/.test(p.input.to!)) {
-            throw { code: 'validation', message: 'Enter a full email address.', details: null };
-          }
-          return { message: `Mail to ${p.input.to} sent.`, undo: null };
-        }
-        const found = messages.find((m) => m.id === id)!;
-        if (p.name === 'write_reply') {
-          found.writing = { state: 'busy' };
-          return { message: `Writing a reply to ${found.from}.`, undo: null };
-        }
-        if (p.name === 'stop_writing') {
-          found.writing = { state: 'ready' };
-          return { message: 'Stopped writing.', undo: null };
-        }
-        gone.add(found.id);
-        history.push(() => gone.delete(found.id));
-        const verb = p.name === 'reply' ? 'Reply sent to' : 'Archived';
-        return { message: `${verb} ${found.from}.`, undo: { module: 'mail', token: found.id } };
+        const done = mail.act(p.name, p.input);
+        if (done.undo) history.push(done.undo);
+        const undo = done.undo ? { module: 'mail', token: done.token } : null;
+        return { message: done.message, undo };
       }
       case 'undo':
         {
@@ -509,6 +476,14 @@ export function fakeEngine(options: FakeOptions = {}) {
         return devicesView();
       case 'ai_view':
         return aiView();
+      case 'ai_usage':
+        return (
+          options.ai?.usage?.[(p as unknown as { period: 'month' | 'all' }).period] ?? NO_USAGE
+        );
+      case 'ai_requests': {
+        const older = (options.ai?.requests ?? []).filter((r) => r.id < Number(p.before ?? 1e9));
+        return { requests: older.slice(0, 2), next: older.length > 2 ? older[1]!.id : null };
+      }
       case 'ai_found':
         return options.ai?.found ?? [];
       case 'ai_models':
@@ -561,13 +536,15 @@ export function fakeEngine(options: FakeOptions = {}) {
         method === 'settings_set' &&
         Object.keys((params as { patch: object }).patch).join() === 'theme';
       if (down && !own) throw new TypeError('Failed to fetch');
-      if (frozen && method === 'module_act') {
+      // Saying a mail was seen is no change the user waits for.
+      const seen = (params as { name?: string } | null)?.name === 'opened';
+      if (frozen && method === 'module_act' && !seen) {
         const thawed = frozen;
         frozen = null;
         await thawed;
         throw { code: 'unreachable', message: 'Could not reach your Mac.' };
       }
-      if (lost && method === 'module_act') {
+      if (lost && method === 'module_act' && !seen) {
         checking();
         const error = lost;
         await new Promise((r) => setTimeout(r, 30));
@@ -657,16 +634,16 @@ export function fakeEngine(options: FakeOptions = {}) {
       connection(id).status = reason ? { state: 'failed', reason } : { state: 'working' };
       changed();
     },
+    /** What Mail holds. Call `changed` after touching it. */
+    mail,
     /** AI has written a reply to a mail. */
     wrote(id: string, text: string, tone: 'brief' | 'neutral' | 'warm' = 'neutral') {
-      const m = messages.find((x) => x.id === id)!;
-      m.written = { number: (m.written?.number ?? 0) + 1, tone, text };
-      m.writing = { state: 'ready' };
+      mail.wrote(id, text, tone);
       changed();
     },
     /** Where writing a reply stands. */
-    writing(id: string, writing: Message['writing']) {
-      messages.find((m) => m.id === id)!.writing = writing;
+    writing(id: string, writing: Parameters<typeof mail.writing>[1]) {
+      mail.writing(id, writing);
       changed();
     },
     /** The next `method` call is refused. */

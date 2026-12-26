@@ -1,5 +1,6 @@
 <script lang="ts">
   import ItemRow from '../home/ItemRow.svelte';
+  import type { ListAction } from '../lib/modules/types';
   import { useApp } from './store.svelte';
 
   let { id }: { id: string } = $props();
@@ -13,8 +14,20 @@
   const retrying = $derived(app.retrying.includes(id));
   const locked = $derived(app.locked(id));
   const view = $derived(
-    ui && !failed ? ui.list(app.moduleData(id), app.filters[id] ?? '') : null,
+    ui && !failed
+      ? ui.list(app.moduleData(id), app.filters[id] ?? '', { onEngine: app.device.role === 'engine' })
+      : null,
   );
+  function run(action: ListAction) {
+    const { act } = action;
+    if (action.filter !== undefined) app.setFilter(id, action.filter);
+    else if (action.settings) app.openSettings(`module:${id}`);
+    else if (act)
+      void app.attempt(async () => {
+        await app.quietly(id, act.name, act.input);
+        await app.refresh();
+      });
+  }
 </script>
 
 {#if locked}
@@ -45,6 +58,13 @@
     {@const Summary = view.summary.component}
     <div class="budgetslot"><Summary {...view.summary.props} /></div>
   {/if}
+  {#if view.notice}
+    {@const action = view.notice.action}
+    <div class="banner" role="status">
+      <span class="grow">{view.notice.text}</span>
+      {#if action}<button type="button" class="btn" disabled={!action.settings && (app.offline || locked)} onclick={() => run(action)}>{action.label}</button>{/if}
+    </div>
+  {/if}
   {#each view.sections as section (section.label)}
     <section aria-label={section.label}>
       {#if section.heading}<div class="sh"><h2>{section.heading}</h2></div>{/if}
@@ -57,15 +77,20 @@
       {/if}
     </section>
   {/each}
-  {#if view.sections.every((s) => !s.rows.length)}
+  {#if view.loading}
+    <p class="quiet" role="status">{app.offline ? 'That is not in the saved copy.' : view.loading}</p>
+  {:else if view.sections.every((s) => !s.rows.length)}
     <div class="empty">
       <h2>{view.empty.title}</h2>
       <p>{view.empty.text}</p>
       {#if view.empty.action}
         {@const action = view.empty.action}
-        <button type="button" class="btn" onclick={() => (app.filters[id] = action.filter)}>{action.label}</button>
+        <button type="button" class="btn" onclick={() => run(action)}>{action.label}</button>
       {/if}
     </div>
+  {/if}
+  {#if view.more && !view.loading}
+    <div class="more"><button type="button" class="btn" disabled={app.offline} onclick={() => app.showMore(id)}>Show more</button></div>
   {/if}
 {:else}
   <div class="empty">

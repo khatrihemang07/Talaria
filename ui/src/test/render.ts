@@ -27,5 +27,10 @@ export async function renderApp(
 export const places = () => screen.getByRole('navigation', { name: 'Places' });
 export const dialog = (name?: string | RegExp) => screen.getByRole('dialog', { name });
 export const waitingList = () => within(screen.getByRole('region', { name: 'Waiting for you' }));
+/** The changes asked for, leaving out that a mail has been seen. */
+export const changes = (engine: ReturnType<typeof fakeEngine>) =>
+  engine.calls.filter(
+    (c) => c.method === 'module_act' && (c.params as { name: string }).name !== 'opened',
+  );
 /** Longer than the double-press guard. */
 export const settle = () => new Promise((r) => setTimeout(r, 450));

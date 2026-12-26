@@ -51,6 +51,11 @@ export class ModalController {
       drafts: this.app.drafts,
       wantsMain: this.wantsMain,
       isOn: (other) => this.app.isOn(other),
+      read: this.app.reads.get(key),
+      setting: (name) => {
+        const value = this.app.knownSettings[module]?.[name];
+        return value === undefined ? undefined : String(value);
+      },
     });
   }
 
@@ -138,6 +143,7 @@ export class ModalController {
     this.queue = null;
     this.problem = null;
     this.turning = false;
+    this.app.reads.clear();
   }
 
   close() {
@@ -188,6 +194,18 @@ export class ModalController {
       get keyHints() {
         return controller.app.keyHints;
       },
+      get dark() {
+        return controller.app.theme === 'dark';
+      },
+      get onEngine() {
+        return controller.app.device.role === 'engine';
+      },
+      undo: (name) => (this.app.offline ? null : (this.app.undos.get(name) ?? null)),
+      query: (name, input) => {
+        const { module } = refOf(this.key ?? '');
+        return this.app.client.call('module_query', { module, name, input });
+      },
+      act: (name, input) => this.app.quietly(refOf(this.key ?? '').module, name, input),
     };
   }
 
@@ -240,7 +258,9 @@ export class ModalController {
         const outcome = await this.app.client.call('module_act', { module, name, input });
         message = outcome.message;
         undo = outcome.undo;
-        if (!action.stays) for (const [k] of spent) this.app.drafts.set(k, undefined);
+        if (!action.stays || action.spends) {
+          for (const [k] of spent) this.app.drafts.set(k, undefined);
+        }
         // Leave the queue first, so the finished item is never drawn again.
         if (!action.stays && this.queue && index >= 0) {
           const next = complete(this.queue, key);
@@ -261,6 +281,12 @@ export class ModalController {
     if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
 
     this.wantsMain = false;
+    if (action.stays && action.spends) {
+      this.lastDone = Date.now();
+      // The button pressed has gone with what it sent.
+      await tick();
+      if (this.queue && document.activeElement === document.body) focusDialog();
+    }
     if (!action.stays) {
       this.lastDone = Date.now();
       await tick();
@@ -274,8 +300,12 @@ export class ModalController {
     const token = undo as UndoToken | null;
     const reverse = async () => {
       if (!token || !(await this.app.undoToken(token))) return;
-      if (action.stays) return;
+      if (action.undoAs) this.app.undos.delete(action.undoAs);
+      if (action.stays && !action.spends) return;
       for (const [k, v] of spent) this.app.drafts.set(k, v);
+      if (action.stays) return;
+      // A form that was sent comes back with what was in it.
+      if (before?.list === 'form' && !this.queue) return this.open(refOf(key));
       if (before && index >= 0 && this.queue?.list === before.list) {
         this.queue = restore(this.queue, key, index);
         await tick();
@@ -285,6 +315,7 @@ export class ModalController {
         focusRow(rowFor(key, list));
       }
     };
+    if (action.undoAs && token) this.app.undos.set(action.undoAs, () => void reverse());
     if (!action.quiet) this.app.toasts.show(message, token ? () => void reverse() : undefined);
   }
 }

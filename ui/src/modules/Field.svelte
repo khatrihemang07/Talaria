@@ -23,7 +23,7 @@
     type?: string;
     rows?: number;
     placeholder?: string;
-    inputmode?: 'decimal';
+    inputmode?: 'decimal' | 'email';
     first?: boolean;
     autocapitalize?: 'off' | 'words';
     /** `enter` moves on to a larger field, which Android's own Next does not reach. */

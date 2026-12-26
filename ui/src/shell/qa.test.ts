@@ -104,8 +104,8 @@ describe('as in the reference', () => {
     await screen.findByText(/I would be glad to talk/);
     await user.click(screen.getByRole('radio', { name: 'Brief' }));
     await waitFor(() => expect(screen.queryByText(/I would be glad to talk/)).toBeNull());
-    expect(document.querySelector('.example')?.textContent).toContain(
-      'Tuesday at 14:00 works.\n\nSam',
+    expect(document.querySelector('.example')?.textContent).toBe(
+      'Hi Priya,\n\nTuesday at 14:00 works.',
     );
   });
 });
