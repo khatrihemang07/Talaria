@@ -12,7 +12,13 @@
   import WaitingImport from './WaitingImport.svelte';
 
   const app = useApp();
-  const change = changer(app);
+  // One for each part, so that a refusal is said beside what was refused.
+  const pausing = changer(app);
+  const profiling = changer(app);
+  const importing = changer(app);
+  const limiting = changer(app);
+  const resuming = changer(app);
+  const signing = changer(app);
   const data = $derived(app.moduleData('apply') as ApplyData);
   const profile = $derived(data.profile);
 
@@ -23,7 +29,7 @@
     // What is in it holds passwords, so it is never shown or kept.
     const text = file ? await file.text() : null;
     input.value = '';
-    if (text !== null) await change.run(acts.import(text));
+    if (text !== null) await importing.run(acts.import(text));
   }
 
   function removeLogin(event: MouseEvent & { currentTarget: HTMLElement }, id: string, site: string) {
@@ -32,7 +38,7 @@
       'Remove this sign-in?',
       `Talaria forgets how to sign in to ${site}.`,
       'Remove',
-      () => void change.run(acts.loginRemove(id)),
+      () => void signing.run(acts.loginRemove(id)),
     );
   }
 </script>
@@ -43,21 +49,22 @@
   <div class="group">
     <Row name={SETTING.applyPause} help="Nothing is applied while this is on." quiet>
       {#snippet control()}
-        <Switch label={SETTING.applyPause} checked={data.list!.paused} disabled={change.off} onchange={(on) => change.run(on ? acts.pause() : acts.resume())} />
+        <Switch label={SETTING.applyPause} checked={data.list!.paused} disabled={pausing.off} onchange={(on) => pausing.run(on ? acts.pause() : acts.resume())} />
       {/snippet}
     </Row>
   </div>
-  {#if change.refused}<p class="err" role="alert">{change.refused}</p>{/if}
-  {#if profile.waiting}<WaitingImport waiting={profile.waiting} {change} />{/if}
+  {#if pausing.refused}<p class="err" role="alert">{pausing.refused}</p>{/if}
+  {#if profile.waiting}<WaitingImport waiting={profile.waiting} change={importing} />{/if}
 
-  <Profile {profile} {change} />
+  <Profile {profile} change={profiling} />
   <div class="actions">
-    <button type="button" class="btn" disabled={change.off} onclick={() => chooser?.click()}>Import a profile</button>
+    <button type="button" class="btn" disabled={importing.off} onclick={() => chooser?.click()}>Import a profile</button>
     <input class="sr" type="file" accept=".json,application/json" tabindex="-1" aria-label="Profile file" bind:this={chooser} onchange={(e) => chosen(e.currentTarget)} />
   </div>
+  {#if importing.refused}<p class="err" role="alert">{importing.refused}</p>{/if}
 
-  <Limits limits={profile.limits} {change} />
-  <Resumes resumes={profile.resumes} {change} />
+  <Limits limits={profile.limits} change={limiting} />
+  <Resumes resumes={profile.resumes} change={resuming} />
 
   <div class="group" data-set={SETTING.applyLogins}>
     <h3>Sign-ins</h3>
@@ -71,10 +78,11 @@
           <b>{login.site}</b>
           <small>{login.username}{login.google ? ', with Google' : ''}{login.company ? `, ${login.company}` : ''}</small>
         </div>
-        <button type="button" class="btn danger" aria-label="Remove sign-in for {login.site}" disabled={change.off} onclick={(e) => removeLogin(e, login.id, login.site)}>Remove</button>
+        <button type="button" class="btn danger" aria-label="Remove sign-in for {login.site}" disabled={signing.off} onclick={(e) => removeLogin(e, login.id, login.site)}>Remove</button>
       </div>
     {:else}
       <p class="sub">None yet.</p>
     {/each}
+    {#if signing.refused}<p class="err" role="alert">{signing.refused}</p>{/if}
   </div>
 {/if}

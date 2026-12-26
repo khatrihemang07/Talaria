@@ -632,6 +632,8 @@ export function fakeApply(options: FakeApply = {}) {
       case 'resume_add': {
         const r = input as { name: string; about: string };
         if (!r.name.trim()) throw invalid('Give the resume a name.');
+        const data = (input as { data: string }).data;
+        if (!atob(data).startsWith('%PDF')) throw invalid('That file is not a PDF.');
         profile.resumes = [
           ...profile.resumes,
           { id: `r${++made}x`, name: r.name, about: r.about, usual: !profile.resumes.length },

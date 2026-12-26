@@ -44,6 +44,30 @@ export const STOPS: Record<ApplyStop, string> = {
   not_applying: 'You are not applying',
 };
 
+/**
+ * The engine's line for a job when it knows nothing more about it. It repeats what the heading
+ * above it says, so only a line with something of its own is shown under one.
+ */
+const STOCK = new Set([
+  'Waiting its turn',
+  'Applied',
+  'Has questions for you',
+  'Ready for you to look at',
+  'Asks for a captcha',
+  'Asks for a code from your mail',
+  'Sent, but nothing confirms it',
+  'Could not get through the form',
+  'Several jobs at this company: pick',
+  'Something outside the job got in the way',
+  'The posting is closed',
+  'Not for you by its rules',
+  'The company takes no more for now',
+  'You have applied before',
+  'Not applying',
+]);
+export const saysMore = (line: string) =>
+  !!line && !STOCK.has(line) && !/^\d+ questions? for you$/.test(line);
+
 export const listNames = (names: string[]) => {
   if (names.length < 3) return names.join(' and ');
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;

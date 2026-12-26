@@ -216,7 +216,8 @@ body:not(.is-phone) .waiting {
   margin-top: 8px;
 }
 .field.short {
-  width: 96px;
+  /* Room for a year at any size of text. */
+  width: 6em;
   flex: none;
 }
 .editor {

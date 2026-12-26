@@ -31,6 +31,10 @@
   const value = $derived(answerOf(q, read));
   const scope = $derived(scopeOf(q, read));
   const id = $derived(fieldId(q.id));
+  // "This company" says nothing when jobs at several companies wait for the one answer.
+  const oneCompany = $derived(
+    scope === 'company' || new Set(q.jobs.map((j) => j.company || j.site)).size < 2,
+  );
   const selected = $derived(q.many ? chosen(value) : [value]);
   const set = (v: string) => {
     host.setDraft(valueKey(q.id), v);
@@ -86,7 +90,7 @@
     Saved to
     <select aria-label="Keep the answer to {q.question}" value={scope} onchange={(e) => host.setDraft(scopeKey(q.id), e.currentTarget.value)}>
       <option value="profile">Your profile</option>
-      <option value="company">This company</option>
+      {#if oneCompany}<option value="company">This company</option>{/if}
       <option value="job">This job only</option>
     </select>
   </label>

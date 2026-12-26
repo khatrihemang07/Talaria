@@ -1,5 +1,11 @@
-/** The links in any text, as the form counts them. The engine does its own finding. */
-export const links = (text: string): string[] => text.match(/https?:\/\/[^\s<>"']+/g) ?? [];
+/**
+ * The links in any text, each once, as the form counts them. The engine does its own finding.
+ */
+export const links = (text: string): string[] => [
+  ...new Set(
+    (text.match(/https?:\/\/[^\s<>"']+/g) ?? []).map((link) => link.replace(/[.,;:!?)\]}]+$/, '')),
+  ),
+];
 
 /**
  * Put a pasted link on a line of its own, so that several pasted one after another on a phone do
