@@ -47,7 +47,7 @@
       <Message {message} thread={conversation} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
     {/each}
   </div>
-  {#if conversation.gmailUrl}
+  {#if conversation.gmailUrl && conversation.messages.some((m) => m.delivery.state === 'sent')}
     <button type="button" class="link gmail" onclick={() => openLink(conversation.gmailUrl)}>Open in Gmail</button>
   {/if}
   {#if reply}<ReplyBox {conversation} {host} {usual} />{/if}

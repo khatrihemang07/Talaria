@@ -84,6 +84,11 @@ export type Action = {
   style?: 'primary' | 'plain' | 'danger';
   /** The one Return runs. */
   main?: boolean;
+  /**
+   * Cannot be taken back lightly, such as sending: Return alone never runs it and it is never
+   * focused for the user. ⌘Return does, as does pressing the button.
+   */
+  deliberate?: boolean;
   /** Ask the engine to change something. */
   act?: () => { name: string; input: unknown };
   /** Change only what is on screen. */
@@ -146,6 +151,8 @@ export type BodyHost = {
   off: boolean;
   /** Show the J K style number hints. */
   keyHints: boolean;
+  /** This is the item the user opened, not one stepped to. */
+  arrived: boolean;
   /** The theme is dark. */
   dark: boolean;
   /** This device is the engine. */

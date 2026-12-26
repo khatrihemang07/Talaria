@@ -1,11 +1,12 @@
 <!-- The reply: who it goes to, and its words, the user's or AI's. -->
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
   import Switch from '../../lib/design/Switch.svelte';
   import type { BodyHost } from '../../lib/modules/types';
   import { grow } from '../../shell/grow';
   import { acts, type Conversation } from './adapter';
-  import { KEEP_OWN, replyTo } from './reply';
+  import { beforeWriting, replyTo, swap, typed } from './reply';
 
   let { conversation, host, usual }: {
     conversation: Conversation;
@@ -25,21 +26,10 @@
   ];
   const field = $derived(`reply-${conversation.id}`);
 
-  // Whoever types while a reply is written keeps the field; the reply is offered beside it.
-  function typed(value: string) {
-    if (busy && (!reply.byAi || reply.own === undefined)) {
-      host.setDraft(reply.ownKey, value);
-      host.setDraft(reply.choiceKey, KEEP_OWN);
-    } else host.setDraft(reply.key, value);
-  }
-
   function write() {
-    const { own, ownKey, edited, tone, toneKey, ask } = reply;
-    // An edited AI reply is the user's own words by now.
-    if (own === undefined && edited !== undefined) host.setDraft(ownKey, edited);
+    const { tone, toneKey, ask } = reply;
+    beforeWriting(reply, host.draft(reply.choiceKey), host.setDraft);
     host.setDraft(toneKey, tone);
-    // A reply asked for is shown when it comes.
-    if (host.draft(reply.choiceKey) === KEEP_OWN) host.setDraft(reply.choiceKey, undefined);
     host.run({
       label: 'Write with AI',
       stays: true,
@@ -70,8 +60,14 @@
     resized.observe(scroller);
     return () => resized.disconnect();
   });
-  const swap = () =>
-    host.setDraft(reply.choiceKey, reply.byAi ? String(written?.number) : undefined);
+
+  // A draft found waiting is where the user goes on writing, at its end.
+  onMount(() => {
+    const at = document.activeElement;
+    if (!host.arrived || !textbox?.value || !(at === document.body || at?.id === 'modal')) return;
+    textbox.focus({ preventScroll: true });
+    textbox.setSelectionRange(textbox.value.length, textbox.value.length);
+  });
 </script>
 
 <div class="draft" bind:this={box}>
@@ -112,7 +108,7 @@
         </button>
       {/if}
       {#if written && !busy && (!reply.byAi || reply.own !== undefined)}
-        <button type="button" class="btn" onclick={swap}>{reply.byAi ? 'Use my text' : 'Use the AI reply'}</button>
+        <button type="button" class="btn" onclick={() => swap(reply, host.setDraft)}>{reply.byAi ? 'Use my text' : 'Use the AI reply'}</button>
       {/if}
       <span aria-live="polite">
         {#if busy}<span class="sub">Writing a reply</span>
@@ -131,8 +127,9 @@
     use:grow={reply.text}
     aria-invalid={host.problem?.field === field || undefined}
     oninput={(e) => {
-      typed(e.currentTarget.value);
+      typed(reply, e.currentTarget.value, busy, host.setDraft);
       host.clearProblem();
     }}
   ></textarea>
+  {#if host.problem?.field === field}<div class="err" role="alert" data-problem>{host.problem.message}</div>{/if}
 </div>

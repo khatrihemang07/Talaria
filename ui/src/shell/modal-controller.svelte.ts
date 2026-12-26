@@ -28,6 +28,8 @@ export class ModalController {
   queue = $state.raw<Queue | null>(null);
   problem = $state.raw<Problem | null>(null);
   busy = $state(false);
+  /** Another item has taken the place of the one opened. */
+  moved = false;
   /** Set when the item was opened to do its main thing. */
   wantsMain = $state(false);
   lastDone = 0;
@@ -99,6 +101,7 @@ export class ModalController {
       ? { list: 'form', keys: [key], at: 0 }
       : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
+    this.moved = false;
     if (!this.view(key)) {
       // Said only where the item could not be read: the screen may still list it.
       if (this.app.locked(ref.module)) {
@@ -155,6 +158,7 @@ export class ModalController {
     const next = step(this.queue, by);
     if (next === this.queue) return;
     this.queue = next;
+    this.moved = true;
     this.wantsMain = false;
     this.problem = null;
     // The control pressed may have gone with the old item.
@@ -206,6 +210,9 @@ export class ModalController {
       },
       get keyHints() {
         return controller.app.keyHints;
+      },
+      get arrived() {
+        return !controller.moved;
       },
       get dark() {
         return controller.app.theme === 'dark';
@@ -284,6 +291,7 @@ export class ModalController {
             if (!this.queue) return;
             // What is under the pointer changes now.
             this.lastDone = Date.now();
+            this.moved = true;
             if (next) this.queue = next;
             else this.close();
           });

@@ -46,7 +46,7 @@ function inModal(app: App, e: KeyboardEvent) {
     if (e.repeat || modal.guarded) return e.preventDefault();
     if (!meta && (typing(target) || within(target, 'button, a[href], summary'))) return;
     const main = document.querySelector<HTMLButtonElement>('#modal .mf [data-main]');
-    if (main && !main.disabled) {
+    if (main && !main.disabled && (meta || !main.dataset.deliberate)) {
       e.preventDefault();
       main.click();
     }

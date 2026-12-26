@@ -5,6 +5,7 @@
   import type { BodyHost } from '../../lib/modules/types';
   import { followLink } from './links';
   import PlainText from './PlainText.svelte';
+  import { whenLifted } from './fingers';
   import { BASE, DARK } from './mail-styles';
   import { safeMail } from './safe-html';
 
@@ -60,21 +61,41 @@
     page.style.zoom = String(room / needs);
   }
 
-  $effect(() => {
+  function draw(source: string, waiting: boolean) {
     if (!host) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     let mail: ReturnType<typeof safeMail>;
     try {
-      mail = safeMail(html, loading);
+      mail = safeMail(source, waiting);
     } catch {
       failed = true;
       return;
     }
     failed = false;
+    const held = root.activeElement as HTMLAnchorElement | null;
+    mail.page.toggleAttribute('data-dark', view.dark);
     root.replaceChildren(style(BASE), style(mail.css), style(DARK), mail.page);
     page = mail.page;
-    // `fit` reads the page just set, which must not make this run again.
-    untrack(fit);
+    fit();
+    // The link that had focus still has it.
+    if (held)
+      [...mail.page.querySelectorAll('a')].find((a) => a.href === held.href)?.focus();
+  }
+
+  $effect(() => {
+    const source = html;
+    const waiting = loading;
+    if (!host) return;
+    // Drawn again only once no finger is down: taking away what it is on would end its touch.
+    return untrack(() => {
+      if (page) return whenLifted(() => draw(source, waiting));
+      draw(source, waiting);
+    });
+  });
+
+  $effect(() => {
+    if (!host) return;
+    const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     let width = host.clientWidth;
     const resized = new ResizeObserver(() => {
       if (!host || host.clientWidth === width) return;

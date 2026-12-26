@@ -1,5 +1,6 @@
 /* Mail: the conversation, its files and the lines of the list. */
 /* A row of mail is always the same height: each line is cut, never wrapped. */
+.item .row .txt > span.ti.oneline,
 .item .row .txt > span.sub.oneline {
   display: block;
   white-space: nowrap;
@@ -214,10 +215,11 @@ body:not(.is-phone) .modal:has(.mailitem) {
   gap: 8px;
 }
 .google .steps {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  list-style: decimal;
   padding-left: 20px;
+}
+.google .steps li + li {
+  margin-top: 6px;
 }
 .google a {
   color: var(--at);
@@ -234,4 +236,11 @@ body:not(.is-phone) .modal:has(.mailitem) {
 
 body:not(.is-phone) .google {
   margin-top: 16px;
+}
+@media (hover: none), (pointer: coarse) {
+  .google .permission {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
