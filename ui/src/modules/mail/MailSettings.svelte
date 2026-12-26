@@ -5,6 +5,7 @@
   import { whenSeen } from '../../shell/dates';
   import { messageOf, useApp } from '../../shell/store.svelte';
   import { acts, type MailData } from './adapter';
+  import { connectFailure } from './words';
 
   const app = useApp();
   const box = $derived((app.moduleData('mail') as MailData).mailbox);
@@ -58,6 +59,9 @@
   {#if !box}
     <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
   {:else if kind === 'disconnected' || kind === 'signed_out'}
+    {#if connectFailure(box.status)}
+      <p class="err" role="alert">{connectFailure(box.status)}</p>
+    {/if}
     {#if box.status.state === 'signed_out'}
       <p><b>Signed out</b>{#if box.address} of {box.address}{/if}. {box.status.reason}</p>
     {/if}

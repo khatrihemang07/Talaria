@@ -386,6 +386,15 @@ describe('the Google account panel', () => {
     await waitFor(() => expect(named(app.engine, 'disconnect')).toHaveLength(1));
   });
 
+  it('says why connecting failed, there and in the list', async () => {
+    const status = { state: 'disconnected', reason: 'Signing in took too long.' } as const;
+    const app = await panel({ mail: { mailbox: { status, address: null } } });
+    expect(pane().getByRole('alert').textContent).toBe('Signing in took too long.');
+    await app.user.click(pane().getByRole('button', { name: 'Done' }));
+    await app.user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+    expect(screen.getByText('Signing in took too long.')).toBeTruthy();
+  });
+
   it('says to connect on the Mac from a phone', async () => {
     await panel({ mail: disconnected, device: PHONE }, 390);
     expect(pane().getByText(/Connect a Google account on your Mac/)).toBeTruthy();

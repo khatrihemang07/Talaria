@@ -15,7 +15,7 @@ import ConversationBody from './Conversation.svelte';
 import MailSettings from './MailSettings.svelte';
 import { replyTo } from './reply';
 import { CONTRACT, type MailRow } from './types';
-import { mailWhen, nameOf } from './words';
+import { connectFailure, mailWhen, nameOf } from './words';
 
 const NEW = 'new:mail';
 const EXAMPLES: Record<string, string> = {
@@ -57,6 +57,8 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
           action: connect,
         }
       : { title: 'No Google account', text: 'Connect it on your Mac to read mail here.' };
+    const failed = connectFailure(box?.status);
+    if (failed) view.notice = { text: failed };
     return view;
   }
   if (!box || data.filter !== (FILTERS[chosen] ?? 'inbox')) {
