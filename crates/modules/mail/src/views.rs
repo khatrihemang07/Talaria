@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-use talaria_core::{AppError, Figure, FreshRow, HomeContribution, ItemRef};
+use talaria_core::{AppError, Figure, FreshRow, HomeContribution, ItemRef, Timed, WaitingItem};
 
 use crate::fetch::{self, Job};
 use crate::run::{Run, wall};
@@ -225,7 +225,10 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
     let mut matching = threads
         .iter()
         .filter(|(_, letters)| match input.filter {
-            MailFilter::Inbox => any(letters, "INBOX"),
+            // What was not sent is there too, whatever its labels, until it is dealt with.
+            MailFilter::Inbox => {
+                any(letters, "INBOX") || letters.iter().any(|l| failed.contains(&l.id))
+            }
             MailFilter::Unread => unread_in_inbox(letters),
             MailFilter::All => true,
         })
@@ -446,6 +449,47 @@ fn when(run: &Run, at: i64) -> String {
     }
 }
 
+/// How long ago, as a waiting item says it.
+fn since(run: &Run, at: i64) -> String {
+    let minutes = (run.now() - at.div_euclid(1000)).max(60) / 60;
+    match minutes {
+        0..60 => format!("{minutes} min"),
+        60..1440 => format!("{} h", minutes / 60),
+        _ => format!("{} d", minutes / 1440),
+    }
+}
+
+/// The mails that failed for good: they cannot move on without the user. One a conversation.
+fn not_sent(
+    run: &Run,
+    threads: &[(String, Vec<Letter>)],
+) -> Result<Vec<Timed<WaitingItem>>, AppError> {
+    let failed: HashSet<String> = run
+        .db(store::outbox)?
+        .into_iter()
+        .filter(|e| e.kind == Kind::Send && e.state == Phase::Failed)
+        .map(|e| e.target)
+        .collect();
+    Ok(threads
+        .iter()
+        .filter_map(|(id, letters)| {
+            let letter = letters.iter().rev().find(|l| failed.contains(&l.id))?;
+            let to: Vec<_> = letter.head.to.iter().map(name_of).collect();
+            Some(Timed {
+                at: moment(run, letter.at),
+                value: WaitingItem {
+                    item: ItemRef::new("mail", id.as_str()),
+                    title: "Not sent".into(),
+                    subtitle: format!("{}, {}", to.join(", "), letter.head.subject),
+                    since: since(run, letter.at),
+                    action: "Open".into(),
+                    quick_act: None,
+                },
+            })
+        })
+        .collect())
+}
+
 pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
     let Some(me) = run.known_address() else {
         return Ok(HomeContribution::default());
@@ -465,6 +509,7 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
         _ => format!("From {}", names.join(", ")),
     };
     Ok(HomeContribution {
+        waiting: not_sent(run, &threads)?,
         figures: vec![Figure {
             value: unread.len().to_string(),
             unit: "unread".into(),

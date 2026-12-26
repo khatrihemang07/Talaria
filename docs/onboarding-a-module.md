@@ -46,6 +46,7 @@ The engine records every `act` and `undo` itself. The module supplies the words,
 - **Background work** (a check, a sync, an automatic filing) is recorded with `ctx.record(Note { kind, title, detail, item, failed })`. Never record from `act` what the engine already records. Record outcomes worth reading later, not every idle poll.
 - **A repeated failure** is counted on one entry when its kind and title stay the same and nothing else of the module's came between. Keep the changing part (a time, a reason) in `detail`.
 - **Never** put a message body, a draft, a setting's value, a password, token or key, or text copied from a server's response into `title`, `detail`, a result message or an error message. All of them can be stored. An error's `details` is not stored, so technical text belongs there.
+- **An outcome known only later** (a send that may still fail): title the entry for what is true now, and reword it with `ctx.amend(token, title, undoable)`, which also withdraws or offers its Undo. A module can amend only its own entries, found by the token its action returned.
 - **Refusals** (`validation`, `not_found`, `prerequisite`) must mean nothing happened: they leave no entry and may be run again. After a partial change, return another error.
 - **Undo**: set `undo_survives_restart` to true only if a token still works after the Mac restarts, because what it needs is on disk. Otherwise the engine drops the module's offers each time it starts. Answer `not_found` for a token that can no longer be honoured.
 

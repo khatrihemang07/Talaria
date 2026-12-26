@@ -12,7 +12,7 @@ A small Gmail client: read, reply, write, archive and save attachments, with a r
 | Leaves the Mac | Nothing but calls to Google, image downloads, and what is given to the AI connection when the user asks for a reply |
 | Secrets | The client's secret and the refresh token, in owner-only files in the module's folder |
 | By itself | Checks every 5 minutes (5, 15, 30, 60), at start, when the Mac wakes, and on Check now |
-| Waiting items | None: nothing decides yet which mail needs an answer |
+| Waiting items | A mail that failed for good, until it is sent again or discarded: nothing else decides yet which mail needs an answer |
 | Home | Unread conversations in the inbox, and the newest unread ones |
 | AI | `AiAccess::Answer`, purpose `reply`, only when asked. Never sends |
 
@@ -37,6 +37,14 @@ Every change is stored in an outbox in `mail.db`, shown at once, and made in Gma
 The reply box shows every address it will send to, says so when replies are asked for somewhere other than where the mail came from, and sends that list with the reply, which is refused if it has changed. Display names lose characters that are not seen or turn the writing around, and one that reads like another address is left out. Where Reply-To differs from From, the answer and Activity name the address.
 
 A reply goes to Reply-To, else the sender, of the last mail that is not the user's; when all are the user's, to whoever they wrote to. Reply to all adds the other To and Cc addresses, never the user's own, never one twice. `In-Reply-To`, `References`, the thread id and a `Re:` subject keep it in its conversation. Headers never take a line break from anything typed or received.
+
+## Waiting items
+
+A mail Google refused cannot move on without the user. Home offers it as "Not sent", with the recipient, the subject and Open, and its conversation is listed in the Inbox whatever its labels, until `send_again` or `discard_unsent`. A mail taken back (`held`) is listed in the Inbox too but is not a waiting item: the user put it there. A queued one is neither.
+
+## What Activity says of a send
+
+The entry says what is true then: "Sending a reply", "Sending a mail" or "Sending again" while it waits, with Undo for as long as it can be taken back; then "Replied" or "Sent" once Gmail has it, "Tried to send" when it was refused, or "Taken back". The offer to undo is withdrawn once the mail may be in Gmail's hands.
 
 ## Google
 
@@ -85,7 +93,7 @@ Google account (own panel), Check for mail, About you, Writing tone.
 
 ## Activity
 
-Replied, Sent, Archived, Moved to inbox, Marked read, Not sent, Discarded an unsent mail, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
+Sending a reply, Sending a mail and Sending again (which become Replied, Sent, Tried to send or Taken back), Archived, Moved to inbox, Marked read, Not sent, Discarded an unsent mail, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
 
 ## States
 

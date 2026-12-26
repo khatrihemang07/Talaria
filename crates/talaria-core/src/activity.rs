@@ -166,6 +166,7 @@ fn entry(row: &Row) -> rusqlite::Result<ActivityEntry> {
         _ => ActivityState::Unconfirmed,
     };
     let token: Option<String> = row.get(12)?;
+    let token = token.filter(|t| !t.starts_with(WITHDRAWN));
     Ok(ActivityEntry {
         id: row.get(0)?,
         undo: module
@@ -187,6 +188,10 @@ fn entry(row: &Row) -> rusqlite::Result<ActivityEntry> {
         undone_at: row.get(13)?,
     })
 }
+
+/// Marks a token a module has withdrawn: kept, so that the module can still find its entry, and
+/// not offered. No token of a module's begins with it.
+const WITHDRAWN: char = '\u{1}';
 
 /// Which entries a page holds.
 #[derive(Default)]
@@ -348,6 +353,28 @@ impl Log {
                 params![module, token],
             )
         });
+    }
+
+    /// Rewords the newest entry of `module`'s that offers or offered `token`, and offers the
+    /// undo or withdraws it. An entry already undone is left as it is. `false` when there is none.
+    pub(crate) fn amend(
+        &self,
+        module: &str,
+        token: &str,
+        title: Option<&str>,
+        undoable: bool,
+    ) -> Result<bool, AppError> {
+        let withdrawn = format!("{WITHDRAWN}{token}");
+        let offered = if undoable { token } else { &withdrawn };
+        self.with(|db| {
+            db.execute(
+                "UPDATE entry SET title = COALESCE(?4, title), undo = ?5 WHERE id = (
+                     SELECT MAX(id) FROM entry WHERE module = ?1 AND undo IN (?2, ?3))",
+                params![module, token, withdrawn, title, offered],
+            )
+        })
+        .map(|changed| changed > 0)
+        .map_err(unstorable)
     }
 
     /// The title of the entry that offers `token`.

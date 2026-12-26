@@ -43,6 +43,10 @@ pub struct Manifest {
     pub quiet_acts: &'static [&'static str],
 }
 
+/// Rewords an entry by its undo token.
+pub(crate) type Amend =
+    Arc<dyn Fn(&str, Option<&str>, bool) -> Result<bool, AppError> + Send + Sync>;
+
 /// What the engine gives a running module.
 #[derive(Clone)]
 pub struct ModuleContext {
@@ -50,6 +54,7 @@ pub struct ModuleContext {
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
     pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
+    pub(crate) amend: Amend,
     pub(crate) ai: Ai,
 }
 
@@ -73,6 +78,19 @@ impl ModuleContext {
     /// recorded by the engine and must not be recorded here.
     pub fn record(&self, note: Note) -> Result<(), AppError> {
         (self.record)(note)
+    }
+
+    /// Rewords the module's own newest entry whose action offered the undo `token`, and offers
+    /// that undo or withdraws it, for an action whose outcome is only known later: what it says
+    /// stays true. An entry already undone is left as it is. `false` when there is no such entry,
+    /// which includes an action that has not returned yet.
+    pub fn amend(
+        &self,
+        token: &str,
+        title: Option<&str>,
+        undoable: bool,
+    ) -> Result<bool, AppError> {
+        (self.amend)(token, title, undoable)
     }
 
     /// The way to AI, for as long as the module runs.

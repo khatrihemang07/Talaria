@@ -241,6 +241,27 @@ fn keep(run: &Run, entry: &Entry) -> bool {
     run.db(|db| store::update(db, entry)).is_ok()
 }
 
+/// Keeps the Activity entry of a send true: its title, and whether it still offers Undo.
+fn entry_says(run: &Run, entry: &Entry, title: Option<&str>, undoable: bool) {
+    let token = format!("send:{}", entry.target);
+    // The engine may not have finished recording the action that asked for it.
+    for _ in 0..20 {
+        if run.stopped() || !matches!(run.ctx.amend(&token, title, undoable), Ok(false)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// What the entry of a mail Gmail has says.
+fn gone(entry: &Entry) -> &'static str {
+    if entry.payload.thread.is_empty() {
+        "Sent"
+    } else {
+        "Replied"
+    }
+}
+
 /// Says what became of the AI reply a mail began as, now that Gmail has the mail.
 fn said(run: &Run, entry: &Entry) {
     if let Some(record) = entry.payload.record {
@@ -255,6 +276,7 @@ fn give_up(run: &Run, mut entry: Entry, thread: &str, reason: &str) {
     if !keep(run, &entry) {
         return;
     }
+    entry_says(run, &entry, Some("Tried to send"), false);
     run.note("send", "Not sent", &entry.payload.about, Some(thread), true);
     run.changed();
 }
@@ -271,6 +293,7 @@ fn stumbled(run: &Run, entry: Entry, thread: &str, fault: Fault) {
 /// Gmail has it: the copy held until now takes its place, then makes way for Gmail's.
 fn arrived(run: &Run, entry: &Entry, id: &str, thread: &str) {
     said(run, entry);
+    entry_says(run, entry, Some(gone(entry)), false);
     let _ = run.db(|db| {
         let all = db.unchecked_transaction()?;
         if store::one(&all, id)?.is_some() {
@@ -351,6 +374,8 @@ fn send(run: &Run, entry: &Entry) {
     if !keep(run, &entry) {
         return;
     }
+    // From here it may be in Gmail's hands, so it can no longer be taken back.
+    entry_says(run, &entry, None, false);
     match run.service.draft_send(&entry.payload.draft) {
         Ok(Some((id, thread))) => arrived(run, &entry, &id, &thread),
         Ok(None) if lost => {
@@ -358,6 +383,7 @@ fn send(run: &Run, entry: &Entry) {
             let gmail_thread = entry.payload.gmail_thread.clone();
             entry.state = Phase::Sent;
             said(run, &entry);
+            entry_says(run, &entry, Some(gone(&entry)), false);
             entry.payload.record = None;
             let _ = run.db(|db| {
                 db.execute(
@@ -383,6 +409,10 @@ fn send(run: &Run, entry: &Entry) {
             // A clear answer says this try sent nothing.
             if matches!(fault, Fault::Refused(_) | Fault::SignedOut | Fault::ApiOff) {
                 entry.payload.unknown = lost;
+                // Nothing left, and it waits: it can be taken back again.
+                if !lost && !matches!(fault, Fault::Refused(_)) {
+                    entry_says(run, &entry, None, true);
+                }
             }
             stumbled(run, entry, &shown, fault);
         }

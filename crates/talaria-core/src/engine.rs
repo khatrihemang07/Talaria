@@ -227,6 +227,7 @@ impl Engine {
         let store = self.store.clone();
         let (log, device) = (self.log.clone(), self.device.clone());
         let recorder = slot.signal.clone();
+        let (rewords, rewritten) = (self.log.clone(), slot.signal.clone());
         let (id, defs) = (slot.manifest.id, slot.manifest.settings.clone());
         let signal = slot.signal.clone();
         let ai = Ai {
@@ -252,6 +253,13 @@ impl Engine {
                 log.note(Some(id), note, &caller, &moment(&device))?;
                 recorder.raise();
                 Ok(())
+            }),
+            amend: Arc::new(move |token, title, undoable| {
+                let found = rewords.amend(id, token, title, undoable)?;
+                if found {
+                    rewritten.raise();
+                }
+                Ok(found)
             }),
         };
         match slot.contained(running, |m| m.start(ctx)) {

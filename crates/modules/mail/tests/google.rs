@@ -1111,3 +1111,146 @@ fn connecting_leaves_a_trace_and_one_attempt_waits_at_a_time() {
     world.act("connect_cancel", Value::Null);
     world.act("connect", json!({ "client": CLIENT }));
 }
+
+fn waiting(world: &World) -> Vec<Value> {
+    world.call("home", Value::Null)["waiting"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_mail_that_failed_waits_on_home_and_in_the_inbox_until_dealt_with() {
+    let mut world = World::connected(vec![hello().labels(&[])]);
+    assert!(world.ids("inbox").is_empty());
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 400, "{}".into()));
+    let new = json!({"to": "jo@example.com", "subject": "News", "body": "Hi"});
+    world.act("send", new);
+    let row = until(|| waiting(&world).first().cloned());
+    let id = world
+        .ids("all")
+        .into_iter()
+        .find(|id| id.starts_with("local-"))
+        .unwrap();
+    assert_eq!(row["title"], "Not sent");
+    assert_eq!(row["subtitle"], "jo@example.com, News");
+    assert_eq!(row["action"], "Open");
+    assert_eq!(row["item"], json!({"module": "mail", "id": id}));
+    assert_eq!(world.ids("inbox"), [id.as_str()]);
+    world.start();
+    assert_eq!(waiting(&world).len(), 1);
+    let mail = world.conversation(&id)["messages"][0]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    assert!(waiting(&world).is_empty() && world.ids("inbox").is_empty());
+
+    // In an archived conversation too, and gone once it is sent.
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 400, "{}".into()));
+    world.act("reply", reply(&world, "t1", "Yes.", false));
+    until(|| (waiting(&world).len() == 1).then_some(()));
+    assert_eq!(
+        waiting(&world)[0]["subtitle"],
+        "Priya Raman, Re: Interview on Tuesday?"
+    );
+    assert_eq!(world.ids("inbox"), ["t1"]);
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("send_again", json!({ "id": mail }));
+    assert!(
+        waiting(&world).is_empty(),
+        "queued is not waiting on the user"
+    );
+    wait_sent(&world, "t1");
+    assert!(world.ids("inbox").is_empty());
+}
+
+#[test]
+fn a_mail_taken_back_is_listed_in_the_inbox_and_waits_for_nothing() {
+    let world = World::connected(vec![hello().labels(&[])]);
+    let outcome = world.act("reply", reply(&world, "t1", "Later.", false));
+    assert!(world.ids("inbox").is_empty(), "queued is neither");
+    assert!(waiting(&world).is_empty());
+    world.undo(&outcome).unwrap();
+    assert_eq!(world.ids("inbox"), ["t1"]);
+    assert!(waiting(&world).is_empty());
+}
+
+/// The entry about a send, newest first: its title, whether it offers Undo, and that it was.
+fn entries(world: &World) -> Vec<(String, bool, bool)> {
+    world
+        .activity()
+        .iter()
+        .filter(|e| e["title"] != "Not sent" && e["title"] != "Connected")
+        .filter(|e| e["title"] != "Started connecting Google")
+        .map(|e| {
+            (
+                e["title"].as_str().unwrap().into(),
+                !e["undo"].is_null(),
+                !e["undoneAt"].is_null(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn activity_says_what_is_true_of_a_send_and_offers_no_dead_undo() {
+    let world = World::connected(vec![hello()]);
+    world.act("reply", reply(&world, "t1", "Yes.", false));
+    assert_eq!(entries(&world)[0], ("Sending a reply".into(), true, false));
+    wait_sent(&world, "t1");
+    assert_eq!(entries(&world)[0], ("Replied".into(), false, false));
+    world.act(
+        "send",
+        json!({"to": "jo@example.com", "subject": "New", "body": "Hi"}),
+    );
+    assert_eq!(entries(&world)[0], ("Sending a mail".into(), true, false));
+    until(|| (entries(&world)[0] == ("Sent".into(), false, false)).then_some(()));
+}
+
+#[test]
+fn activity_of_a_failed_or_taken_back_send_is_reworded() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 400, "{}".into()));
+    world.act("reply", reply(&world, "t1", "Yes.", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    until(|| (entries(&world)[0] == ("Tried to send".into(), false, false)).then_some(()));
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    // Turned away for now, so that it is still waiting when Undo is chosen.
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 403, API_OFF.into()));
+    let again = world.act("send_again", json!({ "id": mail }));
+    until(|| (delivery(&world, "t1") == "queued").then_some(()));
+    until(|| (entries(&world)[0] == ("Sending again".into(), true, false)).then_some(()));
+    world.undo(&again).unwrap();
+    assert_eq!(entries(&world)[0], ("Taken back".into(), false, true));
+    assert_eq!(entries(&world)[1], ("Tried to send".into(), false, false));
+    world.act("send_again", json!({ "id": mail }));
+    wait_sent(&world, "t1");
+    assert_eq!(entries(&world)[0], ("Replied".into(), false, false));
+    assert_eq!(entries(&world)[2], ("Tried to send".into(), false, false));
+}
+
+#[test]
+fn a_send_under_way_offers_no_undo() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 503, "{}".into()));
+    world.act("reply", reply(&world, "t1", "Yes.", false));
+    until(|| (delivery(&world, "t1") == "queued").then_some(()));
+    assert_eq!(entries(&world)[0], ("Sending a reply".into(), false, false));
+}

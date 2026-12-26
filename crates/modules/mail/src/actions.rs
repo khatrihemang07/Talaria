@@ -257,21 +257,34 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
 /// sent again or discarded: the undo may come from Activity, another device or a later day.
 fn hold(run: &Run, id: &str) -> Result<Change, AppError> {
     // Under the same lock as the one that marks it as going.
-    let held = run.db(|db| {
-        let entry = store::outbox(db)?.into_iter().find(|e| {
-            e.kind == Kind::Send && e.target == id && e.state == Phase::Queued && !e.payload.unknown
-        });
+    let found = run.db(|db| {
+        let entry = store::outbox(db)?
+            .into_iter()
+            .find(|e| e.kind == Kind::Send && e.target == id);
         let Some(mut entry) = entry else {
             return Ok(None);
         };
-        entry.state = Phase::Held;
-        entry.payload.reason = String::new();
-        store::update(db, &entry)?;
-        Ok(store::one(db, id)?.map(|letter| (letter.thread, entry.payload.about)))
+        let taken = entry.state == Phase::Queued && !entry.payload.unknown;
+        let going = entry.state == Phase::Sending && !entry.payload.unknown;
+        if taken {
+            entry.state = Phase::Held;
+            entry.payload.reason = String::new();
+            store::update(db, &entry)?;
+        }
+        let thread = store::one(db, id)?.map(|letter| letter.thread);
+        Ok(thread.map(|thread| (taken, going, thread, entry.payload.about)))
     })?;
-    let (thread, detail) =
-        held.ok_or_else(|| AppError::not_found("That has already been sent."))?;
-    Ok(about("Not sent. It is kept.", "Undone", detail, &thread))
+    match found {
+        Some((true, _, thread, detail)) => {
+            // Offered until the engine has marked it undone.
+            run.ctx
+                .amend(&format!("send:{id}"), Some("Taken back"), true)?;
+            Ok(about("Not sent. It is kept.", "Undone", detail, &thread))
+        }
+        // Not gone for good: a refusal keeps the offer, should the try come to nothing.
+        Some((_, true, ..)) => Err(AppError::validation("It is being sent right now.")),
+        _ => Err(AppError::not_found("That has already been sent.")),
+    }
 }
 
 /// A new mail of the user's, held until it is sent.
@@ -444,7 +457,7 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
     let (local, ..) = queue(run, &me, mail)?;
     Ok(Change {
         undo: Some(format!("send:{local}")),
-        ..about(&message, "Replied", detail_about, &id)
+        ..about(&message, "Sending a reply", detail_about, &id)
     })
 }
 
@@ -471,7 +484,7 @@ fn send(run: &Run, input: MailSendInput) -> Result<Change, AppError> {
     let (local, thread, detail) = queue(run, &me, mail)?;
     Ok(Change {
         undo: Some(format!("send:{local}")),
-        ..about(&message, "Sent", detail, &thread)
+        ..about(&message, "Sending a mail", detail, &thread)
     })
 }
 
@@ -493,17 +506,17 @@ fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
     entry.due = wall();
     entry.payload.reason = String::new();
     run.db(|db| store::update(db, &entry))?;
-    let title = if entry.payload.thread.is_empty() {
-        "Sent"
-    } else {
-        "Replied"
-    };
-    Ok(about(
-        &sending(&entry.payload.to, &[]),
-        title,
-        entry.payload.about,
-        &letter.thread,
-    ))
+    let message = sending(&entry.payload.to, &[]);
+    Ok(Change {
+        // Not where an earlier try may have reached Gmail.
+        undo: (!entry.payload.unknown).then(|| format!("send:{id}")),
+        ..about(
+            &message,
+            "Sending again",
+            entry.payload.about,
+            &letter.thread,
+        )
+    })
 }
 
 fn discard(run: &Run, id: &str) -> Result<Change, AppError> {
