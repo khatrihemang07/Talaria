@@ -144,6 +144,7 @@ pub(crate) fn goes_on(name: &str) -> bool {
         "submit",
         "submit application",
         "send application",
+        "send",
         "next",
         "next step",
         "continue",
@@ -365,7 +366,12 @@ mod tests {
 
     #[test]
     fn only_a_forms_own_buttons_say_it_goes_on() {
-        assert!(goes_on("Submit") && goes_on("Save and Continue") && goes_on("Next →"));
+        assert!(
+            goes_on("Send")
+                && goes_on("Submit")
+                && goes_on("Save and Continue")
+                && goes_on("Next →")
+        );
         for name in ["Send feedback", "Apply", "Easy Apply", "Search", "Done"] {
             assert!(!goes_on(name), "{name}");
         }
