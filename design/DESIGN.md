@@ -12,6 +12,8 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - The line being typed stays in view above a sheet's footer and the keyboard.
 - After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
 - On a narrow phone: the header is two rows at most (count left, buttons right when they cannot share the title's line); row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
+- Dialogs and sheets stay inside all four safe areas and fit a 400px-tall screen with header and footer in view.
+- Nothing is drawn at launch until the navigation is known, for one second at most.
 - A change of layout (rotating, resizing) keeps what is open, its draft and the page beneath.
 - Body text contrast is at least 4.5:1; control outlines at least 3:1.
 - Plain cards and lists; no decoration beyond the landscape.

@@ -58,10 +58,20 @@
     announceTheme(app.theme);
   });
 
-  // The app keeps its window hidden until there is something true to show. A timer, not a
-  // frame callback: a hidden window draws no frames.
+  /**
+   * Nothing is drawn or announced until the navigation is known, so it never pops in; after a
+   * second it is shown as it stands. The Mac keeps its window hidden until told.
+   */
+  const LONGEST_WAIT = 1000;
+  let waited = $state(false);
+  let settled = $state(false);
   $effect(() => {
-    if (!app.loading || app.error) setTimeout(() => client.shown());
+    // Once shown it stays shown, through any later reload.
+    if (!app.loading || app.error || waited) settled = true;
+  });
+  // A timer, not a frame callback: a hidden window draws no frames.
+  $effect(() => {
+    if (settled) setTimeout(() => client.shown());
   });
 
   $effect(() => {
@@ -74,6 +84,9 @@
   });
 
   onMount(() => {
+    const longest = setTimeout(() => {
+      waited = true;
+    }, LONGEST_WAIT);
     measureText();
     window.talaria = { handleBack: () => app.handleBack(), theme: app.theme };
     const stop = app.start();
@@ -87,6 +100,7 @@
     dark?.addEventListener('change', scheme);
     requestAnimationFrame(() => document.body.classList.add('is-anim'));
     return () => {
+      clearTimeout(longest);
       stop();
       back.stop();
       untrackKeyboard();
@@ -125,7 +139,7 @@
 
 <svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => onKey(app, e)} />
 
-<div id="app" style="--sw:{width}px" inert={app.layers.length > 0}>
+<div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
   {#if app.mode !== 'phone'}<Sidebar />{/if}
   <main id="main" bind:clientWidth={mainWidth} bind:clientHeight={mainHeight}>
     <Band {mainWidth} {mainHeight} />

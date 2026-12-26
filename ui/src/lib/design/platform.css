@@ -289,3 +289,68 @@ body.is-phone .toasts.inline:not(:empty) {
 .row .hit:focus-visible {
   outline: none;
 }
+
+/*
+ * Every dialog and sheet stays inside all four safe areas, and on a low screen (a phone on its
+ * side, about 400px) keeps its header and footer in view with the middle scrolling.
+ */
+body:not(.is-phone) .modal {
+  left: var(--safe-left);
+  right: var(--safe-right);
+  top: max(9vh, calc(var(--safe-top) + 8px));
+  max-height: min(
+    82vh,
+    calc(100vh - max(9vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+  width: min(760px, calc(100vw - var(--safe-left) - var(--safe-right) - 32px));
+}
+body:not(.is-phone) .settings {
+  top: var(--safe-top);
+  bottom: calc(var(--safe-bottom) + var(--keyboard));
+  left: var(--safe-left);
+  right: var(--safe-right);
+  width: min(900px, calc(100vw - var(--safe-left) - var(--safe-right) - 16px));
+  height: min(
+    680px,
+    calc(100vh - 48px),
+    calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px)
+  );
+}
+body:not(.is-phone) .find {
+  top: max(12vh, calc(var(--safe-top) + 8px));
+  height: min(
+    540px,
+    76vh,
+    calc(100vh - max(12vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+}
+.confirm {
+  top: calc(50% + (var(--safe-top) - var(--safe-bottom) - var(--keyboard)) / 2);
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px);
+}
+body:not(.is-phone) .menu {
+  max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 16px);
+  overflow: auto;
+}
+body.is-phone .modal,
+body.is-phone .menu,
+body.is-phone .settings {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+body.is-phone .menu {
+  max-height: calc(100vh - var(--safe-top) - 16px);
+  overflow: auto;
+}
+@media (max-height: 500px) {
+  body:not(.is-phone) .modal {
+    top: calc(var(--safe-top) + 8px);
+    max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--keyboard) - 16px);
+  }
+  .mh,
+  .mf {
+    min-height: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+}
