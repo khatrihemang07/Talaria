@@ -42,7 +42,7 @@ serve: ## Sandbox dev server on 127.0.0.1:47832 (ARGS="--port N --data-dir D --r
 	$(RUN) cargo run -p talaria-sandbox --features serve --bin serve -- $(ARGS)
 
 check-android: ## Check the Rust crates compile for Android
-	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-sandbox
+	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-link -p talaria-sandbox
 
 trim: ## Free disk, keeping compiled dependencies
 	@rm -rf target/*/incremental target/*/*/incremental target/doc target/*/doc; du -sh target 2>/dev/null || true
