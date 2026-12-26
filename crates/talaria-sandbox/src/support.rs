@@ -4,27 +4,14 @@ use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
-use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
+use serde_json::Value;
+pub use talaria_core::api::read as input;
 use talaria_core::{
     ActivityEntry, AppError, Change, ErrorCode, ItemRef, ModuleContext, SettingControl, SettingDef,
     SettingValue, Timed, UndoToken,
 };
 
 use crate::{TIME, TODAY};
-
-/// Reads an action's or query's input; `null` counts as empty.
-pub fn input<T: DeserializeOwned>(value: Value) -> Result<T, AppError> {
-    let value = if value.is_null() {
-        Value::Object(Map::new())
-    } else {
-        value
-    };
-    serde_json::from_value(value).map_err(|e| AppError {
-        details: Some(e.to_string()),
-        ..AppError::validation("The request was not understood.")
-    })
-}
 
 pub fn output(value: impl Serialize) -> Result<Value, AppError> {
     serde_json::to_value(value).map_err(|e| AppError {

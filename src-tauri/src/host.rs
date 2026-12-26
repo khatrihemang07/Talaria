@@ -34,16 +34,16 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
 #[cfg(not(feature = "sandbox"))]
 pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
     use std::collections::BTreeSet;
-    use talaria_core::{Host, Now};
+    use talaria_core::{Device, Now};
 
-    let host = Host {
+    let device = Device {
         version: VERSION.into(),
         sandbox: false,
         device_name: device_name(),
         platform: PLATFORM,
         can_be_engine: !cfg!(target_os = "android"),
         capabilities: BTreeSet::new(),
-        engine_requirements: Vec::new(),
+        engine_prerequisites: Vec::new(),
         clock: Box::new(|| {
             let now = chrono::Local::now();
             Now {
@@ -52,5 +52,5 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
             }
         }),
     };
-    Engine::new(data_dir, Vec::new(), host)
+    Engine::new(data_dir, Vec::new(), device)
 }

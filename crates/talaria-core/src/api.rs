@@ -92,7 +92,8 @@ struct Undo {
     undo: UndoToken,
 }
 
-fn read<T: DeserializeOwned>(params: Value) -> Result<T, AppError> {
+/// Reads a call's parameters or a module's input; `null` counts as empty.
+pub fn read<T: DeserializeOwned>(params: Value) -> Result<T, AppError> {
     let params = if params.is_null() {
         Value::Object(Map::new())
     } else {

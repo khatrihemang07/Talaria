@@ -22,7 +22,8 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    pub(crate) fn open(dir: &Path) -> Result<Self, AppError> {
+    /// `sections` are the top-level names that must be tables; anything else is kept as it is.
+    pub(crate) fn open(dir: &Path, sections: &[&str]) -> Result<Self, AppError> {
         fs::create_dir_all(dir)
             .map_err(|e| AppError::io("The data folder could not be created.", e))?;
         let mut store = Self {
@@ -33,7 +34,7 @@ impl Store {
             first_launch: false,
         };
         match fs::read(&store.path) {
-            Ok(bytes) => store.load(&bytes)?,
+            Ok(bytes) => store.load(&bytes, sections)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => store.first_launch = true,
             Err(e) => {
                 store.frozen = true;
@@ -45,7 +46,7 @@ impl Store {
         Ok(store)
     }
 
-    fn load(&mut self, bytes: &[u8]) -> Result<(), AppError> {
+    fn load(&mut self, bytes: &[u8], sections: &[&str]) -> Result<(), AppError> {
         let parsed = std::str::from_utf8(bytes)
             .ok()
             .and_then(|s| s.parse::<Table>().ok());
@@ -62,7 +63,11 @@ impl Store {
                         .into(),
                 );
             }
-            (Some(doc), Some(VERSION)) if doc.values().all(|v| v.is_table() || v.is_integer()) => {
+            (Some(doc), Some(VERSION))
+                if sections
+                    .iter()
+                    .all(|&s| doc.get(s).is_none_or(Value::is_table)) =>
+            {
                 self.doc = doc;
             }
             _ => self.set_aside()?,
@@ -113,10 +118,6 @@ impl Store {
             .and_then(|()| file.sync_all())
             .map_err(|e| failed(&e))?;
         fs::rename(&temp, &self.path).map_err(|e| failed(&e))
-    }
-
-    pub(crate) fn frozen(&self) -> bool {
-        self.frozen
     }
 
     pub(crate) fn table(&self, name: &str) -> Option<&Table> {

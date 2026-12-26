@@ -12,7 +12,7 @@ use crate::{
 
 /// A capability a module needs from the device.
 #[derive(Debug, Clone)]
-pub struct Requirement {
+pub struct PrerequisiteDef {
     /// Capability id the host reports.
     pub id: &'static str,
     /// What it is, for the user, such as "A mail account".
@@ -29,7 +29,7 @@ pub struct Manifest {
     /// One line about it.
     pub description: &'static str,
     /// What the device must have before it can be turned on.
-    pub prerequisites: Vec<Requirement>,
+    pub prerequisites: Vec<PrerequisiteDef>,
     /// Settings the shell draws for it.
     pub settings: Vec<SettingDef>,
 }

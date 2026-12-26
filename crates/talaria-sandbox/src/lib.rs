@@ -5,7 +5,7 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 use specta::Types;
-use talaria_core::{AppError, Engine, Host, Module, Now, Platform};
+use talaria_core::{AppError, Device, Engine, Module, Now, Platform};
 
 mod apply;
 mod mail;
@@ -37,20 +37,20 @@ pub fn engine(
     version: &str,
     device_name: &str,
 ) -> Result<Engine, AppError> {
-    let host = Host {
+    let device = Device {
         version: version.into(),
         sandbox: true,
         device_name: device_name.into(),
         platform,
         can_be_engine: true,
         capabilities: BTreeSet::from(["mail_account".into(), "ai_connection".into()]),
-        engine_requirements: Vec::new(),
+        engine_prerequisites: Vec::new(),
         clock: Box::new(|| Now {
             date: TODAY.into(),
             time: TIME.into(),
         }),
     };
-    let engine = Engine::new(data_dir, modules(), host)?;
+    let engine = Engine::new(data_dir, modules(), device)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
             engine.set_enabled(id, true)?;

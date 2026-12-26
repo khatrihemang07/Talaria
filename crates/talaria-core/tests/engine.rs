@@ -5,13 +5,14 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Change, ComingUp, Engine, ErrorCode, Figure, HomeContribution, Host, Manifest,
-    Module, ModuleContext, Now, Platform, Requirement, SettingControl, SettingDef, Timed,
+    AppError, Change, ComingUp, Device, Engine, ErrorCode, Figure, HomeContribution, Manifest,
+    Module, ModuleContext, Now, Platform, PrerequisiteDef, SettingControl, SettingDef, Timed,
     WaitingItem, api,
 };
 
@@ -32,7 +33,7 @@ impl Module for Fake {
             description: "A module for tests",
             prerequisites: self
                 .needs
-                .map(|id| Requirement {
+                .map(|id| PrerequisiteDef {
                     id,
                     label: "A magic key",
                 })
@@ -123,20 +124,20 @@ fn fake(id: &'static str) -> Box<Fake> {
 }
 
 fn open_with(dir: &Path, modules: Vec<Box<dyn Module>>) -> Engine {
-    let host = Host {
+    let device = Device {
         version: "9.9.9".into(),
         sandbox: true,
         device_name: "Test Mac".into(),
         platform: Platform::Macos,
         can_be_engine: true,
         capabilities: BTreeSet::new(),
-        engine_requirements: Vec::new(),
+        engine_prerequisites: Vec::new(),
         clock: Box::new(|| Now {
             date: "2026-12-26".into(),
             time: "10:20".into(),
         }),
     };
-    Engine::new(dir, modules, host).unwrap()
+    Engine::new(dir, modules, device).unwrap()
 }
 
 fn open(dir: &Path) -> Engine {
@@ -521,20 +522,20 @@ fn a_change_reaches_the_listener_which_may_call_back() {
 }
 
 fn open_phone(dir: &Path) -> Engine {
-    let host = Host {
+    let device = Device {
         version: "9.9.9".into(),
         sandbox: false,
         device_name: "Test Phone".into(),
         platform: Platform::Android,
         can_be_engine: false,
         capabilities: BTreeSet::new(),
-        engine_requirements: Vec::new(),
+        engine_prerequisites: Vec::new(),
         clock: Box::new(|| Now {
             date: "2026-12-26".into(),
             time: "10:20".into(),
         }),
     };
-    Engine::new(dir, vec![fake("alpha")], host).unwrap()
+    Engine::new(dir, vec![fake("alpha")], device).unwrap()
 }
 
 #[test]
@@ -577,4 +578,152 @@ fn a_device_that_cannot_be_the_engine_opens_but_runs_no_module() {
         call(&open_phone(dir.path()), "settings_get", Value::Null)["theme"],
         "dark"
     );
+}
+
+/// Says something changed from its own thread while it is being read.
+struct Chatty {
+    ask: Option<mpsc::Sender<()>>,
+    said: Arc<Mutex<mpsc::Receiver<()>>>,
+    hear: mpsc::Sender<()>,
+}
+
+impl Module for Chatty {
+    fn manifest(&self) -> Manifest {
+        Fake {
+            id: "chatty",
+            ..Fake::default()
+        }
+        .manifest()
+    }
+
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        let (ask, asked) = mpsc::channel::<()>();
+        let done = self.hear.clone();
+        std::thread::spawn(move || {
+            for () in asked {
+                ctx.changed();
+                if done.send(()).is_err() {
+                    break;
+                }
+            }
+        });
+        self.ask = Some(ask);
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        self.ask = None;
+        Ok(())
+    }
+
+    fn query(&self, _name: &str, _input: Value) -> Result<Value, AppError> {
+        if let Some(ask) = &self.ask {
+            ask.send(()).unwrap();
+        }
+        // Returns while the thread may still be signalling.
+        let _ = self.said.lock().unwrap().try_recv();
+        Ok(Value::Null)
+    }
+}
+
+#[test]
+fn no_change_signalled_from_a_module_thread_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hear, said) = mpsc::channel();
+    let said = Arc::new(Mutex::new(said));
+    let chatty = Chatty {
+        ask: None,
+        said: said.clone(),
+        hear,
+    };
+    let engine = open_with(dir.path(), vec![Box::new(chatty)]);
+    enable(&engine, "chatty");
+    let heard = Arc::new(AtomicUsize::new(0));
+    let count = heard.clone();
+    engine.on_change(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    for round in 1..=20_000 {
+        query(&engine, "chatty", "x").unwrap();
+        // The query may already have taken the acknowledgement.
+        let _ = said
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_micros(200));
+        let mut waited = 0;
+        while heard.load(Ordering::SeqCst) < round {
+            std::thread::sleep(Duration::from_millis(1));
+            waited += 1;
+            assert!(waited < 1000, "change {round} was lost");
+        }
+    }
+}
+
+#[test]
+fn data_that_cannot_be_deleted_still_leaves_the_module_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    enable(&engine, "alpha");
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "alpha", "key": "loud", "value": true}),
+    );
+    // A file where the folder should be cannot be removed as a folder.
+    let folder = dir.path().join("modules/alpha");
+    fs::remove_dir_all(&folder).unwrap();
+    fs::write(&folder, "in the way").unwrap();
+    let heard = Arc::new(AtomicUsize::new(0));
+    let count = heard.clone();
+    engine.on_change(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+    });
+    let error = refuse(&engine, "module_data_remove", json!({"id": "alpha"}));
+    assert_eq!(error.code, ErrorCode::Io);
+    assert_eq!(
+        error.message,
+        "alpha is off, but its data could not be removed."
+    );
+    assert!(heard.load(Ordering::SeqCst) >= 1);
+    assert_eq!(statuses(&engine), ["off", "off"]);
+    assert_eq!(statuses(&open(dir.path())), ["off", "off"]);
+}
+
+#[test]
+fn unknown_top_level_values_are_kept_but_a_known_section_of_the_wrong_type_is_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.toml");
+    fs::write(
+        &file,
+        "version = 1\nnote = \"hi\"\nflag = true\nlist = [1]\n[core]\ntheme = \"dark\"\n",
+    )
+    .unwrap();
+    let engine = open(dir.path());
+    assert_eq!(
+        call(&engine, "engine_info", Value::Null)["notice"],
+        Value::Null
+    );
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"sidebarWidth": 300}}),
+    );
+    let text = fs::read_to_string(&file).unwrap();
+    for kept in [
+        "note = \"hi\"",
+        "flag = true",
+        "list = [1]",
+        "theme = \"dark\"",
+    ] {
+        assert!(text.contains(kept), "{kept} missing from {text}");
+    }
+    for damaged in [
+        "version = 1\ncore = 5\n",
+        "version = 1\nalpha = \"on\"\n",
+        "note = \"hi\"\n",
+    ] {
+        fs::write(&file, damaged).unwrap();
+        let notice = call(&open(dir.path()), "engine_info", Value::Null)["notice"].clone();
+        assert!(notice.is_string(), "{damaged}");
+    }
 }

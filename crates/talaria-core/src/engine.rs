@@ -7,7 +7,6 @@ use std::any::Any;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::{fs, io};
 
@@ -17,15 +16,16 @@ use crate::settings::{Store, merge_core, table_mut};
 use crate::{
     AppError, Change, CoreSettings, EngineInfo, EngineStatus, ErrorCode, Fresh, HomeView, Manifest,
     Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Now, Outcome, Platform,
-    Prerequisite, Requirement, SettingControl, SettingDef, SettingValue, SettingValues, UndoToken,
+    Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue, SettingValues,
+    UndoToken,
 };
 
 const ACTIVITY_LIMIT: usize = 20;
 const FRESH_LIMIT: usize = 3;
 const TEXT_LIMIT: usize = 2000;
 
-/// What the host knows about the device.
-pub struct Host {
+/// What the host knows about the device it runs on.
+pub struct Device {
     /// Talaria version.
     pub version: String,
     /// Whether this is the Sandbox.
@@ -39,26 +39,53 @@ pub struct Host {
     /// Whether this device can be the engine at all. A phone cannot.
     pub can_be_engine: bool,
     /// What this device needs before it can be the engine.
-    pub engine_requirements: Vec<Requirement>,
+    pub engine_prerequisites: Vec<PrerequisiteDef>,
     /// The engine's local date and time.
     pub clock: Box<dyn Fn() -> Now + Send + Sync>,
 }
 
 type Listener = OnceLock<Box<dyn Fn() + Send + Sync>>;
 
+#[derive(Default)]
+struct Flags {
+    /// A call holds the module's lock.
+    busy: bool,
+    /// A change is waiting for that call to finish.
+    pending: bool,
+}
+
 /// Delivers "something changed", holding it back while the module that said so is being called.
+/// Both flags share one lock, so a change is either delivered at once or seen by the next flush.
 #[derive(Default)]
 struct Signal {
-    busy: AtomicBool,
-    pending: AtomicBool,
+    flags: Mutex<Flags>,
     listener: Arc<Listener>,
 }
 
 impl Signal {
+    fn flags(&self) -> MutexGuard<'_, Flags> {
+        self.flags.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn raise(&self) {
-        if self.busy.load(Ordering::SeqCst) {
-            self.pending.store(true, Ordering::SeqCst);
-        } else {
+        {
+            let mut flags = self.flags();
+            if flags.busy {
+                flags.pending = true;
+                return;
+            }
+        }
+        self.notify();
+    }
+
+    fn hold(&self) -> Busy<'_> {
+        self.flags().busy = true;
+        Busy(self)
+    }
+
+    fn flush(&self) {
+        let pending = std::mem::take(&mut self.flags().pending);
+        if pending {
             self.notify();
         }
     }
@@ -67,6 +94,14 @@ impl Signal {
         if let Some(listener) = self.listener.get() {
             listener();
         }
+    }
+}
+
+struct Busy<'a>(&'a Signal);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.flags().busy = false;
     }
 }
 
@@ -86,15 +121,25 @@ impl Slot {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Does `work` holding the module's lock, then delivers any change signalled meanwhile.
+    fn with<T>(&self, work: impl FnOnce(&mut Running) -> T) -> T {
+        let result = {
+            let mut running = self.lock();
+            // Declared after the lock, so cleared before it is released.
+            let _busy = self.signal.hold();
+            work(&mut running)
+        };
+        self.signal.flush();
+        result
+    }
+
     /// Runs `call` on the module, turning a panic into an error.
     fn contained<T>(
         &self,
         running: &mut Running,
         call: impl FnOnce(&mut dyn Module) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        self.signal.busy.store(true, Ordering::SeqCst);
         let result = catch_unwind(AssertUnwindSafe(|| call(running.module.as_mut())));
-        self.signal.busy.store(false, Ordering::SeqCst);
         result.unwrap_or_else(|panic| {
             Err(AppError {
                 details: Some(panic_text(panic.as_ref())),
@@ -111,7 +156,7 @@ impl Slot {
         // Best effort: the module is already broken.
         let _ = self.contained(running, |m| m.stop());
         running.state = ModuleState::Failed { reason };
-        self.signal.pending.store(true, Ordering::SeqCst);
+        self.signal.raise();
     }
 
     /// Calls a running module. A fault of the module's own marks it failed.
@@ -119,8 +164,7 @@ impl Slot {
         &self,
         call: impl FnOnce(&mut dyn Module) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        let result = {
-            let mut running = self.lock();
+        self.with(|running| {
             match &running.state {
                 ModuleState::On => {}
                 ModuleState::Off => {
@@ -133,9 +177,9 @@ impl Slot {
                     return Err(AppError::new(ErrorCode::ModuleFailed, reason.clone()));
                 }
             }
-            match self.contained(&mut running, call) {
+            match self.contained(running, call) {
                 Err(e) if !e.is_callers() => {
-                    self.fail(&mut running, e.message.clone());
+                    self.fail(running, e.message.clone());
                     Err(AppError {
                         code: ErrorCode::ModuleFailed,
                         ..e
@@ -143,22 +187,14 @@ impl Slot {
                 }
                 other => other,
             }
-        };
-        self.flush();
-        result
-    }
-
-    fn flush(&self) {
-        if self.signal.pending.swap(false, Ordering::SeqCst) {
-            self.signal.notify();
-        }
+        })
     }
 }
 
 /// The only public way into Talaria's data and work.
 pub struct Engine {
     data_dir: PathBuf,
-    host: Host,
+    device: Device,
     store: Arc<Mutex<Store>>,
     slots: Vec<Slot>,
     listener: Arc<Listener>,
@@ -175,16 +211,20 @@ impl Engine {
     pub fn new(
         data_dir: impl Into<PathBuf>,
         modules: Vec<Box<dyn Module>>,
-        host: Host,
+        device: Device,
     ) -> Result<Self, AppError> {
         let data_dir = data_dir.into();
-        let store = Store::open(&data_dir)?;
+        let manifests: Vec<_> = modules.into_iter().map(|m| (m.manifest(), m)).collect();
+        let sections: Vec<_> = std::iter::once("core")
+            .chain(manifests.iter().map(|(m, _)| m.id))
+            .collect();
+        let store = Store::open(&data_dir, &sections)?;
         let first_launch = store.first_launch;
         let listener = Arc::new(Listener::new());
-        let slots = modules
+        let slots = manifests
             .into_iter()
-            .map(|module| Slot {
-                manifest: module.manifest(),
+            .map(|(manifest, module)| Slot {
+                manifest,
                 running: Mutex::new(Running {
                     module,
                     state: ModuleState::Off,
@@ -197,19 +237,19 @@ impl Engine {
             .collect();
         let engine = Self {
             data_dir,
-            host,
+            device,
             store: Arc::new(Mutex::new(store)),
             slots,
             listener,
             first_launch,
         };
-        for slot in engine.slots.iter().filter(|_| engine.host.can_be_engine) {
+        for slot in engine.slots.iter().filter(|_| engine.device.can_be_engine) {
             let enabled = lock(&engine.store)
                 .table(slot.manifest.id)
                 .and_then(|t| t.get("enabled"))
                 .and_then(toml::Value::as_bool);
             if enabled == Some(true) {
-                engine.start(slot, &mut slot.lock());
+                slot.with(|running| engine.start(slot, running));
             }
         }
         Ok(engine)
@@ -236,22 +276,22 @@ impl Engine {
     /// Stops every running module, at quit.
     pub fn shutdown(&self) {
         for slot in &self.slots {
-            let mut running = slot.lock();
-            if running.state == ModuleState::On {
-                // Nothing left to tell at quit.
-                let _ = slot.contained(&mut running, |m| m.stop());
-                running.state = ModuleState::Off;
-            }
+            slot.with(|running| {
+                if running.state == ModuleState::On {
+                    // Nothing left to tell at quit.
+                    let _ = slot.contained(running, |m| m.stop());
+                    running.state = ModuleState::Off;
+                }
+            });
         }
     }
 
-    fn prerequisites(&self, requirements: &[Requirement]) -> Vec<Prerequisite> {
-        requirements
-            .iter()
+    fn prerequisites(&self, defs: &[PrerequisiteDef]) -> Vec<Prerequisite> {
+        defs.iter()
             .map(|r| Prerequisite {
                 id: r.id.into(),
                 label: r.label.into(),
-                met: self.host.capabilities.contains(r.id),
+                met: self.device.capabilities.contains(r.id),
             })
             .collect()
     }
@@ -260,7 +300,7 @@ impl Engine {
         let missing = manifest
             .prerequisites
             .iter()
-            .find(|r| !self.host.capabilities.contains(r.id))?;
+            .find(|r| !self.device.capabilities.contains(r.id))?;
         let mut label = missing.label.chars();
         let first = label
             .next()
@@ -313,16 +353,16 @@ impl Engine {
     /// About this engine.
     pub fn info(&self) -> EngineInfo {
         let missing: Vec<_> = self
-            .prerequisites(&self.host.engine_requirements)
+            .prerequisites(&self.device.engine_prerequisites)
             .into_iter()
             .filter(|p| !p.met)
             .collect();
         EngineInfo {
-            version: self.host.version.clone(),
-            sandbox: self.host.sandbox,
-            device_name: self.host.device_name.clone(),
-            platform: self.host.platform,
-            status: if !self.host.can_be_engine {
+            version: self.device.version.clone(),
+            sandbox: self.device.sandbox,
+            device_name: self.device.device_name.clone(),
+            platform: self.device.platform,
+            status: if !self.device.can_be_engine {
                 EngineStatus::NoEngine
             } else if missing.is_empty() {
                 EngineStatus::Ready
@@ -338,7 +378,7 @@ impl Engine {
 
     /// Refuses work that only the engine can do.
     fn require_engine(&self) -> Result<(), AppError> {
-        if self.host.can_be_engine {
+        if self.device.can_be_engine {
             Ok(())
         } else {
             Err(AppError::new(
@@ -369,56 +409,61 @@ impl Engine {
         if enabled {
             self.require_engine()?;
         }
-        {
-            let mut running = slot.lock();
+        slot.with(|running| {
             if enabled && let Some(reason) = self.unmet(&slot.manifest) {
                 return Err(AppError::new(ErrorCode::Prerequisite, reason));
             }
-            lock(&self.store).update(|doc| {
-                if let Some(table) = table_mut(doc, slot.manifest.id) {
-                    table.insert("enabled".into(), enabled.into());
-                }
-            })?;
+            self.save_enabled(slot, enabled)?;
             if !enabled {
-                if running.state == ModuleState::On {
-                    // It is off either way.
-                    let _ = slot.contained(&mut running, |m| m.stop());
-                }
-                running.state = ModuleState::Off;
+                Self::stop(slot, running);
             } else if running.state != ModuleState::On {
-                self.start(slot, &mut running);
+                self.start(slot, running);
             }
-        }
-        slot.signal.pending.store(false, Ordering::SeqCst);
+            Ok(())
+        })?;
         self.changed();
         Ok(self.modules())
+    }
+
+    fn save_enabled(&self, slot: &Slot, enabled: bool) -> Result<(), AppError> {
+        lock(&self.store).update(|doc| {
+            if let Some(table) = table_mut(doc, slot.manifest.id) {
+                table.insert("enabled".into(), enabled.into());
+            }
+        })
+    }
+
+    /// Turns a module off in memory; it is off whatever it says.
+    fn stop(slot: &Slot, running: &mut Running) {
+        if running.state == ModuleState::On {
+            let _ = slot.contained(running, |m| m.stop());
+        }
+        running.state = ModuleState::Off;
     }
 
     /// Stops a module, deletes its data and settings, and leaves it off.
     pub fn remove_data(&self, id: &str) -> Result<Outcome, AppError> {
         let slot = self.slot(id)?;
-        {
-            let mut running = slot.lock();
-            if lock(&self.store).frozen() {
-                // Fail before anything is deleted.
-                lock(&self.store).update(|_| {})?;
-            }
-            if running.state == ModuleState::On {
-                // Its data goes next, whatever it says.
-                let _ = slot.contained(&mut running, |m| m.stop());
-            }
-            running.state = ModuleState::Off;
+        let removed = slot.with(|running| {
+            // Off on disk first, so that a failure part way cannot bring it back at launch.
+            self.save_enabled(slot, false)?;
+            Self::stop(slot, running);
             match fs::remove_dir_all(self.module_dir(slot.manifest.id)) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    return Err(AppError::io("The module's data could not be removed.", e));
+                    let name = slot.manifest.name;
+                    Err(AppError::io(
+                        format!("{name} is off, but its data could not be removed."),
+                        e,
+                    ))
                 }
-                _ => {}
+                _ => lock(&self.store).update(|doc| {
+                    doc.remove(slot.manifest.id);
+                }),
             }
-            lock(&self.store).update(|doc| {
-                doc.remove(slot.manifest.id);
-            })?;
-        }
+        });
+        // It may be off now even if removal failed.
         self.changed();
+        removed?;
         Ok(Outcome {
             message: format!("{} data removed.", slot.manifest.name),
             undo: None,
@@ -485,16 +530,12 @@ impl Engine {
                 def.label
             )));
         }
-        {
-            // Asked even when the module is off, so bad values never reach the file.
-            let mut running = slot.lock();
-            let checked = slot.contained(&mut running, |m| m.check_setting(key, &value));
-            if let Err(e) = checked {
+        // Asked even when the module is off, so bad values never reach the file.
+        slot.with(|running| {
+            if let Err(e) = slot.contained(running, |m| m.check_setting(key, &value)) {
                 if !e.is_callers() {
-                    slot.fail(&mut running, e.message.clone());
+                    slot.fail(running, e.message.clone());
                 }
-                drop(running);
-                slot.flush();
                 return Err(e);
             }
             let stored = match value {
@@ -505,8 +546,8 @@ impl Engine {
                 if let Some(table) = table_mut(doc, slot.manifest.id) {
                     table.insert(key.into(), stored);
                 }
-            })?;
-        }
+            })
+        })?;
         self.changed();
         self.module_settings(id)
     }
@@ -550,7 +591,7 @@ impl Engine {
                 .unwrap_or(usize::MAX)
         });
         HomeView {
-            now: (self.host.clock)(),
+            now: (self.device.clock)(),
             waiting: waiting.into_iter().map(|t| t.value).collect(),
             figures,
             fresh,

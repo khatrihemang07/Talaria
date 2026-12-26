@@ -5,7 +5,7 @@ use serde_json::Value;
 use specta::{Type, Types};
 use talaria_core::{
     AppError, Change, ComingUp, Figure, FreshRow, HomeContribution, ItemRef, Manifest, Module,
-    ModuleContext, Requirement, SettingControl, Timed, WaitingItem,
+    ModuleContext, PrerequisiteDef, SettingControl, Timed, WaitingItem,
 };
 
 use crate::support::{self, Journal, choice, line, setting};
@@ -365,7 +365,7 @@ impl Module for Mail {
             id: "mail",
             name: "Mail",
             description: "Reads, sorts and drafts replies to your mail",
-            prerequisites: vec![Requirement {
+            prerequisites: vec![PrerequisiteDef {
                 id: "mail_account",
                 label: "A mail account",
             }],
