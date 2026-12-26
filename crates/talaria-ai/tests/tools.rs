@@ -272,7 +272,7 @@ fn a_tool_that_must_be_updated_says_so() {
     let error = failure(AiTool::CommandCode, "cmd", stream, "exit 4");
     assert_eq!(
         error.message,
-        "Command Code is out of date. Update it with `cmd update` in Terminal, then try again."
+        "Command Code is out of date. In Terminal, run: cmd update"
     );
 }
 

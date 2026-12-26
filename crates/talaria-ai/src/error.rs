@@ -37,10 +37,10 @@ impl Failure {
         let message = match self {
             Self::NotInstalled => format!("{who} is not installed here. Install it, then try again."),
             Self::SignedOut => {
-                format!("{who} is signed out. Run `{login}` in Terminal, then try again.")
+                format!("{who} is signed out. In Terminal, run: {login}")
             }
             Self::TokenRefused(file) => format!(
-                "The token in {file} was not accepted. Make a new one with `claude setup-token` and put it in that file."
+                "The token in {file} was not accepted. In Terminal, run: claude setup-token. Then put the new token in that file."
             ),
             Self::TokenFile(message) => message,
             Self::Folder => "The folder for this request is missing. Try again.".into(),
@@ -62,7 +62,7 @@ impl Failure {
                 "{who} cannot use the model it is set to. Choose a model for this connection in Settings."
             ),
             Self::OutOfDate(update) => format!(
-                "{who} is out of date. Update it with `{update}` in Terminal, then try again."
+                "{who} is out of date. In Terminal, run: {update}"
             ),
             Self::NothingThere => {
                 "There is nothing at that address. Check it ends with the version path, such as /v1."
