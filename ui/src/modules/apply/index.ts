@@ -245,7 +245,8 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
   const found = job
     ? actionsFor(job, context.drafts, context.onEngine)
     : { actions: [{ label: 'Close', main: true, close: true } as Action], drafts: [] };
-  const over = job && (job.row.stop === 'not_applying' || job.row.state === 'applied');
+  const over =
+    job && (job.row.state === 'applied' || (job.row.state === 'stopped' && !job.row.waits));
 
   return {
     title: summary ? summary.title || summary.site : 'Job',

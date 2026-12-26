@@ -170,6 +170,21 @@ describe('adding links', () => {
   });
 });
 
+describe('counting links', () => {
+  it('counts a link pasted twice once, whatever punctuation follows it', async () => {
+    const app = await inApply({}, 390);
+    await app.user.click(screen.getByRole('button', { name: /^(New|Add links)$/ }));
+    const menu = screen.queryByRole('menu') ?? screen.queryByRole('dialog', { name: 'New' });
+    if (menu) await app.user.click(within(menu).getByText('Add links'));
+    await screen.findByRole('dialog', { name: 'Add links' });
+    await app.user.type(
+      pane().getByRole('textbox', { name: 'Links' }),
+      '(https://a.example/1), then https://a.example/1.',
+    );
+    expect(button('Add 1 job')).toBeTruthy();
+  });
+});
+
 describe('the questions', () => {
   const questions = /^2 questions/;
 
@@ -229,6 +244,41 @@ describe('the questions', () => {
       { answers: [{ id: 'notice', value: '15 days', scope: 'profile' }] },
     ]);
     expect(pane().getByRole('radiogroup', { name: 'Can you move to Bengaluru?' })).toBeTruthy();
+  });
+
+  it('keeps the focus inside when what had it is answered and goes', async () => {
+    const app = await inApply();
+    await open(app, questions);
+    const notice = pane().getByRole('textbox', { name: /notice period/ });
+    await app.user.click(notice);
+    await app.user.keyboard('{Meta>}{Enter}{/Meta}');
+    await waitFor(() => expect(pane().queryByRole('textbox')).toBeNull());
+    await waitFor(() => expect(dialog().contains(document.activeElement)).toBe(true));
+  });
+
+  it('keeps the focus inside when a later read takes away what had it', async () => {
+    const app = await inApply();
+    await open(app, questions);
+    await app.user.click(pane().getByRole('textbox', { name: /notice period/ }));
+    app.engine.apply.act('answer', {
+      answers: [{ id: 'notice', value: '7 days', scope: 'profile' }],
+    });
+    app.engine.changed();
+    await waitFor(() => expect(pane().queryByRole('textbox')).toBeNull());
+    await waitFor(() => expect(dialog().contains(document.activeElement)).toBe(true));
+  });
+
+  it('offers to keep an answer for one company only when one company asks', async () => {
+    const app = await inApply();
+    await open(app, questions);
+    const scopes = (question: string) =>
+      [
+        ...pane()
+          .getByRole('combobox', { name: `Keep the answer to ${question}` })
+          .querySelectorAll('option'),
+      ].map((o) => o.textContent);
+    expect(scopes('What is your notice period?')).toEqual(['Your profile', 'This job only']);
+    expect(scopes('Can you move to Bengaluru?')).toContain('This company');
   });
 
   it('says so when nothing is answered', async () => {
@@ -481,6 +531,48 @@ describe('a job', () => {
     expect(dialog().textContent).toContain('Changes are off until your Mac answers.');
   });
 
+  it.each([
+    [/Design Engineer at Pinecrest/, 'The posting is closed', 'No longer taking applications'],
+    [/Data Engineer at Marlow/, 'It could not get through', 'The date field would not take a date'],
+  ])('says more under the heading of %s when there is more', async (name, heading, line) => {
+    await at(name);
+    const stands = within(pane().getByRole('region', { name: 'Where it stands' }));
+    expect(stands.getByRole('heading', { name: heading })).toBeTruthy();
+    expect(stands.getByText(line)).toBeTruthy();
+  });
+
+  it.each([
+    ['closed', 'The posting is closed'],
+    ['captcha', 'Asks for a captcha'],
+    ['unclear', 'Sent, but nothing confirms it'],
+    ['questions', '3 questions for you'],
+  ] as const)('does not say %s twice', async (stop, line) => {
+    const jobs = [applyJob({ id: 'a', stop, title: 'Tester', company: 'Acme', line })];
+    await at(/Tester at Acme/, { apply: { jobs } });
+    const stands = pane().getByRole('region', { name: 'Where it stands' });
+    expect(within(stands).queryByText(line, { selector: 'p:not(.sub)' })).toBeNull();
+  });
+
+  it.each([/Design Engineer at Pinecrest/, /API Engineer at Sable/, /Staff Engineer at Granite/])(
+    'that is over at %s offers no way to drop it again',
+    async (name) => {
+      await at(name);
+      expect(pane().queryByRole('button', { name: 'Not applying' })).toBeNull();
+    },
+  );
+
+  it('opened from Home to be reviewed keeps the focus inside once it is read', async () => {
+    const app = await renderApp({ modules: ['apply'] });
+    const release = app.engine.hold('module_query');
+    await app.user.click(waitingList().getByRole('button', { name: /^Review: / }));
+    await screen.findByRole('dialog');
+    await settle();
+    release();
+    await pane().findByRole('button', { name: 'Send application' });
+    await waitFor(() => expect(dialog().contains(document.activeElement)).toBe(true));
+    expect(document.activeElement).not.toBe(button('Send application'));
+  });
+
   it('gives way to the next once dealt with from Home', async () => {
     const app = await renderApp({ modules: ['apply'] });
     await app.user.click(waitingList().getByRole('button', { name: /^Review: / }));
@@ -650,6 +742,59 @@ describe('the settings', () => {
         { maxYears: 5, places: ['India'], remote: true, graduationYear: 2025 },
       ]),
     );
+  });
+
+  it('keeps the focus inside after a change takes away what had it', async () => {
+    const app = await settings();
+    const inside = () =>
+      screen.getByRole('dialog', { name: 'Settings' }).contains(document.activeElement);
+    await app.user.type(app.box.getByRole('textbox', { name: 'Marital status' }), 'Single{Enter}');
+    await waitFor(() =>
+      expect(app.box.queryByRole('textbox', { name: 'Marital status' })).toBeNull(),
+    );
+    await waitFor(() => expect(inside()).toBe(true));
+    await app.user.click(app.box.getByRole('button', { name: 'Add a fact' }));
+    await app.user.click(app.box.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(app.box.getByRole('button', { name: 'Add a fact' })),
+    );
+  });
+
+  it('says why a resume was refused beside the resumes, and moves to its name', async () => {
+    const app = await settings();
+    const file = new File(['just words'], 'Notes.pdf', { type: 'application/pdf' });
+    fireEvent.change(app.box.getByLabelText('Resume file'), { target: { files: [file] } });
+    const name = await app.box.findByRole('textbox', { name: 'Name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await app.user.click(app.box.getByRole('button', { name: 'Add resume' }));
+    const why = await app.box.findByRole('alert');
+    expect(why.textContent).toContain('That file is not a PDF.');
+    expect(why.closest('[data-set]')).toBe(name.closest('[data-set]'));
+  });
+
+  it('says why an import was refused beside its button', async () => {
+    const app = await settings();
+    const file = new File(['nonsense'], 'broken.json', { type: 'application/json' });
+    fireEvent.change(app.box.getByLabelText('Profile file'), { target: { files: [file] } });
+    const why = await app.box.findByRole('alert');
+    const button = app.box.getByRole('button', { name: 'Import a profile' });
+    expect(button.parentElement!.nextElementSibling).toBe(why);
+  });
+
+  it.each([
+    ['Year you graduated', '12', 'Enter a year, such as 2025.'],
+    ['Year you graduated', '99999999999999', 'Enter a year, such as 2025.'],
+    ['Most years of experience', 'three', 'Enter a number of years, such as 3.'],
+    ['Most years of experience', '500', 'Enter a number of years, such as 3.'],
+  ])('refuses %s of %s where it was typed', async (label, typed, message) => {
+    const app = await settings();
+    const field = app.box.getByRole('textbox', { name: label });
+    await app.user.clear(field);
+    await app.user.type(field, typed);
+    await app.user.tab();
+    expect(app.box.getByRole('alert').textContent).toBe(message);
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(named(app.engine, 'limits_save')).toEqual([]);
   });
 
   it('adds a PDF resume and says what it is for', async () => {

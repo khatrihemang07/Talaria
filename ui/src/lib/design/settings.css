@@ -61,6 +61,12 @@
   gap: 20px;
   scrollbar-gutter: stable;
 }
+/* A module's page stands its groups apart as the other pages do. */
+.pagebody {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
 .group {
   display: flex;
   flex-direction: column;

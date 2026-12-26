@@ -37,7 +37,8 @@
   async function done(id: string) {
     editing = null;
     await tick();
-    root?.querySelector<HTMLElement>(`[data-fact="${id}"]`)?.focus();
+    // A new fact has no row to go back to, so its button.
+    root?.querySelector<HTMLElement>(id ? `[data-fact="${id}"]` : '[data-add]')?.focus();
   }
 
   function settle(name: string, value: string) {
@@ -130,9 +131,10 @@
 
   {#if editing === ''}
     <div class="group">
-      <FactForm fact={null} {change} groups={names} done={() => (editing = null)} />
+      <FactForm fact={null} {change} groups={names} done={() => done('')} />
     </div>
   {:else}
-    <div class="actions"><button type="button" class="btn" disabled={change.off} onclick={() => (editing = '')}>Add a fact</button></div>
+    <div class="actions"><button type="button" class="btn" data-add disabled={change.off} onclick={() => (editing = '')}>Add a fact</button></div>
   {/if}
+  {#if change.refused}<p class="err" role="alert">{change.refused}</p>{/if}
 </div>

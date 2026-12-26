@@ -9,7 +9,7 @@
   import { picked, pickedDraft, pickKey, tellKey } from './stops';
   import type { ApplyJob } from './types';
   import { grow } from '../../shell/grow';
-  import { STATES, STOPS, when } from './words';
+  import { saysMore, STATES, STOPS, when } from './words';
 
   let {
     read,
@@ -25,6 +25,9 @@
   const keep = $derived(job ? picked(host.draft(pickKey(job.row.id))) : []);
   const tell = $derived(job ? (host.draft(tellKey(job.row.id)) ?? '') : '');
   const invalid = (field: string) => (host.problem?.field === field ? host.problem.message : '');
+
+  /** Applied, or stopped for good: there is nothing left to drop. */
+  const over = $derived(!!row && (row.state === 'applied' || (row.state === 'stopped' && !row.waits)));
 
   /** What to do about it, or what is going on. */
   const explain = $derived.by(() => {
@@ -80,7 +83,7 @@
 {:else}
   <section class="stopped" aria-label="Where it stands">
     <h3>{stop ? STOPS[stop] : STATES[row.state]}</h3>
-    {#if row.line}<p>{row.line}</p>{/if}
+    {#if saysMore(row.line)}<p>{row.line}</p>{/if}
     {#if explain}<p class="sub">{explain}</p>{/if}
     {#if row.state === 'queued' && job.review}<p class="sub">It will wait for you before it sends.</p>{/if}
   </section>
@@ -139,7 +142,7 @@
 
   <div class="actions more-actions">
     <button type="button" class="btn plain" onclick={copy}>Copy link</button>
-    {#if stop !== 'not_applying' && row.state !== 'applied' && !['review', 'trouble'].includes(stop ?? '')}
+    {#if !over && !['review', 'trouble'].includes(stop ?? '')}
       <button type="button" class="btn plain" disabled={host.off} onclick={() => host.run({ label: 'Not applying', act: () => acts.notApplying(row.id) })}>Not applying</button>
     {/if}
     <button type="button" class="btn plain" disabled={host.off} onclick={() => host.run({ label: 'Remove', act: () => acts.remove(row.id) })}>Remove</button>
