@@ -4,6 +4,7 @@ import type { IconName } from '../lib/design/icons';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
 import type { Searchable } from './search';
+import { SETTING } from './setting-names';
 import { settingsIndex } from './settings-index';
 import type { App } from './store.svelte';
 
@@ -194,6 +195,8 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     });
   }
   for (const s of settingsIndex(app)) {
+    // Already a command of its own, which goes further than showing the row.
+    if (s.name === SETTING.addDevice) continue;
     out.push({
       sec: 'Settings',
       label: s.name,

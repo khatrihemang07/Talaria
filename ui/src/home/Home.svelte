@@ -92,7 +92,7 @@
       {#each home.comingUp as c, i (i)}
         {#if c.item}
           {@const item = c.item}
-          <button type="button" class="up" aria-haspopup="dialog" onclick={() => open(item)}>
+          <button type="button" class="up" onclick={() => open(item)}>
             <span class="d">{shortDate(c.date)}</span><span class="t">{c.title}</span>
           </button>
         {:else}

@@ -72,14 +72,17 @@ describe('the devices list', () => {
   it('asks before removing, in other words for this device', async () => {
     const app = await devices({
       device: PHONE,
-      paired: [{ ...phone, current: true }, tablet],
+      paired: [
+        { ...phone, current: true },
+        { ...phone, id: 'd3', name: 'Sam’s other phone' },
+      ],
     });
-    await app.user.click(app.pane.getByRole('button', { name: 'Remove Sam’s iPad' }));
-    expect(dialog('Remove Sam’s iPad?').textContent).toContain(
+    await app.user.click(app.pane.getByRole('button', { name: 'Remove Sam’s other phone' }));
+    expect(dialog('Remove Sam’s other phone?').textContent).toContain(
       'It loses access at once. Its saved copy is erased the next time it tries to connect.',
     );
     await app.user.click(
-      within(dialog('Remove Sam’s iPad?')).getByRole('button', { name: 'Cancel' }),
+      within(dialog('Remove Sam’s other phone?')).getByRole('button', { name: 'Cancel' }),
     );
     expect(sent(app, 'device_remove')).toEqual([]);
 
@@ -92,6 +95,19 @@ describe('the devices list', () => {
     );
     expect(sent(app, 'device_remove')).toEqual([{ id: 'd1' }]);
     expect(dialog('Settings').textContent).toContain(MAC);
+  });
+
+  it('promises no erasing for a browser, which keeps no saved copy', async () => {
+    const app = await devices({ paired: [tablet] });
+    await app.user.click(app.pane.getByRole('button', { name: 'Remove Sam’s iPad' }));
+    const text = dialog('Remove Sam’s iPad?').textContent;
+    expect(text).toContain('It loses access at once.');
+    expect(text).not.toContain('saved copy');
+  });
+
+  it('gives the reason browser access is not working, in its row', async () => {
+    await devices({ browser: { enabled: true, state: 'not_installed' } });
+    expect(dialog('Settings').textContent).toContain('Tailscale is not installed on this Mac.');
   });
 
   it('turns browser access on and off', async () => {
@@ -177,7 +193,48 @@ describe('adding a device', () => {
   });
 });
 
+describe('focus in adding a device', () => {
+  const inDialog = () => dialog('Add a device').contains(document.activeElement);
+
+  it('stays in the dialog when the pressed button goes', async () => {
+    const app = await devices({ secondsLeft: 1 });
+    await add(app);
+    await waitFor(() => expect(adding().getByRole('button', { name: 'New code' })).toBeTruthy(), {
+      timeout: 2500,
+    });
+    await settle();
+    await app.user.click(adding().getByRole('button', { name: 'New code' }));
+    await waitFor(() => expect(adding().getByRole('img')).toBeTruthy());
+    expect(inDialog()).toBe(true);
+  });
+
+  it('returns to Add a device when it was opened from the command menu', async () => {
+    const app = await renderApp();
+    await settle();
+    await app.user.keyboard('/add a dev');
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(dialog('Add a device')).toBeTruthy());
+    await app.user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(dialog('Settings')).getByRole('button', { name: 'Add a device' }),
+      ),
+    );
+  });
+});
+
 describe('finding devices', () => {
+  it('lists Add a device once in the command menu', async () => {
+    const app = await renderApp();
+    await settle();
+    await app.user.keyboard('/add a device');
+    // Matched letters are marked one by one, so the words are read from the text.
+    const listed = screen
+      .getAllByRole('option')
+      .filter((o) => o.textContent?.includes('Add a device'));
+    expect(listed).toHaveLength(1);
+  });
+
   it('has search entries in Settings and commands', async () => {
     const app = await renderApp();
     await app.user.click(screen.getByRole('button', { name: 'Settings' }));

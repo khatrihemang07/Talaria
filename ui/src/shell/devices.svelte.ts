@@ -53,6 +53,12 @@ export class DevicesController {
     this.#known = new Set(this.view?.devices.map((d) => d.id));
     this.until = 0;
     this.#adding = this.app.open({ kind: 'adddevice' });
+    // Opened from the command menu there is nothing behind to go back to but this button.
+    const back = this.#adding.back;
+    this.#adding.returnFocus = () => {
+      const button = document.querySelector<HTMLElement>('[data-f="adddevice"]');
+      (button ?? back)?.focus({ preventScroll: true });
+    };
     await this.start(this.kind);
   }
 
@@ -90,7 +96,9 @@ export class DevicesController {
       `Remove ${device.name}?`,
       device.current
         ? 'This device loses access at once and its saved copy is erased. You can pair it again later.'
-        : 'It loses access at once. Its saved copy is erased the next time it tries to connect.',
+        : device.kind === 'browser'
+          ? 'It loses access at once.'
+          : 'It loses access at once. Its saved copy is erased the next time it tries to connect.',
       'Remove',
       () => void this.#remove(device.id),
     );

@@ -5,6 +5,7 @@
   import Switch from '../lib/design/Switch.svelte';
   import { whenSeen } from '../shell/dates';
   import { SETTING } from '../shell/setting-names';
+  import { PROBLEMS } from '../shell/tailscale';
   import { useApp } from '../shell/store.svelte';
   import Row from './Row.svelte';
 
@@ -24,7 +25,7 @@
     const b = view?.browser;
     if (!b?.enabled) return 'For an iPad or another computer. Needs Tailscale.';
     if (b.state === 'ready') return `Private address on your Tailscale network: ${b.address}`;
-    return 'Not working yet. Choose Add a device, then iPad or browser, to see why.';
+    return PROBLEMS[b.state][1];
   });
 
   function connect() {
@@ -78,7 +79,7 @@
         <b>{view.devices.length ? 'Add another device' : 'Use Talaria on your phone or iPad'}</b>
         <small>Devices see and change what is on {app.remote ? mac : 'this Mac'} while it is awake.</small>
       </div>
-      <button type="button" class="btn" class:primary={!view.devices.length} disabled={app.offline} onclick={() => devices.add()}>Add a device</button>
+      <button type="button" class="btn" class:primary={!view.devices.length} data-f="adddevice" disabled={app.offline} onclick={() => devices.add()}>Add a device</button>
     </div>
   </div>
   <div class="group">

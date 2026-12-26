@@ -158,6 +158,15 @@ body.is-phone .afilters select.field {
 .adddlg > * {
   flex: none;
 }
+/* Large text: the two kinds of device wrap, and nothing runs off the side. */
+.adddlg .seg {
+  flex-wrap: wrap;
+}
+.adddlg .seg button {
+  flex: 1 1 auto;
+  white-space: normal;
+  text-align: center;
+}
 .adddlg > .actions {
   position: sticky;
   bottom: -24px;

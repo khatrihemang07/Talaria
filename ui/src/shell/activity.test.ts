@@ -120,6 +120,12 @@ describe('the Activity page', () => {
     expect(screen.queryByRole('button', { name: /^Undo: Reply sent/ })).toBeNull();
   });
 
+  it('reads a row that opens something as a plain button, with its whole line', async () => {
+    await page();
+    const row = screen.getByRole('button', { name: /Reply sent.*Ada Vale.*10:12/ });
+    expect(row.hasAttribute('aria-haspopup')).toBe(false);
+  });
+
   it('opens an item', async () => {
     const app = await page();
     await app.user.click(screen.getByRole('button', { name: /^Reply sent/ }));
