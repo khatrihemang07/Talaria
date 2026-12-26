@@ -18,12 +18,12 @@ use crate::{AppError, Caller, ErrorCode, Note, Outcome};
 const NAME_LIMIT: usize = 60;
 const TEST_LIMIT: Duration = Duration::from_mins(1);
 
-fn note(title: &str, detail: impl Into<String>) -> Note {
+fn note(title: &str, detail: &str) -> Note {
     Note {
         kind: "ai".into(),
+        title: title.into(),
         // Cut, because it is stored before the name is checked.
-        title: title.chars().take(NAME_LIMIT).collect(),
-        detail: detail.into(),
+        detail: detail.chars().take(NAME_LIMIT).collect(),
         ..Note::default()
     }
 }
@@ -150,11 +150,11 @@ impl Engine {
         self.require_engine()?;
         let name = draft.name.trim();
         let how = if draft.id.is_some() {
-            "Changed"
+            "AI connection changed"
         } else {
-            "Added"
+            "AI connection added"
         };
-        self.recorded(caller, note(name, how), || {
+        self.recorded(caller, note(how, name), || {
             self.save_connection(draft, name)
         })?;
         Ok(self.ai_view())
@@ -276,7 +276,7 @@ impl Engine {
     pub fn ai_connection_remove(&self, caller: &Caller, id: &str) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let name = self.connection_name(id);
-        self.recorded_answering(caller, note(&name, "Removed"), || {
+        self.recorded_answering(caller, note("AI connection removed", &name), || {
             let _edit = self.ai.edits.lock().unwrap_or_else(PoisonError::into_inner);
             let (name, next) = {
                 let store = lock(&self.store);
@@ -366,7 +366,7 @@ impl Engine {
     pub fn ai_default_set(&self, caller: &Caller, id: &str) -> Result<AiView, AppError> {
         self.require_engine()?;
         let name = self.connection_name(id);
-        self.recorded(caller, note(&name, "Made the default"), || {
+        self.recorded(caller, note("Default AI connection changed", &name), || {
             let _edit = self.ai.edits.lock().unwrap_or_else(PoisonError::into_inner);
             let mut store = lock(&self.store);
             Book::read(&store).find(id)?;

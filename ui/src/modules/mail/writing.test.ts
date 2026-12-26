@@ -20,109 +20,121 @@ async function reply(options: FakeOptions = {}) {
   return { ...app, pane, field, button, acts };
 }
 
+const MINE = 'My own words';
+
 describe('a reply written by AI', () => {
   it('is not offered when Mail has no AI', async () => {
     const app = await reply();
     expect(app.pane.queryByRole('button', { name: 'Write with AI' })).toBeNull();
   });
 
-  it('is asked for in the chosen tone, fills the field and is not sent', async () => {
+  it('is asked for in the chosen tone, fills the field and is sent only by the user', async () => {
     const app = await reply({ mailAi: true });
     await app.user.click(app.pane.getByRole('radio', { name: 'Warm' }));
     await app.user.click(app.button('Write with AI'));
-    await waitFor(() => expect(app.button('Stop')).toBeTruthy());
-    expect(app.field().readOnly).toBe(true);
+    await waitFor(() => expect(app.pane.getByText('Writing a reply')).toBeTruthy());
     expect(app.acts()).toEqual([
       expect.objectContaining({ name: 'write_reply', input: { id: 'm1', tone: 'warm' } }),
     ]);
 
-    app.engine.wrote('m1', { state: 'done', tone: 'warm', text: 'Friday is lovely.' });
+    app.engine.wrote('m1', 'Friday is lovely.', 'warm');
     await waitFor(() => expect(app.field().value).toBe('Friday is lovely.'));
     expect(app.pane.getByText('Written by AI. Edit anything.')).toBeTruthy();
-    expect(app.button('Write again')).toBeTruthy();
+    expect(app.pane.getByText('Reply written').closest('[aria-live]')).toBeTruthy();
     expect(app.acts()).toHaveLength(1);
 
+    await app.user.type(app.field(), ' Ada');
     await app.user.click(app.button('Send reply'));
     await waitFor(() =>
       expect(app.acts()[1]).toMatchObject({
         name: 'reply',
-        input: { id: 'm1', text: 'Friday is lovely.' },
+        input: { id: 'm1', text: 'Friday is lovely. Ada' },
       }),
     );
   });
 
-  it('keeps what was typed so it can be brought back', async () => {
+  it('leaves what is there until it arrives, and then either can be used', async () => {
     const app = await reply({ mailAi: true });
-    await app.user.type(app.field(), 'My own words');
+    await app.user.type(app.field(), MINE);
     await app.user.click(app.button('Write with AI'));
     await waitFor(() => expect(app.button('Stop')).toBeTruthy());
-    app.engine.wrote('m1', { state: 'done', tone: 'neutral', text: 'Machine words' });
+    expect(app.field().value).toBe(MINE);
+    app.engine.wrote('m1', 'Machine words');
     await waitFor(() => expect(app.field().value).toBe('Machine words'));
-    await app.user.click(app.button('Bring back my text'));
-    expect(app.field().value).toBe('My own words');
-    expect(app.pane.queryByRole('button', { name: 'Bring back my text' })).toBeNull();
+
+    await app.user.click(app.button('Use my text'));
+    expect(app.field().value).toBe(MINE);
+    expect(app.pane.getByText('Your reply')).toBeTruthy();
+    await app.user.click(app.button('Use the AI reply'));
+    expect(app.field().value).toBe('Machine words');
   });
 
-  it('gives back each text that made way, latest first', async () => {
+  it('keeps the last reply and what was typed when stopped or failing', async () => {
     const app = await reply({ mailAi: true });
-    const written = async (text: string) => {
-      app.engine.wrote('m1', { state: 'done', tone: 'neutral', text });
-      await waitFor(() => expect(app.field().value).toBe(text));
-    };
-    await app.user.type(app.field(), 'My own words');
-    await app.user.click(app.button('Write with AI'));
-    await written('First');
-    await app.user.type(app.field(), ' edited');
+    await app.user.type(app.field(), MINE);
+    app.engine.wrote('m1', 'First');
+    await waitFor(() => expect(app.field().value).toBe('First'));
     await app.user.click(app.button('Write again'));
-    await written('Second');
-    await app.user.click(app.button('Bring back my text'));
-    expect(app.field().value).toBe('First edited');
-    await app.user.click(app.button('Bring back my text'));
-    expect(app.field().value).toBe('My own words');
-  });
-
-  it('still gives the text back once AI is gone', async () => {
-    const app = await reply({ mailAi: true });
-    await app.user.type(app.field(), 'My own words');
-    await app.user.click(app.button('Write with AI'));
-    app.engine.wrote('m1', { state: 'off' });
-    await waitFor(() => expect(app.button('Bring back my text')).toBeTruthy());
-    expect(app.pane.queryByRole('button', { name: 'Write with AI' })).toBeNull();
-  });
-
-  it('says AI wrote only what AI wrote', async () => {
-    const app = await reply({ mailAi: true, mailDraft: true });
-    app.engine.wrote('m1', { state: 'done', tone: 'warm', text: 'Friday is lovely.' });
-    await waitFor(() => expect(app.field().value).toBe('Friday is lovely.'));
-    expect(app.pane.getByText('Written by AI. Edit anything.')).toBeTruthy();
-    await app.user.click(app.pane.getByRole('radio', { name: 'Brief' }));
-    expect(app.field().value).toBe('Sample words');
-    expect(app.pane.getByText('Suggested reply. Edit anything.')).toBeTruthy();
-  });
-
-  it('is not sent before it is written', async () => {
-    const app = await reply({ mailAi: true, mailDraft: true });
-    await app.user.click(app.button('Write with AI'));
-    await waitFor(() => expect(app.button('Stop')).toBeTruthy());
-    await app.user.click(app.button('Send reply'));
-    expect(app.pane.getByText('Wait for the reply, or stop writing it.')).toBeTruthy();
-    expect(app.acts().map((a) => a.name)).toEqual(['write_reply']);
-  });
-
-  it('can be stopped', async () => {
-    const app = await reply({ mailAi: true });
-    await app.user.click(app.button('Write with AI'));
     await waitFor(() => expect(app.button('Stop')).toBeTruthy());
     await app.user.click(app.button('Stop'));
-    await waitFor(() => expect(app.button('Write with AI')).toBeTruthy());
-    expect(app.field().readOnly).toBe(false);
-  });
+    await waitFor(() => expect(app.button('Write again')).toBeTruthy());
+    expect(app.field().value).toBe('First');
 
-  it('says why it could not be written and can be tried again', async () => {
-    const app = await reply({ mailAi: true });
-    await app.user.click(app.button('Write with AI'));
-    app.engine.wrote('m1', { state: 'failed', reason: 'Claude has reached its usage limit.' });
+    app.engine.writing('m1', { state: 'failed', reason: 'Claude has reached its usage limit.' });
     await waitFor(() => expect(app.button('Try again')).toBeTruthy());
     expect(app.pane.getByText('Claude has reached its usage limit.')).toBeTruthy();
+    expect(app.field().value).toBe('First');
+    await app.user.click(app.button('Use my text'));
+    expect(app.field().value).toBe(MINE);
+  });
+
+  it('keeps an edited reply when asked for another', async () => {
+    const app = await reply({ mailAi: true });
+    app.engine.wrote('m1', 'First');
+    await waitFor(() => expect(app.field().value).toBe('First'));
+    await app.user.type(app.field(), ' edited');
+    await app.user.click(app.button('Write again'));
+    app.engine.wrote('m1', 'Second');
+    await waitFor(() => expect(app.field().value).toBe('Second'));
+    await app.user.click(app.button('Use my text'));
+    expect(app.field().value).toBe('First edited');
+  });
+
+  it('keeps the tone fixed while it writes, and says AI wrote only what it wrote', async () => {
+    const app = await reply({ mailAi: true, mailDraft: true });
+    expect(app.pane.getByText('Suggested reply. Edit anything.')).toBeTruthy();
+    await app.user.click(app.button('Write with AI'));
+    await waitFor(() => expect(app.button('Stop')).toBeTruthy());
+    expect(app.field().value).toBe('Sample words');
+    expect((app.pane.getByRole('radio', { name: 'Warm' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    app.engine.wrote('m1', 'Friday is lovely.');
+    await waitFor(() => expect(app.field().value).toBe('Friday is lovely.'));
+    await app.user.click(app.pane.getByRole('radio', { name: 'Brief' }));
+    expect(app.field().value).toBe('Friday is lovely.');
+    expect(app.pane.getByText('Written by AI. Edit anything.')).toBeTruthy();
+  });
+
+  it('keeps the keyboard on the same button throughout, and shows no message over it', async () => {
+    const app = await reply({ mailAi: true });
+    const button = app.button('Write with AI');
+    button.focus();
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(button.textContent?.trim()).toBe('Stop'));
+    expect(document.activeElement).toBe(button);
+    app.engine.wrote('m1', 'Done');
+    await waitFor(() => expect(button.textContent?.trim()).toBe('Write again'));
+    expect(document.activeElement).toBe(button);
+    expect(screen.queryByText(/Writing a reply to/)).toBeNull();
+  });
+
+  it('cannot be asked for once AI is gone, and what it wrote stays', async () => {
+    const app = await reply({ mailAi: true });
+    app.engine.wrote('m1', 'Friday is lovely.');
+    await waitFor(() => expect(app.button('Write again')).toBeTruthy());
+    app.engine.writing('m1', { state: 'off' });
+    await waitFor(() => expect(app.pane.queryByRole('button', { name: 'Write again' })).toBeNull());
+    expect(app.field().value).toBe('Friday is lovely.');
   });
 });

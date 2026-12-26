@@ -603,12 +603,12 @@ fn changes_are_in_activity_by_name_and_happen_once() {
     assert_eq!(
         w.activity(),
         entries(&[
-            ("Home server", "Removed"),
-            ("Home server", "Changed"),
+            ("AI connection removed", "Home server"),
+            ("AI connection changed", "Home server"),
             ("Writer settings", "AI changed"),
-            ("Home server", "Made the default"),
-            ("Home server", "Added"),
-            ("Claude", "Added"),
+            ("Default AI connection changed", "Home server"),
+            ("AI connection added", "Home server"),
+            ("AI connection added", "Claude"),
         ])
     );
     let seen = w.call("activity_page", Value::Null).to_string();
@@ -1029,7 +1029,10 @@ fn a_test_runs_on_its_own_and_only_once() {
     reply(&run, Reply::Answer("ready"));
     w.changes.recv_timeout(WAIT).unwrap();
     assert_eq!(w.status(&id), "working");
-    assert_eq!(w.activity(), entries(&[("Home server", "Added")]));
+    assert_eq!(
+        w.activity(),
+        entries(&[("AI connection added", "Home server")])
+    );
 
     for (said, why) in [
         (Reply::Answer("  "), "It gave an empty answer."),

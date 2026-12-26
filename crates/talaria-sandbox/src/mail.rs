@@ -94,6 +94,8 @@ struct MailDetail {
     needs_reply: bool,
     draft: Option<Draft>,
     writing: Writing,
+    /// The last reply AI wrote.
+    written: Option<Written>,
 }
 
 /// The same reply in each tone, and the tone to show first.
@@ -117,10 +119,17 @@ enum Writing {
     Ready,
     /// It is being written.
     Busy,
-    /// It is written.
-    Done { tone: Tone, text: String },
     /// It could not be written.
     Failed { reason: String },
+}
+
+#[derive(Clone, Serialize, Type)]
+#[specta(inline)]
+struct Written {
+    /// Grows with each reply asked for, so that a new one can be told from the last.
+    number: u32,
+    tone: Tone,
+    text: String,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, Type)]
@@ -160,11 +169,24 @@ struct WriteReplyInput {
     tone: Tone,
 }
 
-/// One reply asked of AI. The answer arrives on another thread.
+/// What was asked of AI for one mail. Answers arrive on another thread.
+#[derive(Default)]
 struct Asked {
-    number: u64,
+    /// The request being answered.
+    running: Option<u32>,
     stop: Option<AiStop>,
-    state: Writing,
+    /// Why the last one failed.
+    failed: Option<String>,
+    written: Option<Written>,
+}
+
+impl Asked {
+    fn end(&mut self) {
+        self.running = None;
+        if let Some(stop) = self.stop.take() {
+            stop.stop();
+        }
+    }
 }
 
 type Replies = Arc<Mutex<BTreeMap<&'static str, Asked>>>;
@@ -228,7 +250,7 @@ pub struct Mail {
     sent: Vec<u32>,
     journal: Journal<Before>,
     replies: Replies,
-    asked: u64,
+    asked: u32,
 }
 
 impl Default for Mail {
@@ -320,16 +342,23 @@ impl Mail {
                 },
             ),
             writing: self.writing(id),
+            written: held(&self.replies).get(id).and_then(|a| a.written.clone()),
         })
     }
 
     fn writing(&self, id: &str) -> Writing {
-        if let Some(asked) = held(&self.replies).get(id) {
-            return asked.state.clone();
-        }
-        match &self.ctx {
-            Some(ctx) if ctx.ai().ready().is_ok() => Writing::Ready,
-            _ => Writing::Off,
+        // Asked first: without AI there is nothing to try again.
+        let ready = matches!(&self.ctx, Some(ctx) if ctx.ai().ready().is_ok());
+        match held(&self.replies).get(id) {
+            Some(a) if a.running.is_some() => Writing::Busy,
+            _ if !ready => Writing::Off,
+            Some(Asked {
+                failed: Some(reason),
+                ..
+            }) => Writing::Failed {
+                reason: reason.clone(),
+            },
+            _ => Writing::Ready,
         }
     }
 
@@ -373,36 +402,41 @@ impl Mail {
         self.asked += 1;
         let number = self.asked;
         // Listed before asking, because the answer may come before `ask` returns.
-        held(&self.replies).insert(
-            id,
-            Asked {
-                number,
-                stop: None,
-                state: Writing::Busy,
-            },
-        );
+        {
+            let mut replies = held(&self.replies);
+            let asked = replies.entry(id).or_default();
+            asked.running = Some(number);
+            asked.failed = None;
+        }
         let (replies, told) = (self.replies.clone(), ctx.clone());
-        let asked = ctx.ai().ask(request, move |answer| {
-            if let Some(asked) = held(&replies).get_mut(id).filter(|a| a.number == number) {
-                asked.state = match answer {
-                    Ok(answer) => Writing::Done {
-                        tone,
-                        text: answer.text.trim().into(),
-                    },
-                    Err(e) => Writing::Failed { reason: e.message },
-                };
+        let stop = ctx.ai().ask(request, move |answer| {
+            if let Some(asked) = held(&replies)
+                .get_mut(id)
+                .filter(|a| a.running == Some(number))
+            {
+                asked.running = None;
+                asked.stop = None;
+                match answer {
+                    Ok(answer) => {
+                        asked.written = Some(Written {
+                            number,
+                            tone,
+                            text: answer.text.trim().into(),
+                        });
+                    }
+                    Err(e) => asked.failed = Some(e.message),
+                }
             }
             told.changed();
         });
-        match asked {
-            Ok(stop) => {
-                if let Some(asked) = held(&self.replies).get_mut(id) {
-                    asked.stop = Some(stop);
+        if let Some(asked) = held(&self.replies).get_mut(id) {
+            match stop {
+                Ok(stop) if asked.running.is_some() => asked.stop = Some(stop),
+                Ok(_) => {}
+                Err(e) => {
+                    asked.running = None;
+                    return Err(e);
                 }
-            }
-            Err(e) => {
-                held(&self.replies).remove(id);
-                return Err(e);
             }
         }
         Ok(Change {
@@ -414,15 +448,19 @@ impl Mail {
         })
     }
 
+    /// Stops a reply that nobody waits for any more.
+    fn dealt_with(&self, id: &str) {
+        if let Some(asked) = held(&self.replies).get_mut(id) {
+            asked.end();
+        }
+    }
+
     fn stop_writing(&mut self, id: &str) -> Result<Change, AppError> {
         let mail = self.find(id)?;
         let (from, subject) = (mail.from, mail.subject);
-        let mut replies = held(&self.replies);
-        if !matches!(replies.get(id), Some(a) if matches!(a.state, Writing::Busy)) {
-            return Err(AppError::validation("No reply is being written."));
-        }
-        if let Some(stop) = replies.remove(id).and_then(|asked| asked.stop) {
-            stop.stop();
+        match held(&self.replies).get_mut(id) {
+            Some(asked) if asked.running.is_some() => asked.end(),
+            _ => return Err(AppError::validation("No reply is being written.")),
         }
         Ok(Change {
             message: "Stopped writing.".into(),
@@ -676,9 +714,19 @@ impl Module for Mail {
 
     fn act(&mut self, name: &str, value: Value) -> Result<Change, AppError> {
         match name {
-            "reply" => self.reply(support::input(value)?),
-            "archive" => self.archive(&support::input::<MailIdInput>(value)?.id),
-            "no_reply_needed" => self.no_reply(&support::input::<MailIdInput>(value)?.id),
+            "reply" => {
+                let input: ReplyInput = support::input(value)?;
+                let id = input.id.clone();
+                self.reply(input).inspect(|_| self.dealt_with(&id))
+            }
+            "archive" => {
+                let MailIdInput { id } = support::input(value)?;
+                self.archive(&id).inspect(|_| self.dealt_with(&id))
+            }
+            "no_reply_needed" => {
+                let MailIdInput { id } = support::input(value)?;
+                self.no_reply(&id).inspect(|_| self.dealt_with(&id))
+            }
             "send" => self.send(support::input(value)?),
             "write_reply" => self.write_reply(support::input(value)?),
             "stop_writing" => self.stop_writing(&support::input::<MailIdInput>(value)?.id),

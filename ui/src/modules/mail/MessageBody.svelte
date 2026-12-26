@@ -2,65 +2,60 @@
   import type { BodyHost } from '../../lib/modules/types';
   import { grow } from '../../shell/grow';
   import Segmented from '../../lib/design/Segmented.svelte';
-  import { acts, type Message, type Tone } from './adapter';
-  import { suggested, toneOf, written } from './index';
+  import { acts, type Message } from './adapter';
+  import { replyTo } from './reply';
 
   let { message, show, host }: { message: Message; show: boolean; host: BodyHost } = $props();
-  const key = $derived(`mail:${message.id}`);
-  const toneKey = $derived(`mail:tone:${message.id}`);
-  const tone = $derived(toneOf(message, host.draft(toneKey)));
-  const value = $derived(host.draft(key) ?? suggested(message, tone));
+  const reply = $derived(replyTo(message, host.draft));
+  const writing = $derived(message.writing);
+  const busy = $derived(writing.state === 'busy');
   const TONES = [
     { value: 'brief', label: 'Brief' },
     { value: 'neutral', label: 'Neutral' },
     { value: 'warm', label: 'Warm' },
   ];
-
-  // Another tone rewrites the draft; what was typed comes back on Undo.
-  function rewrite(next: string) {
-    if (next === tone) return;
-    const was = tone;
-    const text = host.draft(key);
-    host.setDraft(toneKey, next);
-    host.setDraft(key, undefined);
-    if (text) {
-      host.notify('Draft rewritten.', () => {
-        host.setDraft(toneKey, was);
-        host.setDraft(key, text);
-      });
-    }
-  }
-  const field = $derived(`reply-${message.id}`);
-
-  const writing = $derived(message.writing);
-  const busy = $derived(writing.state === 'busy');
   const heading = $derived(
-    written(message, tone) !== undefined
+    reply.byAi
       ? 'Written by AI. Edit anything.'
-      : message.draft
+      : message.draft && reply.own === undefined
         ? 'Suggested reply. Edit anything.'
         : 'Your reply',
   );
-  // What was typed makes way for the new reply, and is kept until the mail is finished with. A
-  // message with Undo would not do: the next message takes its place.
-  const asideKey = $derived(`mail:aside:${message.id}`);
-  const aside = $derived<string[]>(JSON.parse(host.draft(asideKey) ?? '[]'));
-  const keepAside = (texts: string[]) =>
-    host.setDraft(asideKey, texts.length ? JSON.stringify(texts) : undefined);
-  function write() {
-    const text = host.draft(key);
-    if (text?.trim()) keepAside([...aside, text]);
-    host.setDraft(toneKey, tone);
-    host.setDraft(key, undefined);
-    host.clearProblem();
-    host.run({ label: 'Write with AI', stays: true, act: () => acts.writeReply(message.id, tone) });
+
+  // Another tone rewrites the suggested draft; what was typed comes back on Undo. What AI wrote
+  // stays until it is asked again.
+  function retone(next: string) {
+    const { tone: was, own, ownKey, toneKey, byAi } = reply;
+    if (next === was) return;
+    host.setDraft(toneKey, next);
+    if (byAi || !message.draft) return;
+    host.setDraft(ownKey, undefined);
+    if (own) {
+      host.notify('Draft rewritten.', () => {
+        host.setDraft(toneKey, was);
+        host.setDraft(ownKey, own);
+      });
+    }
   }
-  function bringBack() {
-    host.setDraft(key, aside.at(-1));
-    keepAside(aside.slice(0, -1));
+
+  function write() {
+    const { own, ownKey, edited, tone, toneKey } = reply;
+    // An edited AI reply is the user's own words by now.
+    if (own === undefined && edited !== undefined) host.setDraft(ownKey, edited);
+    host.setDraft(toneKey, tone);
+    host.run({
+      label: 'Write with AI',
+      stays: true,
+      quiet: true,
+      act: () => acts.writeReply(message.id, tone),
+    });
   }
   const stop = () =>
-    host.run({ label: 'Stop', stays: true, act: () => acts.stopWriting(message.id) });
+    host.run({ label: 'Stop', stays: true, quiet: true, act: () => acts.stopWriting(message.id) });
+  const swap = () =>
+    host.setDraft(reply.choiceKey, reply.byAi ? String(message.written?.number) : undefined);
+
+  const field = $derived(`reply-${message.id}`);
 </script>
 
 <div class="mailbody">
@@ -71,38 +66,37 @@
   <div class="draft">
     <div class="dh">
       <label class="label" for={field}>{heading}</label>
-      {#if message.draft || writing.state !== 'off'}<Segmented label="Draft tone" options={TONES} value={tone} onchange={rewrite} />{/if}
+      {#if message.draft || writing.state !== 'off'}<Segmented label="Draft tone" options={TONES} value={reply.tone} disabled={busy} onchange={retone} />{/if}
     </div>
+    {#if writing.state !== 'off' || message.written}
+      <!-- Above the text, which grows, and one button for writing and stopping, which keeps focus. -->
+      <div class="ask">
+        {#if writing.state !== 'off'}
+          <button type="button" class="btn" onclick={busy ? stop : write}>
+            {busy ? 'Stop' : writing.state === 'failed' ? 'Try again' : message.written ? 'Write again' : 'Write with AI'}
+          </button>
+        {/if}
+        {#if message.written && !busy && (!reply.byAi || reply.own !== undefined)}
+          <button type="button" class="btn" onclick={swap}>{reply.byAi ? 'Use my text' : 'Use the AI reply'}</button>
+        {/if}
+        <span aria-live="polite">
+          {#if busy}<span class="sub">Writing a reply</span>
+          {:else if writing.state === 'failed'}<span class="err">{writing.reason}</span>
+          {:else if reply.byAi}<span class="sub">Reply written</span>{/if}
+        </span>
+      </div>
+    {/if}
     <textarea
       class="field"
       rows="3"
       id={field}
-      {value}
-      readonly={busy}
-      use:grow={value}
+      value={reply.text}
+      use:grow={reply.text}
       aria-invalid={host.problem?.field === field || undefined}
       oninput={(e) => {
-        host.setDraft(key, e.currentTarget.value);
+        host.setDraft(reply.key, e.currentTarget.value);
         host.clearProblem();
       }}
     ></textarea>
-    {#if writing.state !== 'off' || aside.length}
-      <div class="ask">
-        {#if busy}
-          <button type="button" class="btn" onclick={stop}>Stop</button>
-        {:else}
-          {#if writing.state !== 'off'}<button type="button" class="btn" onclick={write}>
-            {writing.state === 'done' ? 'Write again' : writing.state === 'failed' ? 'Try again' : 'Write with AI'}
-          </button>{/if}
-          {#if aside.length}
-            <button type="button" class="btn" onclick={bringBack}>Bring back my text</button>
-          {/if}
-        {/if}
-        <span aria-live="polite">
-          {#if busy}<span class="sub">Writing a reply</span>
-          {:else if writing.state === 'failed'}<span class="err">{writing.reason}</span>{/if}
-        </span>
-      </div>
-    {/if}
   </div>
 {/if}

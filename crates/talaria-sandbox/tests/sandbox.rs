@@ -614,7 +614,8 @@ fn a_reply_is_written_by_ai_once_there_is_a_connection() {
     assert_eq!(writing(&engine)["state"], "ready");
     act(&engine, "mail", "write_reply", ask);
     let written = until_written(&engine, &changes);
-    assert_eq!(written["state"], "done");
+    assert_eq!(written["state"], "ready");
+    let written = &query(&engine, "mail", "read", json!({"id": "m1"}))["written"];
     assert_eq!(written["tone"], "warm");
     assert!(written["text"].as_str().unwrap().starts_with("Hello,"));
     assert_eq!(
@@ -641,6 +642,9 @@ fn a_reply_that_cannot_be_written_says_why_and_can_be_asked_for_again() {
         assert_eq!(failed["state"], "failed");
         assert!(failed["reason"].as_str().unwrap().contains("always fails"));
     }
+    let off = json!({"module": "mail", "choice": {"use": "off"}});
+    call(&engine, "ai_module_set", off);
+    assert_eq!(writing(&engine)["state"], "off", "nothing to try again");
 }
 
 #[test]
@@ -660,5 +664,23 @@ fn mail_stays_usable_while_a_reply_is_written_and_writing_can_be_stopped() {
     act(&engine, "mail", "archive", json!({"id": "m2"}));
     act(&engine, "mail", "stop_writing", json!({"id": "m1"}));
     assert_eq!(writing(&engine)["state"], "ready");
+
+    act(
+        &engine,
+        "mail",
+        "write_reply",
+        json!({"id": "m1", "tone": "warm"}),
+    );
+    act(
+        &engine,
+        "mail",
+        "reply",
+        json!({"id": "m1", "text": "On my way."}),
+    );
+    assert_eq!(
+        writing(&engine)["state"],
+        "ready",
+        "answered, so no longer written"
+    );
     engine.shutdown();
 }

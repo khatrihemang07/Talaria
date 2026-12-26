@@ -45,6 +45,7 @@ const message = (id: string, from: string, subject: string, draft: string | null
   draft: draft ? { tone: 'neutral', brief: draft, neutral: draft, warm: draft } : null,
   needsReply: true,
   writing: { state: 'off' },
+  written: null,
 });
 
 const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
@@ -606,8 +607,15 @@ export function fakeEngine(options: FakeOptions = {}) {
       connection(id).status = reason ? { state: 'failed', reason } : { state: 'working' };
       changed();
     },
-    /** AI has written a reply to a mail, or could not. */
-    wrote(id: string, writing: Message['writing']) {
+    /** AI has written a reply to a mail. */
+    wrote(id: string, text: string, tone: 'brief' | 'neutral' | 'warm' = 'neutral') {
+      const m = messages.find((x) => x.id === id)!;
+      m.written = { number: (m.written?.number ?? 0) + 1, tone, text };
+      m.writing = { state: 'ready' };
+      changed();
+    },
+    /** Where writing a reply stands. */
+    writing(id: string, writing: Message['writing']) {
       messages.find((m) => m.id === id)!.writing = writing;
       changed();
     },

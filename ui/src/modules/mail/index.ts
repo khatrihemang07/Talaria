@@ -4,9 +4,10 @@ import {
   type ItemContext,
   type ItemView,
 } from '../../lib/modules/types';
-import { acts, load, type MailData, type Message, type Tone } from './adapter';
+import { acts, load, type MailData, type Message } from './adapter';
 import Compose from './Compose.svelte';
 import MessageBody from './MessageBody.svelte';
+import { replyTo } from './reply';
 import { CONTRACT } from './types';
 
 const NEW = 'new:mail';
@@ -16,20 +17,6 @@ const EXAMPLES: Record<string, string> = {
   warm: 'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.',
 };
 
-/** The tone a mail is answered in until another is chosen: the one AI wrote in, if it did. */
-export const toneOf = (m: Message, chosen: string | undefined): Tone =>
-  (chosen as Tone | undefined) ??
-  (m.writing.state === 'done' ? m.writing.tone : (m.draft?.tone ?? 'neutral'));
-
-/** What AI wrote for a mail, if that is what is offered in the chosen tone. */
-export const written = (m: Message, tone: string | undefined): string | undefined =>
-  m.writing.state === 'done' && (!m.draft || toneOf(m, tone) === m.writing.tone)
-    ? m.writing.text
-    : undefined;
-
-/** The draft offered for a mail, in the chosen tone. */
-export const suggested = (m: Message, tone: string | undefined): string =>
-  written(m, tone) ?? m.draft?.[toneOf(m, tone)] ?? '';
 const row = (m: Message) => ({
   id: m.id,
   title: m.from,
@@ -69,21 +56,22 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
 }
 
 function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext): ItemView {
-  const key = `mail:${m.id}`;
   const replying = `mail:replying:${m.id}`;
-  const show = !m.replied && (wantsMain || !!m.draft || drafts.get(replying) !== undefined);
-  const text = () => drafts.get(key) ?? suggested(m, drafts.get(`mail:tone:${m.id}`));
+  const show =
+    !m.replied &&
+    (wantsMain ||
+      !!m.draft ||
+      !!m.written ||
+      m.writing.state === 'busy' ||
+      drafts.get(replying) !== undefined);
+  const text = () => replyTo(m, (key) => drafts.get(key)).text;
   const field = `reply-${m.id}`;
 
   const send: Action = {
     label: 'Send reply',
     style: 'primary',
     main: true,
-    check: () => {
-      if (m.writing.state === 'busy')
-        return { field, message: 'Wait for the reply, or stop writing it.' };
-      return text().trim() ? null : { field, message: 'Write a reply before sending.' };
-    },
+    check: () => (text().trim() ? null : { field, message: 'Write a reply before sending.' }),
     errorField: field,
     act: () => acts.reply(m.id, text()),
   };
@@ -109,7 +97,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     body: { component: MessageBody, props: { message: m, show } },
     actions: [show ? send : m.replied ? done : reply, archive, ...(m.needsReply ? [noReply] : [])],
     keys: { e: archive },
-    drafts: [key, replying, `mail:tone:${m.id}`, `mail:aside:${m.id}`],
+    drafts: [replying, ...replyTo(m, (key) => drafts.get(key)).keys],
     note: show ? `Sends from ${data.account}.` : '',
     hints: [show ? '⌘↵ send' : '↵ reply', 'E archive'],
     commands: [

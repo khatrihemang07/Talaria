@@ -18,7 +18,12 @@ export type MailDetail = {
 	neutral: string,
 	warm: string,
 } | null,
-	writing: { state: "off" } | { state: "ready" } | { state: "busy" } | { state: "done"; tone: "brief" | "neutral" | "warm"; text: string } | { state: "failed"; reason: string },
+	writing: { state: "off" } | { state: "ready" } | { state: "busy" } | { state: "failed"; reason: string },
+	written: {
+	number: number,
+	tone: "brief" | "neutral" | "warm",
+	text: string,
+} | null,
 };
 
 export type MailIdInput = {
@@ -78,4 +83,4 @@ export type MailActs = {
 	stop_writing: { input: MailIdInput };
 };
 
-export const CONTRACT = "559cb99ddec8";
+export const CONTRACT = "bf30573b9d2c";
