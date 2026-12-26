@@ -86,7 +86,7 @@
   {:else}
     <div class="codebox"><p class="sub" role="status">{devices.failed || 'Preparing a code'}</p></div>
   {/if}
-  <p class="sub">A paired device can do everything {app.remote ? app.engineName : 'this Mac'} can, until you remove it.</p>
+  <p class="sub">A paired device can do everything {app.isCompanion ? app.engineName : 'this Mac'} can, until you remove it.</p>
   <div class="actions">
     <button type="button" class="btn" onclick={() => app.close(layer)}>Cancel</button>
   </div>

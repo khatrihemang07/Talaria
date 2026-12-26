@@ -13,6 +13,7 @@ import type {
 } from '../lib/client/bindings';
 import { CONTRACT } from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
+import { DEFAULT_SETTINGS } from '../lib/client/defaults';
 import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
@@ -46,7 +47,7 @@ const RECHECK = 5000;
 
 export type Handled = { module: string; message: string; undo: UndoToken | null };
 
-/** Until the device has said what it is: the Mac that is its own engine, with nothing shown yet. */
+/** Until the device has said what it is: taken for an engine, so nothing is compared or kept. */
 const UNKNOWN: DeviceInfo = {
   platform: 'web',
   name: '',
@@ -71,18 +72,6 @@ type Reading = {
 
 const CHECKING = 'The connection dropped. Checking with your Mac.';
 
-const DEFAULTS: CoreSettings = {
-  theme: 'system',
-  scene: 'follow',
-  sidebarWidth: 232,
-  sidebarCollapsed: false,
-  figuresCollapsed: false,
-  figuresOrder: [],
-  figuresHidden: [],
-  menuBarIcon: false,
-  openAtLogin: false,
-};
-
 const SKELETON_AFTER = 300;
 export const phoneBelow = 700;
 export const tabletUpTo = 1100;
@@ -97,7 +86,7 @@ export class App {
   device = $state.raw<DeviceInfo>(UNKNOWN);
   engine = $state.raw<EngineInfo | null>(null);
   modules = $state.raw<ModuleInfo[]>([]);
-  settings = $state.raw<CoreSettings>(DEFAULTS);
+  settings = $state.raw<CoreSettings>(DEFAULT_SETTINGS);
   home = $state.raw<HomeView | null>(null);
   data = $state.raw<Record<string, unknown>>({});
   /** Modules whose own data could not be read, with the reason. */
@@ -294,14 +283,11 @@ export class App {
 
   /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
   async #showSaved(turn: number, error: unknown): Promise<boolean> {
-    if (!this.remote || (error as ApiError).code !== 'unreachable') return false;
+    if (!this.isCompanion || (error as ApiError).code !== 'unreachable') return false;
     let oldest = Date.now();
-    const read: Read = async (method, params) => {
-      const found = await this.client.saved(method, params);
-      if (!found) throw new ApiError('unreachable', 'Could not reach your Mac.');
-      oldest = Math.min(oldest, found.at);
-      return found.value;
-    };
+    const read = this.#savedReader((at) => {
+      oldest = Math.min(oldest, at);
+    });
     try {
       const got = await this.#gather(this.device, read, true);
       if (turn !== this.#refreshing) return true;
@@ -315,13 +301,32 @@ export class App {
   }
 
   /**
+   * Reads the saved copy. An answer read under a contract this interface does not speak is as
+   * good as none.
+   */
+  #savedReader(found?: (at: number) => void): Read {
+    return async (method, params) => {
+      const copy = await this.client.saved(method, params);
+      const spoken =
+        method === 'module_query'
+          ? this.ui((params as Api['module_query']['params']).module)?.contract
+          : CONTRACT;
+      if (!copy || copy.contract !== spoken) {
+        throw new ApiError('unreachable', 'Could not reach your Mac.');
+      }
+      found?.(copy.at);
+      return copy.value;
+    };
+  }
+
+  /**
    * Read the engine and its modules. A module this device does not understand is read from the
    * saved copy, and another core contract stops at the first answer.
    */
   async #gather(device: DeviceInfo, read: Read, fromSaved = false): Promise<Reading> {
     const engine = await read('engine_info', null);
-    const remote = device.role === 'companion';
-    if (remote && engine.contract !== CONTRACT) {
+    const companion = device.role === 'companion';
+    if (companion && engine.contract !== CONTRACT) {
       const settings = await read('settings_get', null).catch(() => this.settings);
       return { engine, modules: [], settings, home: null, data: {}, broken: {} };
     }
@@ -334,18 +339,14 @@ export class App {
     ]);
     const data: Record<string, unknown> = {};
     const broken: Record<string, string> = {};
-    const saved: Read = async (method, params) => {
-      const found = await this.client.saved(method, params);
-      if (!found) throw new ApiError('unreachable', 'Could not reach your Mac.');
-      return found.value;
-    };
+    const saved = this.#savedReader();
     await Promise.all(
       modules
         .filter((m) => m.status.state === 'on')
         .map(async (m) => {
           const ui = this.ui(m.id);
           if (!ui) return;
-          const differs = remote && m.contract !== ui.contract;
+          const differs = companion && m.contract !== ui.contract;
           const from = differs ? saved : read;
           try {
             data[m.id] = await ui.load((name, input = null) =>
@@ -382,12 +383,12 @@ export class App {
 
   /** The Mac speaks another core contract, so only the update message can be shown. */
   get outdated(): boolean {
-    return this.remote && !!this.engine && this.engine.contract !== CONTRACT;
+    return this.isCompanion && !!this.engine && this.engine.contract !== CONTRACT;
   }
   /** A module this device does not understand: its saved copy is read only. */
   locked(id: string): boolean {
     const info = this.info(id);
-    return this.remote && !!info && info.contract !== this.ui(id)?.contract;
+    return this.isCompanion && !!info && info.contract !== this.ui(id)?.contract;
   }
   updateLine(what: string): string {
     return updateLine(this.engine?.version ?? __VERSION__, __VERSION__, this.noun, what);
@@ -398,7 +399,7 @@ export class App {
   }
 
   get offlineReason(): string {
-    return this.remote ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
+    return this.isCompanion ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
   }
 
   /** There is nothing to show modules from: not connected, asking to be, or no engine at all. */
@@ -415,7 +416,7 @@ export class App {
   get noun(): string {
     return this.device.platform === 'android' ? 'phone' : 'device';
   }
-  get remote(): boolean {
+  get isCompanion(): boolean {
     return this.device.role === 'companion';
   }
   /** The Mac's name, as far as it is known. */

@@ -13,8 +13,8 @@
   const devices = app.devices;
   const unconnected = $derived(app.device.role === 'none' || app.device.role === 'samples');
   const view = $derived(devices.view);
-  const mac = $derived(app.remote ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
-  const link = $derived(app.offline ? 'Not answering.' : app.remote ? 'Connected.' : 'This device.');
+  const mac = $derived(app.isCompanion ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
+  const link = $derived(app.offline ? 'Not answering.' : app.isCompanion ? 'Connected.' : 'This device.');
 
   const seen = (d: PairedDevice) => {
     if (d.current) return 'This device';
@@ -77,7 +77,7 @@
     <div class="set" data-set={SETTING.addDevice}>
       <div class="l">
         <b>{view.devices.length ? 'Add another device' : 'Use Talaria on your phone or iPad'}</b>
-        <small>Devices see and change what is on {app.remote ? mac : 'this Mac'} while it is awake.</small>
+        <small>Devices see and change what is on {app.isCompanion ? mac : 'this Mac'} while it is awake.</small>
       </div>
       <button type="button" class="btn" class:primary={!view.devices.length} data-f="adddevice" disabled={app.offline} onclick={() => devices.add()}>Add a device</button>
     </div>

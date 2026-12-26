@@ -106,7 +106,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     key: '⌘,',
     run: () => app.openSettings(),
   });
-  if (!app.noEngine && (app.device.role === 'engine' || app.remote)) {
+  if (!app.noEngine && (app.device.role === 'engine' || app.isCompanion)) {
     out.push({
       sec: 'Devices',
       label: 'Add a device',

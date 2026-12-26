@@ -439,7 +439,15 @@ export function fakeEngine(options: FakeOptions = {}) {
       }
       const reply = structuredClone(answer(method, (params ?? {}) as Params));
       if (SAVED.includes(method)) {
-        copies.set(copyKey(method, params), { value: structuredClone(reply), at: Date.now() });
+        const asked = (params as { module?: string } | null)?.module;
+        copies.set(copyKey(method, params), {
+          value: structuredClone(reply),
+          at: Date.now(),
+          contract:
+            method === 'module_query'
+              ? modules.find((m) => m.id === asked)!.contract
+              : (options.engine?.contract ?? CONTRACT),
+        });
       }
       const at = gates.findIndex((g) => g.method === method);
       if (at >= 0) await gates.splice(at, 1)[0]!.open;
@@ -520,6 +528,12 @@ export function fakeEngine(options: FakeOptions = {}) {
     /** Drop what was saved of one method, as a saved copy that never held it. */
     forget(method: string) {
       for (const key of copies.keys()) if (key.startsWith(`${method} `)) copies.delete(key);
+    },
+    /** As if what is saved of one method had been read under another contract. */
+    savedUnder(method: string, contract: string) {
+      for (const [key, copy] of copies) {
+        if (key.startsWith(`${method} `)) copies.set(key, { ...copy, contract });
+      }
     },
     /** Answer again. */
     recover() {

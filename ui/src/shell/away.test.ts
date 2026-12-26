@@ -185,6 +185,55 @@ describe('another version on the Mac', () => {
     expect(screen.queryByRole('combobox', { name: 'Show' })).toBeNull();
   });
 
+  it('keeps showing the last copy this phone could read, also after a restart away', async () => {
+    const engine = fakeEngine({ device: PHONE, engine: { version: '0.2.0' } });
+    await renderApp({}, 390, engine);
+    engine.modules.find((m) => m.id === 'mail')!.contract = 'newer';
+    const before = engine.calls.length;
+    engine.changed();
+    await screen.findByText('Update Talaria on this phone to use Mail.');
+    const asked = engine.calls
+      .slice(before)
+      .filter((c) => c.method === 'module_query')
+      .map((c) => (c.params as { module: string }).module);
+    expect(asked).not.toContain('mail');
+
+    cleanup();
+    engine.drop();
+    const { user } = await renderApp({}, 390, engine);
+    expect(screen.getByText('Update Talaria on this phone to use Mail.')).toBeTruthy();
+    await go(user, 'Mail');
+    await user.click(screen.getByRole('button', { name: /Ada Vale/ }));
+    const item = dialog('Lunch on Friday?');
+    expect(text(item)).toContain('Hello, this is Ada Vale.');
+    expect(within(item).getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+  });
+
+  it('shows nothing of a module’s copy read under a contract it does not speak', async () => {
+    const engine = fakeEngine({ device: PHONE });
+    await renderApp({}, 390, engine);
+    cleanup();
+    engine.savedUnder('module_query', 'older');
+    engine.drop();
+    const { user } = await renderApp({}, 390, engine);
+    await go(user, 'Mail');
+    expect(screen.getByRole('heading', { name: 'Nothing saved for Mail' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Ada Vale, Lunch');
+  });
+
+  it('shows nothing of a saved answer read under another core contract', async () => {
+    const engine = fakeEngine({ device: PHONE });
+    await renderApp({}, 390, engine);
+    cleanup();
+    engine.savedUnder('home', 'older');
+    engine.drop();
+    await renderApp({}, 390, engine);
+    expect(screen.getByRole('heading', { name: 'Your Mac is not answering' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull();
+  });
+
   it.each([
     ['0.0.9', 'Update Talaria on your Mac to use Mail.'],
     ['0.1.0', 'The two versions of Talaria differ. Update the older one to use Mail.'],

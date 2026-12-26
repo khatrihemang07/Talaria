@@ -6,7 +6,7 @@
 
 {#if app.error}
   <div class="empty" role="alert">
-    {#if app.error.code === 'unreachable' && app.remote}
+    {#if app.error.code === 'unreachable' && app.isCompanion}
       <h2>Your Mac is not answering</h2>
       {#if app.device.platform === 'web'}
         <p>A browser keeps no saved copy, so there is nothing to show until it answers. Check that it is awake, that Talaria is open on it and that Tailscale is on.</p>
@@ -20,7 +20,7 @@
       <h2>Something went wrong</h2>
       <p>{app.error.message}</p>
     {/if}
-    <button type="button" class="btn primary" onclick={() => app.retry()}>{app.remote ? 'Try again' : 'Retry'}</button>
+    <button type="button" class="btn primary" onclick={() => app.retry()}>{app.isCompanion ? 'Try again' : 'Retry'}</button>
   </div>
 {:else if app.slow}
   <div role="status" aria-label="Loading">

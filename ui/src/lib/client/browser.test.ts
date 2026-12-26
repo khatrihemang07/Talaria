@@ -1,12 +1,19 @@
 /** The browser client, over a fake server that speaks the link's HTTP surface. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { browserTransport } from './browser';
+import bindings from './bindings.ts?raw';
+import { browserTransport, READS } from './browser';
 
 type Call = { url: string; body: { request?: string; method?: string; params?: unknown } | null };
 
 function server() {
   const calls: Call[] = [];
-  const state = { paired: true, lose: 0, pairTakes: 0 };
+  const state = {
+    paired: true,
+    lose: 0,
+    pairTakes: 0,
+    /** What the next calls get instead of an answer; `hang` never answers. */
+    next: [] as (Response | 'hang')[],
+  };
   let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
   const settings = { theme: 'light', scene: 'follow', sidebarWidth: 232 };
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
@@ -34,6 +41,13 @@ function server() {
         }),
       );
     }
+    const instead = state.next.shift();
+    if (instead === 'hang') {
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    }
+    if (instead) return instead;
     if (state.lose > 0) {
       state.lose -= 1;
       throw new TypeError('Failed to fetch');
@@ -183,6 +197,112 @@ describe('the browser client', () => {
 
     await transport.send('activity_page', {});
     expect(mac.calls.at(-1)!.body!.request).toBeUndefined();
+  });
+
+  /** A change in flight: what it came to, and the numbers it was asked under. */
+  async function changing() {
+    vi.useFakeTimers();
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    await transport.device();
+    const checking = vi.fn();
+    transport.onChecking!(checking);
+    const outcome: { value?: unknown; error?: unknown } = {};
+    const send = () =>
+      void transport.send('module_act', {}).then(
+        (value) => {
+          outcome.value = value;
+        },
+        (error) => {
+          outcome.error = error;
+        },
+      );
+    const numbers = () =>
+      mac.calls.filter((c) => c.body?.method === 'module_act').map((c) => c.body!.request);
+    return { mac, transport, checking, outcome, send, numbers };
+  }
+  const running = () => new Response('{}', { status: 202 });
+
+  it('keeps asking under the same number for as long as the Mac says it is still running', async () => {
+    const { mac, checking, outcome, send, numbers } = await changing();
+    mac.state.next = Array.from({ length: 40 }, running);
+    send();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(outcome).toEqual({});
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(outcome).toEqual({ value: { message: 'Done.' } });
+    expect(numbers()).toHaveLength(41);
+    expect(new Set(numbers()).size).toBe(1);
+    expect(checking).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an empty 502', () => new Response('', { status: 502 })],
+    ['a page', () => new Response('<!doctype html>', { status: 200 })],
+    ['an empty object with an error status', () => new Response('{}', { status: 500 })],
+    ['an empty answer', () => new Response('', { status: 200 })],
+    ['a 401 that is not the Mac’s', () => new Response('', { status: 401 })],
+  ])('takes %s for not having reached the Mac', async (_, answer) => {
+    const { mac, transport, outcome, send, numbers } = await changing();
+    mac.state.next = [answer()];
+    send();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(outcome).toEqual({ value: { message: 'Done.' } });
+    expect(numbers()).toHaveLength(2);
+    expect(numbers()[1]).toBe(numbers()[0]);
+    await expect(transport.device()).resolves.toMatchObject({ role: 'companion' });
+
+    mac.state.next = Array.from({ length: 100 }, answer);
+    delete outcome.value;
+    send();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(outcome).toMatchObject({ error: { code: 'unconfirmed' } });
+  });
+
+  it('never calls a slow change unconfirmed, nor says the connection dropped', async () => {
+    const { mac, checking, outcome, send, numbers } = await changing();
+    mac.state.next = ['hang', ...Array.from({ length: 30 }, running)];
+    send();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(outcome).toEqual({ value: { message: 'Done.' } });
+    expect(new Set(numbers()).size).toBe(1);
+    expect(checking).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'opening a used pairing link, signed in: %s, does not touch a session',
+    async (signedIn) => {
+      window.history.replaceState(null, '', '/pair#used');
+      const mac = server();
+      mac.state.paired = signedIn;
+      const transport = browserTransport(mac.fetcher);
+      expect(window.location.pathname).toBe('/');
+      await expect(transport.device()).resolves.toMatchObject({
+        role: signedIn ? 'companion' : 'none',
+      });
+      expect(mac.calls.filter((c) => c.url === '/pair')).toHaveLength(signedIn ? 0 : 1);
+      expect(transport.pairError!()).toBe(signedIn ? null : 'That is not the code on your Mac.');
+    },
+  );
+
+  it('places every method of the API among the reads or the changes', () => {
+    const api = bindings.slice(bindings.indexOf('export type Api = {'));
+    const methods = [...api.slice(0, api.indexOf('\n};')).matchAll(/^\t(\w+): \{/gm)].map(
+      (m) => m[1],
+    );
+    const changes = [
+      'module_set_enabled',
+      'settings_set',
+      'module_setting_set',
+      'module_data_remove',
+      'module_act',
+      'undo',
+      'device_pair_start',
+      'device_pair_cancel',
+      'device_remove',
+      'browser_access_set',
+    ];
+    expect([...READS, ...changes].sort()).toEqual(methods.sort());
   });
 
   it('passes on changes, and says when the stream has been silent for 25 s', async () => {

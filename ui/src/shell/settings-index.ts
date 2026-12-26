@@ -8,7 +8,7 @@ export function corePanes(app: App): Pane[] {
   const touch = app.device.platform === 'android';
   const full = !app.noEngine;
   // The Mac's own options: in its own window, and on whatever is connected to it.
-  const general = (app.host && app.mac) || (app.remote && full);
+  const general = (app.host && app.mac) || (app.isCompanion && full);
   return [
     ...(general ? [{ id: 'general', name: 'General' }] : []),
     { id: 'appearance', name: 'Appearance' },
@@ -36,7 +36,7 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
     appearance: [SETTING.theme, SETTING.light, ...(app.figureIds.length ? [SETTING.figures] : [])],
     engine: [SETTING.engine, SETTING.version, SETTING.dataFolder],
     devices:
-      app.device.role === 'engine' || app.remote
+      app.device.role === 'engine' || app.isCompanion
         ? [SETTING.addDevice, SETTING.browser]
         : [SETTING.yourMac],
     privacy: [SETTING.dataFolder],

@@ -45,7 +45,7 @@
   const sample = $derived.by(() => {
     if (app.device.role === 'samples') return 'Sample data on this phone';
     if (!app.engine?.sandbox) return null;
-    return app.remote ? 'Sample data from your Mac’s Sandbox' : 'Sample data';
+    return app.isCompanion ? 'Sample data from your Mac’s Sandbox' : 'Sample data';
   });
   const active = $derived(app.screen !== 'home' && app.places.includes(app.screen));
 
@@ -158,7 +158,7 @@
     >
       <div id="col">
         {#if ready}
-          {#if app.offline && app.remote}
+          {#if app.offline && app.isCompanion}
             <div class="banner" role="status">
               <span class="grow"><b>Your Mac is not answering.</b> Showing what was here {app.age}. Changes are off.</span>
               <div class="actions">
