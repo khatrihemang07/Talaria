@@ -237,8 +237,18 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_string()
 }
 
-fn pair(message: &Value) -> (String, String) {
-    (text(&message["id"]), text(&message["threadId"]))
+/// The id an answer names something by. One that names nothing tells nothing: it is taken as
+/// lost, so that nothing is believed to have happened by it.
+fn named(value: &Value) -> Result<String, Fault> {
+    value
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .map(Into::into)
+        .ok_or(Fault::Offline)
+}
+
+fn pair(message: &Value) -> Result<(String, String), Fault> {
+    Ok((named(&message["id"])?, named(&message["threadId"])?))
 }
 
 fn decode(data: &str) -> Option<Vec<u8>> {
@@ -354,8 +364,8 @@ impl Service for Google {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|t| text(&t["id"]))
-            .collect();
+            .map(|t| named(&t["id"]))
+            .collect::<Result<_, _>>()?;
         Ok((ids, answer["nextPageToken"].as_str().map(Into::into)))
     }
 
@@ -388,7 +398,7 @@ impl Service for Google {
             };
             for change in answer["history"].as_array().into_iter().flatten() {
                 for message in change["messages"].as_array().into_iter().flatten() {
-                    threads.push(text(&message["threadId"]));
+                    threads.push(named(&message["threadId"])?);
                 }
             }
             page = answer["nextPageToken"].as_str().map(Into::into);
@@ -422,7 +432,7 @@ impl Service for Google {
             message["threadId"] = json!(thread);
         }
         let draft = self.0.post("drafts", &json!({ "message": message }))?;
-        Ok((text(&draft["id"]), text(&draft["message"]["threadId"])))
+        Ok((named(&draft["id"])?, named(&draft["message"]["threadId"])?))
     }
 
     fn draft_find(
@@ -433,16 +443,17 @@ impl Service for Google {
         // Gmail's search lags, so the newest drafts are read instead.
         let answer = self.0.get("drafts?maxResults=50")?;
         for draft in answer["drafts"].as_array().into_iter().flatten() {
-            let its = text(&draft["message"]["threadId"]);
+            let its = named(&draft["message"]["threadId"])?;
             if thread.is_some_and(|t| t != its) {
                 continue;
             }
-            let path = format!("drafts/{}?format=metadata", percent(&text(&draft["id"])));
+            let id = named(&draft["id"])?;
+            let path = format!("drafts/{}?format=metadata", percent(&id));
             let Some(whole) = found(self.0.get(&path))? else {
                 continue;
             };
             if gmail::marked(&whole["message"], message_id) {
-                return Ok(Some((text(&draft["id"]), its)));
+                return Ok(Some((id, its)));
             }
         }
         Ok(None)
@@ -450,7 +461,7 @@ impl Service for Google {
 
     fn draft_send(&self, draft: &str) -> Result<Option<(String, String)>, Fault> {
         let sent = found(self.0.post("drafts/send", &json!({ "id": draft })))?;
-        Ok(sent.map(|message| pair(&message)))
+        sent.map(|message| pair(&message)).transpose()
     }
 
     fn draft_delete(&self, draft: &str) -> Result<(), Fault> {
@@ -478,7 +489,7 @@ impl Service for Google {
                 return Ok(None);
             };
             let mut messages = answer["messages"].as_array().into_iter().flatten();
-            return Ok(messages.find(|m| ours(m)).map(pair));
+            return messages.find(|m| ours(m)).map(pair).transpose();
         }
         // Gmail's search lags, so the newest sent mails are read instead.
         let answer = self.0.get("messages?labelIds=SENT&maxResults=25")?;
@@ -490,7 +501,7 @@ impl Service for Google {
             if let Some(whole) = found(self.0.get(&path))?
                 && ours(&whole)
             {
-                return Ok(Some(pair(&whole)));
+                return pair(&whole).map(Some);
             }
         }
         Ok(None)
