@@ -80,6 +80,30 @@ _Avoid_: Stats, metrics, widget
 The one lasting record of everything that changed in Talaria: what modules did, on their own or at the user's request, and changes to settings, modules and paired devices. Each entry says when, where and from which device, and can be undone where that is possible.
 _Avoid_: History, log, recent
 
+**Application**:
+One job the user asked Auto Apply to apply for, from its link to the company's confirmation.
+_Avoid_: Run, submission
+
+**Attempt**:
+One go at an application, by one AI session.
+_Avoid_: Retry, run, session
+
+**Stopped**:
+An application that is not going on by itself. It says why, and either waits for the user or is over.
+_Avoid_: Blocked, failed, stuck
+
+**Profile**:
+The facts about the user that forms are answered from, each kept once.
+_Avoid_: Answer bank, memory, knowledge
+
+**Limits**:
+What rules a posting out for the user: years of experience, places and graduation year.
+_Avoid_: Filters, preferences
+
+**Implied answer**:
+An answer the profile does not state, given because the resume supports it or because it is a sensible default. It is listed with its reason.
+_Avoid_: Guess, assumption
+
 **Sandbox**:
 The separate copy of Talaria filled with invented data, for trying the design and new modules without touching real data.
 _Avoid_: Demo, test mode, mock

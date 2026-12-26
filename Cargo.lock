@@ -3637,6 +3637,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "talaria-apply"
+version = "0.4.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "talaria-core",
+ "tempfile",
+]
+
+[[package]]
 name = "talaria-core"
 version = "0.4.0"
 dependencies = [
@@ -3699,6 +3714,7 @@ dependencies = [
  "specta",
  "specta-typescript",
  "talaria-ai",
+ "talaria-apply",
  "talaria-core",
  "talaria-link",
  "talaria-mail",

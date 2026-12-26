@@ -1,0 +1,165 @@
+//! The seam between the rules and the world.
+//!
+//! [`Desk`] holds the rules for one attempt: what may be answered, clicked and sent, and what is
+//! written down. [`Reach`] does the work, in a real browser with AI or in the Sandbox's invented
+//! one. Both kinds go through the same desk, so neither can pass a rule the other keeps.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use talaria_core::AppError;
+
+use crate::types::{ApplyBasis, ApplyStop};
+
+/// Asks work to stop. Clones share one flag.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Halt(Arc<AtomicBool>);
+
+impl Halt {
+    pub fn halt(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn halted(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// A job as the work needs it. `space` names its place in the browser.
+#[derive(Debug, Clone)]
+pub(crate) struct Brief {
+    pub job: String,
+    pub space: String,
+    pub link: String,
+    pub title: String,
+    pub company: String,
+    pub description: String,
+    /// The profile as lines of text: what may be answered from it.
+    pub profile: String,
+    /// The resume to send, and the text of it.
+    pub resume: Option<std::path::PathBuf>,
+    pub resume_text: String,
+    /// What the user said about this job, oldest first.
+    pub told: Vec<String>,
+    /// What earlier attempts did and where they ended.
+    pub before: Vec<String>,
+    /// Answers already given on this job, to fill again.
+    pub answered: Vec<(String, String)>,
+    pub review: bool,
+    /// The user has seen the filled form and wants it sent: change nothing and send.
+    pub approved: bool,
+    pub attempt: u32,
+}
+
+/// What a posting says, read before any form is touched.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Posting {
+    pub title: String,
+    pub company: String,
+    pub place: String,
+    pub remote: bool,
+    /// The least years of experience it asks for, with the sentence that says so.
+    pub years: Option<(u32, String)>,
+    /// The graduation years it takes, with the sentence that says so.
+    pub graduation: Option<(Vec<u32>, String)>,
+    pub closed: bool,
+    /// The company's own number for it.
+    pub number: Option<String>,
+    pub description: String,
+    /// The address the link led to.
+    pub address: String,
+}
+
+/// A page as it was read.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Seen {
+    pub address: String,
+    pub title: String,
+    pub text: String,
+    /// A picture of the whole page, as WebP.
+    pub picture: Vec<u8>,
+}
+
+/// One answer the agent wants to give.
+#[derive(Debug, Clone)]
+pub(crate) struct Proposed {
+    pub question: String,
+    pub options: Vec<String>,
+    pub many: bool,
+    pub required: bool,
+    /// None when the agent cannot answer truthfully.
+    pub value: Option<String>,
+    pub basis: ApplyBasis,
+    pub reason: Option<String>,
+    /// A box that was ticked because the page requires it.
+    pub consent: bool,
+}
+
+/// Whether a click may happen. A refusal says what to do instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Gate {
+    Go,
+    Refused(String),
+}
+
+/// How an attempt ended, as the agent states it. The desk checks each claim.
+#[derive(Debug, Clone)]
+pub(crate) enum Claim {
+    /// With the words on the page that say so.
+    Applied(String),
+    /// Nothing on the page says whether it went through.
+    Unclear(String),
+    Stopped(ApplyStop, String),
+}
+
+/// What the desk makes of a claim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Ruling {
+    /// It is written down; the session ends.
+    Over,
+    /// Not accepted: do this first.
+    NotYet(String),
+}
+
+/// A sign-in to type. Never printed: `Debug` is left out on purpose.
+#[derive(Clone)]
+pub(crate) struct Login {
+    pub username: String,
+    /// None when the site is signed in to with Google.
+    pub password: Option<String>,
+}
+
+/// The rules and the record of one attempt.
+pub(crate) trait Desk: Send + Sync {
+    /// Writes down a page before anything is done on it, and returns its number.
+    fn seen(&self, page: Seen) -> Result<u32, AppError>;
+    /// Writes down answers. Returns what is wrong with each one refused, or left for the user.
+    fn answer(&self, page: u32, proposed: Vec<Proposed>) -> Result<Vec<String>, AppError>;
+    /// Whether the button named `label` may be clicked. `last` when it sends the application.
+    /// When the answer to a last click is [`Gate::Go`], it is already written down as made.
+    fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError>;
+    /// Ends the attempt, if the claim holds.
+    fn end(&self, claim: Claim) -> Result<Ruling, AppError>;
+    /// The agent looked at a picture of the page.
+    fn looked(&self);
+    /// Something worth reading later. Never a password, a code or page text.
+    fn step(&self, text: &str, trouble: bool);
+    /// The saved sign-in for the page's address, if there is one.
+    fn login(&self, address: &str) -> Option<Login>;
+    /// The sign-in for a new account on that site, at least `length` long, saved before it is used.
+    fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError>;
+}
+
+/// Does the work. Never called with a lock held.
+pub(crate) trait Reach: Send + Sync {
+    /// What is missing before anything can run: the browser, AI.
+    fn missing(&self) -> Vec<crate::types::ApplyMissing>;
+    /// Opens the posting and reads it.
+    fn read(&self, brief: &Brief, halt: &Halt) -> Result<Posting, AppError>;
+    /// Makes one attempt and returns when its session is over. How it went is on the desk.
+    fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError>;
+    /// Shows the job's page to the user.
+    fn show(&self, space: &str) -> Result<(), AppError>;
+    /// Closes the job's page.
+    fn close(&self, space: &str);
+}
