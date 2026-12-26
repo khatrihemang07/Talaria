@@ -150,6 +150,11 @@ pub(crate) trait Desk: Send + Sync {
     fn step(&self, text: &str, trouble: bool);
     /// The saved sign-in for the page's address, if there is one.
     fn login(&self, address: &str) -> Option<Login>;
+    /// Why Mail could not be asked for a code, as the line of a job that stops for one; `None`
+    /// once it could.
+    fn no_code(&self, line: Option<&str>) {
+        let _ = line;
+    }
     /// The sign-in for a new account on that site, at least `length` long, saved before it is used.
     fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError>;
 }

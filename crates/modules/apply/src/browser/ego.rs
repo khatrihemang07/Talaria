@@ -124,6 +124,12 @@ impl Ego {
         Some(Self { program })
     }
 
+    /// A program of a test's own, standing for ego-browser.
+    #[cfg(test)]
+    pub(super) fn at(program: PathBuf) -> Self {
+        Self { program }
+    }
+
     /// Runs one round as `config` says. `folder` is private to this work: the script watches it
     /// for the word to stop.
     pub fn round(&self, mut config: Value, folder: &Path, halt: &Halt) -> Result<Out, AppError> {

@@ -94,7 +94,11 @@ impl Setup {
         match &self.world {
             World::Real(program) => crate::browser::reach(program.clone(), ctx.clone()),
             #[cfg(feature = "invented")]
-            World::Invented(invented) => Arc::new(invented.clone()),
+            World::Invented(invented) => Arc::new(crate::invented::Invented {
+                mails: Arc::new(ctx.clone()),
+                now: self.clock.now.clone(),
+                ..invented.clone()
+            }),
             #[cfg(test)]
             World::Given(reach) => reach.clone(),
         }

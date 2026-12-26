@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use talaria_core::AppError;
@@ -23,6 +23,7 @@ use super::ego::Ego;
 use super::serve::{Folder, Server};
 use super::snapshot::element;
 use super::{bounds, posting, resume_name};
+use crate::codes::{Link, Mail, Mails, Patience};
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Posting, Proposed, Ruling, Seen};
 
 const PASSWORD: &str = "Invented-pw@9x";
@@ -105,6 +106,7 @@ struct Told {
     steps: Vec<String>,
     looked: u32,
     new_logins: Vec<usize>,
+    no_code: Option<String>,
 }
 
 /// A desk with the few rules the work can run into.
@@ -180,6 +182,10 @@ impl Desk for Fake {
         }
         told.claims.push(format!("{claim:?}"));
         Ok(Ruling::Over)
+    }
+
+    fn no_code(&self, line: Option<&str>) {
+        self.told().no_code = line.map(str::to_owned);
     }
 
     fn looked(&self) {
@@ -887,4 +893,216 @@ fn a_session_is_kept_from_the_modules_folder() {
     ] {
         assert!(bounds.blocked.iter().any(|b| b == rule), "{rule}");
     }
+}
+
+/// Mail that hands over these, once.
+struct Post {
+    allowed: bool,
+    mails: Mutex<Vec<Mail>>,
+    since: Mutex<Vec<i64>>,
+}
+
+impl Mails for Post {
+    fn allowed(&self) -> bool {
+        self.allowed
+    }
+
+    fn newest(
+        &self,
+        site: &str,
+        since: i64,
+        _limit: Duration,
+        _halt: &Halt,
+    ) -> Result<Vec<Mail>, AppError> {
+        assert_eq!(site, "jobs.globex.example");
+        self.since.lock().unwrap().push(since);
+        Ok(std::mem::take(&mut self.mails.lock().unwrap()))
+    }
+}
+
+/// An attempt whose browser is a script: it notes what it was told and shows one page.
+struct Scripted {
+    work: Work,
+    desk: Arc<Fake>,
+    post: Arc<Post>,
+    folder: Folder,
+}
+
+impl Scripted {
+    fn new(allowed: bool, mails: Vec<Mail>) -> Self {
+        let folder = Folder::new().unwrap();
+        let program = folder.path().join("ego");
+        fs::write(
+            &program,
+            "#!/bin/sh\nhere=$(dirname \"$0\")\nIFS= read -r first\nprintf '%s\\n' \"$first\" >> \"$here/log\"\ncat > /dev/null\nprintf '__TALARIA__'\ncat \"$here/out.json\"\necho\n",
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let desk = Arc::new(Fake::default());
+        let post = Arc::new(Post {
+            allowed,
+            mails: Mutex::new(mails),
+            since: Mutex::default(),
+        });
+        let mut work = Work::new(
+            Ego::at(program),
+            desk.clone(),
+            Halt::default(),
+            brief("code", "https://jobs.globex.example/roles/1".into(), None),
+            folder.path().to_owned(),
+            None,
+        );
+        work.mails = post.clone();
+        work.patience = Patience {
+            total: Duration::ZERO,
+            every: Duration::ZERO,
+            ask: Duration::from_secs(1),
+        };
+        work.now = Arc::new(|| 5000);
+        work.since = 1000;
+        let scripted = Self {
+            work,
+            desk,
+            post,
+            folder,
+        };
+        scripted.shows("Enter the code we sent you", "textbox \"Code\" [ref=1]");
+        scripted
+    }
+
+    /// What the page is from now on.
+    fn shows(&self, text: &str, snapshot: &str) {
+        let out = json!({
+            "ok": true, "page": "p1", "title": "Check your mail", "text": text,
+            "url": "https://jobs.globex.example/check", "snapshot": snapshot,
+        });
+        fs::write(self.folder.path().join("out.json"), out.to_string()).unwrap();
+    }
+
+    fn run(&mut self, words: &[&str], input: &str) -> Reply {
+        let words: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
+        self.work.handle(&words, input)
+    }
+
+    /// Everything the browser was told.
+    fn log(&self) -> String {
+        fs::read_to_string(self.folder.path().join("log")).unwrap_or_default()
+    }
+}
+
+fn mailed(text: &str, link: Option<(&str, &str)>) -> Mail {
+    Mail {
+        sender: "no-reply@globex.example".into(),
+        subject: "Your account".into(),
+        at: 2000,
+        text: text.into(),
+        links: link
+            .into_iter()
+            .map(|(words, url)| Link {
+                words: words.into(),
+                url: url.into(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_code_from_mail_is_told_once_and_then_kept_out_of_everything() {
+    let mut hand = Scripted::new(true, vec![mailed("Your code is G-482913.", None)]);
+    let reply = hand.run(&["code"], "");
+    assert!(reply.ok, "{}", reply.text);
+    assert!(reply.text.starts_with("Code: G-482913\n"), "{}", reply.text);
+
+    hand.shows(
+        "You typed 482913. Wrong code G-482913?",
+        "textbox \"Code\" [ref=1]\n  text \"482913\"",
+    );
+    let page = hand.run(&["page"], "");
+    assert!(page.text.contains("(code)"), "{}", page.text);
+    let typed = hand.run(&["do"], r#"[{"ref":1,"act":"fill","value":"482913"}]"#);
+    let next = hand.run(
+        &["next", "1"],
+        r#"[{"question":"Verification code","answer":"482913","basis":"you","required":true}]"#,
+    );
+    let stopped = hand.run(&["stop", "stuck", "The code 482913 was refused"], "");
+    for reply in [&page, &typed, &next, &stopped] {
+        assert!(!reply.text.contains("482913"), "{}", reply.text);
+    }
+    let told = hand.desk.told();
+    let written = format!("{:?} {:?} {:?}", told.seen, told.steps, told.claims);
+    assert!(!written.contains("482913"), "{written}");
+    assert!(told.answers.is_empty());
+}
+
+#[test]
+fn a_link_from_mail_is_opened_here_and_never_told() {
+    let link = "https://globex.example/verify?t=Zq8vKp2mXw9rTb4nLc7d";
+    let mail = mailed("Hello", Some(("Verify your email", link)));
+    let mut hand = Scripted::new(true, vec![mail]);
+    // The page shows where it is, as pages do.
+    hand.shows(
+        "Verified. Token Zq8vKp2mXw9rTb4nLc7d",
+        &format!("link \"{link}\" [ref=1]"),
+    );
+    let reply = hand.run(&["code"], "");
+    assert!(reply.ok, "{}", reply.text);
+    assert!(reply.text.starts_with("opened\n"), "{}", reply.text);
+    assert!(!reply.text.contains("Zq8v"), "{}", reply.text);
+    let log = hand.log();
+    let opened = log.lines().last().unwrap();
+    assert!(opened.contains(&format!("\"link\":\"{link}\"")), "{opened}");
+    assert!(opened.contains("\"restart\":true"), "{opened}");
+    // What is written down of the pages from then on holds neither.
+    let before = hand.desk.told().seen.len();
+    hand.run(&["stop", "stuck", "Zq8vKp2mXw9rTb4nLc7d was refused"], "");
+    let told = hand.desk.told();
+    assert!(told.seen.len() > before);
+    let written = format!(
+        "{:?} {:?} {:?}",
+        &told.seen[before..],
+        told.steps,
+        told.claims
+    );
+    assert!(!written.contains("Zq8v"), "{written}");
+}
+
+#[test]
+fn without_the_link_it_says_so_and_the_job_is_told_why() {
+    let mut hand = Scripted::new(false, Vec::new());
+    let reply = hand.run(&["code"], "");
+    assert!(!reply.ok);
+    assert!(
+        reply.text.contains("Allow Auto Apply to get codes from Mail"),
+        "{}",
+        reply.text
+    );
+    assert!(reply.text.contains("stop code"), "{}", reply.text);
+    assert_eq!(
+        hand.desk.told().no_code.as_deref(),
+        Some("Allow Auto Apply to get codes from Mail, or enter it yourself")
+    );
+    assert!(hand.post.since.lock().unwrap().is_empty());
+}
+
+#[test]
+fn mail_is_counted_from_the_click_that_asked_for_the_code() {
+    let mut hand = Scripted::new(true, Vec::new());
+    hand.shows("Create your account", "button \"Continue\" [ref=2]");
+    assert!(hand.run(&["next", "2"], "[]").ok);
+    let reply = hand.run(&["code"], "");
+    assert!(!reply.ok);
+    assert!(reply.text.starts_with("No mail"), "{}", reply.text);
+    assert_eq!(*hand.post.since.lock().unwrap(), [5000]);
+}
+
+#[test]
+fn a_new_password_is_typed_where_there_is_no_email_box() {
+    let mut hand = Scripted::new(true, Vec::new());
+    hand.shows("Set a new password", "textbox \"New\" [ref=3]\ntextbox \"Again\" [ref=4]");
+    let reply = hand.run(&["sign-up", "-", "3", "4"], "");
+    assert!(reply.ok, "{}", reply.text);
+    let log = hand.log();
+    let typed = log.lines().last().unwrap();
+    assert_eq!(typed.matches("\"secret\":true").count(), 2, "{typed}");
+    assert!(!typed.contains("sam@example.com"), "{typed}");
 }

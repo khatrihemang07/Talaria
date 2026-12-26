@@ -1391,3 +1391,20 @@ fn an_answer_of_the_users_is_not_lost_when_the_agent_offers_another() {
     assert_eq!(world.job(&id)["answers"][0]["value"], "Sammy");
     assert_eq!(world.job(&id)["open"], json!([]));
 }
+
+#[test]
+fn a_job_stopped_for_a_code_says_what_to_do_when_mail_could_not_be_asked() {
+    let world = World::ready();
+    let line = "Allow Auto Apply to get codes from Mail, or enter it yourself";
+    world.attempt(move |brief, desk, _| {
+        page(desk, "Enter the code we sent you");
+        desk.no_code(brief.link.ends_with("one").then_some(line));
+        desk.end(Claim::Stopped(ApplyStop::Code, "a code".into()))
+            .unwrap();
+    });
+    let without = world.add("globex", "one");
+    let asked = world.add("initech", "two");
+    world.run();
+    assert_eq!(world.over(&without)["row"]["line"], line);
+    assert_eq!(world.over(&asked)["row"]["line"], "Asks for a code from your mail");
+}
