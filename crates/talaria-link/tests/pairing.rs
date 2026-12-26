@@ -498,6 +498,7 @@ fn a_port_taken_for_a_moment_is_not_held_against_the_usual_one() {
     );
     phone.companion.unpair();
     mac.wait(|v| v["devices"] == json!([]));
+    mac.wait_closed(u16::try_from(other.as_u64().unwrap()).unwrap());
     drop(taken);
     mac.restart();
     assert_eq!(stored(&mac), Value::Null);

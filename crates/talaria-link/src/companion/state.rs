@@ -14,6 +14,10 @@ const FILE: &str = "companion.json";
 pub(crate) struct Kept {
     /// The engine's key, in hex; absent when not paired.
     pub engine_key: Option<String>,
+    /// What the engine calls this device.
+    pub device_id: Option<String>,
+    /// Set while this device's own request to be removed is out.
+    pub leaving: bool,
     pub engine_name: Option<String>,
     pub addresses: Vec<String>,
     pub port: u16,

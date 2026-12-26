@@ -40,6 +40,7 @@ pub fn pace() -> Pace {
         backoff: vec![ms(50), ms(100)],
         backoff_steady: ms(200),
         unread: ms(5000),
+        told_grace: ms(300),
         idle: ms(5000),
         last_seen_every: ms(0),
         command: ms(1000),

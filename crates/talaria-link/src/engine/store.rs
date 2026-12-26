@@ -36,8 +36,8 @@ pub(crate) struct Device {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Removed {
     key: String,
-    /// Whether the device has had the answer saying so.
-    told: bool,
+    /// When the device was first sent the answer saying so, in milliseconds since 1970.
+    told_at: Option<u64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -118,19 +118,21 @@ impl Store {
         self.contents.removed.iter().any(|r| r.key == key)
     }
 
-    /// Whether a removed device has yet to hear of it.
-    pub(crate) fn has_untold(&self) -> bool {
-        self.contents.removed.iter().any(|r| !r.told)
+    /// Whether a removed device has yet to hear of it, or was told less than `grace` ago and
+    /// may not have received the answer.
+    pub(crate) fn has_waiting(&self, now: u64, grace: u64) -> bool {
+        let mut removed = self.contents.removed.iter();
+        removed.any(|r| r.told_at.is_none_or(|at| now < at.saturating_add(grace)))
     }
 
-    /// Notes that a removed device has heard. Whether that was news.
-    pub(crate) fn told(&mut self, key: &PublicKey) -> bool {
+    /// Notes that a removed device has been sent the answer. Whether that was the first time.
+    pub(crate) fn told(&mut self, key: &PublicKey, now: u64) -> bool {
         let key = key.to_hex();
         let untold = self.contents.removed.iter_mut().find(|r| r.key == key);
-        let Some(removed) = untold.filter(|r| !r.told) else {
+        let Some(removed) = untold.filter(|r| r.told_at.is_none()) else {
             return false;
         };
-        removed.told = true;
+        removed.told_at = Some(now);
         // At worst it is told once more after a restart.
         let _ = self.save();
         true
@@ -170,10 +172,14 @@ impl Store {
             return Err(AppError::not_found("That device is no longer paired."));
         };
         if let Some(key) = self.contents.devices.remove(at).key {
-            self.contents.removed.push(Removed { key, told: false });
+            self.contents.removed.push(Removed { key, told_at: None });
             // Those that have heard are forgotten first.
             while self.contents.removed.len() > REMEMBERED {
-                let oldest = self.contents.removed.iter().position(|r| r.told);
+                let oldest = self
+                    .contents
+                    .removed
+                    .iter()
+                    .position(|r| r.told_at.is_some());
                 self.contents.removed.remove(oldest.unwrap_or(0));
             }
         }

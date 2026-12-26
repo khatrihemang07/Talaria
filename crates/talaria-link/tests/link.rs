@@ -551,3 +551,54 @@ fn a_change_that_is_only_slow_is_not_said_to_be_checked() {
     call.join().unwrap().unwrap();
     assert!(checked.recv_timeout(Duration::from_millis(200)).is_err());
 }
+
+#[test]
+fn a_removal_whose_answer_is_lost_is_heard_at_the_next_asking() {
+    let mut pace_of_mac = pace();
+    pace_of_mac.told_grace = Duration::from_secs(2);
+    let mac = Mac::with(MacSetup {
+        pace: pace_of_mac,
+        ..MacSetup::default()
+    });
+    let (phone, proxy) = through_a_proxy(&mac, pace());
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+    let id = mac.device_id("Sam's phone");
+    let dir = phone.close();
+    mac.wait(|v| v["devices"][0]["connected"] == false);
+    mac.call("device_remove", json!({ "id": id })).unwrap();
+
+    proxy.lose_first_answer();
+    let phone = Phone::opened(dir);
+    phone.wait("removal", |c| c.status().removed);
+    assert_eq!(proxy.cut(), 1, "the first answer was not lost");
+}
+
+#[test]
+fn a_removal_the_phone_asked_for_is_not_announced_to_it() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let _other = Phone::paired(&mac);
+    let own = |phone: &Phone| {
+        let view = phone.call("devices_list", Value::Null).unwrap();
+        let all = view["devices"].as_array().unwrap();
+        all.iter().find(|d| d["current"] == true).unwrap()["id"].clone()
+    };
+    phone.list().unwrap();
+    let view = phone
+        .call("device_remove", json!({ "id": own(&phone) }))
+        .unwrap();
+    assert_eq!(view["devices"], json!([]));
+    let status = phone.companion.status();
+    assert!(!status.paired && !status.removed, "{status:?}");
+    assert!(!phone.dir.path().join("saved").exists());
+
+    // One made on the Mac is announced, until the phone is paired again.
+    let (link, _) = mac.show_code();
+    phone.companion.pair_link(&link).unwrap();
+    mac.call("device_remove", json!({ "id": own(&phone) }))
+        .unwrap();
+    phone.wait("removal", |c| c.status().removed);
+    let (link, _) = mac.show_code();
+    let status = phone.companion.pair_link(&link).unwrap();
+    assert!(status.paired && !status.removed);
+}

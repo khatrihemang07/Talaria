@@ -89,12 +89,12 @@ Ports (app, browser, https): real 47411, 47412, 47413; Sandbox 47421, 47422, 474
 HTTP/1.1 through `hyper`. TLS 1.3 only (`rustls`, `ring`). Both sides show a self-signed Ed25519 certificate and check only the key. An unknown client key is let in only while an Android code is showing, and then only to `/hello` and `/pair`. Limits: body 1 MB in, 16 MB out; header 16 KB; 64 connections; 10 s to finish a request's head and body.
 
 - `GET /hello` -> `{ product: "talaria", protocol: 1, sandbox, version, contract, name, boot, addresses }`. This shape never changes. `boot` is new at each launch.
-- `POST /call` `{ request?, method, params }` -> 200 result, or 4xx/5xx `AppError`. 401 `not_paired` for a removed device.
+- `POST /call` `{ request?, method, params }` -> 200 result, or 4xx/5xx `AppError`. 401 `not_paired` for a removed device. 202 `{}` when the change with this request number is still running: the companion asks again shortly, for as long as it is told so.
 - `GET /changes`: `text/event-stream`. `event: changed`, `event: removed`, and a comment every 10 s. The companion gives up after 25 s of silence.
 
 The companion alone connects. It tries every known address at once and keeps the first that completes TLS with the pinned key, retries with backoff while in the foreground, drops pooled connections on resume and on a network change, and replaces its address list from `/hello` on each connect. Addresses given out: private IPv4, Tailscale's, and `<LocalHostName>.local`; never VM, container or other VPN interfaces.
 
-Changes carry a request number (128 random bits, hex). When an answer is lost the companion sends the same number again for up to 30 s, then returns `unconfirmed`. Reads are simply retried once.
+Changes carry a request number (128 random bits, hex). When an answer is lost or slow the companion sends the same number again, and returns `unconfirmed` only after 30 s without reaching the engine. An answer of 202 counts as reaching it. Reads are simply retried once.
 
 ### Pairing
 
@@ -102,11 +102,15 @@ The QR for Android holds `talaria://pair?v=1&s=<0|1 sandbox>&k=<key hex>&p=<port
 
 One exchange for Android, QR or typed: SPAKE2, password = secret or the 8 digits, then an HMAC each way over the transcript, which includes both TLS keys. With a QR the pinned key is also checked in TLS before anything is sent. Then names are swapped and both sides store the other. Compare Mnemora `crates/sync/src/pair/proto.rs`.
 
-A browser sends `{ secret }` or `{ code }` to `POST /pair` over the Tailscale address and gets a 256-bit token in a cookie: `Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age` 400 days, renewed on use. Only its SHA-256 is stored.
+A browser sends `{ secret }` or `{ code }` to `POST /pair` over the Tailscale address and may add `touch: true` when its screen is touched (an iPad's Safari calls itself a Mac, and is then named an iPad). It gets a 256-bit token in a cookie: `Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age` 400 days, renewed on use. Only its SHA-256 is stored.
 
 Every wrong try counts, whichever way it came; the third ends the code. Sandbox and real refuse each other with a sentence saying so.
 
 Stored on the Mac: `devices.json` and `link-key.pk8`, both mode 0600, written to a temporary file and renamed. `lastSeen` is stored at most once a minute.
+
+### Removal
+
+A companion erases what it keeps when the engine answers it with 401, not on `event: removed` alone: the event makes it ask again at once. The app listener keeps running until each removed Android device has been sent that 401, and for 60 s after, so a lost answer is asked for again. A removal the companion asked for itself (`device_remove` of its own id, or unpairing) leaves no "removed" notice, and pairing again clears an earlier one. The engine gives the companion its id in the last pairing answer.
 
 ### Browsers
 

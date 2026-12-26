@@ -18,7 +18,7 @@ use hyper::{Method, StatusCode};
 use rustls::ClientConfig;
 use serde::Serialize;
 use serde_json::{Value, json};
-use talaria_core::{AppError, ErrorCode};
+use talaria_core::{AppError, BrowserAccess, BrowserState, DevicesView, ErrorCode};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, watch};
 
@@ -146,6 +146,19 @@ fn unconfirmed() -> AppError {
 
 fn stopped() -> AppError {
     AppError::new(ErrorCode::Internal, "Talaria could not reach for your Mac.")
+}
+
+/// What a device that has just left sees of the engine's devices: nothing.
+fn no_devices() -> DevicesView {
+    DevicesView {
+        devices: Vec::new(),
+        pairing: None,
+        browser: BrowserAccess {
+            enabled: false,
+            state: BrowserState::Off,
+            address: None,
+        },
+    }
 }
 
 fn now_millis() -> u64 {
@@ -279,6 +292,15 @@ impl Inner {
         }
     }
 
+    /// Remembers that the removal to come is one this device asked for, also over a restart.
+    fn set_leaving(&self, leaving: bool) {
+        let mut state = self.state();
+        if state.kept.engine_key.is_some() {
+            state.kept.leaving = leaving;
+            let _ = state.kept.save(&self.dir);
+        }
+    }
+
     /// The engine said this device was removed.
     fn removed(&self, pairing: u64) {
         {
@@ -286,10 +308,15 @@ impl Inner {
             if state.pairing != pairing {
                 return;
             }
-            let kept = Kept {
-                engine_name: state.kept.engine_name.clone(),
-                removed: true,
-                ..Kept::default()
+            // Only a removal made elsewhere is something to tell the person.
+            let kept = if state.kept.leaving {
+                Kept::default()
+            } else {
+                Kept {
+                    engine_name: state.kept.engine_name.clone(),
+                    removed: true,
+                    ..Kept::default()
+                }
             };
             self.forget(&mut state, kept);
         }
@@ -351,7 +378,31 @@ impl Inner {
         answer
     }
 
+    /// A call from the host. One asking for this device's own removal is answered by being
+    /// turned away, which is then success.
     async fn call(&self, method: String, params: Value) -> Result<Value, AppError> {
+        let id = self.state().kept.device_id.clone();
+        let own =
+            method == "device_remove" && id.is_some() && params["id"].as_str() == id.as_deref();
+        if !own {
+            return self.ask_engine(method, params).await;
+        }
+        self.set_leaving(true);
+        match self.ask_engine(method, params).await {
+            Err(e) if e.code == ErrorCode::NotPaired => {
+                serde_json::to_value(no_devices()).map_err(|_| stopped())
+            }
+            Err(e) => {
+                if e.code != ErrorCode::Unconfirmed {
+                    self.set_leaving(false);
+                }
+                Err(e)
+            }
+            answered => answered,
+        }
+    }
+
+    async fn ask_engine(&self, method: String, params: Value) -> Result<Value, AppError> {
         let first = self.link()?;
         let changing = !READS.contains(&method.as_str());
         let request = if changing {
@@ -591,6 +642,7 @@ impl Inner {
             let mut state = self.state();
             let kept = Kept {
                 engine_key: Some(paired.key.to_hex()),
+                device_id: paired.id,
                 engine_name: Some(paired.name),
                 addresses: paired.addresses,
                 port: paired.port,
@@ -738,6 +790,7 @@ impl Companion {
                 me["id"].as_str().map(str::to_owned)
             });
             if let Some(id) = id {
+                self.inner.set_leaving(true);
                 let inner = self.inner.clone();
                 let _ = self.wait(async move {
                     let call = json!({ "method": "device_remove", "params": { "id": id } });

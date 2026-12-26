@@ -192,6 +192,11 @@ impl Link {
             config,
         });
         inner.reconcile(&mut inner.state());
+        // Any told just before Talaria quit still have their time.
+        let grace = inner.told_grace();
+        if inner.state().store.has_waiting(now_millis(), grace) {
+            inner.reconcile_after_grace();
+        }
         // Tailscale can take a while to answer; the app does not wait for it to open.
         let browsers = inner.clone();
         inner
@@ -285,6 +290,12 @@ struct SetAccess {
 #[serde(deny_unknown_fields)]
 struct Nothing {}
 
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -332,14 +343,32 @@ impl Inner {
         Connection(&self.connections)
     }
 
-    /// A removed device has had the answer saying so.
+    /// A removed device has been sent the answer saying so.
     fn told(self: &Arc<Self>, key: &PublicKey) {
-        let mut state = self.state();
-        if state.store.told(key) {
-            self.reconcile_then(&mut state, false);
-            drop(state);
-            self.tell();
+        let first = self.state().store.told(key, now_millis());
+        if first {
+            self.reconcile_after_grace();
         }
+    }
+
+    /// How long after being told a removed device may still ask, in milliseconds.
+    fn told_grace(&self) -> u64 {
+        u64::try_from(self.config.pace.told_grace.as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Looks again, once those just told have had their time to ask again.
+    fn reconcile_after_grace(self: &Arc<Self>) {
+        // A little over, so the clock has surely passed the moment.
+        let wait = self.config.pace.told_grace + Duration::from_millis(100);
+        let inner = self.clone();
+        self.handle.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                inner.reconcile(&mut inner.state());
+                inner.tell();
+            })
+            .await;
+        });
     }
 
     /// Tells the change streams and the host.
@@ -361,7 +390,8 @@ impl Inner {
         let showing = state.code.current_for(DeviceKind::Android).is_some();
         self.trust.replace(state.store.keys());
         self.trust.set_open(showing);
-        let waiting = state.store.has_android() || state.store.has_untold();
+        let waiting =
+            state.store.has_android() || state.store.has_waiting(now_millis(), self.told_grace());
         let wanted = !state.stopped && (showing || waiting);
         if !wanted {
             if let Some(listening) = state.app.take() {

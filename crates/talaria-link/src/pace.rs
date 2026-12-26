@@ -27,6 +27,9 @@ pub struct Pace {
     pub backoff_steady: Duration,
     /// How long a peer may leave an answer unread before its connection is ended.
     pub unread: Duration,
+    /// How long the engine still listens after telling a removed device, in case that answer
+    /// was lost.
+    pub told_grace: Duration,
     /// How long an idle connection is kept for the next call.
     pub idle: Duration,
     /// The least time between two stored `lastSeen` moments of a device.
@@ -50,6 +53,7 @@ impl Default for Pace {
             backoff: [1, 2, 5].map(secs).to_vec(),
             backoff_steady: secs(10),
             unread: secs(30),
+            told_grace: secs(60),
             idle: secs(5),
             last_seen_every: secs(60),
             command: secs(10),

@@ -21,6 +21,8 @@ use crate::pair::link::PairLink;
 /// What a successful pairing gives.
 pub(crate) struct Paired {
     pub key: PublicKey,
+    /// What the engine calls this device.
+    pub id: Option<String>,
     pub name: String,
     pub addresses: Vec<String>,
     pub port: u16,
@@ -176,6 +178,7 @@ impl Offer<'_> {
         let addresses = serde_json::from_value(reply["addresses"].clone()).unwrap_or_default();
         Ok(Paired {
             key: engine,
+            id: reply["id"].as_str().map(str::to_owned),
             name: reply["name"].as_str().unwrap_or(&hello.name).to_owned(),
             addresses,
             port,

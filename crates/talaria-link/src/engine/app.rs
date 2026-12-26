@@ -293,11 +293,13 @@ async fn finish(
         last_seen: None,
         seen_at: 0,
     };
+    let paired_id = device.id.clone();
     let inner = inner.clone();
     let stored = tokio::task::spawn_blocking(move || inner.add(device).map(|()| inner.hello()));
     let hello = stored.await.map_err(failed)??;
     Ok(json!({
         "proof": hex(&shared.proof(Side::Engine)),
+        "id": paired_id,
         "name": hello.name,
         "addresses": hello.addresses,
     }))
