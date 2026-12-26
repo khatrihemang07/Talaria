@@ -1,9 +1,10 @@
 /** What a tester found: each case here once went wrong. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine } from '../../test/fake-engine';
 import { ME, mailMessage, mailThread, person } from '../../test/fake-mail';
 import { changes, places, renderApp, settle } from '../../test/render';
+import { drawing, KEY, recover } from './safety';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -310,6 +311,79 @@ describe('the question about a link', () => {
     else await app.user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByText('This link goes to evil.example')).toBeNull());
     await waitFor(() => expect(root().activeElement).toBe(link));
+  });
+});
+
+describe('a mail that stopped Talaria', () => {
+  const LINE = 'This mail is shown as plain text because its design made Talaria stop.';
+  const designed = () => {
+    const t = mailThread('h1', 'Ivy Lane', 'Designed');
+    t.messages[0]!.html = '<body><p>Its design</p></body>';
+    t.messages[0]!.text = 'Its plain words';
+    return t;
+  };
+  const stored = () => JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, string[]>;
+  const drawn = () =>
+    dialog().querySelector<HTMLElement>('.mailframe')?.shadowRoot?.textContent ?? '';
+  /** Opened with frames that never come, as when drawing froze, and then started again. */
+  async function freeze() {
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0);
+    const app = await inMail({ mail: { threads: [designed()] } });
+    await open(app, /Designed/);
+    await waitFor(() => expect(drawn()).toContain('Its design'));
+    vi.restoreAllMocks();
+    app.view.unmount();
+    recover();
+  }
+  async function look(options: FakeOptions = {}) {
+    const app = await inMail({ mail: { threads: [designed()] }, ...options });
+    await open(app, /Designed/);
+    return app;
+  }
+
+  beforeEach(() => localStorage.clear());
+
+  it('is forgotten once drawn', async () => {
+    await look();
+    await waitFor(() => expect(drawn()).toContain('Its design'));
+    await waitFor(() => expect(stored().drawing).toEqual([]));
+    expect(stored().once).toEqual([]);
+    expect(stored().stopped).toEqual([]);
+  });
+
+  it('stays noted until well after the second frame', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+    await look();
+    await waitFor(() => expect(drawn()).toContain('Its design'));
+    for (let i = 0; i < 50 && frames.length; i++) frames.shift()!(0);
+    expect(stored().drawing).toEqual(['h1-a']);
+    await waitFor(() => expect(stored().drawing).toEqual([]), { timeout: 2000 });
+  });
+
+  it('is given one more chance, and after two is shown as plain text', async () => {
+    await freeze();
+    expect(stored().once).toEqual(['h1-a']);
+    await freeze();
+    expect(stored().stopped).toEqual(['h1-a']);
+    const app = await look();
+    await pane().findByText(LINE);
+    expect(pane().getByText('Its plain words', { selector: '.plain' })).toBeTruthy();
+    expect(drawn()).toBe('');
+    await app.user.click(button('Show the design'));
+    await waitFor(() => expect(drawn()).toContain('Its design'));
+    expect(pane().queryByText(LINE)).toBeNull();
+  });
+
+  it('keeps nothing but ids, fifty at most, and none once disconnected', async () => {
+    for (let i = 0; i < 70; i++) {
+      drawing(`m${i}`);
+      recover();
+    }
+    expect(stored().once).toHaveLength(50);
+    expect(Object.values(stored()).flat().every((id) => /^m\d+$/.test(id))).toBe(true);
+    await inMail({ mail: { mailbox: { address: null, status: { state: 'disconnected', reason: null } } } });
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 });
 

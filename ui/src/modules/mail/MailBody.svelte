@@ -8,13 +8,17 @@
   import { whenLifted } from './fingers';
   import { BASE, DARK } from './mail-styles';
   import { safeMail } from './safe-html';
+  import { allow, drawing, stoppedTalaria, whenPainted } from './safety';
 
   let {
+    id,
     html,
     text,
     view,
     loading = false,
   }: {
+    /** The mail's, noted while its design is drawn. */
+    id: string;
     html: string;
     /** The mail's plain words, shown if its design cannot be drawn. */
     text: string;
@@ -23,6 +27,8 @@
   } = $props();
 
   let failed = $state(false);
+  // Read once: the message is another component for another mail.
+  let stopped = $state(untrack(() => stoppedTalaria(id)));
   let host = $state<HTMLElement>();
   let page = $state.raw<HTMLElement | null>(null);
 
@@ -31,6 +37,11 @@
     element.textContent = css;
     return element;
   };
+
+  function design() {
+    allow(id);
+    stopped = false;
+  }
 
   /** A link leaves Talaria; the mail never navigates it. */
   function follow(event: Event) {
@@ -63,11 +74,13 @@
   function draw(source: string, waiting: boolean) {
     if (!host) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+    const drawn = drawing(id);
     let mail: ReturnType<typeof safeMail>;
     try {
       mail = safeMail(source, waiting);
     } catch {
       failed = true;
+      drawn();
       return;
     }
     failed = false;
@@ -76,6 +89,7 @@
     root.replaceChildren(style(BASE), style(mail.css), style(DARK), mail.page);
     page = mail.page;
     fit();
+    whenPainted(drawn);
     // The link that had focus still has it.
     if (held)
       [...mail.page.querySelectorAll('a')].find((a) => a.href === held.href)?.focus();
@@ -84,7 +98,7 @@
   $effect(() => {
     const source = html;
     const waiting = loading;
-    if (!host) return;
+    if (!host || stopped) return;
     // Drawn again only once no finger is down: taking away what it is on would end its touch.
     return untrack(() => {
       if (page) return whenLifted(() => draw(source, waiting));
@@ -122,13 +136,19 @@
   });
 </script>
 
-{#if failed}<PlainText {text} host={view} />{/if}
+{#if stopped}
+  <div class="stopped">
+    <p class="sub">This mail is shown as plain text because its design made Talaria stop.</p>
+    <button type="button" class="btn" onclick={design}>Show the design</button>
+  </div>
+{/if}
+{#if failed || stopped}<PlainText {text} host={view} />{/if}
 <!--
   The wall is Talaria's own element: nothing inside the shadow root can reach it, so whatever the
   mail's styles say, even of its host, nothing is painted or pressed outside this box. The host
   starts from nothing of ours.
 -->
-<div class="mailwall" hidden={failed}>
+<div class="mailwall" hidden={failed || stopped}>
   <div
     class="mailframe"
     data-shadow

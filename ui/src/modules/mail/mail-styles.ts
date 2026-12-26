@@ -5,6 +5,11 @@ mail-html{display:flow-root;overflow:hidden;background:var(--mail-page);color:va
 font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;overflow-wrap:anywhere;
 -webkit-user-select:text;user-select:text}
 mail-body{display:block;padding:10px 12px}
+/* Sizes that grow with nesting are held: a heading in a heading in a heading is still a heading. */
+h1{font-size:min(2em,200px)}
+h2{font-size:min(1.5em,200px)}
+h3{font-size:min(1.17em,200px)}
+big{font-size:min(1.2em,200px)}
 img{max-width:100%;height:auto}
 mail-missing{max-width:100%;font-size:12px}
 mail-html[data-loading] mail-missing{display:inline-block;box-sizing:border-box;vertical-align:bottom;background:var(--mail-missing);border-radius:4px}
