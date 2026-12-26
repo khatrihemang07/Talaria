@@ -76,29 +76,94 @@ fn modules() -> Vec<Box<dyn talaria_core::Module>> {
 
 #[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
 fn modules() -> Vec<Box<dyn talaria_core::Module>> {
-    use talaria_mail::{Clock, Mail, Setup};
-
-    let clock = Clock {
-        now: Arc::new(|| chrono::Utc::now().timestamp()),
-        local: Arc::new(|seconds| {
-            chrono::DateTime::from_timestamp(seconds, 0)
-                .map(|at| {
-                    at.with_timezone(&chrono::Local)
-                        .format("%Y-%m-%dT%H:%M")
-                        .to_string()
-                })
-                .unwrap_or_default()
-        }),
+    let now = || chrono::Utc::now().timestamp();
+    let local = |seconds| {
+        chrono::DateTime::from_timestamp(seconds, 0)
+            .map(|at| {
+                at.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%dT%H:%M")
+                    .to_string()
+            })
+            .unwrap_or_default()
     };
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
     let documents = home.join("Documents").join("Talaria");
-    vec![Box::new(Mail::new(Setup::google(
+    let mail = talaria_mail::Mail::new(talaria_mail::Setup::google(
         documents,
-        clock,
+        talaria_mail::Clock {
+            now: Arc::new(now),
+            local: Arc::new(local),
+        },
         Arc::new(open_in_browser),
-    )))]
+    ));
+    // This app answers to `talaria-apply` as well. Without its own path the browser is missing.
+    let apply = talaria_apply::Apply::new(talaria_apply::Setup::real(
+        std::env::current_exe().unwrap_or_default(),
+        talaria_apply::Clock {
+            now: Arc::new(now),
+            local: Arc::new(local),
+        },
+        Arc::new(notify),
+        Arc::new(read_pdf),
+    ));
+    vec![Box::new(mail), Box::new(apply)]
+}
+
+/// Shows one notification. The words are arguments of a fixed script, never part of it.
+#[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
+fn notify(title: &str, line: &str) {
+    let script = "on run argv\n\
+        display notification (item 2 of argv) with title (item 1 of argv)\n\
+        end run";
+    let child = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", script, "--", title, line])
+        .spawn();
+    if let Ok(mut child) = child {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// The text of a PDF, read by macOS's own PDF library within ten seconds.
+#[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
+fn read_pdf(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let script = "ObjC.import('PDFKit'); function run(argv) { \
+        const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0])); \
+        return d.isNil() ? '' : ObjC.unwrap(d.string) || ''; }";
+    let failed = || "That PDF could not be read.".to_string();
+    let mut child = Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", script])
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| failed())?;
+    let mut out = child.stdout.take().ok_or_else(failed)?;
+    // Read as it comes, so that a long text cannot fill the pipe and stall.
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        out.read_to_string(&mut text).map(|_| text)
+    });
+    let end = Instant::now() + Duration::from_secs(10);
+    let done = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Reading that PDF took too long.".into());
+            }
+        }
+    };
+    let text = reader.join().ok().and_then(Result::ok);
+    text.filter(|_| done).ok_or_else(failed)
 }
 
 /// Opens a web page in the browser. Only `http` and `https`: nothing else is handed to the system.

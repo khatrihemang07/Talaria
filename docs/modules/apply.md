@@ -44,6 +44,8 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | Supported by the resume, or a sensible default | Yes, listed with the reason. Not for pay, identity numbers, health, work permits or legal history: those are asked |
 | Nothing | Asked once, for all jobs that wait for the same thing |
 
+Where several options may be chosen, they are written one per line.
+
 Required boxes are ticked and listed. Optional marketing is left. Long answers use only the profile, resume and posting; a number, employer or school that is in none of them is refused. A new answer goes to the profile, to the company when the question names it, or to this job when it is about one posting only. It replaces the fact with the same meaning.
 
 ### The command
@@ -56,7 +58,9 @@ Pages of the latest five stopped jobs stay open. Older ones are closed and fille
 
 ## Import
 
-Brings a profile from elsewhere. Nothing uses it until it is accepted; accepting replaces the profile.
+Brings a profile from elsewhere. What it would bring is shown first, without passwords. Nothing uses it until it is accepted; accepting replaces the profile, and dropping it leaves everything as it was.
+
+Saving a fact under a conflict's name settles it, and under a gap's name fills it. A gap that is not filled blocks nothing.
 
 ```json
 {

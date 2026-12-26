@@ -39,13 +39,13 @@ fn past() -> Vec<(&'static str, &'static str, Note)> {
     vec![
         (
             "apply",
-            "2026-12-18T16:05",
-            done("apply", "a2", "Interview", "Frontend Engineer at Fieldnote"),
+            "2026-12-16T10:20",
+            done("apply", "j2", "Applied", "UI Engineer at Maplewood"),
         ),
         (
             "apply",
-            "2026-12-23T11:30",
-            done("apply", "a6", "Applied", "UI Engineer at Pinecrest"),
+            "2026-12-23T10:20",
+            done("apply", "j5", "Applied", "UI Engineer at Pinecrest"),
         ),
         (
             "money",

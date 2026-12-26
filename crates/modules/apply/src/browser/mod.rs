@@ -7,6 +7,8 @@ mod serve;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod whole;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,7 +28,7 @@ use self::ego::Ego;
 use self::serve::{Folder, Server};
 use crate::reach::{Brief, Claim, Desk, Halt, Posting, Reach, Ruling};
 use crate::session;
-use crate::types::{ApplyMissing, ApplyStop};
+use crate::types::ApplyMissing;
 
 /// How long one application may take.
 const SESSION: Duration = Duration::from_mins(30);
@@ -38,7 +40,11 @@ pub(crate) fn reach(program: PathBuf, ctx: ModuleContext) -> Arc<dyn Reach> {
     Arc::new(Browser {
         program,
         ctx,
+        #[cfg(not(test))]
         window: None,
+        // The tests keep their windows on the built-in display.
+        #[cfg(test)]
+        window: tests::window(),
     })
 }
 
@@ -244,29 +250,30 @@ impl Browser {
         Ok((text, out.title, out.url))
     }
 
-    /// Writes down how a session that made no accepted claim ended.
-    fn close_claim(desk: &dyn Desk, sent: bool, failed: Option<&AppError>) -> Result<(), AppError> {
+    /// Writes down how a session that made no accepted claim ended. Before a last click there is
+    /// nothing to claim: the queue gives the job its one fresh attempt. After one, the job is
+    /// applied if the last page written down says so, and unclear if not.
+    fn close_claim(
+        desk: &dyn Desk,
+        sent: bool,
+        confirmation: Option<String>,
+        failed: Option<&AppError>,
+    ) -> Result<(), AppError> {
         if let Some(error) = failed {
             desk.step(&error.message, true);
         }
-        let claim = match (sent, failed) {
-            (true, _) => Claim::Unclear(
-                "The session ended after the last click, before saying whether it went through."
-                    .into(),
-            ),
-            (false, Some(error)) => Claim::Stopped(ApplyStop::Trouble, error.message.clone()),
-            (false, None) => Claim::Stopped(
-                ApplyStop::Stuck,
-                "The session ended without finishing the form.".into(),
-            ),
-        };
-        if let Ruling::NotYet(why) = desk.end(claim)? {
-            desk.end(Claim::Stopped(
-                ApplyStop::Trouble,
-                format!("The session ended without finishing: {why}"),
-            ))?;
+        if !sent {
+            return Ok(());
         }
-        Ok(())
+        if let Some(words) = confirmation
+            && desk.end(Claim::Applied(words))? == Ruling::Over
+        {
+            return Ok(());
+        }
+        desk.end(Claim::Unclear(
+            "The session ended after the last click, before saying whether it went through.".into(),
+        ))
+        .map(drop)
     }
 }
 
@@ -345,14 +352,18 @@ impl Reach for Browser {
         if halt.halted() {
             return Err(stopped());
         }
-        let (over, sent, used) = work.map_or((false, false, true), |w| (w.over, w.sent, w.used));
+        let (over, sent, used, confirmation) = work.map_or((false, false, true, None), |w| {
+            (w.over, w.sent, w.used, w.confirmation())
+        });
         if over {
             return Ok(());
         }
         match answered {
             // It never began: nothing to write down about the job.
             Err(error) if !used => Err(error),
-            answered => Self::close_claim(desk.as_ref(), sent, answered.err().as_ref()),
+            answered => {
+                Self::close_claim(desk.as_ref(), sent, confirmation, answered.err().as_ref())
+            }
         }
     }
 

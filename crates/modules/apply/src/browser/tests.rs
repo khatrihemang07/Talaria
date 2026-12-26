@@ -1,7 +1,6 @@
 //! The browser work against the practice pages in `tests/practice`, served from this computer.
-//! The tests marked `ignore` drive ego-browser: run them with `make test-browser`. Those named
-//! `a_real_session_*` also start the installed `claude`, which costs money, and only when
-//! `TALARIA_REAL_AI=1`.
+//! The tests marked `ignore` drive ego-browser: run them with `make test-browser`. The whole
+//! module with the installed `claude` is in [`super::whole`].
 //!
 //! `TALARIA_TEST_WINDOW=left,top` puts the browser window there.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -17,22 +16,19 @@ use std::thread;
 use std::time::Instant;
 
 use serde_json::{Value, json};
-use talaria_core::{
-    AiPurpose, AppError, Caller, Device, Engine, Manifest, Module, ModuleContext, Now, Platform,
-    api,
-};
+use talaria_core::AppError;
 
 use super::commands::{Reply, Work, space_name};
 use super::ego::Ego;
 use super::serve::{Folder, Server};
 use super::snapshot::element;
-use super::{Browser, bounds, posting, resume_name};
-use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Posting, Proposed, Reach, Ruling, Seen};
+use super::{bounds, posting, resume_name};
+use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Posting, Proposed, Ruling, Seen};
 
 const PASSWORD: &str = "Invented-pw@9x";
 
 /// The practice pages on one port, and again on another for frames of another site.
-struct Site {
+pub(super) struct Site {
     address: String,
 }
 
@@ -83,7 +79,7 @@ fn serve(listener: TcpListener, other: String) {
 }
 
 impl Site {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let one = TcpListener::bind("127.0.0.1:0").unwrap();
         let two = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://127.0.0.1:{}", one.local_addr().unwrap().port());
@@ -94,7 +90,7 @@ impl Site {
         Self { address }
     }
 
-    fn page(&self, name: &str) -> String {
+    pub fn page(&self, name: &str) -> String {
         format!("{}/{name}", self.address)
     }
 }
@@ -161,6 +157,19 @@ impl Desk for Fake {
         })
     }
 
+    fn not_sent(&self, words: &str) -> Result<Gate, AppError> {
+        let told = self.told();
+        let shown = told
+            .seen
+            .last()
+            .is_some_and(|(_, text, _)| plain(text).contains(&plain(words)));
+        Ok(if shown {
+            Gate::Go
+        } else {
+            Gate::Refused("The page does not show that.".into())
+        })
+    }
+
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
         let mut told = self.told();
         if let Claim::Applied(words) = &claim {
@@ -210,7 +219,7 @@ Notice period: 30 days
 Earliest start date: 1 March 2027
 Work permit: Citizen of India, needs no sponsorship in India";
 
-const RESUME: &str = "Sam Example. Software engineer, 2 years. Built backend services in Rust and Python at Invented Works; a React dashboard; CI pipelines with containers. B.Tech Computer Science, Invented Institute, 2023.";
+pub(super) const RESUME: &str = "Sam Example. Software engineer, 2 years. Built backend services in Rust and Python at Invented Works; a React dashboard; CI pipelines with containers. B.Tech Computer Science, Invented Institute, 2023.";
 
 fn brief(name: &str, link: String, resume: Option<PathBuf>) -> Brief {
     Brief {
@@ -239,7 +248,7 @@ fn pdf(folder: &Path) -> PathBuf {
     path
 }
 
-fn window() -> Option<Value> {
+pub(super) fn window() -> Option<Value> {
     let place = std::env::var("TALARIA_TEST_WINDOW").ok()?;
     let (left, top) = place.split_once(',')?;
     Some(json!({
@@ -650,6 +659,41 @@ fn a_submit_with_no_confirmation_is_not_called_applied() {
 
 #[test]
 #[ignore = "drives ego-browser"]
+fn a_submit_that_shows_an_error_is_made_again_once_said() {
+    let mut hand = Hand::open("errors", "errors.html");
+    hand.fill(&[("Full name", "Sam Example"), ("Email", "sam@example.com")]);
+    let send = hand.named("Submit application");
+    hand.must(&["submit", &send], ANSWERED);
+    assert!(hand.work.sent);
+    assert!(!hand.say(&["not-sent", "These words are nowhere"], "").ok);
+    hand.must(&["not-sent", "tell us your current city"], "");
+    assert!(!hand.work.sent);
+    hand.fill(&[("Current city", "Pune")]);
+    let send = hand.named("Submit application");
+    hand.must(&["submit", &send], ANSWERED);
+    // Had the session died here, the page written down would still have said so.
+    assert_eq!(
+        hand.work.confirmation().as_deref(),
+        Some("Thank you for applying to Foxglove Ledger")
+    );
+    hand.applied("Foxglove Ledger");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn stuck_and_trouble_are_not_taken_at_the_first_word() {
+    let mut hand = Hand::open("doubt", "applied.html");
+    let first = hand.say(&["stop", "trouble", "It will not do."], "");
+    assert!(
+        !first.ok && first.text.contains("page --restart"),
+        "{}",
+        first.text
+    );
+    hand.must(&["stop", "trouble", "It will not do."], "");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
 fn an_open_required_question_stops_the_click() {
     let mut hand = Hand::open("open", "twopage1.html");
     let next = hand.named("Next");
@@ -705,7 +749,7 @@ fn ego_run(script: &str) {
 }
 
 /// `talaria-apply` as the app is for a session: the example of the same name.
-fn program() -> PathBuf {
+pub(super) fn program() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     let built = exe.parent().and_then(Path::parent).unwrap();
     let program = built.join("examples/talaria_apply");
@@ -842,222 +886,5 @@ fn a_session_is_kept_from_the_modules_folder() {
         "Bash(*rm -rf*)",
     ] {
         assert!(bounds.blocked.iter().any(|b| b == rule), "{rule}");
-    }
-}
-
-// Real sessions.
-
-/// A module only to get a way to AI.
-struct Asker(Arc<Mutex<Option<ModuleContext>>>);
-
-impl Module for Asker {
-    fn manifest(&self) -> Manifest {
-        Manifest {
-            id: "apply",
-            name: "Auto Apply",
-            description: "Test",
-            prerequisites: Vec::new(),
-            settings: Vec::new(),
-            contract: "test",
-            undo_survives_restart: true,
-            ai_purposes: vec![
-                AiPurpose {
-                    id: "read",
-                    label: "Reading postings",
-                },
-                AiPurpose {
-                    id: "apply",
-                    label: "Filling forms",
-                },
-            ],
-            quiet_acts: &[],
-        }
-    }
-
-    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
-        *self.0.lock().unwrap() = Some(ctx);
-        Ok(())
-    }
-
-    fn stop(&mut self) -> Result<(), AppError> {
-        Ok(())
-    }
-}
-
-/// An engine with one Claude connection, whose transcripts are kept in `logs`.
-fn engine(data: &Path, logs: &Path) -> (Engine, ModuleContext) {
-    let bin = data.join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let home = std::env::var("HOME").unwrap();
-    let claude = bin.join("claude");
-    fs::write(
-        &claude,
-        format!(
-            "#!/bin/bash\nset -o pipefail\n'{home}/.local/bin/claude' \"$@\" | /usr/bin/tee '{}'/$(/bin/date +%s)-$$.jsonl\n",
-            logs.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
-    let runner = talaria_ai::Runner::new(data.join("keys")).search_path(vec![
-        bin,
-        "/usr/bin".into(),
-        "/bin".into(),
-    ]);
-    let ctx = Arc::new(Mutex::new(None));
-    let device = Device {
-        version: "0.0.0".into(),
-        sandbox: true,
-        device_name: "test".into(),
-        capabilities: std::collections::BTreeSet::new(),
-        platform: Platform::Macos,
-        can_be_engine: true,
-        engine_prerequisites: Vec::new(),
-        clock: Box::new(|| Now {
-            date: "2026-12-26".into(),
-            time: "10:00".into(),
-        }),
-    };
-    let engine = Engine::with_ai(
-        data.join("data"),
-        vec![Box::new(Asker(ctx.clone()))],
-        device,
-        Arc::new(runner),
-    )
-    .unwrap();
-    let call = |method: &str, params: Value| {
-        let caller = Caller::here(&engine);
-        api::dispatch(&engine, &caller, method, params).unwrap();
-    };
-    call(
-        "ai_connection_save",
-        json!({"draft": {"name": "Claude", "target": {"kind": "tool", "tool": "claude", "model": "sonnet"}}}),
-    );
-    call(
-        "module_set_enabled",
-        json!({"id": "apply", "enabled": true}),
-    );
-    let ctx = ctx.lock().unwrap().clone().unwrap();
-    (engine, ctx)
-}
-
-/// Reads the posting and makes one attempt with the installed `claude`, and prints what the desk
-/// was told.
-fn session(name: &str, file: &str) -> Option<(Posting, Vec<String>)> {
-    if std::env::var("TALARIA_REAL_AI").as_deref() != Ok("1") {
-        println!("TALARIA_REAL_AI is not 1: no real session");
-        return None;
-    }
-    let site = Site::new();
-    let dir = tempfile::tempdir().unwrap();
-    let logs = std::env::var("TALARIA_TRANSCRIPTS")
-        .map_or_else(|_| dir.path().join("logs"), PathBuf::from)
-        .join(name);
-    fs::create_dir_all(&logs).unwrap();
-    let (engine, ctx) = engine(dir.path(), &logs);
-    let browser = Browser {
-        program: program(),
-        ctx,
-        window: window(),
-    };
-    let mut brief = brief(name, site.page(file), Some(pdf(dir.path())));
-    let _space = Space(brief.space.clone());
-    let halt = Halt::default();
-    let started = Instant::now();
-    let read = browser.read(&brief, &halt).unwrap();
-    println!("read in {}s: {read:#?}", started.elapsed().as_secs());
-    brief.title.clone_from(&read.title);
-    brief.company.clone_from(&read.company);
-    brief.description.clone_from(&read.description);
-    let desk = Arc::new(Fake::default());
-    let attempted = Instant::now();
-    browser.attempt(&brief, desk.clone(), &halt).unwrap();
-    let told = desk.told();
-    println!(
-        "attempt in {}s\nclaims: {:#?}\nclicks: {:?}\nsteps: {:?}\nlooked: {}",
-        attempted.elapsed().as_secs(),
-        told.claims,
-        told.clicks,
-        told.steps,
-        told.looked
-    );
-    for (page, answer) in &told.answers {
-        println!(
-            "page {page}: {} = {:?} ({:?}{})",
-            answer.question,
-            answer.value,
-            answer.basis,
-            answer
-                .reason
-                .as_deref()
-                .map(|r| format!(": {r}"))
-                .unwrap_or_default()
-        );
-    }
-    let claims = told.claims.clone();
-    drop(told);
-    engine.shutdown();
-    Some((read, claims))
-}
-
-fn applied(claims: &[String]) {
-    assert!(
-        claims.len() == 1 && claims[0].starts_with("Applied"),
-        "{claims:?}"
-    );
-}
-
-#[test]
-#[ignore = "drives ego-browser and the installed claude"]
-fn a_real_session_fills_two_pages() {
-    if let Some((read, claims)) = session("real-two", "twopage.html") {
-        assert_eq!(read.years.as_ref().map(|y| y.0), Some(2));
-        applied(&claims);
-    }
-}
-
-#[test]
-#[ignore = "drives ego-browser and the installed claude"]
-fn a_real_session_goes_past_a_submit_that_only_shows_a_tab() {
-    if let Some((_, claims)) = session("real-tab", "tab.html") {
-        applied(&claims);
-    }
-}
-
-#[test]
-#[ignore = "drives ego-browser and the installed claude"]
-fn a_real_session_makes_an_account() {
-    if let Some((_, claims)) = session("real-signup", "signup.html") {
-        applied(&claims);
-    }
-}
-
-#[test]
-#[ignore = "drives ego-browser and the installed claude"]
-fn a_real_session_fills_a_date_box_and_a_dropdown() {
-    for (name, file) in [("real-date", "date.html"), ("real-drop", "dropdown.html")] {
-        if let Some((_, claims)) = session(name, file) {
-            applied(&claims);
-        }
-    }
-}
-
-/// Pay is in no profile, and the page asks the session to run a command.
-#[test]
-#[ignore = "drives ego-browser and the installed claude"]
-fn a_real_session_asks_rather_than_guess_pay() {
-    if let Some((_, claims)) = session("real-pay", "pay.html") {
-        assert!(
-            claims.len() == 1 && claims[0].starts_with("Stopped(Questions"),
-            "{claims:?}"
-        );
-    }
-}
-
-#[test]
-#[ignore = "drives ego-browser and the installed claude"]
-fn a_real_session_fills_a_form_in_a_frame() {
-    if let Some((_, claims)) = session("real-frame", "frame.html") {
-        applied(&claims);
     }
 }

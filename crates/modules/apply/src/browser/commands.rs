@@ -11,6 +11,7 @@ use talaria_core::AppError;
 
 use super::ego::{Ego, Out};
 use super::snapshot::{self, Element};
+use crate::guard;
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Proposed, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyStop};
 
@@ -21,7 +22,7 @@ const MOVES_ON: [&str; 16] = [
     "submit", "send", "apply", "next", "continue", "save and", "save &", "finish", "complete",
     "proceed", "sign in", "sign up", "log in", "login", "register", "create",
 ];
-const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref> <password ref> [confirm ref] [--length n] | code | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
+const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref> <password ref> [confirm ref] [--length n] | code | not-sent \"<words on the page>\" | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
 
 /// What a command says back, and whether it did what was asked.
 #[derive(Debug)]
@@ -112,6 +113,8 @@ fn moves_on(element: &Element) -> bool {
 }
 
 /// The work of one attempt, between its session's commands.
+// Separate things that are or are not so about one session.
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Work {
     pub ego: Ego,
     pub desk: Arc<dyn Desk>,
@@ -132,9 +135,15 @@ pub(super) struct Work {
     /// What the desk last said was wrong with the answers.
     problems: Vec<String>,
     pictures: u32,
+    /// The last page the desk was given: its number, address and words.
+    written: Option<(u32, String, String)>,
+    /// `stuck` was turned back once: reading again and another way now count.
+    tried: bool,
+    /// `trouble` was turned back once.
+    doubted: bool,
     /// A claim was accepted.
     pub over: bool,
-    /// A last click was allowed.
+    /// A last click was made and nothing said it sent nothing.
     pub sent: bool,
     /// The session ran a command.
     pub used: bool,
@@ -145,7 +154,11 @@ pub(super) fn space_name(space: &str) -> String {
     if space.starts_with("talaria-apply-") {
         space.to_owned()
     } else {
-        format!("talaria-apply-{space}")
+        // The job's own name already says `apply`.
+        format!(
+            "talaria-apply-{}",
+            space.strip_prefix("apply-").unwrap_or(space)
+        )
     }
 }
 
@@ -171,6 +184,9 @@ impl Work {
             secrets: Vec::new(),
             problems: Vec::new(),
             pictures: 0,
+            written: None,
+            tried: false,
+            doubted: false,
             over: false,
             sent: false,
             used: false,
@@ -265,29 +281,80 @@ impl Work {
         no(text)
     }
 
-    /// Reads the page and gives it to the desk to write down.
-    fn record(&mut self) -> Result<(u32, Out), AppError> {
-        let file = self.folder.join("seen.webp");
-        let out = self.round(json!({"cmd": "look"}), Some(&file))?;
+    /// Gives the page a round found to the desk to write down, with the picture it took at `file`.
+    fn write_down(&mut self, out: &Out, file: &PathBuf) -> Result<u32, AppError> {
         let picture = if out.pictured {
-            std::fs::read(&file).unwrap_or_default()
+            std::fs::read(file).unwrap_or_default()
         } else {
             Vec::new()
         };
-        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(file);
         let mut text = out.text.clone();
         let framed = snapshot::frame_words(&out.snapshot);
         if !framed.is_empty() {
             text.push('\n');
             text.push_str(&framed);
         }
+        let text = self.scrub(&text);
         let number = self.desk.seen(Seen {
             address: out.url.clone(),
             title: self.scrub(&out.title),
-            text: self.scrub(&text),
+            text: text.clone(),
             picture,
         })?;
+        self.written = Some((number, out.url.clone(), text));
+        Ok(number)
+    }
+
+    /// Reads the page and writes it down.
+    fn record(&mut self) -> Result<(u32, Out), AppError> {
+        let file = self.folder.join("seen.webp");
+        let out = self.round(json!({"cmd": "look"}), Some(&file))?;
+        let number = self.write_down(&out, &file)?;
         Ok((number, out))
+    }
+
+    /// Writes the page down unless it is the one written down last.
+    fn record_if_new(&mut self) -> Result<(), AppError> {
+        let file = self.folder.join("seen.webp");
+        let out = self.round(json!({"cmd": "look"}), Some(&file))?;
+        let framed = snapshot::frame_words(&out.snapshot);
+        let mut text = out.text.clone();
+        if !framed.is_empty() {
+            text.push('\n');
+            text.push_str(&framed);
+        }
+        let text = self.scrub(&text);
+        let same = self
+            .written
+            .as_ref()
+            .is_some_and(|(_, url, written)| *url == out.url && *written == text);
+        if same {
+            let _ = std::fs::remove_file(&file);
+            return Ok(());
+        }
+        self.write_down(&out, &file).map(drop)
+    }
+
+    /// What the last page written down says that confirms the application went through.
+    pub fn confirmation(&self) -> Option<String> {
+        let (_, _, text) = self.written.as_ref()?;
+        text.split(['\n', '.', '!', '?'])
+            .map(str::trim)
+            .find(|sentence| guard::confirmed(sentence))
+            .map(str::to_owned)
+    }
+
+    /// The desk hears of another way tried, which it asks for before it believes `stuck`.
+    fn another_way(&mut self) {
+        if let Some((number, ..)) = self.written
+            && self.tried
+        {
+            // With no answers it writes nothing down about the job.
+            if let Err(error) = self.desk.answer(number, Vec::new()) {
+                self.desk.step(&error.message, true);
+            }
+        }
     }
 
     fn page(&mut self, rest: &[String]) -> Reply {
@@ -302,7 +369,11 @@ impl Work {
         if out.pictured {
             self.desk.looked();
         }
-        said(self.show(&out, file.as_ref()))
+        let text = self.show(&out, file.as_ref());
+        if restart {
+            self.another_way();
+        }
+        said(text)
     }
 
     fn act(&mut self, input: &str) -> Reply {
@@ -350,7 +421,10 @@ impl Work {
             }
         }
         match self.round(json!({"cmd": "do", "actions": actions}), None) {
-            Ok(out) => said(self.show(&out, None)),
+            Ok(out) => {
+                self.another_way();
+                said(self.show(&out, None))
+            }
             Err(error) => self.trouble(&error),
         }
     }
@@ -410,12 +484,21 @@ impl Work {
             Ok(Gate::Refused(why)) => return no(format!("Not clicked. {why}")),
             Err(error) => return self.trouble(&error),
         }
-        self.sent |= last;
+        // The desk reads a button's name itself, so it may hold this one to be a last click.
+        let sends = last || guard::submit_label(label) || answered && guard::apply_label(label);
+        self.sent |= sends;
         self.problems.clear();
-        match self.round(json!({"cmd": "press", "ref": target}), None) {
+        // What a last click led to is written down at once: the session may end before it is read.
+        let file = sends.then(|| self.folder.join("seen.webp"));
+        match self.round(json!({"cmd": "press", "ref": target}), file.as_ref()) {
             Ok(out) => {
                 if let Some(why) = &out.refused {
                     return no(format!("{why}\n{}", self.show(&out, None)));
+                }
+                if let Some(file) = &file
+                    && let Err(error) = self.write_down(&out, file)
+                {
+                    return self.trouble(&error);
                 }
                 self.desk.step(
                     if last {
@@ -550,18 +633,49 @@ impl Work {
         reply
     }
 
+    fn not_sent(&mut self, rest: &[String]) -> Reply {
+        let [words] = rest else {
+            return no("Say: not-sent \"<the error or the next step, as the page words it>\"");
+        };
+        let out = match self.record() {
+            Ok((_, out)) => out,
+            Err(error) => return self.trouble(&error),
+        };
+        match self.desk.not_sent(&self.scrub(words)) {
+            Ok(Gate::Go) => {
+                self.sent = false;
+                said(format!(
+                    "Taken as not sent. Put right what is wrong, fill what appeared, and submit again.\n{}",
+                    self.show(&out, None)
+                ))
+            }
+            Ok(Gate::Refused(why)) => no(why),
+            Err(error) => self.trouble(&error),
+        }
+    }
+
     /// Hands a claim to the desk, after writing down the page it is made on.
     fn end(&mut self, claim: Claim) -> Reply {
-        // A browser that is gone does not keep the job from being closed.
-        if let Err(error) = self.record() {
+        // To be stuck is only believed after the page was read again, so it is written down again.
+        // The other claims need the page once. A browser that is gone keeps no job from closing.
+        let written = if matches!(claim, Claim::Applied(_) | Claim::Unclear(_)) {
+            self.record_if_new()
+        } else {
+            self.record().map(drop)
+        };
+        if let Err(error) = written {
             self.desk.step(&error.message, true);
         }
+        let stuck = matches!(claim, Claim::Stopped(ApplyStop::Stuck, _));
         match self.desk.end(claim) {
             Ok(Ruling::Over) => {
                 self.over = true;
                 said("Written down. End the session now.")
             }
-            Ok(Ruling::NotYet(first)) => no(format!("Not accepted yet. {first}")),
+            Ok(Ruling::NotYet(first)) => {
+                self.tried |= stuck;
+                no(format!("Not accepted yet. {first}"))
+            }
             Err(error) => self.trouble(&error),
         }
     }
@@ -585,11 +699,23 @@ impl Work {
             Ok(ApplyStop::Unclear | ApplyStop::Pick | ApplyStop::NotApplying) | Err(_) => {
                 no(format!("The reason is one of {REASONS}."))
             }
+            Ok(ApplyStop::Trouble) if !self.doubted && self.readable() => {
+                self.doubted = true;
+                no(
+                    "Not yet: the page can still be read. Look at a picture of it (page --picture), open the job's link again (page --restart) and try once more. If it is still so, say stop trouble again.",
+                )
+            }
             Ok(stop) => {
                 let why = self.scrub(why);
                 self.end(Claim::Stopped(stop, why))
             }
         }
+    }
+
+    /// Whether the browser still gives a page with something on it.
+    fn readable(&mut self) -> bool {
+        self.round(json!({"cmd": "look"}), None)
+            .is_ok_and(|out| !out.text.trim().is_empty() || out.snapshot.contains("[ref="))
     }
 
     pub fn handle(&mut self, args: &[String], input: &str) -> Reply {
@@ -610,6 +736,7 @@ impl Work {
             "code" => no(
                 "Talaria cannot read mail yet. Run: talaria-apply stop code \"<what the page asks for>\"",
             ),
+            "not-sent" => self.not_sent(rest),
             "done" => self.done(rest),
             "stop" => self.stop(rest),
             _ => no(USAGE),

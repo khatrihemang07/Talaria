@@ -19,8 +19,10 @@ import {
   type PairingCode,
 } from '../lib/client/bindings';
 import type { DeviceInfo, Saved, Transport } from '../lib/client/transport';
+import { CONTRACT as APPLY } from '../modules/apply/types';
 import { CONTRACT as MAIL } from '../modules/mail/types';
 import { CONTRACT as MONEY } from '../modules/money/types';
+import { type FakeApply, fakeApply } from './fake-apply';
 import { type FakeMail, fakeMail } from './fake-mail';
 
 type Params = Record<string, never> & {
@@ -33,22 +35,29 @@ type Params = Record<string, never> & {
   undo: { module: string; token: string };
 };
 
-const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
-  contract: id === 'mail' ? MAIL : MONEY,
+type Id = 'mail' | 'apply' | 'money';
+const NAMES: Record<Id, string> = { mail: 'Mail', apply: 'Auto Apply', money: 'Transactions' };
+const CONTRACTS: Record<Id, string> = { mail: MAIL, apply: APPLY, money: MONEY };
+
+const module = (id: Id): ModuleInfo => ({
+  contract: CONTRACTS[id],
   id,
-  name,
-  description: `${name} module`,
+  name: NAMES[id],
+  description:
+    id === 'apply' ? 'Applies to jobs from the links you give it' : `${NAMES[id]} module`,
   prerequisites: [],
   status: { state: 'on' },
   settings: [],
 });
 
 export type FakeOptions = {
-  modules?: ('mail' | 'money')[];
+  modules?: Id[];
+  /** What Auto Apply holds, where it differs from the invented jobs. */
+  apply?: FakeApply;
   engine?: Partial<EngineInfo>;
   settings?: Partial<CoreSettings>;
   /** Modules that failed to start, with why; `retry` is what starting them again reports. */
-  failed?: { id: 'mail' | 'money'; reason: string; retry: string };
+  failed?: { id: Id; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
   /** One payment with no category yet. */
@@ -67,7 +76,7 @@ export type FakeOptions = {
   paired?: PairedDevice[];
   browser?: Partial<BrowserAccess>;
   /** Contracts that differ from this interface's. */
-  contracts?: Partial<Record<'mail' | 'money', string>>;
+  contracts?: Partial<Record<Id, string>>;
   /** What the engine says when pairing is tried. */
   refuses?: string;
   /** How long a new code lasts. */
@@ -133,7 +142,6 @@ const entry = (partial: Partial<ActivityEntry>, id: number): ActivityEntry => ({
 
 export function fakeEngine(options: FakeOptions = {}) {
   const ids = options.modules ?? ['mail', 'money'];
-  const names = { mail: 'Mail', money: 'Transactions' };
   const calls: { method: string; params: unknown }[] = [];
   let settings: CoreSettings = {
     theme: 'light',
@@ -147,9 +155,9 @@ export function fakeEngine(options: FakeOptions = {}) {
     openAtLogin: false,
     ...options.settings,
   };
-  const modules = ids.map((id) => module(id, names[id]));
+  const modules = ids.map(module);
   for (const m of modules) {
-    const differs = options.contracts?.[m.id as 'mail' | 'money'];
+    const differs = options.contracts?.[m.id as Id];
     if (differs) m.contract = differs;
   }
   let device: DeviceInfo = {
@@ -280,6 +288,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   /** Calls waiting to be let through, by method. */
   const gates: { method: string; open: Promise<void> }[] = [];
   const mail = fakeMail({ ai: !!options.mailAi, ...options.mail });
+  const apply = fakeApply(options.apply);
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
 
@@ -287,27 +296,33 @@ export function fakeEngine(options: FakeOptions = {}) {
     return {
       now: { date: '2026-12-26', time: '10:20' },
       // The real Mail offers nothing waiting; these exercise the shell's waiting list.
-      waiting: on('mail')
-        ? mail.waiting().map((m) => ({
-            item: { module: 'mail', id: m.id },
-            title: m.failed ? `Not sent: ${m.subject}` : `Reply to ${m.who}`,
-            subtitle: m.subject,
-            since: '1 h',
-            action: m.failed ? 'Open' : (options.action ?? 'Reply'),
-            quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
-          }))
-        : [],
+      waiting: [
+        ...(on('mail')
+          ? mail.waiting().map((m) => ({
+              item: { module: 'mail', id: m.id },
+              title: m.failed ? `Not sent: ${m.subject}` : `Reply to ${m.who}`,
+              subtitle: m.subject,
+              since: '1 h',
+              action: m.failed ? 'Open' : (options.action ?? 'Reply'),
+              quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
+            }))
+          : []),
+        ...(on('apply') ? apply.waiting() : []),
+      ],
       figures: modules
         .filter((m) => m.status.state === 'on')
         .map((m) => ({
           module: m.id,
-          figure: {
-            value: '3',
-            unit: m.id === 'mail' ? 'unread' : 'things',
-            detail: null,
-            bar: null,
-            link: null,
-          },
+          figure:
+            m.id === 'apply'
+              ? apply.figure()
+              : {
+                  value: '3',
+                  unit: m.id === 'mail' ? 'unread' : 'things',
+                  detail: null,
+                  bar: null,
+                  link: null,
+                },
         })),
       fresh:
         options.fresh && on('mail')
@@ -377,6 +392,7 @@ export function fakeEngine(options: FakeOptions = {}) {
         return home();
       case 'module_query':
         if (p.module === 'mail') return mail.query(p.name, p.input);
+        if (p.module === 'apply') return apply.query(p.name, p.input);
         return {
           month: 'December',
           limit: 100,
@@ -407,10 +423,10 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_data_remove':
         return { message: 'Data removed.', undo: null };
       case 'module_act': {
-        const done = mail.act(p.name, p.input);
+        const done = p.module === 'apply' ? apply.act(p.name, p.input) : mail.act(p.name, p.input);
         if (done.undo) history.push(done.undo);
         const can = done.undo || done.token.startsWith('send:');
-        const undo = can ? { module: 'mail', token: done.token } : null;
+        const undo = can ? { module: p.module, token: done.token } : null;
         return { message: done.message, undo };
       }
       case 'undo':
@@ -637,6 +653,8 @@ export function fakeEngine(options: FakeOptions = {}) {
       connection(id).status = reason ? { state: 'failed', reason } : { state: 'working' };
       changed();
     },
+    /** What Auto Apply holds. Call `changed` after touching it. */
+    apply,
     /** What Mail holds. Call `changed` after touching it. */
     mail,
     /** AI has written a reply to a mail. */
