@@ -201,11 +201,16 @@ export class ModalController {
         return controller.app.device.role === 'engine';
       },
       undo: (name) => (this.app.offline ? null : (this.app.undos.get(name) ?? null)),
-      query: (name, input) => {
-        const { module } = refOf(this.key ?? '');
-        return this.app.client.call('module_query', { module, name, input });
+      get android() {
+        return controller.app.device.platform === 'android';
       },
-      act: (name, input) => this.app.quietly(refOf(this.key ?? '').module, name, input),
+      module: () => {
+        const { module } = refOf(this.key ?? '');
+        return {
+          query: (name, input) => this.app.client.call('module_query', { module, name, input }),
+          act: (name, input) => this.app.quietly(module, name, input),
+        };
+      },
     };
   }
 

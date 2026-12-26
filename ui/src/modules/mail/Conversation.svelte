@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { openLink } from '../../lib/client/open-link';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import type { Conversation } from './adapter';
   import Message from './Message.svelte';
@@ -38,18 +39,21 @@
 </script>
 
 {#if conversation}
-  <div class="thread">
+  <div class="thread mailitem">
     {#each conversation.messages as message (message.id)}
       <Message {message} conversation={conversation.id} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
     {/each}
   </div>
+  {#if conversation.gmailUrl}
+    <button type="button" class="link gmail" onclick={() => openLink(conversation.gmailUrl)}>Open in Gmail</button>
+  {/if}
   {#if reply}<ReplyBox {conversation} {host} {usual} />{/if}
 {:else if read.state === 'missing'}
-  <p class="sub" role="status">That mail is no longer here.</p>
+  <p class="sub mailitem" role="status">That mail is no longer here.</p>
 {:else if read.state === 'offline'}
-  <p class="sub" role="status">That mail is not in the saved copy.</p>
+  <p class="sub mailitem" role="status">That mail is not in the saved copy.</p>
 {:else if read.state === 'failed'}
   <p class="err" role="alert">{read.reason}</p>
 {:else}
-  <p class="sub" role="status">Reading</p>
+  <p class="sub mailitem" role="status">Reading</p>
 {/if}

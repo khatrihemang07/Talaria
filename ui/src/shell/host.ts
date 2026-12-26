@@ -8,7 +8,20 @@ declare global {
   interface Window {
     talaria?: HostBridge;
     /** The Android app, seen from the page. */
-    TalariaAndroid?: { haptic?(kind: Haptic): void };
+    TalariaAndroid?: {
+      haptic?(kind: Haptic): void;
+      /**
+       * Writes a file into Documents/Talaria a piece at a time, or on Android 8 and 9 where the
+       * system's save screen says. `saveStart` answers with a handle, `saveState` with `waiting`
+       * while that screen is open, then `ready`, `cancelled` or `failed`; `saveEnd` with where the
+       * file is, or nothing if it could not be written.
+       */
+      saveStart?(name: string, mime: string): string;
+      saveState?(handle: string): string;
+      saveChunk?(handle: string, base64: string): boolean;
+      saveEnd?(handle: string): string;
+      saveCancel?(handle: string): void;
+    };
   }
 }
 

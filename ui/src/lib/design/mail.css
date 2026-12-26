@@ -1,7 +1,26 @@
 /* Mail: the conversation, its files and the lines of the list. */
+/* A row of mail is always the same height: each line is cut, never wrapped. */
+.item .row .txt > span.sub.oneline {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .snip {
   color: var(--text2);
   font-weight: 450;
+}
+.snip::before {
+  content: " · " / "";
+}
+body.is-phone .oneline > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.is-phone .snip::before {
+  content: none;
 }
 .flag {
   color: var(--danger);
@@ -31,8 +50,22 @@
 }
 .msg + .msg {
   border-top: 1px solid var(--line);
-  padding-top: 4px;
-  margin-top: 4px;
+  padding-top: 2px;
+  margin-top: 2px;
+}
+/* The empty line that will say how sending goes takes no room of its own. */
+.msg > [aria-live]:empty {
+  margin-top: -8px;
+}
+/* A mail gets the height there is. */
+body:not(.is-phone) .modal:has(.mailitem) {
+  top: 6vh;
+  max-height: 86vh;
+}
+.gmail {
+  align-self: flex-start;
+  margin-right: 0;
+  padding-left: 0;
 }
 .msghead {
   display: flex;
@@ -40,8 +73,8 @@
   align-items: baseline;
   column-gap: 10px;
   width: 100%;
-  min-height: 36px;
-  padding: 6px 4px;
+  min-height: 32px;
+  padding: 4px;
   margin: 0 -4px;
   box-sizing: content-box;
   border-radius: 8px;
@@ -145,6 +178,36 @@
 /* On a touch screen every line of a conversation is a full target. */
 @media (hover: none), (pointer: coarse) {
   .msghead {
+    min-height: 36px;
+  }
+  .msg:not(.open) .msghead {
+    min-height: 36px;
+    padding: 4px;
+  }
+  .gmail {
+    min-height: 44px;
+  }
+}
+.google {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.google .steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 20px;
+}
+.google .steps a {
+  color: var(--at);
+  text-decoration: underline;
+}
+@media (hover: none), (pointer: coarse) {
+  .google .btn,
+  .files .btn,
+  .delivery .btn,
+  .draft .ask .btn {
     min-height: 44px;
   }
 }

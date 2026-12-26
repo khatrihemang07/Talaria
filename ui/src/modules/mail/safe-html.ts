@@ -5,7 +5,11 @@
  * written back as HTML.
  */
 
-export const HTML_MAX = 400_000;
+/**
+ * The most characters read. The engine cuts a mail at 400,000 and then puts its images in as
+ * `data:` addresses, up to 8 MB of them, so the document that arrives is far longer.
+ */
+export const HTML_MAX = 16_000_000;
 /** Deeper than this is not a mail. */
 const DEPTH = 200;
 const XHTML = 'http://www.w3.org/1999/xhtml';
@@ -156,10 +160,8 @@ function dress(from: Element, to: HTMLElement) {
       to.style.setProperty(name, value, important);
   }
   if (to.localName === 'a') link(from, to);
-  if (to.localName === 'img') {
-    const source = from.getAttribute('src') ?? '';
-    if (DATA_IMAGE.test(source)) to.setAttribute('src', source);
-  }
+  // Only an image that is here is made at all.
+  if (to.localName === 'img') to.setAttribute('src', from.getAttribute('src') ?? '');
 }
 
 function link(from: Element, to: HTMLElement) {
@@ -174,7 +176,39 @@ function link(from: Element, to: HTMLElement) {
   }
 }
 
-function copy(from: Node, to: Element, depth: number) {
+/**
+ * What stands where an image is not there: while images are coming an empty box of its size, and
+ * afterwards what it says it shows. Never a broken picture. A dot put there to count readers leaves
+ * nothing.
+ */
+function absent(from: Element, loading: boolean): HTMLElement | null {
+  const made = document.createElement('mail-missing');
+  for (const [name, value, important] of declarations((from as HTMLElement).style))
+    made.style.setProperty(name, value, important);
+  const size = (side: 'width' | 'height') => {
+    const said = made.style.getPropertyValue(side) || (from.getAttribute(side) ?? '');
+    const found = /^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$/.exec(said);
+    return found ? { n: Number(found[1]), css: `${found[1]}${found[2] ?? 'px'}` } : null;
+  };
+  const width = size('width');
+  const height = size('height');
+  if ((width && width.n <= 2) || (height && height.n <= 2)) return null;
+  const alt = from.getAttribute('alt')?.trim() ?? '';
+  if (loading) {
+    if (!width && !height) return null;
+    made.style.width = width?.css ?? height!.css;
+    made.style.height = height?.css ?? '3em';
+    made.setAttribute('aria-hidden', 'true');
+  } else {
+    if (!alt) return null;
+    made.style.removeProperty('width');
+    made.style.removeProperty('height');
+    made.textContent = alt;
+  }
+  return made;
+}
+
+function copy(from: Node, to: Element, depth: number, loading: boolean) {
   for (const node of from.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) {
       to.append(document.createTextNode((node as Text).data));
@@ -185,12 +219,17 @@ function copy(from: Node, to: Element, depth: number) {
     const name = element.localName;
     if (element.namespaceURI !== XHTML || DROP.has(name)) continue;
     if (!KEEP.has(name)) {
-      copy(element, to, depth + 1);
+      copy(element, to, depth + 1, loading);
+      continue;
+    }
+    if (name === 'img' && !DATA_IMAGE.test(element.getAttribute('src') ?? '')) {
+      const stand = absent(element, loading);
+      if (stand) to.append(stand);
       continue;
     }
     const made = document.createElement(name);
     dress(element, made);
-    copy(element, made, depth + 1);
+    copy(element, made, depth + 1, loading);
     to.append(made);
   }
 }
@@ -202,15 +241,16 @@ export type SafeMail = {
   css: string;
 };
 
-export function safeMail(html: string): SafeMail {
+export function safeMail(html: string, loading = false): SafeMail {
   const source = new DOMParser().parseFromString(html.slice(0, HTML_MAX), 'text/html');
   const page = document.createElement('mail-html');
   const body = document.createElement('mail-body');
   const mode = source.documentElement.getAttribute('data-dm');
   page.setAttribute('data-dm', mode === 'native' || mode === 'keep' ? mode : 'invert');
+  page.toggleAttribute('data-loading', loading);
   if (source.body) {
     dress(source.body, body);
-    copy(source.body, body, 0);
+    copy(source.body, body, 0, loading);
   }
   page.append(body);
   // The head's styles are the engine's frame styling; the mail's own are in the body.

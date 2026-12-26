@@ -12,6 +12,7 @@ import { whenSeen } from '../../shell/dates';
 import { acts, type Conversation, conversation, FILTERS, load, type MailData } from './adapter';
 import Compose from './Compose.svelte';
 import ConversationBody from './Conversation.svelte';
+import MailSettings from './MailSettings.svelte';
 import { replyTo } from './reply';
 import { CONTRACT, type MailRow } from './types';
 import { mailWhen, nameOf } from './words';
@@ -190,14 +191,10 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     focus: field,
   };
   const gmail: Action | null = c?.gmailUrl
-    ? { label: 'Open in Gmail', style: 'plain', run: () => openLink(c.gmailUrl) }
+    ? { label: 'Open in Gmail', run: () => openLink(c.gmailUrl) }
     : null;
 
-  const actions = [
-    ...(can ? [show ? send : reply] : []),
-    ...(away ? [away] : []),
-    ...(gmail ? [gmail] : []),
-  ];
+  const actions = [...(can ? [show ? send : reply] : []), ...(away ? [away] : [])];
   // Nothing to do to what is not there.
   if (read.state === 'missing') actions.splice(0, actions.length, { label: 'Close', close: true });
 
@@ -239,9 +236,19 @@ export const mail = defineModule<MailData>({
   settingExample: (key, value) => (key === 'tone' ? (EXAMPLES[value('tone')] ?? null) : null),
   emptyData: { filter: 'inbox', mailbox: null, unread: 0, rows: [], next: null },
   queried: true,
+  settings: MailSettings,
   load,
   open: conversation,
   shown: acts.opened,
+  // Events say when these change; asking again covers a browser that has none.
+  arriving: (value) =>
+    (value as Conversation).messages.some(
+      (m) =>
+        m.images === 'loading' ||
+        m.delivery.state === 'waiting' ||
+        m.delivery.state === 'sending' ||
+        m.files.some((f) => f.state.state === 'fetching'),
+    ),
   list,
   item: (data, id, context) => (id === NEW ? compose(data, context) : thread(data, id, context)),
   entries: (data) =>

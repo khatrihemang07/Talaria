@@ -15,6 +15,7 @@ export const SETTING = {
   addConnection: 'Add connection',
   moduleAi: 'AI for each module',
   usage: 'Usage',
+  google: 'Google account',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;
