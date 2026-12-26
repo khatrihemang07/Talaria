@@ -210,17 +210,13 @@ body.is-phone .find {
   height: min(560px, calc(100dvh - 72px));
 }
 body.is-phone .modal {
-  top: 60px;
+  top: auto;
   bottom: 0;
   width: 100%;
-  max-height: none;
-  border-radius: 16px 16px 0 0;
-  animation: rise 0.22s var(--ease);
+  border-radius: 24px 24px 0 0;
 }
-@keyframes rise {
-  from {
-    transform: translateY(100%);
-  }
+body.is-phone .mbody {
+  touch-action: pan-y;
 }
 body.is-phone .grab {
   display: block;
@@ -266,9 +262,8 @@ body.is-phone .menu {
   left: 0;
   right: 0;
   bottom: 0;
-  border-radius: 16px 16px 0 0;
-  padding: 8px 8px calc(12px + env(safe-area-inset-bottom));
-  animation: rise 0.22s var(--ease);
+  border-radius: 24px 24px 0 0;
+  padding: 0 8px calc(12px + env(safe-area-inset-bottom));
 }
 body.is-phone .toasts {
   top: 6px;

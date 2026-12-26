@@ -57,6 +57,29 @@
   white-space: nowrap;
   margin-right: auto;
 }
+/* The open item, and beside it the ones a finger can turn to. */
+.pages {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.track {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.mbody.near {
+  position: absolute;
+  inset: 0;
+  left: 100%;
+  width: 100%;
+}
+.mbody.near.prev {
+  left: -100%;
+}
 .mbody {
   flex: 1 1 auto;
   min-height: 0;
@@ -228,8 +251,8 @@
   flex-direction: column;
   height: min(540px, 76vh);
 }
-/* Search opens out of its button instead of fading in: see unfold.ts. */
-.dialog.unfolds {
+/* These bring their own way of coming and going: see motion.ts. */
+.dialog.own {
   animation: none;
 }
 .cin {

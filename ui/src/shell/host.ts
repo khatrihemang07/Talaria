@@ -7,8 +7,15 @@ export type HostBridge = {
 declare global {
   interface Window {
     talaria?: HostBridge;
+    /** The Android app, seen from the page. */
+    TalariaAndroid?: { haptic?(kind: Haptic): void };
   }
 }
+
+/** A light tick as something passes a point, and a firmer one when something is done. */
+export type Haptic = 'tick' | 'done';
+/** Only the Android app can be felt; elsewhere this does nothing. */
+export const haptic = (kind: Haptic) => window.TalariaAndroid?.haptic?.(kind);
 
 export const THEME_EVENT = 'talaria:theme';
 

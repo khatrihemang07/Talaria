@@ -90,9 +90,8 @@ body.is-phone #tabs {
   padding-bottom: calc(4px + var(--safe-bottom));
 }
 body.is-phone .modal {
-  top: calc(60px + var(--safe-top));
   bottom: var(--keyboard);
-  max-height: none;
+  max-height: calc(100dvh - var(--safe-top) - 36px - var(--keyboard));
 }
 body.is-phone .menu {
   bottom: var(--keyboard);

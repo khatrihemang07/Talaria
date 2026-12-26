@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -110,6 +111,17 @@ class MainActivity : TauriActivity() {
   private inner class Bridge {
     @JavascriptInterface
     fun insets(): String = this@MainActivity.insets
+
+    // Felt only if the phone's own touch feedback is on, and needs no permission.
+    @JavascriptInterface
+    fun haptic(kind: String) {
+      val effect = when {
+        kind == "done" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> HapticFeedbackConstants.CONFIRM
+        kind == "done" -> HapticFeedbackConstants.VIRTUAL_KEY
+        else -> HapticFeedbackConstants.CLOCK_TICK
+      }
+      runOnUiThread { window.decorView.performHapticFeedback(effect) }
+    }
 
     // Called from a WebView thread; window changes need the UI thread.
     @JavascriptInterface

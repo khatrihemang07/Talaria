@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { type Layer, useApp } from './store.svelte';
-  import { dim, unfold } from './unfold';
+  import { arrive, depart, lift, type Look } from './motion';
+  import { type Pager, sheet } from './sheet';
 
   let {
     layer,
@@ -13,6 +14,7 @@
     style = undefined,
     from = null,
     initial = '[data-first]',
+    pager = undefined,
     element = $bindable(undefined),
     children,
   }: {
@@ -27,12 +29,23 @@
     /** The button it opens out of, sharing its top right corner. */
     from?: DOMRect | null;
     initial?: string;
+    /** Pages to turn sideways, in a sheet. */
+    pager?: Pager;
     element?: HTMLElement;
     children: Snippet;
   } = $props();
 
   const app = useApp();
   const top = $derived(app.top?.id === layer.id);
+
+  const look = $derived.by((): Look => {
+    if (from) return 'unfold';
+    if (app.mode === 'desk') return 'still';
+    if (app.mode === 'tablet' || kind === 'confirm') return 'centre';
+    if (kind === 'settings') return 'push';
+    return kind === 'find' ? 'page' : 'sheet';
+  });
+  const own = $derived(look === 'sheet' || look === 'push' || look === 'page' || look === 'unfold');
 
   onMount(() => {
     const first = element?.querySelector<HTMLElement>(initial);
@@ -42,10 +55,10 @@
 
 <!-- Escape and Back close dialogs from the keyboard; the scrim is the pointer's way. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" class:menuscrim={clear} inert={!top} onclick={() => app.close(layer)} out:dim|global={{ on: !!from, ms: 160 }}></div>
+<div class="scrim" class:menuscrim={clear} inert={!top} onclick={() => app.close(layer)} out:lift|global={{ look }}></div>
 <div
   class="dialog {kind}"
-  class:unfolds={from}
+  class:own
   role="dialog"
   aria-modal="true"
   aria-label={label}
@@ -56,8 +69,15 @@
   {style}
   inert={!top}
   bind:this={element}
-  in:unfold|global={{ from, ms: 220 }}
-  out:unfold|global={{ from, ms: 160 }}
+  use:sheet={{ enabled: () => look === 'sheet' && top, close: () => app.close(layer), pager }}
+  in:arrive|global={{ look, from }}
+  out:depart|global={{ look, from }}
+  onoutrostart={(e) => {
+    // What opens in its place may have the same name.
+    e.currentTarget.removeAttribute('id');
+    e.currentTarget.removeAttribute('data-layer');
+  }}
 >
+  {#if look === 'sheet'}<div class="grab" aria-hidden="true"></div>{/if}
   {@render children()}
 </div>

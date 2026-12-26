@@ -2,6 +2,7 @@ import { tick } from 'svelte';
 import type { ItemRef, UndoToken } from '../lib/client/bindings';
 import { ApiError } from '../lib/client/client';
 import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
+import { haptic } from './host';
 import { complete, type ListName, type Queue, restore, step } from './queue';
 import type { App } from './store.svelte';
 
@@ -234,6 +235,7 @@ export class ModalController {
     );
     this.busy = false;
     if (!done) return;
+    haptic('done');
     if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
 
     this.wantsMain = false;

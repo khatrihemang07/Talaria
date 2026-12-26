@@ -5,8 +5,8 @@
   import { type Layer, useApp } from './store.svelte';
   import Dialog from './Dialog.svelte';
   import { refOf } from './modal-controller.svelte';
-  import { swipeDown } from './swipe';
   import Toasts from './Toasts.svelte';
+  import { PageTurner } from './turn.svelte';
 
   let { layer }: { layer: Layer } = $props();
   const app = useApp();
@@ -18,7 +18,30 @@
   const many = $derived((queue?.keys.length ?? 0) > 1);
   const hints = $derived(app.keyHints ? [...(view?.hints ?? []), ...(many ? ['J K move'] : [])] : []);
   const host = modal.host();
-  const swipe = { enabled: () => app.mode === 'phone', close: () => modal.close() };
+  const phone = $derived(app.mode === 'phone');
+  const turner = new PageTurner(modal);
+
+  let element = $state<HTMLElement>();
+  let scroller = $state<HTMLElement>();
+  /** Another item starts at its top, and a sheet settles to its height rather than jumping. */
+  let shown = modal.key;
+  let before = 0;
+  $effect.pre(() => {
+    void modal.key;
+    before = element?.offsetHeight ?? 0;
+  });
+  $effect(() => {
+    if (modal.key === shown) return;
+    shown = modal.key;
+    if (scroller) scroller.scrollTop = 0;
+    const after = element?.offsetHeight ?? 0;
+    if (!phone || !before || !after || Math.abs(after - before) < 2) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    element?.animate([{ height: `${before}px` }, { height: `${after}px` }], {
+      duration: 220,
+      easing: 'cubic-bezier(.25,.8,.25,1)',
+    });
+  });
 
   const style = (action: Action) => (action.style ? ` ${action.style}` : '');
   // The item may go while it is open, as when its data is removed.
@@ -27,17 +50,17 @@
   });
 </script>
 
-<Dialog {layer} kind="modal" id="modal" labelledby="m-title" initial={modal.wantsMain ? '[data-first], [data-main]' : '[data-first]'}>
-  <div class="grab" aria-hidden="true" use:swipeDown={swipe}></div>
-  <header class="mh" use:swipeDown={swipe}>
+<Dialog {layer} kind="modal" id="modal" labelledby="m-title" initial={modal.wantsMain ? '[data-first], [data-main]' : '[data-first]'} pager={turner} bind:element>
+  <header class="mh">
     <Tile icon={app.ui(module)?.icon ?? 'gear'} tint={app.ui(module)?.tint ?? 'grey'} />
     <b>{app.nameOf(module)}</b>
     <span class="pos" aria-live="polite">{many && queue ? `${queue.at + 1} of ${queue.keys.length}` : ''}</span>
     {#if many && queue}
-      <button type="button" class="ibtn" aria-label="Previous item" title="Previous (K)" disabled={queue.at <= 0} onclick={() => modal.step(-1)}>
+      <!-- A phone turns pages by swiping; these stay for screen readers. -->
+      <button type="button" class={phone ? 'sr' : 'ibtn'} aria-label="Previous item" title="Previous (K)" disabled={queue.at <= 0} onclick={() => modal.step(-1)}>
         <Icon name="back" />
       </button>
-      <button type="button" class="ibtn" aria-label="Next item" title="Next (J)" disabled={queue.at >= queue.keys.length - 1} onclick={() => modal.step(1)}>
+      <button type="button" class={phone ? 'sr' : 'ibtn'} aria-label="Next item" title="Next (J)" disabled={queue.at >= queue.keys.length - 1} onclick={() => modal.step(1)}>
         <Icon name="chevron" />
       </button>
     {/if}
@@ -46,7 +69,9 @@
     </button>
   </header>
   {#if view}
-    <div class="mbody">
+    <div class="pages">
+    <div class="track" bind:this={turner.track}>
+    <div class="mbody" bind:this={scroller}>
       {#key modal.key}
         {@const Body = view.body.component}
         <div class="mc">
@@ -56,6 +81,21 @@
           {#if modal.problem}<div class="err" role="alert">{modal.problem.message}</div>{/if}
         </div>
       {/key}
+    </div>
+    {#each turner.beside as page (page.key)}
+      {@const near = modal.view(page.key)}
+      {#if near}
+        {@const Near = near.body.component}
+        <div class="mbody near" class:prev={page.by < 0} inert>
+          <div class="mc">
+            <h2>{near.title}</h2>
+            {#if near.meta}<p class="sub">{near.meta}</p>{/if}
+            <Near {...near.body.props} {host} />
+          </div>
+        </div>
+      {/if}
+    {/each}
+    </div>
     </div>
     {#if app.toastSheet === 'item'}<Toasts inline />{/if}
     <footer class="mf">
