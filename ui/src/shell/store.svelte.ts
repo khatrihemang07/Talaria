@@ -7,6 +7,7 @@ import type {
   HomeView,
   ItemRef,
   ModuleInfo,
+  SettingValue,
   UndoToken,
 } from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
@@ -30,6 +31,10 @@ export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => 
 type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back'> : never) : never;
 
 export type MenuRow = { label: string; icon: IconName; run: () => void };
+
+export const OFFLINE_REASON = 'Changes are off until the engine answers.';
+/** How often a visible page asks again, only while a read has failed. */
+const RECHECK = 5000;
 
 export type Handled = { module: string; message: string; undo: UndoToken | null };
 
@@ -68,8 +73,15 @@ export class App {
   slow = $state(false);
   error = $state.raw<ApiError | null>(null);
   offline = $state(false);
+  /** When what is shown was read, and the time now; both matter only while offline. */
+  lastRead = $state(0);
+  clock = $state(0);
+  /** Module settings as last read, to show while the engine cannot be asked. */
+  readonly knownSettings: Record<string, Record<string, SettingValue>> = {};
 
   screen = $state('home');
+  /** The system's text zoom. */
+  zoom = $state(1);
   /** The window's width; `mode` follows from it. */
   width = $state(1440);
   darkSystem = $state(false);
@@ -108,6 +120,28 @@ export class App {
   }
 
   /* ---------- reading the engine ---------- */
+
+  /** Ask again while the last read failed and someone is looking. Returns a stop function. */
+  recheck(): () => void {
+    const timer = setInterval(() => {
+      this.clock = Date.now();
+      if (document.visibilityState === 'visible') void this.refresh();
+    }, RECHECK);
+    return () => clearInterval(timer);
+  }
+
+  /** A read made outside `refresh` failed. */
+  noteFailure(error: unknown) {
+    if (!(error instanceof ApiError) || error.code !== 'unreachable' || !this.engine) return;
+    this.clock = Date.now();
+    this.offline = true;
+  }
+
+  get age(): string {
+    const minutes = Math.floor((this.clock - this.lastRead) / 60_000);
+    if (minutes < 1) return 'less than a minute ago';
+    return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+  }
 
   start(): () => void {
     const timer = setTimeout(() => {
@@ -177,6 +211,7 @@ export class App {
       this.data = data;
       this.broken = broken;
       this.offline = false;
+      this.lastRead = this.clock = Date.now();
       this.error = null;
       this.loading = false;
       if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
@@ -184,6 +219,7 @@ export class App {
       if (turn !== this.#refreshing) return this.#latest;
       this.#applyAlongside();
       // Keep what was last known, read-only; only a first load has nothing to show.
+      this.clock = Date.now();
       if (this.engine) this.offline = true;
       else this.error = error as ApiError;
       this.loading = false;
@@ -312,7 +348,7 @@ export class App {
     handled?: (error: unknown) => boolean,
   ): Promise<boolean> {
     if (this.offline) {
-      this.toasts.show('Changes are off until the engine answers.');
+      this.toasts.show(OFFLINE_REASON);
       return false;
     }
     try {
@@ -416,6 +452,7 @@ export class App {
       this.screen = place;
       this.editingFigures = false;
     }
+    void this.refresh();
     await tick();
     if (scroller) scroller.scrollTop = this.#scroll[place] ?? 0;
     document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();

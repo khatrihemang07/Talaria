@@ -437,3 +437,51 @@ fn turning_off_keeps_changes_and_removing_data_starts_the_samples_afresh() {
         1284.6
     );
 }
+
+#[test]
+fn amounts_are_bounded_and_written_plainly() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let add = |amount: f64| {
+        let input = json!({"payee": "Corner Market", "amount": amount, "category": "Groceries"});
+        let params = json!({"module": "money", "name": "add", "input": input});
+        api::dispatch(&engine, "module_act", params).map_err(|e| e.message)
+    };
+    assert_eq!(
+        add(1_000_000.01).unwrap_err(),
+        "Enter 1,000,000.00 or less."
+    );
+    assert_eq!(add(1.005).unwrap_err(), "Use no more than two decimals.");
+    assert_eq!(add(0.0).unwrap_err(), "Enter an amount above zero.");
+    assert!(add(1_000_000.0).is_ok());
+
+    let limit = |value: &str| {
+        let params = json!({"id": "money", "key": "limit", "value": value});
+        api::dispatch(&engine, "module_setting_set", params).map_err(|e| e.message)
+    };
+    for text in ["1e3", "abc", "12.345", "inf"] {
+        assert_eq!(
+            limit(text).unwrap_err(),
+            "Write the limit as a number, such as 1800 or 1800.50.",
+            "{text}"
+        );
+    }
+    for text in ["0", "-5"] {
+        assert_eq!(
+            limit(text).unwrap_err(),
+            "Enter a limit above zero.",
+            "{text}"
+        );
+    }
+    assert_eq!(limit("1000001").unwrap_err(), "Enter 1,000,000.00 or less.");
+    assert!(limit("1800.50").is_ok());
+}
+
+#[test]
+fn a_mail_account_cannot_be_emptied() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let params = json!({"id": "mail", "key": "account", "value": "  "});
+    let refused = api::dispatch(&engine, "module_setting_set", params).unwrap_err();
+    assert_eq!(refused.message, "Enter the address of the mail account.");
+}

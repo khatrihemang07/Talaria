@@ -21,6 +21,7 @@ describe('a refresh overtaken by another', () => {
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(dialog().textContent).toContain('Draft contract'));
 
+    await settle();
     const first = engine.hold('home');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     const second = engine.hold('home');

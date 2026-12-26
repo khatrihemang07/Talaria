@@ -2,6 +2,7 @@
   import type { ItemRef, WaitingItem } from '../lib/client/bindings';
   import { useApp } from '../shell/store.svelte';
   import { shortDate } from '../shell/dates';
+  import { actionsBelow } from '../shell/fit';
   import { keyOf } from '../shell/modal-controller.svelte';
   import Figures from './Figures.svelte';
   import ItemRow from './ItemRow.svelte';
@@ -41,7 +42,7 @@
   {#if !clear}
     <section aria-label="Waiting for you">
       <h2 class="sr">Waiting for you</h2>
-      <div class="surface">
+      <div class="surface" class:below={app.mode === 'phone' && actionsBelow(app.width, app.zoom)}>
         {#each waiting as w, i (keyOf(w.item))}
           <ItemRow
             row={{ id: w.item.id, title: w.title, sub: w.subtitle, meta: w.since }}

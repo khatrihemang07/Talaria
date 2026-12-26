@@ -33,7 +33,7 @@ pub fn types(types: Types) -> Types {
 const CATEGORIES: [&str; 4] = ["Rent", "Groceries", "Eating out", "Transport"];
 const MONTH: &str = "December";
 const DEFAULT_LIMIT: &str = "1800";
-const LARGEST: f64 = 1_000_000_000.0;
+const LARGEST: f64 = 1_000_000.0;
 
 #[derive(Deserialize, Type)]
 #[serde(deny_unknown_fields)]
@@ -109,10 +109,20 @@ fn amount(cents: i64) -> f64 {
     cents as f64 / 100.0
 }
 
-#[allow(clippy::cast_possible_truncation)] // Callers bound the value by `LARGEST`.
-fn cents(amount: f64) -> Option<i64> {
+/// An amount in cents, or why it cannot be one.
+#[allow(clippy::cast_possible_truncation)] // Bounded by `LARGEST` before the cast.
+fn cents(amount: f64) -> Result<i64, &'static str> {
+    if amount > LARGEST {
+        return Err("Enter 1,000,000.00 or less.");
+    }
     let cents = (amount * 100.0).round();
-    (cents >= 1.0 && amount <= LARGEST).then_some(cents as i64)
+    if cents.is_nan() || cents < 1.0 {
+        return Err("Enter an amount above zero.");
+    }
+    if (amount * 100.0 - cents).abs() > 1e-6 {
+        return Err("Use no more than two decimals.");
+    }
+    Ok(cents as i64)
 }
 
 /// Such as `1,284.60`.
@@ -139,8 +149,21 @@ fn category(name: &str) -> Result<&'static str, AppError> {
         .ok_or_else(|| AppError::validation("Choose a category."))
 }
 
-fn limit_cents(text: &str) -> Option<i64> {
-    text.trim().parse().ok().and_then(cents)
+/// The limit as typed: digits, with at most two decimals. No signs of science such as `1e3`.
+fn limit_cents(text: &str) -> Result<i64, &'static str> {
+    const PLAINLY: &str = "Write the limit as a number, such as 1800 or 1800.50.";
+    let text = text.trim();
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (whole, part) = unsigned.split_once('.').unwrap_or((unsigned, "0"));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(whole) || !digits(part) || part.len() > 2 {
+        return Err(PLAINLY);
+    }
+    let amount: f64 = text.parse().map_err(|_| PLAINLY)?;
+    cents(amount).map_err(|why| match why {
+        "Enter an amount above zero." => "Enter a limit above zero.",
+        other => other,
+    })
 }
 
 impl Item {
@@ -191,7 +214,7 @@ impl Money {
     fn limit(&self) -> i64 {
         let set = support::text_setting(self.ctx.as_ref(), "limit");
         limit_cents(&set)
-            .or_else(|| limit_cents(DEFAULT_LIMIT))
+            .or_else(|_| limit_cents(DEFAULT_LIMIT))
             .unwrap_or_default()
     }
 
@@ -266,8 +289,7 @@ impl Money {
         if payee.is_empty() {
             return Err(AppError::validation("Say who you paid."));
         }
-        let cents = cents(input.amount)
-            .ok_or_else(|| AppError::validation("Enter an amount above zero."))?;
+        let cents = cents(input.amount).map_err(AppError::validation)?;
         let to = category(&input.category)?;
         self.added += 1;
         let id = format!("new-{}", self.added);
@@ -308,8 +330,8 @@ impl Module for Money {
 
     fn check_setting(&self, key: &str, value: &SettingValue) -> Result<(), AppError> {
         match value {
-            SettingValue::Text(text) if key == "limit" && limit_cents(text).is_none() => {
-                Err(AppError::validation("Enter a limit above zero."))
+            SettingValue::Text(text) if key == "limit" => {
+                limit_cents(text).map(|_| ()).map_err(AppError::validation)
             }
             _ => Ok(()),
         }

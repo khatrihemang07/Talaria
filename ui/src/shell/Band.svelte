@@ -1,9 +1,10 @@
 <script lang="ts">
   import Icon from '../lib/design/Icon.svelte';
   import Segmented from '../lib/design/Segmented.svelte';
-  import { useApp } from './store.svelte';
+  import { OFFLINE_REASON, useApp } from './store.svelte';
   import { longDate } from './dates';
   import Landscape from './Landscape.svelte';
+  import { stacksHead } from './fit';
   import { newMenu } from './new-menu';
 
   let { mainWidth, mainHeight }: { mainWidth: number; mainHeight: number } = $props();
@@ -53,6 +54,29 @@
   );
 
   let band = $state<HTMLElement>();
+  /** On a phone, the count moves beside the buttons when they cannot share the title's line. */
+  let stacked = $state(false);
+  $effect(() => {
+    void [title, count, width, app.zoom];
+    const head = band?.querySelector<HTMLElement>('.head');
+    const h1 = head?.querySelector('h1');
+    if (!phone || !head || !h1) {
+      stacked = false;
+      return;
+    }
+    const style = getComputedStyle(head);
+    const padding =
+      (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+    h1.style.whiteSpace = 'nowrap';
+    stacked = stacksHead({
+      available: head.clientWidth - padding,
+      title: h1.scrollWidth,
+      // A module's count shares the title's line; Home's sits beneath it.
+      inline: home ? 0 : (head.querySelector<HTMLElement>('.count')?.offsetWidth ?? 0),
+      tools: head.querySelector<HTMLElement>('.tools')?.offsetWidth ?? 0,
+    });
+    h1.style.whiteSpace = '';
+  });
   let grown = $state(0);
   /** What the hills are drawn to: the header as it came out. */
   const height = $derived(Math.max(base, grown));
@@ -82,7 +106,7 @@
 <div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region>
   <Landscape {width} {height} {low} {high} {from} {phone} />
   <div class="bin" data-tauri-drag-region>
-    <header class="head" data-tauri-drag-region>
+    <header class="head" class:stacked data-tauri-drag-region>
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
       {#if filters}
@@ -109,8 +133,8 @@
           <Icon name="search" />
           {#if app.keyHints}<span class="kbd">⌘K</span>{/if}
         </button>
-        {#if app.newItems.length && !app.offline}
-          <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" onclick={(e) => newMenu(app, e.currentTarget)}>
+        {#if app.newItems.length}
+          <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? OFFLINE_REASON : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
             <Icon name="plus" /><span>New</span>
           </button>
         {/if}

@@ -54,7 +54,7 @@ describe('the quick theme switch', () => {
 
   it('is in the command menu', async () => {
     const { user } = await renderApp();
-    await user.keyboard('dark mode{Enter}');
+    await user.keyboard('/dark mode{Enter}');
     await waitFor(() => expect(theme()).toBe('dark'));
   });
 });

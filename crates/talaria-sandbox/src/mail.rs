@@ -5,7 +5,7 @@ use serde_json::Value;
 use specta::{Type, Types};
 use talaria_core::{
     AppError, Change, ComingUp, Figure, FreshRow, HomeContribution, ItemRef, Manifest, Module,
-    ModuleContext, PrerequisiteDef, SettingControl, Timed, WaitingItem,
+    ModuleContext, PrerequisiteDef, SettingControl, SettingValue, Timed, WaitingItem,
 };
 
 use crate::support::{self, Journal, choice, line, setting};
@@ -420,6 +420,15 @@ impl Module for Mail {
                     line("Sam", true),
                 ),
             ],
+        }
+    }
+
+    fn check_setting(&self, key: &str, value: &SettingValue) -> Result<(), AppError> {
+        match value {
+            SettingValue::Text(text) if key == "account" && text.trim().is_empty() => Err(
+                AppError::validation("Enter the address of the mail account."),
+            ),
+            _ => Ok(()),
         }
     }
 

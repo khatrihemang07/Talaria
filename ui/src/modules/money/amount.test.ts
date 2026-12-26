@@ -13,10 +13,20 @@ describe('an amount as typed', () => {
     expect(parseAmount(text)).toBe(value);
   });
 
-  it.each(['1,0000', '1.000', '1.000,50', '12,5', '1,000,50', '1e3', '-5', '5.', 'ten', ''])(
-    'refuses %s',
-    (text) => {
-      expect(parseAmount(text)).toBeNull();
-    },
-  );
+  it.each([
+    '1000000.01',
+    '2,000,000',
+    '1,0000',
+    '1.000',
+    '1.000,50',
+    '12,5',
+    '1,000,50',
+    '1e3',
+    '-5',
+    '5.',
+    'ten',
+    '',
+  ])('refuses %s', (text) => {
+    expect(parseAmount(text)).toBeNull();
+  });
 });

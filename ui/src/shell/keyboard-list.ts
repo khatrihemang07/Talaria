@@ -1,5 +1,5 @@
 export const SHORTCUTS: [string, string][] = [
-  ['Command menu', '⌘K or /, or just type'],
+  ['Command menu', '⌘K or /'],
   ['Home and modules', '⌘1 to ⌘9'],
   ['Settings', '⌘,'],
   ['Move in a list or between items', '↑ ↓ or J K'],

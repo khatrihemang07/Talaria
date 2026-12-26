@@ -10,6 +10,8 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - Touch targets are at least 44px at iPad and phone sizes. A settings row with a switch is all target, with one control.
 - Large system text cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
 - The line being typed stays in view above a sheet's footer and the keyboard.
+- After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
+- On a narrow phone: the header is two rows at most (count left, buttons right when they cannot share the title's line); row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
 - A change of layout (rotating, resizing) keeps what is open, its draft and the page beneath.
 - Body text contrast is at least 4.5:1; control outlines at least 3:1.
 - Plain cards and lists; no decoration beyond the landscape.

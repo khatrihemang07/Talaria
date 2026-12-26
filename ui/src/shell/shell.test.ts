@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { dialog, places, renderApp } from '../test/render';
+import { dialog, places, renderApp, settle } from '../test/render';
 
 const names = () =>
   within(places())
@@ -75,15 +75,16 @@ describe('modules', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(names()).toEqual(['Home', 'Transactions']));
 
+    await settle();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(names()).toEqual(['Home', 'Mail', 'Transactions']));
   });
 });
 
 describe('the command menu', () => {
-  it('opens by typing, narrows to what matches and runs it', async () => {
+  it('opens with /, narrows to what matches and runs it', async () => {
     const { user } = await renderApp();
-    await user.keyboard('trans');
+    await user.keyboard('/trans');
     const menu = within(dialog('Command menu'));
     const first = () => menu.getAllByRole('option')[0]?.textContent;
     expect(first()).toContain('Transactions');

@@ -92,6 +92,10 @@ export const apply = defineModule<ApplyData>({
   tint: 'apply',
   // Interview ochre, in review deep green, waiting sage.
   figureColours: [3, 1, 2],
+  miniLabel: (figure) => {
+    const meeting = figure.bar?.segments.find((s) => s.label === 'interview')?.display;
+    return meeting ? `${figure.unit}, ${meeting} interview` : figure.unit;
+  },
   emptyData: { sent: 0, applications: [] },
   load,
   list(data, filter) {

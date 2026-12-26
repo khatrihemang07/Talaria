@@ -42,7 +42,10 @@ function add(data: MoneyData, { drafts }: ItemContext): ItemView {
           if (!read(0).trim()) return { field: 'c-payee', message: 'Say who you paid.' };
           if (!read(1).trim()) return { field: 'c-amount', message: 'Enter an amount.' };
           if (value === null) {
-            return { field: 'c-amount', message: 'Write the amount like 1,000.50 or 12,50.' };
+            return {
+              field: 'c-amount',
+              message: 'Enter up to 1,000,000.00, written like 1,000.50 or 12,50.',
+            };
           }
           if (!read(2)) return { field: null, message: 'Choose a category.' };
           return null;

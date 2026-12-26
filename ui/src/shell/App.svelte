@@ -7,6 +7,7 @@
   import { App, provideApp } from './store.svelte';
   import Band from './Band.svelte';
   import CommandMenu from './CommandMenu.svelte';
+  import { chromeScale, textZoom } from './fit';
   import Confirm from './Confirm.svelte';
   import { announceTheme, backHistory, trackKeyboard } from './host';
   import { rememberTheme } from './theme';
@@ -63,12 +64,17 @@
     if (!app.loading || app.error) setTimeout(() => client.shown());
   });
 
+  $effect(() => {
+    if (app.offline || app.error) return untrack(() => app.recheck());
+  });
+
   const back = backHistory(app);
   $effect(() => {
     if (app.canGoBack) untrack(back.hold);
   });
 
   onMount(() => {
+    measureText();
     window.talaria = { handleBack: () => app.handleBack(), theme: app.theme };
     const stop = app.start();
     const untrackKeyboard = trackKeyboard();
@@ -92,14 +98,32 @@
     };
   });
 
+  /**
+   * A second press after an action must not land on whatever has moved under the pointer: the
+   * scrim, the close button or the next row.
+   */
+  function guard(event: MouseEvent) {
+    // Keys press with no click count, and are guarded where they are handled.
+    if (event.detail > 0 && app.modal.guarded) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }
+
+  function measureText() {
+    app.zoom = textZoom();
+    document.documentElement.style.setProperty('--chrome-scale', String(chromeScale(app.zoom)));
+  }
+
   function resized() {
+    measureText();
     const before = app.mode;
     app.width = window.innerWidth;
     if (app.mode !== before) app.closeMenu();
   }
 </script>
 
-<svelte:window onresize={resized} onkeydown={(e) => onKey(app, e)} />
+<svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => onKey(app, e)} />
 
 <div id="app" style="--sw:{width}px" inert={app.layers.length > 0}>
   {#if app.mode !== 'phone'}<Sidebar />{/if}
@@ -114,7 +138,7 @@
         {#if ready}
           {#if app.offline}
             <div class="banner" role="status">
-              <span class="grow"><b>Could not reach the engine.</b> Showing what was last known. Changes are off.</span>
+              <span class="grow"><b>Could not reach the engine.</b> Showing what was last known, from {app.age}. Changes are off.</span>
               <button type="button" class="btn" onclick={() => app.refresh()}>Retry</button>
             </div>
           {/if}

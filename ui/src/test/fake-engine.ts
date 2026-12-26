@@ -81,6 +81,33 @@ export function fakeEngine(options: FakeOptions = {}) {
       },
     ];
   }
+  const moneyInfo = modules.find((m) => m.id === 'money');
+  if (moneyInfo) {
+    moneyInfo.settings = [
+      {
+        key: 'limit',
+        label: 'Monthly limit',
+        help: null,
+        group: null,
+        control: { type: 'text', default: '1800', multiline: false, placeholder: null },
+      },
+    ];
+  }
+  mailInfo?.settings.push({
+    key: 'tone',
+    label: 'Writing tone',
+    help: null,
+    group: null,
+    control: {
+      type: 'choice',
+      default: 'neutral',
+      options: [
+        { value: 'brief', label: 'Brief' },
+        { value: 'neutral', label: 'Neutral' },
+        { value: 'warm', label: 'Warm' },
+      ],
+    },
+  });
   const stored: Record<string, string> = {};
   /** Calls waiting to be let through, by method. */
   const gates: { method: string; open: Promise<void> }[] = [];
@@ -112,7 +139,13 @@ export function fakeEngine(options: FakeOptions = {}) {
         .filter((m) => m.status.state === 'on')
         .map((m) => ({
           module: m.id,
-          figure: { value: '3', unit: 'things', detail: null, bar: null, link: null },
+          figure: {
+            value: '3',
+            unit: m.id === 'mail' ? 'unread' : 'things',
+            detail: null,
+            bar: null,
+            link: null,
+          },
         })),
       fresh:
         options.fresh && on('mail')
@@ -176,6 +209,9 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_settings_get':
       case 'module_setting_set': {
         const q = p as unknown as { key?: string; value?: string };
+        if (q.key === 'limit' && !(Number(q.value) > 0)) {
+          throw { code: 'validation', message: 'Enter a limit above zero.', details: null };
+        }
         if (q.key) stored[q.key] = q.value!;
         return { signature: 'Sam', ...stored };
       }
@@ -236,6 +272,10 @@ export function fakeEngine(options: FakeOptions = {}) {
         }),
       });
       return () => release();
+    },
+    /** Answer again. */
+    recover() {
+      down = false;
     },
     /** Signal that something changed, as the engine does. */
     changed: () => changed(),

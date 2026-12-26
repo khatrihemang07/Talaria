@@ -3,6 +3,7 @@
  * The shell owns everything else.
  */
 import type { Component } from 'svelte';
+import type { Figure } from '../client/bindings';
 import type { IconName } from '../design/icons';
 
 export type Tint = 'mail' | 'apply' | 'money' | 'resume' | 'grey';
@@ -118,6 +119,10 @@ export type UiModule<Data = unknown> = {
   tint: Tint;
   /** Which of the chart colours 1 to 4 its figure's segments take, in order. */
   figureColours?: number[];
+  /** A figure's words on a phone's small card, where the module's name is not shown. */
+  miniLabel?: (figure: Figure) => string;
+  /** An example shown under a setting, given the current values. */
+  settingExample?: (key: string, value: (key: string) => string) => string | null;
   /** A waiting row's button label where there is little room. */
   shortAction?: (label: string) => string;
   /** Read the module's data through `module_query`. */

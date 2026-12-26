@@ -19,6 +19,7 @@ describe('the modal', () => {
     await waitFor(() => expect(dialog().textContent).toContain('Draft contract'));
     expect(dialog().textContent).toContain('1 of 2');
 
+    await settle();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(dialog().textContent).toContain('Lunch on Friday?'));
     expect(dialog().textContent).toContain('1 of 3');

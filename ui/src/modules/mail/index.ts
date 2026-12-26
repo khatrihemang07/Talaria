@@ -9,6 +9,11 @@ import Compose from './Compose.svelte';
 import MessageBody from './MessageBody.svelte';
 
 const NEW = 'new:mail';
+const EXAMPLES: Record<string, string> = {
+  brief: 'Hi Priya,\n\nTuesday at 14:00 works.',
+  neutral: 'Hi Priya,\n\nThank you, I would be glad to talk. Tuesday at 14:00 works well for me.',
+  warm: 'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.',
+};
 
 /** The draft offered for a mail, in the chosen tone. */
 export const suggested = (m: Message, tone: string | undefined) =>
@@ -105,6 +110,11 @@ export const mail = defineModule<MailData>({
   id: 'mail',
   icon: 'mail',
   tint: 'mail',
+  miniLabel: (figure) => `${figure.unit} mail`,
+  settingExample: (key, value) =>
+    key === 'tone'
+      ? `${EXAMPLES[value('tone')] ?? EXAMPLES.neutral}\n\n${value('signature')}`
+      : null,
   emptyData: { account: '', messages: [] },
   load,
   list(data, filter) {

@@ -150,16 +150,31 @@ body.is-phone .compactrow .txt > span,
   width: auto;
   min-width: 86px;
 }
-/* A row's button drops below its words when they would be squeezed. */
-body.is-phone .surface .row {
+/* Where rows are too narrow for button and words, every button in the list goes underneath. */
+.surface.below .row {
   flex-wrap: wrap;
 }
-body.is-phone .surface .hit {
-  flex: 1 1 10em;
+.surface.below .hit {
+  flex: 1 0 calc(100% - 36px);
 }
-body.is-phone .surface .act {
+.surface.below .act {
   margin-left: auto;
   margin-bottom: 4px;
+}
+/* The title and buttons do not share a line: count at the left of the second, buttons at its right. */
+body.is-phone .head.stacked {
+  align-items: center;
+}
+body.is-phone .head.stacked h1 {
+  flex-basis: 100%;
+}
+body.is-phone .head.stacked .count {
+  order: 1;
+  flex: 0 1 auto;
+  margin: 0;
+}
+body.is-phone .head.stacked .tools {
+  order: 2;
 }
 /* A figure is never cut: the cards wrap to a second line instead. */
 .minis {
@@ -172,9 +187,64 @@ body.is-phone .surface .act {
 .minis span {
   white-space: normal;
 }
+/* Tab and rail labels break between words only, and stop growing at 1.15 times. */
+#tabs button {
+  flex: 1 1 auto;
+  min-width: min-content;
+  font-size: calc(12px * var(--chrome-scale, 1));
+}
 #tabs span:not(.tile) {
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: keep-all;
   text-align: center;
   line-height: 1.2;
+}
+@media (max-width: 1100px) {
+  #side .nav,
+  #side .sample {
+    font-size: calc(var(--fs) * var(--chrome-scale, 1));
+  }
+}
+
+/* Long unbroken text wraps where it is; it never runs under a button. */
+.mc h2,
+.mc p,
+.mh b,
+.dl dd,
+.confirm p,
+.confirm h2,
+.toast span,
+.up .t,
+.erow .nm {
+  overflow-wrap: anywhere;
+}
+.txt > span,
+.compactrow .txt > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.compactrow .txt > span + span {
+  min-width: 0;
+}
+.mc h2,
+.toast span {
+  min-width: 0;
+}
+.toast button {
+  flex: none;
+}
+/* "Saved" takes no room of its own in a tall row. */
+.set.col {
+  position: relative;
+}
+.set.col > .saved {
+  position: absolute;
+  right: 0;
+  top: 8px;
+  min-height: 0;
 }

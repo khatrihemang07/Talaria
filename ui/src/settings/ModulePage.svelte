@@ -3,7 +3,8 @@
   import Segmented from '../lib/design/Segmented.svelte';
   import Switch from '../lib/design/Switch.svelte';
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
-  import { messageOf, useApp } from '../shell/store.svelte';
+  import { ApiError } from '../lib/client/client';
+  import { messageOf, OFFLINE_REASON, useApp } from '../shell/store.svelte';
   import { moduleRow, removeRow } from '../shell/setting-names';
   import { grow } from '../shell/grow';
   import { blocked, prerequisiteLine } from './modules';
@@ -16,7 +17,13 @@
 
   const info = $derived(app.info(id));
   const on = $derived(!!info && info.status.state !== 'off');
-  let values = $state.raw<Record<string, SettingValue> | null>(null);
+  let values = $state.raw<Record<string, SettingValue> | null>(
+    untrack(() => app.knownSettings[id] ?? null),
+  );
+  /** What the engine refused, by setting. */
+  let errors = $state<Record<string, string>>({});
+  let alive = true;
+  let page = $state<HTMLElement>();
   let failed = $state('');
 
   $effect(() => {
@@ -24,9 +31,11 @@
     untrack(async () => {
       try {
         values = await app.client.call('module_settings_get', { id });
+        app.knownSettings[id] = values;
         failed = '';
       } catch (error) {
-        failed = messageOf(error);
+        app.noteFailure(error);
+        if (!app.offline) failed = messageOf(error);
       }
     });
   });
@@ -44,14 +53,25 @@
   const focused = new Set<string>();
   const valueOf = (def: SettingDef) => edits[def.key] ?? values?.[def.key] ?? def.control.default;
 
+  /** Say it at the field and stay there. Once the page has gone, the toast says it. */
+  function refused(def: SettingDef, error: unknown): boolean {
+    if (!alive || !(error instanceof ApiError) || error.code !== 'validation') return false;
+    errors[def.key] = error.message;
+    page?.querySelector<HTMLElement>(`[data-setting="${def.key}"]`)?.focus();
+    return true;
+  }
+
   // One save at a time, so an older answer never lands after a newer value.
   let saving: Promise<unknown> = Promise.resolve();
   function save(def: SettingDef, value: SettingValue) {
     saving = saving.then(async () => {
       const ok = await app.attempt(async () => {
         values = await app.client.call('module_setting_set', { id, key: def.key, value });
-        await app.refresh();
-      });
+          app.knownSettings[id] = values;
+          await app.refresh();
+        },
+        (error) => refused(def, error),
+      );
       if (!ok) return;
       saved.flash(def.label);
       if (!focused.has(def.key) && edits[def.key] === value) delete edits[def.key];
@@ -70,6 +90,7 @@
   }
   function typed(def: SettingDef, value: string) {
     edits[def.key] = value;
+    delete errors[def.key];
     clearTimeout(timer);
     pending = () => save(def, value);
     timer = setTimeout(flush, PAUSE);
@@ -81,10 +102,15 @@
       if (!focused.has(def.key) && edits[def.key] === values?.[def.key]) delete edits[def.key];
     });
   }
-  onDestroy(flush);
+  onDestroy(() => {
+    alive = false;
+    flush();
+  });
 </script>
 
 {#if info}
+<div class="pagebody" bind:this={page}>
+  {#if app.offline}<p class="sub" role="status">{OFFLINE_REASON}</p>{/if}
   <div class="group">
     <Row name={moduleRow(info.name)} help={info.description}>
       {#snippet control()}
@@ -95,13 +121,14 @@
     {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
   </div>
   {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
-  {#if on && values}
+  {#if on && (values || app.offline)}
     {#each groups as [group, defs] (group)}
       <div class="group">
         {#if group}<h3>{group}</h3>{/if}
         {#each defs as def (def.key)}
           {@const control_ = def.control}
-          <Row name={def.label} help={def.help} column={control_.type === 'text'}>
+          {@const example = app.ui(id)?.settingExample?.(def.key, (k) => String(valueOf(info.settings.find((d) => d.key === k) ?? def)))}
+          <Row name={def.label} help={def.help} column={control_.type === 'text' || !!example}>
             {#snippet control()}
               {#if control_.type === 'toggle'}
                 <Switch label={def.label} checked={valueOf(def) === true} disabled={app.offline} onchange={(v) => save(def, v)} />
@@ -112,10 +139,12 @@
                   {#each control_.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                 </select>
               {:else if control_.multiline}
-                <textarea class="field" rows="2" use:grow={String(valueOf(def))} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
+                <textarea class="field" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} rows="2" use:grow={String(valueOf(def))} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
               {:else}
-                <input class="field" aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
+                <input class="field" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} onkeydown={(e) => e.key === 'Enter' && flush()} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
               {/if}
+              {#if errors[def.key]}<div class="err" role="alert">{errors[def.key]}</div>{/if}
+              {#if example}<div class="example">{example}</div>{/if}
             {/snippet}
           </Row>
         {/each}
@@ -129,4 +158,5 @@
       {/snippet}
     </Row>
   </div>
+</div>
 {/if}

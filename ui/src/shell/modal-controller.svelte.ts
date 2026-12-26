@@ -96,6 +96,7 @@ export class ModalController {
       void tick().then(focusDialog);
       return;
     }
+    void this.app.refresh();
     const layer = this.app.open({ kind: 'item' });
     const from = layer.back;
     layer.returnFocus = () => {
@@ -222,6 +223,8 @@ export class ModalController {
           const next = complete(this.queue, key);
           await this.app.refresh(() => {
             if (!this.queue) return;
+            // What is under the pointer changes now.
+            this.lastDone = Date.now();
             if (next) this.queue = next;
             else this.close();
           });
@@ -235,7 +238,7 @@ export class ModalController {
 
     this.wantsMain = false;
     if (!action.stays) {
-      if (inModal) this.lastDone = Date.now();
+      this.lastDone = Date.now();
       await tick();
       if (this.queue) focusDialog();
       else if (!inModal && behind >= 0) {

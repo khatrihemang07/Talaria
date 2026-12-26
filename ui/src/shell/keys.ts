@@ -161,7 +161,5 @@ function onScreen(app: App, e: KeyboardEvent) {
   if (low === 'e' && row?.dataset.key) {
     const action = app.modal.view(row.dataset.key)?.keys?.e;
     if (action) act(() => void app.modal.run(action, row.dataset.key));
-    return;
   }
-  if (k.length === 1 && k !== ' ') act(() => openFind(app, k));
 }

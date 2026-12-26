@@ -17,7 +17,11 @@ export function tauriTransport(): Transport {
     send: (method, params) => invoke('call', { method, params }),
     subscribe(onChange) {
       const unlisten = listen('engine-changed', () => onChange());
-      return () => void unlisten.then((stop) => stop());
+      window.addEventListener('focus', onChange);
+      return () => {
+        window.removeEventListener('focus', onChange);
+        void unlisten.then((stop) => stop());
+      };
     },
   };
 }
