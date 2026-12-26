@@ -2,9 +2,10 @@
 // Test helpers may stop the test on the spot.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,8 @@ use talaria_core::{AppError, Caller, Device, Engine, ErrorCode, Now, Platform, a
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
+
+mod fixes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.
 const NOW: i64 = 1_798_280_400;
@@ -56,6 +59,15 @@ struct Fake {
     closed: Mutex<Vec<String>>,
     told: Mutex<Vec<String>>,
     ran: Mutex<Vec<String>>,
+    now: Arc<AtomicI64>,
+    /// What the next attempts come back with.
+    faults: Mutex<VecDeque<AppError>>,
+}
+
+impl Fake {
+    fn fault(&self) -> Result<(), AppError> {
+        self.faults.lock().unwrap().pop_front().map_or(Ok(()), Err)
+    }
 }
 
 /// The company and title a link such as `https://jobs.globex.example/roles/backend` names.
@@ -86,7 +98,7 @@ impl Reach for Fake {
         self.ran.lock().unwrap().push(brief.link.clone());
         let attempt = self.attempt.lock().unwrap().clone();
         attempt(brief, desk.as_ref(), halt);
-        Ok(())
+        self.fault()
     }
 
     fn show(&self, _space: &str) -> Result<(), AppError> {
@@ -109,7 +121,10 @@ fn setup(fake: &Arc<Fake>) -> Setup {
     Setup::given(
         fake.clone(),
         Clock {
-            now: Arc::new(|| NOW),
+            now: {
+                let now = fake.now.clone();
+                Arc::new(move || now.load(Ordering::SeqCst))
+            },
             local: Arc::new(local),
         },
         Arc::new(move |_, line| tell.told.lock().unwrap().push(line.into())),
@@ -170,6 +185,7 @@ fn page(desk: &dyn Desk, text: &str) -> u32 {
         title: "Form".into(),
         text: text.into(),
         picture: vec![1, 2, 3],
+        ..Seen::default()
     })
     .unwrap()
 }
@@ -208,6 +224,8 @@ impl World {
             closed: Mutex::default(),
             told: Mutex::default(),
             ran: Mutex::default(),
+            now: Arc::new(AtomicI64::new(NOW)),
+            faults: Mutex::default(),
         });
         let dir = tempfile::tempdir().unwrap();
         let engine = open(dir.path(), &fake);

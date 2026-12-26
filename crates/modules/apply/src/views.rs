@@ -234,9 +234,11 @@ pub(crate) fn list(run: &Run, input: ApplyListInput) -> Result<ApplyList, AppErr
         let mut lacking = missing(db, memory)?;
         let queued = count(&jobs, |j| j.state == ApplyState::Queued);
         let held = (!paused && queued > 0)
-            .then(|| lacking.first().copied().map(held))
-            .flatten()
-            .map(String::from);
+            .then(|| {
+                let lack = lacking.first().copied().map(|l| held(l).to_string());
+                lack.or_else(|| memory.hold.as_ref().map(|h| h.reason.clone()))
+            })
+            .flatten();
         if importing {
             lacking.push(ApplyMissing::Import);
         }

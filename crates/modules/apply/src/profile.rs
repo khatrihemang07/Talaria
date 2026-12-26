@@ -160,11 +160,31 @@ fn canonical(word: &str) -> &str {
     }
 }
 
+/// The United States written as `US`, `U.S.` or `USA` is a country, not the word "us".
+fn countries(question: &str) -> String {
+    let shouted = !question.chars().any(char::is_lowercase);
+    question
+        .split_whitespace()
+        .map(|word| {
+            let bare = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '.');
+            let dotted = bare.trim_end_matches('.').to_lowercase();
+            let country = dotted == "u.s"
+                || dotted == "u.s.a"
+                || dotted == "usa"
+                || bare.trim_end_matches('.') == "US" && !shouted;
+            if country { "usa" } else { word }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// What a question asks, so that two wordings of it are one. The company's own name is left out.
 pub(crate) fn key(question: &str, company: &str) -> String {
-    let mut all = words(question).join(" ");
+    let mut all = words(&countries(question)).join(" ");
     all = format!(" {all} ");
     for (from, to) in [
+        (" united states of america ", " usa "),
+        (" united states ", " usa "),
         (" e mail ", " email "),
         (" contact number ", " phone "),
         (" linked in ", " linkedin "),
@@ -212,10 +232,15 @@ pub(crate) fn sensitive(question: &str) -> Option<Sensitive> {
     } else if has(
         "aadhaar,aadhar,passport,social security,national id,identity number,tax id,\
                    driving licen,drivers licen",
-    ) || whole("ssn,pan number,pan card,pan")
+    ) || whole("ssn,pan number,pan card,pan no")
+        // "PAN India" is the whole country, not a tax number.
+        || whole("pan") && !whole("pan india")
     {
         Some(Sensitive::Identity)
-    } else if has("disabilit,disabled,health,medical,pregnan,illness,covid,vaccin") {
+    } else if has(
+        "disabilit,disabled,medical condition,medical history,pregnan,illness,covid,vaccin,\
+                   your health,health condition,health issue,health problem",
+    ) {
         Some(Sensitive::Health)
     } else if has(
         "visa,sponsor,work permit,authorised to,authorized to,work authori,\
@@ -287,6 +312,14 @@ mod tests {
         }
         assert_ne!(key("Current pay", ""), key("Expected pay", ""));
         assert_ne!(key("Experience", ""), key("Experience with Go", ""));
+        let general = key("Do you need sponsorship to work?", "");
+        let us = key("Do you need sponsorship to work in the US?", "");
+        assert_ne!(general, us);
+        for other in ["the U.S.?", "the USA?", "the United States?"] {
+            let asked = format!("Do you need sponsorship to work in {other}");
+            assert_eq!(us, key(&asked, ""), "{other}");
+        }
+        assert_ne!(us, key("Do you need sponsorship to work in the UK?", ""));
     }
 
     #[test]

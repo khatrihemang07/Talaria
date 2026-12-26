@@ -57,6 +57,8 @@ pub(crate) struct Posting {
     pub title: String,
     pub company: String,
     pub place: String,
+    /// The country of the place, when the text or a well-known city says it.
+    pub country: String,
     pub remote: bool,
     /// The least years of experience it asks for, with the sentence that says so.
     pub years: Option<(u32, String)>,
@@ -78,6 +80,10 @@ pub(crate) struct Seen {
     pub text: String,
     /// A picture of the whole page, as WebP.
     pub picture: Vec<u8>,
+    /// How many boxes and lists it has to fill.
+    pub fields: usize,
+    /// The names of its buttons.
+    pub buttons: Vec<String>,
 }
 
 /// One answer the agent wants to give.
@@ -142,6 +148,8 @@ pub(crate) trait Desk: Send + Sync {
     /// Takes a last click of this session as not having sent anything, if the page it led to shows
     /// so in these words: an error, or a further step. Then another one may be made.
     fn not_sent(&self, words: &str) -> Result<Gate, AppError>;
+    /// The last click this session was allowed was not made: the button was disabled or gone.
+    fn unmade(&self) -> Result<(), AppError>;
     /// Ends the attempt, if the claim holds.
     fn end(&self, claim: Claim) -> Result<Ruling, AppError>;
     /// The agent looked at a picture of the page.

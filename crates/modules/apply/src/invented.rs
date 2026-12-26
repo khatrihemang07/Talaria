@@ -106,6 +106,7 @@ impl Invented {
             title: title.into(),
             text: text.into(),
             picture: picture(),
+            ..Seen::default()
         })
     }
 }
@@ -416,6 +417,8 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             address: job.link.clone(),
             text: text.into(),
             picture: true,
+            fields: 0,
+            buttons: Vec::new(),
         }))?;
     }
     for (question, value, basis, reason) in [
@@ -564,6 +567,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 removed: false,
                 resume: None,
                 sent_with: None,
+                sent_resume: None,
                 rule: (stop == Some(ApplyStop::NotEligible))
                     .then(|| "You have at least 8 years of experience.".into()),
                 confirmation: applied.then(|| "Your application has been received.".into()),

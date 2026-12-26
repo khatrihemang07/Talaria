@@ -170,6 +170,10 @@ impl Desk for Fake {
         })
     }
 
+    fn unmade(&self) -> Result<(), AppError> {
+        Ok(())
+    }
+
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
         let mut told = self.told();
         if let Claim::Applied(words) = &claim {
@@ -673,8 +677,8 @@ fn a_submit_that_shows_an_error_is_made_again_once_said() {
     hand.must(&["submit", &send], ANSWERED);
     // Had the session died here, the page written down would still have said so.
     assert_eq!(
-        hand.work.confirmation().as_deref(),
-        Some("Thank you for applying to Foxglove Ledger")
+        hand.work.confirmations(),
+        ["Thank you for applying to Foxglove Ledger"]
     );
     hand.applied("Foxglove Ledger");
 }

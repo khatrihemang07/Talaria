@@ -92,6 +92,8 @@ struct Address {
     host: String,
     path: String,
     query: Vec<String>,
+    /// A route written in the fragment, as `#/job/1` or `#!/job/1`.
+    route: Option<String>,
 }
 
 fn parse(link: &str) -> Option<Address> {
@@ -100,7 +102,9 @@ fn parse(link: &str) -> Option<Address> {
     if scheme != "http" && scheme != "https" {
         return None;
     }
-    let rest = rest.split('#').next().unwrap_or_default();
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let route = (fragment.starts_with('/') || fragment.starts_with('!'))
+        .then(|| fragment.trim_end_matches('/').to_string());
     let end = rest.find(['/', '?']).unwrap_or(rest.len());
     let (host, tail) = rest.split_at(end);
     // A name and password in the address are no part of the site.
@@ -120,6 +124,15 @@ fn parse(link: &str) -> Option<Address> {
             .filter(|q| !q.is_empty())
             .map(String::from)
             .collect(),
+        route,
+    })
+}
+
+/// Whether what is typed on the page at this address goes over a safe line: https, or this Mac.
+pub(crate) fn secure(link: &str) -> bool {
+    parse(link).is_some_and(|a| {
+        let host = a.host.split(':').next().unwrap_or_default();
+        a.scheme == "https" || host == "127.0.0.1" || host == "localhost"
     })
 }
 
@@ -209,6 +222,10 @@ pub(crate) fn address(link: &str) -> String {
     if !query.is_empty() {
         out.push('?');
         out.push_str(&query.join("&"));
+    }
+    if let Some(route) = &a.route {
+        out.push('#');
+        out.push_str(route);
     }
     out
 }

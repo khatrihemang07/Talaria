@@ -11,7 +11,9 @@ use talaria_core::AppError;
 
 use super::ego::{Ego, Out};
 use super::snapshot::{self, Element};
+use crate::desk::UNSAFE;
 use crate::guard;
+use crate::posting;
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Proposed, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyStop};
 
@@ -106,10 +108,11 @@ fn reference_of<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::
     reference(&written).ok_or_else(|| serde::de::Error::custom(format!("{written} is not a ref")))
 }
 
+/// Whether a click on it moves the form on or sends it, whatever sort of element it is.
 fn moves_on(element: &Element) -> bool {
     let label = element.label.trim().to_lowercase();
-    matches!(element.role.as_str(), "button" | "link" | "anchor")
-        && MOVES_ON.iter().any(|word| label.starts_with(word))
+    MOVES_ON.iter().any(|word| label.starts_with(word))
+        || guard::last_label(&element.label, true, true)
 }
 
 /// The work of one attempt, between its session's commands.
@@ -145,6 +148,10 @@ pub(super) struct Work {
     pub over: bool,
     /// A last click was made and nothing said it sent nothing.
     pub sent: bool,
+    /// This attempt has given an answer.
+    gave: bool,
+    /// The browser is lost: the queue's to wait for, not the job's.
+    pub down: Option<AppError>,
     /// The session ran a command.
     pub used: bool,
 }
@@ -189,6 +196,8 @@ impl Work {
             doubted: false,
             over: false,
             sent: false,
+            gave: false,
+            down: None,
             used: false,
         }
     }
@@ -218,7 +227,13 @@ impl Work {
         config["resume"] = json!(self.resume);
         config["window"] = json!(self.window);
         config["picture"] = json!(picture);
-        let mut out = self.ego.round(config, &self.folder, &self.halt)?;
+        let out = self.ego.round(config, &self.folder, &self.halt);
+        self.down = out
+            .as_ref()
+            .err()
+            .filter(|e| crate::run::of_the_world(e))
+            .cloned();
+        let mut out = out?;
         self.page.clone_from(&out.page);
         self.snapshot.clone_from(&out.snapshot);
         // A shown password would be in the picture.
@@ -296,7 +311,10 @@ impl Work {
             text.push_str(&framed);
         }
         let text = self.scrub(&text);
+        let (fields, buttons) = snapshot::controls(&out.snapshot);
         let number = self.desk.seen(Seen {
+            fields,
+            buttons,
             address: out.url.clone(),
             title: self.scrub(&out.title),
             text: text.clone(),
@@ -336,13 +354,10 @@ impl Work {
         self.write_down(&out, &file).map(drop)
     }
 
-    /// What the last page written down says that confirms the application went through.
-    pub fn confirmation(&self) -> Option<String> {
-        let (_, _, text) = self.written.as_ref()?;
-        text.split(['\n', '.', '!', '?'])
-            .map(str::trim)
-            .find(|sentence| guard::confirmed(sentence))
-            .map(str::to_owned)
+    /// The sentences of the last page written down that say the application went through.
+    pub fn confirmations(&self) -> Vec<String> {
+        let text = self.written.as_ref().map_or("", |(_, _, text)| text);
+        guard::confirmations(text).map(str::to_owned).collect()
     }
 
     /// The desk hears of another way tried, which it asks for before it believes `stuck`.
@@ -459,6 +474,7 @@ impl Work {
         // An open required question stops the click at the desk; asking twice would add nothing.
         let open = given.iter().any(|g| g.required && g.answer.is_none());
         let answered = given.iter().any(|g| g.answer.is_some());
+        self.gave |= given.iter().any(|g| g.answer.is_some() && !g.consent);
         if !given.is_empty() {
             let proposed = given.into_iter().map(Proposed::from).collect();
             let problems = match self.desk.answer(number, proposed) {
@@ -469,7 +485,7 @@ impl Work {
             if !problems.is_empty() && answered && !open && problems != self.problems {
                 self.problems.clone_from(&problems);
                 return no(format!(
-                    "Nothing was clicked yet:\n- {}\nPut right in the form what you can, then run the same command again with the corrected answers. To go on as it is, run it again unchanged.",
+                    "Nothing was clicked yet:\n- {}\nPut right in the form what you can, then run the same command again with the corrected answers. Notes about blank, unticked or optional fields are passed by running it again unchanged; a value that was not accepted never is.",
                     problems.join("\n- ")
                 ));
             }
@@ -485,7 +501,8 @@ impl Work {
             Err(error) => return self.trouble(&error),
         }
         // The desk reads a button's name itself, so it may hold this one to be a last click.
-        let sends = last || guard::submit_label(label) || answered && guard::apply_label(label);
+        let ever = self.gave || !self.brief.answered.is_empty();
+        let sends = last || guard::last_label(label, self.gave, ever);
         self.sent |= sends;
         self.problems.clear();
         // What a last click led to is written down at once: the session may end before it is read.
@@ -493,6 +510,13 @@ impl Work {
         match self.round(json!({"cmd": "press", "ref": target}), file.as_ref()) {
             Ok(out) => {
                 if let Some(why) = &out.refused {
+                    // The button did not click, so nothing was sent.
+                    if sends {
+                        if let Err(error) = self.desk.unmade() {
+                            return self.trouble(&error);
+                        }
+                        self.sent = false;
+                    }
                     return no(format!("{why}\n{}", self.show(&out, None)));
                 }
                 if let Some(file) = &file
@@ -540,7 +564,11 @@ impl Work {
             .round(json!({"cmd": "look"}), None)
             .map_err(|e| self.trouble(&e))?;
         match snapshot::element(&out.snapshot, target) {
-            Some(element) => Ok(element.frame.unwrap_or(out.url)),
+            // A frame without an address of its own, such as `about:blank`, is the page's.
+            Some(element) => Ok(element
+                .frame
+                .filter(|frame| frame.starts_with("http"))
+                .unwrap_or(out.url)),
             None => Err(no(format!(
                 "{target} is not on the page now.\n{}",
                 self.show(&out, None)
@@ -560,6 +588,9 @@ impl Work {
             Ok(address) => address,
             Err(reply) => return reply,
         };
+        if !posting::secure(&address) {
+            return no(UNSAFE);
+        }
         let Some(login) = self.desk.login(&address) else {
             return no(
                 "No sign-in is saved for this site. If an account is needed, make one with sign-up.",
@@ -611,6 +642,9 @@ impl Work {
             Ok(address) => address,
             Err(reply) => return reply,
         };
+        if !posting::secure(&address) {
+            return no(UNSAFE);
+        }
         let login = match self.desk.new_login(&address, length) {
             Ok(login) => login,
             Err(error) => return self.trouble(&error),
@@ -704,6 +738,11 @@ impl Work {
                 no(
                     "Not yet: the page can still be read. Look at a picture of it (page --picture), open the job's link again (page --restart) and try once more. If it is still so, say stop trouble again.",
                 )
+            }
+            // With the browser lost there is nothing to say about the job.
+            Ok(ApplyStop::Trouble) if self.down.is_some() && !self.sent => {
+                self.over = true;
+                said("Written down. End the session now.")
             }
             Ok(stop) => {
                 let why = self.scrub(why);

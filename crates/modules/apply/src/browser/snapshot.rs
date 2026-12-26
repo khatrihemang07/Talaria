@@ -34,6 +34,26 @@ fn number(line: &str) -> Option<&str> {
     rest.split([',', ']']).next()
 }
 
+/// How many boxes and lists a page has to fill, and the names of its buttons.
+pub(super) fn controls(snapshot: &str) -> (usize, Vec<String>) {
+    let mut fields = 0;
+    let mut buttons = Vec::new();
+    for line in snapshot.lines() {
+        let role = line.split_whitespace().next().unwrap_or_default();
+        match role {
+            "textbox" | "searchbox" | "combobox" | "comboboxgrouping" | "comboboxmenubutton"
+            | "checkbox" | "radio" | "listbox" | "spinbutton" => fields += 1,
+            "button" => {
+                if let Some(button) = number(line).and_then(|n| element(snapshot, n)) {
+                    buttons.push(button.label);
+                }
+            }
+            _ => {}
+        }
+    }
+    (fields, buttons)
+}
+
 /// The element a ref such as `@12` names.
 pub(super) fn element(snapshot: &str, reference: &str) -> Option<Element> {
     let wanted = reference.trim_start_matches('@');
