@@ -23,8 +23,7 @@ object LinkBridge {
 
   @JvmStatic private external fun nativeNetworkChanged()
 
-  private var manager: ConnectivityManager? = null
-  private var callback: ConnectivityManager.NetworkCallback? = null
+  private val watching = Owned<Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>>()
   private val networks = NetworkChanges()
 
   fun foreground(front: Boolean) {
@@ -41,7 +40,6 @@ object LinkBridge {
    */
   @Synchronized
   fun watch(context: Context) {
-    unwatch()
     val connectivity = context.applicationContext
       .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
     val watcher = object : ConnectivityManager.NetworkCallback() {
@@ -60,20 +58,22 @@ object LinkBridge {
       // Without it the link still retries by itself.
       return
     }
-    manager = connectivity
-    callback = watcher
+    watching.put(context, connectivity to watcher)?.let(::remove)
   }
 
+  /** Stops watching, if [context] is the activity that started it. */
   @Synchronized
-  fun unwatch() {
-    val watcher = callback ?: return
+  fun unwatch(context: Context) {
+    val registered = watching.take(context) ?: return
+    remove(registered)
+    networks.clear()
+  }
+
+  private fun remove(registered: Pair<ConnectivityManager, ConnectivityManager.NetworkCallback>) {
     try {
-      manager?.unregisterNetworkCallback(watcher)
+      registered.first.unregisterNetworkCallback(registered.second)
     } catch (e: IllegalArgumentException) {
       // Already gone.
     }
-    callback = null
-    manager = null
-    networks.clear()
   }
 }
