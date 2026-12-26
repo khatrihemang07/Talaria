@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use talaria_core::{AppError, Engine, ErrorCode};
+use serde_json::Value;
+use talaria_core::{AppError, Caller, Engine, ErrorCode};
 
 use crate::{Addresses, Pace, Tailscale, WebFiles};
 
@@ -40,6 +41,17 @@ impl Link {
         let _ = config;
         Err(AppError::new(ErrorCode::Internal, "Not built yet."))
             .map(|()| Arc::new(Self { _engine: engine }))
+    }
+
+    /// Everything the host's own window calls: device methods are answered here, the rest by
+    /// the engine.
+    pub fn dispatch(
+        &self,
+        caller: &Caller,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, AppError> {
+        talaria_core::api::dispatch(&self._engine, caller, method, params)
     }
 
     /// The host calls this from the engine's change listener.
