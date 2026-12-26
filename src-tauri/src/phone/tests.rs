@@ -20,7 +20,7 @@ fn mac_settings() -> Value {
             "menuBarIcon": true, "openAtLogin": true })
 }
 
-impl Remote for &'static Mac {
+impl EngineLink for &'static Mac {
     fn status(&self) -> CompanionStatus {
         CompanionStatus {
             paired: self.paired,
@@ -40,6 +40,7 @@ impl Remote for &'static Mac {
         Some(Saved {
             value: mac_settings(),
             at: 1_000,
+            contract: "0123456789ab".into(),
         })
     }
     fn pair_link(&self, link: &str) -> Result<CompanionStatus, AppError> {
@@ -74,7 +75,7 @@ fn phone(mac: Mac, sandbox: bool) -> (Phone<&'static Mac>, &'static Mac, tempfil
     let mac: &'static Mac = Box::leak(Box::new(mac));
     let phone = Phone {
         engine: Arc::new(engine),
-        remote: mac,
+        link: mac,
         name: "Example phone".into(),
         sandbox,
         scan: Box::new(|| Ok("talaria://pair?v=1".into())),
@@ -124,10 +125,9 @@ fn look_and_layout_are_the_phones_own_and_the_rest_the_macs() {
         "sidebarCollapsed": false, "figuresCollapsed": false, "figuresOrder": ["mail"],
         "figuresHidden": [], "menuBarIcon": true, "openAtLogin": true });
     assert_eq!(phone.call("settings_get", Value::Null).unwrap(), expected);
-    assert_eq!(
-        phone.saved("settings_get", Value::Null).unwrap().value,
-        expected
-    );
+    let saved = phone.saved("settings_get", Value::Null).unwrap();
+    assert_eq!(saved.value, expected);
+    assert_eq!(saved.contract, "0123456789ab");
 }
 
 #[test]

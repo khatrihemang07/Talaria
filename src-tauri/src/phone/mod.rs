@@ -18,7 +18,7 @@ mod settings;
 mod tests;
 
 /// The part of [`Companion`] the phone uses, so that tests can stand in for the Mac.
-pub trait Remote: Send + Sync {
+pub trait EngineLink: Send + Sync {
     /// Where it stands.
     fn status(&self) -> CompanionStatus;
     /// Asks the engine.
@@ -33,7 +33,7 @@ pub trait Remote: Send + Sync {
     fn unpair(&self);
 }
 
-impl Remote for Arc<Companion> {
+impl EngineLink for Arc<Companion> {
     fn status(&self) -> CompanionStatus {
         Companion::status(self)
     }
@@ -68,11 +68,11 @@ fn failure_line(error: &AppError) -> String {
 pub type Scanner = Box<dyn Fn() -> Result<String, AppError> + Send + Sync>;
 
 /// A phone: its own engine, its link to the Mac and its camera.
-pub struct Phone<R> {
+pub struct Phone<L> {
     /// The phone's own engine: the samples in the Sandbox, otherwise only its settings.
     pub engine: Arc<Engine>,
     /// The link to the Mac.
-    pub remote: R,
+    pub link: L,
     /// What the phone calls itself.
     pub name: String,
     /// Whether this is the Sandbox.
@@ -81,7 +81,7 @@ pub struct Phone<R> {
     pub scan: Scanner,
 }
 
-impl<R: Remote> Phone<R> {
+impl<L: EngineLink> Phone<L> {
     fn local(&self, method: &str, params: Value) -> Result<Value, AppError> {
         dispatch(&self.engine, &Caller::here(&self.engine), method, params)
     }
@@ -96,13 +96,13 @@ impl<R: Remote> Phone<R> {
     /// changeable while the Mac is away.
     fn last_settings(&self) -> Result<Value, AppError> {
         let asked = self
-            .remote
+            .link
             .status()
             .reachable
-            .then(|| self.remote.call("settings_get", Value::Null).ok())
+            .then(|| self.link.call("settings_get", Value::Null).ok())
             .flatten();
         let theirs = asked.or_else(|| {
-            self.remote
+            self.link
                 .saved("settings_get", Value::Null)
                 .map(|s| s.value)
         });
@@ -117,7 +117,7 @@ impl<R: Remote> Phone<R> {
     fn set_settings(&self, params: Value) -> Result<Value, AppError> {
         let Some(patch) = params.get("patch").and_then(Value::as_object) else {
             // Not a patch: let the engine say what is wrong with it.
-            return self.remote.call("settings_set", params);
+            return self.link.call("settings_set", params);
         };
         let (own, theirs): (Map<_, _>, Map<_, _>) = patch
             .clone()
@@ -127,7 +127,7 @@ impl<R: Remote> Phone<R> {
             None
         } else {
             let params = json!({ "patch": theirs });
-            Some(self.remote.call("settings_set", params)?)
+            Some(self.link.call("settings_set", params)?)
         };
         if !own.is_empty() {
             self.local("settings_set", json!({ "patch": own }))?;
@@ -137,22 +137,31 @@ impl<R: Remote> Phone<R> {
             None => self.merged(self.last_settings()?),
         }
     }
+
+    /// Pairs with what was scanned, if it is a Talaria pairing link.
+    fn follow_link(&self, link: &str) -> Result<DeviceInfo, AppError> {
+        if !link.starts_with("talaria://pair") {
+            return Err(AppError::validation("That is not a Talaria pairing code."));
+        }
+        self.link.pair_link(link)?;
+        Ok(self.device())
+    }
 }
 
-impl<R: Remote> Host for Phone<R> {
+impl<L: EngineLink> Host for Phone<L> {
     fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
-        if !self.remote.status().paired {
+        if !self.link.status().paired {
             return self.local(method, params);
         }
         match method {
-            "settings_get" => self.merged(self.remote.call(method, params)?),
+            "settings_get" => self.merged(self.link.call(method, params)?),
             "settings_set" => self.set_settings(params),
-            _ => self.remote.call(method, params),
+            _ => self.link.call(method, params),
         }
     }
 
     fn device(&self) -> DeviceInfo {
-        let status = self.remote.status();
+        let status = self.link.status();
         let role = if status.paired {
             "companion"
         } else if self.sandbox {
@@ -171,10 +180,10 @@ impl<R: Remote> Host for Phone<R> {
     }
 
     fn saved(&self, method: &str, params: Value) -> Option<Saved> {
-        if !self.remote.status().paired {
+        if !self.link.status().paired {
             return None;
         }
-        let mut saved = self.remote.saved(method, params)?;
+        let mut saved = self.link.saved(method, params)?;
         if method == "settings_get" {
             saved.value = self.merged(saved.value).ok()?;
         }
@@ -183,7 +192,7 @@ impl<R: Remote> Host for Phone<R> {
 
     fn pair_scan(&self) -> Result<DeviceInfo, AppError> {
         let link = (self.scan)()?;
-        self.pair_link(&link)
+        self.follow_link(&link)
     }
 
     fn pair_code(&self, address: Option<&str>, code: &str) -> Result<DeviceInfo, AppError> {
@@ -191,20 +200,17 @@ impl<R: Remote> Host for Phone<R> {
             .map(str::trim)
             .filter(|a| !a.is_empty())
             .ok_or_else(|| AppError::validation("Enter your Mac's address."))?;
-        self.remote.pair_code(address, code)?;
+        self.link.pair_code(address, code)?;
         Ok(self.device())
     }
 
+    #[cfg(any(test, all(target_os = "android", feature = "sandbox")))]
     fn pair_link(&self, link: &str) -> Result<DeviceInfo, AppError> {
-        if !link.starts_with("talaria://pair") {
-            return Err(AppError::validation("That is not a Talaria pairing code."));
-        }
-        self.remote.pair_link(link)?;
-        Ok(self.device())
+        self.follow_link(link)
     }
 
     fn pair_leave(&self) -> Result<DeviceInfo, AppError> {
-        self.remote.unpair();
+        self.link.unpair();
         Ok(self.device())
     }
 }

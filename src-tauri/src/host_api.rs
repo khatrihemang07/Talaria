@@ -42,7 +42,8 @@ pub trait Host: Send + Sync {
     fn pair_code(&self, _address: Option<&str>, _code: &str) -> Result<DeviceInfo, AppError> {
         Err(cannot_pair())
     }
-    /// Pairs with a `talaria://pair` link.
+    /// Pairs with a `talaria://pair` link the Sandbox's test hook handed over.
+    #[cfg(any(test, all(target_os = "android", feature = "sandbox")))]
     fn pair_link(&self, _link: &str) -> Result<DeviceInfo, AppError> {
         Err(cannot_pair())
     }

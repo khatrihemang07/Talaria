@@ -57,6 +57,15 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("browser_access_set", "{ enabled: boolean }", "DevicesView"),
 ];
 
+/// The methods of [`METHODS`] that only the link can answer.
+pub const DEVICE_METHODS: [&str; 5] = [
+    "devices_list",
+    "device_pair_start",
+    "device_pair_cancel",
+    "device_remove",
+    "browser_access_set",
+];
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NoParams {}
@@ -185,8 +194,7 @@ pub fn dispatch(
                 words: p.words.as_deref(),
             })?)
         }
-        "devices_list" | "device_pair_start" | "device_pair_cancel" | "device_remove"
-        | "browser_access_set" => Err(AppError::new(
+        _ if DEVICE_METHODS.contains(&method) => Err(AppError::new(
             ErrorCode::Prerequisite,
             "Devices are not available here.",
         )),

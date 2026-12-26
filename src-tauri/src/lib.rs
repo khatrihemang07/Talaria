@@ -95,12 +95,6 @@ async fn pair_code(
     blocking(host, move |h| h.pair_code(address.as_deref(), &code)).await
 }
 
-/// Pairs with a `talaria://pair` link.
-#[tauri::command]
-async fn pair_link(host: State<'_, Arc<dyn Host>>, link: String) -> Result<DeviceInfo, AppError> {
-    blocking(host, move |h| h.pair_link(&link)).await
-}
-
 /// Stops being a companion.
 #[tauri::command]
 async fn pair_leave(host: State<'_, Arc<dyn Host>>) -> Result<DeviceInfo, AppError> {
@@ -213,7 +207,7 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
-        call, ready, device, saved, pair_scan, pair_code, pair_link, pair_leave
+        call, ready, device, saved, pair_scan, pair_code, pair_leave
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(phone::android::plugin());
