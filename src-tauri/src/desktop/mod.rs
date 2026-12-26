@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use talaria_core::{CoreSettings, Engine};
+use talaria_link::Link;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Wry};
@@ -196,6 +197,10 @@ pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
         RunEvent::Reopen { .. } => show(app),
         RunEvent::Exit => {
             window::save(app);
+            // Companions first, so none asks a stopped engine.
+            if let Some(link) = app.try_state::<Arc<Link>>() {
+                link.stop();
+            }
             if let Some(engine) = app.try_state::<Arc<Engine>>() {
                 engine.shutdown();
             }

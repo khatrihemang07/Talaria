@@ -13,11 +13,20 @@ use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 mod count;
 #[cfg(desktop)]
 mod desktop;
+#[cfg(desktop)]
+mod engine_host;
 mod host;
+mod host_api;
 mod identity;
+#[cfg(any(mobile, test))]
+mod phone;
 #[cfg_attr(not(desktop), allow(dead_code))]
 mod placement;
 mod theme;
+#[cfg(desktop)]
+mod web;
+
+use host_api::{DeviceInfo, Host};
 
 const SANDBOX: bool = cfg!(feature = "sandbox");
 /// Told to the interface when what it shows may be stale.
@@ -27,23 +36,72 @@ const CHANGED: &str = "engine-changed";
 #[cfg(target_os = "android")]
 const ANDROID_BRIDGE: &str = include_str!("android_bridge.js");
 
-/// The whole API. Modules may read files or wait, so it never runs on the main thread.
+/// Modules and the link may read files or wait, so nothing here runs on the main thread.
+async fn blocking<T: Send + 'static>(
+    host: State<'_, Arc<dyn Host>>,
+    work: impl FnOnce(&dyn Host) -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    let host = Arc::clone(&host);
+    tauri::async_runtime::spawn_blocking(move || work(host.as_ref()))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
+}
+
+/// The whole API.
 #[tauri::command]
 async fn call(
-    engine: State<'_, Arc<Engine>>,
+    host: State<'_, Arc<dyn Host>>,
     method: String,
     params: Value,
 ) -> Result<Value, AppError> {
-    let engine = Arc::clone(&engine);
-    tauri::async_runtime::spawn_blocking(move || {
-        let caller = Caller::here(&engine);
-        talaria_core::api::dispatch(&engine, &caller, &method, params)
-    })
-    .await
-    .map_err(|e| AppError {
-        details: Some(e.to_string()),
-        ..AppError::new(ErrorCode::Internal, "Something went wrong.")
-    })?
+    blocking(host, move |h| h.call(&method, params)).await
+}
+
+/// About the device the interface is on.
+#[tauri::command]
+async fn device(host: State<'_, Arc<dyn Host>>) -> Result<DeviceInfo, AppError> {
+    blocking(host, |h| Ok(h.device())).await
+}
+
+/// What was last seen of one answer.
+#[tauri::command]
+async fn saved(
+    host: State<'_, Arc<dyn Host>>,
+    method: String,
+    params: Value,
+) -> Result<Option<Saved>, AppError> {
+    blocking(host, move |h| Ok(h.saved(&method, params))).await
+}
+
+/// Pairs by scanning the code on the Mac.
+#[tauri::command]
+async fn pair_scan(host: State<'_, Arc<dyn Host>>) -> Result<DeviceInfo, AppError> {
+    blocking(host, |h| h.pair_scan()).await
+}
+
+/// Pairs with a typed address and code.
+#[tauri::command]
+async fn pair_code(
+    host: State<'_, Arc<dyn Host>>,
+    address: Option<String>,
+    code: String,
+) -> Result<DeviceInfo, AppError> {
+    blocking(host, move |h| h.pair_code(address.as_deref(), &code)).await
+}
+
+/// Pairs with a `talaria://pair` link.
+#[tauri::command]
+async fn pair_link(host: State<'_, Arc<dyn Host>>, link: String) -> Result<DeviceInfo, AppError> {
+    blocking(host, move |h| h.pair_link(&link)).await
+}
+
+/// Stops being a companion.
+#[tauri::command]
+async fn pair_leave(host: State<'_, Arc<dyn Host>>) -> Result<DeviceInfo, AppError> {
+    blocking(host, |h| h.pair_leave()).await
 }
 
 /// The interface has painted its first frame.
@@ -77,8 +135,26 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(not(desktop))]
     let _ = window;
 
-    // The listener must not call back into the engine, so it only wakes a thread.
+    // The listeners must not call back into the engine or the link, so they only wake a thread.
     let (wake, changes) = mpsc::channel::<()>();
+    #[cfg(desktop)]
+    let link = {
+        let host = engine_host::EngineHost::new(Arc::clone(&engine), app.asset_resolver());
+        let link = host.link().map(Arc::clone);
+        if let Some(link) = &link {
+            let wake = wake.clone();
+            link.on_change(move || {
+                let _ = wake.send(());
+            });
+            app.manage(Arc::clone(link));
+        }
+        app.manage::<Arc<dyn Host>>(Arc::new(host));
+        link
+    };
+    #[cfg(target_os = "android")]
+    app.manage::<Arc<dyn Host>>(
+        phone::android::start(app.handle(), Arc::clone(&engine)).map_err(|e| e.message)?,
+    );
     engine.on_change(move || {
         // Fails only once the app is quitting.
         let _ = wake.send(());
@@ -90,6 +166,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         while changes.recv().is_ok() {
             // One refresh covers a burst of changes.
             while changes.try_recv().is_ok() {}
+            #[cfg(desktop)]
+            if let Some(link) = &link {
+                link.changed();
+            }
             if let Err(e) = handle.emit(CHANGED, ()) {
                 eprintln!("could not tell the interface about a change: {e}");
             }
@@ -110,7 +190,11 @@ pub fn run() {
         std::process::exit(1);
     }
 
-    let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![call, ready]);
+    let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
+        call, ready, device, saved, pair_scan, pair_code, pair_link, pair_leave
+    ]);
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(phone::android::plugin());
     #[cfg(desktop)]
     let builder = desktop::configure(builder);
 
