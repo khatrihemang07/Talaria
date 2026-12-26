@@ -8,6 +8,7 @@
   import PlaceIcon from '../shell/PlaceIcon.svelte';
   import { corePanes, paneName, settingsIndex } from '../shell/settings-index';
   import About from './About.svelte';
+  import Ai from './Ai.svelte';
   import Appearance from './Appearance.svelte';
   import Devices from './Devices.svelte';
   import Engine from './Engine.svelte';
@@ -99,6 +100,7 @@
       {#if pane === 'general'}<General />
       {:else if pane === 'appearance'}<Appearance />
       {:else if pane === 'engine'}<Engine />
+      {:else if pane === 'ai'}<Ai />
       {:else if pane === 'devices'}<Devices />
       {:else if pane === 'privacy'}<Privacy />
       {:else if pane === 'shortcuts'}<div class="group"><KeyRows /></div>

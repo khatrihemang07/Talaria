@@ -25,7 +25,8 @@ describe('production with no modules', () => {
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(within(dialog('Settings')).getByRole('button', { name: 'All modules' }));
     expect(within(dialog('Settings')).getByText('No modules are installed yet.')).toBeTruthy();
-    expect(within(dialog('Settings')).queryByRole('button', { name: /AI/ })).toBeNull();
+    // AI is set up in Settings before any module can use it.
+    expect(within(dialog('Settings')).getByRole('button', { name: 'AI' })).toBeTruthy();
   });
 
   it('has Home and More as its phone tabs, with the theme switch above Settings', async () => {
@@ -63,7 +64,14 @@ describe('a phone with no engine', () => {
     expect(panes.getByRole('button', { name: 'Appearance' })).toBeTruthy();
     expect(panes.getByRole('button', { name: 'About' })).toBeTruthy();
     expect(panes.getByRole('button', { name: 'Devices' })).toBeTruthy();
-    for (const name of ['General', 'Shortcuts', 'Engine', 'Privacy and data', 'All modules']) {
+    for (const name of [
+      'General',
+      'Shortcuts',
+      'Engine',
+      'AI',
+      'Privacy and data',
+      'All modules',
+    ]) {
       expect(panes.queryByRole('button', { name })).toBeNull();
     }
   });

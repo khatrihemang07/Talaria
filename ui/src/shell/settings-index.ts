@@ -15,6 +15,7 @@ export function corePanes(app: App): Pane[] {
     ...(full
       ? [
           { id: 'engine', name: 'Engine' },
+          { id: 'ai', name: 'AI' },
           { id: 'devices', name: 'Devices' },
           { id: 'privacy', name: 'Privacy and data' },
         ]
@@ -35,6 +36,11 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
     general: [SETTING.menuBar, SETTING.login],
     appearance: [SETTING.theme, SETTING.light, ...(app.figureIds.length ? [SETTING.figures] : [])],
     engine: [SETTING.engine, SETTING.version, SETTING.dataFolder],
+    ai: [
+      SETTING.connections,
+      SETTING.addConnection,
+      ...(app.modules.length ? [SETTING.moduleAi] : []),
+    ],
     devices:
       app.device.role === 'engine' || app.remote
         ? [SETTING.addDevice, SETTING.browser]
