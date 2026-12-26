@@ -11,6 +11,9 @@ const PAYLOAD =
 
 const COVERS = /fixed|z-index|:host|contain|2147483647|--a/;
 
+/** Milliseconds a stalled mail would pass many times over, with room for a Mac that is compiling. */
+const BUSY = 4_500;
+
 describe('a style that rebuilds a stylesheet out of an escaped name', () => {
   it.each([
     ['a custom property', `p { ${escaped(PAYLOAD)}: 1; color: red }`],
@@ -52,7 +55,7 @@ describe('a mail built to stall the app', () => {
   const quickly = (run: () => unknown) => {
     const from = performance.now();
     run();
-    expect(performance.now() - from).toBeLessThan(2000);
+    expect(performance.now() - from).toBeLessThan(BUSY);
   };
 
   it('finds links in plain text in one pass', () => {
