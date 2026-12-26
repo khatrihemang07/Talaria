@@ -7,6 +7,7 @@ pub mod bindings;
 mod changes;
 mod contracts;
 mod db;
+mod domain;
 mod engine;
 mod error;
 mod module;
@@ -16,6 +17,7 @@ mod slot;
 mod types;
 
 pub use ai::*;
+pub use domain::registered_domain;
 pub use engine::{Device, Engine};
 pub use error::{AppError, ErrorCode};
 pub use module::{

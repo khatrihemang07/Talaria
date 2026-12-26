@@ -6,7 +6,7 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{
     AiPurpose, AppError, Change, ChoiceOption, HomeContribution, Manifest, Module, ModuleContext,
-    SettingControl, SettingDef,
+    OfferWork, SettingControl, SettingDef,
 };
 
 mod actions;
@@ -17,6 +17,7 @@ mod fetch;
 mod files;
 mod gmail;
 mod google;
+mod handover;
 mod html;
 mod images;
 #[cfg(feature = "invented")]
@@ -175,7 +176,7 @@ impl Module for Mail {
                 // Recorded once the file is there.
                 "file_save",
             ],
-            offers: &[],
+            offers: &[handover::OFFER],
             takes: &[],
         }
     }
@@ -194,6 +195,19 @@ impl Module for Mail {
             run.stop();
         }
         Ok(())
+    }
+
+    fn offer(&self, offer: &str, to: &str, input: Value) -> Result<OfferWork, AppError> {
+        match offer {
+            handover::OFFER => handover::offer(self.running()?, to, input),
+            _ => Err(AppError::not_found(format!(
+                "Mail has nothing to offer called {offer}."
+            ))),
+        }
+    }
+
+    fn offer_ready(&self, _offer: &str) -> Result<(), AppError> {
+        handover::ready(self.running()?)
     }
 
     fn home(&self) -> Result<HomeContribution, AppError> {

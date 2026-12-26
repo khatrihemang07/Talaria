@@ -1,5 +1,6 @@
 //! The seam between Mail and a mailbox: Gmail, or the invented one of the Sandbox.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -115,6 +116,21 @@ impl Letter {
     }
 }
 
+/// A mail as it arrived, read for another module and not held.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Arrived {
+    pub id: String,
+    /// When Gmail received it, in milliseconds since 1970.
+    pub at: i64,
+    /// Every `From` header.
+    pub from: Vec<String>,
+    /// The first `Authentication-Results` header, which is Gmail's own.
+    pub auth: Option<String>,
+    pub subject: String,
+    pub text: String,
+    pub html: Option<String>,
+}
+
 /// What changed since a point in the history.
 pub(crate) struct History {
     pub threads: Vec<String>,
@@ -141,6 +157,15 @@ pub(crate) trait Service: Send + Sync {
     fn history(&self, since: &str) -> Result<Option<History>, Fault>;
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault>;
     fn mark_read(&self, messages: &[String]) -> Result<(), Fault>;
+    /// The newest mails received from `since` on, in milliseconds, in the inbox or in spam,
+    /// except those in `skip`. Nothing is marked or changed. `site` is who is waited for, which
+    /// only the invented mailbox minds.
+    fn arrived(
+        &self,
+        since: i64,
+        site: &str,
+        skip: &HashSet<String>,
+    ) -> Result<Vec<Arrived>, Fault>;
     /// The name its mails are from, as read when signing in; empty when there is none.
     fn name(&self) -> String;
     /// Keeps a mail as a draft, giving the draft's id and its conversation's.
