@@ -21,8 +21,8 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 
 ## One job
 
-1. **Added.** Links are found in any text. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`.
-2. **Read.** Talaria opens the posting and AI without tools notes title, company, place, years, graduation years and whether it is closed. A sentence it quotes must be on the page, or the rule is ignored. Code compares them with the limits. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
+1. **Added.** Links are found in any text. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`; a job the user approved, answered or retried, or that has had an attempt, is left out of that. Two links that differ only by a route in the fragment (`#/`, `#!`) are two postings.
+2. **Read.** Talaria opens the posting and AI without tools notes title, company, place, its country (only when the text or a well-known city says it), years, graduation years and whether it is closed. A sentence it quotes must be on the page, or the rule is ignored. Code compares them with the limits. A place rules a job out only when its country is known and neither the city nor the country is wanted, and never a remote job when remote is wanted. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
 3. **Filled.** One Claude session uses only `talaria-apply` (below).
 4. **Sent, or stopped.**
 
@@ -30,11 +30,20 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 
 `Desk` (`reach.rs`) keeps every rule, whoever does the work:
 
-- An open required question blocks every click, not only the last.
-- A last click is refused when no question was answered, when the user wants to review, and when an earlier last click of this job may have gone through. A button that reads Submit, Send application and the like is a last click whatever the agent says; Apply is one once the page has answers.
-- `Applied` needs words on the last page that confirm it. `Unclear` that does hold them is turned back.
+- An open required question blocks every click, not only the last. Proposed again as optional, or answered, it is open no longer.
+- A value that was not accepted, or one other than the user's own answer, blocks every click until it is put right or cleared.
+- A last click is refused when no question was answered, when the user wants to review, and when an earlier last click of this job may have gone through. A button whose name begins with Submit or Send is a last click whatever the agent says, unless it is about a code, OTP, link, email or verification. Apply is one once this attempt has an answer; Finish, Confirm, Complete, Done and Place application once the job has one. `do` clicks nothing with such a name, or one that moves on.
+- A confirmation counts only when its sentence is new: on the last page seen, and on no page written down up to the last click. With no last click, up to the last page that got answers, and there must be answers. `Applied` needs such words; `Unclear` is turned back when there are some.
+- A last click the browser did not make (the button was disabled or gone) is written down as not sent. One the page shows sent nothing is taken back only with quoted words, no new confirmation, and either an error worded near them or a page that still has fields to fill or a button that sends.
+- Once a last click counts, every stop the agent or a fault states ends as `unclear`, except `applied`, and `already_applied` and `closed` when the page says so. Questions and review first need the click taken back.
+- An approved job sends what the user saw. A changed or new answer is not sent: the approval is dropped and the job waits to be looked at again. The same value written another way is not a change.
+- "Not applying" and telling what to change do not forget a last click: the job stays `unclear`. Only "It went through" or Try again, which says it may be sent twice, go on.
 - `Stuck` is refused until the agent has read the page again, looked at a picture and tried another way. Then, if nothing was sent, one fresh attempt starts from the posting and is told what failed. Only then does the job stop.
 - After a crash: before a last click the job is queued once more; after one it stops as `unclear`. It is never sent twice.
+
+### When something else fails
+
+When the browser, AI, the network or a usage limit fails, the job goes back into the queue and the queue waits, saying why. It tries again after 1 minute, then 5, then every 15, and at once on Resume or when a job is added. A fault that lasts is told once. A fault of one page is that job's own: one fresh attempt, then `trouble`.
 
 ### Answers
 
@@ -46,6 +55,8 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 
 Where several options may be chosen, they are written one per line.
 
+An answer that declines ("prefer not to say", "decline to self-identify") is always accepted. A country a question names is part of its meaning, so a work permit question about one never shares an answer with another. "PAN India" is not an identity number, and only the user's own health is sensitive.
+
 Required boxes are ticked and listed. Optional marketing is left. Long answers use only the profile, resume and posting; a number, employer or school that is in none of them is refused. A new answer goes to the profile, to the company when the question names it, or to this job when it is about one posting only. It replaces the fact with the same meaning.
 
 ### The command
@@ -54,7 +65,13 @@ The session gets a folder with the resume, the instructions and one program, `ta
 
 New accounts use the default password, lengthened by code when a site asks for more: its first three characters are put in again before the `@`. If that is refused too, the job asks.
 
+A password is typed only on an https page (this Mac's own addresses excepted), and the user name never into a password box.
+
 Pages of the latest five stopped jobs stay open. Older ones are closed and filled again from the saved answers.
+
+A resume is deleted when removed, unless an application was sent with it. A paired device can send one of 750 KB at most; a larger one is added on the Mac.
+
+Only a damaged `apply.db` is set aside, under a name of its own. A newer version, or a passing error, keeps the module from starting and says why.
 
 ## Import
 
