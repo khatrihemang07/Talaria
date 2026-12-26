@@ -46,3 +46,47 @@ check-android: ## Check the Rust crates compile for Android
 
 trim: ## Free disk, keeping compiled dependencies
 	@rm -rf target/*/incremental target/*/*/incremental target/doc target/*/doc; du -sh target 2>/dev/null || true
+
+# --- The apps (src-tauri). Android needs the git-ignored .env.local (ANDROID_HOME, NDK_HOME, JAVA_HOME).
+
+SANDBOX_CONF := --config src-tauri/tauri.sandbox.conf.json
+APK_OUT := target/apk
+APKS := src-tauri/gen/android/app/build/outputs/apk
+MAC_SIGN := set -e; env="$$(./scripts/signing-env.sh mac)"; eval "$$env"
+ANDROID_ENV := set -a; . ./.env.local; set +a
+
+.PHONY: dev sandbox build build-sandbox android android-sandbox android-install-sandbox setup-signing icons
+
+dev: ## Run the Mac app with hot reload (real data)
+	$(RUN) cargo tauri dev
+
+sandbox: ## Debug Sandbox .app, signed (target/debug/bundle/macos)
+	@$(MAC_SIGN); $(RUN) cargo tauri build --debug --bundles app $(SANDBOX_CONF)
+
+build: ## Signed Mac release .app and .dmg (CI=true if the DMG layout step fails)
+	@$(MAC_SIGN); $(RUN) cargo tauri build
+
+build-sandbox: ## Signed Mac release Sandbox .app and .dmg
+	@$(MAC_SIGN); $(RUN) cargo tauri build $(SANDBOX_CONF)
+
+android: ## Signed arm64 release APK (build only)
+	@set -e; $(ANDROID_ENV); unset TALARIA_ANDROID_SANDBOX; env="$$(./scripts/signing-env.sh android)"; eval "$$env"; \
+	$(RUN) cargo tauri android build --target aarch64 --apk; \
+	mkdir -p $(APK_OUT); cp $(APKS)/universal/release/app-universal-release.apk $(APK_OUT)/Talaria-android-arm64.apk; \
+	echo "Built $(APK_OUT)/Talaria-android-arm64.apk"
+
+android-sandbox: ## Debug Sandbox APK (build only)
+	@set -e; $(ANDROID_ENV); export TALARIA_ANDROID_SANDBOX=1; \
+	$(RUN) cargo tauri android build --debug --target aarch64 --apk --features sandbox \
+		--config src-tauri/tauri.sandbox-android.conf.json; \
+	mkdir -p $(APK_OUT); cp $(APKS)/universal/debug/app-universal-debug.apk $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk; \
+	echo "Built $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk"
+
+android-install-sandbox: ## Install the Sandbox APK on the connected phone (updates only the Sandbox)
+	$(RUN) adb install -r $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk
+
+setup-signing: ## Create the signing certificate and Android keystore (safe to re-run)
+	@./scripts/setup-signing.sh
+
+icons: ## Regenerate every icon from src-tauri/icons/source
+	@./scripts/make-icons.sh
