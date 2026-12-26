@@ -1,0 +1,257 @@
+//! Fetching what a mail does not carry: its images, and its files when asked for.
+
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use talaria_core::AppError;
+
+use crate::run::Run;
+use crate::service::{Letter, Part};
+use crate::types::{MailFilePart, MailFilePartInput};
+use crate::{files, html, images, store};
+
+const MOST_IMAGES: usize = 60;
+const MOST_BYTES: usize = 8 * 1024 * 1024;
+const PART: u64 = 4 * 1024 * 1024;
+const IDLE: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Job {
+    /// The images of a mail.
+    Images(String),
+    /// The content of a mail's part.
+    Get(String, String),
+    /// The same, then into Documents.
+    Save(String, String),
+}
+
+/// Lines a job up, once. The lock is held by the caller.
+pub(crate) fn queue(memory: &mut crate::run::Memory, job: Job) {
+    if memory.busy.insert(job.clone()) {
+        memory.jobs.push_back(job);
+    }
+}
+
+pub(crate) fn step(run: &Arc<Run>) -> Duration {
+    let Ok(Some(job)) = run.memory(|m| m.jobs.pop_front()) else {
+        return IDLE;
+    };
+    // Also after a fault, so that it can be asked for again.
+    let done = Done(run, job.clone());
+    match &job {
+        Job::Images(mail) => pictures(run, mail),
+        Job::Get(mail, part) => {
+            let _ = content(run, mail, part);
+        }
+        Job::Save(mail, part) => save(run, mail, part),
+    }
+    drop(done);
+    run.changed();
+    Duration::ZERO
+}
+
+struct Done<'a>(&'a Run, Job);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.memory(|m| m.busy.remove(&self.1));
+    }
+}
+
+/// The images of a mail that are fetched: not the trackers.
+pub(crate) fn wanted(letter: &Letter) -> Vec<String> {
+    let Some(html) = &letter.body.html else {
+        return Vec::new();
+    };
+    html::references(html)
+        .into_iter()
+        .filter(|r| !r.tiny)
+        .map(|r| r.key)
+        .collect()
+}
+
+fn pictures(run: &Run, mail: &str) {
+    let Ok(Some(letter)) = run.db(|db| store::one(db, mail)) else {
+        return;
+    };
+    let held = run.db(|db| {
+        let mut statement = db.prepare("SELECT key, length(data) FROM image WHERE mail = ?1")?;
+        statement
+            .query_map([mail], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
+            })?
+            .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()
+    });
+    let Ok(held) = held else {
+        return;
+    };
+    let mut total: usize = held
+        .values()
+        .flatten()
+        .map(|len| usize::try_from(*len).unwrap_or(0) / 4 * 3)
+        .sum();
+    for (number, key) in wanted(&letter).into_iter().enumerate() {
+        if run.stopped() {
+            return;
+        }
+        if held.contains_key(&key) {
+            continue;
+        }
+        let bytes = if number < MOST_IMAGES && total < MOST_BYTES {
+            picture(run, &letter, &key)
+        } else {
+            None
+        };
+        let data = bytes
+            .filter(|b| b.len() <= images::MOST && total + b.len() <= MOST_BYTES)
+            .and_then(|bytes| {
+                let kind = images::kind(&bytes)?;
+                total += bytes.len();
+                Some(format!("data:{kind};base64,{}", STANDARD.encode(bytes)))
+            });
+        let _ = run.db(|db| {
+            db.execute(
+                "INSERT OR REPLACE INTO image VALUES (?1, ?2, ?3)",
+                (mail, &key, &data),
+            )
+        });
+    }
+}
+
+fn picture(run: &Run, letter: &Letter, key: &str) -> Option<Vec<u8>> {
+    if let Some(cid) = key.strip_prefix("cid:") {
+        let part = letter.head.files.iter().find(|p| {
+            p.cid.as_deref() == Some(cid) && p.size as usize <= images::MOST
+        })?;
+        return bytes(run, &letter.id, part).ok();
+    }
+    run.service
+        .image(key)
+        .unwrap_or_else(|| images::fetch(key, &run.setup.reach))
+}
+
+/// A part's content, from the mail itself or the mailbox.
+fn bytes(run: &Run, mail: &str, part: &Part) -> Result<Vec<u8>, &'static str> {
+    if let Some(data) = &part.data {
+        return URL_SAFE_NO_PAD
+            .decode(data.trim_end_matches('='))
+            .map_err(|_| "Gmail sent something that could not be read.");
+    }
+    run.service.part(mail, part).map_err(|f| f.reason())
+}
+
+fn find(run: &Run, mail: &str, part: &str) -> Option<Part> {
+    let letter = run.db(|db| store::one(db, mail)).ok()??;
+    letter.head.files.into_iter().find(|p| p.id == part)
+}
+
+/// Makes sure the content of a part is on disk, noting why when it cannot be.
+fn content(run: &Run, mail: &str, id: &str) -> Option<Vec<u8>> {
+    let path = files::held(run.ctx.data_dir(), mail, id);
+    if let Ok(bytes) = fs::read(&path) {
+        return Some(bytes);
+    }
+    let part = find(run, mail, id)?;
+    let got = bytes(run, mail, &part).and_then(|bytes| {
+        // Written only while Mail runs, so nothing appears after its data was removed.
+        run.memory(|_| files::write_private(&path, &bytes))
+            .ok()
+            .and_then(Result::ok)
+            .map(|()| bytes)
+            .ok_or("The file could not be kept.")
+    });
+    match got {
+        Ok(bytes) => Some(bytes),
+        Err(reason) => {
+            mark(run, mail, id, None, Some(reason));
+            None
+        }
+    }
+}
+
+fn mark(run: &Run, mail: &str, part: &str, saved: Option<&str>, failed: Option<&str>) {
+    let _ = run.db(|db| {
+        db.execute(
+            "INSERT OR REPLACE INTO file VALUES (?1, ?2, ?3, ?4)",
+            (mail, part, saved, failed),
+        )
+    });
+}
+
+fn save(run: &Run, mail: &str, id: &str) {
+    let Some(part) = find(run, mail, id) else {
+        return;
+    };
+    let saved = content(run, mail, id).and_then(|bytes| keep(run, mail, &part, &bytes).ok());
+    if saved.is_none() {
+        mark(run, mail, id, None, Some("The file could not be saved."));
+        run.note(
+            "action",
+            "A file could not be saved",
+            &files::clean_name(&part.name),
+            None,
+            true,
+        );
+    }
+}
+
+/// Puts a held file into Documents and remembers under which name.
+pub(crate) fn keep(run: &Run, mail: &str, part: &Part, bytes: &[u8]) -> Result<String, AppError> {
+    let name = files::save(&run.setup.documents, &part.name, bytes)
+        .map_err(|e| AppError::io("The file could not be saved.", e))?;
+    mark(run, mail, &part.id, Some(&name), None);
+    Ok(name)
+}
+
+/// Drops the files of mails that are no longer held.
+pub(crate) fn sweep(run: &Run, held: &[String]) {
+    let keep: std::collections::HashSet<_> = held
+        .iter()
+        .map(|mail| files::folder(run.ctx.data_dir(), mail))
+        .collect();
+    let folders = fs::read_dir(run.ctx.data_dir().join("files"));
+    for folder in folders.into_iter().flatten().flatten() {
+        if !keep.contains(&folder.path()) {
+            let _ = fs::remove_dir_all(folder.path());
+        }
+    }
+}
+
+/// One part of a held file, for a phone or a browser.
+pub(crate) fn part(run: &Run, input: MailFilePartInput) -> Result<MailFilePart, AppError> {
+    let MailFilePartInput {
+        message,
+        file,
+        offset,
+    } = input;
+    let gone = || AppError::not_found("That file is not here yet.");
+    let part = find(run, &message, &file).ok_or_else(gone)?;
+    let path = files::held(run.ctx.data_dir(), &message, &file);
+    let failed = |e| AppError::io("The file could not be read.", e);
+    let (chunk, size) = if let Ok(mut open) = File::open(&path) {
+        let size = open.metadata().map_err(failed)?.len();
+        open.seek(SeekFrom::Start(offset.into())).map_err(failed)?;
+        let mut chunk = Vec::new();
+        open.take(PART).read_to_end(&mut chunk).map_err(failed)?;
+        (chunk, size)
+    } else {
+        part.data.as_ref().ok_or_else(gone)?;
+        let all = bytes(run, &message, &part).map_err(|_| gone())?;
+        let size = all.len() as u64;
+        let chunk = all
+            .into_iter()
+            .skip(offset as usize)
+            .take(usize::try_from(PART).unwrap_or(usize::MAX))
+            .collect();
+        (chunk, size)
+    };
+    let end = u64::from(offset) + chunk.len() as u64;
+    Ok(MailFilePart {
+        data: STANDARD.encode(chunk),
+        next: u32::try_from(end).ok().filter(|_| end < size),
+    })
+}

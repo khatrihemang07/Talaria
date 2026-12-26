@@ -129,7 +129,7 @@ pub(crate) struct MailRow {
     pub unsent: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub(crate) struct MailPerson {
     pub name: String,
     pub address: String,

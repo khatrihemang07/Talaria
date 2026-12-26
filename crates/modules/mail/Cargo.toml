@@ -7,11 +7,23 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The invented mailbox of the Sandbox. Never in a production build.
+invented = []
+
 [dependencies]
 talaria-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
+base64.workspace = true
+ring.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

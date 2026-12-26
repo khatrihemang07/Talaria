@@ -3677,10 +3677,16 @@ dependencies = [
 name = "talaria-mail"
 version = "0.4.0"
 dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
  "talaria-core",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]
