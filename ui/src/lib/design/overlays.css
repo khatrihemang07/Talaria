@@ -110,6 +110,12 @@
 .draft .label {
   margin: 0;
 }
+.draft .ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 .facts {
   list-style: none;
   display: flex;

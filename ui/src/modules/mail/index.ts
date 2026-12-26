@@ -16,9 +16,12 @@ const EXAMPLES: Record<string, string> = {
   warm: 'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.',
 };
 
-/** The draft offered for a mail, in the chosen tone. */
-export const suggested = (m: Message, tone: string | undefined) =>
-  m.draft ? m.draft[(tone as Tone | undefined) ?? m.draft.tone] : '';
+/** The draft offered for a mail, in the chosen tone. What AI wrote for it comes first. */
+export function suggested(m: Message, tone: string | undefined): string {
+  const wanted = (tone as Tone | undefined) ?? m.draft?.tone;
+  if (m.writing.state === 'done' && (!m.draft || wanted === m.writing.tone)) return m.writing.text;
+  return m.draft && wanted ? m.draft[wanted] : '';
+}
 const row = (m: Message) => ({
   id: m.id,
   title: m.from,
@@ -94,7 +97,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     body: { component: MessageBody, props: { message: m, show } },
     actions: [show ? send : m.replied ? done : reply, archive, ...(m.needsReply ? [noReply] : [])],
     keys: { e: archive },
-    drafts: [key, replying, `mail:tone:${m.id}`],
+    drafts: [key, replying, `mail:tone:${m.id}`, `mail:aside:${m.id}`],
     note: show ? `Sends from ${data.account}.` : '',
     hints: [show ? '⌘↵ send' : '↵ reply', 'E archive'],
     commands: [

@@ -325,6 +325,11 @@ impl Hub {
         runs.stop_where(|l| l.module.is_none() && l.connection == connection);
     }
 
+    /// Stops a module's runs; it may ask again.
+    pub(crate) fn stop_module(&self, module: &str) {
+        self.runs().stop_where(|l| l.module == Some(module));
+    }
+
     pub(crate) fn stop_connection(&self, connection: &str) {
         self.runs().stop_where(|l| l.connection == connection);
     }

@@ -44,6 +44,7 @@ const message = (id: string, from: string, subject: string, draft: string | null
   body: [`Hello, this is ${from}.`],
   draft: draft ? { tone: 'neutral', brief: draft, neutral: draft, warm: draft } : null,
   needsReply: true,
+  writing: { state: 'off' },
 });
 
 const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
@@ -83,6 +84,8 @@ export type FakeOptions = {
   ai?: FakeAi;
   /** Mail cannot be turned on until it has an AI connection. */
   needsAi?: boolean;
+  /** Mail can ask AI for a reply. */
+  mailAi?: boolean;
 };
 
 export type FakeAi = {
@@ -278,6 +281,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     message('m2', 'Ben Orr', 'Draft contract', null),
     message('m3', 'Cleo Park', 'Walk on Sunday', null),
   ];
+  if (options.mailAi) for (const m of messages) m.writing = { state: 'ready' };
   const gone = new Set<string>();
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
@@ -390,6 +394,14 @@ export function fakeEngine(options: FakeOptions = {}) {
           return { message: `Mail to ${p.input.to} sent.`, undo: null };
         }
         const found = messages.find((m) => m.id === id)!;
+        if (p.name === 'write_reply') {
+          found.writing = { state: 'busy' };
+          return { message: `Writing a reply to ${found.from}.`, undo: null };
+        }
+        if (p.name === 'stop_writing') {
+          found.writing = { state: 'ready' };
+          return { message: 'Stopped writing.', undo: null };
+        }
         gone.add(found.id);
         history.push(() => gone.delete(found.id));
         const verb = p.name === 'reply' ? 'Reply sent to' : 'Archived';
@@ -590,6 +602,11 @@ export function fakeEngine(options: FakeOptions = {}) {
     /** A connection's test ends: it works, unless there is a reason it did not. */
     tested(id: string, reason?: string) {
       connection(id).status = reason ? { state: 'failed', reason } : { state: 'working' };
+      changed();
+    },
+    /** AI has written a reply to a mail, or could not. */
+    wrote(id: string, writing: Message['writing']) {
+      messages.find((m) => m.id === id)!.writing = writing;
       changed();
     },
     /** The next `method` call is refused. */

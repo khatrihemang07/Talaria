@@ -3,18 +3,22 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use specta::Types;
-use talaria_core::{AppError, Device, Engine, ItemRef, Module, Note, Now, Platform};
+use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, Now, Platform};
 
 mod apply;
 mod contracts;
 mod mail;
 mod money;
 mod resume;
+mod sample_ai;
 #[cfg(feature = "serve")]
 pub mod serve;
 mod support;
+
+pub use sample_ai::SampleAi;
 
 /// The sample day.
 const TODAY: &str = "2026-12-26";
@@ -65,6 +69,7 @@ pub fn engine(
     platform: Platform,
     version: &str,
     device_name: &str,
+    ai: Arc<dyn AiRunner>,
 ) -> Result<Engine, AppError> {
     let device = Device {
         version: version.into(),
@@ -72,14 +77,14 @@ pub fn engine(
         device_name: device_name.into(),
         platform,
         can_be_engine: true,
-        capabilities: BTreeSet::from(["mail_account".into(), "ai_connection".into()]),
+        capabilities: BTreeSet::from(["mail_account".into()]),
         engine_prerequisites: Vec::new(),
         clock: Box::new(|| Now {
             date: TODAY.into(),
             time: TIME.into(),
         }),
     };
-    let engine = Engine::new(data_dir, modules(), device)?;
+    let engine = Engine::with_ai(data_dir, modules(), device, ai)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
             engine.sample_enable(id)?;

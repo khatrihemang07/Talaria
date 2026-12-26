@@ -56,7 +56,8 @@ impl Runner {
                     .unwrap_or_default(),
                 environment,
                 login_shell: None,
-                kill_grace: Duration::from_secs(5),
+                // Less than the engine waits at quit, so nothing outlives Talaria.
+                kill_grace: Duration::from_secs(3),
                 probe_timeout: Duration::from_secs(5),
                 trust: None,
             },

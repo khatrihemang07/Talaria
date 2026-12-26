@@ -1,8 +1,10 @@
 //! Builds the engine for this device and this build.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use talaria_core::{AppError, Engine, Platform};
+use talaria_ai::Runner;
+use talaria_core::{AiRunner, AppError, Engine, Platform};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -24,10 +26,21 @@ fn device_name() -> String {
     "This phone".into()
 }
 
+/// Reaches AI from this device: a phone has endpoints only. Keys are kept in the data folder.
+fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
+    let keys = data_dir.join("ai").join("keys");
+    Arc::new(if cfg!(target_os = "android") {
+        Runner::endpoints_only(keys)
+    } else {
+        Runner::new(keys)
+    })
+}
+
 /// The Sandbox runs its sample modules on the device itself, on every platform.
 #[cfg(feature = "sandbox")]
 pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
-    talaria_sandbox::engine(data_dir, PLATFORM, VERSION, &device_name())
+    let ai = ai(&data_dir);
+    talaria_sandbox::engine(data_dir, PLATFORM, VERSION, &device_name(), ai)
 }
 
 /// The real engine: no modules yet. A phone cannot be the engine.
@@ -52,5 +65,6 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
             }
         }),
     };
-    Engine::new(data_dir, Vec::new(), device)
+    let ai = ai(&data_dir);
+    Engine::with_ai(data_dir, Vec::new(), device, ai)
 }

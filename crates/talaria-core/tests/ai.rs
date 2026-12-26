@@ -942,6 +942,16 @@ fn a_module_that_stops_takes_its_requests_with_it() {
 }
 
 #[test]
+fn turning_ai_off_for_a_module_stops_its_request() {
+    let (w, _) = World::writing();
+    let (_stop, answers) = w.ask("A long one.");
+    w.started();
+    let off = json!({"module": "writer", "choice": {"use": "off"}});
+    w.call("ai_module_set", off);
+    assert_eq!(reason(&answers), "Stopped.");
+}
+
+#[test]
 fn quitting_ends_every_request_before_it_returns() {
     let (w, _) = World::writing();
     let (_, one) = w.ask("one");

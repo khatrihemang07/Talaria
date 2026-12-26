@@ -21,8 +21,14 @@ fn start() -> Running {
     std::fs::write(dist.join("index.html"), "<title>Talaria</title>").unwrap();
     std::fs::write(dist.join("assets/app.js"), "let a;").unwrap();
     std::fs::write(dir.path().join("secret.txt"), "secret").unwrap();
-    let engine =
-        talaria_sandbox::engine(dir.path().join("data"), Platform::Macos, "0.1.0", "Test").unwrap();
+    let engine = talaria_sandbox::engine(
+        dir.path().join("data"),
+        Platform::Macos,
+        "0.1.0",
+        "Test",
+        std::sync::Arc::new(talaria_sandbox::SampleAi::new(std::time::Duration::ZERO)),
+    )
+    .unwrap();
     let server = Server::bind(0, engine, dist).unwrap();
     let port = server.port();
     std::thread::spawn(move || server.run());

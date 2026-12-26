@@ -2,7 +2,7 @@
   import type { BodyHost } from '../../lib/modules/types';
   import { grow } from '../../shell/grow';
   import Segmented from '../../lib/design/Segmented.svelte';
-  import type { Message, Tone } from './adapter';
+  import { acts, type Message, type Tone } from './adapter';
   import { suggested } from './index';
 
   let { message, show, host }: { message: Message; show: boolean; host: BodyHost } = $props();
@@ -31,6 +31,33 @@
     }
   }
   const field = $derived(`reply-${message.id}`);
+
+  const writing = $derived(message.writing);
+  const busy = $derived(writing.state === 'busy');
+  const heading = $derived(
+    writing.state === 'done'
+      ? 'Written by AI. Edit anything.'
+      : message.draft
+        ? 'Suggested reply. Edit anything.'
+        : 'Your reply',
+  );
+  // What was typed makes way for the new reply and is kept until the mail is finished with. A
+  // message with Undo would not do: the next message takes its place.
+  const asideKey = $derived(`mail:aside:${message.id}`);
+  const aside = $derived(host.draft(asideKey));
+  function write() {
+    const text = host.draft(key);
+    if (text?.trim()) host.setDraft(asideKey, text);
+    host.setDraft(toneKey, tone);
+    host.setDraft(key, undefined);
+    host.run({ label: 'Write with AI', stays: true, act: () => acts.writeReply(message.id, tone) });
+  }
+  function bringBack() {
+    host.setDraft(key, aside);
+    host.setDraft(asideKey, undefined);
+  }
+  const stop = () =>
+    host.run({ label: 'Stop', stays: true, act: () => acts.stopWriting(message.id) });
 </script>
 
 <div class="mailbody">
@@ -40,14 +67,15 @@
 {#if show}
   <div class="draft">
     <div class="dh">
-      <label class="label" for={field}>{message.draft ? 'Suggested reply. Edit anything.' : 'Your reply'}</label>
-      {#if message.draft}<Segmented label="Draft tone" options={TONES} value={tone} onchange={rewrite} />{/if}
+      <label class="label" for={field}>{heading}</label>
+      {#if message.draft || writing.state !== 'off'}<Segmented label="Draft tone" options={TONES} value={tone} onchange={rewrite} />{/if}
     </div>
     <textarea
       class="field"
       rows="3"
       id={field}
       {value}
+      readonly={busy}
       use:grow={value}
       aria-invalid={host.problem?.field === field || undefined}
       oninput={(e) => {
@@ -55,5 +83,23 @@
         host.clearProblem();
       }}
     ></textarea>
+    {#if writing.state !== 'off'}
+      <div class="ask">
+        {#if busy}
+          <button type="button" class="btn" onclick={stop}>Stop</button>
+        {:else}
+          <button type="button" class="btn" onclick={write}>
+            {writing.state === 'done' ? 'Write again' : writing.state === 'failed' ? 'Try again' : 'Write with AI'}
+          </button>
+          {#if aside !== undefined}
+            <button type="button" class="btn" onclick={bringBack}>Bring back my text</button>
+          {/if}
+        {/if}
+        <span aria-live="polite">
+          {#if busy}<span class="sub">Writing a reply</span>
+          {:else if writing.state === 'failed'}<span class="err">{writing.reason}</span>{/if}
+        </span>
+      </div>
+    {/if}
   </div>
 {/if}

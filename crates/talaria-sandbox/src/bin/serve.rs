@@ -1,9 +1,12 @@
-//! The Sandbox dev server: `serve [--port N] [--data-dir DIR] [--dist DIR] [--reset]`.
+//! The Sandbox dev server: `serve [--port N] [--data-dir DIR] [--dist DIR] [--reset] [--real-ai]`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
-use talaria_core::Platform;
+use talaria_core::{AiRunner, Platform};
+use talaria_sandbox::SampleAi;
 use talaria_sandbox::serve::Server;
 
 const PORT: u16 = 47832;
@@ -13,6 +16,8 @@ struct Options {
     data_dir: PathBuf,
     dist: PathBuf,
     reset: bool,
+    /// Use the AI tools and endpoints of this Mac. Without it, AI is made up.
+    real_ai: bool,
 }
 
 fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -21,6 +26,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         data_dir: std::env::temp_dir().join("talaria-sandbox"),
         dist: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist-sandbox"),
         reset: false,
+        real_ai: false,
     };
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -29,6 +35,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--data-dir" => options.data_dir = value()?.into(),
             "--dist" => options.dist = value()?.into(),
             "--reset" => options.reset = true,
+            "--real-ai" => options.real_ai = true,
             _ => return Err(format!("unknown argument {arg}")),
         }
     }
@@ -43,7 +50,8 @@ fn reset(data_dir: &Path) -> std::io::Result<()> {
     };
     ignore_missing(std::fs::remove_file(data_dir.join("settings.toml")))?;
     ignore_missing(std::fs::remove_dir_all(data_dir.join("modules")))?;
-    ignore_missing(std::fs::remove_dir_all(data_dir.join("link")))
+    ignore_missing(std::fs::remove_dir_all(data_dir.join("link")))?;
+    ignore_missing(std::fs::remove_dir_all(data_dir.join("ai")))
 }
 
 fn run() -> Result<(), String> {
@@ -51,6 +59,11 @@ fn run() -> Result<(), String> {
     if options.reset {
         reset(&options.data_dir).map_err(|e| format!("could not reset: {e}"))?;
     }
+    let ai: Arc<dyn AiRunner> = if options.real_ai {
+        Arc::new(talaria_ai::Runner::new(options.data_dir.join("ai/keys")))
+    } else {
+        Arc::new(SampleAi::new(Duration::from_millis(1500)))
+    };
     let engine = talaria_sandbox::engine(
         &options.data_dir,
         if cfg!(target_os = "macos") {
@@ -60,6 +73,7 @@ fn run() -> Result<(), String> {
         },
         env!("CARGO_PKG_VERSION"),
         "this Mac",
+        ai,
     )
     .map_err(|e| e.message)?;
     let server = Server::bind(options.port, engine, options.dist)

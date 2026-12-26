@@ -405,6 +405,9 @@ impl Engine {
             };
             store.update(|doc| store::set_choice(doc, slot.manifest.id, written))
         })?;
+        if *choice == AiChoice::Off {
+            self.ai.stop_module(slot.manifest.id);
+        }
         Ok(self.ai_view())
     }
 }
