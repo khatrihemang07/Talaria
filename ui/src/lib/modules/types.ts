@@ -38,6 +38,8 @@ export type ListAction = {
   filter?: string;
   /** Open the module's settings. */
   settings?: boolean;
+  /** Open one of the module's items, such as its form for adding something. */
+  open?: string;
   act?: { name: string; input: unknown };
 };
 
@@ -200,6 +202,8 @@ export type ItemContext = {
   isOn(module: string): boolean;
   /** What `open` has read of this item. */
   read?: ItemRead | undefined;
+  /** This device is the engine. */
+  onEngine: boolean;
   /** One of this module's settings, once read. */
   setting(key: string): string | undefined;
 };

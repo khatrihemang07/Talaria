@@ -16,6 +16,11 @@ export const SETTING = {
   moduleAi: 'AI for each module',
   usage: 'Usage',
   google: 'Google account',
+  applyPause: 'Pause applying',
+  applyProfile: 'Profile',
+  applyLimits: 'Limits',
+  applyResumes: 'Resumes',
+  applyLogins: 'Sign-ins',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;
