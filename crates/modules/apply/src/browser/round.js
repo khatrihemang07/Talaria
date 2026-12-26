@@ -1,0 +1,393 @@
+// One round in ego-browser: Rust puts `const CFG = {...};` in front and writes the whole to
+// `ego-browser nodejs`. Values arrive only that way, never as arguments or variables.
+//
+// The script runs inside the browser's own process, which ending our client does not end. So it
+// ends itself: when the file `CFG.halt` appears, or when its time is up.
+
+const fs = await import("node:fs");
+const END = Date.now() + CFG.limit;
+const watch = setInterval(() => {
+  if (Date.now() > END || fs.existsSync(CFG.halt)) process.exit(3);
+}, 100);
+
+const out = (value) => console.log("__TALARIA__" + JSON.stringify(value));
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const first = (error) => String(error?.message ?? error).split("\n")[0];
+const PROBE = "zq7probe";
+
+let task, page;
+const notes = [];
+
+const full = () => page.snapshot({ scope: "full_page" });
+
+// How much a reader would see: the words of a snapshot.
+const words = (snapshot) => (snapshot.match(/"[^"\n]*"/g) ?? []).join("").replace(/"/g, "");
+const empty = (snapshot) => words(snapshot).length < 25 && !/(textbox|combobox|button|checkbox|radio)/.test(snapshot);
+const busy = (snapshot) => words(snapshot).length < 200 && /loading|please wait|just a moment/i.test(words(snapshot));
+
+// Waits until the page stops changing and shows something, at most `CFG.settle` ms.
+async function settle() {
+  const end = Date.now() + CFG.settle;
+  let last = null;
+  let same = 0;
+  for (;;) {
+    let now;
+    try {
+      now = await full();
+    } catch (error) {
+      now = "error " + first(error);
+      await dialogs(undefined, false);
+    }
+    same = now === last ? same + 1 : 0;
+    last = now;
+    if (same >= 2 && !empty(now) && !busy(now)) return now;
+    if (Date.now() > end) return now;
+    await sleep(350);
+  }
+}
+
+// Answers any dialog that is open, and says what it said. `agree` also confirms a question.
+async function dialogs(receipt, agree) {
+  let dialog = receipt?.dialog ?? (await page.info()).dialog;
+  for (let i = 0; dialog && i < 4; i++) {
+    const yes = agree || dialog.type === "alert" || dialog.type === "beforeunload";
+    notes.push(`The page showed a ${dialog.type} dialog: "${dialog.message}" (${yes ? "accepted" : "cancelled"}).`);
+    if (yes) await page.acceptDialog();
+    else await page.dismissDialog();
+    await sleep(300);
+    dialog = (await page.info()).dialog;
+  }
+}
+
+// What the element with focus is, through frames of the same origin. Null in a frame of another.
+async function kind(ref) {
+  await page.focus(ref);
+  return page.evaluate(() => {
+    let e = document.activeElement;
+    while (e && e.tagName === "IFRAME") {
+      if (!e.contentDocument) return null;
+      e = e.contentDocument.activeElement;
+    }
+    if (!e || e === e.ownerDocument.body) return null;
+    const aria = e.getAttribute("aria-checked") ?? e.getAttribute("aria-pressed");
+    return {
+      type: (e.type ?? "").toLowerCase(),
+      checked: e.type === "checkbox" || e.type === "radio" ? e.checked : aria === null ? null : aria === "true",
+      disabled: e.disabled === true || e.getAttribute("aria-disabled") === "true",
+    };
+  });
+}
+
+const state = async (ref) => {
+  try {
+    return await kind(ref);
+  } catch {
+    return null;
+  }
+};
+
+// The lines of a snapshot that belong to one ref.
+function block(snapshot, ref) {
+  const lines = snapshot.split("\n");
+  const mark = new RegExp(`\\[ref=${ref.slice(1)}[,\\]]`);
+  const at = lines.findIndex((line) => mark.test(line));
+  if (at < 0) return "";
+  const depth = (line) => line.length - line.trimStart().length;
+  let end = at + 1;
+  while (end < lines.length && depth(lines[end]) > depth(lines[at])) end++;
+  return lines.slice(at, end).join("\n");
+}
+
+// Whether what is typed into a box is hidden. In a frame of another origin no code can ask, so it
+// is tried with a word that means nothing: only a password box does not show it.
+async function hidden(ref) {
+  const found = await state(ref);
+  if (found) return found.type === "password";
+  await page.fill(ref, PROBE);
+  const shown = block(await full(), ref).includes(PROBE);
+  await page.fill(ref, "");
+  return !shown;
+}
+
+// While `work` runs, no form of this origin can be sent.
+async function unsent(work) {
+  await page.evaluate(() => {
+    const stop = (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.talariaStopped = true;
+    };
+    const walk = (doc) => {
+      doc.addEventListener("submit", stop, true);
+      (window.talariaGuards ??= []).push([doc, stop]);
+      for (const frame of doc.querySelectorAll("iframe")) if (frame.contentDocument) walk(frame.contentDocument);
+    };
+    window.talariaStopped = false;
+    walk(document);
+  });
+  try {
+    return await work();
+  } finally {
+    await sleep(300);
+    await dialogs(undefined, false);
+    const stopped = await page
+      .evaluate(() => {
+        for (const [doc, stop] of window.talariaGuards ?? []) doc.removeEventListener("submit", stop, true);
+        window.talariaGuards = [];
+        return window.talariaStopped === true;
+      })
+      .catch(() => false);
+    if (stopped) notes.push("That would have sent the form, so it was held back. Use next or submit for a button that sends.");
+  }
+}
+
+// A new tab a click opened becomes the page worked on, and the old one is closed.
+async function follow(before) {
+  await sleep(300);
+  const fresh = (await task.tabs()).filter((tab) => tab.label && !before.includes(tab.label));
+  if (!fresh.length) return;
+  const old = page;
+  page = task.page(fresh.at(-1).label);
+  await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
+  await old.close().catch(() => {});
+  notes.push("It opened a new tab, which is the page now.");
+}
+
+const labels = async () => (await task.tabs()).map((tab) => tab.label).filter(Boolean);
+
+async function act({ ref, act, value }) {
+  switch (act) {
+    case "fill":
+      await page.fill(ref, value);
+      return "filled";
+    case "type":
+      await page.click(ref);
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type(value, { delay: 30 });
+      return "typed";
+    case "select":
+      await page.selectOption(ref, value);
+      return "selected";
+    case "check":
+    case "uncheck": {
+      const want = act === "check";
+      const now = await state(ref);
+      if (now?.checked === want) return `already ${want ? "ticked" : "unticked"}`;
+      await unsent(async () => {
+        try {
+          await page.click(ref);
+        } catch {
+          await page.press(ref, "Space");
+        }
+      });
+      const then = await state(ref);
+      if (then?.checked === undefined || then?.checked === null) return "clicked; its state cannot be read here, so look at a picture";
+      if (then.checked !== want) throw new Error(`it is still ${then.checked ? "ticked" : "unticked"}`);
+      return want ? "ticked" : "unticked";
+    }
+    case "click": {
+      const before = await labels();
+      await unsent(async () => dialogs(await page.click(ref), false));
+      await follow(before);
+      return "clicked";
+    }
+    case "upload":
+      try {
+        await page.setInputFiles(ref, [CFG.resume]);
+      } catch {
+        const chooser = page.waitForFileChooser({ timeout: 5000 });
+        chooser.catch(() => {});
+        await page.click(ref);
+        await (await chooser).setFiles([CFG.resume]);
+      }
+      await dialogs(undefined, false);
+      return "uploaded";
+    case "press":
+      await unsent(() => page.press(ref, value));
+      return "pressed";
+    case "scroll":
+      await page.mouse.move(400, 300);
+      await page.mouse.wheel(0, Number(value) || 600);
+      return "scrolled";
+    default:
+      throw new Error(`there is no act called ${act}`);
+  }
+}
+
+// One authorised click. Another way is tried only when the one before surely did not click.
+async function press(ref) {
+  const before = await labels();
+  let receipt;
+  try {
+    receipt = await page.click(ref, { timeout: 5000 });
+  } catch (error) {
+    if (!/intercept|not visible|not stable|not enabled|timed out|outside|obscur/i.test(error.message)) throw error;
+    try {
+      receipt = await page.click(ref, { force: true, timeout: 5000 });
+    } catch {
+      receipt = await page.press(ref, "Enter");
+    }
+  }
+  await sleep(700);
+  await dialogs(receipt, true);
+  await follow(before);
+}
+
+// The words of the page and of its frames of the same origin, and what the snapshot leaves out of
+// form fields.
+const read = () =>
+  page.evaluate(() => {
+    const docs = [];
+    const walk = (doc) => {
+      docs.push(doc);
+      for (const frame of doc.querySelectorAll("iframe")) if (frame.contentDocument) walk(frame.contentDocument);
+    };
+    walk(document);
+    const tidy = (text) => (text ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+    const fields = [];
+    for (const doc of docs) {
+      for (const e of doc.querySelectorAll("input,select,textarea")) {
+        if (["hidden", "submit", "button", "image", "reset"].includes(e.type)) continue;
+        const said = [];
+        if (e.required || e.getAttribute("aria-required") === "true") said.push("required");
+        if (e.type === "checkbox" || e.type === "radio") said.push(e.checked ? "ticked" : "not ticked");
+        if (e.tagName === "SELECT") said.push("options: " + [...e.options].slice(0, 80).map((o) => o.label).join(" | "));
+        else if (!["text", "checkbox", "radio", "textarea"].includes(e.type)) said.push(e.type);
+        if (e.value && e.willValidate && !e.validity.valid) said.push("refused by the page: " + e.validationMessage);
+        if (e.disabled) said.push("disabled");
+        if (!said.length) continue;
+        // A label around its control also holds the control's words, such as a list's options.
+        const label = [...(e.labels?.[0]?.childNodes ?? [])]
+          .filter((node) => !["SELECT", "INPUT", "TEXTAREA"].includes(node.nodeName))
+          .map((node) => node.textContent)
+          .join(" ")
+          .trim();
+        const name = label || e.getAttribute("aria-label") || e.placeholder || e.name || e.id;
+        const group = e.type === "radio" || e.type === "checkbox" ? tidy(e.closest("fieldset")?.querySelector("legend")?.innerText) : "";
+        fields.push(`${group ? group + " / " : ""}${tidy(name) || "(no label)"}: ${said.join(", ")}`);
+      }
+    }
+    const main = [...document.querySelectorAll("main,[role=main],article")].map((e) => e.innerText).sort((a, b) => b.length - a.length)[0];
+    const body = docs.map((doc) => doc.body?.innerText ?? "").join("\n");
+    const inner = docs.slice(1).map((doc) => doc.body?.innerText ?? "").join("\n");
+    return { text: body.slice(0, 100000), main: ((main?.length > 300 ? main + "\n" + inner : body)).slice(0, 40000), fields: fields.slice(0, 80) };
+  });
+
+async function picture(path) {
+  const size = (await page.cdp("Page.getLayoutMetrics")).cssContentSize;
+  const ratio = await page.evaluate(() => devicePixelRatio);
+  const clip = { x: 0, y: 0, width: size.width, height: Math.min(size.height, 6000), scale: 1 / ratio };
+  const shot = await page.cdp("Page.captureScreenshot", { format: "webp", quality: 60, captureBeyondViewport: true, clip });
+  fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
+}
+
+// The page as it is now. The snapshot comes last: a raw command before it would spoil its refs.
+async function result() {
+  await settle();
+  const data = await read().catch(() => ({ text: "", main: "", fields: [] }));
+  let pictured = false;
+  if (CFG.picture) {
+    try {
+      await picture(CFG.picture);
+      pictured = true;
+    } catch (error) {
+      notes.push("No picture could be taken: " + first(error));
+    }
+  }
+  const snapshot = await full();
+  return { ok: true, page: page.label, url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
+}
+
+async function open() {
+  try {
+    await page.goto(CFG.link, { timeout: 30000 });
+  } catch (error) {
+    notes.push("Opening the link did not finish: " + first(error));
+  }
+}
+
+async function round() {
+  const entry = (await listTaskSpaces()).find((space) => space.name === CFG.space);
+  if (entry && entry.ownership !== "agent") return { ok: false, kind: "user" };
+  if (!entry && !CFG.create) return { ok: false, kind: "gone" };
+  task = entry ? await useTaskSpace(CFG.space) : await createTaskSpace(CFG.space);
+  if (CFG.cmd === "close") {
+    await task.finish({ keep: [] });
+    return { ok: true };
+  }
+  const open_ = await labels();
+  const label = open_.includes(CFG.page) ? CFG.page : open_.at(-1);
+  page = label ? task.page(label) : await task.newPage();
+
+  // Before any navigation or click: these last for this round only.
+  for (const name of ["geolocation", "notifications", "camera", "microphone"]) {
+    await page.cdp("Browser.setPermission", { permission: { name }, setting: "denied" }).catch(() => {});
+  }
+  await dialogs(undefined, false);
+  if (CFG.window) {
+    const { targetInfo } = await page.cdp("Target.getTargetInfo");
+    const { windowId } = await task.cdp("Browser.getWindowForTarget", { targetId: targetInfo.targetId });
+    await task.cdp("Browser.setWindowBounds", { windowId, bounds: CFG.window });
+  }
+  if (CFG.cmd === "show") {
+    const { targetInfo } = await page.cdp("Target.getTargetInfo");
+    await task.cdp("Target.activateTarget", { targetId: targetInfo.targetId });
+    return { ok: true };
+  }
+
+  // Refs given out before stay with their elements, once there is a snapshot again.
+  await full().catch(() => {});
+
+  if (CFG.cmd === "read") {
+    await open();
+    if (empty(await settle())) {
+      await page.reload({ timeout: 30000 }).catch(() => {});
+    }
+    return result();
+  }
+  if (CFG.restart || (CFG.link && /^(about:blank|chrome:\/\/new)/.test(await page.url()))) await open();
+
+  if (CFG.cmd === "do") {
+    for (const [i, action] of CFG.actions.entries()) {
+      try {
+        notes.push(`${i + 1}. ${action.act} ${action.ref}: ${await act(action)}`);
+        await full();
+      } catch (error) {
+        notes.push(`${i + 1}. ${action.act} ${action.ref}: failed: ${first(error)}`);
+        const left = CFG.actions.length - i - 1;
+        if (left) notes.push(`The ${left} after it were not done.`);
+        break;
+      }
+    }
+  }
+  if (CFG.cmd === "press") {
+    const found = await state(CFG.ref);
+    if (found?.disabled) return { ...(await result()), refused: "That button is disabled. The page wants something first." };
+    const before = words(await full());
+    await press(CFG.ref);
+    await settle();
+    if (words(await full()) === before) notes.push("The page did not change. Read it for a message about what is missing.");
+  }
+  if (CFG.cmd === "type_login") {
+    // Every box is checked before anything is typed.
+    for (const box of CFG.boxes) {
+      if ((await hidden(box.ref)) !== box.secret) {
+        const is = box.secret ? "is not a password box" : "is a password box";
+        return { ...(await result()), refused: `${box.ref} ${is}, so nothing was typed.` };
+      }
+      await full();
+    }
+    for (const box of CFG.boxes) {
+      await page.fill(box.ref, box.value);
+      await full();
+    }
+  }
+  return result();
+}
+
+try {
+  out(await round());
+} catch (error) {
+  out({ ok: false, kind: "error", error: first(error) });
+}
+clearInterval(watch);

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Frontend Engineer at Pellworm Studio</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Frontend Engineer</h1><p>Pellworm Studio, Mumbai.</p>
+<div style="display:flex;gap:2px"><div id="t1" style="padding:8px 20px;background:#222;color:#fff">1</div><div id="t2" style="padding:8px 20px;background:#ddd;display:none">2</div></div>
+<div id="one"><label>Full name * <input id="name"></label><label>Email * <input id="email" type="email"></label><button type="button" id="submit">Submit</button></div>
+<div id="two" style="display:none"><canvas id="banner" width="600" height="90"></canvas>
+<label><input type="checkbox" id="declare"> I declare that this is true *</label><button type="button" id="send">Send</button></div>
+<p id="error" style="color:#b00"></p><div id="thanks"></div>
+<script>
+
+const $=i=>document.getElementById(i);
+$('submit').onclick=()=>{ if(!$('name').value||!$('email').value){$('error').textContent='Fill in all required fields';return}
+ $('error').textContent=''; $('one').style.display='none'; $('two').style.display=''; $('t2').style.display=''; $('t1').style.cssText='padding:8px 20px;background:#ddd'; $('t2').style.cssText='padding:8px 20px;background:#222;color:#fff';
+ const c=$('banner').getContext('2d'); c.fillStyle='#fde68a'; c.fillRect(0,0,600,90); c.fillStyle='#000'; c.font='18px system-ui'; c.fillText('Not sent yet. Tick the declaration and press Send.',20,52) };
+$('send').onclick=()=>{ if(!$('declare').checked){$('error').textContent='Please tick the declaration';return}
+ $('two').style.display='none'; $('thanks').innerHTML='<h2>Thank you for applying to Pellworm Studio</h2><p>Your application has been received.</p>' };
+</script>

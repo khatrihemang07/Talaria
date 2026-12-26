@@ -23,6 +23,8 @@ sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Only the browser tests' real sessions, which drive the installed `claude` as the app does.
+talaria-ai.workspace = true
 
 [lints]
 workspace = true

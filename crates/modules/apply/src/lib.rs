@@ -2,13 +2,19 @@
 
 use talaria_core::{AiPurpose, AppError, Manifest, Module, ModuleContext};
 
+// Used once the desk is wired to it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod browser;
 mod contracts;
 mod reach;
+mod session;
 mod setup;
+mod tool;
 mod types;
 
 pub use contracts::APPLY as CONTRACT;
 pub use setup::{Clock, Setup, Teller};
+pub use tool::command;
 pub use types::{ACTS, QUERIES, types};
 
 /// The Auto Apply module.

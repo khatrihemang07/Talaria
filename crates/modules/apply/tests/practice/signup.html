@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Create an account, Harbourlight</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Create your account</h1><p>Harbourlight needs an account before you apply for Software Engineer.</p>
+<p>Your password needs at least 12 characters.</p>
+<form id="f" action="signup-form.html" method="post"><label>Email * <input id="email" type="email" required></label>
+<label>Password * <input id="one" type="password" required></label><label>Confirm password * <input id="two" type="password" required></label>
+<p id="error" style="color:#b00"></p><button type="submit">Create account</button></form>
+<script>
+
+const $=i=>document.getElementById(i);
+$('f').onsubmit=e=>{const m=$('one').value.length<12?'The password needs at least 12 characters':$('one').value!==$('two').value?'The passwords differ':'';if(m){e.preventDefault();$('error').textContent=m}};
+</script>

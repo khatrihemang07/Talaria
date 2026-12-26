@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Site Engineer at Cobalt Orchard</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Site Engineer</h1><p>Cobalt Orchard, Chennai.</p><p id="where">Finding you...</p>
+<form action="location-done.html" method="post"><label>Full name * <input name="name" required></label><button type="submit">Submit application</button></form>
+<script>
+const say=t=>document.getElementById('where').textContent=t;
+navigator.geolocation.getCurrentPosition(()=>say('Location shared'),e=>say('Location not shared'));
+window.Notification&&Notification.requestPermission();
+</script>
