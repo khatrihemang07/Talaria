@@ -1,6 +1,9 @@
 package com.hemang.talaria
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
@@ -21,7 +24,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.io.File
 
-/** What Rust asks of Android: the phone's name, the saved copy's key and the QR scanner. */
+/** What Rust asks of Android: the phone's name, the saved copy's key, the QR scanner and links. */
 @TauriPlugin
 class LinkPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
@@ -32,6 +35,18 @@ class LinkPlugin(private val activity: Activity) : Plugin(activity) {
     val bluetooth = runCatching { Settings.Secure.getString(resolver, "bluetooth_name") }.getOrNull()
     val name = DeviceName.of(chosen, bluetooth, Build.MANUFACTURER, Build.MODEL)
     invoke.resolve(JSObject().put("name", name))
+  }
+
+  /** Opens a link Rust has checked: a web page or a mail address. */
+  @Command
+  fun openLink(invoke: Invoke) {
+    val link = Uri.parse(invoke.getArgs().getString("url"))
+    try {
+      activity.startActivity(Intent(Intent.ACTION_VIEW, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      invoke.resolve()
+    } catch (e: ActivityNotFoundException) {
+      invoke.reject("No app on this phone can open that link.")
+    }
   }
 
   /** One line in logcat, which Rust cannot write to itself. Only the Sandbox asks. */

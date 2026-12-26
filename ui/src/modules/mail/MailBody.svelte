@@ -1,5 +1,6 @@
 <!-- A mail's own design, in a shadow root where neither it nor Talaria can touch the other. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { openLink } from '../../lib/client/open-link';
   import { BASE, DARK } from './mail-styles';
   import { safeMail } from './safe-html';
@@ -49,7 +50,8 @@
     const mail = safeMail(html, loading);
     root.replaceChildren(style(BASE), style(mail.css), style(DARK), mail.page);
     page = mail.page;
-    fit();
+    // `fit` reads the page just set, which must not make this run again.
+    untrack(fit);
     let width = host.clientWidth;
     const resized = new ResizeObserver(() => {
       if (!host || host.clientWidth === width) return;

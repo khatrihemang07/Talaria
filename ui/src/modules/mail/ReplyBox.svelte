@@ -59,14 +59,17 @@
     // Too tall to fit: its end matters, where the words go.
     box.scrollIntoView({ block: box.offsetHeight > scroller.clientHeight ? 'end' : 'nearest' });
   }
-  // The keyboard coming up takes room away.
+  // The room changes after the field has focus: the footer gains a line, the keyboard comes up,
+  // the field grows.
   $effect(() => {
-    const view = window.visualViewport;
-    const resized = () => {
-      if (document.activeElement === field_) requestAnimationFrame(reveal);
-    };
-    view?.addEventListener('resize', resized);
-    return () => view?.removeEventListener('resize', resized);
+    const scroller = box?.closest('.mbody');
+    if (!box || !scroller) return;
+    const resized = new ResizeObserver(() => {
+      if (document.activeElement === field_) reveal();
+    });
+    resized.observe(box);
+    resized.observe(scroller);
+    return () => resized.disconnect();
   });
   const swap = () =>
     host.setDraft(reply.choiceKey, reply.byAi ? String(written?.number) : undefined);
