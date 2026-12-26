@@ -20,7 +20,13 @@ import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
 
-export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => void } & (
+export type Layer = {
+  id: number;
+  back: HTMLElement | null;
+  returnFocus?: () => void;
+  /** Goes back one step inside the layer; false when there is none left. */
+  stepBack?: () => boolean;
+} & (
   | { kind: 'item' }
   | { kind: 'settings' }
   | { kind: 'find'; seed: string; target: ItemRef | null }
@@ -254,7 +260,7 @@ export class App {
     if (top) {
       if (top.kind === 'settings' && this.mode === 'phone' && this.settingsPane) {
         this.settingsPane = '';
-      } else this.close(top);
+      } else if (this.mode !== 'phone' || !top.stepBack?.()) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.screen !== 'home') void this.go('home');
     else return false;

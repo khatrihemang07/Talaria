@@ -15,6 +15,16 @@ async function openSearch(width = 390) {
 }
 
 describe('search on a phone', () => {
+  it('goes back one step with Back, and closes from the first', async () => {
+    const { user } = await openSearch();
+    await user.click(options().find((o) => /Change landscape light/.test(o.textContent ?? ''))!);
+    expect(screen.getByRole('button', { name: 'Back one step' })).toBeTruthy();
+    window.talaria?.handleBack();
+    expect(await screen.findByRole('button', { name: 'Close search' })).toBeTruthy();
+    window.talaria?.handleBack();
+    await gone();
+  });
+
   it('asks for a search keyboard and shows what is waiting first, then New', async () => {
     await openSearch();
     expect(field().placeholder).toBe('Search Talaria');

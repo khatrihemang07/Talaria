@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import { type Layer, useApp } from './store.svelte';
   import { type Command, phoneOrder, rootCommands, type Step } from './commands';
@@ -60,6 +60,15 @@
     query = '';
     input?.focus();
   }
+  /** The system's Back undoes a choice before it closes search. */
+  const stepBack = () => {
+    if (!step) return false;
+    setStep(null);
+    return true;
+  };
+  onMount(() => {
+    layer.stepBack = stepBack;
+  });
   function pick(command: Command) {
     if (command.step) return setStep(command.step());
     app.close(layer);
