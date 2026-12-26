@@ -43,7 +43,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
-    LinkBridge.unwatch()
+    LinkBridge.unwatch(this)
     super.onDestroy()
   }
 
