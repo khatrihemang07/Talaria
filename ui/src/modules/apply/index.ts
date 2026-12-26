@@ -2,88 +2,289 @@ import {
   type Action,
   defineModule,
   type ItemContext,
+  type ItemRead,
   type ItemView,
+  type ListContext,
+  type ListView,
+  type Row,
 } from '../../lib/modules/types';
-import ApplicationBody from './ApplicationBody.svelte';
+import { SETTING } from '../../shell/setting-names';
+import AddLinks from './AddLinks.svelte';
+import ApplySettings from './ApplySettings.svelte';
+import { type ApplyData, acts, FILTERS, load, NEW, open, QUESTIONS } from './adapter';
+import { sendAnswers } from './answering';
+import JobBody from './JobBody.svelte';
+import { links } from './links';
+import Questions from './Questions.svelte';
+import { picked, pickKey, tellKey } from './stops';
 import {
-  type Application,
-  type ApplicationDetail,
-  type ApplyData,
-  acts,
-  labelOf,
-  load,
-  STAGES,
-} from './adapter';
-import FindRole from './FindRole.svelte';
-import { CONTRACT } from './types';
+  type ApplyJob,
+  type ApplyMissing,
+  type ApplyQuestions,
+  type ApplyRow,
+  CONTRACT,
+} from './types';
+import { flagOf, jobName, STATES, STOPS, when } from './words';
 
-const NEW = 'new:role';
-const row = (a: Application) => ({
-  id: a.id,
-  title: `${a.role} at ${a.company}`,
-  sub: a.place + (a.status === 'needs_approval' ? ', ready for your approval' : ''),
-  meta: a.at,
+const row = (r: ApplyRow): Row => {
+  const flag = flagOf(r);
+  return {
+    id: r.id,
+    title: jobName(r),
+    sub: r.line,
+    meta: when(r.at),
+    ...(flag ? { flag } : {}),
+  };
+};
+
+const questionsRow = (count: number): Row => ({
+  id: QUESTIONS,
+  title: count === 1 ? '1 question' : `${count} questions`,
+  sub: 'Answer once, and every job that waits goes on',
 });
 
-function findRole({ drafts }: ItemContext): ItemView {
-  const key = `apply:${NEW}:role`;
+const MISSING: Record<ApplyMissing, { text: string; label?: string }> = {
+  import: { text: 'A profile you brought over waits to be checked.', label: 'Check it' },
+  profile: { text: 'Add your profile before the first job.', label: 'Set up profile' },
+  resume: { text: 'Add a resume before the first job.', label: 'Add a resume' },
+  browser: { text: 'ego-browser is not ready on your Mac. Jobs wait until it is.' },
+  ai: { text: 'Add a Claude connection in Settings, AI. Jobs wait until then.' },
+};
+const ORDER: ApplyMissing[] = ['import', 'profile', 'resume', 'browser', 'ai'];
+
+const EMPTY: Record<string, { title: string; text: string }> = {
+  needs_you: { title: 'Nothing needs you', text: 'Jobs that stop for you appear here.' },
+  queued: { title: 'Nothing is queued', text: 'Add links and they wait here for their turn.' },
+  applied: { title: 'Nothing applied yet', text: 'Jobs that were sent appear here.' },
+  over: { title: 'Nothing is over', text: 'Closed and ruled out jobs appear here.' },
+};
+
+function list(data: ApplyData, name: string, _context?: ListContext): ListView {
+  const filter = FILTERS[name] ?? 'all';
+  const l = data.list;
+  const view: ListView = {
+    count: !l ? '' : l.needsYou ? `${l.needsYou} need you` : `${l.applied} applied`,
+    filters: Object.keys(FILTERS),
+    sections: [],
+    empty: EMPTY[filter] ?? {
+      title: 'No jobs yet',
+      text: 'Paste links to jobs you want, and Talaria applies to them.',
+    },
+  };
+  if (filter === 'all') view.empty = { ...view.empty, action: { label: 'Add links', open: NEW } };
+
+  const missing = ORDER.find((m) => l?.missing.includes(m));
+  if (missing) {
+    const { text, label } = MISSING[missing];
+    view.notice = { text, ...(label ? { action: { label, settings: true } } : {}) };
+  } else if (l?.paused) {
+    view.notice = {
+      text: 'Paused. Nothing is applied until you resume.',
+      action: { label: 'Resume', act: acts.resume() },
+    };
+  } else if (l?.held) view.notice = { text: l.held };
+
+  if (!l || data.filter !== filter) {
+    view.loading = 'Reading your jobs';
+    return view;
+  }
+
+  const ask = l.questions && (filter === 'all' || filter === 'needs_you');
+  const needs = [
+    ...(ask ? [questionsRow(l.questions)] : []),
+    ...l.rows.filter((r) => r.state === 'stopped' && r.waits).map(row),
+  ];
+  const of = (test: (r: ApplyRow) => boolean) => l.rows.filter(test).map(row);
+  const rest = of((r) => r.state === 'applied' || (r.state === 'stopped' && !r.waits));
+  const restLabel = filter === 'applied' ? 'Applied' : filter === 'over' ? 'Over' : 'Earlier';
+  view.sections = [
+    { label: 'Running', rows: of((r) => r.state === 'running') },
+    { label: 'Needs you', rows: needs },
+    { label: 'Queued', rows: of((r) => r.state === 'queued') },
+    { label: restLabel, rows: rest },
+  ]
+    .filter((s) => s.rows.length)
+    .map((s) => ({ ...s, heading: s.label }));
+  view.more = l.next !== null;
+  return view;
+}
+
+function add(data: ApplyData, { drafts }: ItemContext): ItemView {
+  const key = (name: string) => `apply:${NEW}:${name}`;
+  const text = drafts.get(key('links')) ?? '';
+  const count = links(text).length;
+  const send: Action = {
+    label: count ? `Add ${count === 1 ? '1 job' : `${count} jobs`}` : 'Add jobs',
+    style: 'primary',
+    main: true,
+    errorField: 'apply-links',
+    check: () =>
+      text.trim() ? null : { field: 'apply-links', message: 'Paste at least one link.' },
+    act: () => acts.add(text, !!drafts.get(key('review')), drafts.get(key('resume')) || null),
+  };
   return {
-    title: 'Find a role',
+    title: 'Add links',
     meta: '',
-    name: 'the search',
-    body: { component: FindRole, props: {} },
-    drafts: [key],
-    hints: ['⌘↵ confirm'],
-    actions: [
-      {
-        label: 'Start looking',
-        style: 'primary',
-        main: true,
-        check: () =>
-          drafts.get(key)?.trim()
-            ? null
-            : { field: 'c-role', message: 'Describe the role you want.' },
-        errorField: 'c-role',
-        act: () => acts.findRole(drafts.get(key) ?? ''),
-      },
-      { label: 'Cancel', close: true },
-    ],
+    name: 'the new links',
+    body: { component: AddLinks, props: { resumes: data.profile?.resumes ?? [] } },
+    drafts: [key('links'), key('review'), key('resume')],
+    hints: ['⌘↵ add'],
+    actions: [send, { label: 'Cancel', close: true }],
   };
 }
 
-function application(a: Application | ApplicationDetail, { drafts, isOn }: ItemContext): ItemView {
-  const prepared = a.status === 'needs_approval' && 'match' in a ? a : null;
-  const key = `apply:note:${a.id}`;
-  const base = {
-    title: `${a.role} at ${a.company}`,
-    name: a.company,
-    body: { component: ApplicationBody, props: { application: a, mailOn: isOn('mail') } },
-  };
-  if (!prepared) {
-    return {
-      ...base,
-      meta: `${a.place} · ${labelOf(a.status)}, ${a.at}`,
-      actions: [{ label: 'Done', main: true, close: true }],
-    };
-  }
-  const approve: Action = {
-    label: 'Approve and send',
-    style: 'primary',
-    main: true,
-    act: () => acts.approve(a.id, drafts.get(key) ?? prepared.note ?? ''),
-  };
-  const skip: Action = { label: 'Skip this role', act: () => acts.skip(a.id) };
+function questions(data: ApplyData, { drafts, read }: ItemContext): ItemView {
+  const got = (read ?? { state: 'loading' }) as ItemRead<ApplyQuestions>;
+  const open = got.value?.questions;
+  const count = open?.length ?? data.list?.questions ?? 0;
+  const send = open?.length ? sendAnswers(open, drafts) : null;
   return {
-    ...base,
-    meta: `${a.place} · prepared ${a.at}, needs your approval`,
-    actions: [approve, skip],
-    drafts: [key],
-    note: `Sends this note and your ${prepared.resume} resume to ${a.company}.`,
-    hints: ['⌘↵ approve'],
-    commands: [
-      { label: 'Review and approve', icon: 'check', action: { label: 'Review', run: () => {} } },
-      { label: 'Skip this role', icon: 'close', action: skip },
-    ],
+    title: !count ? 'Questions' : count === 1 ? '1 question' : `${count} questions`,
+    meta: count ? 'Each answer is used wherever it is asked.' : '',
+    name: 'the questions',
+    body: { component: Questions, props: { read: got } },
+    actions: send ? [send.action] : [{ label: 'Done', main: true, close: true }],
+    drafts: send?.spent ?? [],
+    hints: send ? ['⌘↵ send'] : [],
+  };
+}
+
+const DONE: Action = { label: 'Done', main: true, close: true };
+
+/** What can be done about a job, the main thing first. */
+function actionsFor(
+  job: ApplyJob,
+  drafts: ItemContext['drafts'],
+  onEngine: boolean,
+): { actions: Action[]; drafts: string[] } {
+  const { id, stop, company } = job.row;
+  const again: Action = { label: 'Try again', act: () => acts.tryAgain(id) };
+  const main = (action: Action): Action => ({ ...action, style: 'primary', main: true });
+  const openPage: Action = {
+    label: 'Open the page',
+    stays: true,
+    quiet: true,
+    act: () => acts.openBrowser(id),
+  };
+  const canOpen = onEngine && job.pageOpen;
+  const dropping: Action = { label: 'Not applying', act: () => acts.notApplying(id) };
+  const only = (...actions: Action[]) => ({ actions, drafts: [] as string[] });
+
+  switch (stop) {
+    case null:
+      return only(DONE);
+    case 'questions': {
+      if (!job.open.length) return only(main(again));
+      const send = sendAnswers(job.open, drafts);
+      return { actions: [send.action], drafts: send.spent };
+    }
+    case 'review':
+      return only(
+        main({ label: 'Send application', deliberate: true, act: () => acts.send(id) }),
+        dropping,
+      );
+    case 'captcha':
+    case 'code':
+      // Only the Mac can show the page. Elsewhere there is nothing to do but wait for it.
+      if (!onEngine) return only(DONE);
+      return canOpen ? only(main(openPage), again) : only(main(again));
+    case 'unclear':
+      return only(
+        main({ label: 'It did', act: () => acts.markApplied(id) }),
+        again,
+        ...(canOpen ? [openPage] : []),
+      );
+    case 'stuck': {
+      const key = tellKey(id);
+      const text = drafts.get(key) ?? '';
+      const tell: Action = main({
+        label: 'Tell the agent',
+        errorField: key,
+        check: () =>
+          text.trim() ? null : { field: key, message: 'Say what it should do differently.' },
+        act: () => acts.tell(id, text.trim()),
+      });
+      return { actions: [tell, again, ...(canOpen ? [openPage] : [])], drafts: [key] };
+    }
+    case 'pick': {
+      const keep = picked(drafts.get(pickKey(id)));
+      const count = keep.length;
+      const pick: Action = main({
+        label: count ? `Apply to ${count === 1 ? '1 job' : `${count} jobs`}` : 'Apply to these',
+        errorField: 'apply-pick',
+        check: () => (count ? null : { field: 'apply-pick', message: 'Pick at least one.' }),
+        act: () => acts.pick(company, keep),
+      });
+      return { actions: [pick], drafts: [pickKey(id)] };
+    }
+    case 'trouble':
+      return only(main(again), dropping);
+    case 'not_eligible':
+      return only(
+        main({ label: 'Apply anyway', deliberate: true, act: () => acts.applyAnyway(id) }),
+        DONE_PLAIN,
+      );
+    case 'company_limit':
+      return only(DONE, again);
+    case 'not_applying':
+      return only(main({ ...again, label: 'Apply after all' }), DONE_PLAIN);
+    default:
+      return only(DONE);
+  }
+}
+const DONE_PLAIN: Action = { label: 'Done', close: true };
+
+function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
+  const got = (context.read ?? { state: 'loading' }) as ItemRead<ApplyJob>;
+  const job = got.state === 'missing' ? undefined : got.value;
+  const summary = job?.row ?? data.list?.rows.find((r) => r.id === id);
+  const state = summary && (summary.stop ? STOPS[summary.stop] : STATES[summary.state]);
+  const meta = summary
+    ? [summary.company, summary.place, `${state}, ${when(summary.at)}`].filter(Boolean).join(' · ')
+    : '';
+  const found = job
+    ? actionsFor(job, context.drafts, context.onEngine)
+    : { actions: [{ label: 'Close', main: true, close: true } as Action], drafts: [] };
+  const over = job && (job.row.stop === 'not_applying' || job.row.state === 'applied');
+
+  return {
+    title: summary ? summary.title || summary.site : 'Job',
+    meta,
+    name: summary ? summary.company || summary.site : 'this job',
+    body: {
+      component: JobBody,
+      props: { read: got, canOpen: context.onEngine },
+    },
+    actions: found.actions,
+    drafts: found.drafts,
+    note: job?.row.stop === 'review' ? `Sends this to ${job.row.company || job.row.site}.` : '',
+    hints: job?.row.stop === 'review' ? ['⌘↵ send'] : [],
+    commands: job
+      ? [
+          {
+            label: 'Copy link',
+            icon: 'clip',
+            action: {
+              label: 'Copy link',
+              run: () => void navigator.clipboard?.writeText(job.link),
+            },
+          },
+          ...(over
+            ? []
+            : [
+                {
+                  label: 'Not applying',
+                  icon: 'close' as const,
+                  action: { label: 'Not applying', act: () => acts.notApplying(id) },
+                },
+              ]),
+          {
+            label: 'Remove',
+            icon: 'archive',
+            action: { label: 'Remove', act: () => acts.remove(id) },
+          },
+        ]
+      : [],
   };
 }
 
@@ -92,46 +293,36 @@ export const apply = defineModule<ApplyData>({
   contract: CONTRACT,
   icon: 'apply',
   tint: 'apply',
-  // Interview ochre, in review deep green, waiting sage.
   figureColours: [3, 1, 2],
-  miniLabel: (figure) => {
-    const meeting = figure.bar?.segments.find((s) => s.label === 'interview')?.display;
-    return meeting ? `${figure.unit}, ${meeting} interview` : figure.unit;
-  },
-  emptyData: { sent: 0, applications: [] },
+  emptyData: { filter: 'all', list: null, profile: null },
+  queried: true,
+  settings: ApplySettings,
+  settingsRows: [
+    SETTING.applyPause,
+    SETTING.applyProfile,
+    SETTING.applyLimits,
+    SETTING.applyResumes,
+    SETTING.applyLogins,
+  ],
   load,
-  list(data, filter) {
-    const only = filter && filter !== 'All' ? filter : null;
-    return {
-      count: `${data.sent} sent`,
-      filters: ['All', 'Needs approval', 'Interview', 'In review', 'Applied'],
-      sections: STAGES.filter((s) => !only || s.label === only)
-        .map((s) => ({
-          label: s.label,
-          heading: s.label,
-          rows: data.applications.filter((a) => a.status === s.status).map(row),
-        }))
-        .filter((s) => s.rows.length),
-      empty: {
-        title: 'Nothing here',
-        text:
-          only === 'Needs approval'
-            ? 'New matches appear here before anything is sent.'
-            : 'No applications at this stage.',
-      },
-    };
+  open,
+  // Events say when a job moves on; asking again covers a browser that has none.
+  arriving: (value) => (value as Partial<ApplyJob>).row?.state === 'running',
+  list,
+  item: (data, id, context) => {
+    if (id === NEW) return add(data, context);
+    return id === QUESTIONS ? questions(data, context) : jobItem(data, id, context);
   },
-  item(data, id, context) {
-    if (id === NEW) return findRole(context);
-    const a = data.applications.find((x) => x.id === id);
-    return a ? application(a, context) : null;
-  },
-  entries: (data) =>
-    data.applications.map((a) => ({
-      id: a.id,
-      label: `${a.role} at ${a.company}`,
-      hint: labelOf(a.status),
-      section: 'Applications',
+  entries: (data) => [
+    ...(data.list?.questions
+      ? [{ id: QUESTIONS, label: 'Questions', hint: 'Waiting for you', section: 'Jobs' }]
+      : []),
+    ...(data.list?.rows ?? []).map((r) => ({
+      id: r.id,
+      label: jobName(r),
+      hint: r.stop ? STOPS[r.stop] : STATES[r.state],
+      section: 'Jobs',
     })),
-  newItems: [{ id: NEW, label: 'Find a role' }],
+  ],
+  newItems: [{ id: NEW, label: 'Add links' }],
 });
