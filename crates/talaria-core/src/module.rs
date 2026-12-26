@@ -111,13 +111,17 @@ pub trait Module: Send {
     /// Reads its own data.
     fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
         let _ = input;
-        Err(AppError::not_found(format!("There is nothing called {name} to read.")))
+        Err(AppError::not_found(format!(
+            "There is nothing called {name} to read."
+        )))
     }
 
     /// Changes something.
     fn act(&mut self, name: &str, input: Value) -> Result<Change, AppError> {
         let _ = input;
-        Err(AppError::not_found(format!("There is no action called {name}.")))
+        Err(AppError::not_found(format!(
+            "There is no action called {name}."
+        )))
     }
 
     /// Takes an action back.

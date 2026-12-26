@@ -11,9 +11,14 @@ use talaria_core::{
 
 use crate::support::{self, Journal, line, setting};
 
-pub const QUERIES: &[(&str, &str, &str)] =
-    &[("list", "MoneyListInput", "MoneyList"), ("detail", "PaymentIdInput", "Payment")];
-pub const ACTS: &[(&str, &str)] = &[("categorise", "CategoriseInput"), ("add", "AddPaymentInput")];
+pub const QUERIES: &[(&str, &str, &str)] = &[
+    ("list", "MoneyListInput", "MoneyList"),
+    ("detail", "PaymentIdInput", "Payment"),
+];
+pub const ACTS: &[(&str, &str)] = &[
+    ("categorise", "CategoriseInput"),
+    ("add", "AddPaymentInput"),
+];
 
 pub fn types(types: Types) -> Types {
     types
@@ -115,12 +120,16 @@ fn shown(cents: i64) -> String {
     let whole = (cents.abs() / 100).to_string();
     let mut out = String::new();
     for (i, digit) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);
     }
-    format!("{}{out}.{:02}", if cents < 0 { "-" } else { "" }, cents.abs() % 100)
+    format!(
+        "{}{out}.{:02}",
+        if cents < 0 { "-" } else { "" },
+        cents.abs() % 100
+    )
 }
 
 fn category(name: &str) -> Result<&'static str, AppError> {
@@ -162,24 +171,45 @@ pub struct Money {
 impl Default for Money {
     fn default() -> Self {
         let mut journal = Journal::new("money");
-        journal.seed("2026-12-24", "24 Dec", "Corner Market", "84.35, Groceries", "t2");
-        Self { ctx: None, payments: samples(), added: 0, journal }
+        journal.seed(
+            "2026-12-24",
+            "24 Dec",
+            "Corner Market",
+            "84.35, Groceries",
+            "t2",
+        );
+        Self {
+            ctx: None,
+            payments: samples(),
+            added: 0,
+            journal,
+        }
     }
 }
 
 impl Money {
     fn limit(&self) -> i64 {
         let set = support::text_setting(self.ctx.as_ref(), "limit");
-        limit_cents(&set).or_else(|| limit_cents(DEFAULT_LIMIT)).unwrap_or_default()
+        limit_cents(&set)
+            .or_else(|| limit_cents(DEFAULT_LIMIT))
+            .unwrap_or_default()
     }
 
     /// Spending with a category; uncategorised payments are not counted yet.
     fn spent(&self) -> i64 {
-        self.payments.iter().filter(|p| p.category.is_some()).map(|p| p.cents).sum()
+        self.payments
+            .iter()
+            .filter(|p| p.category.is_some())
+            .map(|p| p.cents)
+            .sum()
     }
 
     fn total(&self, category: &str) -> i64 {
-        self.payments.iter().filter(|p| p.category == Some(category)).map(|p| p.cents).sum()
+        self.payments
+            .iter()
+            .filter(|p| p.category == Some(category))
+            .map(|p| p.cents)
+            .sum()
     }
 
     fn find(&mut self, id: &str) -> Result<&mut Item, AppError> {
@@ -226,7 +256,9 @@ impl Money {
             format!("Filed under {to}.")
         };
         let detail = format!("{}, {to}", shown(cents));
-        Ok(self.journal.record(before, message, &payee, detail, Some(&input.id)))
+        Ok(self
+            .journal
+            .record(before, message, &payee, detail, Some(&input.id)))
     }
 
     fn add(&mut self, input: AddPaymentInput) -> Result<Change, AppError> {
@@ -265,7 +297,12 @@ impl Module for Money {
             name: "Transactions",
             description: "Tracks spending and sorts it into categories",
             prerequisites: Vec::new(),
-            settings: vec![setting("limit", "Monthly limit", None, line(DEFAULT_LIMIT, false))],
+            settings: vec![setting(
+                "limit",
+                "Monthly limit",
+                None,
+                line(DEFAULT_LIMIT, false),
+            )],
         }
     }
 
@@ -328,7 +365,10 @@ impl Module for Money {
                     limit: amount(self.limit()),
                     spent: amount(self.spent()),
                     categories: CATEGORIES
-                        .map(|c| CategoryTotal { name: c.into(), total: amount(self.total(c)) })
+                        .map(|c| CategoryTotal {
+                            name: c.into(),
+                            total: amount(self.total(c)),
+                        })
                         .into(),
                     payments: self
                         .payments
@@ -341,11 +381,15 @@ impl Module for Money {
             "detail" => {
                 let PaymentIdInput { id } = support::input(value)?;
                 let payment = self.payments.iter().find(|p| p.id == id);
-                support::output(payment.map(Item::payment).ok_or_else(|| {
-                    AppError::not_found("That payment is not here any more.")
-                })?)
+                support::output(
+                    payment
+                        .map(Item::payment)
+                        .ok_or_else(|| AppError::not_found("That payment is not here any more."))?,
+                )
             }
-            _ => Err(AppError::not_found(format!("Transactions has nothing called {name}."))),
+            _ => Err(AppError::not_found(format!(
+                "Transactions has nothing called {name}."
+            ))),
         }
     }
 

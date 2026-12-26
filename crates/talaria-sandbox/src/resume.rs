@@ -9,12 +9,17 @@ use talaria_core::{
 
 use crate::support::{self, Journal};
 
-pub const QUERIES: &[(&str, &str, &str)] =
-    &[("list", "null", "ResumeList"), ("detail", "ResumeIdInput", "ResumeDetail")];
+pub const QUERIES: &[(&str, &str, &str)] = &[
+    ("list", "null", "ResumeList"),
+    ("detail", "ResumeIdInput", "ResumeDetail"),
+];
 pub const ACTS: &[(&str, &str)] = &[("use_for_new", "ResumeIdInput")];
 
 pub fn types(types: Types) -> Types {
-    types.register::<ResumeList>().register::<ResumeIdInput>().register::<ResumeDetail>()
+    types
+        .register::<ResumeList>()
+        .register::<ResumeIdInput>()
+        .register::<ResumeDetail>()
 }
 
 #[derive(Serialize, Type)]
@@ -104,7 +109,10 @@ pub struct Resume {
 
 impl Default for Resume {
     fn default() -> Self {
-        Self { default: "r2", journal: Journal::new("resume") }
+        Self {
+            default: "r2",
+            journal: Journal::new("resume"),
+        }
     }
 }
 
@@ -126,7 +134,10 @@ impl Module for Resume {
             id: "resume",
             name: "Resume",
             description: "Keeps tailored versions of your resume",
-            prerequisites: vec![Requirement { id: "ai_connection", label: "An AI connection" }],
+            prerequisites: vec![Requirement {
+                id: "ai_connection",
+                label: "An AI connection",
+            }],
             settings: Vec::new(),
         }
     }
@@ -175,13 +186,16 @@ impl Module for Resume {
                         name: "Sam".into(),
                         title: s.title.into(),
                         summary: s.summary.into(),
-                        experience: "Led a team of three through a rebuild that halved response times."
-                            .into(),
+                        experience:
+                            "Led a team of three through a rebuild that halved response times."
+                                .into(),
                         skills: s.skills.into(),
                     },
                 })
             }
-            _ => Err(AppError::not_found(format!("Resume has nothing called {name}."))),
+            _ => Err(AppError::not_found(format!(
+                "Resume has nothing called {name}."
+            ))),
         }
     }
 

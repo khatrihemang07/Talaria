@@ -1,5 +1,7 @@
 //! TypeScript generated from the Rust types. Used by `make bindings` and the staleness tests.
 
+use std::fmt::Write;
+
 use specta::Types;
 use specta_typescript::Typescript;
 
@@ -19,7 +21,9 @@ fn plain(source: &str) -> String {
     let mut code = String::new();
     let mut rest = source;
     while let Some(start) = rest.find("/**") {
-        let Some(length) = rest[start..].find("*/") else { break };
+        let Some(length) = rest[start..].find("*/") else {
+            break;
+        };
         code.push_str(rest[..start].trim_end_matches([' ', '\t']));
         rest = rest[start + length + 2..].trim_start_matches('\n');
     }
@@ -46,7 +50,8 @@ pub fn api() -> Result<String, String> {
     out.push_str("\n/** Every call: method name, its parameters and its result. */\n");
     out.push_str("export type Api = {\n");
     for (name, params, result) in crate::api::METHODS {
-        out.push_str(&format!("\t{name}: {{ params: {params}; result: {result} }};\n"));
+        // Writing to a String cannot fail.
+        let _ = writeln!(out, "\t{name}: {{ params: {params}; result: {result} }};");
     }
     out.push_str("};\n");
     Ok(out)

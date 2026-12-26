@@ -1,6 +1,7 @@
 //! Four sample modules filled with invented data. Never part of a production build.
 
 use std::collections::BTreeSet;
+use std::fmt::Write;
 use std::path::PathBuf;
 
 use specta::Types;
@@ -10,6 +11,8 @@ mod apply;
 mod mail;
 mod money;
 mod resume;
+#[cfg(feature = "serve")]
+pub mod serve;
 mod support;
 
 /// The sample day.
@@ -42,7 +45,10 @@ pub fn engine(
         can_be_engine: true,
         capabilities: BTreeSet::from(["mail_account".into(), "ai_connection".into()]),
         engine_requirements: Vec::new(),
-        clock: Box::new(|| Now { date: TODAY.into(), time: TIME.into() }),
+        clock: Box::new(|| Now {
+            date: TODAY.into(),
+            time: TIME.into(),
+        }),
     };
     let engine = Engine::new(data_dir, modules(), host)?;
     if engine.first_launch() {
@@ -56,23 +62,48 @@ pub fn engine(
 /// Each module's `types.ts`, as (module id, file text).
 pub fn bindings() -> Result<Vec<(&'static str, String)>, String> {
     [
-        ("mail", "Mail", mail::types(Types::default()), mail::QUERIES, mail::ACTS),
-        ("apply", "Apply", apply::types(Types::default()), apply::QUERIES, apply::ACTS),
-        ("money", "Money", money::types(Types::default()), money::QUERIES, money::ACTS),
-        ("resume", "Resume", resume::types(Types::default()), resume::QUERIES, resume::ACTS),
+        (
+            "mail",
+            "Mail",
+            mail::types(Types::default()),
+            mail::QUERIES,
+            mail::ACTS,
+        ),
+        (
+            "apply",
+            "Apply",
+            apply::types(Types::default()),
+            apply::QUERIES,
+            apply::ACTS,
+        ),
+        (
+            "money",
+            "Money",
+            money::types(Types::default()),
+            money::QUERIES,
+            money::ACTS,
+        ),
+        (
+            "resume",
+            "Resume",
+            resume::types(Types::default()),
+            resume::QUERIES,
+            resume::ACTS,
+        ),
     ]
     .into_iter()
     .map(|(id, prefix, types, queries, acts)| {
         let mut out = talaria_core::bindings::export(&types)?;
         out.push_str("\n/** `module_query` names, inputs and results. */\n");
-        out.push_str(&format!("export type {prefix}Queries = {{\n"));
+        // Writing to a String cannot fail.
+        let _ = writeln!(out, "export type {prefix}Queries = {{");
         for (name, input, result) in queries {
-            out.push_str(&format!("\t{name}: {{ input: {input}; result: {result} }};\n"));
+            let _ = writeln!(out, "\t{name}: {{ input: {input}; result: {result} }};");
         }
         out.push_str("};\n\n/** `module_act` names and inputs. Each returns an `Outcome`. */\n");
-        out.push_str(&format!("export type {prefix}Acts = {{\n"));
+        let _ = writeln!(out, "export type {prefix}Acts = {{");
         for (name, input) in acts {
-            out.push_str(&format!("\t{name}: {{ input: {input} }};\n"));
+            let _ = writeln!(out, "\t{name}: {{ input: {input} }};");
         }
         out.push_str("};\n");
         Ok((id, out))

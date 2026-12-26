@@ -16,8 +16,8 @@ use serde_json::{Map, Value};
 use crate::settings::{Store, merge_core, table_mut};
 use crate::{
     AppError, Change, CoreSettings, EngineInfo, EngineStatus, ErrorCode, Fresh, HomeView, Manifest,
-    Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Now, Outcome, Platform, Prerequisite,
-    Requirement, SettingControl, SettingDef, SettingValue, SettingValues, UndoToken,
+    Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Now, Outcome, Platform,
+    Prerequisite, Requirement, SettingControl, SettingDef, SettingValue, SettingValues, UndoToken,
 };
 
 const ACTIVITY_LIMIT: usize = 20;
@@ -136,7 +136,10 @@ impl Slot {
             match self.contained(&mut running, call) {
                 Err(e) if !e.is_callers() => {
                     self.fail(&mut running, e.message.clone());
-                    Err(AppError { code: ErrorCode::ModuleFailed, ..e })
+                    Err(AppError {
+                        code: ErrorCode::ModuleFailed,
+                        ..e
+                    })
                 }
                 other => other,
             }
@@ -182,8 +185,14 @@ impl Engine {
             .into_iter()
             .map(|module| Slot {
                 manifest: module.manifest(),
-                running: Mutex::new(Running { module, state: ModuleState::Off }),
-                signal: Arc::new(Signal { listener: listener.clone(), ..Signal::default() }),
+                running: Mutex::new(Running {
+                    module,
+                    state: ModuleState::Off,
+                }),
+                signal: Arc::new(Signal {
+                    listener: listener.clone(),
+                    ..Signal::default()
+                }),
             })
             .collect();
         let engine = Self {
@@ -253,8 +262,15 @@ impl Engine {
             .iter()
             .find(|r| !self.host.capabilities.contains(r.id))?;
         let mut label = missing.label.chars();
-        let first = label.next().map(|c| c.to_lowercase().to_string()).unwrap_or_default();
-        Some(format!("{} needs {first}{}.", manifest.name, label.as_str()))
+        let first = label
+            .next()
+            .map(|c| c.to_lowercase().to_string())
+            .unwrap_or_default();
+        Some(format!(
+            "{} needs {first}{}.",
+            manifest.name,
+            label.as_str()
+        ))
     }
 
     fn module_dir(&self, id: &str) -> PathBuf {
@@ -311,7 +327,9 @@ impl Engine {
             } else if missing.is_empty() {
                 EngineStatus::Ready
             } else {
-                EngineStatus::Missing { prerequisites: missing }
+                EngineStatus::Missing {
+                    prerequisites: missing,
+                }
             },
             data_folder: self.data_dir.display().to_string(),
             notice: lock(&self.store).notice.clone(),
@@ -401,7 +419,10 @@ impl Engine {
             })?;
         }
         self.changed();
-        Ok(Outcome { message: format!("{} data removed.", slot.manifest.name), undo: None })
+        Ok(Outcome {
+            message: format!("{} data removed.", slot.manifest.name),
+            undo: None,
+        })
     }
 
     /// The shell's settings.
@@ -437,7 +458,11 @@ impl Engine {
     /// A module's settings, defaults filled in.
     pub fn module_settings(&self, id: &str) -> Result<SettingValues, AppError> {
         let slot = self.slot(id)?;
-        Ok(values(&lock(&self.store), slot.manifest.id, &slot.manifest.settings))
+        Ok(values(
+            &lock(&self.store),
+            slot.manifest.id,
+            &slot.manifest.settings,
+        ))
     }
 
     /// Changes one module setting.
@@ -455,7 +480,10 @@ impl Engine {
             .find(|d| d.key == key)
             .ok_or_else(|| AppError::validation(format!("There is no setting called {key}.")))?;
         if !accepts(&def.control, &value) {
-            return Err(AppError::validation(format!("That is not a valid value for {}.", def.label)));
+            return Err(AppError::validation(format!(
+                "That is not a valid value for {}.",
+                def.label
+            )));
         }
         {
             // Asked even when the module is off, so bad values never reach the file.
@@ -491,17 +519,24 @@ impl Engine {
         // Without an engine every module is off, so Home comes out empty.
         for slot in &self.slots {
             // A module that is off or failed offers nothing.
-            let Ok(offer) = slot.call(|m| m.home()) else { continue };
+            let Ok(offer) = slot.call(|m| m.home()) else {
+                continue;
+            };
             let module = slot.manifest.id.to_string();
             waiting.extend(offer.waiting);
             activity.extend(offer.activity);
             coming_up.extend(offer.coming_up);
-            figures.extend(
-                offer.figures.into_iter().map(|figure| ModuleFigures { module: module.clone(), figure }),
-            );
+            figures.extend(offer.figures.into_iter().map(|figure| ModuleFigures {
+                module: module.clone(),
+                figure,
+            }));
             if let Some((heading, mut rows)) = offer.fresh {
                 rows.truncate(FRESH_LIMIT);
-                fresh.push(Fresh { module, heading, rows });
+                fresh.push(Fresh {
+                    module,
+                    heading,
+                    rows,
+                });
             }
         }
         // Stable sorts, so equal moments keep registry order.
@@ -509,7 +544,10 @@ impl Engine {
         activity.sort_by(|a, b| b.at.cmp(&a.at));
         coming_up.sort_by(|a, b| a.date.cmp(&b.date));
         figures.sort_by_key(|f| {
-            core.figures_order.iter().position(|id| *id == f.module).unwrap_or(usize::MAX)
+            core.figures_order
+                .iter()
+                .position(|id| *id == f.module)
+                .unwrap_or(usize::MAX)
         });
         HomeView {
             now: (self.host.clock)(),
@@ -517,7 +555,11 @@ impl Engine {
             figures,
             fresh,
             coming_up,
-            activity: activity.into_iter().take(ACTIVITY_LIMIT).map(|t| t.value).collect(),
+            activity: activity
+                .into_iter()
+                .take(ACTIVITY_LIMIT)
+                .map(|t| t.value)
+                .collect(),
         }
     }
 
@@ -554,7 +596,10 @@ impl Engine {
 fn outcome(slot: &Slot, change: Change) -> Outcome {
     Outcome {
         message: change.message,
-        undo: change.undo.map(|token| UndoToken { module: slot.manifest.id.into(), token }),
+        undo: change.undo.map(|token| UndoToken {
+            module: slot.manifest.id.into(),
+            token,
+        }),
     }
 }
 
@@ -580,13 +625,13 @@ fn values(store: &Store, id: &str, defs: &[SettingDef]) -> SettingValues {
                 toml::Value::String(s) => Some(SettingValue::Text(s.clone())),
                 _ => None,
             });
-            let value = stored.filter(|v| accepts(&def.control, v)).unwrap_or_else(|| {
-                match &def.control {
+            let value = stored
+                .filter(|v| accepts(&def.control, v))
+                .unwrap_or_else(|| match &def.control {
                     SettingControl::Toggle { default } => SettingValue::Bool(*default),
                     SettingControl::Choice { default, .. }
                     | SettingControl::Text { default, .. } => SettingValue::Text(default.clone()),
-                }
-            });
+                });
             (def.key.clone(), value)
         })
         .collect()

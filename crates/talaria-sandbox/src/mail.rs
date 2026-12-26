@@ -10,8 +10,10 @@ use talaria_core::{
 
 use crate::support::{self, Journal, choice, line, setting};
 
-pub const QUERIES: &[(&str, &str, &str)] =
-    &[("list", "MailListInput", "MailList"), ("read", "MailIdInput", "MailDetail")];
+pub const QUERIES: &[(&str, &str, &str)] = &[
+    ("list", "MailListInput", "MailList"),
+    ("read", "MailIdInput", "MailDetail"),
+];
 pub const ACTS: &[(&str, &str)] = &[
     ("reply", "ReplyInput"),
     ("archive", "MailIdInput"),
@@ -51,6 +53,8 @@ struct MailList {
     mails: Vec<MailRow>,
 }
 
+// Independent facts about one mail.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 struct MailRow {
@@ -64,6 +68,8 @@ struct MailRow {
     needs_reply: bool,
 }
 
+// Independent facts about one mail.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 struct MailDetail {
@@ -125,6 +131,8 @@ struct SendInput {
 #[derive(Clone, Copy)]
 struct Drafts([&'static str; 3]);
 
+// Independent facts about one mail.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone)]
 struct Item {
     id: &'static str,
@@ -177,7 +185,12 @@ pub struct Mail {
 
 impl Default for Mail {
     fn default() -> Self {
-        Self { ctx: None, mails: samples(), sent: Vec::new(), journal: Journal::new("mail") }
+        Self {
+            ctx: None,
+            mails: samples(),
+            sent: Vec::new(),
+            journal: Journal::new("mail"),
+        }
     }
 }
 
@@ -265,7 +278,9 @@ impl Mail {
         }
         let mail = self.find(&id)?;
         if mail.replied || mail.archived {
-            return Err(AppError::validation("That mail has already been dealt with."));
+            return Err(AppError::validation(
+                "That mail has already been dealt with.",
+            ));
         }
         let before = Before::Item(Box::new(mail.clone()));
         mail.replied = true;
@@ -305,7 +320,9 @@ impl Mail {
     fn no_reply(&mut self, id: &str) -> Result<Change, AppError> {
         let mail = self.find(id)?;
         if !mail.needs_reply() {
-            return Err(AppError::validation("That mail is not waiting for a reply."));
+            return Err(AppError::validation(
+                "That mail is not waiting for a reply.",
+            ));
         }
         let before = Before::Item(Box::new(mail.clone()));
         mail.asks = false;
@@ -348,7 +365,10 @@ impl Module for Mail {
             id: "mail",
             name: "Mail",
             description: "Reads, sorts and drafts replies to your mail",
-            prerequisites: vec![Requirement { id: "mail_account", label: "A mail account" }],
+            prerequisites: vec![Requirement {
+                id: "mail_account",
+                label: "A mail account",
+            }],
             settings: vec![
                 setting("account", "Account", None, line("sam@example.com", false)),
                 setting(
@@ -386,10 +406,19 @@ impl Module for Mail {
                     None,
                     choice(
                         "people",
-                        &[("all", "All new mail"), ("people", "People only"), ("off", "Off")],
+                        &[
+                            ("all", "All new mail"),
+                            ("people", "People only"),
+                            ("off", "Off"),
+                        ],
                     ),
                 ),
-                setting("signature", "Signature", Some("Added to drafts"), line("Sam", true)),
+                setting(
+                    "signature",
+                    "Signature",
+                    Some("Added to drafts"),
+                    line("Sam", true),
+                ),
             ],
         }
     }
@@ -448,7 +477,11 @@ impl Module for Mail {
                         || title.to_string(),
                         |time| format!("Interview with {}, {time}", m.from),
                     );
-                    Some(ComingUp { date: date.into(), title, item: Some(item(m.id)) })
+                    Some(ComingUp {
+                        date: date.into(),
+                        title,
+                        item: Some(item(m.id)),
+                    })
                 })
                 .collect(),
             activity: self.journal.activity(),
@@ -462,7 +495,9 @@ impl Module for Mail {
                 let MailIdInput { id } = support::input(value)?;
                 support::output(self.read(&id)?)
             }
-            _ => Err(AppError::not_found(format!("Mail has nothing called {name}."))),
+            _ => Err(AppError::not_found(format!(
+                "Mail has nothing called {name}."
+            ))),
         }
     }
 
@@ -488,6 +523,7 @@ impl Module for Mail {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One fixture after another.
 fn samples() -> Vec<Item> {
     vec![
         Item {
@@ -497,7 +533,13 @@ fn samples() -> Vec<Item> {
             subject: "Interview on Tuesday?",
             at: "09:42",
             unread: true,
-            body: &["Hi Sam,", "Thanks for sending your application. The team enjoyed reading it, and we would like to set up a first conversation.", "Would Tuesday at 14:00 or 16:30 suit you? It should take about 45 minutes on a video call, with me and one of our engineers.", "Let me know which works and I will send the invitation.", "Priya"],
+            body: &[
+                "Hi Sam,",
+                "Thanks for sending your application. The team enjoyed reading it, and we would like to set up a first conversation.",
+                "Would Tuesday at 14:00 or 16:30 suit you? It should take about 45 minutes on a video call, with me and one of our engineers.",
+                "Let me know which works and I will send the invitation.",
+                "Priya",
+            ],
             drafts: Some(Drafts([
                 "Hi Priya,\n\nTuesday at 14:00 works.\n\nSam",
                 "Hi Priya,\n\nThank you, I would be glad to talk. Tuesday at 14:00 works well for me.\n\nSam",
@@ -516,7 +558,12 @@ fn samples() -> Vec<Item> {
             subject: "Contract draft, second pass",
             at: "08:15",
             unread: true,
-            body: &["Morning Sam,", "I have been through the draft again. The notice period is now four weeks on both sides, and I removed the clause about equipment.", "The only open question is the start date. Could you confirm it by Wednesday?", "Jonas"],
+            body: &[
+                "Morning Sam,",
+                "I have been through the draft again. The notice period is now four weeks on both sides, and I removed the clause about equipment.",
+                "The only open question is the start date. Could you confirm it by Wednesday?",
+                "Jonas",
+            ],
             drafts: Some(Drafts([
                 "Hi Jonas,\n\nLooks right. I will confirm the start date by Wednesday.\n\nSam",
                 "Hi Jonas,\n\nThanks for the changes, they look right to me. I will confirm the start date by Wednesday.\n\nSam",
@@ -535,7 +582,11 @@ fn samples() -> Vec<Item> {
             subject: "Your December statement",
             at: "Yesterday",
             unread: true,
-            body: &["Hello,", "Your December statement is ready to view. Your next payment is due on 4 January and will be collected automatically.", "Lumen Energy"],
+            body: &[
+                "Hello,",
+                "Your December statement is ready to view. Your next payment is due on 4 January and will be collected automatically.",
+                "Lumen Energy",
+            ],
             drafts: None,
             ahead: Some(("2027-01-04", "Lumen Energy collects payment")),
             asks: false,
@@ -550,7 +601,12 @@ fn samples() -> Vec<Item> {
             subject: "Photos from the ridge walk",
             at: "Yesterday",
             unread: true,
-            body: &["Hi Sam,", "I finally sorted the photos from the ridge. The one of you arguing with the map is my favourite.", "Shall we do the longer route in spring?", "Aiko"],
+            body: &[
+                "Hi Sam,",
+                "I finally sorted the photos from the ridge. The one of you arguing with the map is my favourite.",
+                "Shall we do the longer route in spring?",
+                "Aiko",
+            ],
             drafts: Some(Drafts([
                 "Hi Aiko,\n\nGreat photos. Yes to spring.\n\nSam",
                 "Hi Aiko,\n\nThese are great, thank you. Yes to the longer route in spring.\n\nSam",
@@ -569,7 +625,11 @@ fn samples() -> Vec<Item> {
             subject: "Two loans due Friday",
             at: "Tue",
             unread: false,
-            body: &["Hello,", "Two items on your card are due back on Friday 1 January. You can renew them online if nobody else has asked for them.", "City Library"],
+            body: &[
+                "Hello,",
+                "Two items on your card are due back on Friday 1 January. You can renew them online if nobody else has asked for them.",
+                "City Library",
+            ],
             drafts: None,
             ahead: Some(("2027-01-01", "Two library loans due")),
             asks: false,
@@ -584,7 +644,11 @@ fn samples() -> Vec<Item> {
             subject: "Re: Desk for the spare room",
             at: "Tue",
             unread: false,
-            body: &["Hi Sam,", "The desk is yours if you can collect it. Any evening after the holidays is fine.", "Tomas"],
+            body: &[
+                "Hi Sam,",
+                "The desk is yours if you can collect it. Any evening after the holidays is fine.",
+                "Tomas",
+            ],
             drafts: None,
             ahead: None,
             asks: false,
@@ -599,7 +663,11 @@ fn samples() -> Vec<Item> {
             subject: "Your appointment on 12 January",
             at: "Mon",
             unread: false,
-            body: &["Hello,", "This is a reminder of your check-up on Tuesday 12 January at 08:40.", "Harbour Dental"],
+            body: &[
+                "Hello,",
+                "This is a reminder of your check-up on Tuesday 12 January at 08:40.",
+                "Harbour Dental",
+            ],
             drafts: None,
             ahead: None,
             asks: false,
@@ -614,7 +682,11 @@ fn samples() -> Vec<Item> {
             subject: "Notes from Thursday",
             at: "Sun",
             unread: false,
-            body: &["Hi Sam,", "My notes are below. The main decision was to move the review to the second week of January.", "Elif"],
+            body: &[
+                "Hi Sam,",
+                "My notes are below. The main decision was to move the review to the second week of January.",
+                "Elif",
+            ],
             drafts: None,
             ahead: None,
             asks: false,

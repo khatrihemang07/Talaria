@@ -15,7 +15,11 @@ use crate::{TIME, TODAY};
 
 /// Reads an action's or query's input; `null` counts as empty.
 pub fn input<T: DeserializeOwned>(value: Value) -> Result<T, AppError> {
-    let value = if value.is_null() { Value::Object(Map::new()) } else { value };
+    let value = if value.is_null() {
+        Value::Object(Map::new())
+    } else {
+        value
+    };
     serde_json::from_value(value).map_err(|e| AppError {
         details: Some(e.to_string()),
         ..AppError::validation("The request was not understood.")
@@ -48,7 +52,10 @@ pub fn text_setting(ctx: Option<&ModuleContext>, key: &str) -> String {
 }
 
 pub fn flag_setting(ctx: Option<&ModuleContext>, key: &str) -> bool {
-    matches!(ctx.and_then(|c| c.settings().remove(key)), Some(SettingValue::Bool(true)))
+    matches!(
+        ctx.and_then(|c| c.settings().remove(key)),
+        Some(SettingValue::Bool(true))
+    )
 }
 
 pub fn setting(key: &str, label: &str, help: Option<&str>, control: SettingControl) -> SettingDef {
@@ -75,7 +82,11 @@ pub fn choice(default: &str, options: &[(&str, &str)]) -> SettingControl {
 }
 
 pub fn line(default: &str, multiline: bool) -> SettingControl {
-    SettingControl::Text { default: default.into(), multiline, placeholder: None }
+    SettingControl::Text {
+        default: default.into(),
+        multiline,
+        placeholder: None,
+    }
 }
 
 /// Orders activity across modules and keeps tokens unique.
@@ -96,7 +107,11 @@ pub struct Journal<T> {
 
 impl<T> Journal<T> {
     pub fn new(module: &'static str) -> Self {
-        Self { module, seeded: Vec::new(), done: Vec::new() }
+        Self {
+            module,
+            seeded: Vec::new(),
+            done: Vec::new(),
+        }
     }
 
     /// Something done before today, which cannot be undone.
@@ -124,7 +139,10 @@ impl<T> Journal<T> {
     ) -> Change {
         let number = SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let token = format!("{}-{number}", self.module);
-        let undo = UndoToken { module: self.module.into(), token: token.clone() };
+        let undo = UndoToken {
+            module: self.module.into(),
+            token: token.clone(),
+        };
         let entry = Timed {
             at: format!("{TODAY}T{TIME}.{number:020}"),
             value: ActivityEntry {
@@ -135,8 +153,15 @@ impl<T> Journal<T> {
                 undo: Some(undo),
             },
         };
-        self.done.push(Done { token: token.clone(), before, entry });
-        Change { message, undo: Some(token) }
+        self.done.push(Done {
+            token: token.clone(),
+            before,
+            entry,
+        });
+        Change {
+            message,
+            undo: Some(token),
+        }
     }
 
     /// Forgets an action, handing back what to restore.
@@ -150,10 +175,18 @@ impl<T> Journal<T> {
     }
 
     pub fn activity(&self) -> Vec<Timed<ActivityEntry>> {
-        self.done.iter().map(|d| &d.entry).chain(&self.seeded).cloned().collect()
+        self.done
+            .iter()
+            .map(|d| &d.entry)
+            .chain(&self.seeded)
+            .cloned()
+            .collect()
     }
 }
 
 pub fn undone() -> Change {
-    Change { message: "Undone.".into(), undo: None }
+    Change {
+        message: "Undone.".into(),
+        undo: None,
+    }
 }

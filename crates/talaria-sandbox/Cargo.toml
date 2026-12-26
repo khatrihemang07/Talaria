@@ -16,6 +16,10 @@ name = "serve"
 path = "src/bin/serve.rs"
 required-features = ["serve"]
 
+[[test]]
+name = "serve"
+required-features = ["serve"]
+
 [dependencies]
 talaria-core.workspace = true
 serde.workspace = true

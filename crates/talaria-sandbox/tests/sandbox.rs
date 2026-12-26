@@ -1,4 +1,6 @@
 //! The sample modules, driven through `api::dispatch`.
+// Test helpers may stop the test on the spot.
+#![allow(clippy::unwrap_used)]
 
 use std::path::Path;
 
@@ -14,11 +16,19 @@ fn call(engine: &Engine, method: &str, params: Value) -> Value {
 }
 
 fn query(engine: &Engine, module: &str, name: &str, input: Value) -> Value {
-    call(engine, "module_query", json!({"module": module, "name": name, "input": input}))
+    call(
+        engine,
+        "module_query",
+        json!({"module": module, "name": name, "input": input}),
+    )
 }
 
 fn try_act(engine: &Engine, module: &str, name: &str, input: Value) -> Result<Value, AppError> {
-    api::dispatch(engine, "module_act", json!({"module": module, "name": name, "input": input}))
+    api::dispatch(
+        engine,
+        "module_act",
+        json!({"module": module, "name": name, "input": input}),
+    )
 }
 
 fn act(engine: &Engine, module: &str, name: &str, input: Value) -> Value {
@@ -34,11 +44,20 @@ fn home(engine: &Engine) -> Value {
 }
 
 fn each<'a>(list: &'a Value, key: &str) -> Vec<&'a str> {
-    list.as_array().unwrap().iter().map(|v| v[key].as_str().unwrap()).collect()
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v[key].as_str().unwrap())
+        .collect()
 }
 
 fn figure(home: &Value, module: &str) -> Value {
-    home["figures"].as_array().unwrap().iter().find(|f| f["module"] == module).unwrap()["figure"]
+    home["figures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["module"] == module)
+        .unwrap()["figure"]
         .clone()
 }
 
@@ -60,13 +79,24 @@ fn first_launch_turns_on_three_modules_and_only_then() {
     let engine = open(dir.path());
     let modules = call(&engine, "modules_list", Value::Null);
     assert_eq!(each(&modules, "id"), ["mail", "apply", "money", "resume"]);
-    let states: Vec<_> =
-        modules.as_array().unwrap().iter().map(|m| m["status"]["state"].clone()).collect();
+    let states: Vec<_> = modules
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["status"]["state"].clone())
+        .collect();
     assert_eq!(states, ["on", "on", "on", "off"]);
     assert_eq!(call(&engine, "engine_info", Value::Null)["sandbox"], true);
-    call(&engine, "module_set_enabled", json!({"id": "mail", "enabled": false}));
+    call(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "mail", "enabled": false}),
+    );
     let again = open(dir.path());
-    assert_eq!(call(&again, "modules_list", Value::Null)[0]["status"]["state"], "off");
+    assert_eq!(
+        call(&again, "modules_list", Value::Null)[0]["status"]["state"],
+        "off"
+    );
 }
 
 #[test]
@@ -76,7 +106,11 @@ fn home_shows_the_approved_sample_day() {
     assert_eq!(home["now"], json!({"date": "2026-12-26", "time": "10:20"}));
     assert_eq!(
         each(&home["waiting"], "title"),
-        ["Approve application", "Reply to Priya Raman", "Categorise payment"]
+        [
+            "Approve application",
+            "Reply to Priya Raman",
+            "Categorise payment"
+        ]
     );
     assert_eq!(each(&home["waiting"], "since"), ["2 h", "38 min", "today"]);
     assert_eq!(home["waiting"][2]["subtitle"], "Kestrel Coffee, 6.40");
@@ -86,8 +120,14 @@ fn home_shows_the_approved_sample_day() {
         "From Priya Raman, Jonas Weld, Lumen Energy and 1 more"
     );
     assert_eq!(figure(&home, "apply")["value"], "12");
-    assert_eq!(each(&figure(&home, "apply")["bar"]["segments"], "display"), ["1", "3", "8"]);
-    assert_eq!(figure(&home, "apply")["link"]["label"], "Fieldnote wants to meet");
+    assert_eq!(
+        each(&figure(&home, "apply")["bar"]["segments"], "display"),
+        ["1", "3", "8"]
+    );
+    assert_eq!(
+        figure(&home, "apply")["link"]["label"],
+        "Fieldnote wants to meet"
+    );
     let money = figure(&home, "money");
     assert_eq!(money["value"], "1,284.60");
     assert_eq!(money["unit"], "of 1,800.00");
@@ -105,8 +145,14 @@ fn home_shows_the_approved_sample_day() {
         each(&home["comingUp"], "date"),
         ["2026-12-29", "2026-12-30", "2027-01-01", "2027-01-04"]
     );
-    assert_eq!(home["comingUp"][0]["title"], "Interview slot with Priya Raman");
-    assert_eq!(each(&home["activity"], "when"), ["24 Dec", "23 Dec", "18 Dec"]);
+    assert_eq!(
+        home["comingUp"][0]["title"],
+        "Interview slot with Priya Raman"
+    );
+    assert_eq!(
+        each(&home["activity"], "when"),
+        ["24 Dec", "23 Dec", "18 Dec"]
+    );
 }
 
 #[test]
@@ -127,11 +173,22 @@ fn mail_is_listed_and_read_with_a_draft_in_each_tone() {
     assert_eq!(mail["to"], "sam@example.com");
     assert_eq!(mail["body"][4], "Priya");
     assert_eq!(mail["draft"]["tone"], "neutral");
-    assert_eq!(mail["draft"]["brief"], "Hi Priya,\n\nTuesday at 14:00 works.\n\nSam");
-    assert!(mail["draft"]["warm"].as_str().unwrap().contains("Looking forward to it"));
+    assert_eq!(
+        mail["draft"]["brief"],
+        "Hi Priya,\n\nTuesday at 14:00 works.\n\nSam"
+    );
+    assert!(
+        mail["draft"]["warm"]
+            .as_str()
+            .unwrap()
+            .contains("Looking forward to it")
+    );
     let params = json!({"id": "mail", "key": "drafting", "value": false});
     call(&engine, "module_setting_set", params);
-    assert_eq!(query(&engine, "mail", "read", json!({"id": "m1"}))["draft"], Value::Null);
+    assert_eq!(
+        query(&engine, "mail", "read", json!({"id": "m1"}))["draft"],
+        Value::Null
+    );
 }
 
 #[test]
@@ -144,7 +201,10 @@ fn replying_names_the_interview_time_and_can_be_undone() {
         let outcome = act(&engine, "mail", "reply", json!({"id": "m1", "text": text}));
         assert_eq!(outcome["message"], "Reply to Priya Raman sent.");
         let after = home(&engine);
-        assert_eq!(after["comingUp"][0]["title"], format!("Interview with Priya Raman, {time}"));
+        assert_eq!(
+            after["comingUp"][0]["title"],
+            format!("Interview with Priya Raman, {time}")
+        );
         assert_eq!(after["waiting"].as_array().unwrap().len(), 2);
         assert_eq!(figure(&after, "mail")["value"], "3");
         assert_eq!(after["activity"][0]["title"], "Replied");
@@ -164,17 +224,37 @@ fn every_other_action_takes_effect_and_can_be_undone() {
     for (module, name, input) in [
         ("mail", "archive", json!({"id": "m1"})),
         ("mail", "no_reply_needed", json!({"id": "m1"})),
-        ("mail", "send", json!({"to": "jo@example.com", "subject": "Hi", "body": "Hello"})),
+        (
+            "mail",
+            "send",
+            json!({"to": "jo@example.com", "subject": "Hi", "body": "Hello"}),
+        ),
         ("apply", "approve", json!({"id": "a1", "note": "Edited."})),
         ("apply", "skip", json!({"id": "a1"})),
         ("apply", "find", json!({"role": "Product engineer, remote"})),
-        ("money", "categorise", json!({"id": "t1", "category": "Eating out"})),
-        ("money", "categorise", json!({"id": "t2", "category": "Rent"})),
-        ("money", "add", json!({"payee": "Kiosk", "amount": 2.5, "category": "Transport"})),
+        (
+            "money",
+            "categorise",
+            json!({"id": "t1", "category": "Eating out"}),
+        ),
+        (
+            "money",
+            "categorise",
+            json!({"id": "t2", "category": "Rent"}),
+        ),
+        (
+            "money",
+            "add",
+            json!({"payee": "Kiosk", "amount": 2.5, "category": "Transport"}),
+        ),
     ] {
         let outcome = act(&engine, module, name, input);
         assert!(outcome["undo"]["token"].is_string(), "{module} {name}");
-        assert_eq!(home(&engine)["activity"][0]["undo"], outcome["undo"], "{module} {name}");
+        assert_eq!(
+            home(&engine)["activity"][0]["undo"],
+            outcome["undo"],
+            "{module} {name}"
+        );
         undo(&engine, &outcome);
         assert_eq!(snapshot(&engine), before, "{module} {name}");
         assert_eq!(home(&engine)["activity"].as_array().unwrap().len(), 3);
@@ -189,17 +269,32 @@ fn approving_keeps_the_edited_note_and_counts_thirteen_sent() {
     assert_eq!(detail["gap"], "Asks for Go, which is not on your resume");
     assert_eq!(detail["resume"], "Product engineering");
     assert_eq!(query(&engine, "apply", "list", Value::Null)["sent"], 12);
-    let outcome = act(&engine, "apply", "approve", json!({"id": "a1", "note": "Shorter."}));
-    assert_eq!(outcome["message"], "Approved. Application to Northwind queued to send.");
+    let outcome = act(
+        &engine,
+        "apply",
+        "approve",
+        json!({"id": "a1", "note": "Shorter."}),
+    );
+    assert_eq!(
+        outcome["message"],
+        "Approved. Application to Northwind queued to send."
+    );
     assert_eq!(query(&engine, "apply", "list", Value::Null)["sent"], 13);
     assert_eq!(figure(&home(&engine), "apply")["value"], "13");
     let detail = query(&engine, "apply", "detail", json!({"id": "a1"}));
     assert_eq!(detail["note"], "Shorter.");
     assert_eq!(detail["status"], "applied");
-    let waiting = query(&engine, "apply", "list", json!({"status": "needs_approval"}));
+    let waiting = query(
+        &engine,
+        "apply",
+        "list",
+        json!({"status": "needs_approval"}),
+    );
     assert_eq!(waiting["applications"], json!([]));
     assert_eq!(
-        try_act(&engine, "apply", "approve", json!({"id": "a1"})).unwrap_err().code,
+        try_act(&engine, "apply", "approve", json!({"id": "a1"}))
+            .unwrap_err()
+            .code,
         ErrorCode::Validation
     );
 }
@@ -208,15 +303,29 @@ fn approving_keeps_the_edited_note_and_counts_thirteen_sent() {
 fn filing_the_coffee_brings_the_total_to_1291() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    assert_eq!(query(&engine, "money", "list", Value::Null)["spent"], 1284.6);
+    assert_eq!(
+        query(&engine, "money", "list", Value::Null)["spent"],
+        1284.6
+    );
     let quick = home(&engine)["waiting"][2]["quickAct"].clone();
     assert_eq!(home(&engine)["waiting"][2]["action"], "File as Eating out");
-    act(&engine, "money", quick["name"].as_str().unwrap(), quick["input"].clone());
+    act(
+        &engine,
+        "money",
+        quick["name"].as_str().unwrap(),
+        quick["input"].clone(),
+    );
     let list = query(&engine, "money", "list", Value::Null);
     assert_eq!(list["spent"], 1291.0);
-    assert_eq!(list["categories"][2], json!({"name": "Eating out", "total": 140.8}));
+    assert_eq!(
+        list["categories"][2],
+        json!({"name": "Eating out", "total": 140.8})
+    );
     assert_eq!(figure(&home(&engine), "money")["value"], "1,291.00");
-    assert_eq!(query(&engine, "money", "detail", json!({"id": "t1"}))["category"], "Eating out");
+    assert_eq!(
+        query(&engine, "money", "detail", json!({"id": "t1"}))["category"],
+        "Eating out"
+    );
 }
 
 #[test]
@@ -230,16 +339,26 @@ fn the_monthly_limit_is_a_checked_setting() {
     assert_eq!(set("lots").unwrap_err().code, ErrorCode::Validation);
     assert_eq!(set("0").unwrap_err().code, ErrorCode::Validation);
     set("1000").unwrap();
-    assert_eq!(figure(&home(&engine), "money")["detail"], "284.60 over in December");
+    assert_eq!(
+        figure(&home(&engine), "money")["detail"],
+        "284.60 over in December"
+    );
 }
 
 #[test]
 fn resume_versions_and_the_default() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    call(&engine, "module_set_enabled", json!({"id": "resume", "enabled": true}));
+    call(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "resume", "enabled": true}),
+    );
     let list = query(&engine, "resume", "list", Value::Null);
-    assert_eq!(each(&list["versions"], "name"), ["General", "Product engineering"]);
+    assert_eq!(
+        each(&list["versions"], "name"),
+        ["General", "Product engineering"]
+    );
     assert_eq!(list["versions"][0]["usedBy"], 8);
     assert_eq!(list["versions"][1]["isDefault"], true);
     let detail = query(&engine, "resume", "detail", json!({"id": "r1"}));
@@ -259,9 +378,21 @@ fn bad_input_is_refused_without_failing_the_module() {
     let engine = open(dir.path());
     for (module, name, input) in [
         ("mail", "reply", json!({"id": "m1", "text": "  "})),
-        ("mail", "send", json!({"to": "nobody", "subject": "", "body": "x"})),
-        ("money", "add", json!({"payee": "x", "amount": 0, "category": "Rent"})),
-        ("money", "categorise", json!({"id": "t1", "category": "Nope"})),
+        (
+            "mail",
+            "send",
+            json!({"to": "nobody", "subject": "", "body": "x"}),
+        ),
+        (
+            "money",
+            "add",
+            json!({"payee": "x", "amount": 0, "category": "Rent"}),
+        ),
+        (
+            "money",
+            "categorise",
+            json!({"id": "t1", "category": "Nope"}),
+        ),
         ("apply", "skip", json!({"id": "a2"})),
     ] {
         let error = try_act(&engine, module, name, input).unwrap_err();
@@ -269,7 +400,10 @@ fn bad_input_is_refused_without_failing_the_module() {
     }
     let missing = try_act(&engine, "mail", "archive", json!({"id": "m99"})).unwrap_err();
     assert_eq!(missing.code, ErrorCode::NotFound);
-    assert_eq!(call(&engine, "modules_list", Value::Null)[0]["status"]["state"], "on");
+    assert_eq!(
+        call(&engine, "modules_list", Value::Null)[0]["status"]["state"],
+        "on"
+    );
 }
 
 #[test]
@@ -277,14 +411,29 @@ fn turning_off_keeps_changes_and_removing_data_starts_the_samples_afresh() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     let toggle = |enabled: bool| {
-        call(&engine, "module_set_enabled", json!({"id": "money", "enabled": enabled}))
+        call(
+            &engine,
+            "module_set_enabled",
+            json!({"id": "money", "enabled": enabled}),
+        )
     };
-    act(&engine, "money", "categorise", json!({"id": "t1", "category": "Eating out"}));
+    act(
+        &engine,
+        "money",
+        "categorise",
+        json!({"id": "t1", "category": "Eating out"}),
+    );
     toggle(false);
     assert_eq!(home(&engine)["waiting"].as_array().unwrap().len(), 2);
     toggle(true);
-    assert_eq!(query(&engine, "money", "list", Value::Null)["spent"], 1291.0);
+    assert_eq!(
+        query(&engine, "money", "list", Value::Null)["spent"],
+        1291.0
+    );
     call(&engine, "module_data_remove", json!({"id": "money"}));
     toggle(true);
-    assert_eq!(query(&engine, "money", "list", Value::Null)["spent"], 1284.6);
+    assert_eq!(
+        query(&engine, "money", "list", Value::Null)["spent"],
+        1284.6
+    );
 }

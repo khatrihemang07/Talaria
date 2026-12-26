@@ -33,7 +33,11 @@ pub struct AppError {
 impl AppError {
     /// An error with no technical detail.
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), details: None }
+        Self {
+            code,
+            message: message.into(),
+            details: None,
+        }
     }
 
     /// A rejected request.
@@ -48,12 +52,18 @@ impl AppError {
 
     /// A failed read or write, keeping the cause as detail.
     pub fn io(message: impl Into<String>, cause: impl std::fmt::Display) -> Self {
-        Self { details: Some(cause.to_string()), ..Self::new(ErrorCode::Io, message) }
+        Self {
+            details: Some(cause.to_string()),
+            ..Self::new(ErrorCode::Io, message)
+        }
     }
 
     /// Whether the caller is at fault, so the module that returned it is still healthy.
     pub(crate) fn is_callers(&self) -> bool {
-        matches!(self.code, ErrorCode::Validation | ErrorCode::NotFound | ErrorCode::Prerequisite)
+        matches!(
+            self.code,
+            ErrorCode::Validation | ErrorCode::NotFound | ErrorCode::Prerequisite
+        )
     }
 }
 

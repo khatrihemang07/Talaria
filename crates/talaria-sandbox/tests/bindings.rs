@@ -1,4 +1,6 @@
 //! The committed module types must match the Rust types.
+// Test helpers may stop the test on the spot.
+#![allow(clippy::unwrap_used)]
 
 const UI: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/modules");
 

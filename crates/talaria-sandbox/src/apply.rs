@@ -10,10 +10,15 @@ use talaria_core::{
 
 use crate::support::{self, Journal, choice, line, setting};
 
-pub const QUERIES: &[(&str, &str, &str)] =
-    &[("list", "ApplyListInput", "ApplyList"), ("detail", "ApplyIdInput", "ApplicationDetail")];
-pub const ACTS: &[(&str, &str)] =
-    &[("approve", "ApproveInput"), ("skip", "ApplyIdInput"), ("find", "FindInput")];
+pub const QUERIES: &[(&str, &str, &str)] = &[
+    ("list", "ApplyListInput", "ApplyList"),
+    ("detail", "ApplyIdInput", "ApplicationDetail"),
+];
+pub const ACTS: &[(&str, &str)] = &[
+    ("approve", "ApproveInput"),
+    ("skip", "ApplyIdInput"),
+    ("find", "FindInput"),
+];
 
 pub fn types(types: Types) -> Types {
     types
@@ -146,20 +151,44 @@ pub struct Apply {
 impl Default for Apply {
     fn default() -> Self {
         let mut journal = Journal::new("apply");
-        journal.seed("2026-12-23", "23 Dec", "Applied", "UI Engineer at Pinecrest", "a6");
-        journal.seed("2026-12-18", "18 Dec", "Interview", "Frontend Engineer at Fieldnote", "a2");
-        Self { ctx: None, applications: samples(), searches: Vec::new(), journal }
+        journal.seed(
+            "2026-12-23",
+            "23 Dec",
+            "Applied",
+            "UI Engineer at Pinecrest",
+            "a6",
+        );
+        journal.seed(
+            "2026-12-18",
+            "18 Dec",
+            "Interview",
+            "Frontend Engineer at Fieldnote",
+            "a2",
+        );
+        Self {
+            ctx: None,
+            applications: samples(),
+            searches: Vec::new(),
+            journal,
+        }
     }
 }
 
 impl Apply {
     fn count(&self, status: Status) -> u32 {
-        let n = self.applications.iter().filter(|a| a.status == status).count();
+        let n = self
+            .applications
+            .iter()
+            .filter(|a| a.status == status)
+            .count();
         u32::try_from(n).unwrap_or(u32::MAX)
     }
 
     fn sent(&self) -> u32 {
-        [Status::Interview, Status::InReview, Status::Applied].map(|s| self.count(s)).iter().sum()
+        [Status::Interview, Status::InReview, Status::Applied]
+            .map(|s| self.count(s))
+            .iter()
+            .sum()
     }
 
     fn find(&mut self, id: &str) -> Result<&mut Item, AppError> {
@@ -177,19 +206,28 @@ impl Apply {
         ]
         .map(|(status, label)| {
             let n = self.count(status);
-            BarSegment { label: label.into(), value: f64::from(n), display: n.to_string() }
+            BarSegment {
+                label: label.into(),
+                value: f64::from(n),
+                display: n.to_string(),
+            }
         });
         Figure {
             value: self.sent().to_string(),
             unit: "sent".into(),
             detail: None,
-            bar: Some(Bar { segments: segments.into(), total: f64::from(self.sent()) }),
-            link: self.applications.iter().find(|a| a.status == Status::Interview).map(|a| {
-                FigureLink {
+            bar: Some(Bar {
+                segments: segments.into(),
+                total: f64::from(self.sent()),
+            }),
+            link: self
+                .applications
+                .iter()
+                .find(|a| a.status == Status::Interview)
+                .map(|a| FigureLink {
                     label: format!("{} wants to meet", a.company),
                     item: ItemRef::new("apply", a.id),
-                }
-            }),
+                }),
         }
     }
 
@@ -207,7 +245,11 @@ impl Apply {
             place: a.place.into(),
             status: a.status,
             at: a.at.into(),
-            r#match: if prepared { MATCH.map(Into::into).into() } else { Vec::new() },
+            r#match: if prepared {
+                MATCH.map(Into::into).into()
+            } else {
+                Vec::new()
+            },
             gap: prepared.then(|| GAP.into()),
             note: a.note.clone(),
             resume: support::text_setting(self.ctx.as_ref(), "resume"),
@@ -218,7 +260,9 @@ impl Apply {
     fn decide(&mut self, id: &str, to: Status, note: Option<String>) -> Result<Change, AppError> {
         let a = self.find(id)?;
         if a.status != Status::NeedsApproval {
-            return Err(AppError::validation("That application is not waiting for approval."));
+            return Err(AppError::validation(
+                "That application is not waiting for approval.",
+            ));
         }
         let before = Before::Item(Box::new(a.clone()));
         a.status = to;
@@ -226,11 +270,20 @@ impl Apply {
         let (message, title) = if to == Status::Applied {
             a.at = "Today";
             a.note = note.or_else(|| a.note.take());
-            (format!("Approved. Application to {company} queued to send."), "Applied")
+            (
+                format!("Approved. Application to {company} queued to send."),
+                "Applied",
+            )
         } else {
             (format!("Skipped {company}."), "Skipped")
         };
-        Ok(self.journal.record(before, message, title, format!("{role} at {company}"), Some(id)))
+        Ok(self.journal.record(
+            before,
+            message,
+            title,
+            format!("{role} at {company}"),
+            Some(id),
+        ))
     }
 
     fn search(&mut self, role: &str) -> Result<Change, AppError> {
@@ -256,7 +309,10 @@ impl Module for Apply {
             id: "apply",
             name: "Auto Apply",
             description: "Finds matching roles and prepares applications for your approval",
-            prerequisites: vec![Requirement { id: "ai_connection", label: "An AI connection" }],
+            prerequisites: vec![Requirement {
+                id: "ai_connection",
+                label: "An AI connection",
+            }],
             settings: vec![
                 setting(
                     "role",
@@ -270,7 +326,10 @@ impl Module for Apply {
                     None,
                     choice(
                         "Product engineering",
-                        &[("General", "General"), ("Product engineering", "Product engineering")],
+                        &[
+                            ("General", "General"),
+                            ("Product engineering", "Product engineering"),
+                        ],
                     ),
                 ),
             ],
@@ -331,7 +390,9 @@ impl Module for Apply {
                 })
             }
             "detail" => support::output(self.detail(&support::input::<ApplyIdInput>(value)?.id)?),
-            _ => Err(AppError::not_found(format!("Auto Apply has nothing called {name}."))),
+            _ => Err(AppError::not_found(format!(
+                "Auto Apply has nothing called {name}."
+            ))),
         }
     }
 
@@ -362,27 +423,127 @@ impl Module for Apply {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One fixture per line, spread out by rustfmt.
 fn samples() -> Vec<Item> {
     use Status::{Applied, InReview, Interview, NeedsApproval};
     [
-        ("a1", "Product Engineer", "Northwind", "Remote", NeedsApproval, "08:20"),
-        ("a2", "Frontend Engineer", "Fieldnote", "Hybrid", Interview, "18 Dec"),
-        ("a3", "Software Engineer", "Marlow Systems", "Remote", InReview, "17 Dec"),
-        ("a4", "Product Engineer", "Oakline", "On site", InReview, "16 Dec"),
-        ("a5", "Full Stack Engineer", "Tidewater", "Remote", InReview, "15 Dec"),
-        ("a6", "UI Engineer", "Pinecrest", "Remote", Applied, "23 Dec"),
-        ("a7", "Product Engineer", "Arden Labs", "Hybrid", Applied, "23 Dec"),
-        ("a8", "Software Engineer", "Bellweather", "Remote", Applied, "22 Dec"),
-        ("a9", "Frontend Engineer", "Copperfield", "On site", Applied, "22 Dec"),
-        ("a10", "Design Engineer", "Lantern", "Remote", Applied, "21 Dec"),
-        ("a11", "Software Engineer", "Greystone", "Hybrid", Applied, "21 Dec"),
-        ("a12", "Product Engineer", "Sable", "Remote", Applied, "20 Dec"),
-        ("a13", "Web Engineer", "Juniper Row", "Remote", Applied, "19 Dec"),
+        (
+            "a1",
+            "Product Engineer",
+            "Northwind",
+            "Remote",
+            NeedsApproval,
+            "08:20",
+        ),
+        (
+            "a2",
+            "Frontend Engineer",
+            "Fieldnote",
+            "Hybrid",
+            Interview,
+            "18 Dec",
+        ),
+        (
+            "a3",
+            "Software Engineer",
+            "Marlow Systems",
+            "Remote",
+            InReview,
+            "17 Dec",
+        ),
+        (
+            "a4",
+            "Product Engineer",
+            "Oakline",
+            "On site",
+            InReview,
+            "16 Dec",
+        ),
+        (
+            "a5",
+            "Full Stack Engineer",
+            "Tidewater",
+            "Remote",
+            InReview,
+            "15 Dec",
+        ),
+        (
+            "a6",
+            "UI Engineer",
+            "Pinecrest",
+            "Remote",
+            Applied,
+            "23 Dec",
+        ),
+        (
+            "a7",
+            "Product Engineer",
+            "Arden Labs",
+            "Hybrid",
+            Applied,
+            "23 Dec",
+        ),
+        (
+            "a8",
+            "Software Engineer",
+            "Bellweather",
+            "Remote",
+            Applied,
+            "22 Dec",
+        ),
+        (
+            "a9",
+            "Frontend Engineer",
+            "Copperfield",
+            "On site",
+            Applied,
+            "22 Dec",
+        ),
+        (
+            "a10",
+            "Design Engineer",
+            "Lantern",
+            "Remote",
+            Applied,
+            "21 Dec",
+        ),
+        (
+            "a11",
+            "Software Engineer",
+            "Greystone",
+            "Hybrid",
+            Applied,
+            "21 Dec",
+        ),
+        (
+            "a12",
+            "Product Engineer",
+            "Sable",
+            "Remote",
+            Applied,
+            "20 Dec",
+        ),
+        (
+            "a13",
+            "Web Engineer",
+            "Juniper Row",
+            "Remote",
+            Applied,
+            "19 Dec",
+        ),
     ]
     .into_iter()
     .map(|(id, role, company, place, status, at)| {
         let note = (id == PREPARED).then(|| NOTE.into());
-        Item { id, role, company, place, status, at, note }
+        Item {
+            id,
+            role,
+            company,
+            place,
+            status,
+            at,
+            note,
+        }
     })
     .collect()
 }

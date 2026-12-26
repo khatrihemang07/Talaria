@@ -10,10 +10,22 @@ use crate::{AppError, Engine, ErrorCode, SettingValue, UndoToken};
 pub const METHODS: &[(&str, &str, &str)] = &[
     ("engine_info", "null", "EngineInfo"),
     ("modules_list", "null", "ModuleInfo[]"),
-    ("module_set_enabled", "{ id: string; enabled: boolean }", "ModuleInfo[]"),
+    (
+        "module_set_enabled",
+        "{ id: string; enabled: boolean }",
+        "ModuleInfo[]",
+    ),
     ("settings_get", "null", "CoreSettings"),
-    ("settings_set", "{ patch: Partial<CoreSettings> }", "CoreSettings"),
-    ("module_settings_get", "{ id: string }", "Record<string, SettingValue>"),
+    (
+        "settings_set",
+        "{ patch: Partial<CoreSettings> }",
+        "CoreSettings",
+    ),
+    (
+        "module_settings_get",
+        "{ id: string }",
+        "Record<string, SettingValue>",
+    ),
     (
         "module_setting_set",
         "{ id: string; key: string; value: SettingValue }",
@@ -21,8 +33,16 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ),
     ("module_data_remove", "{ id: string }", "Outcome"),
     ("home", "null", "HomeView"),
-    ("module_query", "{ module: string; name: string; input: unknown }", "unknown"),
-    ("module_act", "{ module: string; name: string; input: unknown }", "Outcome"),
+    (
+        "module_query",
+        "{ module: string; name: string; input: unknown }",
+        "unknown",
+    ),
+    (
+        "module_act",
+        "{ module: string; name: string; input: unknown }",
+        "Outcome",
+    ),
     ("undo", "{ undo: UndoToken }", "Outcome"),
 ];
 
@@ -73,7 +93,11 @@ struct Undo {
 }
 
 fn read<T: DeserializeOwned>(params: Value) -> Result<T, AppError> {
-    let params = if params.is_null() { Value::Object(Map::new()) } else { params };
+    let params = if params.is_null() {
+        Value::Object(Map::new())
+    } else {
+        params
+    };
     serde_json::from_value(params).map_err(|e| AppError {
         details: Some(e.to_string()),
         ..AppError::validation("The request was not understood.")
@@ -126,6 +150,8 @@ pub fn dispatch(engine: &Engine, method: &str, params: Value) -> Result<Value, A
             let p: Undo = read(params)?;
             reply(engine.undo(&p.undo)?)
         }
-        _ => Err(AppError::not_found(format!("There is no method called {method}."))),
+        _ => Err(AppError::not_found(format!(
+            "There is no method called {method}."
+        ))),
     }
 }

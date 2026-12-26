@@ -46,8 +46,13 @@ impl Store {
     }
 
     fn load(&mut self, bytes: &[u8]) -> Result<(), AppError> {
-        let parsed = std::str::from_utf8(bytes).ok().and_then(|s| s.parse::<Table>().ok());
-        let version = parsed.as_ref().and_then(|t| t.get("version")).and_then(Value::as_integer);
+        let parsed = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|s| s.parse::<Table>().ok());
+        let version = parsed
+            .as_ref()
+            .and_then(|t| t.get("version"))
+            .and_then(Value::as_integer);
         match (parsed, version) {
             (Some(doc), Some(v)) if v > VERSION => {
                 self.doc = doc;
@@ -66,7 +71,9 @@ impl Store {
     }
 
     fn set_aside(&mut self) -> Result<(), AppError> {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         let mut name = format!("settings.damaged-{stamp}.toml");
         let mut n = 1;
         while self.path.with_file_name(&name).exists() {
@@ -102,7 +109,9 @@ impl Store {
         let text = toml::to_string(doc).map_err(|e| failed(&e))?;
         let temp = self.path.with_extension("toml.tmp");
         let mut file = fs::File::create(&temp).map_err(|e| failed(&e))?;
-        file.write_all(text.as_bytes()).and_then(|()| file.sync_all()).map_err(|e| failed(&e))?;
+        file.write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| failed(&e))?;
         fs::rename(&temp, &self.path).map_err(|e| failed(&e))
     }
 
@@ -117,7 +126,9 @@ impl Store {
     /// The core settings; a key with an unusable value falls back to its default.
     pub(crate) fn core(&self) -> CoreSettings {
         let mut settings = CoreSettings::default();
-        let Some(table) = self.table("core") else { return settings };
+        let Some(table) = self.table("core") else {
+            return settings;
+        };
         for (key, value) in table {
             if let Ok(next) = merge_core(&settings, key, value) {
                 settings = next;
@@ -141,12 +152,16 @@ pub(crate) fn merge_core(
     *slot = serde_json::to_value(value).map_err(|_| invalid())?;
     let next: CoreSettings = serde_json::from_value(json).map_err(|_| invalid())?;
     if !(200..=340).contains(&next.sidebar_width) {
-        return Err(AppError::validation("The sidebar must be between 200 and 340 wide."));
+        return Err(AppError::validation(
+            "The sidebar must be between 200 and 340 wide.",
+        ));
     }
     Ok(next)
 }
 
 /// The mutable table called `name`, created if absent.
 pub(crate) fn table_mut<'a>(doc: &'a mut Table, name: &str) -> Option<&'a mut Table> {
-    doc.entry(name).or_insert_with(|| Value::Table(Table::new())).as_table_mut()
+    doc.entry(name)
+        .or_insert_with(|| Value::Table(Table::new()))
+        .as_table_mut()
 }

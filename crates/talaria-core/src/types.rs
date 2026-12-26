@@ -89,7 +89,7 @@ pub enum SettingControl {
         /// Value until changed.
         default: String,
         /// What can be chosen.
-            options: Vec<ChoiceOption>,
+        options: Vec<ChoiceOption>,
     },
     /// Free text.
     Text {
@@ -150,6 +150,8 @@ pub enum Scene {
 /// Settings of the shell itself.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
+// Independent switches, stored by name.
+#[allow(clippy::struct_excessive_bools)]
 pub struct CoreSettings {
     /// Colour theme.
     pub theme: Theme,
@@ -248,7 +250,10 @@ pub struct ItemRef {
 impl ItemRef {
     /// A reference to `id` in `module`.
     pub fn new(module: &str, id: &str) -> Self {
-        Self { module: module.into(), id: id.into() }
+        Self {
+            module: module.into(),
+            id: id.into(),
+        }
     }
 }
 

@@ -1,4 +1,6 @@
 //! The engine, driven through `api::dispatch` with made-up modules.
+// Test helpers may stop the test on the spot.
+#![allow(clippy::unwrap_used, clippy::unnecessary_box_returns)]
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -8,8 +10,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Change, ComingUp, Engine, ErrorCode, Figure, Host, HomeContribution, Manifest, Module,
-    ModuleContext, Now, Platform, Requirement, SettingControl, SettingDef, Timed, WaitingItem, api,
+    AppError, Change, ComingUp, Engine, ErrorCode, Figure, HomeContribution, Host, Manifest,
+    Module, ModuleContext, Now, Platform, Requirement, SettingControl, SettingDef, Timed,
+    WaitingItem, api,
 };
 
 #[derive(Default)]
@@ -29,7 +32,10 @@ impl Module for Fake {
             description: "A module for tests",
             prerequisites: self
                 .needs
-                .map(|id| Requirement { id, label: "A magic key" })
+                .map(|id| Requirement {
+                    id,
+                    label: "A magic key",
+                })
                 .into_iter()
                 .collect(),
             settings: vec![SettingDef {
@@ -77,7 +83,12 @@ impl Module for Fake {
                 link: None,
             }],
             coming_up: vec![ComingUp {
-                date: if self.id == "alpha" { "2027-01-02" } else { "2027-01-01" }.into(),
+                date: if self.id == "alpha" {
+                    "2027-01-02"
+                } else {
+                    "2027-01-01"
+                }
+                .into(),
                 title: self.id.into(),
                 item: None,
             }],
@@ -96,12 +107,19 @@ impl Module for Fake {
 
     fn act(&mut self, _name: &str, _input: Value) -> Result<Change, AppError> {
         self.ctx.as_ref().unwrap().changed();
-        Ok(Change { message: "Done.".into(), undo: Some("t".into()) })
+        Ok(Change {
+            message: "Done.".into(),
+            undo: Some("t".into()),
+        })
     }
 }
 
 fn fake(id: &'static str) -> Box<Fake> {
-    Box::new(Fake { id, waiting_at: "2026-01-01T09:00", ..Fake::default() })
+    Box::new(Fake {
+        id,
+        waiting_at: "2026-01-01T09:00",
+        ..Fake::default()
+    })
 }
 
 fn open_with(dir: &Path, modules: Vec<Box<dyn Module>>) -> Engine {
@@ -113,7 +131,10 @@ fn open_with(dir: &Path, modules: Vec<Box<dyn Module>>) -> Engine {
         can_be_engine: true,
         capabilities: BTreeSet::new(),
         engine_requirements: Vec::new(),
-        clock: Box::new(|| Now { date: "2026-12-26".into(), time: "10:20".into() }),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
     };
     Engine::new(dir, modules, host).unwrap()
 }
@@ -131,7 +152,11 @@ fn refuse(engine: &Engine, method: &str, params: Value) -> AppError {
 }
 
 fn enable(engine: &Engine, id: &str) -> Value {
-    call(engine, "module_set_enabled", json!({"id": id, "enabled": true}))
+    call(
+        engine,
+        "module_set_enabled",
+        json!({"id": id, "enabled": true}),
+    )
 }
 
 fn statuses(engine: &Engine) -> Vec<Value> {
@@ -144,7 +169,11 @@ fn statuses(engine: &Engine) -> Vec<Value> {
 }
 
 fn query(engine: &Engine, module: &str, name: &str) -> Result<Value, AppError> {
-    api::dispatch(engine, "module_query", json!({"module": module, "name": name, "input": null}))
+    api::dispatch(
+        engine,
+        "module_query",
+        json!({"module": module, "name": name, "input": null}),
+    )
 }
 
 #[test]
@@ -153,7 +182,10 @@ fn modules_are_off_until_turned_on() {
     let engine = open(dir.path());
     assert_eq!(statuses(&engine), ["off", "off"]);
     assert_eq!(call(&engine, "home", Value::Null)["waiting"], json!([]));
-    assert_eq!(query(&engine, "alpha", "x").unwrap_err().code, ErrorCode::Validation);
+    assert_eq!(
+        query(&engine, "alpha", "x").unwrap_err().code,
+        ErrorCode::Validation
+    );
     let info = call(&engine, "engine_info", Value::Null);
     assert_eq!(info["status"], json!({"state": "ready"}));
     assert_eq!(info["deviceName"], "Test Mac");
@@ -165,35 +197,70 @@ fn modules_are_off_until_turned_on() {
 fn unknown_methods_modules_and_parameters_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    assert_eq!(refuse(&engine, "nope", Value::Null).code, ErrorCode::NotFound);
-    assert_eq!(refuse(&engine, "module_settings_get", json!({"id": "x"})).code, ErrorCode::NotFound);
-    assert_eq!(refuse(&engine, "module_set_enabled", json!({"id": 1})).code, ErrorCode::Validation);
-    assert_eq!(refuse(&engine, "home", json!({"extra": 1})).code, ErrorCode::Validation);
+    assert_eq!(
+        refuse(&engine, "nope", Value::Null).code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        refuse(&engine, "module_settings_get", json!({"id": "x"})).code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        refuse(&engine, "module_set_enabled", json!({"id": 1})).code,
+        ErrorCode::Validation
+    );
+    assert_eq!(
+        refuse(&engine, "home", json!({"extra": 1})).code,
+        ErrorCode::Validation
+    );
 }
 
 #[test]
 fn an_unmet_prerequisite_blocks_with_a_readable_reason() {
     let dir = tempfile::tempdir().unwrap();
-    let engine =
-        open_with(dir.path(), vec![Box::new(Fake { id: "Gate", needs: Some("key"), ..Fake::default() })]);
-    let error = refuse(&engine, "module_set_enabled", json!({"id": "Gate", "enabled": true}));
+    let engine = open_with(
+        dir.path(),
+        vec![Box::new(Fake {
+            id: "Gate",
+            needs: Some("key"),
+            ..Fake::default()
+        })],
+    );
+    let error = refuse(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "Gate", "enabled": true}),
+    );
     assert_eq!(error.code, ErrorCode::Prerequisite);
     assert_eq!(error.message, "Gate needs a magic key.");
     let listed = call(&engine, "modules_list", Value::Null);
-    assert_eq!(listed[0]["prerequisites"], json!([{"id": "key", "label": "A magic key", "met": false}]));
+    assert_eq!(
+        listed[0]["prerequisites"],
+        json!([{"id": "key", "label": "A magic key", "met": false}])
+    );
     assert_eq!(listed[0]["status"], json!({"state": "off"}));
 }
 
 #[test]
 fn a_failing_start_is_contained_and_enabling_again_retries() {
     let dir = tempfile::tempdir().unwrap();
-    let flaky = Box::new(Fake { id: "alpha", fail_start: Arc::new(1.into()), ..Fake::default() });
+    let flaky = Box::new(Fake {
+        id: "alpha",
+        fail_start: Arc::new(1.into()),
+        ..Fake::default()
+    });
     let engine = open_with(dir.path(), vec![flaky, fake("beta")]);
     let listed = enable(&engine, "alpha");
-    assert_eq!(listed[0]["status"], json!({"state": "failed", "reason": "The disk is asleep."}));
+    assert_eq!(
+        listed[0]["status"],
+        json!({"state": "failed", "reason": "The disk is asleep."})
+    );
     enable(&engine, "beta");
     assert_eq!(query(&engine, "beta", "x").unwrap(), "beta");
-    assert_eq!(enable(&engine, "alpha")[0]["status"], json!({"state": "on"}));
+    assert_eq!(
+        enable(&engine, "alpha")[0]["status"],
+        json!({"state": "on"})
+    );
 }
 
 #[test]
@@ -202,14 +269,20 @@ fn a_panicking_query_fails_only_its_module() {
     let engine = open(dir.path());
     enable(&engine, "alpha");
     enable(&engine, "beta");
-    assert_eq!(query(&engine, "alpha", "missing").unwrap_err().code, ErrorCode::NotFound);
+    assert_eq!(
+        query(&engine, "alpha", "missing").unwrap_err().code,
+        ErrorCode::NotFound
+    );
     assert_eq!(statuses(&engine), ["on", "on"]);
     let error = query(&engine, "alpha", "boom").unwrap_err();
     assert_eq!(error.code, ErrorCode::ModuleFailed);
     assert_eq!(error.message, "alpha stopped unexpectedly.");
     assert_eq!(statuses(&engine), ["failed", "on"]);
     assert_eq!(query(&engine, "beta", "x").unwrap(), "beta");
-    assert_eq!(call(&engine, "home", Value::Null)["waiting"][0]["title"], "beta waits");
+    assert_eq!(
+        call(&engine, "home", Value::Null)["waiting"][0]["title"],
+        "beta waits"
+    );
     enable(&engine, "alpha");
     assert_eq!(query(&engine, "alpha", "x").unwrap(), "alpha");
 }
@@ -220,8 +293,16 @@ fn enabled_modules_and_settings_survive_a_restart_and_disabling() {
     let engine = open(dir.path());
     assert!(engine.first_launch());
     enable(&engine, "alpha");
-    call(&engine, "module_setting_set", json!({"id": "alpha", "key": "loud", "value": true}));
-    call(&engine, "settings_set", json!({"patch": {"sidebarWidth": 300, "theme": "dark"}}));
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "alpha", "key": "loud", "value": true}),
+    );
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"sidebarWidth": 300, "theme": "dark"}}),
+    );
     engine.shutdown();
 
     let engine = open(dir.path());
@@ -231,9 +312,16 @@ fn enabled_modules_and_settings_survive_a_restart_and_disabling() {
     assert_eq!(core["sidebarWidth"], 300);
     assert_eq!(core["theme"], "dark");
     assert_eq!(core["scene"], "follow");
-    assert_eq!(query(&engine, "alpha", "settings").unwrap(), json!({"loud": true}));
+    assert_eq!(
+        query(&engine, "alpha", "settings").unwrap(),
+        json!({"loud": true})
+    );
 
-    call(&engine, "module_set_enabled", json!({"id": "alpha", "enabled": false}));
+    call(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "alpha", "enabled": false}),
+    );
     assert_eq!(
         call(&engine, "module_settings_get", json!({"id": "alpha"})),
         json!({"loud": true})
@@ -247,9 +335,16 @@ fn removing_data_clears_folder_and_settings_and_leaves_it_off() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     enable(&engine, "alpha");
-    call(&engine, "module_setting_set", json!({"id": "alpha", "key": "loud", "value": true}));
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "alpha", "key": "loud", "value": true}),
+    );
     let outcome = call(&engine, "module_data_remove", json!({"id": "alpha"}));
-    assert_eq!(outcome, json!({"message": "alpha data removed.", "undo": null}));
+    assert_eq!(
+        outcome,
+        json!({"message": "alpha data removed.", "undo": null})
+    );
     assert_eq!(statuses(&engine), ["off", "off"]);
     assert!(!dir.path().join("modules/alpha").exists());
     assert_eq!(
@@ -272,13 +367,27 @@ fn invalid_settings_are_refused_and_change_nothing() {
         let error = refuse(&engine, "settings_set", json!({"patch": patch}));
         assert_eq!(error.code, ErrorCode::Validation, "{patch}");
     }
-    assert_eq!(call(&engine, "settings_get", Value::Null)["theme"], "system");
+    assert_eq!(
+        call(&engine, "settings_get", Value::Null)["theme"],
+        "system"
+    );
     for (key, value) in [("loud", json!("yes")), ("quiet", json!(true))] {
         let params = json!({"id": "alpha", "key": key, "value": value});
-        assert_eq!(refuse(&engine, "module_setting_set", params).code, ErrorCode::Validation);
+        assert_eq!(
+            refuse(&engine, "module_setting_set", params).code,
+            ErrorCode::Validation
+        );
     }
-    call(&engine, "settings_set", json!({"patch": {"sidebarWidth": 200}}));
-    call(&engine, "settings_set", json!({"patch": {"sidebarWidth": 340}}));
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"sidebarWidth": 200}}),
+    );
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"sidebarWidth": 340}}),
+    );
 }
 
 #[test]
@@ -286,7 +395,10 @@ fn a_damaged_settings_file_is_set_aside_and_reported() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("settings.toml"), "not = [toml").unwrap();
     let engine = open(dir.path());
-    let notice = call(&engine, "engine_info", Value::Null)["notice"].as_str().unwrap().to_string();
+    let notice = call(&engine, "engine_info", Value::Null)["notice"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(notice.contains("settings.damaged-"), "{notice}");
     let kept: Vec<_> = fs::read_dir(dir.path())
         .unwrap()
@@ -294,8 +406,15 @@ fn a_damaged_settings_file_is_set_aside_and_reported() {
         .filter(|n| n.starts_with("settings.damaged-"))
         .collect();
     assert_eq!(kept.len(), 1);
-    assert_eq!(fs::read_to_string(dir.path().join(&kept[0])).unwrap(), "not = [toml");
-    call(&engine, "settings_set", json!({"patch": {"theme": "light"}}));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(&kept[0])).unwrap(),
+        "not = [toml"
+    );
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"theme": "light"}}),
+    );
 }
 
 #[test]
@@ -308,12 +427,22 @@ fn a_newer_settings_file_is_never_overwritten() {
     assert_eq!(call(&engine, "settings_get", Value::Null)["theme"], "dark");
     for (method, params) in [
         ("settings_set", json!({"patch": {"theme": "light"}})),
-        ("module_set_enabled", json!({"id": "alpha", "enabled": true})),
+        (
+            "module_set_enabled",
+            json!({"id": "alpha", "enabled": true}),
+        ),
         ("module_data_remove", json!({"id": "alpha"})),
     ] {
-        assert_eq!(refuse(&engine, method, params).code, ErrorCode::Io, "{method}");
+        assert_eq!(
+            refuse(&engine, method, params).code,
+            ErrorCode::Io,
+            "{method}"
+        );
     }
-    assert_eq!(fs::read_to_string(dir.path().join("settings.toml")).unwrap(), newer);
+    assert_eq!(
+        fs::read_to_string(dir.path().join("settings.toml")).unwrap(),
+        newer
+    );
 }
 
 #[test]
@@ -325,10 +454,19 @@ fn unknown_keys_and_tables_are_kept() {
     )
     .unwrap();
     let engine = open(dir.path());
-    call(&engine, "settings_set", json!({"patch": {"theme": "light"}}));
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"theme": "light"}}),
+    );
     enable(&engine, "alpha");
     let text = fs::read_to_string(dir.path().join("settings.toml")).unwrap();
-    for kept in ["future = 7", "mystery = \"m\"", "[gone]", "theme = \"light\""] {
+    for kept in [
+        "future = 7",
+        "mystery = \"m\"",
+        "[gone]",
+        "theme = \"light\"",
+    ] {
         assert!(text.contains(kept), "{kept} missing from {text}");
     }
 }
@@ -336,7 +474,11 @@ fn unknown_keys_and_tables_are_kept() {
 #[test]
 fn home_merges_modules_in_time_and_user_order() {
     let dir = tempfile::tempdir().unwrap();
-    let later = Box::new(Fake { id: "alpha", waiting_at: "2026-01-02T09:00", ..Fake::default() });
+    let later = Box::new(Fake {
+        id: "alpha",
+        waiting_at: "2026-01-02T09:00",
+        ..Fake::default()
+    });
     let engine = open_with(dir.path(), vec![later, fake("beta")]);
     enable(&engine, "alpha");
     enable(&engine, "beta");
@@ -346,7 +488,11 @@ fn home_merges_modules_in_time_and_user_order() {
     assert_eq!(home["waiting"][1]["title"], "alpha waits");
     assert_eq!(home["figures"][0]["module"], "alpha");
     assert_eq!(home["comingUp"][0]["title"], "beta");
-    call(&engine, "settings_set", json!({"patch": {"figuresOrder": ["beta"]}}));
+    call(
+        &engine,
+        "settings_set",
+        json!({"patch": {"figuresOrder": ["beta"]}}),
+    );
     let home = call(&engine, "home", Value::Null);
     assert_eq!(home["figures"][0]["module"], "beta");
     assert_eq!(home["figures"][1]["module"], "alpha");
@@ -365,7 +511,11 @@ fn a_change_reaches_the_listener_which_may_call_back() {
             api::dispatch(&engine, "home", Value::Null).unwrap();
         }
     });
-    let outcome = call(&engine, "module_act", json!({"module": "alpha", "name": "go", "input": {}}));
+    let outcome = call(
+        &engine,
+        "module_act",
+        json!({"module": "alpha", "name": "go", "input": {}}),
+    );
     assert_eq!(outcome["undo"], json!({"module": "alpha", "token": "t"}));
     assert!(heard.load(Ordering::SeqCst) >= 1);
 }
@@ -379,7 +529,10 @@ fn open_phone(dir: &Path) -> Engine {
         can_be_engine: false,
         capabilities: BTreeSet::new(),
         engine_requirements: Vec::new(),
-        clock: Box::new(|| Now { date: "2026-12-26".into(), time: "10:20".into() }),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
     };
     Engine::new(dir, vec![fake("alpha")], host).unwrap()
 }
@@ -388,7 +541,11 @@ fn open_phone(dir: &Path) -> Engine {
 fn a_device_that_cannot_be_the_engine_opens_but_runs_no_module() {
     let dir = tempfile::tempdir().unwrap();
     // Even a module recorded as on is not started.
-    fs::write(dir.path().join("settings.toml"), "version = 1\n[alpha]\nenabled = true\n").unwrap();
+    fs::write(
+        dir.path().join("settings.toml"),
+        "version = 1\n[alpha]\nenabled = true\n",
+    )
+    .unwrap();
     let phone = open_phone(dir.path());
     let info = call(&phone, "engine_info", Value::Null);
     assert_eq!(info["status"], json!({"state": "no_engine"}));
@@ -400,15 +557,24 @@ fn a_device_that_cannot_be_the_engine_opens_but_runs_no_module() {
     }
     let act = json!({"module": "alpha", "name": "go", "input": null});
     for (method, params) in [
-        ("module_set_enabled", json!({"id": "alpha", "enabled": true})),
+        (
+            "module_set_enabled",
+            json!({"id": "alpha", "enabled": true}),
+        ),
         ("module_query", act.clone()),
         ("module_act", act),
         ("undo", json!({"undo": {"module": "alpha", "token": "t"}})),
     ] {
         let error = refuse(&phone, method, params);
         assert_eq!(error.code, ErrorCode::Prerequisite, "{method}");
-        assert!(error.message.contains("not connected to an engine"), "{method}");
+        assert!(
+            error.message.contains("not connected to an engine"),
+            "{method}"
+        );
     }
     call(&phone, "settings_set", json!({"patch": {"theme": "dark"}}));
-    assert_eq!(call(&open_phone(dir.path()), "settings_get", Value::Null)["theme"], "dark");
+    assert_eq!(
+        call(&open_phone(dir.path()), "settings_get", Value::Null)["theme"],
+        "dark"
+    );
 }
