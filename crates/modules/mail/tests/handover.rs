@@ -79,7 +79,10 @@ fn ask(world: &World, site: &str) -> Result<Vec<Value>, AppError> {
 }
 
 fn senders(mails: &[Value]) -> Vec<&str> {
-    mails.iter().map(|m| m["sender"].as_str().unwrap()).collect()
+    mails
+        .iter()
+        .map(|m| m["sender"].as_str().unwrap())
+        .collect()
 }
 
 fn handed(world: &World) -> Vec<String> {
@@ -127,7 +130,12 @@ fn a_mail_from_the_site_is_handed_over_once_and_recorded_without_its_code() {
         asked.iter().all(|line| line.starts_with("GET ")),
         "{asked:?}"
     );
-    assert!(world.google().labels_of("c1").contains(&"UNREAD".to_string()));
+    assert!(
+        world
+            .google()
+            .labels_of("c1")
+            .contains(&"UNREAD".to_string())
+    );
 
     assert_eq!(
         handed(&world),
@@ -175,7 +183,12 @@ fn at_most_five_newest_first() {
 fn a_known_job_system_may_write_for_any_site() {
     let world = allowed(vec![
         code("w", "globex@myworkday.com", &passed("myworkday.com")).ago(1),
-        code("g", "no-reply@us.greenhouse-mail.io", &passed("greenhouse-mail.io")).ago(2),
+        code(
+            "g",
+            "no-reply@us.greenhouse-mail.io",
+            &passed("greenhouse-mail.io"),
+        )
+        .ago(2),
         code("s", "x@successfactors.eu", &passed("successfactors.eu")).ago(3),
     ]);
     assert_eq!(ask(&world, SITE).unwrap().len(), 3);
@@ -219,7 +232,10 @@ fn a_two_part_ending_does_not_make_neighbours_one_site() {
         code("mine", "a@acme.co.in", &passed("acme.co.in")),
         code("theirs", "a@other.co.in", &passed("other.co.in")),
     ]);
-    assert_eq!(senders(&ask(&world, "jobs.acme.co.in").unwrap()), ["a@acme.co.in"]);
+    assert_eq!(
+        senders(&ask(&world, "jobs.acme.co.in").unwrap()),
+        ["a@acme.co.in"]
+    );
 }
 
 #[test]
@@ -245,8 +261,7 @@ fn a_forged_sender_is_not_believed() {
         // No line at all.
         Message::new("f", "t-f", from, "Code", "Your code is 111222.").ago(5),
         // One planted by the sender, under Gmail's own.
-        code("g", from, failed)
-            .and_header("Authentication-Results", &passed("globex.example")),
+        code("g", from, failed).and_header("Authentication-Results", &passed("globex.example")),
         // And one above it under another server's name.
         code("h", from, other_server)
             .and_header("Authentication-Results", &passed("globex.example")),
@@ -264,7 +279,11 @@ fn an_aligned_signature_is_enough() {
 
 #[test]
 fn a_site_anyone_can_have_pages_on_gets_nothing() {
-    let world = allowed(vec![code("g", "no-reply@google.com", &passed("google.com"))]);
+    let world = allowed(vec![code(
+        "g",
+        "no-reply@google.com",
+        &passed("google.com"),
+    )]);
     assert!(ask(&world, "docs.google.com").unwrap().is_empty());
 }
 

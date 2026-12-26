@@ -134,7 +134,9 @@ pub(crate) fn arrived(message: &Value, fetch: &Fetch) -> Result<Option<Arrived>,
     };
     let (Some(id), Some(at)) = (
         message["id"].as_str().filter(|id| !id.is_empty()),
-        message["internalDate"].as_str().and_then(|d| d.parse().ok()),
+        message["internalDate"]
+            .as_str()
+            .and_then(|d| d.parse().ok()),
     ) else {
         return Ok(None);
     };

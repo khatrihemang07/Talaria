@@ -309,7 +309,12 @@ fn words(mail: &Mail) -> Vec<Word> {
         // What is not seen could hide a word or part one.
         let content: String = content
             .chars()
-            .filter(|c| !matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'))
+            .filter(|c| {
+                !matches!(
+                    c,
+                    '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'
+                )
+            })
             .collect();
         for raw in content.split(|c: char| c.is_whitespace() || ":=：".contains(c)) {
             let bare = raw.trim_matches(|c: char| !c.is_alphanumeric());
@@ -354,10 +359,38 @@ fn cue_at(words: &[Word], i: usize) -> bool {
 /// Words after which a number is something else.
 fn names_a_number(word: &str) -> bool {
     [
-        "account", "application", "booking", "box", "call", "case", "contact", "dial", "ending",
-        "fax", "helpline", "id", "invoice", "job", "mobile", "no", "number", "order", "phone",
-        "postcode", "ref", "reference", "req", "requisition", "room", "suite", "tel", "ticket",
-        "tracking", "zip", "zipcode", "postal",
+        "account",
+        "application",
+        "booking",
+        "box",
+        "call",
+        "case",
+        "contact",
+        "dial",
+        "ending",
+        "fax",
+        "helpline",
+        "id",
+        "invoice",
+        "job",
+        "mobile",
+        "no",
+        "number",
+        "order",
+        "phone",
+        "postcode",
+        "ref",
+        "reference",
+        "req",
+        "requisition",
+        "room",
+        "suite",
+        "tel",
+        "ticket",
+        "tracking",
+        "zip",
+        "zipcode",
+        "postal",
     ]
     .contains(&word)
 }
@@ -460,8 +493,8 @@ fn something_else(words: &[Word], i: usize) -> bool {
 /// How surely the word at `i` is the code: 0 is not at all.
 fn likeliness(words: &[Word], i: usize) -> u8 {
     const FILLER: [&str; 14] = [
-        "below", "es", "est", "here", "is", "ist", "lautet", "the", "this", "your", "enter",
-        "use", "dein", "su",
+        "below", "es", "est", "here", "is", "ist", "lautet", "the", "this", "your", "enter", "use",
+        "dein", "su",
     ];
     if !shaped(&words[i].bare) || something_else(words, i) {
         return 0;

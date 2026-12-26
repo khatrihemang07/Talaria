@@ -16,7 +16,8 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use talaria_core::{
     AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AppError, Caller, Device, Engine,
-    ErrorCode, Manifest, Module, ModuleContext, Now, Platform, SettingControl, SettingDef, Take, api,
+    ErrorCode, Manifest, Module, ModuleContext, Now, Platform, SettingControl, SettingDef, Take,
+    api,
 };
 use talaria_mail::{Clock, Endpoints, Mail, Pace, Setup};
 
@@ -810,7 +811,10 @@ impl World {
         self.engine = Some(engine);
         self.call("module_set_enabled", json!({"id": "mail", "enabled": true}));
         if self.asker.is_some() {
-            self.call("module_set_enabled", json!({"id": "apply", "enabled": true}));
+            self.call(
+                "module_set_enabled",
+                json!({"id": "apply", "enabled": true}),
+            );
         }
     }
 

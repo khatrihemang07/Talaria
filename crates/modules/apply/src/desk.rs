@@ -425,12 +425,9 @@ impl Ending<'_> {
                 }
                 Ok(ruling)
             }
-            S::Questions
-            | S::Review
-            | S::Captcha
-            | S::Trouble
-            | S::Closed
-            | S::AlreadyApplied => self.stop(kind),
+            S::Questions | S::Review | S::Captcha | S::Trouble | S::Closed | S::AlreadyApplied => {
+                self.stop(kind)
+            }
         }
     }
 }

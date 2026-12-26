@@ -268,9 +268,7 @@ impl Service for Google {
         _site: &str,
         skip: &HashSet<String>,
     ) -> Result<Vec<Arrived>, Fault> {
-        let answer = self
-            .0
-            .get("messages?maxResults=25&includeSpamTrash=true")?;
+        let answer = self.0.get("messages?maxResults=25&includeSpamTrash=true")?;
         let mut out = Vec::new();
         // Listed newest first, though not to the second: a few older ones end the reading.
         let mut older = 0;

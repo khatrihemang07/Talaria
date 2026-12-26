@@ -1072,7 +1072,9 @@ fn without_the_link_it_says_so_and_the_job_is_told_why() {
     let reply = hand.run(&["code"], "");
     assert!(!reply.ok);
     assert!(
-        reply.text.contains("Allow Auto Apply to get codes from Mail"),
+        reply
+            .text
+            .contains("Allow Auto Apply to get codes from Mail"),
         "{}",
         reply.text
     );
@@ -1098,7 +1100,10 @@ fn mail_is_counted_from_the_click_that_asked_for_the_code() {
 #[test]
 fn a_new_password_is_typed_where_there_is_no_email_box() {
     let mut hand = Scripted::new(true, Vec::new());
-    hand.shows("Set a new password", "textbox \"New\" [ref=3]\ntextbox \"Again\" [ref=4]");
+    hand.shows(
+        "Set a new password",
+        "textbox \"New\" [ref=3]\ntextbox \"Again\" [ref=4]",
+    );
     let reply = hand.run(&["sign-up", "-", "3", "4"], "");
     assert!(reply.ok, "{}", reply.text);
     let log = hand.log();

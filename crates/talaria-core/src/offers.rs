@@ -91,11 +91,12 @@ impl Offers {
             .takes
             .iter()
             .find(|t| t.from == from && t.offer == offer);
-        let (Some(take), Some(giver)) = (
-            take,
-            giver.filter(|g| g.manifest.offers.contains(&offer)),
-        ) else {
-            return Err(refused(format!("There is nothing like that to get from {from}.")));
+        let (Some(take), Some(giver)) =
+            (take, giver.filter(|g| g.manifest.offers.contains(&offer)))
+        else {
+            return Err(refused(format!(
+                "There is nothing like that to get from {from}."
+            )));
         };
         let settings = values(&lock(&self.store), self.asker, &asker.manifest.settings);
         if settings.get(take.setting) != Some(&SettingValue::Bool(true)) {

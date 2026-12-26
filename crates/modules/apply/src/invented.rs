@@ -195,7 +195,12 @@ impl Reach for Invented {
         let asked = (self.now)();
         desk.click(form, "Next", false)?;
         if link.contains("code") {
-            let page = Self::page(brief, desk, "Waiting for a code", "Enter the code we sent you")?;
+            let page = Self::page(
+                brief,
+                desk,
+                "Waiting for a code",
+                "Enter the code we sent you",
+            )?;
             let patience = Patience {
                 total: self.step * 2,
                 every: self.step / 2,

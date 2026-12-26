@@ -853,9 +853,12 @@ fn a_code_is_got_from_the_invented_mail_only_once_that_is_allowed() {
             .unwrap()
             .clone()
     };
-    let line = "Allow Auto Apply to get codes from Mail, or enter it yourself";
+    let allow = "Allow Auto Apply to get codes from Mail, or enter it yourself";
     let stopped = until(|| Some(job()).filter(|j| j["state"] == "stopped"));
-    assert_eq!((&stopped["stop"], &stopped["line"]), (&json!("code"), &json!(line)));
+    assert_eq!(
+        (&stopped["stop"], &stopped["line"]),
+        (&json!("code"), &json!(allow))
+    );
 
     let links = &call(&engine, "modules_list", Value::Null)[1]["links"];
     assert_eq!(links[0]["unavailable"], Value::Null);

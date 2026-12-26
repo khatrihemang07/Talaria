@@ -727,13 +727,9 @@ impl Work {
         };
         let site = codes::host(&out.url).unwrap_or_default().to_owned();
         let mails = self.mails.clone();
-        let outcome = self.inbox.wait(
-            mails.as_ref(),
-            &site,
-            self.since,
-            self.patience,
-            &self.halt,
-        );
+        let outcome = self
+            .inbox
+            .wait(mails.as_ref(), &site, self.since, self.patience, &self.halt);
         match outcome {
             Outcome::Found(Found::Code(code)) => {
                 self.desk.no_code(None);

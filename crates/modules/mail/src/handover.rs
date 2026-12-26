@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use talaria_core::{AppError, ErrorCode, Note, Offered, OfferWork, registered_domain};
+use talaria_core::{AppError, ErrorCode, Note, OfferWork, Offered, registered_domain};
 
 use crate::html;
 use crate::run::Run;
@@ -92,7 +92,11 @@ fn parts(line: &str) -> Option<Vec<String>> {
         match c {
             '\\' => {
                 c = chars.next()?;
-                c = if matches!(c, ';' | '(' | ')' | '"') { '_' } else { c };
+                c = if matches!(c, ';' | '(' | ')' | '"') {
+                    '_'
+                } else {
+                    c
+                };
             }
             '"' => {
                 quoted = !quoted;
@@ -182,25 +186,24 @@ fn written(text: &str) -> Vec<Linked> {
         .filter(|w| w.starts_with("https://") || w.starts_with("http://"))
         .map(|w| Linked {
             words: String::new(),
-            url: w.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']']).into(),
+            url: w
+                .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']'])
+                .into(),
         })
         .collect()
 }
 
 fn read(mail: Arrived, sender: String) -> Handed {
-    let (mut text, links) = match &mail.html {
-        Some(source) => {
-            let (text, links) = html::read(source);
-            let links = links.into_iter().map(|l| Linked {
-                words: l.words,
-                url: l.url,
-            });
-            (text, links.collect())
-        }
-        None => {
-            let links = written(&mail.text);
-            (mail.text, links)
-        }
+    let (mut text, links) = if let Some(source) = &mail.html {
+        let (text, links) = html::read(source);
+        let links = links.into_iter().map(|l| Linked {
+            words: l.words,
+            url: l.url,
+        });
+        (text, links.collect())
+    } else {
+        let links = written(&mail.text);
+        (mail.text, links)
     };
     if let Some((end, _)) = text.char_indices().nth(TEXT) {
         text.truncate(end);

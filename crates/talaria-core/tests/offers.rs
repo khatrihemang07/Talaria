@@ -156,10 +156,8 @@ fn open(dir: &Path, giver: &Arc<Shared>, ctx: &Arc<Mutex<Option<ModuleContext>>>
             time: "10:20".into(),
         }),
     };
-    let modules: Vec<Box<dyn Module>> = vec![
-        Box::new(Giver(giver.clone())),
-        Box::new(Taker(ctx.clone())),
-    ];
+    let modules: Vec<Box<dyn Module>> =
+        vec![Box::new(Giver(giver.clone())), Box::new(Taker(ctx.clone()))];
     Engine::new(dir, modules, device).unwrap()
 }
 
@@ -231,7 +229,10 @@ fn nothing_is_given_until_the_user_allows_it() {
     assert!(!ctx.offers().allowed("giver", "things"));
     let error = world.ask(SOON).unwrap_err();
     assert_eq!(error.code, ErrorCode::Prerequisite);
-    assert_eq!(error.message, "Taker is not allowed to get this from Giver.");
+    assert_eq!(
+        error.message,
+        "Taker is not allowed to get this from Giver."
+    );
     assert_eq!(world.delivered(), 0);
 
     world.allow(true);
@@ -253,7 +254,11 @@ fn only_a_declared_link_can_be_asked() {
     let world = World::new();
     world.allow(true);
     let ctx = world.ctx.lock().unwrap().clone().unwrap();
-    for (from, offer) in [("giver", "secrets"), ("other", "things"), ("taker", "things")] {
+    for (from, offer) in [
+        ("giver", "secrets"),
+        ("other", "things"),
+        ("taker", "things"),
+    ] {
         let error = ctx
             .offers()
             .ask(from, offer, Value::Null, SOON, |_| {

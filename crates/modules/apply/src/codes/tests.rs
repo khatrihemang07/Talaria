@@ -41,57 +41,133 @@ fn picked(mails: &[Mail]) -> Option<Found> {
 
 /// The code each invented mail holds; `None` when it holds none that is sure.
 const MAILS: [(&str, &str, Option<&str>); 40] = [
-    ("Verify", "Your verification code is 482913.", Some("482913")),
-    ("Sign in", "Use 7741 as your one-time password.", Some("7741")),
+    (
+        "Verify",
+        "Your verification code is 482913.",
+        Some("482913"),
+    ),
+    (
+        "Sign in",
+        "Use 7741 as your one-time password.",
+        Some("7741"),
+    ),
     (
         "Your code",
         "Use the following code to finish signing up:\n\n309 \n\n55219087\n\nIt expires in 10 minutes.",
         Some("55219087"),
     ),
-    ("482913 is your Globex verification code", "Hello Sam,", Some("482913")),
-    ("Verify", "G-482913 is your verification code.", Some("G-482913")),
+    (
+        "482913 is your Globex verification code",
+        "Hello Sam,",
+        Some("482913"),
+    ),
+    (
+        "Verify",
+        "G-482913 is your verification code.",
+        Some("G-482913"),
+    ),
     ("Security", "Your security code: 123-456", Some("123-456")),
     ("Security", "OTP: A7K9Q2. Do not share it.", Some("A7K9Q2")),
     ("Security", "Your passcode is\n4821", Some("4821")),
     ("Security", "Your PIN is 90817", Some("90817")),
     // A table of HTML as Mail words it: cells parted by spaces, rows by lines.
-    ("Confirm your email", "Globex Careers\nVerification code 662201\nValid for 15 minutes", Some("662201")),
-    ("Confirm your email", "Your code\n\n662201\n\n© 2026 Globex, 500 Harbour Road", Some("662201")),
-    ("Bestätigung", "Dein Bestätigungscode lautet: 551904", Some("551904")),
-    ("Verificación", "Su código de verificación es 204417", Some("204417")),
+    (
+        "Confirm your email",
+        "Globex Careers\nVerification code 662201\nValid for 15 minutes",
+        Some("662201"),
+    ),
+    (
+        "Confirm your email",
+        "Your code\n\n662201\n\n© 2026 Globex, 500 Harbour Road",
+        Some("662201"),
+    ),
+    (
+        "Bestätigung",
+        "Dein Bestätigungscode lautet: 551904",
+        Some("551904"),
+    ),
+    (
+        "Verificación",
+        "Su código de verificación es 204417",
+        Some("204417"),
+    ),
     ("Code", "Your code number is 778812", Some("778812")),
     (
         "Your order 48213",
         "Order 48213 is on its way. Your delivery code is 993311.",
         Some("993311"),
     ),
-    ("Verify", "Enter this code:\u{200b} 31\u{200b}4159", Some("314159")),
+    (
+        "Verify",
+        "Enter this code:\u{200b} 31\u{200b}4159",
+        Some("314159"),
+    ),
     // Years, prices, order and phone numbers.
-    ("Verify your account", "Join us in 2026. Verification is quick.", None),
+    (
+        "Verify your account",
+        "Join us in 2026. Verification is quick.",
+        None,
+    ),
     ("Offer", "Use code SAVE to pay only $1499 this week.", None),
-    ("Offer", "Verified sellers: from ₹ 12,00,000 down to Rs 4999.", None),
-    ("Angebot", "Mit Code jetzt nur 1.499,00 € statt 2.000 €.", None),
+    (
+        "Offer",
+        "Verified sellers: from ₹ 12,00,000 down to Rs 4999.",
+        None,
+    ),
+    (
+        "Angebot",
+        "Mit Code jetzt nur 1.499,00 € statt 2.000 €.",
+        None,
+    ),
     ("Offre", "Avec le code, seulement 1 499 EUR.", None),
-    ("Pay", "Your code of conduct: salary 12500 INR a month.", None),
+    (
+        "Pay",
+        "Your code of conduct: salary 12500 INR a month.",
+        None,
+    ),
     ("Order", "Verification of order #48213 is complete.", None),
-    ("Order", "Your order number is 48213. Keep this code of practice.", None),
+    (
+        "Order",
+        "Your order number is 48213. Keep this code of practice.",
+        None,
+    ),
     ("Help", "Need a code? Call 1800123456.", None),
     ("Help", "For your code, phone +91 98765 43210 today.", None),
     ("Help", "Code problems? (555) 123-4567.", None),
     ("Help", "Code problems? Ring 555-0199.", None),
-    ("Application", "Verification of application 5521334 has started.", None),
+    (
+        "Application",
+        "Verification of application 5521334 has started.",
+        None,
+    ),
     ("Address", "Verify your address. PIN code: 560001", None),
     ("Address", "Verify your address, ZIP code 94105.", None),
     ("Ref", "Please verify. Reference: 88123456", None),
-    ("Meeting", "Your verification call is on 12-12-2026 at 1030AM.", None),
+    (
+        "Meeting",
+        "Your verification call is on 12-12-2026 at 1030AM.",
+        None,
+    ),
     ("Plain", "We have 48213 open roles.", None),
     ("Devices", "Verify your new 128GB device.", None),
     // Nothing is taken for being the first at hand.
-    ("Verify", "Room 4021 is ready.\n\nYour verification code is 667788.", Some("667788")),
+    (
+        "Verify",
+        "Room 4021 is ready.\n\nYour verification code is 667788.",
+        Some("667788"),
+    ),
     // Two as likely as each other are none.
     ("Codes", "Your code is 111222. Your code is 333444.", None),
-    ("Codes", "Your old code was 111222 and your new code is 333444.", Some("333444")),
-    ("Verify", "Your code is 909090.\n\nCode: 909090", Some("909090")),
+    (
+        "Codes",
+        "Your old code was 111222 and your new code is 333444.",
+        Some("333444"),
+    ),
+    (
+        "Verify",
+        "Your code is 909090.\n\nCode: 909090",
+        Some("909090"),
+    ),
     ("Verify", "Click the button to verify your email.", None),
 ];
 
@@ -124,10 +200,7 @@ fn of_two_codes_as_likely_the_newest_mails_is_taken() {
         at: 3000,
         ..mail("Verify", "About your code and 555666 things")
     };
-    assert_eq!(
-        picked(&[older, vague]),
-        Some(Found::Code("111222".into()))
-    );
+    assert_eq!(picked(&[older, vague]), Some(Found::Code("111222".into())));
 }
 
 #[test]
@@ -152,19 +225,38 @@ fn a_link_is_one_that_verifies_on_the_site_or_the_job_system_that_wrote() {
 fn other_links_are_left_alone() {
     for (words, url) in [
         ("Verify your email", "https://evil.example/verify"),
-        ("Verify your email", "https://globex.example.evil.example/verify"),
+        (
+            "Verify your email",
+            "https://globex.example.evil.example/verify",
+        ),
         ("Verify your email", "https://evilglobex.example/verify"),
-        ("Verify your email", "https://globex.example@evil.example/verify"),
-        ("Verify your email", "https://evil.example\\@globex.example/verify"),
-        ("Verify your email", "javascript:alert(1)//globex.example/verify"),
+        (
+            "Verify your email",
+            "https://globex.example@evil.example/verify",
+        ),
+        (
+            "Verify your email",
+            "https://evil.example\\@globex.example/verify",
+        ),
+        (
+            "Verify your email",
+            "javascript:alert(1)//globex.example/verify",
+        ),
         ("Verify your email", "file:///etc/verify"),
         ("See the role", "https://globex.example/jobs/1"),
         ("Unsubscribe", "https://globex.example/verify/unsubscribe"),
-        ("Not you? Reset your password", "https://globex.example/reset"),
+        (
+            "Not you? Reset your password",
+            "https://globex.example/reset",
+        ),
         // Another job system than the one that wrote.
         ("Verify your email", "https://other.myworkday.com/verify"),
     ] {
-        assert_eq!(picked(&[linked("Hello", &[(words, url)])]), None, "{words} {url}");
+        assert_eq!(
+            picked(&[linked("Hello", &[(words, url)])]),
+            None,
+            "{words} {url}"
+        );
     }
 }
 
