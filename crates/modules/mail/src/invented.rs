@@ -278,6 +278,19 @@ impl Service for Invented {
         Ok(())
     }
 
+    fn find_sent(
+        &self,
+        message_id: &str,
+        _thread: Option<&str>,
+    ) -> Result<Option<(String, String)>, Fault> {
+        Ok(self
+            .state()
+            .letters
+            .iter()
+            .find(|l| l.has("SENT") && l.head.message_id == message_id)
+            .map(|l| (l.id.clone(), l.thread.clone())))
+    }
+
     fn part(&self, _message: &str, part: &Part) -> Result<Vec<u8>, Fault> {
         part.attachment
             .as_deref()

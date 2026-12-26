@@ -173,6 +173,8 @@ pub struct Google {
     pub slow: Option<(String, Duration)>,
     /// Raw mails that were accepted, decoded.
     pub sent: Vec<String>,
+    /// Raw mails the user sent from a draft by hand in Gmail.
+    pub hand_sent: Vec<String>,
 }
 
 impl Google {
@@ -195,6 +197,30 @@ impl Google {
 
     pub fn drafts_left(&self) -> usize {
         self.drafts.len()
+    }
+
+    /// The user deletes a draft in Gmail.
+    pub fn delete_by_hand(&mut self, nth: usize) {
+        if nth < self.drafts.len() {
+            let (id, ..) = self.drafts.remove(nth);
+            self.messages.retain(|m| m.id != format!("dm{id}"));
+        }
+    }
+
+    /// The user sends a draft from Gmail.
+    pub fn send_by_hand(&mut self, nth: usize) {
+        if nth < self.drafts.len() {
+            let (id, thread, raw) = self.drafts.remove(nth);
+            self.messages.retain(|m| m.id != format!("dm{id}"));
+            let sent = format!("hand-{}", self.hand_sent.len() + 1);
+            let message = Message::new(&sent, &thread, ME, &header_of(&raw, "Subject: "), "sent")
+                .labels(&["SENT"])
+                .ago(0)
+                .header("To", &header_of(&raw, "To: "))
+                .header("Message-ID", &header_of(&raw, "Message-ID: "));
+            self.add(message);
+            self.hand_sent.push(raw);
+        }
     }
 
     pub fn labels_of(&self, id: &str) -> Vec<String> {
@@ -401,6 +427,22 @@ impl Google {
                 self.add(message);
                 self.sent.push(raw);
                 ok(json!({"id": sent, "threadId": thread}))
+            }
+            ("GET", ["messages"]) => {
+                assert_eq!(value_of(query, "labelIds"), "SENT");
+                let sent: Vec<_> = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .filter(|m| m.labels.iter().any(|l| l == "SENT"))
+                    .take(25)
+                    .map(|m| json!({"id": m.id, "threadId": m.thread}))
+                    .collect();
+                ok(json!({ "messages": sent }))
+            }
+            ("GET", ["messages", id]) => {
+                let message = self.messages.iter().find(|m| m.id == *id)?;
+                ok(message.json())
             }
             ("GET", ["messages", id, "attachments", attachment]) => {
                 let message = self.messages.iter().find(|m| m.id == *id)?;

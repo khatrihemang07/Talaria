@@ -226,8 +226,8 @@ words!(
         // A try is under way.
         Sending = "sending",
         Failed = "failed",
-        // Gmail took it and it has not been seen yet.
-        Sent = "sent",
+        // It may have left: looked for among the sent mails.
+        Looking = "looking",
         // Taken back: it stays until it is sent again or discarded.
         Held = "held",
     }
@@ -274,15 +274,18 @@ pub(crate) struct Payload {
     pub draft: String,
     #[serde(default)]
     pub gmail_thread: String,
-    /// A draft was asked for, so one may be there.
-    #[serde(default)]
-    pub drafting: bool,
     /// Sending was asked for and the answer is not known.
     #[serde(default)]
     pub unknown: bool,
-    /// When it was first sent, in milliseconds on the engine's clock.
+    /// A draft was asked for at some time: the mail may have left by it.
     #[serde(default)]
-    pub since: i64,
+    pub made: bool,
+    /// A draft may be at Gmail that nobody knows the id of.
+    #[serde(default)]
+    pub stray: bool,
+    /// How often it has been looked for.
+    #[serde(default)]
+    pub looks: u32,
 }
 
 /// The outbox, in the order it was filled.
@@ -360,28 +363,25 @@ pub(crate) fn remove(db: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The mail Talaria wrote that `entry` sends, among those of its conversation: by its marks, or
-/// else the newest sent after we asked.
-fn arrived(letters: &[Letter], ours: &str, since: i64) -> bool {
-    letters
-        .iter()
-        .filter(|l| l.has("SENT"))
-        .any(|l| l.head.message_id == ours || l.head.ours == ours || l.at >= since - 60_000)
-}
-
-/// Lets go of the copy of a mail that Gmail took without saying so, once it is there.
-pub(crate) fn settle(db: &Connection, id: &str, letters: &[Letter]) -> rusqlite::Result<()> {
-    for entry in outbox(db)? {
-        if entry.state != Phase::Sent || entry.payload.gmail_thread != id {
-            continue;
-        }
-        let ours = one(db, &entry.target)?.map(|l| l.head.message_id);
-        if ours.is_none_or(|ours| arrived(letters, &ours, entry.payload.since)) {
-            db.execute("DELETE FROM mail WHERE id = ?1", [&entry.target])?;
-            remove(db, entry.id)?;
-        }
+/// Our own mail, found in what is held with Gmail's `SENT` mark, for an entry that is in doubt:
+/// Gmail's id and conversation. The only proof that it left.
+pub(crate) fn proof(db: &Connection, entry: &Entry) -> rusqlite::Result<Option<(String, String)>> {
+    let doubtful =
+        entry.state == Phase::Looking || (entry.state == Phase::Failed && entry.payload.unknown);
+    if entry.kind != Kind::Send || !doubtful {
+        return Ok(None);
     }
-    Ok(())
+    let Some(ours) = one(db, &entry.target)?.map(|l| l.head.message_id) else {
+        return Ok(None);
+    };
+    Ok(thread(db, &entry.payload.gmail_thread)?
+        .into_iter()
+        .find(|l| {
+            !l.id.starts_with("local-")
+                && l.has("SENT")
+                && (l.head.message_id == ours || l.head.ours == ours)
+        })
+        .map(|l| (l.id, l.thread)))
 }
 
 /// Keeps the id a new conversation had before Gmail gave it one.
