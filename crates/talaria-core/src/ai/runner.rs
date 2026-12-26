@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -76,7 +76,8 @@ pub struct AiRequest {
     pub prompt: String,
     /// A JSON schema the answer must follow. The answer then has a `value`.
     pub schema: Option<Value>,
-    /// The folder a command-line tool works in; the module's own when absent.
+    /// The folder a command-line tool works in; the module's own when absent. Only with
+    /// [`AiAccess::Full`]: to only answer, a tool gets an empty folder of its own.
     pub folder: Option<PathBuf>,
     /// How long it may take.
     pub time_limit: Duration,
@@ -121,15 +122,42 @@ pub struct AiAnswer {
     pub record: Option<i64>,
 }
 
-/// Tokens and cost of one answer.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// Tokens and cost of one answer. Each is absent when the service did not say, never zero.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AiUsage {
-    /// Tokens read, cached ones included.
-    pub input_tokens: u64,
-    /// Tokens written.
-    pub output_tokens: u64,
-    /// Dollars, where reported.
+    /// All tokens read, cached ones included.
+    pub input_tokens: Option<u64>,
+    /// Tokens read at the full price: neither read from nor written to a cache.
+    pub fresh_input_tokens: Option<u64>,
+    /// Tokens read from a cache.
+    pub cache_read_tokens: Option<u64>,
+    /// Tokens written to a cache.
+    pub cache_write_tokens: Option<u64>,
+    /// All tokens written, reasoning included.
+    pub output_tokens: Option<u64>,
+    /// How many of those were reasoning.
+    pub reasoning_tokens: Option<u64>,
+    /// Dollars.
     pub usd: Option<f64>,
+    /// The service's own numbers as it gave them. Only numbers and short codes of it are kept.
+    pub raw: Option<Value>,
+}
+
+/// What a run said about itself besides its answer, for the record. Also filled when it failed.
+#[derive(Debug, Clone, Default)]
+pub struct AiReport {
+    /// The kind of failure, as a short code such as `usage_limit`.
+    pub failure: Option<&'static str>,
+    /// A tool's exit code, or an endpoint's HTTP status, when it failed.
+    pub code: Option<i32>,
+    /// The tool's version.
+    pub version: Option<String>,
+    /// The model that answered.
+    pub model: Option<String>,
+    /// What it used.
+    pub usage: Option<AiUsage>,
+    /// When the first of the answer arrived.
+    pub first_output: Option<SystemTime>,
 }
 
 /// Asks a run to stop. Clones share one flag.
@@ -174,7 +202,8 @@ pub trait AiRunner: Send + Sync {
     fn set_key(&self, connection: &str, key: Option<&str>) -> Result<(), AppError>;
 
     /// Asks and waits for the whole answer. `connection` is the id its key is saved under.
-    /// `request.folder` is always set and exists. Returns soon after `stop` is asked for or the
+    /// With [`AiAccess::Full`], `request.folder` is set and exists; with [`AiAccess::Answer`] it is
+    /// absent, and a tool that cannot be held to answering is refused with `Prerequisite`. Returns soon after `stop` is asked for or the
     /// time limit passes, leaving nothing running.
     fn run(
         &self,
@@ -183,6 +212,19 @@ pub trait AiRunner: Send + Sync {
         request: &AiRequest,
         stop: &AiStop,
     ) -> Result<AiAnswer, AppError>;
+
+    /// As [`Self::run`], also filling `report`. The engine calls this one.
+    fn run_reporting(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+        report: &mut AiReport,
+    ) -> Result<AiAnswer, AppError> {
+        let _ = report;
+        self.run(connection, target, request, stop)
+    }
 }
 
 /// What a host that offers no AI provides.

@@ -3,23 +3,19 @@
 //! Its one lock is held only inside this file and never while a module or the listener runs.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, ErrorCode as Sqlite, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
+use crate::db;
 use crate::{
     ActivityEntry, ActivityPage, ActivityState, AppError, Caller, ErrorCode, ItemRef, Note,
     UndoToken,
 };
 
-const FILE: &str = "activity.db";
-const VERSION: i64 = 1;
 const PAGE: usize = 50;
-const BUSY: Duration = Duration::from_secs(1);
 /// What the shell is filtered by, and called.
 const SHELL: &str = "talaria";
 const SHELL_NAME: &str = "Talaria";
@@ -53,6 +49,21 @@ PRAGMA user_version = 1;
 
 const COLUMNS: &str = "id, module, kind, title, detail, at, item_module, item_id, device_id, \
                        device, state, count, undo, undone_at";
+
+/// Every column that is used.
+const PROBE: &str = "SELECT id, module, kind, title, detail, at, item_module, item_id, device_id,
+    device, state, count, undo, undone_at, request, result, error, hidden FROM entry";
+
+fn kind() -> db::Kind {
+    db::Kind {
+        file: "activity",
+        version: 1,
+        schema: SCHEMA,
+        probe: PROBE,
+        name: "Activity",
+        without: "nothing can be changed",
+    }
+}
 
 /// What is known of a change before it runs, or of something that already happened.
 pub(crate) struct Draft {
@@ -90,83 +101,6 @@ pub(crate) struct Log {
     finished: Condvar,
     /// Set when something was recovered, or could not be.
     pub(crate) notice: Option<String>,
-}
-
-fn connect(path: &Path) -> rusqlite::Result<Connection> {
-    let db = Connection::open(path)?;
-    db.busy_timeout(BUSY)?;
-    db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    db.execute_batch("PRAGMA secure_delete = ON")?;
-    let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version > VERSION {
-        return Err(damaged());
-    }
-    db.execute_batch(SCHEMA)?;
-    db.prepare(&format!(
-        "SELECT {COLUMNS}, request, result, error, hidden FROM entry"
-    ))?;
-    let check: String = db.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-    if check == "ok" {
-        Ok(db)
-    } else {
-        Err(damaged())
-    }
-}
-
-fn damaged() -> rusqlite::Error {
-    rusqlite::Error::InvalidQuery
-}
-
-/// Whether the file may be fine and only out of reach for now.
-fn passing(error: &rusqlite::Error) -> bool {
-    matches!(
-        error.sqlite_error_code(),
-        Some(Sqlite::DatabaseBusy | Sqlite::DatabaseLocked | Sqlite::DiskFull)
-    )
-}
-
-/// Renames the database and its companions out of the way.
-fn set_aside(dir: &Path) -> std::io::Result<String> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let mut name = format!("activity.damaged-{stamp}.db");
-    let mut n = 1;
-    while dir.join(&name).exists() {
-        n += 1;
-        name = format!("activity.damaged-{stamp}-{n}.db");
-    }
-    fs::rename(dir.join(FILE), dir.join(&name))?;
-    for suffix in ["-wal", "-shm"] {
-        let beside = dir.join(format!("{FILE}{suffix}"));
-        if beside.exists() {
-            fs::rename(beside, dir.join(format!("{name}{suffix}")))?;
-        }
-    }
-    Ok(name)
-}
-
-fn open_or_replace(dir: &Path) -> (Option<Connection>, Option<String>) {
-    let path = dir.join(FILE);
-    let closed = |e: &dyn std::fmt::Display| {
-        format!("Activity could not be opened ({e}), so nothing can be changed.")
-    };
-    match connect(&path) {
-        Ok(db) => (Some(db), None),
-        Err(e) if passing(&e) => (None, Some(closed(&e))),
-        Err(_) => match set_aside(dir) {
-            Err(e) => (None, Some(closed(&e))),
-            Ok(name) => match connect(&path) {
-                Ok(db) => (
-                    Some(db),
-                    Some(format!(
-                        "Activity could not be read, so a new list was started. The old file was kept as {name}."
-                    )),
-                ),
-                Err(e) => (None, Some(closed(&e))),
-            },
-        },
-    }
 }
 
 fn unstorable(cause: impl std::fmt::Display) -> AppError {
@@ -266,7 +200,7 @@ pub(crate) struct Filter<'a> {
 impl Log {
     /// Opens the database. What was running when Talaria last stopped is now unconfirmed.
     pub(crate) fn open(dir: &Path) -> Self {
-        let (db, notice) = open_or_replace(dir);
+        let (db, notice) = db::open_or_replace(dir, &kind());
         if let Some(db) = &db {
             // Left as they are if this fails: they read as unconfirmed all the same.
             let _ = db.execute(

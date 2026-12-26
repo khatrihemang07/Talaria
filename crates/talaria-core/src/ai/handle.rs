@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::hub::{Hub, Job, Runs};
-use super::runner::{AiAnswer, AiFate, AiRequest, AiStop};
+use super::runner::{AiAccess, AiAnswer, AiFate, AiPurpose, AiRequest, AiStop};
 use super::store::{Book, Saved};
 use super::types::AiTarget;
 use crate::AppError;
-use crate::engine::lock;
+use crate::engine::{Device, lock, moment};
 
 /// A module's way to AI, from [`crate::ModuleContext::ai`]. Clones share it, and it is good
 /// until the module stops.
@@ -22,6 +22,9 @@ pub struct Ai {
     pub(crate) name: &'static str,
     pub(crate) folder: PathBuf,
     pub(crate) session: u64,
+    /// What the module uses AI for.
+    pub(crate) purposes: Arc<[AiPurpose]>,
+    pub(crate) device: Arc<Device>,
 }
 
 impl Ai {
@@ -54,16 +57,35 @@ impl Ai {
         mut request: AiRequest,
         done: impl FnOnce(Result<AiAnswer, AppError>) + Send + 'static,
     ) -> Result<AiStop, AppError> {
-        request.folder.get_or_insert_with(|| self.folder.clone());
+        match request.access {
+            AiAccess::Full => {
+                request.folder.get_or_insert_with(|| self.folder.clone());
+            }
+            // A module's folder holds mail and secrets: the runner makes an empty one instead.
+            AiAccess::Answer if request.folder.is_some() => {
+                return Err(AppError::validation(
+                    "A request that may only answer cannot name a folder.",
+                ));
+            }
+            AiAccess::Answer => {}
+        }
+        if !self.purposes.iter().any(|p| p.id == request.purpose) {
+            return Err(AppError::validation(format!(
+                "{} does not use AI for that.",
+                self.name
+            )));
+        }
         let mut runs = self.hub.runs();
-        let (connection, target) = self.resolve(&runs)?;
+        let (connection, name, target) = self.resolve(&runs)?;
         let generation = runs.generation(&connection);
         let (hub, id) = (self.hub.clone(), connection.clone());
         let job = Job {
             module: Some(self.module),
             connection,
+            name,
             target,
             request,
+            asked: moment(&self.device),
         };
         self.hub.submit(&mut runs, job, move |result, stop| {
             hub.report(&id, generation, &result, stop);
@@ -73,11 +95,10 @@ impl Ai {
 
     /// Says what became of an answer, for the record. `record` is [`AiAnswer::record`].
     pub fn fate(&self, record: i64, fate: AiFate) {
-        // Kept by the record of requests, which the AI service adds.
-        let _ = (record, fate);
+        self.hub.record.fate(self.module, record, fate);
     }
 
-    fn resolve(&self, runs: &Runs) -> Result<(String, AiTarget), AppError> {
+    fn resolve(&self, runs: &Runs) -> Result<(String, String, AiTarget), AppError> {
         if runs.closed || !runs.runs_module(self.module, self.session) {
             return Err(AppError::validation(format!(
                 "{} is turned off.",
@@ -86,8 +107,8 @@ impl Ai {
         }
         let store = lock(&self.hub.store);
         let book = Book::read(&store);
-        let Saved { id, target, .. } = book.resolve(self.module, self.name)?;
+        let Saved { id, name, target } = book.resolve(self.module, self.name)?;
         runs.settled(id)?;
-        Ok((id.clone(), target.clone()))
+        Ok((id.clone(), name.clone(), target.clone()))
     }
 }

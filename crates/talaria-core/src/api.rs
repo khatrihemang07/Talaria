@@ -56,6 +56,8 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("device_remove", "{ id: string }", "DevicesView"),
     ("browser_access_set", "{ enabled: boolean }", "DevicesView"),
     ("ai_view", "null", "AiView"),
+    ("ai_usage", "{ period: \"month\" | \"all\" }", "AiUsageView"),
+    ("ai_requests", "{ before?: number }", "AiRequestPage"),
     ("ai_found", "null", "AiFound[]"),
     (
         "ai_models",
@@ -135,6 +137,18 @@ struct Page {
     module: Option<String>,
     device: Option<String>,
     words: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Usage {
+    period: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Older {
+    before: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -243,6 +257,14 @@ pub fn dispatch(
 fn ai(engine: &Engine, caller: &Caller, method: &str, params: Value) -> Result<Value, AppError> {
     match method {
         "ai_view" => read::<NoParams>(params).and_then(|_| reply(engine.ai_view())),
+        "ai_usage" => {
+            let p: Usage = read(params)?;
+            reply(engine.ai_usage(&p.period)?)
+        }
+        "ai_requests" => {
+            let p: Older = read(params)?;
+            reply(engine.ai_requests(p.before)?)
+        }
         "ai_found" => read::<NoParams>(params).and_then(|_| reply(engine.ai_found()?)),
         "ai_models" => {
             let p: Models = read(params)?;

@@ -49,7 +49,10 @@ describe('the AI page', () => {
     expect(text()).toContain(
       'Modules can use AI once you add a connection. Talaria works without one.',
     );
-    expect(text()).toContain('Claude, Codex and Command Code can run commands on this Mac as you.');
+    expect(text()).toContain(
+      'To only write an answer, Claude and Codex get no tools, and Command Code is not used',
+    );
+    expect(text()).toContain('With full access, a tool can run commands on this Mac as you.');
     expect(app.pane.queryByRole('heading', { name: 'Found on this Mac' })).toBeNull();
   });
 

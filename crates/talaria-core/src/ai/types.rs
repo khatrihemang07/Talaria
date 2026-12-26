@@ -133,3 +133,85 @@ pub struct AiDraft {
     /// when the address of a connection with a saved key changes.
     pub key: Option<String>,
 }
+
+/// What a set of requests came to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiTotals {
+    /// How many were made.
+    pub requests: u32,
+    /// How many ended without an answer, not counting those that were stopped.
+    pub failed: u32,
+    /// Tokens read, cached ones included; absent when none of them said.
+    pub tokens_in: Option<f64>,
+    /// Tokens written; absent when none of them said.
+    pub tokens_out: Option<f64>,
+    /// Dollars, of those that said; absent when none did.
+    pub usd: Option<f64>,
+    /// How many that ended reported no cost.
+    pub no_cost: u32,
+}
+
+/// What one module used AI for.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsageRow {
+    /// The module's id; absent for Talaria's own connection tests.
+    pub module: Option<String>,
+    /// Its name.
+    pub name: String,
+    /// The purpose's id.
+    pub purpose: String,
+    /// What it is called.
+    pub label: String,
+    /// What it came to.
+    pub total: AiTotals,
+    /// How long an answer typically took.
+    pub median_seconds: Option<f64>,
+}
+
+/// What `ai_usage` answers.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AiUsageView {
+    /// Everything in the period.
+    pub total: AiTotals,
+    /// One per module and purpose: modules in the order shown, Talaria's own last.
+    pub rows: Vec<AiUsageRow>,
+}
+
+/// One request, as listed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRequestRow {
+    /// Its number.
+    pub id: u32,
+    /// The engine's local date and time it was asked.
+    pub at: String,
+    /// The module's name.
+    pub name: String,
+    /// What it was for.
+    pub label: String,
+    /// The connection's name then.
+    pub connection: String,
+    /// The model that answered, or else the one asked for.
+    pub model: Option<String>,
+    /// `running`, `done`, `stopped`, `interrupted`, or a kind of failure.
+    pub outcome: String,
+    /// Tokens read.
+    pub tokens_in: Option<f64>,
+    /// Tokens written.
+    pub tokens_out: Option<f64>,
+    /// Dollars.
+    pub usd: Option<f64>,
+    /// How long it ran.
+    pub seconds: Option<f64>,
+}
+
+/// What `ai_requests` answers.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AiRequestPage {
+    /// Newest first.
+    pub requests: Vec<AiRequestRow>,
+    /// Ask with this as `before` for the older ones; absent when there are none.
+    pub next: Option<u32>,
+}

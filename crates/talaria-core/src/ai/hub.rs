@@ -1,4 +1,5 @@
-//! The runs in progress and how each connection last did. Nothing here is saved.
+//! The runs in progress and how each connection last did. None of that is saved; every request is
+//! written to the record.
 //!
 //! Locking: the runs lock is taken after a module's lock and before the state lock, never the other
 //! way round. It is not held while calling the runner, a `done` or the change listener.
@@ -7,10 +8,11 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
 
-use super::runner::{AiAnswer, AiRequest, AiRunner, AiStop};
+use super::record::{Asked, Ended, Record};
+use super::runner::{AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
 use super::types::{AiStatus, AiTarget};
 use crate::settings::Store;
 use crate::slot::Listener;
@@ -26,6 +28,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub(crate) struct Hub {
     pub(crate) runner: Arc<dyn AiRunner>,
     pub(crate) store: Arc<Mutex<Store>>,
+    pub(crate) record: Record,
     listener: Arc<Listener>,
     pub(crate) runs: Mutex<Runs>,
     moved: Condvar,
@@ -68,9 +71,12 @@ struct Status {
 pub(crate) struct Job {
     pub(crate) module: Option<&'static str>,
     pub(crate) connection: String,
+    /// The connection's name now, for the record.
+    pub(crate) name: String,
     pub(crate) target: AiTarget,
-    /// Its folder is set.
     pub(crate) request: AiRequest,
+    /// The engine's local date and time.
+    pub(crate) asked: String,
 }
 
 impl Runs {
@@ -146,11 +152,13 @@ impl Hub {
     pub(crate) fn new(
         runner: Arc<dyn AiRunner>,
         store: Arc<Mutex<Store>>,
+        record: Record,
         listener: Arc<Listener>,
     ) -> Self {
         Self {
             runner,
             store,
+            record,
             listener,
             runs: Mutex::default(),
             moved: Condvar::new(),
@@ -183,6 +191,15 @@ impl Hub {
             fs::create_dir_all(folder)
                 .map_err(|e| AppError::io("The folder for AI could not be created.", e))?;
         }
+        // Stored before anything is asked: what cannot be recorded does not run.
+        let record = self.record.asked(&Asked {
+            module: job.module,
+            request: &job.request,
+            connection_id: &job.connection,
+            connection: &job.name,
+            target: &job.target,
+            local: &job.asked,
+        })?;
         let ticket = runs.number();
         let stop = AiStop::default();
         let (hub, flag) = (self.clone(), stop.clone());
@@ -192,15 +209,25 @@ impl Hub {
         thread::Builder::new()
             .name("talaria-ai".into())
             .spawn(move || {
-                let result = hub.answer(ticket, &job, &flag);
+                let result = hub.answer(ticket, record, &job, &flag);
                 // A panic in `done` must not leave the job counted for ever.
                 let _ = catch_unwind(AssertUnwindSafe(|| done(result, &flag)));
                 hub.runs().live.remove(&ticket);
                 hub.moved.notify_all();
             })
-            .map_err(|e| AppError {
-                details: Some(e.to_string()),
-                ..AppError::new(ErrorCode::Internal, "The request could not be started.")
+            .map_err(|e| {
+                self.record.ended(
+                    record,
+                    &Ended {
+                        outcome: "crashed",
+                        started: None,
+                        report: &AiReport::default(),
+                    },
+                );
+                AppError {
+                    details: Some(e.to_string()),
+                    ..AppError::new(ErrorCode::Internal, "The request could not be started.")
+                }
             })?;
         runs.waiting.push_back(ticket);
         runs.live.insert(
@@ -215,12 +242,30 @@ impl Hub {
         Ok(stop)
     }
 
-    /// Waits for a turn, runs, and gives the turn up.
-    fn answer(&self, ticket: u64, job: &Job, stop: &AiStop) -> Result<AiAnswer, AppError> {
+    /// Waits for a turn, runs, gives the turn up and completes the record.
+    fn answer(
+        &self,
+        ticket: u64,
+        record: i64,
+        job: &Job,
+        stop: &AiStop,
+    ) -> Result<AiAnswer, AppError> {
+        let mut report = AiReport::default();
+        let ended = |outcome, started, report: &AiReport| {
+            self.record.ended(
+                record,
+                &Ended {
+                    outcome,
+                    started,
+                    report,
+                },
+            );
+        };
         let mut runs = self.runs();
         loop {
             if stop.stopped() {
                 runs.waiting.retain(|t| *t != ticket);
+                ended("stopped", None, &report);
                 Self::returned(&mut runs, ticket);
                 drop(runs);
                 self.moved.notify_all();
@@ -239,16 +284,40 @@ impl Hub {
         runs.running += 1;
         drop(runs);
         self.moved.notify_all();
+        let started = SystemTime::now();
+        let mut panicked = false;
         let result = catch_unwind(AssertUnwindSafe(|| {
-            self.runner
-                .run(&job.connection, &job.target, &job.request, stop)
+            self.runner.run_reporting(
+                &job.connection,
+                &job.target,
+                &job.request,
+                stop,
+                &mut report,
+            )
         }))
         .unwrap_or_else(|_| {
+            panicked = true;
             Err(AppError::new(
                 ErrorCode::Ai,
                 "AI stopped unexpectedly. Try again.",
             ))
         });
+        if let Ok(answer) = &result
+            && answer.usage.is_some()
+        {
+            report.usage.clone_from(&answer.usage);
+        }
+        let outcome = match &result {
+            _ if stop.stopped() => "stopped",
+            Ok(_) => "done",
+            Err(_) if panicked => "crashed",
+            Err(e) => report.failure.unwrap_or(match e.code {
+                ErrorCode::Prerequisite => "prerequisite",
+                _ => "failed",
+            }),
+        };
+        // Before the run counts as over, so that removing a module's data comes after it.
+        ended(outcome, Some(started), &report);
         let mut runs = self.runs();
         runs.running -= 1;
         Self::returned(&mut runs, ticket);
@@ -257,6 +326,10 @@ impl Hub {
         match result {
             // Whoever stopped it no longer wants it.
             Ok(_) if stop.stopped() => Err(stopped()),
+            Ok(answer) => Ok(AiAnswer {
+                record: Some(record),
+                ..answer
+            }),
             other => other,
         }
     }

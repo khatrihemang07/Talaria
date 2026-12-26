@@ -1,0 +1,438 @@
+//! What is read: the list, one conversation and what Home shows.
+
+use std::collections::{HashMap, HashSet};
+
+use talaria_core::{AppError, Figure, FreshRow, HomeContribution, ItemRef};
+
+use crate::fetch::{self, Job};
+use crate::run::{Run, wall};
+use crate::service::{Letter, Part};
+use crate::store::{self, Entry};
+use crate::types::{
+    MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
+    MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
+};
+use crate::{ai, files, html};
+
+const PAGE: usize = 50;
+/// The most image data one conversation carries, so an answer stays well within a phone's limit.
+const IMAGE_BUDGET: usize = 9 * 1024 * 1024;
+
+pub(crate) fn name_of(person: &MailPerson) -> &str {
+    if person.name.is_empty() {
+        &person.address
+    } else {
+        &person.name
+    }
+}
+
+/// Adds those not there yet, leaving out `but`.
+fn add(into: &mut Vec<MailPerson>, people: &[MailPerson], but: &str) {
+    for person in people {
+        let known = |p: &MailPerson| p.address.eq_ignore_ascii_case(&person.address);
+        if !person.address.eq_ignore_ascii_case(but) && !into.iter().any(known) {
+            into.push(person.clone());
+        }
+    }
+}
+
+/// Who a reply and a reply to all go to.
+pub(crate) fn recipients(letters: &[Letter], me: &str) -> (Vec<MailPerson>, Vec<MailPerson>) {
+    let theirs = letters.iter().rev().find(|l| !l.mine(me));
+    let Some(last) = theirs.or_else(|| letters.last()) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut reply = Vec::new();
+    if theirs.is_some() {
+        let back = if last.head.reply_to.is_empty() {
+            std::slice::from_ref(&last.head.from)
+        } else {
+            &last.head.reply_to
+        };
+        add(&mut reply, back, "");
+    } else {
+        add(&mut reply, &last.head.to, me);
+        // Written to nobody but the user.
+        if reply.is_empty() {
+            add(&mut reply, &last.head.to, "");
+        }
+    }
+    let mut all = reply.clone();
+    add(&mut all, &last.head.to, me);
+    add(&mut all, &last.head.cc, me);
+    (reply, all)
+}
+
+/// The names of who takes part, without the user unless nobody else does.
+pub(crate) fn who(letters: &[Letter], me: &str) -> String {
+    let mut people = Vec::new();
+    for letter in letters.iter().filter(|l| !l.mine(me)) {
+        add(&mut people, std::slice::from_ref(&letter.head.from), me);
+    }
+    if people.is_empty() {
+        for letter in letters {
+            add(&mut people, &letter.head.to, me);
+        }
+    }
+    if people.is_empty() {
+        add(
+            &mut people,
+            &letters.first().map(|l| l.head.from.clone()).into_iter().collect::<Vec<_>>(),
+            "",
+        );
+    }
+    people.iter().map(name_of).collect::<Vec<_>>().join(", ")
+}
+
+/// A sender and a subject, as Activity names a conversation.
+pub(crate) fn about(letters: &[Letter], me: &str) -> String {
+    let from = letters.iter().rev().find(|l| !l.mine(me)).map_or_else(
+        || who(letters, me),
+        |l| name_of(&l.head.from).to_string(),
+    );
+    let subject = letters.first().map(|l| l.head.subject.as_str());
+    format!("{from}, {}", subject.unwrap_or_default())
+}
+
+fn moment(run: &Run, at: i64) -> String {
+    run.local(at.div_euclid(1000))
+}
+
+pub(crate) fn mailbox(run: &Run) -> Result<Mailbox, AppError> {
+    let address = run.known_address();
+    let signed_out = run.meta("signed_out")?;
+    let loaded = run.meta("loaded")?.as_deref() == Some("1");
+    let checked = run.meta("checked_at")?.and_then(|t| t.parse().ok());
+    let (connecting, behind, have) =
+        run.memory(|m| (m.connecting.is_some(), m.behind.clone(), m.have))?;
+    let status = if connecting {
+        MailboxState::Connecting
+    } else if address.is_none() {
+        MailboxState::Disconnected
+    } else if let Some(reason) = signed_out {
+        MailboxState::SignedOut { reason }
+    } else if run.service.address().is_none() {
+        MailboxState::SignedOut {
+            reason: crate::service::Fault::SignedOut.reason().into(),
+        }
+    } else if let Some(reason) = behind {
+        MailboxState::Behind { reason }
+    } else if loaded {
+        MailboxState::Ready
+    } else {
+        MailboxState::Loading { have }
+    };
+    Ok(Mailbox {
+        address,
+        status,
+        checked_at: checked.map(|at| run.local(at)),
+    })
+}
+
+/// The held conversations, newest first, each with its mails.
+fn conversations(run: &Run) -> Result<Vec<(String, Vec<Letter>)>, AppError> {
+    let heads = run.db(store::heads)?;
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut threads: Vec<(String, Vec<Letter>)> = Vec::new();
+    for letter in heads {
+        let index = *at.entry(letter.thread.clone()).or_insert_with(|| {
+            threads.push((letter.thread.clone(), Vec::new()));
+            threads.len() - 1
+        });
+        threads[index].1.push(letter);
+    }
+    threads.sort_by(|a, b| key(b).cmp(&key(a)));
+    Ok(threads)
+}
+
+fn key(thread: &(String, Vec<Letter>)) -> (i64, &str) {
+    (thread.1.last().map_or(0, |l| l.at), &thread.0)
+}
+
+fn any(letters: &[Letter], label: &str) -> bool {
+    letters.iter().any(|l| l.has(label))
+}
+
+fn visible(part: &&Part) -> bool {
+    !part.inline
+}
+
+fn row(run: &Run, id: &str, letters: &[Letter], me: &str, failed: &HashSet<String>) -> MailRow {
+    let last = letters.last();
+    MailRow {
+        id: id.into(),
+        who: who(letters, me),
+        subject: letters.first().map(|l| l.head.subject.clone()).unwrap_or_default(),
+        snippet: last.map(|l| l.head.snippet.clone()).unwrap_or_default(),
+        at: last.map(|l| moment(run, l.at)).unwrap_or_default(),
+        unread: any(letters, "UNREAD"),
+        in_inbox: any(letters, "INBOX"),
+        count: u32::try_from(letters.len()).unwrap_or(u32::MAX),
+        files: letters.iter().any(|l| l.head.files.iter().any(|p| !p.inline)),
+        unsent: letters.iter().any(|l| failed.contains(&l.id)),
+    }
+}
+
+fn unread_in_inbox(letters: &[Letter]) -> bool {
+    any(letters, "INBOX") && any(letters, "UNREAD")
+}
+
+pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError> {
+    let mailbox = mailbox(run)?;
+    let me = mailbox.address.clone().unwrap_or_default();
+    let failed: HashSet<String> = run
+        .db(store::outbox)?
+        .into_iter()
+        .filter(|e| e.kind == "send" && e.state == "failed")
+        .map(|e| e.target)
+        .collect();
+    let threads = conversations(run)?;
+    let unread = threads.iter().filter(|(_, l)| unread_in_inbox(l)).count();
+    let before = input.before.as_deref().and_then(|b| {
+        let (at, id) = b.split_once(':')?;
+        Some((at.parse::<i64>().ok()?, id))
+    });
+    let mut matching = threads
+        .iter()
+        .filter(|(_, letters)| match input.filter {
+            MailFilter::Inbox => any(letters, "INBOX"),
+            MailFilter::Unread => unread_in_inbox(letters),
+            MailFilter::All => true,
+        })
+        .filter(|thread| before.is_none_or(|before| key(thread) < before));
+    let page: Vec<_> = matching.by_ref().take(PAGE).collect();
+    let next = matching.next().and(page.last()).map(|last| {
+        let (at, id) = key(last);
+        format!("{at}:{id}")
+    });
+    Ok(MailList {
+        rows: page
+            .iter()
+            .map(|(id, letters)| row(run, id, letters, &me, &failed))
+            .collect(),
+        unread: u32::try_from(unread).unwrap_or(u32::MAX),
+        next,
+        mailbox,
+    })
+}
+
+fn delivery(entry: Option<&Entry>) -> MailDelivery {
+    match entry {
+        None => MailDelivery::Sent,
+        Some(e) if e.state == "failed" => MailDelivery::Failed {
+            reason: e.payload.reason.clone(),
+        },
+        Some(e) if e.state == "queued" && e.tries == 0 && e.due > wall() => MailDelivery::Waiting,
+        Some(_) => MailDelivery::Sending,
+    }
+}
+
+/// What the database says about one mail's images and files.
+struct Kept {
+    images: HashMap<String, Option<String>>,
+    files: HashMap<String, (Option<String>, Option<String>)>,
+}
+
+fn kept(run: &Run, mail: &str) -> Result<Kept, AppError> {
+    run.db(|db| {
+        let mut images = db.prepare("SELECT key, data FROM image WHERE mail = ?1")?;
+        let mut files = db.prepare("SELECT part, saved, failed FROM file WHERE mail = ?1")?;
+        Ok(Kept {
+            images: images
+                .query_map([mail], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?,
+            files: files
+                .query_map([mail], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+                .collect::<rusqlite::Result<_>>()?,
+        })
+    })
+}
+
+fn file(run: &Run, mail: &str, part: &Part, kept: &Kept, busy: &HashSet<Job>) -> MailFile {
+    let mine = |job: fn(String, String) -> Job| busy.contains(&job(mail.into(), part.id.clone()));
+    let marked = kept.files.get(&part.id);
+    let state = if mine(Job::Get) || mine(Job::Save) {
+        MailFileState::Fetching
+    } else if let Some((Some(name), _)) = marked {
+        MailFileState::Saved { name: name.clone() }
+    } else if part.data.is_some() || files::held(run.ctx.data_dir(), mail, &part.id).exists() {
+        MailFileState::Here
+    } else if let Some((_, Some(reason))) = marked {
+        MailFileState::Failed {
+            reason: reason.clone(),
+        }
+    } else {
+        MailFileState::Remote
+    };
+    MailFile {
+        id: part.id.clone(),
+        name: files::clean_name(&part.name),
+        mime: part.mime.clone(),
+        size: part.size,
+        state,
+    }
+}
+
+/// The mail as a document with the images that fit, and where its images stand.
+fn document(letter: &Letter, kept: &Kept, budget: &mut usize) -> (Option<String>, MailImages) {
+    let Some(source) = &letter.body.html else {
+        return (None, MailImages::None);
+    };
+    let wanted = fetch::wanted(letter);
+    let mut shown = HashMap::new();
+    let (mut waiting, mut missing) = (false, false);
+    for key in &wanted {
+        match kept.images.get(key) {
+            None => waiting = true,
+            Some(Some(data)) if data.len() <= *budget => {
+                *budget -= data.len();
+                shown.insert(key.clone(), data.clone());
+            }
+            Some(_) => missing = true,
+        }
+    }
+    let state = if wanted.is_empty() {
+        MailImages::None
+    } else if waiting {
+        MailImages::Loading
+    } else if missing {
+        MailImages::Partly
+    } else {
+        MailImages::Loaded
+    };
+    let html = html::document(source, &|key| shown.get(key).cloned());
+    (Some(html), state)
+}
+
+pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppError> {
+    let letters = run.db(|db| store::thread(db, id))?;
+    let (Some(first), Some(_)) = (letters.first(), letters.last()) else {
+        return Err(AppError::not_found("That conversation is not here any more."));
+    };
+    let me = run.known_address().unwrap_or_default();
+    let outbox = run.db(store::outbox)?;
+    let busy = run.memory(|m| m.busy.clone())?;
+    let mut budget = IMAGE_BUDGET;
+    let mut messages = Vec::new();
+    // Newest first, so that they get their images.
+    for letter in letters.iter().rev() {
+        let kept = kept(run, &letter.id)?;
+        let (html, images) = document(letter, &kept, &mut budget);
+        let send = outbox
+            .iter()
+            .find(|e| e.kind == "send" && e.target == letter.id);
+        messages.push(MailMessage {
+            id: letter.id.clone(),
+            from: letter.head.from.clone(),
+            to: letter.head.to.clone(),
+            cc: letter.head.cc.clone(),
+            at: moment(run, letter.at),
+            mine: letter.mine(&me),
+            snippet: letter.head.snippet.clone(),
+            text: letter.body.text.clone(),
+            html,
+            images,
+            files: letter
+                .head
+                .files
+                .iter()
+                .filter(visible)
+                .map(|p| file(run, &letter.id, p, &kept, &busy))
+                .collect(),
+            delivery: delivery(send),
+        });
+    }
+    messages.reverse();
+    let (reply_to, reply_all) = recipients(&letters, &me);
+    let (writing, written) = ai::standing(run, id)?;
+    let account: String = me
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"@.-_".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let place = if id.starts_with("local-") {
+        "sent".into()
+    } else {
+        format!("all/{id}")
+    };
+    Ok(MailConversation {
+        id: id.into(),
+        subject: first.head.subject.clone(),
+        unread: any(&letters, "UNREAD"),
+        in_inbox: any(&letters, "INBOX"),
+        messages,
+        reply_to,
+        reply_all,
+        writing,
+        written,
+        gmail_url: format!("https://mail.google.com/mail/?authuser={account}#{place}"),
+    })
+}
+
+/// How Home says when: a time today, `Yesterday`, or the day.
+fn when(run: &Run, at: i64) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let then = moment(run, at);
+    let (date, time) = then.split_once('T').unwrap_or_default();
+    let day = |seconds| run.local(seconds).get(..10).unwrap_or_default().to_string();
+    if date == day(run.now()) {
+        time.into()
+    } else if date == day(run.now() - 24 * 60 * 60) {
+        "Yesterday".into()
+    } else {
+        let month = date.get(5..7).and_then(|m| m.parse::<usize>().ok());
+        let month = month.and_then(|m| MONTHS.get(m.checked_sub(1)?)).unwrap_or(&"");
+        let number = date.get(8..10).unwrap_or_default().trim_start_matches('0');
+        format!("{number} {month}")
+    }
+}
+
+pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
+    let Some(me) = run.known_address() else {
+        return Ok(HomeContribution::default());
+    };
+    let threads = conversations(run)?;
+    let unread: Vec<_> = threads.iter().filter(|(_, l)| unread_in_inbox(l)).collect();
+    // One name for each: who wrote last.
+    let names: Vec<_> = unread
+        .iter()
+        .take(3)
+        .filter_map(|(_, l)| l.iter().rev().find(|l| !l.mine(&me)))
+        .map(|l| name_of(&l.head.from))
+        .collect();
+    let detail = match unread.len() {
+        0 => "Nothing unread.".into(),
+        n if n > 3 => format!("From {} and {} more", names.join(", "), n - 3),
+        _ => format!("From {}", names.join(", ")),
+    };
+    Ok(HomeContribution {
+        figures: vec![Figure {
+            value: unread.len().to_string(),
+            unit: "unread".into(),
+            detail: Some(detail),
+            bar: None,
+            link: None,
+        }],
+        fresh: Some((
+            "New mail".into(),
+            unread
+                .iter()
+                .take(3)
+                .map(|(id, letters)| FreshRow {
+                    item: ItemRef::new("mail", id.as_str()),
+                    title: who(letters, &me),
+                    subtitle: letters.first().map(|l| l.head.subject.clone()).unwrap_or_default(),
+                    when: letters.last().map(|l| when(run, l.at)).unwrap_or_default(),
+                })
+                .collect(),
+        )),
+        ..HomeContribution::default()
+    })
+}
