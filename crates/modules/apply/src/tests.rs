@@ -1,0 +1,997 @@
+//! Auto Apply through the API and the desk, with a browser and AI that do what a test says.
+// Test helpers may stop the test on the spot.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use talaria_core::{AppError, Caller, Device, Engine, ErrorCode, Now, Platform, api};
+
+use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Ruling, Seen};
+use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
+use crate::{Apply, Clock, Setup};
+
+/// Saturday 26 December 2026, 10:20, on a clock without a time zone.
+const NOW: i64 = 1_798_280_400;
+const WORDS: &str = "Thank you for applying. Your application has been received.";
+/// A password and an answer that must never turn up where they should not.
+const PASSWORD: &str = "Zebra@secret-77";
+const SECRET: &str = "giraffe-9000-answer";
+
+fn local(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400) + 719_468;
+    let rest = seconds.rem_euclid(86_400);
+    let era = days.div_euclid(146_097);
+    let day = days.rem_euclid(146_097);
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let of_year = day - (365 * year + year / 4 - year / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let date = of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = year + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{date:02}T{:02}:{:02}",
+        rest / 3600,
+        rest / 60 % 60
+    )
+}
+
+type Attempt = dyn Fn(&Brief, &dyn Desk, &Halt) + Send + Sync;
+type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
+
+struct Fake {
+    read: Mutex<Arc<Read>>,
+    attempt: Mutex<Arc<Attempt>>,
+    lacks: Mutex<Vec<ApplyMissing>>,
+    closed: Mutex<Vec<String>>,
+    told: Mutex<Vec<String>>,
+    ran: Mutex<Vec<String>>,
+}
+
+/// The company and title a link such as `https://jobs.globex.example/roles/backend` names.
+fn posting(brief: &Brief) -> Posting {
+    let link = &brief.link;
+    let company = link.split('.').nth(1).unwrap_or("globex");
+    let title = link.rsplit('/').next().unwrap_or("engineer");
+    Posting {
+        title: title.into(),
+        company: company.into(),
+        place: "Pune, India".into(),
+        description: format!("{company} hires. You need 8 years of experience."),
+        ..Posting::default()
+    }
+}
+
+impl Reach for Fake {
+    fn missing(&self) -> Vec<ApplyMissing> {
+        self.lacks.lock().unwrap().clone()
+    }
+
+    fn read(&self, brief: &Brief, _halt: &Halt) -> Result<Posting, AppError> {
+        let read = self.read.lock().unwrap().clone();
+        Ok(read(brief))
+    }
+
+    fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
+        self.ran.lock().unwrap().push(brief.link.clone());
+        let attempt = self.attempt.lock().unwrap().clone();
+        attempt(brief, desk.as_ref(), halt);
+        Ok(())
+    }
+
+    fn show(&self, _space: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn close(&self, space: &str) {
+        self.closed.lock().unwrap().push(space.into());
+    }
+}
+
+struct World {
+    dir: tempfile::TempDir,
+    fake: Arc<Fake>,
+    engine: Option<Engine>,
+}
+
+fn setup(fake: &Arc<Fake>) -> Setup {
+    let tell = fake.clone();
+    Setup::given(
+        fake.clone(),
+        Clock {
+            now: Arc::new(|| NOW),
+            local: Arc::new(local),
+        },
+        Arc::new(move |_, line| tell.told.lock().unwrap().push(line.into())),
+        Arc::new(|path: &Path| {
+            let data = fs::read(path).map_err(|e| e.to_string())?;
+            let text = String::from_utf8_lossy(&data).into_owned();
+            Ok(text.split_once('\n').map_or("", |(_, t)| t).into())
+        }),
+    )
+}
+
+fn open(dir: &Path, fake: &Arc<Fake>) -> Engine {
+    let device = Device {
+        version: "0".into(),
+        sandbox: false,
+        device_name: "Test Mac".into(),
+        platform: Platform::Macos,
+        can_be_engine: true,
+        capabilities: std::collections::BTreeSet::new(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
+    };
+    let apply = Apply::new(setup(fake));
+    Engine::new(dir, vec![Box::new(apply)], device).unwrap()
+}
+
+/// Looks again until there is something to see.
+fn until<T>(mut look: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(seen) = look() {
+            return seen;
+        }
+        assert!(Instant::now() < end, "nothing happened");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn ask(question: &str, value: Option<&str>, basis: ApplyBasis) -> Proposed {
+    Proposed {
+        question: question.into(),
+        options: Vec::new(),
+        many: false,
+        required: true,
+        value: value.map(Into::into),
+        basis,
+        reason: None,
+        consent: false,
+    }
+}
+
+fn page(desk: &dyn Desk, text: &str) -> u32 {
+    desk.seen(Seen {
+        address: "https://jobs.globex.example/apply".into(),
+        title: "Form".into(),
+        text: text.into(),
+        picture: vec![1, 2, 3],
+    })
+    .unwrap()
+}
+
+/// Fills the form with `proposed` and sends it, or stops for what is open.
+fn fill(desk: &dyn Desk, proposed: Vec<Proposed>) -> (Vec<String>, Gate) {
+    let form = page(desk, "The form");
+    let notes = desk.answer(form, proposed).unwrap();
+    let gate = desk.click(form, "Submit application", false).unwrap();
+    if gate == Gate::Go {
+        page(desk, WORDS);
+        assert_eq!(desk.end(Claim::Applied(WORDS.into())).unwrap(), Ruling::Over);
+    } else {
+        let claim = Claim::Stopped(ApplyStop::Questions, String::new());
+        desk.end(claim).unwrap();
+    }
+    (notes, gate)
+}
+
+fn name() -> Proposed {
+    ask("Full name", Some("Sam Rivers"), ApplyBasis::Stated)
+}
+
+impl World {
+    /// A module with nothing in it yet.
+    fn empty() -> Self {
+        let fake = Arc::new(Fake {
+            read: Mutex::new(Arc::new(posting)),
+            attempt: Mutex::new(Arc::new(|_: &Brief, desk: &dyn Desk, _: &Halt| {
+                fill(desk, vec![name()]);
+            })),
+            lacks: Mutex::default(),
+            closed: Mutex::default(),
+            told: Mutex::default(),
+            ran: Mutex::default(),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let engine = open(dir.path(), &fake);
+        let params = json!({"id": "apply", "enabled": true});
+        api::dispatch(&engine, &Caller::here(&engine), "module_set_enabled", params).unwrap();
+        Self {
+            dir,
+            fake,
+            engine: Some(engine),
+        }
+    }
+
+    /// With a profile and a resume, paused so that a test can set the scene.
+    fn ready() -> Self {
+        let world = Self::empty();
+        world.act("pause", Value::Null);
+        for (name, value) in [
+            ("Full name", "Sam Rivers"),
+            ("Notice period", "30 days"),
+            (
+                "Experience",
+                "1.5 years, full-time work only. Whole numbers only: 1",
+            ),
+        ] {
+            world.fact(name, value);
+        }
+        let pdf = STANDARD.encode("%PDF-1.4\nSam built services in Go at Acme.");
+        world.act(
+            "resume_add",
+            json!({"name": "Backend", "about": "backend", "data": pdf}),
+        );
+        world
+    }
+
+    fn attempt(&self, attempt: impl Fn(&Brief, &dyn Desk, &Halt) + Send + Sync + 'static) {
+        *self.fake.attempt.lock().unwrap() = Arc::new(attempt);
+    }
+
+    fn engine(&self) -> &Engine {
+        self.engine.as_ref().unwrap()
+    }
+
+    /// Quits or crashes, and starts again on the same data.
+    fn restart(&mut self) {
+        self.engine = None;
+        self.engine = Some(open(self.dir.path(), &self.fake));
+    }
+
+    fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
+        api::dispatch(self.engine(), &Caller::here(self.engine()), method, params)
+    }
+
+    fn try_act(&self, name: &str, input: Value) -> Result<Value, AppError> {
+        let params = json!({"module": "apply", "name": name, "input": input});
+        self.call("module_act", params)
+    }
+
+    fn act(&self, name: &str, input: Value) -> Value {
+        self.try_act(name, input).unwrap()
+    }
+
+    fn query(&self, name: &str, input: Value) -> Value {
+        let params = json!({"module": "apply", "name": name, "input": input});
+        self.call("module_query", params).unwrap()
+    }
+
+    fn fact(&self, name: &str, value: &str) -> Value {
+        let input = json!({"id": null, "name": name, "value": value, "group": "g", "company": null});
+        self.act("fact_save", input)
+    }
+
+    /// Adds a job and returns its id.
+    fn add(&self, company: &str, title: &str) -> String {
+        let link = format!("https://jobs.{company}.example/roles/{title}");
+        let outcome = self.act("add", json!({"links": link, "review": false, "resume": null}));
+        assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
+        let rows = self.query("list", Value::Null)["rows"].clone();
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .max_by_key(|id| id[1..].parse::<u32>().unwrap())
+            .unwrap()
+            .into()
+    }
+
+    fn run(&self) {
+        self.act("resume", Value::Null);
+    }
+
+    fn job(&self, id: &str) -> Value {
+        self.query("job", json!({"id": id}))
+    }
+
+    /// Waits for a job to leave the queue, and gives it.
+    fn over(&self, id: &str) -> Value {
+        until(|| {
+            let job = self.job(id);
+            let state = job["row"]["state"].as_str().unwrap();
+            (state == "applied" || state == "stopped").then_some(job)
+        })
+    }
+
+    fn stop_of(&self, id: &str) -> String {
+        let job = self.over(id);
+        job["row"]["stop"].as_str().unwrap_or("applied").into()
+    }
+
+    fn questions(&self) -> Vec<Value> {
+        self.query("questions", Value::Null)["questions"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn answer(&self, question: &Value, value: &str) {
+        let given = json!({"id": question["id"], "value": value, "scope": question["scope"]});
+        self.act("answer", json!({"answers": [given]}));
+    }
+}
+
+#[test]
+fn a_job_is_applied_to_and_said_so() {
+    let world = World::ready();
+    let id = world.add("globex", "backend");
+    world.run();
+    let job = world.over(&id);
+    assert_eq!(job["row"]["state"], "applied");
+    assert_eq!(job["confirmation"], WORDS);
+    assert_eq!(job["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(job["resume"], Value::Null);
+    let picture = world.query("picture", json!({"id": id, "page": 1}));
+    assert_eq!(picture["data"], STANDARD.encode([1, 2, 3]));
+    let home = world.call("home", Value::Null).unwrap();
+    assert_eq!(home["figures"][0]["figure"]["value"], "1");
+    until(|| {
+        let home = world.call("home", Value::Null).unwrap();
+        (home["activity"][0]["title"] == "Applied").then_some(())
+    });
+}
+
+#[test]
+fn nothing_is_sent_with_an_open_question_and_never_twice() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let gates = seen.clone();
+    world.attempt(move |brief, desk, _| {
+        let form = page(desk, "The form");
+        let mut proposed = vec![name()];
+        if brief.link.contains("open") {
+            proposed.push(ask("Favourite colour", None, ApplyBasis::Default));
+        }
+        desk.answer(form, proposed).unwrap();
+        let mut gates = gates.lock().unwrap();
+        gates.push(desk.click(form, "Next", false).unwrap());
+        gates.push(desk.click(form, "Submit", false).unwrap());
+        gates.push(desk.click(form, "Send application", false).unwrap());
+    });
+    let open = world.add("globex", "open");
+    let twice = world.add("initech", "twice");
+    world.run();
+    assert_eq!(world.stop_of(&open), "questions");
+    // A session that ends after a last click without a word is unclear.
+    assert_eq!(world.stop_of(&twice), "unclear");
+    let gates = seen.lock().unwrap();
+    assert!(gates[..3].iter().all(|g| matches!(g, Gate::Refused(_))));
+    assert_eq!(gates[3], Gate::Go);
+    assert_eq!(gates[4], Gate::Go);
+    assert!(matches!(gates[5], Gate::Refused(_)));
+}
+
+#[test]
+fn apply_is_a_last_click_once_the_page_has_answers_and_an_empty_form_is_never_sent() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let gates = seen.clone();
+    world.attempt(move |_, desk, _| {
+        let posting = page(desk, "The posting");
+        let mut gates = gates.lock().unwrap();
+        gates.push(desk.click(posting, "Apply", false).unwrap());
+        gates.push(desk.click(posting, "Submit application", false).unwrap());
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        gates.push(desk.click(form, "Apply now", false).unwrap());
+        gates.push(desk.click(form, "Apply now", false).unwrap());
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    world.over(&id);
+    let gates = seen.lock().unwrap();
+    assert_eq!(gates[0], Gate::Go);
+    assert!(matches!(gates[1], Gate::Refused(_)));
+    assert_eq!(gates[2], Gate::Go);
+    assert!(matches!(gates[3], Gate::Refused(_)));
+}
+
+/// A session that stays until it is told to go on.
+fn holding(world: &World, click: bool) -> Arc<AtomicBool> {
+    let there = Arc::new(AtomicBool::new(false));
+    let reached = there.clone();
+    let stay = Arc::new(AtomicBool::new(true));
+    world.attempt(move |_, desk, halt| {
+        if !stay.load(Ordering::SeqCst) {
+            fill(desk, vec![name()]);
+            return;
+        }
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        if click {
+            assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+        }
+        reached.store(true, Ordering::SeqCst);
+        while !halt.halted() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        stay.store(false, Ordering::SeqCst);
+        // What comes after the crash is not written.
+        assert!(desk.end(Claim::Applied(WORDS.into())).is_err());
+    });
+    there
+}
+
+#[test]
+fn a_crash_before_the_last_click_runs_the_job_again() {
+    let mut world = World::ready();
+    let there = holding(&world, false);
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.restart();
+    assert_eq!(world.stop_of(&id), "applied");
+    assert_eq!(world.fake.ran.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_crash_after_the_last_click_is_unclear_and_never_sent_again() {
+    let mut world = World::ready();
+    let there = holding(&world, true);
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.restart();
+    assert_eq!(world.stop_of(&id), "unclear");
+    assert_eq!(world.fake.ran.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_stopped_job_holds_up_nothing_and_one_answer_frees_all_that_wait_for_it() {
+    let world = World::ready();
+    world.attempt(|brief, desk, _| {
+        let mut proposed = vec![name()];
+        let question = if brief.link.contains("two") {
+            "Are you willing to relocate?"
+        } else {
+            "Willing to relocate?"
+        };
+        if !brief.link.contains("plain") {
+            let known = brief.answered.iter().find(|(q, _)| q == question);
+            let value = known.map(|(_, a)| a.as_str());
+            proposed.push(ask(question, value, ApplyBasis::You));
+        }
+        fill(desk, proposed);
+    });
+    let one = world.add("globex", "one");
+    let two = world.add("initech", "two");
+    let plain = world.add("umbra", "plain");
+    world.run();
+    assert_eq!(world.stop_of(&plain), "applied");
+    assert_eq!(world.stop_of(&one), "questions");
+    let questions = world.questions();
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0]["jobs"].as_array().unwrap().len(), 2);
+    assert_eq!(questions[0]["scope"], "profile");
+    let home = world.call("home", Value::Null).unwrap();
+    assert_eq!(home["waiting"][0]["title"], "Answer 1 question");
+    world.act("pause", Value::Null);
+    let later = world.add("hooli", "plain");
+    world.answer(&questions[0], "Yes");
+    assert_eq!(world.questions().len(), 0);
+    world.run();
+    world.over(&later);
+    assert_eq!(world.stop_of(&one), "applied");
+    assert_eq!(world.stop_of(&two), "applied");
+    // The same places in the queue as before.
+    let ran = world.fake.ran.lock().unwrap();
+    let after: Vec<_> = ran[3..].iter().map(|l| l.rsplit('/').next().unwrap()).collect();
+    assert_eq!(after, ["one", "two", "plain"]);
+}
+
+#[test]
+fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
+    let world = World::ready();
+    world.fact("Expected pay", "12 LPA");
+    world.fact("Work authorisation", "Authorised to work in India");
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let kept = notes.clone();
+    world.attempt(move |_, desk, _| {
+        let form = page(desk, "The form");
+        let mut consent = ask("I accept the privacy policy", Some("Yes"), ApplyBasis::Default);
+        consent.consent = true;
+        let mut marketing = ask("Send me offers", Some("Yes"), ApplyBasis::Default);
+        marketing.consent = true;
+        marketing.required = false;
+        let mut optional = ask("Do you have a disability?", Some("No"), ApplyBasis::Default);
+        optional.required = false;
+        let proposed = vec![
+            name(),
+            ask("Years of experience", Some("1"), ApplyBasis::Stated),
+            ask("Favourite language", Some("Go"), ApplyBasis::Supported),
+            ask("How did you hear of us?", Some("Website"), ApplyBasis::Default),
+            ask("What are your salary expectations?", Some("12"), ApplyBasis::Stated),
+            ask("Will you require visa sponsorship?", Some("No"), ApplyBasis::WorkedOut),
+            ask("Current CTC", Some("9 LPA"), ApplyBasis::Supported),
+            ask("PAN number", Some("ABCDE1234F"), ApplyBasis::Default),
+            optional,
+            consent,
+            marketing,
+        ];
+        kept.lock().unwrap().extend(desk.answer(form, proposed).unwrap());
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    let job = world.over(&id);
+    let basis: Vec<_> = job["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| (a["question"].as_str().unwrap(), a["basis"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        basis,
+        [
+            ("Full name", "stated"),
+            ("Years of experience", "stated"),
+            ("Favourite language", "supported"),
+            ("How did you hear of us?", "default"),
+            ("What are your salary expectations?", "stated"),
+            ("Will you require visa sponsorship?", "worked_out"),
+        ]
+    );
+    assert_eq!(job["answers"][0]["reason"], Value::Null);
+    assert!(job["answers"][2]["reason"].is_string());
+    assert_eq!(job["consents"], json!(["I accept the privacy policy"]));
+    let open: Vec<_> = job["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(open, ["Current CTC", "PAN number"]);
+    let notes = notes.lock().unwrap().join(" ");
+    assert!(notes.contains("disability") && notes.contains("unticked"), "{notes}");
+    let gaps = world.query("profile", Value::Null)["gaps"].clone();
+    assert_eq!(gaps, json!(["Current CTC", "PAN number"]));
+}
+
+#[test]
+fn a_long_answer_claims_only_what_the_profile_resume_and_posting_hold() {
+    let world = World::ready();
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let kept = notes.clone();
+    world.attempt(move |_, desk, _| {
+        let form = page(desk, "The form");
+        let good = "I built services in Go at Acme and I would like to do the same for your \
+                    team, because the work you describe is close to what I enjoy doing every day.";
+        let bad = "At Initrode Technologies I cut latency by 70% and I would like to do the same \
+                   for your team, because the work you describe is close to what I enjoy.";
+        for text in [bad, good] {
+            let answer = ask("Why us?", Some(text), ApplyBasis::Supported);
+            let said = desk.answer(form, vec![answer]).unwrap();
+            kept.lock().unwrap().push(said.join(" "));
+        }
+        assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    world.over(&id);
+    let notes = notes.lock().unwrap();
+    assert!(notes[0].contains("70%") && notes[0].contains("Initrode"), "{}", notes[0]);
+    assert_eq!(notes[1], "");
+}
+
+#[test]
+fn the_scope_is_suggested_and_saving_replaces_what_was_there() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let mut notice = ask("Notice period", Some("2 weeks"), ApplyBasis::Stated);
+        notice.options = vec!["Immediate".into(), "2 weeks".into()];
+        notice.value = None;
+        let proposed = vec![
+            notice.clone(),
+            ask("Have you worked at Globex before?", None, ApplyBasis::Default),
+            ask("Why are you a fit for this role?", None, ApplyBasis::Default),
+        ];
+        // Told once what the profile says; asked when that does not do.
+        desk.answer(form, proposed).unwrap();
+        desk.answer(form, vec![notice]).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    world.over(&id);
+    let questions = world.questions();
+    let of = |scope: &str| {
+        questions
+            .iter()
+            .find(|q| q["scope"] == scope)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(of("profile")["now"], "30 days");
+    assert_eq!(of("company")["question"], "Have you worked at Globex before?");
+    assert_eq!(of("job")["question"], "Why are you a fit for this role?");
+    world.act("pause", Value::Null);
+    for (scope, value) in [("profile", "2 weeks"), ("company", "No"), ("job", "I am.")] {
+        world.answer(&of(scope), value);
+    }
+    let facts = world.query("profile", Value::Null)["facts"].clone();
+    let facts = facts.as_array().unwrap();
+    let notice: Vec<_> = facts.iter().filter(|f| f["name"] == "Notice period").collect();
+    assert_eq!(notice.len(), 1);
+    assert_eq!(notice[0]["value"], "2 weeks");
+    let company = facts.iter().find(|f| f["value"] == "No").unwrap();
+    assert_eq!(company["company"], "globex");
+    assert!(!facts.iter().any(|f| f["value"] == "I am."));
+}
+
+#[test]
+fn stuck_is_believed_only_after_a_real_try_and_gets_one_fresh_attempt() {
+    let world = World::ready();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let before = told.clone();
+    world.attempt(move |brief, desk, _| {
+        before.lock().unwrap().push(brief.before.len());
+        let stuck = || Claim::Stopped(ApplyStop::Stuck, "the button does nothing".into());
+        page(desk, "The form");
+        assert!(matches!(desk.end(stuck()).unwrap(), Ruling::NotYet(_)));
+        assert!(matches!(desk.end(stuck()).unwrap(), Ruling::NotYet(_)));
+        let form = page(desk, "The form");
+        desk.looked();
+        assert!(matches!(desk.end(stuck()).unwrap(), Ruling::NotYet(_)));
+        desk.click(form, "Next", false).unwrap();
+        assert_eq!(desk.end(stuck()).unwrap(), Ruling::Over);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&id), "stuck");
+    assert_eq!(*told.lock().unwrap(), [0, 1]);
+}
+
+#[test]
+fn applied_needs_the_words_on_the_last_page() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+        page(desk, "Please wait");
+        for words in [WORDS, "Please wait", ""] {
+            let ruling = desk.end(Claim::Applied(words.into())).unwrap();
+            assert!(matches!(ruling, Ruling::NotYet(_)), "{words}");
+        }
+        page(desk, WORDS);
+        let ruling = desk.end(Claim::Unclear("no idea".into())).unwrap();
+        assert!(matches!(ruling, Ruling::NotYet(_)));
+        assert_eq!(desk.end(Claim::Applied(WORDS.into())).unwrap(), Ruling::Over);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+}
+
+#[test]
+fn a_limit_rules_a_job_out_with_the_sentence_until_told_anyway() {
+    let world = World::ready();
+    world.act(
+        "limits_save",
+        json!({"maxYears": 3, "places": [], "remote": true, "graduationYear": null}),
+    );
+    *world.fake.read.lock().unwrap() = Arc::new(|brief| {
+        let sentence = "You need 8 years of experience.";
+        let quote = if brief.link.contains("misquoted") {
+            "Ten years at least."
+        } else {
+            sentence
+        };
+        Posting {
+            years: Some((8, quote.into())),
+            ..posting(brief)
+        }
+    });
+    let id = world.add("globex", "senior");
+    let misquoted = world.add("initech", "misquoted");
+    world.run();
+    assert_eq!(world.stop_of(&misquoted), "applied");
+    assert_eq!(world.stop_of(&id), "not_eligible");
+    assert_eq!(world.job(&id)["rule"], "You need 8 years of experience.");
+    world.act("apply_anyway", json!({"id": id}));
+    until(|| (world.job(&id)["row"]["state"] == "applied").then_some(()));
+}
+
+#[test]
+fn more_than_three_jobs_at_one_company_wait_for_a_pick() {
+    let world = World::ready();
+    let ids: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|t| world.add("globex", t))
+        .collect();
+    for id in &ids {
+        assert_eq!(world.job(id)["row"]["stop"], "pick");
+    }
+    assert_eq!(world.job(&ids[0])["rivals"].as_array().unwrap().len(), 3);
+    world.act("pick", json!({"company": "globex", "keep": [ids[1], ids[3]]}));
+    world.run();
+    assert_eq!(world.stop_of(&ids[1]), "applied");
+    assert_eq!(world.stop_of(&ids[3]), "applied");
+    assert_eq!(world.stop_of(&ids[0]), "not_applying");
+}
+
+#[test]
+fn a_company_limit_stops_the_other_queued_jobs_there() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        page(desk, "We take no more applications from you for now.");
+        desk.end(Claim::Stopped(ApplyStop::CompanyLimit, String::new()))
+            .unwrap();
+    });
+    let first = world.add("globex", "a");
+    let second = world.add("globex", "b");
+    let other = world.add("initech", "c");
+    world.run();
+    assert_eq!(world.stop_of(&other), "company_limit");
+    assert_eq!(world.stop_of(&first), "company_limit");
+    assert_eq!(world.stop_of(&second), "company_limit");
+    assert_eq!(world.fake.ran.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn only_the_latest_five_stopped_pages_stay_open_and_one_notification_comes() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        page(desk, "Prove you are a person");
+        desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))
+            .unwrap();
+    });
+    let ids: Vec<_> = ["a", "b", "c", "d", "e", "f", "g"]
+        .iter()
+        .map(|c| world.add(c, "role"))
+        .collect();
+    world.run();
+    world.over(&ids[6]);
+    until(|| (!world.fake.told.lock().unwrap().is_empty()).then_some(()));
+    assert_eq!(*world.fake.told.lock().unwrap(), ["7 jobs wait for you."]);
+    let open: Vec<_> = ids
+        .iter()
+        .map(|id| world.job(id)["pageOpen"].as_bool().unwrap())
+        .collect();
+    assert_eq!(open, [false, false, true, true, true, true, true]);
+    assert_eq!(*world.fake.closed.lock().unwrap(), ["apply-j1", "apply-j2"]);
+}
+
+#[test]
+fn a_posting_already_here_is_refused_by_name() {
+    let world = World::ready();
+    let id = world.add("globex", "backend");
+    world.run();
+    world.over(&id);
+    let again = json!({"links": "see https://jobs.globex.example/roles/backend/apply?utm_source=x",
+        "review": false, "resume": null});
+    let error = world.try_act("add", again.clone()).unwrap_err();
+    assert_eq!(error.message, "Already here: backend at globex.");
+    // Removing it does not let it be sent a second time.
+    world.act("remove", json!({"id": id}));
+    assert!(world.try_act("add", again).is_err());
+}
+
+#[test]
+fn a_job_to_review_waits_and_is_sent_when_told() {
+    let world = World::ready();
+    world.attempt(|brief, desk, _| {
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        if desk.click(form, "Submit", true).unwrap() == Gate::Go {
+            assert!(brief.approved);
+            page(desk, WORDS);
+            desk.end(Claim::Applied(WORDS.into())).unwrap();
+        } else {
+            desk.end(Claim::Stopped(ApplyStop::Review, String::new()))
+                .unwrap();
+        }
+    });
+    let link = "https://jobs.globex.example/roles/a";
+    world.act("add", json!({"links": link, "review": true, "resume": null}));
+    world.run();
+    assert_eq!(world.stop_of("j1"), "review");
+    world.act("send", json!({"id": "j1"}));
+    until(|| (world.job("j1")["row"]["state"] == "applied").then_some(()));
+}
+
+#[test]
+fn what_the_user_ends_can_be_taken_back_after_a_restart() {
+    let mut world = World::ready();
+    let id = world.add("globex", "a");
+    for name in ["mark_applied", "not_applying", "remove"] {
+        let before = world.query("list", Value::Null);
+        let outcome = world.act(name, json!({"id": id}));
+        assert_ne!(world.query("list", Value::Null), before, "{name}");
+        world.restart();
+        world.call("undo", json!({"undo": outcome["undo"]})).unwrap();
+        assert_eq!(world.query("list", Value::Null), before, "{name}");
+    }
+    let facts = world.query("profile", Value::Null)["facts"].clone();
+    let outcome = world.fact("Notice period", "90 days");
+    world.restart();
+    world.call("undo", json!({"undo": outcome["undo"]})).unwrap();
+    assert_eq!(world.query("profile", Value::Null)["facts"], facts);
+}
+
+const IMPORT: &str = r#"{"facts": [{"name": "Full name", "value": "Sam Rivers", "group": "g",
+    "company": null, "wordings": ["Your name"]},
+    {"name": "Experience", "value": "1.5 years. Whole numbers only: 1", "group": "Work"}],
+    "gaps": ["Marital status"], "conflicts": [{"name": "Experience", "values": ["1", "1.5"]}],
+    "limits": {"maxYears": 3, "places": ["India"], "remote": true, "graduationYear": 2025},
+    "signUp": {"email": "sam@example.com", "password": "Zebra@secret-77"},
+    "logins": [{"site": "jobs.globex.example", "company": null, "username": "sam@example.com",
+        "password": "Zebra@secret-77", "google": false}]}"#;
+
+#[test]
+fn an_import_waits_until_accepted_and_no_password_leaves() {
+    let world = World::empty();
+    world.act("import", json!({"text": IMPORT}));
+    let profile = world.query("profile", Value::Null);
+    assert_eq!(profile["importWaiting"], true);
+    assert_eq!(profile["facts"], json!([]));
+    let list = world.query("list", Value::Null);
+    assert_eq!(list["missing"], json!(["profile", "resume", "import"]));
+    let outcome = world.act("import_accept", Value::Null);
+    let profile = world.query("profile", Value::Null);
+    assert_eq!(profile["importWaiting"], false);
+    assert_eq!(profile["facts"][1]["value"], "1.5 years. Whole numbers only: 1");
+    assert_eq!(profile["signUp"], true);
+    assert_eq!(profile["logins"][0]["site"], "jobs.globex.example");
+    assert!(!profile.to_string().contains(PASSWORD));
+    world.call("undo", json!({"undo": outcome["undo"]})).unwrap();
+    let profile = world.query("profile", Value::Null);
+    assert_eq!(profile["facts"], json!([]));
+    assert_eq!(profile["logins"], json!([]));
+    let bad = world.try_act("import", json!({"text": format!("[\"{PASSWORD}\"]")}));
+    assert!(!format!("{bad:?}").contains(PASSWORD));
+}
+
+#[test]
+fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
+    let world = World::ready();
+    world.act("import", json!({"text": IMPORT}));
+    world.act("import_accept", Value::Null);
+    world.attempt(|_, desk, _| {
+        let login = desk.login("https://jobs.globex.example/signin").unwrap();
+        let new = desk
+            .new_login("https://careers.globex.example/join", 16)
+            .unwrap();
+        assert_eq!(new.password.as_deref(), Some("ZebraZeb@secret-77"));
+        let form = page(desk, "page-text-marker");
+        desk.answer(form, vec![ask("Nickname", Some(SECRET), ApplyBasis::Default)])
+            .unwrap();
+        desk.step(
+            &format!("Typed {SECRET} and {}", login.password.unwrap()),
+            false,
+        );
+        desk.end(Claim::Stopped(ApplyStop::Trouble, format!("saw {SECRET}")))
+            .unwrap();
+    });
+    let id = world.add("globex", "a");
+    world.run();
+    let job = world.over(&id);
+    let steps = job["steps"].to_string();
+    assert!(!steps.contains(SECRET) && !steps.contains(PASSWORD), "{steps}");
+    let list = world.query("list", Value::Null).to_string();
+    assert!(!list.contains(SECRET) && !list.contains("page-text-marker"));
+    assert!(!list.contains("8 years of experience"));
+    let activity = world.call("activity_page", Value::Null).unwrap().to_string();
+    for secret in [SECRET, PASSWORD, "page-text-marker"] {
+        assert!(!activity.contains(secret), "{activity}");
+    }
+}
+
+#[test]
+fn lists_are_paged_and_nothing_runs_until_there_is_what_it_takes() {
+    let world = World::empty();
+    let links: Vec<_> = (0..60)
+        .map(|n| format!("https://jobs.c{n}.example/roles/a"))
+        .collect();
+    world.act(
+        "add",
+        json!({"links": links.join("\n"), "review": false, "resume": null}),
+    );
+    let first = world.query("list", Value::Null);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 50);
+    assert_eq!(first["queued"], 60);
+    assert_eq!(first["held"], "Add your profile first.");
+    let second = world.query("list", json!({"before": first["next"]}));
+    assert_eq!(second["rows"].as_array().unwrap().len(), 10);
+    assert_eq!(second["next"], Value::Null);
+    assert!(world.fake.ran.lock().unwrap().is_empty());
+    let error = world.try_act("add", json!({"links": "no", "review": false, "resume": null}));
+    assert_eq!(error.unwrap_err().code, ErrorCode::Validation);
+    let pdf = json!({"name": "x", "about": "", "data": STANDARD.encode("hello")});
+    assert_eq!(
+        world.try_act("resume_add", pdf).unwrap_err().message,
+        "That file is not a PDF."
+    );
+    let pdf = json!({"name": "x", "about": "", "data": STANDARD.encode("%PDF-1.4\n")});
+    assert_eq!(
+        world.try_act("resume_add", pdf).unwrap_err().message,
+        "That PDF has no text that can be read."
+    );
+}
+
+#[test]
+fn a_slow_browser_holds_no_lock() {
+    let world = World::ready();
+    let there = holding(&world, false);
+    let id = world.add("globex", "a");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    // Reading and acting go on while a session is under way.
+    assert_eq!(world.query("list", Value::Null)["running"], 1);
+    world.act("remove", json!({"id": id}));
+    until(|| (world.query("list", Value::Null)["running"] == 0).then_some(()));
+}
+
+/// The Sandbox's own browser: what an added link leads to is told by the words in it.
+#[cfg(feature = "invented")]
+#[test]
+fn an_added_invented_link_ends_as_its_words_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    };
+    let device = Device {
+        version: "0".into(),
+        sandbox: true,
+        device_name: "Test Mac".into(),
+        platform: Platform::Macos,
+        can_be_engine: true,
+        capabilities: std::collections::BTreeSet::new(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
+    };
+    let apply = Apply::new(Setup::invented(clock).pace(Duration::ZERO));
+    let engine = Engine::new(dir.path(), vec![Box::new(apply)], device).unwrap();
+    engine.sample_enable("apply").unwrap();
+    let world = World {
+        dir,
+        fake: World::empty().fake,
+        engine: Some(engine),
+    };
+    let list = world.query("list", Value::Null);
+    assert!(list["needsYou"].as_u64().unwrap() > 8);
+    assert_eq!(list["questions"], 3);
+    assert_eq!(list["missing"], json!([]));
+    let links = ["backend", "question", "captcha", "closed", "senior"]
+        .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
+    world.act(
+        "add",
+        json!({"links": links.join(" "), "review": false, "resume": null}),
+    );
+    until(|| (world.query("list", Value::Null)["queued"] == 0).then_some(()));
+    until(|| (world.query("list", Value::Null)["running"] == 0).then_some(()));
+    let rows = world.query("list", Value::Null)["rows"].clone();
+    let stop = |word: &str| {
+        let row = rows.as_array().unwrap().iter().find(|r| {
+            r["site"] == format!("jobs.newco-{word}.example")
+        });
+        row.map(|r| (r["state"].clone(), r["stop"].clone())).unwrap()
+    };
+    assert_eq!(stop("backend"), (json!("applied"), Value::Null));
+    assert_eq!(stop("question"), (json!("stopped"), json!("questions")));
+    assert_eq!(stop("captcha"), (json!("stopped"), json!("captcha")));
+    assert_eq!(stop("closed"), (json!("stopped"), json!("closed")));
+    assert_eq!(stop("senior"), (json!("stopped"), json!("not_eligible")));
+}

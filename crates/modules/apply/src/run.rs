@@ -1,0 +1,806 @@
+//! One start of Auto Apply: the open database, the queue and the one job that runs.
+//!
+//! The database and the memory share one lock. No [`Reach`] call, nothing slow and nothing of the
+//! engine happens while it is held. Stopping closes the database, so a session still under way can
+//! write nothing afterwards: what it leaves behind is recovered at the next start, exactly as after
+//! a crash.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use rusqlite::Connection;
+use talaria_core::{AppError, ItemRef, ModuleContext, Note};
+
+use crate::desk::SessionDesk;
+use crate::logins::Vault;
+use crate::posting;
+use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::setup::Setup;
+use crate::store::{self, Event, Job};
+use crate::types::{ApplyMissing, ApplyState, ApplyStop};
+
+/// The most jobs at one company that wait before the user picks.
+const RIVALS: usize = 3;
+/// The most stopped pages left open in the browser.
+const OPEN_PAGES: usize = 5;
+/// How often what is missing is looked for again.
+const LOOK: Duration = Duration::from_secs(20);
+
+#[derive(Default)]
+pub(crate) struct Memory {
+    /// The job that runs, and the way to stop it.
+    pub running: Option<(i64, Halt)>,
+    /// What the browser and AI lack; `None` until it was looked for.
+    pub lacks: Option<Vec<ApplyMissing>>,
+    /// Places in the browser to close.
+    pub closing: Vec<String>,
+    /// What to keep in Activity once the lock is let go.
+    notes: Vec<Note>,
+}
+
+struct State {
+    db: Option<Connection>,
+    memory: Memory,
+}
+
+pub(crate) struct Run {
+    pub setup: Setup,
+    pub ctx: ModuleContext,
+    pub reach: Arc<dyn Reach>,
+    state: Mutex<State>,
+    rung: Mutex<u64>,
+    bell: Condvar,
+    stopped: AtomicBool,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn unreadable(e: rusqlite::Error) -> AppError {
+    AppError::io("Auto Apply could not read or keep what it holds.", e)
+}
+
+pub(crate) fn vault_failed(e: std::io::Error) -> AppError {
+    AppError::io("The saved sign-ins could not be read or kept.", e)
+}
+
+/// Keeps in Activity, once the lock is let go, that a job was applied to or stopped.
+fn note(memory: &mut Memory, job: &Job, title: &str, detail: String) {
+    memory.notes.push(Note {
+        kind: "apply".into(),
+        title: title.into(),
+        detail,
+        item: Some(ItemRef::new("apply", &job.key())),
+        failed: false,
+    });
+}
+
+/// The line of a stopped job, in a few words.
+pub(crate) fn why(stop: ApplyStop) -> &'static str {
+    use ApplyStop as S;
+    match stop {
+        S::Questions => "Has questions for you",
+        S::Review => "Ready for you to look at",
+        S::Captcha => "Asks for a captcha",
+        S::Code => "Asks for a code from your mail",
+        S::Unclear => "Sent, but nothing confirms it",
+        S::Stuck => "Could not get through the form",
+        S::Pick => "Several jobs at this company: pick",
+        S::Trouble => "Something outside the job got in the way",
+        S::Closed => "The posting is closed",
+        S::NotEligible => "Not for you by its rules",
+        S::CompanyLimit => "The company takes no more for now",
+        S::AlreadyApplied => "You have applied before",
+        S::NotApplying => "Not applying",
+    }
+}
+
+/// Closes pages beyond the latest few stopped ones.
+fn trim_pages(db: &Connection, memory: &mut Memory) -> rusqlite::Result<()> {
+    let mut open: Vec<Job> = store::jobs(db)?
+        .into_iter()
+        .filter(|j| j.page_open && j.state == ApplyState::Stopped)
+        .collect();
+    open.sort_by_key(|j| std::cmp::Reverse(j.stopped));
+    for mut job in open.into_iter().skip(OPEN_PAGES) {
+        job.page_open = false;
+        memory.closing.push(job.space());
+        store::save(db, &job)?;
+    }
+    Ok(())
+}
+
+/// Stops a job and keeps it.
+pub(crate) fn stop(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    stop: ApplyStop,
+    now: i64,
+) -> rusqlite::Result<()> {
+    job.state = ApplyState::Stopped;
+    job.stop = Some(stop);
+    job.why = String::new();
+    job.at = now;
+    job.stopped = store::number(db, "stops")? + 1;
+    store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
+    let seen = !store::record(db, job.id, &job.company)?.pages.is_empty();
+    job.page_open = seen && job.waits();
+    if seen && !job.page_open {
+        memory.closing.push(job.space());
+    }
+    if job.waits() {
+        store::set_meta(db, "tell", Some("1"))?;
+    }
+    store::save(db, job)?;
+    trim_pages(db, memory)
+}
+
+/// As [`stop`], for what Auto Apply did by itself: Activity says so.
+pub(crate) fn stopped_by_itself(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    kind: ApplyStop,
+    now: i64,
+) -> rusqlite::Result<()> {
+    stop(db, memory, job, kind, now)?;
+    note(
+        memory,
+        job,
+        "Stopped",
+        format!("{}. {}", job.about(), why(kind)),
+    );
+    Ok(())
+}
+
+pub(crate) fn applied(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    words: &str,
+    now: i64,
+) -> rusqlite::Result<()> {
+    job.state = ApplyState::Applied;
+    job.stop = None;
+    job.why = String::new();
+    job.at = now;
+    job.applied = Some(now);
+    job.confirmation = Some(words.into());
+    job.page_open = false;
+    memory.closing.push(job.space());
+    store::save(db, job)?;
+    note(memory, job, "Applied", job.about());
+    Ok(())
+}
+
+/// The company takes no more: its other queued jobs stop too.
+pub(crate) fn company_limit(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    now: i64,
+) -> rusqlite::Result<()> {
+    stopped_by_itself(db, memory, job, ApplyStop::CompanyLimit, now)?;
+    let company = job.company_key();
+    for mut other in store::jobs(db)? {
+        if other.id != job.id && other.state == ApplyState::Queued && other.company_key() == company
+        {
+            stopped_by_itself(db, memory, &mut other, ApplyStop::CompanyLimit, now)?;
+        }
+    }
+    Ok(())
+}
+
+/// More than a few jobs waiting at one company stop for the user to pick. Returns whether `job`
+/// was one of them.
+pub(crate) fn rivals(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &Job,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    let company = job.company_key();
+    if company.is_empty() || job.picked {
+        return Ok(false);
+    }
+    let waiting: Vec<Job> = store::jobs(db)?
+        .into_iter()
+        .filter(|j| j.company_key() == company)
+        .filter(|j| {
+            matches!(j.state, ApplyState::Queued | ApplyState::Running) || j.waits()
+        })
+        .collect();
+    if waiting.len() <= RIVALS {
+        return Ok(false);
+    }
+    let mut stopped = false;
+    for mut other in waiting {
+        let now_running = other.id == job.id;
+        if !other.picked && (other.state == ApplyState::Queued || now_running) {
+            stopped |= now_running;
+            stop(db, memory, &mut other, ApplyStop::Pick, now)?;
+        }
+    }
+    Ok(stopped)
+}
+
+/// What becomes of a job that was running when its session was lost: after a last click it is
+/// unclear, before one it is queued once more. It is never sent twice.
+pub(crate) fn recover(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    now: i64,
+) -> rusqlite::Result<()> {
+    if job.state != ApplyState::Running {
+        return Ok(());
+    }
+    if store::record(db, job.id, &job.company)?.clicked {
+        stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)
+    } else {
+        job.state = ApplyState::Queued;
+        store::save(db, job)
+    }
+}
+
+/// The sticking point of an attempt that did not get through: one fresh one, then it stops.
+pub(crate) fn stuck(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    why: &str,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let record = store::record(db, job.id, &job.company)?;
+    if record.clicked {
+        stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)
+    } else if !record.open.is_empty() {
+        stopped_by_itself(db, memory, job, ApplyStop::Questions, now)
+    } else if job.fresh {
+        stopped_by_itself(db, memory, job, ApplyStop::Stuck, now)
+    } else {
+        job.fresh = true;
+        job.state = ApplyState::Queued;
+        let at = record.pages.last().map_or("the posting", |(_, p)| &p.title);
+        job.before.push(format!("Stuck at {at}: {why}"));
+        // The fresh one starts from the posting.
+        memory.closing.push(job.space());
+        store::save(db, job)
+    }
+}
+
+/// Why a posting is not for the user, if it is not.
+fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
+    let page = squash(&posting.description);
+    // A sentence it quotes must be on the page, or the rule is ignored.
+    let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
+    if let (Some(max), Some((years, sentence))) = (limits.max_years, &posting.years)
+        && *years > max
+        && quoted(sentence)
+    {
+        return Some(sentence.clone());
+    }
+    if let (Some(year), Some((years, sentence))) = (limits.graduation_year, &posting.graduation)
+        && !years.is_empty()
+        && !years.contains(&year)
+        && quoted(sentence)
+    {
+        return Some(sentence.clone());
+    }
+    let place = posting.place.to_lowercase();
+    let here = limits.places.iter().any(|p| {
+        let p = p.trim().to_lowercase();
+        !p.is_empty() && (place.contains(&p) || p.contains(&place))
+    });
+    if !limits.places.is_empty() && !place.is_empty() && !here && !(posting.remote && limits.remote)
+    {
+        return Some(format!("The job is in {}.", posting.place));
+    }
+    None
+}
+
+/// Text as quotes are compared: one space, lower case.
+pub(crate) fn squash(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Keeps what was read of the posting. `true` when the job goes on to be filled.
+fn read_posting(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    posting: &Posting,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    job.read = true;
+    job.title.clone_from(&posting.title);
+    job.company.clone_from(&posting.company);
+    job.place.clone_from(&posting.place);
+    job.number.clone_from(&posting.number);
+    if !posting.address.is_empty() {
+        job.address = posting::address(&posting.address);
+    }
+    job.at = now;
+    store::set_description(db, job.id, &posting.description)?;
+    store::save(db, job)?;
+    if posting.closed {
+        stopped_by_itself(db, memory, job, ApplyStop::Closed, now)?;
+        return Ok(false);
+    }
+    let company = job.company_key();
+    let id = |j: &Job, company: &str| {
+        posting::same(
+            &posting::Id {
+                address: &job.address,
+                title: &job.title,
+                number: job.number.as_deref(),
+                company: &job.company_key(),
+            },
+            &posting::Id {
+                address: &j.address,
+                title: &j.title,
+                number: j.number.as_deref(),
+                company,
+            },
+        )
+    };
+    let twin = store::all_jobs(db)?.into_iter().find(|j| {
+        let sent = j.applied.is_some();
+        j.id != job.id
+            && (sent || !j.removed && j.id < job.id && j.read)
+            && id(j, &j.company_key())
+    });
+    if let Some(twin) = twin {
+        let kind = if twin.applied.is_some() {
+            ApplyStop::AlreadyApplied
+        } else {
+            ApplyStop::NotApplying
+        };
+        stopped_by_itself(db, memory, job, kind, now)?;
+        job.why = format!("The same posting as {}", twin.about());
+        store::save(db, job)?;
+        return Ok(false);
+    }
+    let limited = store::jobs(db)?.into_iter().any(|j| {
+        j.id != job.id && j.stop == Some(ApplyStop::CompanyLimit) && j.company_key() == company
+    });
+    if limited && !job.anyway && !job.picked {
+        stopped_by_itself(db, memory, job, ApplyStop::CompanyLimit, now)?;
+        return Ok(false);
+    }
+    if !job.anyway
+        && let Some(rule) = ruled_out(posting, &store::profile(db)?.limits)
+    {
+        job.rule = Some(rule);
+        stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
+        return Ok(false);
+    }
+    if rivals(db, memory, job, now)? {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// The resume to send: the one asked for, else the one whose "about" fits the title best.
+fn resume_for<'a>(
+    profile: &'a crate::profile::Profile,
+    job: &Job,
+) -> Option<&'a crate::profile::Resume> {
+    let title = squash(&job.title);
+    let fit = |r: &crate::profile::Resume| {
+        r.about
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 3 && title.contains(w))
+            .count()
+    };
+    profile
+        .resumes
+        .iter()
+        .find(|r| job.resume.as_ref() == Some(&r.id))
+        .or_else(|| {
+            profile
+                .resumes
+                .iter()
+                .max_by_key(|r| (fit(r), r.usual))
+        })
+}
+
+/// The job as the work needs it.
+fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
+    let profile = store::profile(db)?;
+    let record = store::record(db, job.id, &job.company)?;
+    let resume = resume_for(&profile, job);
+    Ok(Brief {
+        job: job.key(),
+        space: job.space(),
+        link: job.link.clone(),
+        title: job.title.clone(),
+        company: job.company.clone(),
+        description: store::description(db, job.id)?,
+        profile: profile.lines(&job.company),
+        resume: resume.map(|r| run.resume_file(&r.id)),
+        resume_text: resume.map(|r| r.text.clone()).unwrap_or_default(),
+        told: job.told.clone(),
+        before: job.before.clone(),
+        answered: record
+            .answers
+            .iter()
+            .filter(|(_, _, a)| !a.consent)
+            .map(|(_, _, a)| (a.question.clone(), a.value.clone()))
+            .collect(),
+        review: job.review,
+        approved: job.approved,
+        attempt: job.attempt,
+    })
+}
+
+/// What keeps the queue from running, apart from the user's pause.
+pub(crate) fn missing(db: &Connection, memory: &Memory) -> rusqlite::Result<Vec<ApplyMissing>> {
+    let profile = store::profile(db)?;
+    let mut missing = Vec::new();
+    if profile.facts.is_empty() {
+        missing.push(ApplyMissing::Profile);
+    }
+    if profile.resumes.is_empty() {
+        missing.push(ApplyMissing::Resume);
+    }
+    missing.extend(memory.lacks.clone().unwrap_or_default());
+    Ok(missing)
+}
+
+impl Run {
+    pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
+        let (db, damaged) = store::open(ctx.data_dir()).map_err(unreadable)?;
+        let reach = setup.reach(&ctx);
+        let run = Arc::new(Self {
+            setup,
+            ctx,
+            reach,
+            state: Mutex::new(State {
+                db: Some(db),
+                memory: Memory::default(),
+            }),
+            rung: Mutex::new(0),
+            bell: Condvar::new(),
+            stopped: AtomicBool::new(false),
+        });
+        // What was running when Talaria quit or crashed.
+        let now = run.now();
+        run.with(|db, memory| {
+            for mut job in store::jobs(db)? {
+                recover(db, memory, &mut job, now)?;
+            }
+            Ok(())
+        })?;
+        run.flush();
+        if damaged {
+            run.record(Note {
+                kind: "apply".into(),
+                title: "Auto Apply started afresh".into(),
+                detail: "What was held could not be read.".into(),
+                item: None,
+                failed: true,
+            });
+        }
+        Ok(run)
+    }
+
+    pub fn begin(self: &Arc<Self>) -> Result<(), AppError> {
+        let run = self.clone();
+        thread::Builder::new()
+            .name("talaria-apply".into())
+            .spawn(move || {
+                while !run.stopped() {
+                    let heard = *lock(&run.rung);
+                    // A fault must not leave the queue silently dead.
+                    let again = catch_unwind(AssertUnwindSafe(|| run.step()));
+                    if again.is_err() {
+                        run.broke();
+                    }
+                    if !matches!(again, Ok(true)) {
+                        run.sleep(heard);
+                    }
+                }
+            })
+            .map(drop)
+            .map_err(|e| AppError::io("Auto Apply could not start.", e))
+    }
+
+    /// Closes pages, looks for what is missing and runs the next job. `true` when it ran one.
+    fn step(self: &Arc<Self>) -> bool {
+        self.close_pages();
+        let lacks = self.reach.missing();
+        let changed = self.memory(|m| {
+            let changed = m.lacks.as_ref() != Some(&lacks);
+            m.lacks = Some(lacks);
+            changed
+        });
+        if matches!(changed, Ok(true)) {
+            self.changed();
+        }
+        if let Ok(Some((id, session, halt, brief, read))) = self.take() {
+            self.changed();
+            self.work(id, session, &halt, brief, read);
+            let _ = self.memory(|m| m.running = None);
+            self.changed();
+            true
+        } else {
+            self.tell();
+            false
+        }
+    }
+
+    /// Takes the next job off the queue, if one may run.
+    #[allow(clippy::type_complexity)]
+    fn take(&self) -> Result<Option<(i64, u32, Halt, Brief, bool)>, AppError> {
+        let now = self.now();
+        self.with(|db, memory| {
+            if store::meta(db, "paused")?.is_some() || !missing(db, memory)?.is_empty() {
+                return Ok(None);
+            }
+            let next = store::jobs(db)?
+                .into_iter()
+                .find(|j| j.state == ApplyState::Queued);
+            let Some(mut job) = next else {
+                return Ok(None);
+            };
+            job.state = ApplyState::Running;
+            job.stop = None;
+            job.attempt += 1;
+            job.at = now;
+            job.page_open = false;
+            store::save(db, &job)?;
+            store::add(db, job.id, now, &Event::Attempt)?;
+            let halt = Halt::default();
+            memory.running = Some((job.id, halt.clone()));
+            let brief = brief(self, db, &job)?;
+            Ok(Some((job.id, job.attempt, halt, brief, job.read)))
+        })
+    }
+
+    /// Does something to the job, if this session still runs it.
+    pub fn on_job<T>(
+        &self,
+        id: i64,
+        session: u32,
+        work: impl FnOnce(&Connection, &mut Memory, &mut Job) -> rusqlite::Result<T>,
+    ) -> Result<Option<T>, AppError> {
+        let found = self.with(|db, memory| {
+            let job = store::job(db, id)?.filter(|j| {
+                !j.removed && j.state == ApplyState::Running && j.attempt == session
+            });
+            job.map(|mut job| work(db, memory, &mut job)).transpose()
+        });
+        self.flush();
+        found
+    }
+
+    fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, mut brief: Brief, read: bool) {
+        let now = self.now();
+        if !read {
+            let posting = self.reach.read(&brief, halt);
+            if halt.halted() {
+                return;
+            }
+            let posting = match posting {
+                Ok(posting) => posting,
+                Err(e) => return self.trouble(id, session, &e),
+            };
+            let goes_on = self.on_job(id, session, |db, memory, job| {
+                if !read_posting(db, memory, job, &posting, now)? {
+                    return Ok(None);
+                }
+                crate::run::brief(self, db, job).map(Some)
+            });
+            let Ok(Some(Some(next))) = goes_on else {
+                return;
+            };
+            brief = next;
+            self.changed();
+        }
+        let desk = Arc::new(SessionDesk::new(self.clone(), id, session, &brief));
+        let result = self.reach.attempt(&brief, desk, halt);
+        if halt.halted() {
+            return;
+        }
+        match result {
+            Err(e) => self.trouble(id, session, &e),
+            // The session is over and said nothing.
+            Ok(()) => {
+                let now = self.now();
+                let _ = self.on_job(id, session, |db, memory, job| {
+                    stuck(db, memory, job, "the session ended without a word", now)
+                });
+            }
+        }
+    }
+
+    fn trouble(&self, id: i64, session: u32, error: &AppError) {
+        let now = self.now();
+        let _ = self.on_job(id, session, |db, memory, job| {
+            if store::record(db, job.id, &job.company)?.clicked {
+                return stopped_by_itself(db, memory, job, ApplyStop::Unclear, now);
+            }
+            stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;
+            job.why.clone_from(&error.message);
+            store::save(db, job)
+        });
+    }
+
+    fn broke(&self) {
+        let now = self.now();
+        let _ = self.with(|db, memory| {
+            if let Some((id, halt)) = memory.running.take() {
+                halt.halt();
+                if let Some(mut job) = store::job(db, id)? {
+                    if job.state == ApplyState::Running {
+                        stopped_by_itself(db, memory, &mut job, ApplyStop::Trouble, now)?;
+                    }
+                }
+            }
+            Ok(())
+        });
+        self.flush();
+        self.changed();
+    }
+
+    /// One notification, when nothing more can run and something waits.
+    fn tell(&self) {
+        let waiting = self.with(|db, memory| {
+            // Before the first look, nothing is known.
+            if store::meta(db, "tell")?.is_none() || memory.lacks.is_none() {
+                return Ok(0);
+            }
+            let held = store::meta(db, "paused")?.is_some() || !missing(db, memory)?.is_empty();
+            let jobs = store::jobs(db)?;
+            if !held && jobs.iter().any(|j| j.state == ApplyState::Queued) {
+                return Ok(0);
+            }
+            store::set_meta(db, "tell", None)?;
+            Ok(jobs.iter().filter(|j| j.waits()).count())
+        });
+        let line = match waiting {
+            Ok(1) => "1 job waits for you.".to_string(),
+            Ok(n) if n > 1 => format!("{n} jobs wait for you."),
+            _ => return,
+        };
+        (self.setup.tell)("Auto Apply", &line);
+    }
+
+    fn close_pages(&self) {
+        let closing = self.memory(|m| std::mem::take(&mut m.closing));
+        for space in closing.unwrap_or_default() {
+            self.reach.close(&space);
+        }
+    }
+
+    fn sleep(&self, heard: u64) {
+        let mut rung = lock(&self.rung);
+        while *rung == heard && !self.stopped() {
+            let (next, timeout) = self
+                .bell
+                .wait_timeout(rung, LOOK)
+                .unwrap_or_else(PoisonError::into_inner);
+            rung = next;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+    }
+
+    /// Wakes the queue: there is something to do.
+    pub fn ring(&self) {
+        *lock(&self.rung) += 1;
+        self.bell.notify_all();
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    /// Ends the queue without waiting for a session: the caller holds the module's lock. With the
+    /// database closed, under the same lock as every write, nothing is kept afterwards.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        {
+            let mut state = lock(&self.state);
+            if let Some((_, halt)) = state.memory.running.take() {
+                halt.halt();
+            }
+            state.db = None;
+            state.memory = Memory::default();
+        }
+        self.ring();
+    }
+
+    /// Does `work` on the database and the memory, in one transaction.
+    pub fn with<T>(
+        &self,
+        work: impl FnOnce(&Connection, &mut Memory) -> rusqlite::Result<T>,
+    ) -> Result<T, AppError> {
+        let mut state = lock(&self.state);
+        let State { db, memory } = &mut *state;
+        let Some(db) = db else {
+            return Err(AppError::validation("Auto Apply is turned off."));
+        };
+        let all = db.unchecked_transaction().map_err(unreadable)?;
+        let done = work(&all, memory).map_err(unreadable)?;
+        all.commit().map_err(unreadable)?;
+        Ok(done)
+    }
+
+    pub fn db<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, AppError> {
+        self.with(|db, _| work(db))
+    }
+
+    pub fn memory<T>(&self, work: impl FnOnce(&mut Memory) -> T) -> Result<T, AppError> {
+        self.with(|_, memory| Ok(work(memory)))
+    }
+
+    /// Records what was done, outside the lock.
+    pub fn flush(&self) {
+        let notes = self.memory(|m| std::mem::take(&mut m.notes));
+        for note in notes.unwrap_or_default() {
+            self.record(note);
+        }
+    }
+
+    fn record(&self, note: Note) {
+        if !self.stopped() {
+            // Without Activity there is nowhere to say so.
+            let _ = self.ctx.record(note);
+        }
+    }
+
+    pub fn changed(&self) {
+        if !self.stopped() {
+            self.ctx.changed();
+        }
+    }
+
+    pub fn now(&self) -> i64 {
+        (self.setup.clock.now)()
+    }
+
+    pub fn local(&self, seconds: i64) -> String {
+        (self.setup.clock.local)(seconds)
+    }
+
+    pub fn resume_file(&self, id: &str) -> std::path::PathBuf {
+        self.ctx.data_dir().join("resumes").join(format!("{id}.pdf"))
+    }
+
+    /// The sign-ins as they are.
+    pub fn sheet(&self) -> Result<Vault, AppError> {
+        let _held = lock(&self.state);
+        Vault::load(self.ctx.data_dir()).map_err(vault_failed)
+    }
+
+    /// The sign-ins. Read and written under the lock, so no change is lost.
+    pub fn vault<T>(
+        &self,
+        work: impl FnOnce(&mut Vault) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let state = lock(&self.state);
+        if state.db.is_none() {
+            return Err(AppError::validation("Auto Apply is turned off."));
+        }
+        let dir = self.ctx.data_dir();
+        let mut vault = Vault::load(dir).map_err(vault_failed)?;
+        let done = work(&mut vault)?;
+        vault.store(dir).map_err(vault_failed)?;
+        Ok(done)
+    }
+}
