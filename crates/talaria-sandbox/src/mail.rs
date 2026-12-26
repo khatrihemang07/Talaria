@@ -349,7 +349,12 @@ impl Mail {
     fn writing(&self, id: &str) -> Writing {
         // Asked first: without AI there is nothing to try again.
         let ready = matches!(&self.ctx, Some(ctx) if ctx.ai().ready().is_ok());
-        match held(&self.replies).get(id) {
+        let mut replies = held(&self.replies);
+        if !ready && let Some(asked) = replies.get_mut(id) {
+            // It says nothing about the connection chosen next.
+            asked.failed = None;
+        }
+        match replies.get(id) {
             Some(a) if a.running.is_some() => Writing::Busy,
             _ if !ready => Writing::Off,
             Some(Asked {

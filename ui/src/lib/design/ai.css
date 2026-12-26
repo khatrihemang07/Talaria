@@ -80,7 +80,8 @@
   color: var(--text2);
   cursor: default;
 }
-.group.marked {
+.group.marked,
+.group > .marked {
   background: var(--tint);
   box-shadow: 0 0 0 8px var(--tint);
 }
@@ -118,8 +119,8 @@ div.need {
 body.is-phone .pm .set:not(.col):not(.mrow) .l {
   min-width: 120px;
 }
-body.is-phone .pm select.field {
-  flex-basis: 100%;
+body.is-phone .pm .set > select.field {
+  flex: 1 1 100%;
 }
 /* A module waiting for AI: the way there, on its own line under the words. */
 .mrow:has(> .need) {

@@ -1,6 +1,6 @@
 /** Mail: a reply written by AI. */
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { renderApp, waitingList } from '../../test/render';
 
@@ -86,6 +86,36 @@ describe('a reply written by AI', () => {
     expect(app.field().value).toBe('First');
     await app.user.click(app.button('Use my text'));
     expect(app.field().value).toBe(MINE);
+  });
+
+  it('leaves the field to whoever is typing when the reply arrives', async () => {
+    const app = await reply({ mailAi: true });
+    await app.user.click(app.button('Write with AI'));
+    await waitFor(() => expect(app.button('Stop')).toBeTruthy());
+    await app.user.type(app.field(), 'first');
+    app.engine.wrote('m1', 'Machine words');
+    await waitFor(() => expect(app.button('Use the AI reply')).toBeTruthy());
+    await app.user.type(app.field(), ' second');
+    expect(app.field().value).toBe('first second');
+    await app.user.click(app.button('Use the AI reply'));
+    expect(app.field().value).toBe('Machine words');
+    await app.user.click(app.button('Use my text'));
+    expect(app.field().value).toBe('first second');
+  });
+
+  it('is as tall as the text it shows', async () => {
+    const tall = vi
+      .spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get')
+      .mockImplementation(function (this: HTMLTextAreaElement) {
+        return this.value.length;
+      });
+    const app = await reply({ mailAi: true });
+    await app.user.type(app.field(), MINE);
+    app.engine.wrote('m1', 'x'.repeat(200));
+    await waitFor(() => expect(app.field().style.height).toBe('202px'));
+    await app.user.click(app.button('Use my text'));
+    await waitFor(() => expect(app.field().style.height).toBe(`${MINE.length + 2}px`));
+    tall.mockRestore();
   });
 
   it('keeps an edited reply when asked for another', async () => {

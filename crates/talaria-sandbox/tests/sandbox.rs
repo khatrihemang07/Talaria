@@ -645,6 +645,9 @@ fn a_reply_that_cannot_be_written_says_why_and_can_be_asked_for_again() {
     let off = json!({"module": "mail", "choice": {"use": "off"}});
     call(&engine, "ai_module_set", off);
     assert_eq!(writing(&engine)["state"], "off", "nothing to try again");
+    let back = json!({"module": "mail", "choice": {"use": "default"}});
+    call(&engine, "ai_module_set", back);
+    assert_eq!(writing(&engine)["state"], "ready", "a fresh start");
 }
 
 #[test]

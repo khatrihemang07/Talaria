@@ -21,7 +21,12 @@
   let page = $state<HTMLElement>();
 
   onMount(() => {
-    void ai.load().then(() => {
+    void ai.load().then(async () => {
+      // A form left half filled is where the user was.
+      if (ai.form && !app.settingsMark) {
+        await tick();
+        page?.querySelector('[data-ai="form"]')?.scrollIntoView?.({ block: 'start' });
+      }
       if (ai.view?.tools && !app.offline) void ai.look();
     });
   });
@@ -105,21 +110,21 @@
       <h3>{SETTING.connections}</h3>
       {#each connections as c (c.id)}
         {#if ai.form?.id === c.id}
-          <div class="conn"><AiForm onsaved={(id) => focus(`edit-${id}`)} oncancel={cancel} onremove={() => remove(c)} /></div>
+          <div class="conn" data-ai="form"><AiForm onsaved={(id) => focus(`edit-${id}`)} oncancel={cancel} onremove={() => remove(c)} /></div>
         {:else}
           <AiConnectionCard connection={c} ontest={() => ai.test(c.id)} ondefault={() => makeDefault(c.id)} onedit={() => open(c)} />
         {/if}
       {:else}
         <p class="sub said">Modules can use AI once you add a connection. Talaria works without one.</p>
       {/each}
+      <div {@attach mark(SETTING.addConnection)}>
+        {#if ai.form && !ai.form.id}
+          <div class="conn" data-ai="form"><AiForm onsaved={(id) => focus(`test-${id}`)} oncancel={cancel} /></div>
+        {:else}
+          <div class="add"><button type="button" class="btn" data-ai="add" disabled={app.offline} onclick={() => open()}><Icon name="plus" />{SETTING.addConnection}</button></div>
+        {/if}
+      </div>
       {#if view.tools}<p class="sub said">Claude, Codex and Command Code can run commands on {engine} as you.</p>{/if}
-    </div>
-    <div class="group" {@attach mark(SETTING.addConnection)}>
-      {#if ai.form && !ai.form.id}
-        <div class="conn"><AiForm onsaved={(id) => focus(`test-${id}`)} oncancel={cancel} /></div>
-      {:else}
-        <div class="add"><button type="button" class="btn" data-ai="add" disabled={app.offline} onclick={() => open()}><Icon name="plus" />{SETTING.addConnection}</button></div>
-      {/if}
     </div>
     {#if view.modules.length}
       <div class="group pm" {@attach mark(SETTING.moduleAi)}>

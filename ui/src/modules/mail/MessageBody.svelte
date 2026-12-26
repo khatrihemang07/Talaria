@@ -3,7 +3,7 @@
   import { grow } from '../../shell/grow';
   import Segmented from '../../lib/design/Segmented.svelte';
   import { acts, type Message } from './adapter';
-  import { replyTo } from './reply';
+  import { KEEP_OWN, replyTo } from './reply';
 
   let { message, show, host }: { message: Message; show: boolean; host: BodyHost } = $props();
   const reply = $derived(replyTo(message, host.draft));
@@ -38,11 +38,21 @@
     }
   }
 
+  // Whoever types while a reply is written keeps the field; the reply is offered beside it.
+  function typed(value: string) {
+    if (busy && (!reply.byAi || reply.own === undefined)) {
+      host.setDraft(reply.ownKey, value);
+      host.setDraft(reply.choiceKey, KEEP_OWN);
+    } else host.setDraft(reply.key, value);
+  }
+
   function write() {
     const { own, ownKey, edited, tone, toneKey } = reply;
     // An edited AI reply is the user's own words by now.
     if (own === undefined && edited !== undefined) host.setDraft(ownKey, edited);
     host.setDraft(toneKey, tone);
+    // A reply asked for is shown when it comes.
+    if (host.draft(reply.choiceKey) === KEEP_OWN) host.setDraft(reply.choiceKey, undefined);
     host.run({
       label: 'Write with AI',
       stays: true,
@@ -93,7 +103,7 @@
       use:grow={reply.text}
       aria-invalid={host.problem?.field === field || undefined}
       oninput={(e) => {
-        host.setDraft(reply.key, e.currentTarget.value);
+        typed(e.currentTarget.value);
         host.clearProblem();
       }}
     ></textarea>
