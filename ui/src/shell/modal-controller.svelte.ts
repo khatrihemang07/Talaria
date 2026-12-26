@@ -177,6 +177,10 @@ export class ModalController {
       clearProblem: () => {
         this.problem = null;
       },
+      get off() {
+        const key = controller.key;
+        return controller.app.offline || (!!key && controller.app.locked(refOf(key).module));
+      },
       get keyHints() {
         return controller.app.keyHints;
       },

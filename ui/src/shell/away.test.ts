@@ -51,6 +51,16 @@ describe('a Mac that stops answering', () => {
     expect(panes.getByRole('radio', { name: 'Dusk' }).hasAttribute('disabled')).toBe(true);
   });
 
+  it('turns off choosing a payment’s category', async () => {
+    const { user, engine } = await phone({ payment: true });
+    await go(user, 'Transactions');
+    await user.click(screen.getByRole('button', { name: /Corner Shop/ }));
+    const chip = () => within(dialog('Corner Shop')).getByRole('button', { name: 'Eating out' });
+    expect(chip().hasAttribute('disabled')).toBe(false);
+    engine.stop();
+    await waitFor(() => expect(chip().hasAttribute('disabled')).toBe(true));
+  });
+
   it('is heard as soon as the stream goes quiet', async () => {
     const { engine } = await phone();
     engine.silence();
@@ -87,6 +97,34 @@ describe('a Mac that stops answering', () => {
     expect(screen.getByRole('heading', { name: 'Nothing saved for Mail' })).toBeTruthy();
     expect(screen.queryByText('Your inbox is empty')).toBeNull();
     expect(screen.queryByText('0 unread')).toBeNull();
+  });
+
+  it('speaks of the Mac and Tailscale to a browser with nothing to show', async () => {
+    const engine = fakeEngine({ device: { ...PHONE, platform: 'web' } });
+    engine.drop();
+    await renderApp({}, 800, engine);
+    expect(screen.getByRole('heading', { name: 'Your Mac is not answering' })).toBeTruthy();
+    expect(
+      screen.getByText(/awake, that Talaria is open on it and that Tailscale is on/),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain('on this network');
+  });
+
+  it('turns off editing Home’s figures', async () => {
+    const { user, engine } = await renderApp({ device: PHONE }, 1440);
+    engine.stop();
+    await waitFor(() => expect(banner()).toBeTruthy());
+    expect(disabled('Edit figures')).toBe(true);
+    expect(disabled('Hide figures')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const panes = within(dialog('Settings'));
+    await user.click(panes.getByRole('button', { name: 'Appearance' }));
+    for (const control of [
+      ...panes.getAllByRole('button', { name: /^Move / }),
+      ...panes.getAllByRole('switch', { name: /^Show / }),
+    ]) {
+      expect(control.hasAttribute('disabled')).toBe(true);
+    }
   });
 
   it('has nothing to show where nothing was saved', async () => {

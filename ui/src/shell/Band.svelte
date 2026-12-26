@@ -159,7 +159,7 @@
       {/if}
       <div class="tools">
         {#if showFigures}
-          <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" onclick={() => app.setFiguresCollapsed(false)}>
+          <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" disabled={app.offline} onclick={() => app.setFiguresCollapsed(false)}>
             <Icon name="panel" />
           </button>
         {/if}

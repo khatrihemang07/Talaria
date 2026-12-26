@@ -138,6 +138,12 @@ export function browserTransport(
         throw unreachable;
       }
       const answer = response.ok ? await response.json().catch(() => null) : null;
+      // Only an answer, or no such page, says this is not the Mac's link. A proxy with nothing
+      // behind it says neither.
+      if (!response.ok && response.status !== 404) {
+        found = null;
+        throw unreachable;
+      }
       if (answer?.product === 'talaria') engineName = answer.name;
       else if (__SANDBOX__)
         dev = httpTransport(fetcher as (i: string, n: RequestInit) => Promise<Response>);
@@ -175,6 +181,8 @@ export function browserTransport(
       });
     })();
     await ready;
+    // Listening that could not start while nothing answered starts now.
+    listen();
   }
 
   const info = (): DeviceInfo => ({
@@ -310,7 +318,10 @@ export function browserTransport(
 
   return {
     async device() {
-      await settled();
+      // A Mac that does not answer changes nothing about what this browser is.
+      await settled().catch((error) => {
+        if (error !== unreachable) throw error;
+      });
       return dev ? dev.device() : info();
     },
     send,

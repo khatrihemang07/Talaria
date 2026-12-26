@@ -13,10 +13,10 @@
 
 <div class="panel" class:across class:editing role="complementary" aria-label="Figures">
   <div class="phead">
-    <button type="button" class="ibtn" data-f="editfigs" aria-label={editing ? 'Done editing figures' : 'Edit figures'} onclick={() => (app.editingFigures = !editing)}>
+    <button type="button" class="ibtn" data-f="editfigs" disabled={app.offline} aria-label={editing ? 'Done editing figures' : 'Edit figures'} onclick={() => (app.editingFigures = !editing)}>
       {editing ? 'Done' : 'Edit'}
     </button>
-    <button type="button" class="ibtn" data-f="hidefigs" aria-label="Hide figures" title="Hide figures" onclick={() => app.setFiguresCollapsed(true)}>
+    <button type="button" class="ibtn" data-f="hidefigs" disabled={app.offline} aria-label="Hide figures" title="Hide figures" onclick={() => app.setFiguresCollapsed(true)}>
       <Icon name="panel" />
     </button>
   </div>

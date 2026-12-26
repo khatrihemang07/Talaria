@@ -206,6 +206,24 @@ describe('the browser client', () => {
     stop();
   });
 
+  it('is still a companion when the Mac answers nothing at first, and listens once it does', async () => {
+    const mac = server();
+    let up = false;
+    // Tailscale with nothing behind it answers 502.
+    const transport = browserTransport(async (url, init) =>
+      up ? mac.fetcher(url, init) : new Response('', { status: 502 }),
+    );
+    const stop = transport.subscribe(() => {});
+    await expect(transport.device()).resolves.toMatchObject({ platform: 'web', role: 'companion' });
+    await expect(transport.send('engine_info', null)).rejects.toMatchObject({
+      code: 'unreachable',
+    });
+    up = true;
+    await transport.send('home', null);
+    expect(mac.calls.some((c) => c.url === '/changes')).toBe(true);
+    stop();
+  });
+
   it('works as the dev server’s client where there is no /hello', async () => {
     const calls: string[] = [];
     const transport = browserTransport(async (url) => {

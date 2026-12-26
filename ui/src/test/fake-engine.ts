@@ -59,6 +59,8 @@ export type FakeOptions = {
   failed?: { id: 'mail' | 'money'; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
+  /** One payment with no category yet. */
+  payment?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -292,7 +294,24 @@ export function fakeEngine(options: FakeOptions = {}) {
           const mails = messages.filter((m) => !gone.has(m.id));
           return { unread: mails.length, account: 'sam@example.com', mails };
         }
-        return { month: 'December', limit: 100, spent: 0, categories: [], payments: [] };
+        return {
+          month: 'December',
+          limit: 100,
+          spent: 0,
+          categories: options.payment ? [{ name: 'Eating out', total: 0 }] : [],
+          payments: options.payment
+            ? [
+                {
+                  id: 't1',
+                  payee: 'Corner Shop',
+                  amount: 3,
+                  category: null,
+                  suggest: null,
+                  at: 'Today',
+                },
+              ]
+            : [],
+        };
       case 'module_settings_get':
       case 'module_setting_set': {
         const q = p as unknown as { key?: string; value?: string };

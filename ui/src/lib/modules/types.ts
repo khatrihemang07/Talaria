@@ -83,6 +83,8 @@ export type BodyHost = {
   notify(message: string, undo?: () => void): void;
   problem: Problem | null;
   clearProblem(): void;
+  /** Changes are off: the Mac is away, or this device is behind it. */
+  off: boolean;
   /** Show the J K style number hints. */
   keyHints: boolean;
 };
