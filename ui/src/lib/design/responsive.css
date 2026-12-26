@@ -415,7 +415,8 @@ body.is-phone #tabs {
   color: var(--on-accent);
   font-size: calc(12px * var(--chrome-scale, 1));
   font-weight: 700;
-  line-height: 17px;
+  /* Not in pixels: Android scales those with its text size a second time. */
+  line-height: 1.4;
   text-align: center;
 }
 #tabs svg {
@@ -767,7 +768,6 @@ body.is-phone .pagebody {
 }
 body.is-phone .settings .seg {
   display: flex;
-  flex: 1 0 100%;
   align-self: stretch;
 }
 body.is-phone .settings .seg button {
@@ -778,6 +778,12 @@ body.is-phone .set {
   position: relative;
   min-height: 58px;
   flex-wrap: wrap;
+}
+body.is-phone .set.col {
+  flex-wrap: nowrap;
+}
+body.is-phone .set:not(.col) > .seg {
+  flex: 1 0 100%;
 }
 body.is-phone .set:not(.col):not(.mrow) .l {
   min-width: 140px;
