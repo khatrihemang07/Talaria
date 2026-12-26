@@ -175,7 +175,11 @@ impl Link {
             config,
         });
         inner.reconcile(&mut inner.state());
-        inner.refresh_browser(false);
+        // Tailscale can take a while to answer; the app does not wait for it to open.
+        let browsers = inner.clone();
+        inner
+            .handle
+            .spawn_blocking(move || browsers.refresh_browser(false));
         Ok(Arc::new(Self {
             inner,
             runtime: Some(runtime),
@@ -193,10 +197,10 @@ impl Link {
         self.inner.dispatch(caller, method, params)
     }
 
-    /// What the Android QR code holds while one shows, for hosts that pair without a camera.
-    /// It carries the secret: show it, never keep or log it.
+    /// What the QR code holds while one shows, for pairing without a camera. It carries the
+    /// secret: show it, never keep or log it.
     pub fn pairing_link(&self) -> Option<String> {
-        self.inner.pairing_link(&self.inner.state())
+        self.inner.pairing_text(&self.inner.state())
     }
 
     /// The host calls this from the engine's change listener.
@@ -401,7 +405,11 @@ impl Inner {
                 .and_then(|l| serve::listen(self, l, Kind::Browser))
                 .ok_or(BrowserState::Failed)?;
             let port = listening.port;
-            self.state().browser = Some(listening);
+            let mut state = self.state();
+            if state.stopped {
+                return Err(BrowserState::Off);
+            }
+            state.browser = Some(listening);
             port
         };
         tail::serve(self.config.tailscale.as_ref(), self.config.https_port, port)
@@ -601,18 +609,23 @@ impl Inner {
         Ok(())
     }
 
-    fn pairing_link(&self, state: &State) -> Option<String> {
-        let showing = state.code.current_for(DeviceKind::Android)?;
-        Some(
-            link::PairLink {
+    fn pairing_text(&self, state: &State) -> Option<String> {
+        let showing = state.code.current()?;
+        let secret = showing.secret.clone();
+        Some(match showing.kind {
+            DeviceKind::Android => link::PairLink {
                 sandbox: self.config.sandbox,
                 key: self.identity.public_key(),
                 port: self.app_port(state),
                 addresses: self.config.addresses.current(),
-                secret: showing.secret.clone(),
+                secret,
             }
             .write(),
-        )
+            DeviceKind::Browser => {
+                let host = self.browser_host(state.browser_name.as_deref()?);
+                format!("https://{host}/pair#{secret}")
+            }
+        })
     }
 
     fn view(&self, caller: &Caller) -> DevicesView {
@@ -636,24 +649,20 @@ impl Inner {
             .map(|name| self.browser_host(name));
         let pairing = state.code.current().and_then(|showing| {
             let port = self.app_port(&state);
-            let (address, text) = match showing.kind {
+            let address = match showing.kind {
                 DeviceKind::Android => {
                     let first = self.config.addresses.current().into_iter().next()?;
                     // The port is typed only when it is not the one the phone assumes.
                     let plain = Address::parse(&first).is_ok_and(|a| a.port().is_none());
-                    let address = if plain && port != wire::app_port(self.config.sandbox) {
+                    if plain && port != wire::app_port(self.config.sandbox) {
                         format!("{first}:{port}")
                     } else {
                         first
-                    };
-                    (address, self.pairing_link(&state)?)
+                    }
                 }
-                DeviceKind::Browser => {
-                    let address = format!("https://{}/pair", browser_host.as_deref()?);
-                    let text = format!("{address}#{}", showing.secret);
-                    (address, text)
-                }
+                DeviceKind::Browser => format!("https://{}/pair", browser_host.as_deref()?),
             };
+            let text = self.pairing_text(&state)?;
             let (qr, qr_size) = qr::path(&text)?;
             let left = showing.ends.saturating_duration_since(Instant::now());
             Some(PairingCode {
