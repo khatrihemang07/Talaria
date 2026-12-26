@@ -248,3 +248,18 @@ body.is-phone .head.stacked .tools {
   top: 8px;
   min-height: 0;
 }
+
+/* Empty states read on the same edge as what is above them. */
+.sbody .quiet {
+  padding-left: 0;
+}
+.snav .quiet {
+  padding-left: 10px;
+}
+.results .quiet {
+  padding-left: 12px;
+}
+/* Where the engine knows it (newer than Chrome 111), no word is left alone on a line. */
+.empty p {
+  text-wrap: pretty;
+}

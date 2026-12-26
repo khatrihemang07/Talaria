@@ -10,10 +10,11 @@ export async function renderApp(
   width = 1440,
   /** Pass an engine from an earlier render to start again with what it remembers. */
   engine = fakeEngine(options),
+  screens = registry,
 ) {
   window.innerWidth = width;
   const user = userEvent.setup();
-  const view = render(App, { client: createClient(engine.transport), registry });
+  const view = render(App, { client: createClient(engine.transport), registry: screens });
   await screen.findByRole('heading', {
     level: 1,
     name: /December|Talaria/,

@@ -50,13 +50,13 @@ function findRole({ drafts }: ItemContext): ItemView {
   };
 }
 
-function application(a: Application | ApplicationDetail, { drafts }: ItemContext): ItemView {
+function application(a: Application | ApplicationDetail, { drafts, isOn }: ItemContext): ItemView {
   const prepared = a.status === 'needs_approval' && 'match' in a ? a : null;
   const key = `apply:note:${a.id}`;
   const base = {
     title: `${a.role} at ${a.company}`,
     name: a.company,
-    body: { component: ApplicationBody, props: { application: a } },
+    body: { component: ApplicationBody, props: { application: a, mailOn: isOn('mail') } },
   };
   if (!prepared) {
     return {

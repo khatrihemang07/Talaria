@@ -119,6 +119,8 @@ export type UiModule<Data = unknown> = {
   tint: Tint;
   /** Which of the chart colours 1 to 4 its figure's segments take, in order. */
   figureColours?: number[];
+  /** Keys that work on this module's items, listed under Shortcuts while it is on. */
+  shortcuts?: [what: string, keys: string][];
   /** A figure's words on a phone's small card, where the module's name is not shown. */
   miniLabel?: (figure: Figure) => string;
   /** An example shown under a setting, given the current values. */

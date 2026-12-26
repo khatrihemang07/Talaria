@@ -217,7 +217,14 @@ body.is-mini .foot .sample {
   flex: none;
   min-height: 92px;
   overflow: hidden;
-  padding: 0 6px;
+}
+/* The scroll gutter's width is the engine's to choose, so the header asks for the same one. */
+.gutter {
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+}
+body.is-phone .gutter {
+  scrollbar-gutter: auto;
 }
 body.is-anim .band {
   transition: min-height 0.24s var(--ease);

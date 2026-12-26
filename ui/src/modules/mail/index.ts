@@ -110,6 +110,7 @@ export const mail = defineModule<MailData>({
   id: 'mail',
   icon: 'mail',
   tint: 'mail',
+  shortcuts: [['Archive mail', 'E']],
   miniLabel: (figure) => `${figure.unit} mail`,
   settingExample: (key, value) =>
     key === 'tone'

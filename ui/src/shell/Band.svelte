@@ -105,6 +105,7 @@
 
 <div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region>
   <Landscape {width} {height} {low} {high} {from} {phone} />
+  <div class="gutter" data-tauri-drag-region>
   <div class="bin" data-tauri-drag-region>
     <header class="head" class:stacked data-tauri-drag-region>
       <h1>{title}</h1>
@@ -144,4 +145,5 @@
       {/if}
     </header>
   </div>
+</div>
 </div>
