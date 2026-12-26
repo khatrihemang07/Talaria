@@ -611,7 +611,7 @@ pub struct UndoToken {
 }
 
 /// The result of changing something.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct Outcome {
     /// What happened, for the user.
     pub message: String,

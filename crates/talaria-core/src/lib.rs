@@ -1,5 +1,6 @@
 //! Talaria's engine. It knows nothing about Tauri: hosts call [`api::dispatch`].
 
+mod activity;
 pub mod api;
 pub mod bindings;
 mod contracts;

@@ -151,8 +151,8 @@ fn home_shows_the_approved_sample_day() {
         "Interview slot with Priya Raman"
     );
     assert_eq!(
-        each(&home["activity"], "when"),
-        ["24 Dec", "23 Dec", "18 Dec"]
+        each(&home["activity"], "at"),
+        ["2026-12-24T18:40", "2026-12-23T11:30", "2026-12-18T16:05"]
     );
 }
 
@@ -212,7 +212,12 @@ fn replying_names_the_interview_time_and_can_be_undone() {
         assert_eq!(after["activity"][0]["undo"], outcome["undo"]);
         undo(&engine, &outcome);
         assert_eq!(snapshot(&engine), before);
-        let twice = api::dispatch(&engine, &Caller::here(&engine), "undo", json!({"undo": outcome["undo"]}));
+        let twice = api::dispatch(
+            &engine,
+            &Caller::here(&engine),
+            "undo",
+            json!({"undo": outcome["undo"]}),
+        );
         assert_eq!(twice.unwrap_err().code, ErrorCode::NotFound);
     }
 }
@@ -258,7 +263,9 @@ fn every_other_action_takes_effect_and_can_be_undone() {
         );
         undo(&engine, &outcome);
         assert_eq!(snapshot(&engine), before, "{module} {name}");
-        assert_eq!(home(&engine)["activity"].as_array().unwrap().len(), 3);
+        let newest = home(&engine)["activity"][0].clone();
+        assert_eq!(newest["undo"], Value::Null, "{module} {name}");
+        assert_eq!(newest["undoneAt"], "2026-12-26T10:20", "{module} {name}");
     }
 }
 
@@ -335,7 +342,12 @@ fn the_monthly_limit_is_a_checked_setting() {
     let engine = open(dir.path());
     let set = |v: &str| {
         let params = json!({"id": "money", "key": "limit", "value": v});
-        api::dispatch(&engine, &Caller::here(&engine), "module_setting_set", params)
+        api::dispatch(
+            &engine,
+            &Caller::here(&engine),
+            "module_setting_set",
+            params,
+        )
     };
     assert_eq!(set("lots").unwrap_err().code, ErrorCode::Validation);
     assert_eq!(set("0").unwrap_err().code, ErrorCode::Validation);
@@ -458,7 +470,13 @@ fn amounts_are_bounded_and_written_plainly() {
 
     let limit = |value: &str| {
         let params = json!({"id": "money", "key": "limit", "value": value});
-        api::dispatch(&engine, &Caller::here(&engine), "module_setting_set", params).map_err(|e| e.message)
+        api::dispatch(
+            &engine,
+            &Caller::here(&engine),
+            "module_setting_set",
+            params,
+        )
+        .map_err(|e| e.message)
     };
     for text in ["1e3", "abc", "12.345", "inf"] {
         assert_eq!(
@@ -483,6 +501,64 @@ fn a_mail_account_cannot_be_emptied() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     let params = json!({"id": "mail", "key": "account", "value": "  "});
-    let refused = api::dispatch(&engine, &Caller::here(&engine), "module_setting_set", params).unwrap_err();
+    let refused = api::dispatch(
+        &engine,
+        &Caller::here(&engine),
+        "module_setting_set",
+        params,
+    )
+    .unwrap_err();
     assert_eq!(refused.message, "Enter the address of the mail account.");
+}
+
+/// The bytes of every Activity file.
+fn activity_files(dir: &Path) -> String {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().contains("activity."))
+        .map(|p| String::from_utf8_lossy(&std::fs::read(p).unwrap()).into_owned())
+        .collect()
+}
+
+#[test]
+fn a_reply_is_recorded_without_its_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let caller = Caller {
+        device_id: Some("d1".into()),
+        device: "Test Phone".into(),
+        request: Some("r1".into()),
+    };
+    let input = json!({"id": "m1", "text": "Tuesday at 14:00 suits the zebra."});
+    let params = json!({"module": "mail", "name": "reply", "input": input});
+    api::dispatch(&engine, &caller, "module_act", params).unwrap();
+    let signature = json!({"id": "mail", "key": "signature", "value": "Sam the giraffe"});
+    api::dispatch(&engine, &caller_2(), "module_setting_set", signature).unwrap();
+    let files = activity_files(dir.path());
+    assert!(files.contains("Priya Raman, Interview on Tuesday?"));
+    assert!(!files.contains("zebra"));
+    assert!(!files.contains("giraffe"));
+}
+
+fn caller_2() -> Caller {
+    Caller {
+        device_id: Some("d1".into()),
+        device: "Test Phone".into(),
+        request: Some("r2".into()),
+    }
+}
+
+#[test]
+fn sample_activity_starts_afresh_with_the_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    act(&engine, "mail", "archive", json!({"id": "m1"}));
+    drop(engine);
+    let again = open(dir.path());
+    let page = call(&again, "activity_page", Value::Null);
+    assert_eq!(
+        each(&page["entries"], "title"),
+        ["Corner Market", "Applied", "Interview"]
+    );
 }

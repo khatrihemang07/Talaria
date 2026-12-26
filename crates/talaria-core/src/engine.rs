@@ -1,7 +1,9 @@
 //! The engine owns the modules and the settings.
 //!
-//! Locking, the one rule: a module's own lock is taken first and the state lock only briefly inside
-//! it; the state lock is never held while calling a module or the change listener.
+//! Locking, the one rule: a module's own lock is taken first, and the state lock or the Activity
+//! lock only briefly inside it; neither is held while calling a module or the change listener, nor
+//! while taking the other. A change is stored in Activity before the module's lock is taken, so
+//! waiting for the same request number holds no lock, and is completed while it is held.
 
 use std::any::Any;
 use std::collections::BTreeSet;
@@ -12,16 +14,25 @@ use std::{fs, io};
 
 use serde_json::{Map, Value};
 
-use crate::settings::{Store, merge_core, table_mut};
+use crate::activity::{self, Begin, Draft, Filter, Log};
 use crate::contracts;
+use crate::settings::{Store, merge_core, table_mut};
 use crate::{
-    ActivityPage, AppError, Caller, Change, CoreSettings, EngineInfo, EngineStatus, ErrorCode, Fresh, HomeView, Manifest,
-    Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note, Now, Outcome, Platform,
-    Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue, SettingValues,
-    UndoToken,
+    ActivityPage, AppError, Caller, Change, CoreSettings, EngineInfo, EngineStatus, ErrorCode,
+    Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note,
+    Now, Outcome, Platform, Prerequisite, PrerequisiteDef, SettingControl, SettingDef,
+    SettingValue, SettingValues, UndoToken,
 };
 
 const FRESH_LIMIT: usize = 3;
+const HOME_ACTIVITY: usize = 5;
+/// Settings that only lay out the window: not worth remembering.
+const LAYOUT: [&str; 4] = [
+    "sidebarWidth",
+    "sidebarCollapsed",
+    "figuresCollapsed",
+    "theme",
+];
 const TEXT_LIMIT: usize = 2000;
 
 /// What the host knows about the device it runs on.
@@ -164,38 +175,54 @@ impl Slot {
         &self,
         call: impl FnOnce(&mut dyn Module) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        self.with(|running| {
-            match &running.state {
-                ModuleState::On => {}
-                ModuleState::Off => {
-                    return Err(AppError::validation(format!(
-                        "{} is turned off.",
-                        self.manifest.name
-                    )));
-                }
-                ModuleState::Failed { reason } => {
-                    return Err(AppError::new(ErrorCode::ModuleFailed, reason.clone()));
-                }
+        self.call_then(call, |result| result)
+    }
+
+    /// As `call`, handing the result to `then` before the module's lock is let go.
+    fn call_then<T, U>(
+        &self,
+        call: impl FnOnce(&mut dyn Module) -> Result<T, AppError>,
+        then: impl FnOnce(Result<T, AppError>) -> U,
+    ) -> U {
+        self.with(|running| then(self.call_locked(running, call)))
+    }
+
+    fn call_locked<T>(
+        &self,
+        running: &mut Running,
+        call: impl FnOnce(&mut dyn Module) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        match &running.state {
+            ModuleState::On => {}
+            ModuleState::Off => {
+                return Err(AppError::validation(format!(
+                    "{} is turned off.",
+                    self.manifest.name
+                )));
             }
-            match self.contained(running, call) {
-                Err(e) if !e.is_callers() => {
-                    self.fail(running, e.message.clone());
-                    Err(AppError {
-                        code: ErrorCode::ModuleFailed,
-                        ..e
-                    })
-                }
-                other => other,
+            ModuleState::Failed { reason } => {
+                return Err(AppError::new(ErrorCode::ModuleFailed, reason.clone()));
             }
-        })
+        }
+        match self.contained(running, call) {
+            Err(e) if !e.is_callers() => {
+                self.fail(running, e.message.clone());
+                Err(AppError {
+                    code: ErrorCode::ModuleFailed,
+                    ..e
+                })
+            }
+            other => other,
+        }
     }
 }
 
 /// The only public way into Talaria's data and work.
 pub struct Engine {
     data_dir: PathBuf,
-    device: Device,
+    device: Arc<Device>,
     store: Arc<Mutex<Store>>,
+    log: Arc<Log>,
     slots: Vec<Slot>,
     listener: Arc<Listener>,
     first_launch: bool,
@@ -235,9 +262,11 @@ impl Engine {
                 }),
             })
             .collect();
+        let log = Arc::new(Log::open(&data_dir));
         let engine = Self {
+            log,
             data_dir,
-            device,
+            device: Arc::new(device),
             store: Arc::new(Mutex::new(store)),
             slots,
             listener,
@@ -265,6 +294,13 @@ impl Engine {
     fn changed(&self) {
         if let Some(listener) = self.listener.get() {
             listener();
+        }
+    }
+
+    /// Tells the host after a change or a failure, which is in Activity; a refusal left nothing.
+    fn changed_unless_refused<T>(&self, result: &Result<T, AppError>) {
+        if result.as_ref().map_or_else(|e| !e.is_callers(), |_| true) {
+            self.changed();
         }
     }
 
@@ -329,14 +365,28 @@ impl Engine {
             };
             return;
         }
+        if !slot.manifest.undo_survives_restart {
+            self.log.forget_tokens(slot.manifest.id, None);
+        }
         let store = self.store.clone();
+        let (log, device) = (self.log.clone(), self.device.clone());
+        let recorder = slot.signal.clone();
         let (id, defs) = (slot.manifest.id, slot.manifest.settings.clone());
         let signal = slot.signal.clone();
         let ctx = ModuleContext {
             data_dir: dir,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
             changed: Arc::new(move || signal.raise()),
-            record: Arc::new(|_| Ok(())),
+            record: Arc::new(move |note| {
+                let caller = Caller {
+                    device_id: None,
+                    device: device.device_name.clone(),
+                    request: None,
+                };
+                log.note(Some(id), note, &caller, &moment(&device))?;
+                recorder.raise();
+                Ok(())
+            }),
         };
         match slot.contained(running, |m| m.start(ctx)) {
             Ok(()) => running.state = ModuleState::On,
@@ -373,9 +423,17 @@ impl Engine {
                 }
             },
             data_folder: self.data_dir.display().to_string(),
-            notice: lock(&self.store).notice.clone(),
+            notice: self.notice(),
             contract: contracts::API.into(),
         }
+    }
+
+    fn notice(&self) -> Option<String> {
+        let notices: Vec<_> = [lock(&self.store).notice.clone(), self.log.notice.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!notices.is_empty()).then(|| notices.join(" "))
     }
 
     /// Refuses work that only the engine can do.
@@ -407,25 +465,45 @@ impl Engine {
     }
 
     /// Turns a module on or off. A module that will not start is listed as failed.
-    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<Vec<ModuleInfo>, AppError> {
+    pub fn set_enabled(
+        &self,
+        caller: &Caller,
+        id: &str,
+        enabled: bool,
+    ) -> Result<Vec<ModuleInfo>, AppError> {
         let slot = self.slot(id)?;
         if enabled {
             self.require_engine()?;
         }
-        slot.with(|running| {
-            if enabled && let Some(reason) = self.unmet(&slot.manifest) {
-                return Err(AppError::new(ErrorCode::Prerequisite, reason));
+        let turned = if enabled { "Turned on" } else { "Turned off" };
+        let draft = draft(Some(id), "module", slot.manifest.name, turned);
+        let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
+            return Ok(self.modules());
+        };
+        let result = slot.with(|running| {
+            let result = self.switch(slot, running, enabled);
+            match (&result, &running.state) {
+                (Err(e), _) => entry.failed(e),
+                (Ok(()), ModuleState::Failed { reason }) => entry.fell_short(reason),
+                (Ok(()), _) => entry.done(&draft, None, None),
             }
-            self.save_enabled(slot, enabled)?;
-            if !enabled {
-                Self::stop(slot, running);
-            } else if running.state != ModuleState::On {
-                self.start(slot, running);
-            }
-            Ok(())
-        })?;
-        self.changed();
-        Ok(self.modules())
+            result
+        });
+        self.changed_unless_refused(&result);
+        result.map(|()| self.modules())
+    }
+
+    fn switch(&self, slot: &Slot, running: &mut Running, enabled: bool) -> Result<(), AppError> {
+        if enabled && let Some(reason) = self.unmet(&slot.manifest) {
+            return Err(AppError::new(ErrorCode::Prerequisite, reason));
+        }
+        self.save_enabled(slot, enabled)?;
+        if !enabled {
+            Self::stop(slot, running);
+        } else if running.state != ModuleState::On {
+            self.start(slot, running);
+        }
+        Ok(())
     }
 
     fn save_enabled(&self, slot: &Slot, enabled: bool) -> Result<(), AppError> {
@@ -444,33 +522,47 @@ impl Engine {
         running.state = ModuleState::Off;
     }
 
-    /// Stops a module, deletes its data and settings, and leaves it off.
-    pub fn remove_data(&self, id: &str) -> Result<Outcome, AppError> {
+    /// Stops a module, deletes its data, settings and Activity, and leaves it off.
+    pub fn remove_data(&self, caller: &Caller, id: &str) -> Result<Outcome, AppError> {
         let slot = self.slot(id)?;
+        let draft = draft(Some(id), "data", slot.manifest.name, "Data removed");
+        let entry = match self.log.begin(&draft, caller, &self.now())? {
+            Begin::Run(entry) => entry,
+            Begin::Made(answer) => return kept(answer),
+        };
+        let outcome = Outcome {
+            message: format!("{} data removed.", slot.manifest.name),
+            undo: None,
+        };
         let removed = slot.with(|running| {
-            // Off on disk first, so that a failure part way cannot bring it back at launch.
-            self.save_enabled(slot, false)?;
-            Self::stop(slot, running);
-            match fs::remove_dir_all(self.module_dir(slot.manifest.id)) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    let name = slot.manifest.name;
-                    Err(AppError::io(
-                        format!("{name} is off, but its data could not be removed."),
-                        e,
-                    ))
-                }
-                _ => lock(&self.store).update(|doc| {
-                    doc.remove(slot.manifest.id);
-                }),
+            let removed = self.delete(slot, running);
+            match &removed {
+                Ok(()) => entry.removed(id, &draft, answer(&outcome)),
+                Err(e) => entry.failed(e),
             }
+            removed
         });
         // It may be off now even if removal failed.
         self.changed();
-        removed?;
-        Ok(Outcome {
-            message: format!("{} data removed.", slot.manifest.name),
-            undo: None,
-        })
+        removed.map(|()| outcome)
+    }
+
+    fn delete(&self, slot: &Slot, running: &mut Running) -> Result<(), AppError> {
+        // Off on disk first, so that a failure part way cannot bring it back at launch.
+        self.save_enabled(slot, false)?;
+        Self::stop(slot, running);
+        match fs::remove_dir_all(self.module_dir(slot.manifest.id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                let name = slot.manifest.name;
+                Err(AppError::io(
+                    format!("{name} is off, but its data could not be removed."),
+                    e,
+                ))
+            }
+            _ => lock(&self.store).update(|doc| {
+                doc.remove(slot.manifest.id);
+            }),
+        }
     }
 
     /// The shell's settings.
@@ -479,27 +571,56 @@ impl Engine {
     }
 
     /// Changes some of the shell's settings; all or none.
-    pub fn set_settings(&self, patch: &Map<String, Value>) -> Result<CoreSettings, AppError> {
-        let next = {
-            let mut store = lock(&self.store);
-            let mut next = store.core();
-            for (key, value) in patch {
-                next = merge_core(&next, key, value)?;
-            }
-            let written = toml::Table::try_from(&next)
-                .map_err(|e| AppError::io("Settings could not be saved.", e))?;
-            store.update(|doc| {
-                if let Some(table) = table_mut(doc, "core") {
-                    for key in patch.keys() {
-                        if let Some(value) = written.get(key) {
-                            table.insert(key.clone(), value.clone());
-                        }
+    pub fn set_settings(
+        &self,
+        caller: &Caller,
+        patch: &Map<String, Value>,
+    ) -> Result<CoreSettings, AppError> {
+        let changed: Vec<_> = patch
+            .keys()
+            .filter(|k| !LAYOUT.contains(&k.as_str()))
+            .map(|k| format!("{} changed", label(k)))
+            .collect();
+        if changed.is_empty() {
+            let next = self.save_settings(patch)?;
+            self.changed();
+            return Ok(next);
+        }
+        // Refused before anything is stored.
+        Self::merged(&lock(&self.store), patch)?;
+        let draft = draft(None, "setting", "Talaria settings", &changed.join(", "));
+        let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
+            return Ok(self.settings());
+        };
+        let result = self.save_settings(patch);
+        match &result {
+            Ok(_) => entry.done(&draft, None, None),
+            Err(e) => entry.failed(e),
+        }
+        self.changed();
+        result
+    }
+
+    fn merged(store: &Store, patch: &Map<String, Value>) -> Result<CoreSettings, AppError> {
+        patch.iter().try_fold(store.core(), |next, (key, value)| {
+            merge_core(&next, key, value)
+        })
+    }
+
+    fn save_settings(&self, patch: &Map<String, Value>) -> Result<CoreSettings, AppError> {
+        let mut store = lock(&self.store);
+        let next = Self::merged(&store, patch)?;
+        let written = toml::Table::try_from(&next)
+            .map_err(|e| AppError::io("Settings could not be saved.", e))?;
+        store.update(|doc| {
+            if let Some(table) = table_mut(doc, "core") {
+                for key in patch.keys() {
+                    if let Some(value) = written.get(key) {
+                        table.insert(key.clone(), value.clone());
                     }
                 }
-            })?;
-            next
-        };
-        self.changed();
+            }
+        })?;
         Ok(next)
     }
 
@@ -516,6 +637,7 @@ impl Engine {
     /// Changes one module setting.
     pub fn set_module_setting(
         &self,
+        caller: &Caller,
         id: &str,
         key: &str,
         value: SettingValue,
@@ -533,26 +655,51 @@ impl Engine {
                 def.label
             )));
         }
+        let draft = draft(
+            Some(id),
+            "setting",
+            &format!("{} settings", slot.manifest.name),
+            &format!("{} changed", def.label),
+        );
+        let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
+            return self.module_settings(id);
+        };
         // Asked even when the module is off, so bad values never reach the file.
-        slot.with(|running| {
-            if let Err(e) = slot.contained(running, |m| m.check_setting(key, &value)) {
-                if !e.is_callers() {
-                    slot.fail(running, e.message.clone());
-                }
-                return Err(e);
+        let result = slot.with(|running| {
+            let result = Self::store_setting(&self.store, slot, running, key, value);
+            match &result {
+                Ok(()) => entry.done(&draft, None, None),
+                Err(e) => entry.failed(e),
             }
-            let stored = match value {
-                SettingValue::Bool(b) => toml::Value::Boolean(b),
-                SettingValue::Text(s) => toml::Value::String(s),
-            };
-            lock(&self.store).update(|doc| {
-                if let Some(table) = table_mut(doc, slot.manifest.id) {
-                    table.insert(key.into(), stored);
-                }
-            })
-        })?;
-        self.changed();
+            result
+        });
+        self.changed_unless_refused(&result);
+        result?;
         self.module_settings(id)
+    }
+
+    fn store_setting(
+        store: &Mutex<Store>,
+        slot: &Slot,
+        running: &mut Running,
+        key: &str,
+        value: SettingValue,
+    ) -> Result<(), AppError> {
+        if let Err(e) = slot.contained(running, |m| m.check_setting(key, &value)) {
+            if !e.is_callers() {
+                slot.fail(running, e.message.clone());
+            }
+            return Err(e);
+        }
+        let stored = match value {
+            SettingValue::Bool(b) => toml::Value::Boolean(b),
+            SettingValue::Text(s) => toml::Value::String(s),
+        };
+        lock(store).update(|doc| {
+            if let Some(table) = table_mut(doc, slot.manifest.id) {
+                table.insert(key.into(), stored);
+            }
+        })
     }
 
     /// What running modules offer Home, merged.
@@ -597,7 +744,7 @@ impl Engine {
             figures,
             fresh,
             coming_up,
-            activity: Vec::new(),
+            activity: self.log.recent(HOME_ACTIVITY),
         }
     }
 
@@ -608,21 +755,77 @@ impl Engine {
     }
 
     /// Changes something in a module.
-    pub fn act(&self, module: &str, name: &str, input: Value) -> Result<Outcome, AppError> {
+    pub fn act(
+        &self,
+        caller: &Caller,
+        module: &str,
+        name: &str,
+        input: Value,
+    ) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(module)?;
-        let change = slot.call(|m| m.act(name, input))?;
-        self.changed();
-        Ok(outcome(slot, change))
+        // Named after the action until the module says what it did.
+        let mut entry_draft = draft(Some(module), "action", &spoken(name), slot.manifest.name);
+        let entry = match self.log.begin(&entry_draft, caller, &self.now())? {
+            Begin::Run(entry) => entry,
+            Begin::Made(answer) => return kept(answer),
+        };
+        let result = slot.call_then(
+            |m| m.act(name, input),
+            |result| match result {
+                Ok(change) => {
+                    entry_draft.title.clone_from(&change.title);
+                    entry_draft.detail.clone_from(&change.detail);
+                    entry_draft.item.clone_from(&change.item);
+                    let undo = change.undo.clone();
+                    let outcome = outcome(slot, change);
+                    entry.done(&entry_draft, undo.as_deref(), answer(&outcome));
+                    Ok(outcome)
+                }
+                Err(e) => {
+                    entry.failed(&e);
+                    Err(e)
+                }
+            },
+        );
+        self.changed_unless_refused(&result);
+        result
     }
 
     /// Takes an action back.
-    pub fn undo(&self, undo: &UndoToken) -> Result<Outcome, AppError> {
+    pub fn undo(&self, caller: &Caller, undo: &UndoToken) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(&undo.module)?;
-        let change = slot.call(|m| m.undo(&undo.token))?;
+        let original = self.log.title_of(undo);
+        let draft = draft(
+            Some(&undo.module),
+            "undo",
+            "Undo",
+            original.as_deref().unwrap_or(slot.manifest.name),
+        );
+        let entry = match self.log.begin(&draft, caller, &self.now())? {
+            Begin::Run(entry) => entry,
+            Begin::Made(answer) => return kept(answer),
+        };
+        let result = slot.call_then(
+            |m| m.undo(&undo.token),
+            |result| match result {
+                Ok(change) => {
+                    let outcome = outcome(slot, change);
+                    entry.undid(undo, &self.now(), answer(&outcome));
+                    Ok(outcome)
+                }
+                Err(e) => {
+                    if e.code == ErrorCode::NotFound {
+                        self.log.forget_tokens(&undo.module, Some(&undo.token));
+                    }
+                    entry.failed(&e);
+                    Err(e)
+                }
+            },
+        );
         self.changed();
-        Ok(outcome(slot, change))
+        result
     }
 
     /// The name of the device the engine runs on.
@@ -633,7 +836,8 @@ impl Engine {
     /// Keeps in Activity something that did not come through the API, such as a device
     /// paired or removed. A repeated failure updates its entry instead of adding one.
     pub fn note(&self, caller: &Caller, note: Note) -> Result<(), AppError> {
-        let _ = (caller, note);
+        self.log.note(None, note, caller, &self.now())?;
+        self.changed();
         Ok(())
     }
 
@@ -646,24 +850,112 @@ impl Engine {
         note: Note,
         work: impl FnOnce() -> Result<(), AppError>,
     ) -> Result<(), AppError> {
-        let _ = (caller, note);
-        work()
+        let mut draft = draft(None, &note.kind, &note.title, &note.detail);
+        draft.item = note.item;
+        let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
+            return Ok(());
+        };
+        let result = work();
+        match &result {
+            Ok(()) => entry.done(&draft, None, None),
+            Err(e) => entry.failed(e),
+        }
+        self.changed_unless_refused(&result);
+        result
     }
 
     /// One page of Activity.
-    pub fn activity_page(&self) -> ActivityPage {
-        ActivityPage {
-            entries: Vec::new(),
-            next: None,
-            modules: Vec::new(),
-            devices: Vec::new(),
+    pub(crate) fn activity_page(&self, filter: &Filter) -> Result<ActivityPage, AppError> {
+        let modules: Vec<_> = self
+            .slots
+            .iter()
+            .map(|s| (s.manifest.id, s.manifest.name))
+            .collect();
+        self.log.page(filter, &modules)
+    }
+
+    /// Turns a sample module on without recording it. Only in the Sandbox.
+    pub fn sample_enable(&self, id: &str) -> Result<(), AppError> {
+        self.require_sandbox()?;
+        let slot = self.slot(id)?;
+        slot.with(|running| self.switch(slot, running, true))
+    }
+
+    /// Starts Activity afresh with a sample past, as (module, local date and time, what).
+    /// Only in the Sandbox.
+    pub fn sample_activity(&self, past: Vec<(&str, &str, Note)>) -> Result<(), AppError> {
+        self.require_sandbox()?;
+        self.log.clear()?;
+        let here = Caller::here(self);
+        for (module, at, note) in past {
+            self.log.note(Some(module), note, &here, at)?;
         }
+        Ok(())
+    }
+
+    fn require_sandbox(&self) -> Result<(), AppError> {
+        if self.device.sandbox {
+            Ok(())
+        } else {
+            Err(AppError::validation("Sample data belongs to the Sandbox."))
+        }
+    }
+
+    fn now(&self) -> String {
+        moment(&self.device)
     }
 
     /// Where this engine keeps its data.
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
+}
+
+/// The engine's local date and time, as Activity keeps it.
+fn moment(device: &Device) -> String {
+    let now = (device.clock)();
+    format!("{}T{}", now.date, now.time)
+}
+
+fn draft(module: Option<&str>, kind: &str, title: &str, detail: &str) -> Draft {
+    Draft {
+        module: module.map(Into::into),
+        kind: kind.into(),
+        title: title.into(),
+        detail: detail.into(),
+        item: None,
+    }
+}
+
+/// An action's name as words: `no_reply_needed` reads "No reply needed".
+fn spoken(name: &str) -> String {
+    let words = name.replace('_', " ");
+    let mut letters = words.chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
+/// What a shell setting is called.
+fn label(key: &str) -> &str {
+    match key {
+        "scene" => "Landscape",
+        "figuresOrder" => "Figures order",
+        "figuresHidden" => "Shown figures",
+        "menuBarIcon" => "Menu bar icon",
+        "openAtLogin" => "Open at login",
+        other => other,
+    }
+}
+
+fn answer(outcome: &Outcome) -> Option<Value> {
+    serde_json::to_value(outcome).ok()
+}
+
+/// The answer given before. Without it, whether it was made cannot be told any more.
+fn kept(answer: Option<Value>) -> Result<Outcome, AppError> {
+    answer
+        .and_then(|a| serde_json::from_value(a).ok())
+        .ok_or_else(activity::unconfirmed)
 }
 
 fn outcome(slot: &Slot, change: Change) -> Outcome {

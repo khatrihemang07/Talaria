@@ -256,9 +256,9 @@ impl Site {
                     ErrorCode::Validation => 400,
                     ErrorCode::NotFound => 404,
                     ErrorCode::NotPaired => 401,
-                    ErrorCode::Prerequisite
-                    | ErrorCode::ModuleFailed
-                    | ErrorCode::Unconfirmed => 409,
+                    ErrorCode::Prerequisite | ErrorCode::ModuleFailed | ErrorCode::Unconfirmed => {
+                        409
+                    }
                     ErrorCode::Unreachable => 503,
                     ErrorCode::Io | ErrorCode::Internal => 500,
                 };

@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::activity::Filter;
 use crate::{AppError, Caller, Engine, ErrorCode, SettingValue, UndoToken};
 
 /// Every method with its parameters and result, as TypeScript.
@@ -102,6 +103,15 @@ struct Undo {
     undo: UndoToken,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    before: Option<u32>,
+    module: Option<String>,
+    device: Option<String>,
+    words: Option<String>,
+}
+
 /// Reads a call's parameters or a module's input; `null` counts as empty.
 pub fn read<T: DeserializeOwned>(params: Value) -> Result<T, AppError> {
     let params = if params.is_null() {
@@ -129,18 +139,17 @@ pub fn dispatch(
     method: &str,
     params: Value,
 ) -> Result<Value, AppError> {
-    let _ = caller;
     match method {
         "engine_info" => read::<NoParams>(params).and_then(|_| reply(engine.info())),
         "modules_list" => read::<NoParams>(params).and_then(|_| reply(engine.modules())),
         "module_set_enabled" => {
             let p: SetEnabled = read(params)?;
-            reply(engine.set_enabled(&p.id, p.enabled)?)
+            reply(engine.set_enabled(caller, &p.id, p.enabled)?)
         }
         "settings_get" => read::<NoParams>(params).and_then(|_| reply(engine.settings())),
         "settings_set" => {
             let p: SetSettings = read(params)?;
-            reply(engine.set_settings(&p.patch)?)
+            reply(engine.set_settings(caller, &p.patch)?)
         }
         "module_settings_get" => {
             let p: Id = read(params)?;
@@ -148,11 +157,11 @@ pub fn dispatch(
         }
         "module_setting_set" => {
             let p: SetModuleSetting = read(params)?;
-            reply(engine.set_module_setting(&p.id, &p.key, p.value)?)
+            reply(engine.set_module_setting(caller, &p.id, &p.key, p.value)?)
         }
         "module_data_remove" => {
             let p: Id = read(params)?;
-            reply(engine.remove_data(&p.id)?)
+            reply(engine.remove_data(caller, &p.id)?)
         }
         "home" => read::<NoParams>(params).and_then(|_| reply(engine.home())),
         "module_query" => {
@@ -161,13 +170,21 @@ pub fn dispatch(
         }
         "module_act" => {
             let p: ModuleCall = read(params)?;
-            reply(engine.act(&p.module, &p.name, p.input)?)
+            reply(engine.act(caller, &p.module, &p.name, p.input)?)
         }
         "undo" => {
             let p: Undo = read(params)?;
-            reply(engine.undo(&p.undo)?)
+            reply(engine.undo(caller, &p.undo)?)
         }
-        "activity_page" => reply(engine.activity_page()),
+        "activity_page" => {
+            let p: Page = read(params)?;
+            reply(engine.activity_page(&Filter {
+                before: p.before,
+                module: p.module.as_deref(),
+                device: p.device.as_deref(),
+                words: p.words.as_deref(),
+            })?)
+        }
         "devices_list" | "device_pair_start" | "device_pair_cancel" | "device_remove"
         | "browser_access_set" => Err(AppError::new(
             ErrorCode::Prerequisite,
