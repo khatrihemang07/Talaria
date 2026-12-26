@@ -180,6 +180,13 @@ fn images() -> (String, Arc<Mutex<Vec<String>>>) {
                 (200, image, bomb)
             }
             "/blind.png" => (200, image, PNG[..12].to_vec()),
+            // 6000 by 6000, each a different picture.
+            big if big.starts_with("/big") => {
+                let mut picture = PNG.to_vec();
+                picture[16..20].copy_from_slice(&6000_u32.to_be_bytes());
+                picture[20..24].copy_from_slice(&6000_u32.to_be_bytes());
+                (200, image, picture)
+            }
             slow if slow.starts_with("/slow") => {
                 thread::sleep(Duration::from_millis(700));
                 (200, image, PNG.to_vec())
@@ -627,4 +634,40 @@ fn ai_and_the_list_read_what_the_user_sees_of_an_html_mail() {
         "{prompt}"
     );
     assert!(!prompt.contains("HIDDEN"), "{prompt}");
+}
+
+#[test]
+fn the_pictures_of_a_whole_conversation_are_bounded() {
+    let (url, _) = images();
+    let mails: Vec<Message> = (0..4)
+        .map(|n| {
+            let mut mail = newsletter(&url, &[&format!("big{n}a.png"), &format!("big{n}b.png")]);
+            mail.id = format!("m{n}");
+            mail.ago = 100 - n;
+            mail
+        })
+        .collect();
+    let mut world = World::new(mails);
+    world.reach = Some(only(&url));
+    world.start();
+    world.connect();
+    world.ready();
+    world.act("opened", json!({"id": "t1"}));
+    let talk = until(|| {
+        let talk = world.conversation("t1");
+        let all = talk["messages"].as_array().unwrap().iter();
+        all.clone()
+            .all(|m| m["images"] != "loading")
+            .then(|| talk.clone())
+    });
+    let shown: usize = talk["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["html"].as_str().unwrap().matches("data:image/").count())
+        .sum();
+    // 36 megapixels each, of at most 200 for the conversation.
+    assert_eq!(shown, 5);
+    assert_eq!(talk["messages"][3]["images"], "loaded", "the newest first");
+    assert_eq!(talk["messages"][0]["images"], "partly");
 }

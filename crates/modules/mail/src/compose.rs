@@ -6,6 +6,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
 
+use crate::parse;
 use crate::service::Letter;
 use crate::store::Payload;
 use crate::types::MailPerson;
@@ -30,7 +31,19 @@ fn is_address(address: &str) -> bool {
         && !host.contains('@')
         && !address
             .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || "<>(),;:\"[]\\".contains(c))
+            .any(|c| c.is_whitespace() || parse::hidden(c) || "<>(),;:\"[]\\".contains(c))
+}
+
+/// Refuses, naming it, an address that would have to be changed to be written to. No address is
+/// ever rewritten.
+pub(crate) fn sendable(people: &[MailPerson]) -> Result<(), AppError> {
+    match people.iter().find(|p| !is_address(&p.address)) {
+        None => Ok(()),
+        Some(bad) => Err(AppError::validation(format!(
+            "{} is not an address Talaria can send to.",
+            parse::shown(&bad.address)
+        ))),
+    }
 }
 
 /// The people of a header or of what was typed: `Name <a@example.com>, b@example.com`.
@@ -62,15 +75,17 @@ pub(crate) fn people(text: &str) -> Vec<MailPerson> {
         .iter()
         .filter_map(|part| {
             let part = part.trim();
-            let (name, address) = match part.rsplit_once('<') {
-                Some((name, rest)) => (name, rest.split('>').next().unwrap_or_default()),
-                None => ("", part),
-            };
+            let angled = part.rsplit_once('<').and_then(|(name, rest)| {
+                let (address, after) = rest.split_once('>')?;
+                after.trim().is_empty().then_some((name, address))
+            });
+            // Anything else is one address as it stands, to be refused if it is none.
+            let (name, address) = angled.unwrap_or(("", part));
             let name = name.trim().trim_matches('"').replace("\\\"", "\"");
             let address = address.trim().to_string();
             (!address.is_empty()).then(|| MailPerson {
                 name: one_line(&name),
-                address: one_line(&address),
+                address,
             })
         })
         .collect()
@@ -78,12 +93,13 @@ pub(crate) fn people(text: &str) -> Vec<MailPerson> {
 
 /// The recipients as typed, or why they will not do.
 pub(crate) fn recipients(typed: &str) -> Result<Vec<MailPerson>, AppError> {
-    let found = people(typed.trim().trim_end_matches(','));
+    let mut found = people(typed.trim().trim_end_matches(','));
     if typed.contains(['\n', '\r']) || found.is_empty() {
         return Err(AppError::validation("Enter a full email address."));
     }
-    if found.iter().any(|p| !is_address(&p.address)) {
-        return Err(AppError::validation("Enter a full email address."));
+    sendable(&found)?;
+    for person in &mut found {
+        person.name = parse::display_name(&person.name, &person.address);
     }
     Ok(found)
 }
@@ -107,7 +123,8 @@ fn encoded(text: &str) -> String {
 }
 
 fn mailbox(person: &MailPerson) -> String {
-    let address = one_line(&person.address).replace(['<', '>', ',', ' '], "");
+    // Checked by `sendable`: written as it is, but for a domain spelled in ASCII.
+    let address = parse::ascii_domain(&person.address);
     let name = one_line(&person.name);
     if name.is_empty() {
         address
@@ -127,8 +144,14 @@ fn mailboxes(people: &[MailPerson]) -> String {
         .join(",\r\n ")
 }
 
-/// The whole mail, as Gmail takes it. Gmail adds the date.
-pub(crate) fn message(from: &MailPerson, letter: &Letter, payload: &Payload) -> Vec<u8> {
+/// The whole mail, as Gmail takes it. Gmail adds the date. Refused when a recipient is no address.
+pub(crate) fn message(
+    from: &MailPerson,
+    letter: &Letter,
+    payload: &Payload,
+) -> Result<Vec<u8>, AppError> {
+    sendable(&payload.to)?;
+    sendable(&payload.cc)?;
     let mut out = format!(
         "From: {}\r\nTo: {}\r\n",
         mailbox(from),
@@ -164,7 +187,7 @@ pub(crate) fn message(from: &MailPerson, letter: &Letter, payload: &Payload) -> 
         out += &String::from_utf8_lossy(line);
         out += "\r\n";
     }
-    out.into_bytes()
+    Ok(out.into_bytes())
 }
 
 #[cfg(test)]
@@ -201,14 +224,21 @@ mod tests {
             },
             body: crate::service::Body::default(),
         };
-        let payload = Payload {
+        let mut payload = Payload {
             to: vec![MailPerson {
                 name: "X\r\nBcc: b@example.com".into(),
                 address: "a@example.com\r\nBcc:b@example.com".into(),
             }],
             ..Payload::default()
         };
-        let raw = String::from_utf8(message(&payload.to[0], &letter, &payload)).unwrap_or_default();
+        let from = MailPerson {
+            name: "Sam".into(),
+            address: "sam@example.com".into(),
+        };
+        assert!(message(&from, &letter, &payload).is_err());
+        payload.to[0].address = "a@example.com".into();
+        let raw = message(&from, &letter, &payload).unwrap_or_default();
+        let raw = String::from_utf8(raw).unwrap_or_default();
         assert!(!raw.contains("\r\nBcc"), "{raw}");
     }
 }

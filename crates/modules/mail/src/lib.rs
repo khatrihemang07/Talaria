@@ -167,6 +167,8 @@ impl Module for Mail {
                 "connect_cancel",
                 "stop_writing",
                 "file_get",
+                // The send's own entry says what became of the mail.
+                "discard_unsent",
                 // Recorded once the file is there.
                 "file_save",
             ],

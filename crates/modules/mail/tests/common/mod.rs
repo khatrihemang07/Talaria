@@ -169,6 +169,8 @@ pub struct Google {
     pub scope: String,
     pub refresh_refused: bool,
     pub delay: Duration,
+    /// Takes this much longer over requests that hold this piece of `METHOD path`.
+    pub slow: Option<(String, Duration)>,
     /// Raw mails that were accepted, decoded.
     pub sent: Vec<String>,
 }
@@ -189,6 +191,10 @@ impl Google {
         self.history += 10;
         self.floor = self.history;
         self.changes.clear();
+    }
+
+    pub fn drafts_left(&self) -> usize {
+        self.drafts.len()
     }
 
     pub fn labels_of(&self, id: &str) -> Vec<String> {
@@ -575,7 +581,15 @@ impl World {
         let google = Arc::new(Mutex::new(google));
         let served = google.clone();
         let url = serve(move |method, path, query, body| {
-            let delay = served.lock().unwrap().delay;
+            let delay = {
+                let google = served.lock().unwrap();
+                let line = format!("{method} {path}");
+                let slow = google
+                    .slow
+                    .as_ref()
+                    .filter(|(piece, _)| line.contains(piece.as_str()));
+                google.delay + slow.map_or(Duration::ZERO, |(_, more)| *more)
+            };
             thread::sleep(delay);
             let answer = served.lock().unwrap().answer(method, path, query, body);
             answer.map(|(status, body)| (status, Vec::new(), body.into_bytes()))

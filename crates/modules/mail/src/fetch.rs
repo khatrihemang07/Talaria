@@ -17,7 +17,7 @@ use crate::{files, html, images, store};
 
 const MOST_IMAGES: usize = 60;
 const MOST_BYTES: usize = 8 * 1024 * 1024;
-/// The most one picture may unpack to, and all those of one mail.
+/// The most one picture may unpack to, its frames together, and all those of one mail.
 const MOST_PIXELS: u64 = 40_000_000;
 const ALL_PIXELS: u64 = 100_000_000;
 const PART: u64 = 4 * 1024 * 1024;
@@ -98,22 +98,29 @@ fn pictures(run: &Run, mail: &str) {
         return;
     };
     let held = run.db(|db| {
-        let mut statement = db.prepare("SELECT key, length(data) FROM image WHERE mail = ?1")?;
+        let mut statement =
+            db.prepare("SELECT key, length(data), pixels FROM image WHERE mail = ?1")?;
         statement
             .query_map([mail], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    (r.get::<_, Option<i64>>(1)?, r.get::<_, i64>(2)?),
+                ))
             })?
             .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()
     });
     let Ok(held) = held else {
         return;
     };
+    let mut unpacked: u64 = held
+        .values()
+        .map(|(_, pixels)| u64::try_from(*pixels).unwrap_or(0))
+        .sum();
     let mut total: usize = held
         .values()
-        .flatten()
+        .filter_map(|(length, _)| length.as_ref())
         .map(|len| usize::try_from(*len).unwrap_or(0) / 4 * 3)
         .sum();
-    let mut unpacked: u64 = 0;
     // All of them together, however many and however slow.
     let end = Instant::now() + run.setup.pace.images;
     for (number, key) in wanted(&letter).into_iter().enumerate() {
@@ -128,6 +135,7 @@ fn pictures(run: &Run, mail: &str) {
         } else {
             None
         };
+        let mut size = 0;
         let data = bytes
             .filter(|b| b.len() <= images::MOST && total + b.len() <= MOST_BYTES)
             .and_then(|bytes| {
@@ -137,13 +145,14 @@ fn pictures(run: &Run, mail: &str) {
                     return None;
                 }
                 unpacked += pixels;
+                size = i64::try_from(pixels).unwrap_or(i64::MAX);
                 total += bytes.len();
                 Some(format!("data:{kind};base64,{}", STANDARD.encode(bytes)))
             });
         let _ = run.db(|db| {
             db.execute(
-                "INSERT OR REPLACE INTO image VALUES (?1, ?2, ?3)",
-                (mail, &key, &data),
+                "INSERT OR REPLACE INTO image VALUES (?1, ?2, ?3, ?4)",
+                (mail, &key, &data, size),
             )
         });
     }

@@ -5,6 +5,8 @@
 //! pieces of another, however the reader of the document takes it. All of it is linear in the
 //! length of the mail.
 
+use std::collections::HashSet;
+
 /// The most characters of an HTML body that are shown.
 pub const HTML_MAX: usize = 400_000;
 
@@ -484,6 +486,73 @@ fn take(room: &mut usize, text: &str) -> bool {
     fits
 }
 
+/// What the screen drops with everything inside it; neither the document nor AI gets their words.
+const UNSEEN: [&str; 20] = [
+    "applet", "audio", "button", "canvas", "datalist", "iframe", "math", "noembed", "noframes",
+    "noscript", "object", "optgroup", "option", "portal", "select", "svg", "template", "textarea",
+    "video", "xmp",
+];
+
+/// A stylesheet or style as its reader takes it: without comments, escapes read.
+fn plain_css(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut chars = css.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            let mut star = false;
+            for c in chars.by_ref() {
+                if star && c == '/' {
+                    break;
+                }
+                star = c == '*';
+            }
+        } else if c == '\\' {
+            let mut code = 0;
+            let mut digits = 0;
+            while digits < 6
+                && let Some(d) = chars.peek().and_then(|c| c.to_digit(16))
+            {
+                chars.next();
+                code = code * 16 + d;
+                digits += 1;
+            }
+            if digits > 0 {
+                if chars.peek().is_some_and(char::is_ascii_whitespace) {
+                    chars.next();
+                }
+                out.extend(char::from_u32(code));
+            } else if let Some(next) = chars.next().filter(|&c| c != '\n') {
+                out.push(next);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.to_ascii_lowercase()
+}
+
+/// A mail's CSS with every `data:` address of its own taken away: only Talaria puts those in.
+/// One spelled so as not to be found takes the whole of it.
+fn without_data(css: &str) -> String {
+    let lower = css.to_ascii_lowercase();
+    let mut plain = plain_css(css);
+    // An address loses these on its way.
+    plain.retain(|c| !matches!(c, '\t' | '\r' | '\n'));
+    if plain.matches("data:").count() != lower.matches("data:").count() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(css.len());
+    let mut done = 0;
+    while let Some(at) = find(&lower, done, "data:") {
+        out.push_str(&css[done..at]);
+        out.push_str("gone:");
+        done = at + 5;
+    }
+    out.push_str(&css[done..]);
+    out
+}
+
 /// The elements that are open, as a reader of the document would have them.
 struct Open<T> {
     stack: Vec<(String, T)>,
@@ -567,54 +636,173 @@ impl<T: Copy> Open<T> {
     }
 }
 
+/// The number a CSS length starts with, and its unit.
+fn length(value: &str) -> Option<(f64, &str)> {
+    let end = value
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(value.len());
+    Some((value[..end].parse().ok()?, value[end..].trim()))
+}
+
 fn zero(value: &str) -> bool {
-    let number: String = value
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    number.parse::<f64>().is_ok_and(|n| n <= 0.0)
+    length(value).is_some_and(|(n, _)| n <= 0.0)
+}
+
+/// A box of a pixel or less.
+fn hair(value: &str) -> bool {
+    length(value).is_some_and(|(n, unit)| n <= 0.0 || (n <= 1.0 && matches!(unit, "px" | "")))
+}
+
+/// Too small a type to read: under 3px.
+fn unreadable(value: &str) -> bool {
+    length(value).is_some_and(|(n, unit)| match unit {
+        "px" | "pt" | "" => n < 3.0,
+        "em" | "rem" => n < 0.2,
+        "%" => n < 20.0,
+        _ => n <= 0.0,
+    })
+}
+
+/// The size in a `font` shorthand.
+fn font_size(value: &str) -> Option<&str> {
+    let mut words = value.split_whitespace();
+    let sized = words.clone().find(|w| w.contains('/'));
+    sized
+        .or_else(|| words.find(|w| length(w).is_some_and(|(n, unit)| !unit.is_empty() || n <= 0.0)))
+        .and_then(|w| w.split('/').next())
+}
+
+fn transparent(value: &str) -> bool {
+    let value = value.replace(' ', "");
+    let alpha = value
+        .strip_prefix("rgba(")
+        .or_else(|| value.strip_prefix("hsla("))
+        .or_else(|| value.strip_prefix("rgb("))
+        .and_then(|inner| {
+            let parts: Vec<_> = inner.trim_end_matches(')').split([',', '/']).collect();
+            (parts.len() == 4).then(|| parts[3].trim_end_matches('%').parse::<f64>().ok())?
+        });
+    let hex = value
+        .strip_prefix('#')
+        .is_some_and(|h| (h.len() == 4 && h.ends_with('0')) || (h.len() == 8 && h.ends_with("00")));
+    value == "transparent" || alpha == Some(0.0) || hex
 }
 
 /// Why what is inside an element is not seen.
+// Independent reasons, each undone by its own property.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Default)]
 struct Unseen {
     /// Not shown at all: nothing inside can bring itself back.
     gone: bool,
+    /// Inside `<details>` that is closed; its summary is not.
+    folded: bool,
     invisible: bool,
     /// Written at no size.
     tiny: bool,
+    /// Written in no colour.
+    clear: bool,
 }
 
 impl Unseen {
     fn any(self) -> bool {
-        self.gone || self.invisible || self.tiny
+        self.gone || self.folded || self.invisible || self.tiny || self.clear
     }
 
-    /// What an element inside this one is, by its own inline style.
-    fn within(mut self, tag: &Tag) -> Self {
-        self.gone |= tag.attributes.iter().any(|a| a.name == "hidden");
-        let style = decoded(tag.get("style").unwrap_or_default()).to_ascii_lowercase();
+    /// What an element inside this one is, by its name, its own style and `classes` that hide.
+    fn within(mut self, tag: &Tag, classes: &HashSet<String>) -> Self {
+        self.gone |= UNSEEN.contains(&tag.name.as_str())
+            || tag.attributes.iter().any(|a| a.name == "hidden")
+            || tag.get("class").is_some_and(|names| {
+                decoded(names)
+                    .to_ascii_lowercase()
+                    .split_whitespace()
+                    .any(|n| classes.contains(n))
+            });
+        match tag.name.as_str() {
+            "details" => self.folded |= !tag.attributes.iter().any(|a| a.name == "open"),
+            "summary" => self.folded = false,
+            _ => {}
+        }
+        let style = plain_css(&decoded(tag.get("style").unwrap_or_default()));
+        let (mut small_box, mut cut_off) = (false, false);
         for declaration in style.split(';') {
             let Some((name, value)) = declaration.split_once(':') else {
                 continue;
             };
-            let value = value.replace("!important", "");
-            let value = value.trim();
+            // Also written `! important`.
+            let value = value.split('!').next().unwrap_or_default().trim();
             match name.trim() {
                 "display" => self.gone |= value == "none",
-                "opacity" | "width" | "height" | "max-height" | "max-width" => {
-                    self.gone |= zero(value);
-                }
+                "opacity" => self.gone |= zero(value),
+                "width" | "height" | "max-width" | "max-height" => small_box |= hair(value),
+                "overflow" | "overflow-x" | "overflow-y" => cut_off |= value == "hidden",
                 "visibility" => self.invisible = value == "hidden" || value == "collapse",
-                "font-size" => self.tiny = zero(value),
+                "font-size" => self.tiny = unreadable(value),
+                "font" => {
+                    if let Some(size) = font_size(value) {
+                        self.tiny = unreadable(size);
+                    }
+                }
+                "color" => self.clear = transparent(value),
                 _ => {}
             }
         }
+        self.gone |= small_box && cut_off;
         self
     }
 }
 
-fn write_tag(out: &mut String, tag: &Tag, data: &Swap, room: &mut usize) {
+/// The classes a mail's style sheets hide by a plain `.name{display:none}` of their own, outside
+/// any `@media`.
+fn hidden_classes(pieces: &[Piece]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for piece in pieces {
+        let Piece::Css(css) = piece else {
+            continue;
+        };
+        let css = plain_css(css);
+        let (mut depth, mut from, mut prelude) = (0_usize, 0, "");
+        for (at, c) in css.char_indices() {
+            match c {
+                '{' => {
+                    if depth == 0 {
+                        prelude = css[from..at].rsplit(';').next().unwrap_or_default().trim();
+                        from = at + 1;
+                    }
+                    depth += 1;
+                }
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth > 0 {
+                        continue;
+                    }
+                    let hides = css[from..at].split(';').any(|d| {
+                        d.split_once(':').is_some_and(|(n, v)| {
+                            n.trim() == "display"
+                                && v.split('!').next().unwrap_or_default().trim() == "none"
+                        })
+                    });
+                    from = at + 1;
+                    if !hides {
+                        continue;
+                    }
+                    for one in prelude.split(',') {
+                        let name = one.trim().strip_prefix('.').filter(|n| {
+                            !n.is_empty()
+                                && n.chars().all(|c| c.is_alphanumeric() || "-_".contains(c))
+                        });
+                        out.extend(name.map(String::from));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+fn write_tag(out: &mut String, tag: &Tag, data: &Swap) {
     if !safe_name(&tag.name) || DROPPED.contains(&tag.name.as_str()) {
         return;
     }
@@ -653,7 +841,7 @@ fn write_tag(out: &mut String, tag: &Tag, data: &Swap, room: &mut usize) {
                 }
                 None => ("src".into(), quoted(value)),
             },
-            "srcset" if image && value.contains("//") => match &shown {
+            "srcset" if image && set.is_some() => match &shown {
                 Some(data) if src.is_none() => ("src".into(), data.clone()),
                 Some(_) => continue,
                 None => ("data-blocked-srcset".into(), quoted(value)),
@@ -663,17 +851,17 @@ fn write_tag(out: &mut String, tag: &Tag, data: &Swap, room: &mut usize) {
                     Some(data) => ("background".into(), data),
                     None => ("data-blocked-background".into(), quoted(value)),
                 },
-                None => (name.clone(), quoted(value)),
+                None => continue,
             },
+            // Any other address of a picture could only be the mail's own `data:`.
+            "src" | "srcset" | "poster" | "lowsrc" | "action" | "formaction" => continue,
             "style" => {
-                let css = decoded(value);
-                if !take(room, &css) {
-                    continue;
-                }
+                // Bounded by the mail itself, so not counted with the style sheets.
+                let css = without_data(&decoded(value));
                 let css = css_urls(&css, &mut |key| data(&key));
                 (name.clone(), quoted(&css.replace('&', "&amp;")))
             }
-            "href" | "xlink:href" | "action" | "formaction" if runs(value) => continue,
+            "href" | "xlink:href" if !opens(value) => continue,
             _ => (name.clone(), quoted(value)),
         };
         out.push(' ');
@@ -685,33 +873,40 @@ fn write_tag(out: &mut String, tag: &Tag, data: &Swap, room: &mut usize) {
     out.push_str(if tag.self_closing { " />" } else { ">" });
 }
 
-/// Whether an address runs something.
-fn runs(value: &str) -> bool {
+/// Whether a link goes where a link may: a page, a mail address or a place in the mail.
+fn opens(value: &str) -> bool {
     let start: String = decoded(value)
         .chars()
         .filter(|c| !c.is_whitespace() && !c.is_control())
-        .take(11)
+        .take(8)
         .collect::<String>()
         .to_ascii_lowercase();
-    start.starts_with("javascript:") || start.starts_with("vbscript:")
+    ["http:", "https:", "mailto:", "#"]
+        .iter()
+        .any(|p| start.starts_with(p))
 }
 
 fn content(pieces: &[Piece], data: &Swap) -> String {
     let mut out = String::new();
     let mut room = CSS_MAX;
-    // Whether each open element was written, and how many of those there are.
-    let mut open: Open<bool> = Open::new();
+    // Of each open element: whether it was written, and whether the screen would drop it.
+    let mut open: Open<(bool, bool)> = Open::new();
     let mut written = 0_usize;
     for piece in pieces {
+        let dropped = open.top().is_some_and(|(_, dropped)| dropped);
         match piece {
             Piece::Text(text) => {
-                out.push_str(&text.replace('<', "&lt;").replace('>', "&gt;"));
+                if !dropped {
+                    out.push_str(&text.replace('<', "&lt;").replace('>', "&gt;"));
+                }
             }
             Piece::Css(css) => {
                 // Its start tag was just written, if it was.
-                if let Some(css) = measured(css).filter(|css| take(&mut room, css)) {
+                let css = measured(css).filter(|css| !dropped && take(&mut room, css));
+                if let Some(css) = css {
+                    let css = css_urls(&without_data(&css), &mut |key| data(&key));
                     // `<` means nothing outside a CSS string, and is written so inside one.
-                    out.push_str(&css_urls(&css, &mut |key| data(&key)).replace('<', "\\3c "));
+                    out.push_str(&css.replace('<', "\\3c "));
                 }
                 out.push_str("</style>");
             }
@@ -721,26 +916,31 @@ fn content(pieces: &[Piece], data: &Swap) -> String {
                 if tag.name == "script" || tag.name == "title" || ends_style {
                     continue;
                 }
-                if tag.name == "style" || DROPPED.contains(&tag.name.as_str()) {
-                    write_tag(&mut out, tag, data, &mut room);
+                if tag.name == "style" {
+                    write_tag(&mut out, tag, data);
                 } else if tag.closing {
                     let mut left = written;
-                    let found = open.close(&tag.name, |shown| left -= usize::from(shown));
+                    let found = open.close(&tag.name, |(shown, _)| left -= usize::from(shown));
                     written = left;
                     // A stray end is harmless; that of an element left out is not written.
-                    if found.unwrap_or(true) {
-                        write_tag(&mut out, tag, data, &mut room);
+                    let stray = found.is_none() && !dropped;
+                    if stray || found.is_some_and(|(shown, _)| shown) {
+                        write_tag(&mut out, tag, data);
                     }
-                } else {
+                } else if !DROPPED.contains(&tag.name.as_str())
+                    || UNSEEN.contains(&tag.name.as_str())
+                {
                     let mut left = written;
-                    open.implied(&tag.name, |shown| left -= usize::from(shown));
+                    open.implied(&tag.name, |(shown, _)| left -= usize::from(shown));
                     written = left;
-                    let fits = written < DEPTH_MAX;
+                    let inside = open.top().is_some_and(|(_, dropped)| dropped);
+                    let unseen = inside || UNSEEN.contains(&tag.name.as_str());
+                    let fits = !unseen && written < DEPTH_MAX;
                     if fits {
-                        write_tag(&mut out, tag, data, &mut room);
+                        write_tag(&mut out, tag, data);
                     }
                     let before = open.stack.len();
-                    open.push(tag, fits);
+                    open.push(tag, (fits, unseen));
                     written += usize::from(fits && open.stack.len() > before);
                 }
             }
@@ -1058,7 +1258,9 @@ pub fn document(html: &str, data: &Swap) -> String {
 pub fn text_of(html: &str) -> String {
     let mut out = String::new();
     let mut open: Open<Unseen> = Open::new();
-    for piece in pieces(cut(html)) {
+    let pieces = pieces(cut(html));
+    let classes = hidden_classes(&pieces);
+    for piece in pieces {
         match piece {
             Piece::Text(text) => {
                 if open.top().is_some_and(Unseen::any) {
@@ -1074,9 +1276,9 @@ pub fn text_of(html: &str) -> String {
             Piece::Tag(tag) => {
                 if tag.closing {
                     open.close(&tag.name, |_| {});
-                } else if tag.name != "style" && !DROPPED.contains(&tag.name.as_str()) {
+                } else if !matches!(tag.name.as_str(), "style" | "script" | "title") {
                     open.implied(&tag.name, |_| {});
-                    let unseen = open.top().unwrap_or_default().within(&tag);
+                    let unseen = open.top().unwrap_or_default().within(&tag, &classes);
                     open.push(&tag, unseen);
                 }
                 let block = matches!(
@@ -1098,7 +1300,7 @@ pub fn text_of(html: &str) -> String {
                         | "hr"
                 );
                 let paragraph = matches!(tag.name.as_str(), "p" | "h1" | "h2" | "h3");
-                if block && !out.is_empty() {
+                if block && !out.is_empty() && !open.top().is_some_and(Unseen::any) {
                     out.truncate(out.trim_end_matches(' ').len());
                     let ends = out.len() - out.trim_end_matches('\n').len();
                     if tag.name == "br" {
