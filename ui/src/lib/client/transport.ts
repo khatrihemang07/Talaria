@@ -1,0 +1,45 @@
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+export type Transport = {
+  send(method: string, params: unknown): Promise<unknown>;
+  subscribe(onChange: () => void): () => void;
+  /** True inside the Mac app, which alone can offer the menu bar icon and opening at login. */
+  host?: boolean;
+};
+
+export function tauriTransport(): Transport {
+  return {
+    host: true,
+    send: (method, params) => invoke('call', { method, params }),
+    subscribe(onChange) {
+      const unlisten = listen('engine-changed', () => onChange());
+      return () => void unlisten.then((stop) => stop());
+    },
+  };
+}
+
+type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
+
+/** For the sandbox dev server, which has no events: refresh when the window is focused. */
+export function httpTransport(fetcher: Fetcher = (input, init) => fetch(input, init)): Transport {
+  return {
+    async send(method, params) {
+      const response = await fetcher('/call', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method, params }),
+      });
+      const text = await response.text();
+      if (response.ok) return JSON.parse(text);
+      // A body that is not an engine error (a proxy failure, say) fails to parse or has no code.
+      throw JSON.parse(text);
+    },
+    subscribe(onChange) {
+      window.addEventListener('focus', onChange);
+      return () => window.removeEventListener('focus', onChange);
+    },
+  };
+}
+
+export const defaultTransport = (): Transport => (isTauri() ? tauriTransport() : httpTransport());
