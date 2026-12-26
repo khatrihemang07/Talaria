@@ -43,11 +43,13 @@ A reply goes to Reply-To, else the sender, of the last mail that is not the user
 
 ## Showing a mail
 
-The HTML is made safe in Rust by a port of `mailHtml.ts` from `auto_apply_02` (stripping until nothing changes, a policy as the first element, `data-dm` for dark mode, at most 400,000 characters). The document loads nothing from outside.
+Two walls. The HTML is made safe in Rust by a port of `mailHtml.ts` from `auto_apply_02` (every tag written again from what was read, a policy as the first element, `data-dm` for dark mode, at most 400,000 characters before images are put in). The document loads nothing from outside.
 
-Web images are fetched by the engine after `opened` and put in the document as `data:`. Skipped: images declared 2 pixels or smaller, private, loopback and link-local addresses (checked after resolving and on every redirect), anything not an image, more than 2 MB each, 8 MB or 60 images for one mail, 8 seconds each. No cookies or referrer. `cid:` images come from the mail itself.
+The interface does not trust it either, and does not use a frame: WebKit delivers no events to the parent from a sandboxed frame without scripts, so keys, the sheet and links would be dead on it. Instead `safe-html.ts` parses the document with `DOMParser`, which runs and loads nothing, and copies it node by node into a shadow root through an allowlist of elements, attributes and address schemes. Nothing is written back as HTML. `href` may be `http`, `https` or `mailto`; an image only a `data:` PNG, JPEG, GIF or WebP. Styles go through CSSOM: anything that would fetch, `position: fixed` or `sticky`, `@import`, and selectors for the host are dropped, and rules for `html`, `body` and `:root` are rewritten to the two elements standing in for them. The host element starts from `all: initial` and is contained, so a mail neither draws outside its box nor inherits Talaria's look. The app's own content policy (no inline script, images only from itself and `data:`) stays behind all of this and needed no change.
 
-The frame has no scripts, ever.
+A mail wider than the room is made smaller. Dark mode follows `data-dm` (`native`, `invert` or `keep`) with rules of the interface's own, taken from `mailHtml.ts`; the engine's head styles are ignored. A link is opened outside Talaria by one listener. A plain-text mail is shown in Talaria's own type, with its links.
+
+Web images are fetched by the engine after `opened` and put in the document as `data:`. Skipped: images declared 2 pixels or smaller, private, loopback and link-local addresses (checked after resolving and on every redirect), anything not an image, more than 2 MB each, 8 MB or 60 images for one mail, 8 seconds each. No cookies or referrer. `cid:` images come from the mail itself. Until an image arrives an empty box of its size stands for it, afterwards its description; never a broken picture.
 
 ## Attachments
 

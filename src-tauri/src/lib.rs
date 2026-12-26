@@ -19,6 +19,7 @@ mod engine_host;
 mod host;
 mod host_api;
 mod identity;
+mod links;
 #[cfg(all(desktop, feature = "sandbox"))]
 mod pair_file;
 #[cfg(any(mobile, test))]
@@ -99,6 +100,17 @@ async fn pair_code(
 #[tauri::command]
 async fn pair_leave(host: State<'_, Arc<dyn Host>>) -> Result<DeviceInfo, AppError> {
     blocking(host, |h| h.pair_leave()).await
+}
+
+/// Opens a link outside Talaria: a page in the browser, or a new mail.
+#[tauri::command]
+async fn open_link(app: tauri::AppHandle, url: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || links::open(&app, &url))
+        .await
+        .map_err(|e| AppError {
+            details: Some(e.to_string()),
+            ..AppError::new(ErrorCode::Internal, "Something went wrong.")
+        })?
 }
 
 /// The interface has painted its first frame.
@@ -207,7 +219,7 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![
-        call, ready, device, saved, pair_scan, pair_code, pair_leave
+        call, ready, device, saved, pair_scan, pair_code, pair_leave, open_link
     ]);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(phone::android::plugin());

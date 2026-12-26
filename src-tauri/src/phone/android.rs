@@ -67,6 +67,12 @@ fn ask<T: DeserializeOwned>(
         })
 }
 
+/// Hands a link, already checked, to whichever app on the phone opens it.
+pub(crate) fn open_link(app: &AppHandle, url: &str) -> Result<(), AppError> {
+    let kotlin = app.state::<Kotlin>();
+    ask::<Value>(&kotlin.0, "openLink", serde_json::json!({ "url": url })).map(|_| ())
+}
+
 /// The saved copy's key and the phone's name, fetched once at launch.
 struct Keys {
     key: Result<[u8; 32], AppError>,

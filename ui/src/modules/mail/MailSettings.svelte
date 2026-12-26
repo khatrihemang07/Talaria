@@ -13,6 +13,8 @@
   const onMac = $derived(app.device.role === 'engine');
   const off = $derived(app.offline || app.locked('mail'));
   const CONSOLE = 'https://console.cloud.google.com/';
+  /** Where the permission itself is ended, which disconnecting leaves to the user. */
+  const PERMISSIONS = 'https://myaccount.google.com/permissions';
 
   let chooser = $state<HTMLInputElement>();
   let refused = $state('');
@@ -45,7 +47,7 @@
   const disconnect = () =>
     app.confirm(
       'Disconnect Google account?',
-      'Mail held on the Mac, anything waiting to be sent and the sign-in are deleted. Your mail stays in Gmail.',
+      'This deletes the sign-in and the mail Talaria holds. Your mail in Gmail stays. Files you saved stay in Documents.',
       'Disconnect',
       () => void change(acts.disconnect()),
     );
@@ -112,6 +114,12 @@
       <button type="button" class="btn" disabled={off || working} onclick={() => change(acts.checkNow())}>Check now</button>
       <button type="button" class="btn danger" disabled={off || working} onclick={disconnect}>Disconnect</button>
     </div>
+  {/if}
+  {#if box && kind !== 'connecting'}
+    <p class="sub">
+      <a href={PERMISSIONS} onclick={(e) => { e.preventDefault(); openLink(PERMISSIONS); }}>Remove Talaria’s permission at Google</a>.
+      Other tools that use the same Google project lose access too.
+    </p>
   {/if}
   {#if refused}<p class="err" role="alert">{refused}</p>{/if}
 </div>
