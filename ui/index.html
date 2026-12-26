@@ -1,9 +1,18 @@
 <!doctype html>
-<html lang="en" data-theme="light" data-tod="day">
+<html lang="en" data-tod="day">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Talaria</title>
+<!-- The page colour before any stylesheet or script, so nothing flashes. These repeat --page from
+     src/lib/design/tokens.css, which is not loaded yet. The app sets data-theme before this is read. -->
+<style>
+  html { background: #fdfdfb; }
+  html[data-theme="dark"] { background: #1b1b19; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]), html:not([data-theme]) body { background: #1b1b19; }
+  }
+</style>
 </head>
 <body>
 <div id="root"></div>

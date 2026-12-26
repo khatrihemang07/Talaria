@@ -10,7 +10,18 @@ pub const LIGHT: Color = Color(0xfd, 0xfd, 0xfb, 0xff);
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub const DARK: Color = Color(0x1b, 0x1b, 0x19, 0xff);
 
-/// Sets the saved theme on `<html>` before the interface has read its settings.
+/// Whether the window should be dark: the saved choice, or else how the system looks.
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub fn dark(choice: Theme, system_dark: bool) -> bool {
+    match choice {
+        Theme::Light => false,
+        Theme::Dark => true,
+        Theme::System => system_dark,
+    }
+}
+
+/// Sets the saved theme on `<html>` before anything is drawn (ui/index.html has the colours), and
+/// again once parsed, over what the interface guessed from its last run.
 pub fn first_paint(theme: Theme) -> String {
     let choice = match theme {
         Theme::Light => "\"light\"",
@@ -18,6 +29,22 @@ pub fn first_paint(theme: Theme) -> String {
         Theme::System => "matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'",
     };
     format!(
-        "addEventListener('DOMContentLoaded', () => {{ document.documentElement.dataset.theme = {choice}; }});"
+        "(() => {{ const paint = () => {{ const root = document.documentElement; \
+         if (root) root.dataset.theme = {choice}; }}; \
+         paint(); addEventListener('DOMContentLoaded', paint); }})();"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_choice_beats_the_system_and_system_follows_it() {
+        for system_dark in [false, true] {
+            assert!(!dark(Theme::Light, system_dark));
+            assert!(dark(Theme::Dark, system_dark));
+            assert_eq!(dark(Theme::System, system_dark), system_dark);
+        }
+    }
 }

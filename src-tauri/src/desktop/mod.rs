@@ -13,6 +13,8 @@ use crate::count;
 
 #[cfg(target_os = "macos")]
 mod lights;
+#[cfg(all(target_os = "macos", feature = "sandbox"))]
+mod screen;
 mod window;
 
 pub use window::{built, reveal, window};
@@ -27,6 +29,7 @@ fn show(app: &AppHandle) {
         return;
     };
     window::mark_revealed(app);
+    window::keep_to_builtin(app);
     let shown = window
         .show()
         .and_then(|()| window.unminimize())

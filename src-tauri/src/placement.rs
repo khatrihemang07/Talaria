@@ -50,6 +50,37 @@ pub fn place(saved: Rect, screens: &[Rect], min: (f64, f64)) -> Option<Rect> {
     })
 }
 
+/// The Sandbox is only ever used on the built-in display. A saved window centred on it stays
+/// (fitted); anything else opens centred there. `None` when there is no built-in display (lid
+/// closed), meaning place the window as usual.
+#[cfg_attr(not(any(test, feature = "sandbox")), allow(dead_code))]
+pub fn on_builtin(
+    saved: Option<Rect>,
+    builtin: Option<Rect>,
+    size: (f64, f64),
+    min: (f64, f64),
+) -> Option<Rect> {
+    let screen = builtin?;
+    let centred_there = |r: &Rect| {
+        let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        x >= screen.x && x < screen.x + screen.w && y >= screen.y && y < screen.y + screen.h
+    };
+    if let Some(kept) = saved
+        .filter(centred_there)
+        .and_then(|r| place(r, &[screen], min))
+    {
+        return Some(kept);
+    }
+    let w = size.0.min(screen.w).max(min.0);
+    let h = size.1.min(screen.h).max(min.1);
+    Some(Rect {
+        x: screen.x + ((screen.w - w) / 2.0).max(0.0),
+        y: screen.y + ((screen.h - h) / 2.0).max(0.0),
+        w,
+        h,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,5 +149,55 @@ mod tests {
     fn nonsense_is_ignored() {
         assert_eq!(place(rect(f64::NAN, 0.0, 800.0, 600.0), &[MAIN], MIN), None);
         assert_eq!(place(rect(0.0, 25.0, 800.0, 600.0), &[], MIN), None);
+    }
+
+    // An external main display with the built-in one to its right, as on the desk.
+    const BUILTIN: Rect = Rect {
+        x: 1920.0,
+        y: 30.0,
+        w: 1280.0,
+        h: 802.0,
+    };
+    const DEFAULT: (f64, f64) = (1200.0, 780.0);
+    const CENTRED: Rect = Rect {
+        x: 1960.0,
+        y: 41.0,
+        w: 1200.0,
+        h: 780.0,
+    };
+
+    #[test]
+    fn the_sandbox_opens_on_the_built_in_display_not_the_main_one() {
+        assert_eq!(on_builtin(None, Some(BUILTIN), DEFAULT, MIN), Some(CENTRED));
+    }
+
+    #[test]
+    fn a_sandbox_window_saved_on_the_external_display_comes_back_to_the_built_in_one() {
+        let external = rect(100.0, 80.0, 1200.0, 780.0);
+        assert_eq!(
+            on_builtin(Some(external), Some(BUILTIN), DEFAULT, MIN),
+            Some(CENTRED)
+        );
+        let saved = rect(2000.0, 80.0, 900.0, 600.0);
+        assert_eq!(
+            on_builtin(Some(saved), Some(BUILTIN), DEFAULT, MIN),
+            Some(saved)
+        );
+    }
+
+    #[test]
+    fn a_large_default_is_fitted_to_the_built_in_display() {
+        assert_eq!(
+            on_builtin(None, Some(BUILTIN), (3000.0, 2000.0), MIN),
+            Some(BUILTIN)
+        );
+    }
+
+    #[test]
+    fn with_no_built_in_display_the_sandbox_is_placed_as_usual() {
+        assert_eq!(
+            on_builtin(Some(rect(100.0, 80.0, 900.0, 600.0)), None, DEFAULT, MIN),
+            None
+        );
     }
 }
