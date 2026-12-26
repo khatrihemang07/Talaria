@@ -76,8 +76,9 @@ companion.status() -> CompanionStatus      // { paired, engineName, reachable, r
 companion.pair_link(&str) / pair_code(address, code) -> Result<CompanionStatus, AppError>
 companion.unpair()
 companion.call(method, params) -> Result<Value, AppError>  // Unreachable when it cannot be reached
-companion.saved(method, params) -> Option<Saved { value, at }>
+companion.saved(method, params) -> Option<Saved { value, at, contract }>
 companion.foreground(bool); companion.network_changed(); companion.on_change(f)
+companion.on_checking(f)   // a change's answer was lost and is being asked for again; once per change
 ```
 
 New `ErrorCode`s: `unreachable`, `not_paired`, `unconfirmed`.
@@ -100,7 +101,7 @@ Changes carry a request number (128 random bits, hex). When an answer is lost or
 
 The QR for Android holds `talaria://pair?v=1&s=<0|1 sandbox>&k=<key hex>&p=<port>&a=<addr,addr>&t=<secret>`. For a browser, `https://<name>:<https_port>/pair#<secret>`. Secret: 128 random bits, base64url.
 
-One exchange for Android, QR or typed: SPAKE2, password = secret or the 8 digits, then an HMAC each way over the transcript, which includes both TLS keys. With a QR the pinned key is also checked in TLS before anything is sent. Then names are swapped and both sides store the other. Compare Mnemora `crates/sync/src/pair/proto.rs`.
+One exchange for Android, QR or typed: SPAKE2, password = secret or the 8 digits, then an HMAC each way over the transcript, which includes both TLS keys. With a QR the pinned key is also checked in TLS before anything is sent. Then names are swapped and both sides store the other.
 
 A browser sends `{ secret }` or `{ code }` to `POST /pair` over the Tailscale address and may add `touch: true` when its screen is touched (an iPad's Safari calls itself a Mac, and is then named an iPad). It gets a 256-bit token in a cookie: `Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age` 400 days, renewed on use. Only its SHA-256 is stored.
 
@@ -120,7 +121,7 @@ Tailscale is run through its command-line tool, looked for in fixed places, neve
 
 ### Saved copy
 
-Successful `engine_info`, `modules_list`, `settings_get`, `home` and `module_query`, by method and parameters, with the time read. The newest 200 `module_query` answers beyond each module's `list`. One AES-256-GCM file per entry, names hashed; the key comes from the `Vault` (Android Keystore on a phone). Dropped when the module's contract changed; erased on removal and on unpairing.
+Successful `engine_info`, `modules_list`, `settings_get`, `home` and `module_query`, by method and parameters, with the time read. The newest 200 `module_query` answers beyond each module's `list`. One AES-256-GCM file per entry, names hashed; the key comes from the `Vault` (Android Keystore on a phone). Each entry keeps the contract it was read under: the module's for `module_query`, the engine's for the rest, taken from the `talaria-contract` header of the `/call` answer. Nothing is dropped when the Mac's contracts change: an old module shows its last copy, read only, and the interface shows only what it can read. A newer answer takes an entry's place only when the interface asked for it, which it does not for a module it has set aside. Erased on removal and on unpairing, never otherwise.
 
 ## Interface: this device and the engine
 
@@ -131,10 +132,10 @@ type DeviceInfo = { platform: 'macos' | 'android' | 'web'; name: string;
   role: 'engine' | 'companion' | 'samples' | 'none' /* none: not connected to anything */;
   engineName: string | null; removed: boolean; canPair: boolean }
 transport.device(): Promise<DeviceInfo>
-transport.saved?(method, params): Promise<{ value: unknown; at: number } | null>
+transport.saved?(method, params): Promise<{ value: unknown; at: number; contract: string } | null>
 transport.pair?: { scan(): Promise<DeviceInfo>; code(address: string | null, code: string): Promise<DeviceInfo>; leave(): Promise<DeviceInfo> }
 ```
 
-Tauri commands behind it: `device`, `saved`, `pair_scan`, `pair_code`, `pair_link`, `pair_leave`. Event `device-changed`. In a browser: `/hello`, `/pair`, and `401` means `role: 'none'`.
+Tauri commands behind it: `device`, `saved`, `pair_scan`, `pair_code`, `pair_leave`. Events `device-changed`, and `checking` while a lost answer is asked for again. In a browser: `/hello`, `/pair`, and `401` means `role: 'none'`.
 
 `theme` is this device's own: a companion never sends it to the Mac.

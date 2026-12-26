@@ -20,6 +20,9 @@ const QUERY: &str = "q-";
 struct Entry {
     value: Value,
     at: u64,
+    /// The contract the answer was read under.
+    #[serde(default)]
+    contract: String,
 }
 
 pub(crate) struct Copies {
@@ -62,23 +65,19 @@ fn canonical(value: &Value, out: &mut String) {
     }
 }
 
-fn module_tag(module: &str) -> String {
-    sha256(module.as_bytes())[..16].into()
-}
-
 /// The file of one call.
 fn name(method: &str, params: &Value) -> String {
     let mut text = format!("{method}\n");
     canonical(params, &mut text);
     let hash = sha256(text.as_bytes());
     match params["module"].as_str() {
-        Some(module) if method == "module_query" => {
+        Some(_) if method == "module_query" => {
             let prefix = if params["name"] == "list" {
                 "l-"
             } else {
                 QUERY
             };
-            format!("{prefix}{}-{hash}.bin", module_tag(module))
+            format!("{prefix}{hash}.bin")
         }
         _ => format!("o-{hash}.bin"),
     }
@@ -100,11 +99,12 @@ impl Copies {
     }
 
     /// Keeps an answer. A copy that cannot be written is simply not there later.
-    pub(crate) fn put(&self, method: &str, params: &Value, value: &Value, at: u64) {
+    pub(crate) fn put(&self, method: &str, params: &Value, read: &Saved) {
         let file = name(method, params);
         let entry = Entry {
-            value: value.clone(),
-            at,
+            value: read.value.clone(),
+            at: read.at,
+            contract: read.contract.clone(),
         };
         let sealed = || {
             let mut data = serde_json::to_vec(&entry).ok()?;
@@ -143,6 +143,7 @@ impl Copies {
         Some(Saved {
             value: entry.value,
             at: entry.at,
+            contract: entry.contract,
         })
     }
 
@@ -167,16 +168,6 @@ impl Copies {
         let excess = queries.len().saturating_sub(MOST_QUERIES);
         for (_, path, _) in queries.into_iter().take(excess) {
             let _ = std::fs::remove_file(path);
-        }
-    }
-
-    /// Drops what a module answered, once its contract changed.
-    pub(crate) fn drop_module(&self, module: &str) {
-        let tag = format!("-{}-", module_tag(module));
-        for (name, path, _) in self.files() {
-            if name.contains(&tag) {
-                let _ = std::fs::remove_file(path);
-            }
         }
     }
 

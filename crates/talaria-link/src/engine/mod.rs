@@ -36,7 +36,7 @@ use crate::pair::{code, link, qr};
 use crate::{Addresses, Pace, Tailscale, WebFiles};
 use gate::Gate;
 use serve::{Kind, Listening};
-use showing::{Slot, Try};
+use showing::{Codes, Try};
 use store::Store;
 
 /// What the host tells the link.
@@ -66,7 +66,7 @@ pub(crate) type Listeners = Arc<Mutex<Vec<Listener>>>;
 
 struct State {
     store: Store,
-    code: Slot,
+    code: Codes,
     app: Option<Listening>,
     browser: Option<Listening>,
     browsers: BrowserState,
@@ -85,6 +85,9 @@ struct Inner {
     trust: Trust,
     tls: Arc<ServerConfig>,
     boot: String,
+    /// The engine's contract, and each module's by id. They do not change while it runs.
+    contract: String,
+    contracts: HashMap<String, String>,
     handle: Handle,
     state: Mutex<State>,
     /// Counts changes, for the change streams.
@@ -162,6 +165,12 @@ impl Link {
             .build()
             .map_err(|e| internal(START_FAILED, e))?;
         let boot = random::<16>().ok_or_else(|| internal(START_FAILED, "no randomness"))?;
+        let contract = engine.info().contract;
+        let contracts = engine
+            .modules()
+            .into_iter()
+            .map(|m| (m.id, m.contract))
+            .collect();
         let listeners = Listeners::default();
         let inner = Arc::new(Inner {
             engine,
@@ -169,10 +178,12 @@ impl Link {
             trust,
             tls,
             boot: hex(&boot),
+            contract,
+            contracts,
             handle: runtime.handle().clone(),
             state: Mutex::new(State {
                 store,
-                code: Slot::default(),
+                code: Codes::default(),
                 app: None,
                 browser: None,
                 browsers: BrowserState::Off,
@@ -321,6 +332,20 @@ fn utc(seconds: u64) -> String {
         rest / 60 % 60,
         rest % 60
     )
+}
+
+/// Why browsers cannot connect, if they cannot.
+fn unready(state: BrowserState) -> Option<&'static str> {
+    match state {
+        BrowserState::Off | BrowserState::Ready => None,
+        BrowserState::NotInstalled => Some("Tailscale is not installed on this Mac."),
+        BrowserState::SignedOut => Some("Tailscale is signed out on this Mac."),
+        BrowserState::NoCertificates => {
+            Some("HTTPS certificates are off for your Tailscale network.")
+        }
+        BrowserState::PortInUse => Some("The port Talaria serves browsers on is already in use."),
+        BrowserState::Failed => Some("Tailscale could not serve Talaria."),
+    }
 }
 
 fn note(kind: &str, title: &str, detail: &str) -> Note {
@@ -664,15 +689,28 @@ impl Inner {
         result
     }
 
+    /// The choice is stored whatever happens next; its entry says whether browsers can
+    /// connect.
     fn set_access(self: &Arc<Self>, caller: &Caller, enabled: bool) -> Result<(), AppError> {
         let detail = if enabled { "Turned on" } else { "Turned off" };
         let changed = note("browser_access", "Browser access", detail);
-        self.engine.recorded(caller, changed, || {
-            self.state().store.set_browser_access(enabled)
-        })?;
-        self.refresh_browser(!enabled);
+        let result = self.engine.recorded(caller, changed, || {
+            self.state().store.set_browser_access(enabled)?;
+            self.refresh_browser(!enabled);
+            let state = self.state().browsers;
+            match unready(state).filter(|_| enabled) {
+                // Not the caller's doing, so the entry is kept as failed.
+                Some(why) => Err(AppError::new(ErrorCode::Io, why)),
+                None => Ok(()),
+            }
+        });
         self.tell();
-        Ok(())
+        // Browsers not being served is in the view; only a choice not stored is an error.
+        if self.state().store.browser_access() == enabled {
+            Ok(())
+        } else {
+            result
+        }
     }
 
     fn pairing_text(&self, state: &State) -> Option<String> {

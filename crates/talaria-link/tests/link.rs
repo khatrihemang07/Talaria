@@ -305,19 +305,31 @@ fn the_saved_copy_is_read_while_the_mac_is_away_and_only_with_its_key() {
 }
 
 #[test]
-fn a_new_module_contract_drops_what_that_module_said() {
+fn a_changed_contract_drops_nothing_and_each_copy_says_what_it_was_read_under() {
     let mut mac = Mac::new();
     let phone = Phone::paired(&mac);
     phone.call("modules_list", Value::Null).unwrap();
     phone.list().unwrap();
+    let info = phone.call("engine_info", Value::Null).unwrap();
     phone.call("home", Value::Null).unwrap();
     mac.link.stop();
     phone.wait("the Mac going", |c| !c.status().reachable);
     mac.contract = "v2";
     mac.restart();
-    phone.wait("the drop", |c| c.saved("module_query", list()).is_none());
-    // What is not the module's stays.
-    assert!(phone.companion.saved("home", Value::Null).is_some());
+    // Followed again, which asks the Mac nothing on the interface's behalf.
+    phone.wait_reachable();
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+    let saved = |method: &str, params: Value| phone.companion.saved(method, params).unwrap();
+    let module = saved("module_query", list());
+    assert_eq!(module.contract, "v1");
+    let modules = saved("modules_list", Value::Null);
+    assert_eq!(modules.value[0]["contract"], "v1");
+    let home = saved("home", Value::Null);
+    assert_eq!(Value::String(home.contract), info["contract"]);
+
+    // Asked for again, the answer read now takes the old one's place.
+    phone.list().unwrap();
+    assert_eq!(saved("module_query", list()).contract, "v2");
 }
 
 #[test]

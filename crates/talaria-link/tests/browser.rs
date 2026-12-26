@@ -371,3 +371,54 @@ fn an_ipad_that_calls_itself_a_mac_is_named_an_ipad_when_it_is_touched() {
     assert_eq!(view["devices"][0]["name"], "iPad browser");
     assert_eq!(view["devices"][1]["name"], "Mac browser");
 }
+
+/// The newest entry of Activity.
+fn newest(mac: &Mac) -> Value {
+    mac.call("activity_page", Value::Null).unwrap()["entries"][0].clone()
+}
+
+#[test]
+fn turning_access_on_is_recorded_as_it_went() {
+    let mac = Mac::new();
+    turn_on(&mac);
+    let entry = newest(&mac);
+    assert_eq!(entry["title"], "Browser access");
+    assert_eq!(
+        (&entry["state"], &entry["detail"]),
+        (&json!("done"), &json!("Turned on"))
+    );
+
+    let taken = r#"{"TCP":{"47413":{"TCPForward":"127.0.0.1:22"}}}"#;
+    let cases = [
+        (
+            Ok(RUNNING),
+            taken,
+            "The port Talaria serves browsers on is already in use.",
+        ),
+        (
+            Err(TailscaleError::NotInstalled),
+            "{}",
+            "Tailscale is not installed on this Mac.",
+        ),
+        (
+            Err(TailscaleError::Failed),
+            "{}",
+            "Tailscale could not serve Talaria.",
+        ),
+    ];
+    for (status, serving, reason) in cases {
+        let mac = Mac::new();
+        *mac.tailscale.status.lock().unwrap() = status.map(str::to_owned);
+        *mac.tailscale.serve.lock().unwrap() = serving.into();
+        let view = mac
+            .call("browser_access_set", json!({ "enabled": true }))
+            .unwrap();
+        // The choice stands, so that it works once the reason is gone.
+        assert_eq!(view["browser"]["enabled"], true);
+        let entry = newest(&mac);
+        assert_eq!(
+            (&entry["state"], &entry["detail"]),
+            (&json!("failed"), &json!(reason))
+        );
+    }
+}

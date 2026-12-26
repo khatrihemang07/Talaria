@@ -29,7 +29,7 @@ use crate::net::wire::{self, Call, Hello, MOST_IN};
 use crate::net::{hex, random};
 use crate::{Pace, Vault};
 use backoff::{Backoff, jittered};
-use conn::{Conn, Failed};
+use conn::{Answer, Conn, Failed};
 use pairing::{Offer, Paired};
 use saved::Copies;
 use state::Kept;
@@ -69,6 +69,9 @@ pub struct Saved {
     pub value: Value,
     /// When it was read, in milliseconds since 1970.
     pub at: u64,
+    /// The contract it was read under: the module's for `module_query`, the engine's for the
+    /// rest. A copy is kept when the engine's changes, so show only what can be read.
+    pub contract: String,
 }
 
 /// How a change stream ended.
@@ -173,8 +176,8 @@ fn client_tls(identity: &DeviceIdentity, engine: PublicKey) -> Option<Arc<Client
     tls::client_config(identity, &trust).ok()
 }
 
-/// A connection ready for one call, and where it came from.
-struct Link {
+/// What it takes to reach the engine of one pairing.
+struct Reach {
     tls: Arc<ClientConfig>,
     addresses: Vec<String>,
     port: u16,
@@ -218,10 +221,10 @@ impl Inner {
         }
     }
 
-    fn link(&self) -> Result<Link, AppError> {
+    fn reach(&self) -> Result<Reach, AppError> {
         let state = self.state();
         match &state.tls {
-            Some(tls) if state.kept.engine_key.is_some() => Ok(Link {
+            Some(tls) if state.kept.engine_key.is_some() => Ok(Reach {
                 tls: tls.clone(),
                 addresses: state.kept.addresses.clone(),
                 port: state.kept.port,
@@ -231,15 +234,15 @@ impl Inner {
         }
     }
 
-    async fn dial(&self, link: &Link) -> Option<Conn> {
+    async fn dial(&self, reach: &Reach) -> Option<Conn> {
         let usual = wire::app_port(self.sandbox);
-        let candidates = conn::candidates(&link.addresses, link.port, usual);
-        let found = conn::dial(candidates, &link.tls, self.pace.connect).await;
+        let candidates = conn::candidates(&reach.addresses, reach.port, usual);
+        let found = conn::dial(candidates, &reach.tls, self.pace.connect).await;
         found.map(|(conn, _)| conn)
     }
 
     /// A kept connection, or a new one.
-    async fn connection(&self, link: &Link) -> Option<Conn> {
+    async fn connection(&self, reach: &Reach) -> Option<Conn> {
         let epoch = self.epoch();
         loop {
             let kept = self.idle().pop();
@@ -250,7 +253,7 @@ impl Inner {
                     return Some(conn);
                 }
                 Some(_) => {}
-                None => return self.dial(link).await,
+                None => return self.dial(reach).await,
             }
         }
     }
@@ -325,44 +328,23 @@ impl Inner {
         self.tell();
     }
 
-    /// Keeps an answer, and notices which contracts the engine speaks.
-    fn keep(&self, pairing: u64, method: &str, params: &Value, value: &Value) {
+    /// Keeps an answer the interface asked for, in place of any read before.
+    fn keep(&self, pairing: u64, method: &str, params: &Value, read: &Saved) {
         if !saved::kept(method) {
             return;
         }
         // Under the lock, so nothing is written after a removal has erased the copies.
-        let mut state = self.state();
-        if state.pairing != pairing {
-            return;
+        let state = self.state();
+        if state.pairing == pairing {
+            self.copies.put(method, params, read);
         }
-        if method == "modules_list" {
-            let mut changed = false;
-            for module in value.as_array().into_iter().flatten() {
-                let (Some(id), Some(contract)) =
-                    (module["id"].as_str(), module["contract"].as_str())
-                else {
-                    continue;
-                };
-                let old = state.kept.modules.insert(id.into(), contract.into());
-                if old.as_deref() != Some(contract) {
-                    changed = true;
-                    if old.is_some() {
-                        self.copies.drop_module(id);
-                    }
-                }
-            }
-            if changed {
-                let _ = state.kept.save(&self.dir);
-            }
-        }
-        self.copies.put(method, params, value, now_millis());
     }
 
     /// One request and its answer. A new start drops the wait: the connection may be dead.
-    async fn once(&self, link: &Link, body: Bytes) -> Result<(StatusCode, Bytes), Failed> {
+    async fn once(&self, reach: &Reach, body: Bytes) -> Result<Answer, Failed> {
         let mut wake = self.wake.subscribe();
         let epoch = wake.borrow_and_update().epoch;
-        let Some(mut conn) = self.connection(link).await else {
+        let Some(mut conn) = self.connection(reach).await else {
             return Err(Failed::NotSent);
         };
         let answer = tokio::select! {
@@ -403,7 +385,7 @@ impl Inner {
     }
 
     async fn ask_engine(&self, method: String, params: Value) -> Result<Value, AppError> {
-        let first = self.link()?;
+        let first = self.reach()?;
         let changing = !READS.contains(&method.as_str());
         let request = if changing {
             Some(hex(&random::<16>().ok_or_else(stopped)?))
@@ -420,27 +402,28 @@ impl Inner {
             return Err(AppError::validation("That is too large to send."));
         }
         let body = Bytes::from(body);
-        let mut link = first;
-        let pairing = link.pairing;
+        let mut reach = first;
+        let pairing = reach.pairing;
         let (mut sent, mut failures, mut until) = (false, 0, None);
         // Given up on once, without yet knowing whether the answer is lost or only slow.
         let (mut slow, mut said) = (false, false);
         loop {
-            match self.once(&link, body.clone()).await {
+            match self.once(&reach, body.clone()).await {
                 // Still running there: ask again for as long as it says so.
-                Ok((StatusCode::ACCEPTED, _)) if changing => {
+                Ok(Answer {
+                    status: StatusCode::ACCEPTED,
+                    ..
+                }) if changing => {
                     (sent, slow, until) = (true, false, None);
                     self.reached(pairing, true);
                     tokio::time::sleep(self.pace.retry_gap).await;
-                    link = self.link()?;
-                    if link.pairing != pairing {
+                    reach = self.reach()?;
+                    if reach.pairing != pairing {
                         return Err(not_paired(false));
                     }
                     continue;
                 }
-                Ok((status, answer)) => {
-                    return self.answer(pairing, &method, &params, status, &answer);
-                }
+                Ok(answer) => return self.answer(pairing, &method, &params, answer),
                 Err(failed) => {
                     sent |= failed != Failed::NotSent;
                     // Lost with its connection, or slow and then not reached either.
@@ -466,8 +449,8 @@ impl Inner {
                 }
                 tokio::time::sleep(self.pace.retry_gap).await;
             }
-            link = self.link()?;
-            if link.pairing != pairing {
+            reach = self.reach()?;
+            if reach.pairing != pairing {
                 return Err(not_paired(false));
             }
         }
@@ -478,18 +461,27 @@ impl Inner {
         pairing: u64,
         method: &str,
         params: &Value,
-        status: StatusCode,
-        body: &[u8],
+        answer: Answer,
     ) -> Result<Value, AppError> {
+        let Answer {
+            status,
+            contract,
+            body,
+        } = answer;
         if status == StatusCode::OK {
-            let value: Value = serde_json::from_slice(body).map_err(|_| stopped())?;
+            let value: Value = serde_json::from_slice(&body).map_err(|_| stopped())?;
             self.reached(pairing, true);
             self.answered.notify_waiters();
-            self.keep(pairing, method, params, &value);
+            let read = Saved {
+                value: value.clone(),
+                at: now_millis(),
+                contract,
+            };
+            self.keep(pairing, method, params, &read);
             return Ok(value);
         }
         // Turned away without a word: an engine that does not know this device.
-        let error = serde_json::from_slice::<AppError>(body).map_err(|_| unreachable())?;
+        let error = serde_json::from_slice::<AppError>(&body).map_err(|_| unreachable())?;
         if error.code == ErrorCode::NotPaired {
             self.removed(pairing);
         } else {
@@ -509,15 +501,15 @@ impl Inner {
                 seen = now.epoch;
                 backoff.reset();
             }
-            let link = self.link().ok().filter(|_| now.front);
-            let Some(link) = link else {
+            let reach = self.reach().ok().filter(|_| now.front);
+            let Some(reach) = reach else {
                 if wake.changed().await.is_err() {
                     return;
                 }
                 continue;
             };
             let ended = tokio::select! {
-                ended = self.stream(&link) => ended,
+                ended = self.stream(&reach) => ended,
                 _ = wake.wait_for(|w| w.epoch != seen) => continue,
             };
             // Whatever was kept is as dead as the stream.
@@ -527,7 +519,7 @@ impl Inner {
                 backoff.reset();
                 continue;
             }
-            self.reached(link.pairing, false);
+            self.reached(reach.pairing, false);
             if ended == Ended::Lost {
                 backoff.reset();
             }
@@ -541,12 +533,12 @@ impl Inner {
     }
 
     /// One change stream, until it ends or goes silent.
-    async fn stream(&self, link: &Link) -> Ended {
-        let Some(mut conn) = self.dial(link).await else {
+    async fn stream(&self, reach: &Reach) -> Ended {
+        let Some(mut conn) = self.dial(reach).await else {
             return Ended::NeverOpened;
         };
         let ask = async {
-            self.greet(&mut conn, link).await?;
+            self.greet(&mut conn, reach).await?;
             let response = conn
                 .open(Method::GET, "/changes", Bytes::new())
                 .await
@@ -557,13 +549,13 @@ impl Inner {
             return Ended::NeverOpened;
         };
         if response.status() == StatusCode::UNAUTHORIZED {
-            self.removed(link.pairing);
+            self.removed(reach.pairing);
             return Ended::NeverOpened;
         }
         if response.status() != StatusCode::OK {
             return Ended::NeverOpened;
         }
-        self.reached(link.pairing, true);
+        self.reached(reach.pairing, true);
         // Anything may have changed while nothing was followed.
         self.tell();
         let mut body = response.into_body();
@@ -591,17 +583,19 @@ impl Inner {
         Ended::Lost
     }
 
-    /// On each connect: the engine's name, addresses and contracts.
-    async fn greet(&self, conn: &mut Conn, link: &Link) -> Option<()> {
-        let (status, body) = conn.send(Method::GET, "/hello", Bytes::new()).await.ok()?;
+    /// On each connect: the engine's name and addresses. Nothing asked here is kept, since the
+    /// interface did not ask.
+    async fn greet(&self, conn: &mut Conn, reach: &Reach) -> Option<()> {
+        let Answer { status, body, .. } =
+            conn.send(Method::GET, "/hello", Bytes::new()).await.ok()?;
         if status == StatusCode::UNAUTHORIZED {
-            self.removed(link.pairing);
+            self.removed(reach.pairing);
             return None;
         }
         let hello: Hello = serde_json::from_slice(&body).ok()?;
         {
             let mut state = self.state();
-            if state.pairing != link.pairing {
+            if state.pairing != reach.pairing {
                 return None;
             }
             let mut kept = state.kept.clone();
@@ -609,28 +603,10 @@ impl Inner {
             if !hello.addresses.is_empty() {
                 kept.addresses = hello.addresses;
             }
-            if kept.contract != hello.contract {
-                self.copies.erase();
-                kept.contract = hello.contract;
-                kept.modules.clear();
-            }
             if kept != state.kept {
                 let _ = kept.save(&self.dir);
                 state.kept = kept;
             }
-        }
-        let call = json!({ "method": "modules_list" }).to_string();
-        let (status, body) = conn
-            .send(Method::POST, "/call", Bytes::from(call))
-            .await
-            .ok()?;
-        if status == StatusCode::UNAUTHORIZED {
-            self.removed(link.pairing);
-            return None;
-        }
-        if status == StatusCode::OK {
-            let modules = serde_json::from_slice(&body).ok()?;
-            self.keep(link.pairing, "modules_list", &Value::Null, &modules);
         }
         Some(())
     }
@@ -646,10 +622,12 @@ impl Inner {
                 engine_name: Some(paired.name),
                 addresses: paired.addresses,
                 port: paired.port,
-                contract: paired.contract,
                 ..Kept::default()
             };
-            self.copies.erase();
+            // What another engine said is not this one's.
+            if state.kept.engine_key != kept.engine_key {
+                self.copies.erase();
+            }
             kept.save(&self.dir)
                 .map_err(|e| AppError::io("The pairing could not be saved.", e))?;
             state.pairing += 1;
@@ -794,8 +772,8 @@ impl Companion {
                 let inner = self.inner.clone();
                 let _ = self.wait(async move {
                     let call = json!({ "method": "device_remove", "params": { "id": id } });
-                    let link = inner.link().ok()?;
-                    inner.once(&link, Bytes::from(call.to_string())).await.ok()
+                    let reach = inner.reach().ok()?;
+                    inner.once(&reach, Bytes::from(call.to_string())).await.ok()
                 });
             }
         }
@@ -855,6 +833,36 @@ impl Drop for Companion {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_background();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every method that changes something. A method is here or in `READS`, so that a new one
+    /// cannot be sent as the wrong kind without anyone deciding.
+    const CHANGES: [&str; 10] = [
+        "module_set_enabled",
+        "settings_set",
+        "module_setting_set",
+        "module_data_remove",
+        "module_act",
+        "undo",
+        "device_pair_start",
+        "device_pair_cancel",
+        "device_remove",
+        "browser_access_set",
+    ];
+
+    #[test]
+    fn every_method_of_the_api_is_known_to_read_or_to_change() {
+        for (method, ..) in talaria_core::api::METHODS {
+            assert!(
+                READS.contains(method) != CHANGES.contains(method),
+                "{method} must be in exactly one of READS and CHANGES"
+            );
         }
     }
 }

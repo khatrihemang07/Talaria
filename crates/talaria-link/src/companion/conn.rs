@@ -20,7 +20,7 @@ use tokio_rustls::TlsConnector;
 use crate::net::address::Address;
 use crate::net::identity::PublicKey;
 use crate::net::tls::{SERVER_NAME, public_key_of};
-use crate::net::wire::MOST_OUT;
+use crate::net::wire::{CONTRACT_HEADER, MOST_OUT};
 
 /// An open connection to the engine.
 pub(crate) struct Conn {
@@ -36,6 +36,14 @@ pub(crate) enum Failed {
     Lost,
     /// It may have arrived; the answer was given up on, and may only be slow.
     Slow,
+}
+
+/// A whole answer.
+pub(crate) struct Answer {
+    pub status: StatusCode,
+    /// The contract it was made under, where the engine says.
+    pub contract: String,
+    pub body: Bytes,
 }
 
 /// Where to try: each entry with its own port or the engine's, and the usual port too, in case
@@ -134,11 +142,17 @@ impl Conn {
         method: Method,
         path: &str,
         body: Bytes,
-    ) -> Result<(StatusCode, Bytes), Failed> {
+    ) -> Result<Answer, Failed> {
         let response = self.open(method, path, body).await?;
         let status = response.status();
+        let contract = response.headers().get(CONTRACT_HEADER);
+        let contract = contract.and_then(|c| c.to_str().ok()).map(str::to_owned);
         let body = Limited::new(response.into_body(), MOST_OUT).collect().await;
-        Ok((status, body.map_err(|_| Failed::Lost)?.to_bytes()))
+        Ok(Answer {
+            status,
+            contract: contract.unwrap_or_default(),
+            body: body.map_err(|_| Failed::Lost)?.to_bytes(),
+        })
     }
 }
 

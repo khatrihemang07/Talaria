@@ -1,6 +1,5 @@
 //! `companion.json`: which engine this device belongs to.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -22,9 +21,6 @@ pub(crate) struct Kept {
     pub addresses: Vec<String>,
     pub port: u16,
     pub removed: bool,
-    /// The engine's contract, and each module's.
-    pub contract: String,
-    pub modules: BTreeMap<String, String>,
 }
 
 impl Kept {

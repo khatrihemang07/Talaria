@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use http_body_util::{BodyExt, Limited};
 use hyper::body::{Bytes, Incoming};
+use hyper::header::HeaderValue;
 use hyper::{Method, Request, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ use super::serve::asked;
 use super::showing::Try;
 use super::{Inner, store};
 use crate::net::identity::PublicKey;
-use crate::net::wire::{Call, MOST_IN};
+use crate::net::wire::{CONTRACT_HEADER, Call, MOST_IN};
 use crate::net::{hex, random, unhex};
 use crate::pair::exchange::{Exchange, Side};
 
@@ -380,6 +381,11 @@ pub(crate) async fn call(
         device: name,
         request: call.request,
     };
+    let contract = match call.params["module"].as_str() {
+        Some(module) if call.method == "module_query" => inner.contracts.get(module),
+        _ => Some(&inner.contract),
+    }
+    .cloned();
     let run = inner.clone();
     // On a thread of its own, so it finishes even if the connection is lost.
     let result = tokio::task::spawn_blocking(move || {
@@ -391,7 +397,13 @@ pub(crate) async fn call(
         return reply::removed();
     }
     match result.map_err(failed).and_then(|r| r) {
-        Ok(value) => reply::json(StatusCode::OK, &value),
+        Ok(value) => {
+            let mut response = reply::json(StatusCode::OK, &value);
+            if let Some(contract) = contract.and_then(|c| HeaderValue::from_str(&c).ok()) {
+                response.headers_mut().insert(CONTRACT_HEADER, contract);
+            }
+            response
+        }
         Err(e) => reply::error(&e),
     }
 }
