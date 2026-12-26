@@ -1,7 +1,7 @@
 //! Links leave Talaria: the system opens them. Only web pages and mail addresses are passed on, so
 //! a mail cannot have the device open a file or start another kind of program.
 
-use talaria_core::{AppError, ErrorCode};
+use talaria_core::AppError;
 use tauri::AppHandle;
 
 /// Longer than any link worth following.
@@ -32,7 +32,7 @@ fn hand_over(_app: &AppHandle, url: &str) -> Result<(), AppError> {
     // The address is one argument, and begins with a scheme, so it is never read as an option.
     let failed = |details: String| AppError {
         details: Some(details),
-        ..AppError::new(ErrorCode::Io, "The link could not be opened.")
+        ..AppError::new(talaria_core::ErrorCode::Io, "The link could not be opened.")
     };
     let status = std::process::Command::new("/usr/bin/open")
         .arg(url)
