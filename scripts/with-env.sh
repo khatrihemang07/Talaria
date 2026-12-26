@@ -6,7 +6,7 @@ set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-export CARGO_BUILD_JOBS=2
+export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
 
 # Recursively kill a process and everything under it, children first.
 kill_tree() {
