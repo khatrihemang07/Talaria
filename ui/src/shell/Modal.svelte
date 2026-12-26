@@ -97,7 +97,8 @@
     {/each}
     </div>
     </div>
-    {#if app.toastSheet === 'item'}<Toasts inline />{/if}
+    <!-- A sheet keeps its footer at the bottom; a dialog keeps it still and grows below it. -->
+    {#if app.toastSheet === 'item' && app.mode === 'phone'}<Toasts inline />{/if}
     <footer class="mf">
       <!-- By position: a label may change as the form is filled in. -->
       {#each view.actions as action, i (i)}
@@ -118,5 +119,6 @@
         </div>
       {/if}
     </footer>
+    {#if app.toastSheet === 'item' && app.mode !== 'phone'}<Toasts inline />{/if}
   {/if}
 </Dialog>

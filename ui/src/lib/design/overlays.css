@@ -354,26 +354,38 @@
 .toasts {
   position: fixed;
   z-index: 40;
-  left: calc(var(--sw, 0px) + 16px);
-  bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(520px, calc(100vw - 32px));
+  left: var(--sw, 0px);
+  right: 0;
+  display: grid;
+  justify-items: center;
+  padding: 0 16px;
   pointer-events: none;
 }
+/* In a dialog it takes its own room, over nothing. */
+.toasts.inline {
+  position: static;
+  flex: none;
+  padding: 0 12px;
+}
+.toasts.inline:not(:empty) {
+  padding-top: 4px;
+  padding-bottom: 12px;
+}
 .toast {
+  grid-area: 1 / 1;
+  max-width: min(520px, 100%);
   pointer-events: auto;
+  touch-action: none;
   background: var(--toast);
   color: var(--on-toast);
+  border: 1px solid var(--toast-line);
   border-radius: 12px;
   min-height: 44px;
   padding: 4px 6px 4px 14px;
   display: flex;
   align-items: center;
   gap: 8px;
-  box-shadow: var(--shadow-s);
-  animation: fade 0.16s;
+  box-shadow: var(--toast-shadow);
   font-weight: 500;
   font-size: 14px;
 }
@@ -391,4 +403,24 @@
 }
 .toast button:focus-visible {
   outline-color: var(--toast-act);
+}
+.toast .dismiss {
+  width: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--on-toast);
+}
+.toast .dismiss svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 1100px), (pointer: coarse) {
+  .toast .dismiss {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
