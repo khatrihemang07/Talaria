@@ -55,7 +55,11 @@ SANDBOX_CONF := --config src-tauri/tauri.sandbox.conf.json
 APK_OUT := target/apk
 APKS := src-tauri/gen/android/app/build/outputs/apk
 MAC_SIGN := set -e; env="$$(./scripts/signing-env.sh mac)"; eval "$$env"
-ANDROID_ENV := set -a; . ./.env.local; set +a
+# Tauri passes a build's options (features, configuration) through one file in the temporary folder,
+# named only after the app. Two Android builds at once in different worktrees would take each
+# other's: a release could be built as the Sandbox. So each worktree has a temporary folder of its own.
+ANDROID_TMP := $(CURDIR)/target/android-tmp
+ANDROID_ENV := set -a; . ./.env.local; set +a; mkdir -p "$(ANDROID_TMP)"; export TMPDIR="$(ANDROID_TMP)"
 
 .PHONY: dev sandbox build build-sandbox android android-sandbox test-android android-install-sandbox setup-signing icons
 
