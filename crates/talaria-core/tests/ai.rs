@@ -119,6 +119,7 @@ impl AiRunner for FakeAi {
             match answer.recv_timeout(Duration::from_millis(2)) {
                 Ok(Reply::Answer(text)) => {
                     return Ok(AiAnswer {
+                        record: None,
                         text: text.into(),
                         ..AiAnswer::default()
                     });
@@ -159,6 +160,11 @@ impl Module for Writer {
             settings: Vec::new(),
             contract: "",
             undo_survives_restart: false,
+            ai_purposes: vec![talaria_core::AiPurpose {
+                id: "test",
+                label: "Tests",
+            }],
+            quiet_acts: &[],
         }
     }
 
@@ -180,13 +186,16 @@ impl Module for Writer {
     fn act(&mut self, _name: &str, _input: Value) -> Result<Change, AppError> {
         let ctx = self.ctx.lock().unwrap().clone().unwrap();
         let answers = self.answers.clone();
-        ctx.ai().ask(AiRequest::new("Write.", "A reply."), {
-            let ctx = ctx.clone();
-            move |answer| {
-                ctx.changed();
-                answers.send(answer).ok();
-            }
-        })?;
+        ctx.ai().ask(
+            AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "A reply."),
+            {
+                let ctx = ctx.clone();
+                move |answer| {
+                    ctx.changed();
+                    answers.send(answer).ok();
+                }
+            },
+        )?;
         Ok(Change {
             message: "Writing.".into(),
             undo: None,
@@ -470,7 +479,10 @@ fn nothing_is_asked_while_an_address_and_its_key_change() {
     let ai = w.ctx().ai();
     let (tell, told) = channel();
     *w.ai.on_key.lock().unwrap() = Some(Box::new(move || {
-        let asked = ai.ask(AiRequest::new("Write.", "A reply."), |_| ());
+        let asked = ai.ask(
+            AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "A reply."),
+            |_| (),
+        );
         tell.send(asked.unwrap_err().message).unwrap();
     }));
     w.save(edit(
@@ -692,10 +704,13 @@ impl World {
         let stop = self
             .ctx()
             .ai()
-            .ask(AiRequest::new("Write.", prompt), move |result| {
-                // A test that does not wait for it drops the other end.
-                answered.send(result).ok();
-            })
+            .ask(
+                AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", prompt),
+                move |result| {
+                    // A test that does not wait for it drops the other end.
+                    answered.send(result).ok();
+                },
+            )
             .unwrap();
         (stop, answer)
     }
@@ -839,7 +854,7 @@ fn asking_returns_at_once_and_holds_nothing_up() {
 fn a_named_folder_is_created() {
     let (w, _) = World::writing();
     let folder = w.dir.path().join("made").join("here");
-    let mut request = AiRequest::new("Write.", "A reply.");
+    let mut request = AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "A reply.");
     request.folder = Some(folder.clone());
     w.ctx().ai().ask(request, drop).unwrap();
     assert_eq!(w.started().request.folder, Some(folder.clone()));
@@ -896,7 +911,7 @@ fn two_run_at_once_and_the_rest_wait_their_turn() {
 fn a_done_that_panics_frees_its_turn() {
     let (w, _) = World::writing();
     for prompt in ["one", "two"] {
-        let request = AiRequest::new("Write.", prompt);
+        let request = AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", prompt);
         w.ctx()
             .ai()
             .ask(request, |_| panic!("the module broke"))
@@ -924,9 +939,12 @@ fn readiness_says_what_to_do() {
     assert_eq!(ai.ready().unwrap_err().message, off);
     let (answered, answers) = channel::<Answer>();
     let error = ai
-        .ask(AiRequest::new("Write.", "A reply."), move |result| {
-            answered.send(result).unwrap();
-        })
+        .ask(
+            AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "A reply."),
+            move |result| {
+                answered.send(result).unwrap();
+            },
+        )
         .unwrap_err();
     assert_eq!(error.message, off);
     assert!(answers.recv_timeout(WAIT).is_err(), "never called");
@@ -987,7 +1005,13 @@ fn quitting_ends_every_request_before_it_returns() {
     let ai = w.ctx().ai();
     w.engine.shutdown();
     one.try_recv().unwrap().unwrap_err();
-    assert!(ai.ask(AiRequest::new("Write.", "late"), drop).is_err());
+    assert!(
+        ai.ask(
+            AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "late"),
+            drop
+        )
+        .is_err()
+    );
 }
 
 #[test]

@@ -266,6 +266,11 @@ impl Engine {
     ) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(module)?;
+        if slot.manifest.quiet_acts.contains(&name) {
+            let result = slot.call(|m| m.act(name, input)).map(|c| outcome(slot, c));
+            self.changed_unless_refused(&result);
+            return result;
+        }
         // Named after the action until the module says what it did.
         let mut entry_draft = draft(Some(module), "action", &spoken(name), slot.manifest.name);
         let entry = match self.log.begin(&entry_draft, caller, &self.now())? {

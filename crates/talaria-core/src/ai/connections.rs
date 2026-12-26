@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use toml::Table;
 
 use super::hub::{Hub, Job};
-use super::runner::{AiRequest, AiStop};
+use super::runner::{AiAccess, AiRequest, AiStop};
 use super::store::{self, Book};
 use super::types::{
     AiChoice, AiConnection, AiDraft, AiFound, AiModuleChoice, AiTarget, AiTool, AiView,
@@ -332,6 +332,8 @@ impl Engine {
         }
         let generation = runs.generation(id);
         let mut request = AiRequest::new(
+            AiAccess::Answer,
+            "connection_test",
             "You are checking that a connection works.",
             "Reply with the single word: ready",
         );

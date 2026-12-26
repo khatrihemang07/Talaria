@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::hub::{Hub, Job, Runs};
-use super::runner::{AiAnswer, AiRequest, AiStop};
+use super::runner::{AiAnswer, AiFate, AiRequest, AiStop};
 use super::store::{Book, Saved};
 use super::types::AiTarget;
 use crate::AppError;
@@ -69,6 +69,12 @@ impl Ai {
             hub.report(&id, generation, &result, stop);
             done(result);
         })
+    }
+
+    /// Says what became of an answer, for the record. `record` is [`AiAnswer::record`].
+    pub fn fate(&self, record: i64, fate: AiFate) {
+        // Kept by the record of requests, which the AI service adds.
+        let _ = (record, fate);
     }
 
     fn resolve(&self, runs: &Runs) -> Result<(String, AiTarget), AppError> {

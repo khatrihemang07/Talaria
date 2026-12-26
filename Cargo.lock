@@ -3674,6 +3674,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "talaria-mail"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "specta",
+ "talaria-core",
+]
+
+[[package]]
 name = "talaria-sandbox"
 version = "0.4.0"
 dependencies = [
@@ -3684,6 +3694,7 @@ dependencies = [
  "talaria-ai",
  "talaria-core",
  "talaria-link",
+ "talaria-mail",
  "tempfile",
 ]
 

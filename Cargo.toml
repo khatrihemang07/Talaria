@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
+members = ["crates/modules/mail", "crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
 
 [workspace.package]
 version = "0.4.0"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 talaria-core = { path = "crates/talaria-core" }
 talaria-ai = { path = "crates/talaria-ai" }
+talaria-mail = { path = "crates/modules/mail" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 toml = "=1.1.8"

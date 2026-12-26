@@ -81,6 +81,8 @@ impl Module for Fake {
             }],
             contract: "abc",
             undo_survives_restart: self.survives,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
         }
     }
 

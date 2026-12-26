@@ -1,0 +1,17 @@
+[package]
+name = "talaria-mail"
+description = "Mail: a small Gmail client. Depends on talaria-core and nothing else of Talaria's."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+talaria-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+
+[lints]
+workspace = true

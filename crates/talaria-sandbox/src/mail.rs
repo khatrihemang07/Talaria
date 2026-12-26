@@ -5,39 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use specta::{Type, Types};
+use specta::Type;
 use talaria_core::{
     AiRequest, AiStop, AppError, Change, ComingUp, Figure, FreshRow, HomeContribution, ItemRef,
     Manifest, Module, ModuleContext, PrerequisiteDef, SettingControl, SettingValue, Timed,
     WaitingItem,
 };
 
-use crate::contracts;
 use crate::support::{self, Journal, choice, line, setting};
-
-pub const QUERIES: &[(&str, &str, &str)] = &[
-    ("list", "MailListInput", "MailList"),
-    ("read", "MailIdInput", "MailDetail"),
-];
-pub const ACTS: &[(&str, &str)] = &[
-    ("reply", "ReplyInput"),
-    ("archive", "MailIdInput"),
-    ("no_reply_needed", "MailIdInput"),
-    ("send", "SendInput"),
-    ("write_reply", "WriteReplyInput"),
-    ("stop_writing", "MailIdInput"),
-];
-
-pub fn types(types: Types) -> Types {
-    types
-        .register::<MailListInput>()
-        .register::<MailList>()
-        .register::<MailIdInput>()
-        .register::<MailDetail>()
-        .register::<ReplyInput>()
-        .register::<SendInput>()
-        .register::<WriteReplyInput>()
-}
 
 #[derive(Deserialize, Type)]
 #[serde(deny_unknown_fields)]
@@ -386,6 +361,8 @@ impl Mail {
             Tone::Warm => "warm",
         };
         let request = AiRequest::new(
+            talaria_core::AiAccess::Answer,
+            "reply",
             format!(
                 "Write a reply to a mail, for the person who received it. The tone is {style}. \
                  Answer with the reply alone: no subject, no comments, no formatting. \
@@ -566,8 +543,13 @@ impl Mail {
 impl Module for Mail {
     fn manifest(&self) -> Manifest {
         Manifest {
-            contract: contracts::MAIL,
+            contract: talaria_mail::CONTRACT,
             undo_survives_restart: false,
+            ai_purposes: vec![talaria_core::AiPurpose {
+                id: "reply",
+                label: "Replies",
+            }],
+            quiet_acts: &[],
             id: "mail",
             name: "Mail",
             description: "Reads, sorts and drafts replies to your mail",

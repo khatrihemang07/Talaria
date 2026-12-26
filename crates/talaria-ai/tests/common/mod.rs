@@ -76,7 +76,12 @@ impl Bench {
     }
 
     pub fn request(&self) -> AiRequest {
-        let mut request = AiRequest::new("Be brief.", "What colour is the invented sky?");
+        let mut request = AiRequest::new(
+            talaria_core::AiAccess::Full,
+            "test",
+            "Be brief.",
+            "What colour is the invented sky?",
+        );
         request.folder = Some(self.path("work"));
         request.time_limit = Duration::from_secs(10);
         request

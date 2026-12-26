@@ -108,6 +108,7 @@ impl AiRunner for SampleAi {
             ));
         }
         Ok(AiAnswer {
+ record: None,
             text: "Hello,\n\nThank you for your message. This reply was made up by the Sandbox.\n\nSam".into(),
             ..AiAnswer::default()
         })

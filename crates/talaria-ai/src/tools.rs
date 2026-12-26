@@ -346,6 +346,7 @@ fn answer(said: Transcript, request: &AiRequest) -> Result<AiAnswer, (Box<Transc
         _ => text,
     };
     Ok(AiAnswer {
+        record: None,
         text,
         value,
         usage: said.usage,

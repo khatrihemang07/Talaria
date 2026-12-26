@@ -41,6 +41,8 @@ impl Module for Fake {
                 .collect(),
             contract: "",
             undo_survives_restart: false,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
             settings: vec![SettingDef {
                 key: "loud".into(),
                 label: "Loud".into(),

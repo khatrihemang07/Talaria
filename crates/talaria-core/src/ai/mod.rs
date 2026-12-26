@@ -10,7 +10,9 @@ mod types;
 pub use handle::Ai;
 pub(crate) use hub::Hub;
 pub(crate) use runner::NoAi;
-pub use runner::{AiAnswer, AiRequest, AiRunner, AiStop, AiUsage};
+pub use runner::{
+    AiAccess, AiAnswer, AiFate, AiPurpose, AiRequest, AiRunner, AiStop, AiTrigger, AiUsage,
+};
 pub(crate) use store::usable;
 pub use types::*;
 

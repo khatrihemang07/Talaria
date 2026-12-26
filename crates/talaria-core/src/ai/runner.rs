@@ -1,6 +1,7 @@
 //! What the host provides so the engine can reach AI. Core itself starts no process and opens no
 //! connection; `talaria-ai` does.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,11 +10,66 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::types::{AiFound, AiTarget};
-use crate::{AppError, ErrorCode};
+use crate::{AppError, ErrorCode, ItemRef};
+
+/// What the AI may do besides answering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiAccess {
+    /// Nothing: no commands, no files, no web. For text written by someone else.
+    Answer,
+    /// Everything the user can do on the engine.
+    Full,
+}
+
+/// One thing a module uses AI for, such as writing replies. Its id is permanent: records keep it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AiPurpose {
+    /// Stable id, such as `reply`.
+    pub id: &'static str,
+    /// For the user, such as "Replies".
+    pub label: &'static str,
+}
+
+/// Who wanted the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AiTrigger {
+    /// The user asked.
+    #[default]
+    User,
+    /// The module decided by itself.
+    Module,
+}
+
+/// What became of an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiFate {
+    /// Used as it was.
+    Used,
+    /// Used after the user changed about this share of it, in percent.
+    Edited(u8),
+    /// Not used.
+    Dropped,
+}
 
 /// Something to ask AI.
 #[derive(Debug, Clone)]
 pub struct AiRequest {
+    /// What the AI may do.
+    pub access: AiAccess,
+    /// The id of one of the module's purposes.
+    pub purpose: &'static str,
+    /// Ties together several requests that make one piece of work, such as one application.
+    pub job: Option<String>,
+    /// Which try this is, from 1.
+    pub attempt: u32,
+    /// Who wanted it.
+    pub trigger: AiTrigger,
+    /// The item it is about.
+    pub item: Option<ItemRef>,
+    /// Raised when the module's wording of the request changes.
+    pub prompt_version: u32,
+    /// Numbers worth comparing later, such as how many mails were included. Never text.
+    pub facts: BTreeMap<&'static str, f64>,
     /// What the AI is and how it should answer.
     pub instructions: String,
     /// The question, with whatever it is about.
@@ -28,8 +84,21 @@ pub struct AiRequest {
 
 impl AiRequest {
     /// A request for text, with the usual ten minutes.
-    pub fn new(instructions: impl Into<String>, prompt: impl Into<String>) -> Self {
+    pub fn new(
+        access: AiAccess,
+        purpose: &'static str,
+        instructions: impl Into<String>,
+        prompt: impl Into<String>,
+    ) -> Self {
         Self {
+            access,
+            purpose,
+            job: None,
+            attempt: 1,
+            trigger: AiTrigger::User,
+            item: None,
+            prompt_version: 1,
+            facts: BTreeMap::new(),
             instructions: instructions.into(),
             prompt: prompt.into(),
             schema: None,
@@ -48,6 +117,8 @@ pub struct AiAnswer {
     pub value: Option<Value>,
     /// What it used, where that is reported.
     pub usage: Option<AiUsage>,
+    /// The number of its record, for [`crate::Ai::fate`]. Set by the engine.
+    pub record: Option<i64>,
 }
 
 /// Tokens and cost of one answer.

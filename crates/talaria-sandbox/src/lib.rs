@@ -25,6 +25,9 @@ const TODAY: &str = "2026-12-26";
 const TIME: &str = "10:20";
 const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
 
+/// Modules that are real, and keep their contract in their own crate.
+pub const OWN_CRATE: [&str; 1] = ["mail"];
+
 /// What the sample modules had done before today.
 fn past() -> Vec<(&'static str, &'static str, Note)> {
     let done = |module: &'static str, id: &str, title: &str, detail: &str| Note {
@@ -103,11 +106,15 @@ pub fn bindings() -> Result<Vec<(&'static str, String)>, String> {
         .collect())
 }
 
-/// The generated `contracts.rs` of this crate.
-pub fn contracts_rs() -> Result<String, String> {
+/// The generated `contracts.rs` of this crate, or of `module` when it has a crate of its own.
+pub fn contracts_rs(module: Option<&str>) -> Result<String, String> {
     let types = module_types()?;
     let constants: Vec<_> = types
         .iter()
+        .filter(|(id, _)| match module {
+            Some(module) => *id == module,
+            None => !OWN_CRATE.contains(id),
+        })
         .map(|(id, text)| {
             let what = format!("`{id}/types.ts`");
             (
@@ -129,9 +136,9 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
         (
             "mail",
             "Mail",
-            mail::types(Types::default()),
-            mail::QUERIES,
-            mail::ACTS,
+            talaria_mail::types(Types::default()),
+            talaria_mail::QUERIES,
+            talaria_mail::ACTS,
         ),
         (
             "apply",

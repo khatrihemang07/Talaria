@@ -329,6 +329,7 @@ pub(crate) fn ask(
     };
     let usage = &reply["usage"];
     Ok(AiAnswer {
+        record: None,
         text: text.to_owned(),
         value,
         usage: usage.is_object().then(|| AiUsage {

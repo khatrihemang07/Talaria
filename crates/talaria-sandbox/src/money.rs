@@ -310,6 +310,8 @@ impl Module for Money {
         Manifest {
             contract: contracts::MONEY,
             undo_survives_restart: false,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
             id: "money",
             name: "Transactions",
             description: "Tracks spending and sorts it into categories",
