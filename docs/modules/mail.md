@@ -7,7 +7,7 @@ A small Gmail client: read, reply, write, archive and save attachments, with a r
 | Question | Answer |
 |---|---|
 | Needs | Nothing to be turned on. Without a Google account it shows how to connect one |
-| Connection | Gmail API. The user's own Google project; they choose its **Desktop app** client file. Scope `gmail.modify`, which cannot delete for ever |
+| Connection | Gmail API. The user's own Google project; they choose its **Desktop app** client file. Scope `gmail.modify`, which cannot delete for ever. The name mails are from is read once, at connecting, from Gmail's own setting |
 | Holds | Conversations active in the last 30 days, whole: received, sent, archived. Never spam, trash or drafts. Older ones are dropped |
 | Leaves the Mac | Nothing but calls to Google, image downloads, and what is given to the AI connection when the user asks for a reply |
 | Secrets | The client's secret and the refresh token, in owner-only files in the module's folder |
@@ -27,7 +27,7 @@ Every change is stored in an outbox in `mail.db`, shown at once, and made in Gma
 - **`opened`** (quiet): marks every mail of the conversation read here and begins fetching its web images. Read marks are collected for 3 seconds and sent together. Once Gmail accepts, one Activity note: "Marked read" with the sender and subject, or "Marked 3 conversations read".
 - **`archive` / `to_inbox`**: undoable, also after a restart, because the token names what is on disk.
 - **`reply` / `send`**: wait 10 seconds, during which undo takes the mail back; then Sending, then sent. If Talaria quits meanwhile it goes out at the next start. The answer says "Sending to Priya Raman."; undo hands the text back through the interface's drafts. A failure is recorded as "Not sent", and offers `send_again` and `discard_unsent`.
-- **A lost answer to a send**: every mail has a Message-ID of ours. Before trying again, Gmail is searched for it (`rfc822msgid:`), so nobody gets a mail twice.
+- **A lost answer to a send**: a mail is first kept as a Gmail draft, and that draft is sent. Gmail deletes a draft as it sends it, so after a lost answer a draft still there is sent again, and one that is gone was sent: the mail is then found in its conversation and never written again. A lost answer to making the draft is settled by looking for it among the drafts; one left over does no harm. Held mail never shows drafts.
 - **Retries**: network errors and 429/5xx, with growing pauses. Refusals are not retried.
 - **`check_now`, `connect_cancel`, `stop_writing`, `file_get`** are quiet.
 
@@ -53,7 +53,7 @@ Web images are fetched by the engine after `opened` and put in the document as `
 
 ## Attachments
 
-`file_save` on the Mac puts the file in `Documents/Talaria`; a taken name gets a number. Names are cleaned: no path, no leading dot, no control or direction-changing characters. Nothing is opened. A phone or browser asks for `file_get`, then reads `file_part` until `next` is empty, and saves it itself. These parts are never kept in a phone's saved copy.
+`file_save` on the Mac puts the file in `Documents/Talaria`; a taken name gets a number. The file is marked as downloaded (`com.apple.quarantine`), so Gatekeeper checks it; one that cannot be marked is not kept. Names are cleaned: no path, no leading dot, no control or direction-changing characters. Nothing is opened. A phone or browser asks for `file_get`, then reads `file_part` until `next` is empty, and saves it itself. These parts are never kept in a phone's saved copy.
 
 ## AI replies
 

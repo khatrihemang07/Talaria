@@ -28,6 +28,13 @@ struct State {
     history: u64,
     changed: Vec<(u64, String)>,
     sent: u32,
+    drafts: Vec<Draft>,
+}
+
+struct Draft {
+    id: String,
+    thread: String,
+    raw: String,
 }
 
 pub(crate) struct Invented {
@@ -53,6 +60,7 @@ impl Invented {
                 history: 1,
                 changed: Vec::new(),
                 sent: 0,
+                drafts: Vec::new(),
             }),
         }
     }
@@ -162,7 +170,9 @@ impl Service for Invented {
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault> {
         let mut state = self.state();
         for letter in state.letters.iter_mut().filter(|l| l.thread == id) {
-            letter.labels.retain(|l| !remove.contains(&l.as_str()) && !add.contains(&l.as_str()));
+            letter
+                .labels
+                .retain(|l| !remove.contains(&l.as_str()) && !add.contains(&l.as_str()));
             letter.labels.extend(add.iter().map(|l| (*l).to_string()));
         }
         state.touch(id);
@@ -184,23 +194,59 @@ impl Service for Invented {
         Ok(())
     }
 
-    fn send(&self, raw: &[u8], thread: Option<&str>) -> Result<(String, String), Fault> {
-        let raw = String::from_utf8_lossy(raw);
-        let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    fn name(&self) -> String {
+        "Sam Carter".into()
+    }
+
+    fn draft_create(&self, raw: &[u8], thread: Option<&str>) -> Result<(String, String), Fault> {
+        let mut state = self.state();
+        state.sent += 1;
+        let id = format!("draft-{}", state.sent);
+        let thread = thread.map_or_else(|| format!("new-{}", state.sent), Into::into);
+        state.drafts.push(Draft {
+            id: id.clone(),
+            thread: thread.clone(),
+            raw: String::from_utf8_lossy(raw).into_owned(),
+        });
+        Ok((id, thread))
+    }
+
+    fn draft_find(
+        &self,
+        message_id: &str,
+        _thread: Option<&str>,
+    ) -> Result<Option<(String, String)>, Fault> {
+        Ok(self
+            .state()
+            .drafts
+            .iter()
+            .find(|d| header(&d.raw, "Message-ID") == message_id)
+            .map(|d| (d.id.clone(), d.thread.clone())))
+    }
+
+    fn draft_send(&self, draft: &str) -> Result<Option<(String, String)>, Fault> {
+        let mut state = self.state();
+        let Some(at) = state.drafts.iter().position(|d| d.id == draft) else {
+            return Ok(None);
+        };
+        let raw = &state.drafts[at].raw;
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((raw, ""));
         let to = compose::people(&header(head, "To"));
         let cc = compose::people(&header(head, "Cc"));
-        if to.iter().chain(&cc).any(|p| p.address == "fail@example.com") {
+        if to
+            .iter()
+            .chain(&cc)
+            .any(|p| p.address == "fail@example.com")
+        {
             return Err(Fault::Refused(400));
         }
         let text = STANDARD
             .decode(body.replace("\r\n", ""))
             .map(|b| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
             .unwrap_or_default();
-        let mut state = self.state();
-        state.sent += 1;
-        let id = format!("sent-{}", state.sent);
-        let thread = thread.map_or_else(|| format!("new-{}", state.sent), Into::into);
-        state.letters.push(Letter {
+        let thread = state.drafts[at].thread.clone();
+        let id = draft.replace("draft", "sent");
+        let letter = Letter {
             id: id.clone(),
             thread: thread.clone(),
             at: self.now * 1000,
@@ -216,18 +262,16 @@ impl Service for Invented {
                 ..Head::default()
             },
             body: Body { text, html: None },
-        });
+        };
+        state.drafts.remove(at);
+        state.letters.push(letter);
         state.touch(&thread);
-        Ok((id, thread))
+        Ok(Some((id, thread)))
     }
 
-    fn find_sent(&self, message_id: &str) -> Result<Option<(String, String)>, Fault> {
-        Ok(self
-            .state()
-            .letters
-            .iter()
-            .find(|l| l.has("SENT") && l.head.message_id == message_id)
-            .map(|l| (l.id.clone(), l.thread.clone())))
+    fn draft_delete(&self, draft: &str) -> Result<(), Fault> {
+        self.state().drafts.retain(|d| d.id != draft);
+        Ok(())
     }
 
     fn part(&self, _message: &str, part: &Part) -> Result<Vec<u8>, Fault> {
@@ -237,8 +281,8 @@ impl Service for Invented {
             .ok_or(Fault::Refused(404))
     }
 
-    fn image(&self, url: &str) -> Option<Option<Vec<u8>>> {
-        Some(samples::content(url.rsplit('/').next().unwrap_or_default()))
+    fn image(&self, url: &str) -> Option<Vec<u8>> {
+        samples::content(url.rsplit('/').next().unwrap_or_default())
     }
 
     fn local(&self) -> bool {
@@ -249,5 +293,6 @@ impl Service for Invented {
         let mut state = self.state();
         state.letters = samples::letters(self.now);
         state.changed.clear();
+        state.drafts.clear();
     }
 }

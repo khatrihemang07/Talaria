@@ -10,7 +10,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use talaria_core::AppError;
 
 use crate::run::Run;
-use crate::service::{Letter, Part};
+use crate::service::{Fault, Letter, Part};
 use crate::types::{MailFilePart, MailFilePartInput};
 use crate::{files, html, images, store};
 
@@ -124,14 +124,18 @@ fn pictures(run: &Run, mail: &str) {
 
 fn picture(run: &Run, letter: &Letter, key: &str) -> Option<Vec<u8>> {
     if let Some(cid) = key.strip_prefix("cid:") {
-        let part = letter.head.files.iter().find(|p| {
-            p.cid.as_deref() == Some(cid) && p.size as usize <= images::MOST
-        })?;
+        let part = letter
+            .head
+            .files
+            .iter()
+            .find(|p| p.cid.as_deref() == Some(cid) && p.size as usize <= images::MOST)?;
         return bytes(run, &letter.id, part).ok();
     }
-    run.service
-        .image(key)
-        .unwrap_or_else(|| images::fetch(key, &run.setup.reach))
+    if run.service.local() {
+        run.service.image(key)
+    } else {
+        images::fetch(key, &run.setup.reach)
+    }
 }
 
 /// A part's content, from the mail itself or the mailbox.
@@ -141,7 +145,7 @@ fn bytes(run: &Run, mail: &str, part: &Part) -> Result<Vec<u8>, &'static str> {
             .decode(data.trim_end_matches('='))
             .map_err(|_| "Gmail sent something that could not be read.");
     }
-    run.service.part(mail, part).map_err(|f| f.reason())
+    run.service.part(mail, part).map_err(Fault::reason)
 }
 
 fn find(run: &Run, mail: &str, part: &str) -> Option<Part> {
@@ -200,8 +204,9 @@ fn save(run: &Run, mail: &str, id: &str) {
 }
 
 /// Puts a held file into Documents and remembers under which name.
-pub(crate) fn keep(run: &Run, mail: &str, part: &Part, bytes: &[u8]) -> Result<String, AppError> {
-    let name = files::save(&run.setup.documents, &part.name, bytes)
+fn keep(run: &Run, mail: &str, part: &Part, bytes: &[u8]) -> Result<String, AppError> {
+    let setup = &run.setup;
+    let name = files::save(&setup.documents, &part.name, bytes, setup.mark.as_ref())
         .map_err(|e| AppError::io("The file could not be saved.", e))?;
     mark(run, mail, &part.id, Some(&name), None);
     Ok(name)
@@ -231,7 +236,11 @@ pub(crate) fn part(run: &Run, input: MailFilePartInput) -> Result<MailFilePart, 
     let gone = || AppError::not_found("That file is not here yet.");
     let part = find(run, &message, &file).ok_or_else(gone)?;
     let path = files::held(run.ctx.data_dir(), &message, &file);
-    let failed = |e| AppError::io("The file could not be read.", e);
+    // Not an error of the module's: it goes on.
+    let failed = |e: std::io::Error| AppError {
+        details: Some(e.to_string()),
+        ..AppError::not_found("The file could not be read.")
+    };
     let (chunk, size) = if let Ok(mut open) = File::open(&path) {
         let size = open.metadata().map_err(failed)?.len();
         open.seek(SeekFrom::Start(offset.into())).map_err(failed)?;

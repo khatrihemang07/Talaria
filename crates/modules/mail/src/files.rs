@@ -9,11 +9,7 @@ use sha2::{Digest, Sha256};
 const NAME_LIMIT: usize = 150;
 
 fn hashed(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .take(16)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::actions::hex(&Sha256::digest(text.as_bytes())[..16])
 }
 
 /// The folder of one mail's files.
@@ -93,8 +89,34 @@ fn split(name: &str) -> (&str, &str) {
     }
 }
 
-/// Puts a new file into `folder`; a taken name gets a number. Gives the name used.
-pub(crate) fn save(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<String> {
+/// Marks a file as downloaded, as a browser does, so that macOS checks it before it is run.
+#[cfg(target_os = "macos")]
+pub(crate) fn quarantine(path: &Path) -> bool {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    std::process::Command::new("/usr/bin/xattr")
+        .args(["-w", "com.apple.quarantine"])
+        .arg(format!("0081;{seconds:08x};Talaria;"))
+        .arg(path)
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn quarantine(_path: &Path) -> bool {
+    true
+}
+
+/// Puts a new file into `folder`; a taken name gets a number. Gives the name used. A file that
+/// cannot be marked is not left there.
+pub(crate) fn save(
+    folder: &Path,
+    name: &str,
+    bytes: &[u8],
+    mark: &dyn Fn(&Path) -> bool,
+) -> io::Result<String> {
     fs::create_dir_all(folder)?;
     let name = clean_name(name);
     let (stem, ending) = split(&name);
@@ -105,9 +127,18 @@ pub(crate) fn save(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<String
             format!("{stem} {number}{ending}")
         };
         // Never an existing file, nor what a link there points to.
-        match create(&folder.join(&tried)) {
+        let path = folder.join(&tried);
+        match create(&path) {
             Ok(mut file) => {
-                file.write_all(bytes)?;
+                let written = file.write_all(bytes).and_then(|()| {
+                    mark(&path)
+                        .then_some(())
+                        .ok_or_else(|| io::Error::other("it could not be marked as downloaded"))
+                });
+                if let Err(e) = written {
+                    let _ = fs::remove_file(&path);
+                    return Err(e);
+                }
                 return Ok(tried);
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -136,6 +167,6 @@ mod tests {
             assert_eq!(clean_name(given), wanted, "{given:?}");
         }
         let long = clean_name(&format!("{}.pdf", "é".repeat(400)));
-        assert!(long.len() <= NAME_LIMIT && long.ends_with(".pdf"));
+        assert!(long.len() <= NAME_LIMIT && long.ends_with("é.pdf"));
     }
 }

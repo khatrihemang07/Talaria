@@ -145,7 +145,7 @@ fn tag(html: &str, at: usize) -> Option<(Tag<'_>, usize)> {
                 i = close;
             }
         }
-        if found.attributes.len() < 64 {
+        if found.attributes.len() < 64 && !found.attributes.iter().any(|a| a.name == name) {
             found.attributes.push(Attribute { name, value });
         }
     }
@@ -305,30 +305,24 @@ fn css_urls(css: &str, swap: &mut dyn FnMut(String) -> Option<String>) -> String
         let start = open + 4;
         let inner = css[start..].trim_start();
         let lead = css.len() - start - inner.len();
-        let (from, close) = match inner.chars().next() {
-            Some(quote @ ('"' | '\'')) => {
-                let from = start + lead + 1;
-                (from, css[from..].find(quote).map(|at| from + at))
-            }
-            _ => {
-                let from = start + lead;
-                (from, css[from..].find(')').map(|at| from + at))
-            }
-        };
+        let quote = inner.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let from = start + lead + usize::from(quote.is_some());
+        let close = css[from..].find(quote.unwrap_or(')')).map(|at| from + at);
         let Some(close) = close else {
             break;
         };
-        let end = css[close..].find(')').map_or(css.len(), |at| close + at + 1);
+        let end = css[close..]
+            .find(')')
+            .map_or(css.len(), |at| close + at + 1);
         out.push_str(&css[done..open]);
-        match image_key(css[from..close].trim()) {
-            Some(key) => {
-                // Nothing remote is left to load when there is no data for it.
-                let data = swap(key).unwrap_or_else(|| "data:,".into());
-                out.push_str("url(");
-                out.push_str(&data);
-                out.push(')');
-            }
-            None => out.push_str(&css[open..end]),
+        if let Some(key) = image_key(css[from..close].trim()) {
+            // Nothing remote is left to load when there is no data for it.
+            let data = swap(key).unwrap_or_else(|| "data:,".into());
+            out.push_str("url(");
+            out.push_str(&data);
+            out.push(')');
+        } else {
+            out.push_str(&css[open..end]);
         }
         done = end;
     }
@@ -529,9 +523,7 @@ fn colour(value: &str) -> bool {
         .or_else(|| lower.strip_prefix("rgb("))
     {
         return inner.strip_suffix(')').is_some_and(|i| {
-            !i.is_empty()
-                && i.chars()
-                    .all(|c| c.is_ascii_digit() || " .,%/".contains(c))
+            !i.is_empty() && i.chars().all(|c| c.is_ascii_digit() || " .,%/".contains(c))
         });
     }
     (3..=20).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphabetic())
@@ -546,7 +538,11 @@ fn body_style(pieces: &[Piece]) -> String {
     }) else {
         return String::new();
     };
-    let attribute = |name| decoded(tag.get(name).unwrap_or_default()).trim().to_string();
+    let attribute = |name| {
+        decoded(tag.get(name).unwrap_or_default())
+            .trim()
+            .to_string()
+    };
     let mut out = Vec::new();
     for (name, css) in [("bgcolor", "background-color"), ("text", "color")] {
         let value = attribute(name);
@@ -602,7 +598,11 @@ fn hex_colour(value: &str) -> Option<[f64; 3]> {
     let digits: Vec<u8> = value[at + 1..]
         .bytes()
         .take(9)
-        .map_while(|b| char::from(b).to_digit(16).and_then(|d| u8::try_from(d).ok()))
+        .map_while(|b| {
+            char::from(b)
+                .to_digit(16)
+                .and_then(|d| u8::try_from(d).ok())
+        })
         .collect();
     match digits.len() {
         3 | 4 => Some([0, 1, 2].map(|i| f64::from(digits[i] * 17))),
@@ -834,8 +834,21 @@ pub fn text_of(html: &str) -> String {
             Piece::Tag(tag) => {
                 let block = matches!(
                     tag.name.as_str(),
-                    "p" | "div" | "br" | "tr" | "li" | "table" | "blockquote" | "ul" | "ol" | "h1"
-                        | "h2" | "h3" | "h4" | "h5" | "h6" | "hr"
+                    "p" | "div"
+                        | "br"
+                        | "tr"
+                        | "li"
+                        | "table"
+                        | "blockquote"
+                        | "ul"
+                        | "ol"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                        | "hr"
                 );
                 let paragraph = matches!(tag.name.as_str(), "p" | "h1" | "h2" | "h3");
                 if block && !out.is_empty() {

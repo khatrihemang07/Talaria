@@ -14,6 +14,7 @@ export const SETTING = {
   connections: 'Connections',
   addConnection: 'Add connection',
   moduleAi: 'AI for each module',
+  usage: 'Usage',
   google: 'Google account',
 } as const;
 

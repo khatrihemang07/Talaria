@@ -30,12 +30,14 @@ pub(crate) struct Copies {
     vault: Arc<dyn Vault>,
 }
 
-/// Whether answers to `method` are kept.
-pub(crate) fn kept(method: &str) -> bool {
-    matches!(
-        method,
-        "engine_info" | "modules_list" | "settings_get" | "home" | "module_query"
-    )
+/// Whether the answer to a call is kept. A `file_part` never is: the parts of a file are saved
+/// by whoever asked for the file, not here.
+pub(crate) fn kept(method: &str, params: &Value) -> bool {
+    match method {
+        "module_query" => params["name"] != "file_part",
+        "engine_info" | "modules_list" | "settings_get" | "home" => true,
+        _ => false,
+    }
 }
 
 /// The same call gives the same text, however its parameters were ordered.
@@ -173,5 +175,20 @@ impl Copies {
 
     pub(crate) fn erase(&self) {
         let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_parts_of_a_file_are_never_kept() {
+        let query = |name| json!({"module": "mail", "name": name, "input": {}});
+        assert!(!kept("module_query", &query("file_part")));
+        assert!(kept("module_query", &query("conversation")));
+        assert!(kept("home", &Value::Null));
+        assert!(!kept("module_act", &query("file_get")));
     }
 }
