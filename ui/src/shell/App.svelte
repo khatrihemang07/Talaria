@@ -14,6 +14,7 @@
   import { onKey } from './keys';
   import Menu from './Menu.svelte';
   import Modal from './Modal.svelte';
+  import Fab from './Fab.svelte';
   import ModuleScreen from './ModuleScreen.svelte';
   import NoEngine from './NoEngine.svelte';
   import { scrollingBars } from './scrolling';
@@ -40,6 +41,18 @@
   ));
   const ready = $derived(!app.loading && !app.error);
   const active = $derived(app.screen !== 'home' && app.places.includes(app.screen));
+  const phone = $derived(app.mode === 'phone');
+
+  let scroller = $state<HTMLElement>();
+  let seen = untrack(() => app.screen);
+  /** Restarts the fade a new place comes in with. */
+  $effect(() => {
+    if (app.screen === seen || !scroller) return;
+    seen = app.screen;
+    scroller.classList.remove('enter');
+    void scroller.offsetWidth;
+    scroller.classList.add('enter');
+  });
 
   $effect(() => {
     const classes = document.body.classList;
@@ -143,12 +156,15 @@
 <div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
   {#if app.mode !== 'phone'}<Sidebar />{/if}
   <main id="main" bind:clientWidth={mainWidth} bind:clientHeight={mainHeight}>
-    <Band {mainWidth} {mainHeight} />
+    {#if !phone}<Band {mainWidth} {mainHeight} />{/if}
     <div
       id="scroll"
-      class:under
+      class:under={under && !phone}
+      bind:this={scroller}
       onscroll={(e) => (under = e.currentTarget.scrollTop > 2)}
     >
+      <!-- On a phone the header scrolls away with the content. -->
+      {#if phone}<Band {mainWidth} {mainHeight} />{/if}
       <div id="col">
         {#if ready}
           {#if app.offline}
@@ -174,7 +190,7 @@
       </div>
     </div>
   </main>
-  {#if app.mode === 'phone'}<Tabs />{/if}
+  {#if phone}<Fab /><Tabs />{/if}
 </div>
 
 {#each app.layers as layer (layer.id)}
@@ -193,4 +209,5 @@
   {/if}
 {/each}
 
-{#if !app.toastSheet}<Toasts sidebar={app.mode === 'phone' ? 0 : width} />{/if}
+<!-- Over a dialog it is centred on the window. -->
+{#if !app.toastSheet}<Toasts sidebar={phone || app.layers.length ? 0 : width} />{/if}

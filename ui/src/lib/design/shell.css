@@ -207,6 +207,8 @@ body.is-mini .foot .sample {
   font-weight: 550;
   border-radius: 6px;
   padding: 4px 9px;
+  border: 1px solid var(--toast-line);
+  box-shadow: var(--toast-shadow);
   pointer-events: none;
   white-space: nowrap;
 }

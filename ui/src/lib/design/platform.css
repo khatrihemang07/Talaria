@@ -68,7 +68,7 @@ body:not(.is-phone) #scroll {
   padding-bottom: var(--safe-bottom);
 }
 .toasts {
-  bottom: calc(14px + var(--safe-bottom) + var(--keyboard));
+  bottom: calc(20px + var(--safe-bottom) + var(--keyboard));
 }
 .modal {
   max-height: min(82vh, calc(100vh - 9vh - 16px - var(--keyboard)));
@@ -83,11 +83,15 @@ body.is-mini .stop:not(.host) {
   padding-top: calc(6px + var(--safe-top));
 }
 
+/* The hills reach up under the bar and the status bar; the bar's measured height replaces this. */
 body.is-phone .band {
-  padding: var(--safe-top) 0 0;
+  padding: calc(56px + var(--safe-top)) 0 0;
+}
+body.is-phone #scroll {
+  scroll-padding: calc(56px + var(--safe-top)) 0 96px;
 }
 body.is-phone #tabs {
-  padding-bottom: calc(4px + var(--safe-bottom));
+  padding-bottom: max(6px, var(--safe-bottom));
 }
 body.is-phone .modal {
   bottom: var(--keyboard);
@@ -100,13 +104,16 @@ body.is-phone .menu {
 body.is-phone .mf {
   padding-bottom: calc(14px + var(--safe-bottom));
 }
-body.is-phone .toasts {
-  top: calc(6px + var(--safe-top));
-  bottom: auto;
+/* Above the tabs, or above the keyboard where that reaches higher. */
+body.is-phone .toasts:not(.inline) {
+  bottom: calc(8px + max(var(--tabs, 0px), var(--keyboard)));
 }
 body.is-phone .settings {
   padding-top: var(--safe-top);
   bottom: var(--keyboard);
+}
+body.is-phone .settings > .toasts.inline:not(:empty) {
+  padding-bottom: calc(8px + var(--safe-bottom));
 }
 body.is-phone .snav,
 body.is-phone .sbody {
@@ -136,10 +143,6 @@ body.is-phone .results {
 .head h1 {
   min-width: 0;
   white-space: normal;
-}
-body.is-phone .head h1 {
-  line-height: 1.25;
-  padding: 8px 0;
 }
 .set:has(> .switch),
 .erow {
@@ -171,21 +174,6 @@ body.is-phone .compactrow .txt > span,
   margin-left: auto;
   margin-bottom: 4px;
 }
-/* The title and buttons do not share a line: count at the left of the second, buttons at its right. */
-body.is-phone .head.stacked {
-  align-items: center;
-}
-body.is-phone .head.stacked h1 {
-  flex-basis: 100%;
-}
-body.is-phone .head.stacked .count {
-  order: 1;
-  flex: 0 1 auto;
-  margin: 0;
-}
-body.is-phone .head.stacked .tools {
-  order: 2;
-}
 /* A figure is never cut: the cards wrap to a second line instead. */
 .minis {
   flex-wrap: wrap;
@@ -203,7 +191,7 @@ body.is-phone .head.stacked .tools {
   min-width: min-content;
   font-size: calc(12px * var(--chrome-scale, 1));
 }
-#tabs span:not(.tile) {
+#tabs .lbl {
   white-space: normal;
   overflow-wrap: normal;
   word-break: keep-all;
@@ -281,15 +269,6 @@ body.is-phone .head.stacked .tools {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-}
-/* In a sheet it takes its own room above the footer, over nothing. */
-body.is-phone .toasts.inline {
-  position: static;
-  flex: none;
-  padding: 0 12px;
-}
-body.is-phone .toasts.inline:not(:empty) {
-  padding-bottom: 8px;
 }
 /* A row's focus ring is drawn where its hover colour is, clear of the words. */
 .row:has(.hit:focus-visible) {

@@ -11,7 +11,7 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - Large system text cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
 - The line being typed stays in view above a sheet's footer and the keyboard.
 - After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
-- On a narrow phone: the header is two rows at most (count left, buttons right when they cannot share the title's line); row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
+- On a narrow phone: a 56px bar with Search stays on top, gaining a small title once the large one has scrolled away; filters are a sideways row of chips; New is a button above the tabs that hides going down the page; row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
 - Dialogs and sheets stay inside all four safe areas and fit a 400px-tall screen with header and footer in view.
 - Nothing is drawn at launch until the navigation is known, for one second at most.
 - A change of layout (rotating, resizing) keeps what is open, its draft and the page beneath.
@@ -36,7 +36,7 @@ Warm off-white and stone, one deep green. Contrast is against the surface named.
 | `--ctl` | Field borders, switch off | #817f76 | #8b897f | page 3.9, 4.9 |
 | `--danger` on `--danger-bg` | Removing, errors | #9a2018 | #ffa59b | 7.0, 7.3 |
 | `--ok` | Confirmation | #0b5c41 | #7fdab4 | modal 8.0, 8.6 |
-| `--toast`, `--on-toast`, `--toast-act` | Toasts, rail tooltip | inverted | inverted | text 15, action 6.8 or more |
+| `--toast`, `--on-toast`, `--toast-act` | Toasts, rail tooltip, with a `--toast-line` hairline and `--toast-shadow` | white | raised stone | text 9 or more, action 6 or more |
 | `--hover`, `--side-hover`, `--sel`, `--chip`, `--tint`, `--line` | States and rules | | | |
 
 Auto Apply's stages are interview `--c3`, in review `--c1`, waiting `--c2`; spending categories take `--c1` to `--c4` in order.
@@ -91,7 +91,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Chip | 40px; pressed has a 2px accent ring and a tick. |
 | Field | 40px, `--ctl` border; invalid turns danger and takes focus, with the reason beside it. |
 | Figures panel | Edit reorders (buttons or drag) and hides; the panel collapses to a header button. |
-| Toast | One at a time, 4s, 8s with Undo; waits while focused. |
+| Toast | One at a time, 4s, 8s with Undo; waits while hovered, focused or held. Swipe or drag it sideways or down to dismiss; Mac and iPad also have a close button. |
 | Scrollbar | 6px, shows only while scrolling. |
 
 ## The modal
@@ -113,7 +113,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Home | Waiting and lists beside a 300px figures panel | Figures across, under waiting | One column, mini figures |
 | Item | Centred dialog, 760px | Same | Bottom sheet, swipe its header down to close |
 | Settings | Two panes, 900 by 680 | Same | Full screen, panes push |
-| Toasts | Bottom left of the content | Same | Top |
+| Toasts | Bottom centre of the content, inside an open item or settings | Same | Above the tabs, or in the sheet |
 
 Header band: at least 92px on Home and 60px on a module, 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
 

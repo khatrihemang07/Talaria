@@ -288,7 +288,7 @@ export class App {
   get places(): string[] {
     return ['home', ...this.active.map((m) => m.id)];
   }
-  get newItems(): { module: string; id: string; label: string }[] {
+  get newItems(): { module: string; id: string; label: string; short?: string }[] {
     return this.active.flatMap((m) =>
       this.isOn(m.id) ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n })) : [],
     );
@@ -470,10 +470,10 @@ export class App {
 
   /* ---------- layers ---------- */
 
-  /** On a phone a toast goes inside the sheet that is open, so it covers none of it. */
+  /** A toast goes inside an open item or settings dialog, so it covers none of it. */
   get toastSheet(): 'item' | 'settings' | null {
     const kind = this.top?.kind;
-    return this.mode === 'phone' && (kind === 'item' || kind === 'settings') ? kind : null;
+    return kind === 'item' || kind === 'settings' ? kind : null;
   }
 
   get top(): Layer | undefined {

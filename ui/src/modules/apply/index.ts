@@ -131,5 +131,5 @@ export const apply = defineModule<ApplyData>({
       hint: labelOf(a.status),
       section: 'Applications',
     })),
-  newItems: [{ id: NEW, label: 'Find a role' }],
+  newItems: [{ id: NEW, label: 'Find a role', short: 'Find a role' }],
 });

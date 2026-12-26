@@ -156,7 +156,8 @@
     <div class="spane">
       <div class="shead"><h2>{paneName(app, pane)}</h2><button type="button" class="btn" onclick={() => app.close(layer)}>Done</button></div>
       {@render body(pane)}
+      {#if app.toastSheet === 'settings'}<Toasts inline />{/if}
     </div>
   {/if}
-  {#if app.toastSheet === 'settings'}<Toasts inline />{/if}
+  {#if phone && app.toastSheet === 'settings'}<Toasts inline />{/if}
 </Dialog>

@@ -62,8 +62,7 @@
   .minis button:active,
   .res:active,
   .seg button:active,
-  .link:active,
-  #tabs button:active {
+  .link:active {
     filter: brightness(0.95);
   }
 }
@@ -79,7 +78,6 @@
   .meet,
   .link,
   .fg .fh,
-  #tabs button,
   .mrow,
   .set:has(> .switch) {
     transition:
@@ -93,7 +91,6 @@
   .meet:active,
   .link:active,
   .fg .fh:active,
-  #tabs button:active,
   .mrow:active:not(:has(.switch:active)),
   .set:has(> .switch):active:not(:has(button:active)) {
     background-color: var(--hover);
