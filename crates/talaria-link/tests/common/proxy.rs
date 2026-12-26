@@ -12,7 +12,8 @@ const SILENT: u8 = 1;
 const ARMED: u8 = 2;
 /// The next thing the Mac says is lost and the connection ends.
 const CUT_REPLY: u8 = 3;
-/// A new connection: its handshake passes, its first answer is lost.
+/// A new connection while an answer is to be lost: its handshake passes, and if its answer is
+/// the first of any connection's, it is lost. The phone may open two at once.
 const LOSE_FIRST: u8 = 4;
 
 #[derive(Default)]
@@ -44,7 +45,7 @@ impl Proxy {
                 }
                 let state = if kept.silent.load(Ordering::SeqCst) {
                     SILENT
-                } else if kept.lose_next.swap(false, Ordering::SeqCst) {
+                } else if kept.lose_next.load(Ordering::SeqCst) {
                     LOSE_FIRST
                 } else {
                     PASSING
@@ -143,7 +144,11 @@ fn pump(
                 }
             }
             match wire.load(Ordering::SeqCst) {
-                LOSE_FIRST if from_mac && spoken.load(Ordering::SeqCst) => {
+                LOSE_FIRST
+                    if from_mac
+                        && spoken.load(Ordering::SeqCst)
+                        && shared.lose_next.swap(false, Ordering::SeqCst) =>
+                {
                     shared.cut.fetch_add(1, Ordering::SeqCst);
                     break;
                 }
