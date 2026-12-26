@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS outbox (
     payload TEXT NOT NULL, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'queued');
 CREATE TABLE IF NOT EXISTS alias (old TEXT PRIMARY KEY, thread TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY, how TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS image (mail TEXT NOT NULL, key TEXT NOT NULL, data TEXT, PRIMARY KEY (mail, key));
 CREATE TABLE IF NOT EXISTS file (
     mail TEXT NOT NULL, part TEXT NOT NULL, saved TEXT, failed TEXT, PRIMARY KEY (mail, part));
@@ -314,8 +315,9 @@ pub(crate) fn queue(
     Ok(())
 }
 
+/// Writes an entry. One that is not there is an error: nothing is brought back.
 pub(crate) fn update(db: &Connection, entry: &Entry) -> rusqlite::Result<()> {
-    db.execute(
+    let changed = db.execute(
         "UPDATE outbox SET payload = ?2, due = ?3, tries = ?4, state = ?5 WHERE id = ?1",
         params![
             entry.id,
@@ -325,7 +327,30 @@ pub(crate) fn update(db: &Connection, entry: &Entry) -> rusqlite::Result<()> {
             entry.state
         ],
     )?;
-    Ok(())
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    }
+}
+
+/// Writes an entry only if the try numbered `this_try` still has it. `false` when it does not: it
+/// was taken back, discarded or changed meanwhile, and the try must stop where it is.
+pub(crate) fn advance(db: &Connection, entry: &Entry, this_try: u32) -> rusqlite::Result<bool> {
+    let changed = db.execute(
+        "UPDATE outbox SET payload = ?2, due = ?3, tries = ?4, state = ?5
+         WHERE id = ?1 AND state = ?6 AND tries = ?7",
+        params![
+            entry.id,
+            text(&entry.payload),
+            entry.due,
+            entry.tries,
+            entry.state,
+            Phase::Sending,
+            this_try,
+        ],
+    )?;
+    Ok(changed == 1)
 }
 
 pub(crate) fn remove(db: &Connection, id: i64) -> rusqlite::Result<()> {
@@ -374,6 +399,18 @@ pub(crate) fn resolve(db: &Connection, id: &str) -> rusqlite::Result<String> {
         })
         .optional()?;
     Ok(now.unwrap_or_else(|| id.into()))
+}
+
+/// Remembers what became of a mail that was waiting to be sent, so that a late Undo can say:
+/// `sent` or `discarded`.
+pub(crate) fn set_gone(db: &Connection, id: &str, how: &str) -> rusqlite::Result<()> {
+    db.execute("INSERT OR REPLACE INTO gone VALUES (?1, ?2)", [id, how])?;
+    Ok(())
+}
+
+pub(crate) fn gone(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT how FROM gone WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
 }
 
 /// Drops the images and file marks of mails that are no longer held.

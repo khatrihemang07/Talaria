@@ -26,8 +26,8 @@ Every change is stored in an outbox in `mail.db`, shown at once, and made in Gma
 
 - **`opened`** (quiet): marks every mail of the conversation read here and begins fetching its web images. Read marks are collected for 3 seconds and sent together. Once Gmail accepts, one Activity note: "Marked read" with the sender and subject, or "Marked 3 conversations read".
 - **`archive` / `to_inbox`**: undoable, also after a restart, because the token names what is on disk.
-- **`reply` / `send`**: wait 10 seconds, during which undo takes the mail back; then Sending, then sent. If Talaria quits meanwhile it goes out at the next start. The answer says "Sending to Priya Raman."; a failure is recorded as "Not sent". `reply` names the addresses the user was shown and is refused if it would now go to others.
-- **Taken back**: undo never deletes. The mail stays with its text as `held`, listed as not sent, until `send_again` or `discard_unsent`; Edit in the interface puts the text back in its box and discards the held copy. Undo works, also from Activity, another device or after a restart, as long as nothing can have been sent.
+- **`reply` / `send`**: every send waits 10 seconds with Undo, also **Send** on a held mail and **Try again** on a failed one (`send_again`), and there is no other way to send. Then Sending, then sent. If Talaria quits meanwhile it goes out at the next start. The answer says "Sending to Priya Raman."; a failure is recorded as "Not sent". `reply` names the addresses the user was shown and is refused if it would now go to others.
+- **Taken back**: undo never deletes. The mail stays with its text as `held`, listed as not sent, until `send_again` or `discard_unsent`; Edit in the interface puts the text back in its box and discards the held copy. Undo works, also from Activity, another device, after a restart or while a try is running, until the moment Gmail is asked to send the draft. Once it has answered "Not sent", the mail goes only if the user sends it again; a draft made for it is deleted. Undo again is a success that changes nothing; after that it says what happened: "That was discarded.", "That has already been sent." (only for a mail Gmail has), or "Too late: it may already have been sent."
 - **Waiting**: `sending` only while a try runs. Otherwise a mail that cannot go yet is `queued` and says why, such as "Waiting for the internet".
 - **A lost answer to a send**: a mail is first kept as a Gmail draft, and that draft is sent. Gmail deletes a draft as it sends it, so after a lost answer a draft still there is sent again, and one that is gone was sent: the mail is then found in its conversation and never written again. A lost answer to making the draft is settled by looking for it among the drafts; one left over does no harm. Held mail never shows drafts.
 - **Retries**: network errors and 429/5xx, with growing pauses. Refusals are not retried.
@@ -44,7 +44,7 @@ A mail Google refused cannot move on without the user. Home offers it as "Not se
 
 ## What Activity says of a send
 
-The entry says what is true then: "Sending a reply", "Sending a mail" or "Sending again" while it waits, with Undo for as long as it can be taken back; then "Replied" or "Sent" once Gmail has it, "Tried to send" when it was refused, or "Taken back". The offer to undo is withdrawn once the mail may be in Gmail's hands.
+The entry says what is true then: "Sending a reply", "Sending a mail" or "Sending again" while it waits, with Undo for as long as it can be taken back; then "Replied" or "Sent" once Gmail has it, "Tried to send" when it was refused, or "Taken back". The offer to undo is withdrawn once the mail may be in Gmail's hands. `discard_unsent` is quiet and leaves one line for the send: a held mail stays "Taken back", a failed one becomes "Discarded".
 
 ## Google
 
@@ -93,7 +93,7 @@ Google account (own panel), Check for mail, About you, Writing tone.
 
 ## Activity
 
-Sending a reply, Sending a mail and Sending again (which become Replied, Sent, Tried to send or Taken back), Archived, Moved to inbox, Marked read, Not sent, Discarded an unsent mail, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
+Sending a reply, Sending a mail and Sending again (which become Replied, Sent, Tried to send, Taken back or Discarded), Archived, Moved to inbox, Marked read, Not sent, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
 
 ## States
 
