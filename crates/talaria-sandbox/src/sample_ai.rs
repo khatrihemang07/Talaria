@@ -3,11 +3,45 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use talaria_core::{
-    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError, ErrorCode,
+    AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AiUsage, AppError,
+    ErrorCode,
 };
+
+const REPLY: &str =
+    "Hello,\n\nThank you for your message. This reply was made up by the Sandbox.\n\nSam";
+
+/// Invented numbers that grow with what was asked, at about four characters to a token.
+fn usage(request: &AiRequest, priced: bool) -> AiUsage {
+    let tokens = |text: &str| u64::try_from(text.len().div_ceil(4)).unwrap_or(u64::MAX);
+    let all = tokens(&request.instructions) + tokens(&request.prompt);
+    // As if most had been read before, and a little were kept for next time.
+    let cached = all * 6 / 10;
+    let written = all / 10;
+    let fresh = all - cached - written;
+    let output = tokens(REPLY);
+    // A few hundred tokens: counted as f64 exactly.
+    let dollars = |count: u64, per_million: f64| {
+        f64::from(u32::try_from(count).unwrap_or(u32::MAX)) * per_million / 1e6
+    };
+    AiUsage {
+        input_tokens: Some(all),
+        fresh_input_tokens: Some(fresh),
+        cache_read_tokens: Some(cached),
+        cache_write_tokens: Some(written),
+        output_tokens: Some(output),
+        reasoning_tokens: None,
+        usd: priced.then(|| {
+            dollars(fresh, 3.0)
+                + dollars(cached, 0.3)
+                + dollars(written, 3.75)
+                + dollars(output, 15.0)
+        }),
+        raw: None,
+    }
+}
 
 /// Answers everything the same way after a moment. A model called `fail` fails.
 pub struct SampleAi {
@@ -85,10 +119,22 @@ impl AiRunner for SampleAi {
 
     fn run(
         &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+    ) -> Result<AiAnswer, AppError> {
+        self.run_reporting(connection, target, request, stop, &mut AiReport::default())
+    }
+
+    /// Also makes up what was used, and for Claude alone what it cost, so both can be seen.
+    fn run_reporting(
+        &self,
         _connection: &str,
         target: &AiTarget,
-        _request: &AiRequest,
+        request: &AiRequest,
         stop: &AiStop,
+        report: &mut AiReport,
     ) -> Result<AiAnswer, AppError> {
         let until = Instant::now() + self.pace;
         while Instant::now() < until && !stop.stopped() {
@@ -107,8 +153,20 @@ impl AiRunner for SampleAi {
                 "The sample model always fails. Choose another model in Settings.",
             ));
         }
+        let claude = matches!(
+            target,
+            AiTarget::Tool {
+                tool: AiTool::Claude,
+                ..
+            }
+        );
+        report.first_output = Some(SystemTime::now());
+        report.version = Some("1.0.0".into());
+        report.model = Some(model.map_or_else(|| "sample-small".into(), Clone::clone));
+        report.usage = Some(usage(request, claude));
         Ok(AiAnswer {
-            text: "Hello,\n\nThank you for your message. This reply was made up by the Sandbox.\n\nSam".into(),
+            text: REPLY.into(),
+            usage: report.usage.clone(),
             ..AiAnswer::default()
         })
     }

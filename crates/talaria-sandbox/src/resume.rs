@@ -132,6 +132,8 @@ impl Module for Resume {
         Manifest {
             contract: contracts::RESUME,
             undo_survives_restart: false,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
             id: "resume",
             name: "Resume",
             description: "Keeps tailored versions of your resume",

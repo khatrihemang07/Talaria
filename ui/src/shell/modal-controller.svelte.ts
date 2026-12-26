@@ -28,6 +28,8 @@ export class ModalController {
   queue = $state.raw<Queue | null>(null);
   problem = $state.raw<Problem | null>(null);
   busy = $state(false);
+  /** Another item has taken the place of the one opened. */
+  moved = false;
   /** Set when the item was opened to do its main thing. */
   wantsMain = $state(false);
   lastDone = 0;
@@ -51,6 +53,11 @@ export class ModalController {
       drafts: this.app.drafts,
       wantsMain: this.wantsMain,
       isOn: (other) => this.app.isOn(other),
+      read: this.app.reads.get(key),
+      setting: (name) => {
+        const value = this.app.knownSettings[module]?.[name];
+        return value === undefined ? undefined : String(value);
+      },
     });
   }
 
@@ -94,6 +101,7 @@ export class ModalController {
       ? { list: 'form', keys: [key], at: 0 }
       : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
+    this.moved = false;
     if (!this.view(key)) {
       // Said only where the item could not be read: the screen may still list it.
       if (this.app.locked(ref.module)) {
@@ -138,6 +146,7 @@ export class ModalController {
     this.queue = null;
     this.problem = null;
     this.turning = false;
+    this.app.reads.clear();
   }
 
   close() {
@@ -149,6 +158,7 @@ export class ModalController {
     const next = step(this.queue, by);
     if (next === this.queue) return;
     this.queue = next;
+    this.moved = true;
     this.wantsMain = false;
     this.problem = null;
     // The control pressed may have gone with the old item.
@@ -168,12 +178,25 @@ export class ModalController {
     return true;
   }
 
+  /** A module's own questions and silent changes, for work that outlasts the item on screen. */
+  #asking(module: string) {
+    return {
+      query: (name: string, input: unknown) =>
+        this.app.client.call('module_query', { module, name, input }),
+      act: async (name: string, input: unknown) => {
+        await this.app.quietly(module, name, input);
+        await this.app.refresh();
+      },
+    };
+  }
+
   host(): BodyHost {
     const controller = this;
     return {
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
       run: (action) => void this.run(action),
+      confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
         return controller.problem;
@@ -188,6 +211,24 @@ export class ModalController {
       get keyHints() {
         return controller.app.keyHints;
       },
+      get arrived() {
+        return !controller.moved;
+      },
+      get dark() {
+        return controller.app.theme === 'dark';
+      },
+      get onEngine() {
+        return controller.app.device.role === 'engine';
+      },
+      undo: (token) => {
+        // What the message offers to take back has been.
+        this.app.toasts.dismiss();
+        return this.app.undoToken(token);
+      },
+      get android() {
+        return controller.app.device.platform === 'android';
+      },
+      module: () => this.#asking(refOf(this.key ?? '').module),
     };
   }
 
@@ -240,7 +281,9 @@ export class ModalController {
         const outcome = await this.app.client.call('module_act', { module, name, input });
         message = outcome.message;
         undo = outcome.undo;
-        if (!action.stays) for (const [k] of spent) this.app.drafts.set(k, undefined);
+        if (!action.stays || action.spends) {
+          for (const [k] of spent) this.app.drafts.set(k, undefined);
+        }
         // Leave the queue first, so the finished item is never drawn again.
         if (!action.stays && this.queue && index >= 0) {
           const next = complete(this.queue, key);
@@ -248,6 +291,7 @@ export class ModalController {
             if (!this.queue) return;
             // What is under the pointer changes now.
             this.lastDone = Date.now();
+            this.moved = true;
             if (next) this.queue = next;
             else this.close();
           });
@@ -261,6 +305,12 @@ export class ModalController {
     if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
 
     this.wantsMain = false;
+    if (action.stays && action.spends) {
+      this.lastDone = Date.now();
+      // The button pressed has gone with what it sent.
+      await tick();
+      if (this.queue && document.activeElement === document.body) focusDialog();
+    }
     if (!action.stays) {
       this.lastDone = Date.now();
       await tick();
@@ -274,8 +324,21 @@ export class ModalController {
     const token = undo as UndoToken | null;
     const reverse = async () => {
       if (!token || !(await this.app.undoToken(token))) return;
+      if (action.stays && !action.spends) return;
+      const putDrafts = () => {
+        for (const [k, v] of spent) this.app.drafts.set(k, v);
+      };
+      if (action.undone) {
+        let back = false;
+        const after = { token: token.token, drafts: this.app.drafts, restore: putDrafts };
+        await this.app.attempt(async () => {
+          back = await action.undone!({ ...after, ...this.#asking(module) });
+        });
+        if (!back) return;
+      } else putDrafts();
       if (action.stays) return;
-      for (const [k, v] of spent) this.app.drafts.set(k, v);
+      // A form that was sent comes back with what was in it.
+      if (before?.list === 'form' && !this.queue) return this.open(refOf(key));
       if (before && index >= 0 && this.queue?.list === before.list) {
         this.queue = restore(this.queue, key, index);
         await tick();
@@ -285,6 +348,13 @@ export class ModalController {
         focusRow(rowFor(key, list));
       }
     };
-    if (!action.quiet) this.app.toasts.show(message, token ? () => void reverse() : undefined);
+    if (action.quiet) return;
+    const past = action.spent;
+    this.app.toasts.show(
+      message,
+      token ? () => void reverse() : undefined,
+      undefined,
+      token && past ? () => past(this.#asking(module).query, token.token) : undefined,
+    );
   }
 }

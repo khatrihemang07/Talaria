@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::{
-    Ai, AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue,
+    Ai, AiPurpose, AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue,
     SettingValues, WaitingItem,
 };
 
@@ -36,7 +36,16 @@ pub struct Manifest {
     pub contract: &'static str,
     /// Whether its undo tokens still work after it starts again.
     pub undo_survives_restart: bool,
+    /// What it uses AI for. A request must name one of these.
+    pub ai_purposes: Vec<AiPurpose>,
+    /// Actions Activity does not record, because they change nothing worth reading later or the
+    /// module records their result itself. They must be safe to run twice.
+    pub quiet_acts: &'static [&'static str],
 }
+
+/// Rewords an entry by its undo token.
+pub(crate) type Amend =
+    Arc<dyn Fn(&str, Option<&str>, bool) -> Result<bool, AppError> + Send + Sync>;
 
 /// What the engine gives a running module.
 #[derive(Clone)]
@@ -45,6 +54,7 @@ pub struct ModuleContext {
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
     pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
+    pub(crate) amend: Amend,
     pub(crate) ai: Ai,
 }
 
@@ -68,6 +78,19 @@ impl ModuleContext {
     /// recorded by the engine and must not be recorded here.
     pub fn record(&self, note: Note) -> Result<(), AppError> {
         (self.record)(note)
+    }
+
+    /// Rewords the module's own newest entry whose action offered the undo `token`, and offers
+    /// that undo or withdraws it, for an action whose outcome is only known later: what it says
+    /// stays true. An entry already undone is left as it is. `false` when there is no such entry,
+    /// which includes an action that has not returned yet.
+    pub fn amend(
+        &self,
+        token: &str,
+        title: Option<&str>,
+        undoable: bool,
+    ) -> Result<bool, AppError> {
+        (self.amend)(token, title, undoable)
     }
 
     /// The way to AI, for as long as the module runs.

@@ -7,15 +7,17 @@ import { renderApp, waitingList } from '../../test/render';
 async function reply(options: FakeOptions = {}) {
   const app = await renderApp({ modules: ['mail'], ...options });
   await app.user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
-  if (!options.mailDraft)
-    await app.user.click(await screen.findByRole('button', { name: 'Reply' }));
+  await app.user.click(await screen.findByRole('button', { name: 'Reply' }));
   const pane = within(await screen.findByRole('dialog'));
-  const field = () => pane.getByRole('textbox') as HTMLTextAreaElement;
+  const field = () =>
+    pane.getByRole('textbox', { name: /reply|Written by AI/i }) as HTMLTextAreaElement;
   await waitFor(() => expect(field()).toBeTruthy());
   const button = (name: string) => pane.getByRole('button', { name });
   const acts = () =>
     app.engine.calls
       .filter((c) => c.method === 'module_act')
+      // Said once when the mail is shown, and no part of replying.
+      .filter((c) => (c.params as { name: string }).name !== 'opened')
       .map((c) => c.params as unknown as { name: string; input: unknown });
   return { ...app, pane, field, button, acts };
 }
@@ -34,7 +36,10 @@ describe('a reply written by AI', () => {
     await app.user.click(app.button('Write with AI'));
     await waitFor(() => expect(app.pane.getByText('Writing a reply')).toBeTruthy());
     expect(app.acts()).toEqual([
-      expect.objectContaining({ name: 'write_reply', input: { id: 'm1', tone: 'warm' } }),
+      expect.objectContaining({
+        name: 'write_reply',
+        input: { id: 'm1', tone: 'warm', instruction: '' },
+      }),
     ]);
 
     app.engine.wrote('m1', 'Friday is lovely.', 'warm');
@@ -48,7 +53,13 @@ describe('a reply written by AI', () => {
     await waitFor(() =>
       expect(app.acts()[1]).toMatchObject({
         name: 'reply',
-        input: { id: 'm1', text: 'Friday is lovely. Ada' },
+        input: {
+          id: 'm1',
+          text: 'Friday is lovely. Ada',
+          all: false,
+          written: 1,
+          to: ['ada@example.com'],
+        },
       }),
     );
   });
@@ -131,11 +142,12 @@ describe('a reply written by AI', () => {
   });
 
   it('keeps the tone fixed while it writes, and says AI wrote only what it wrote', async () => {
-    const app = await reply({ mailAi: true, mailDraft: true });
-    expect(app.pane.getByText('Suggested reply. Edit anything.')).toBeTruthy();
+    const app = await reply({ mailAi: true });
+    await app.user.type(app.field(), MINE);
+    expect(app.pane.getByText('Your reply')).toBeTruthy();
     await app.user.click(app.button('Write with AI'));
     await waitFor(() => expect(app.button('Stop')).toBeTruthy());
-    expect(app.field().value).toBe('Sample words');
+    expect(app.field().value).toBe(MINE);
     expect((app.pane.getByRole('radio', { name: 'Warm' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
@@ -144,6 +156,13 @@ describe('a reply written by AI', () => {
     await app.user.click(app.pane.getByRole('radio', { name: 'Brief' }));
     expect(app.field().value).toBe('Friday is lovely.');
     expect(app.pane.getByText('Written by AI. Edit anything.')).toBeTruthy();
+  });
+
+  it('passes on the one line about what it should say', async () => {
+    const app = await reply({ mailAi: true });
+    await app.user.type(app.pane.getByRole('textbox', { name: /What should it say/ }), 'Say yes');
+    await app.user.click(app.button('Write with AI'));
+    await waitFor(() => expect(app.acts()[0]).toMatchObject({ input: { instruction: 'Say yes' } }));
   });
 
   it('keeps the keyboard on the same button throughout, and shows no message over it', async () => {

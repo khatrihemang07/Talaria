@@ -21,7 +21,9 @@
       !app.broken[app.screen] &&
       !(app.locked(app.screen) && !app.data[app.screen]) &&
       !app.unsaved(app.screen)
-      ? ui.list(app.moduleData(app.screen), app.filters[app.screen] ?? '')
+      ? ui.list(app.moduleData(app.screen), app.filters[app.screen] ?? '', {
+        onEngine: app.device.role === 'engine',
+      })
       : null,
   );
   const waiting = $derived(app.home?.waiting.length ?? 0);
@@ -174,12 +176,12 @@
             class="field filter"
             aria-label="Show"
             value={filter}
-            onchange={(e) => (app.filters[app.screen] = e.currentTarget.value)}
+            onchange={(e) => app.setFilter(app.screen, e.currentTarget.value)}
           >
             {#each options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
           </select>
         {:else}
-          <Segmented label="Show" extra="filter" {options} value={filter} onchange={(v) => (app.filters[app.screen] = v)} />
+          <Segmented label="Show" extra="filter" {options} value={filter} onchange={(v) => app.setFilter(app.screen, v)} />
         {/if}
       {/if}
       {#if !phone}
@@ -207,6 +209,6 @@
 
 {#if phone && filters}
   <div class="chiprow" bind:this={chips}>
-    <Segmented label="Show" {options} value={filter} onchange={(v) => (app.filters[app.screen] = v)} />
+    <Segmented label="Show" {options} value={filter} onchange={(v) => app.setFilter(app.screen, v)} />
   </div>
 {/if}

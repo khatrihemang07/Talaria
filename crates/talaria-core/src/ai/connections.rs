@@ -7,10 +7,12 @@ use std::time::{Duration, SystemTime};
 use toml::Table;
 
 use super::hub::{Hub, Job};
-use super::runner::{AiRequest, AiStop};
+use super::record::{Period, TEST};
+use super::runner::{AiAccess, AiRequest, AiStop};
 use super::store::{self, Book};
 use super::types::{
-    AiChoice, AiConnection, AiDraft, AiFound, AiModuleChoice, AiTarget, AiTool, AiView,
+    AiChoice, AiConnection, AiDraft, AiFound, AiModuleChoice, AiRequestPage, AiTarget, AiTool,
+    AiUsageView, AiView,
 };
 use crate::engine::{Engine, lock};
 use crate::{AppError, Caller, ErrorCode, Note, Outcome};
@@ -325,23 +327,43 @@ impl Engine {
     /// Whether a test was started; not when one is running.
     fn start_test(&self, id: &str) -> Result<bool, AppError> {
         let mut runs = self.ai.runs();
-        let target = Book::read(&lock(&self.store)).find(id)?.target.clone();
+        let (name, target) = {
+            let store = lock(&self.store);
+            let book = Book::read(&store);
+            let found = book.find(id)?;
+            (found.name.clone(), found.target.clone())
+        };
         runs.settled(id)?;
         if *runs.testing(id) {
             return Ok(false);
         }
         let generation = runs.generation(id);
+        // Only to answer, as modules ask of text from others. Command Code cannot be held to that,
+        // and here it is asked nothing but Talaria's own words, in an empty folder of Talaria's.
+        let access = match target {
+            AiTarget::Tool {
+                tool: AiTool::CommandCode,
+                ..
+            } => AiAccess::Full,
+            _ => AiAccess::Answer,
+        };
         let mut request = AiRequest::new(
+            access,
+            TEST,
             "You are checking that a connection works.",
             "Reply with the single word: ready",
         );
-        request.folder = Some(Hub::test_folder(self.data_dir()));
+        if access == AiAccess::Full {
+            request.folder = Some(Hub::test_folder(self.data_dir()));
+        }
         request.time_limit = TEST_LIMIT;
         let job = Job {
             module: None,
             connection: id.into(),
+            name,
             target,
             request,
+            asked: self.now(),
         };
         let (hub, tested) = (self.ai.clone(), id.to_string());
         self.ai
@@ -407,6 +429,59 @@ impl Engine {
             self.ai.stop_module(slot.manifest.id);
         }
         Ok(self.ai_view())
+    }
+}
+
+impl Engine {
+    /// What the requests to AI came to: this month by the engine's clock, or all time.
+    ///
+    /// # Errors
+    /// When the period is neither, or the record cannot be read.
+    pub(crate) fn ai_usage(&self, period: &str) -> Result<AiUsageView, AppError> {
+        let now = self.now();
+        let period = match period {
+            "month" => Period::Month(now.get(..7).unwrap_or_default()),
+            "all" => Period::All,
+            _ => return Err(AppError::validation("Choose this month or all time.")),
+        };
+        self.ai.record.usage(&period, &self.ai_names())
+    }
+
+    /// A page of the requests made to AI, newest first.
+    ///
+    /// # Errors
+    /// When the record cannot be read.
+    pub(crate) fn ai_requests(&self, before: Option<u32>) -> Result<AiRequestPage, AppError> {
+        self.ai.record.requests(before, &self.ai_names())
+    }
+
+    /// A module's place, name and a purpose's label; ids for what is no longer there.
+    fn ai_names(&self) -> impl Fn(Option<&str>, &str) -> (usize, String, String) + '_ {
+        |module, purpose| {
+            let Some(id) = module else {
+                let label = if purpose == TEST {
+                    "Connection tests"
+                } else {
+                    purpose
+                };
+                return (usize::MAX, "Talaria".into(), label.into());
+            };
+            let found = self
+                .slots
+                .iter()
+                .enumerate()
+                .find(|s| s.1.manifest.id == id);
+            let Some((place, slot)) = found else {
+                return (self.slots.len(), id.into(), purpose.into());
+            };
+            let label = slot
+                .manifest
+                .ai_purposes
+                .iter()
+                .find(|p| p.id == purpose)
+                .map_or(purpose, |p| p.label);
+            (place, slot.manifest.name.into(), label.into())
+        }
     }
 }
 

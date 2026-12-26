@@ -9,7 +9,8 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 | `crates/talaria-core` | `Engine`, the `Module` contract, settings store, Activity, API dispatch. No Tauri. |
 | `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
 | `crates/talaria-ai` | Reaches AI for the engine: the command-line tools, OpenAI-compatible endpoints and saved API keys. |
-| `crates/talaria-sandbox` | Four sample modules and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
+| `crates/modules/<id>` | One real module each. Depends on `talaria-core` and nothing else of Talaria's. |
+| `crates/talaria-sandbox` | Three sample modules, Mail on an invented mailbox, and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
 | `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
 ## The contract
@@ -38,7 +39,7 @@ Core answers the device methods (`devices_list`, pairing, removal, browser acces
 
 ## Activity
 
-The engine writes it, modules do not (ADR 0003). It is `activity.db` in the data folder (SQLite, WAL, schema version in `user_version`).
+The engine writes it, modules do not (ADR 0003). It is `activity.db` in the data folder (SQLite, WAL, schema version in `user_version`; `db.rs` opens it and `ai.db`).
 
 - Every changing method stores a `started` entry before the change runs and completes it after. If it cannot be stored, the change does not run. A refusal (validation, not found, prerequisite) leaves no entry; a failure or panic is kept as failed; what is still `started` at launch becomes unconfirmed.
 - A companion's request number is kept with its entry, so a change asked for twice runs once, also after a restart. Answers are kept for seven days.
@@ -76,7 +77,13 @@ Connections, the default and each module's choice belong to the engine and live 
 
 A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests run at a time, and turning a module off stops its own.
 
-Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Command-line tools run with full access: read ADR 0004 before giving one text written by someone else.
+Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Every request says what the AI may do (`AiAccess`, ADR 0005). `Full` runs a command-line tool with every permission prompt off, in the module's folder. `Answer` gives it no tools and an empty folder of its own, and a tool that cannot be held to that is refused. Use `Answer` for text written by someone else. `access` in `crates/talaria-ai/src/tools.rs` is the one place that says how, and `tests/access.rs` there checks it against the installed tools.
+
+### The record of requests
+
+`ai.db` in the data folder, opened and recovered as `activity.db` is. The hub writes it, so no module can forget: a row when a request is made and its end when it is over, also for connection tests. If the row cannot be stored the request does not run, and a request naming a purpose that is not in `Manifest.ai_purposes` is refused. What is still open at launch was interrupted.
+
+It holds no text of a prompt or an answer, no person's name and no address: what a module or a service gives is kept only if it is a number or a short code. A count of tokens that was not reported is empty, not zero, and so is the cost. A runner says what it learned about a run through `AiRunner::run_reporting`; a module says what became of an answer with `Ai::fate`. Removing a module's data keeps its rows without their item and job. `ai_usage` and `ai_requests` read it for Settings, AI.
 
 ## Platforms
 

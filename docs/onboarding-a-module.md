@@ -12,7 +12,7 @@ Settle these in a discussion and record the answers in the module's own document
 | What does it need: an account, a file, AI, another device? | These become its prerequisites. |
 | What does it store, where, and for how long? | Mail and money are private. State what never leaves the Mac. |
 | Where do secrets go? | Never in settings, logs or the repository. |
-| Does it use AI? On whose text, and what may the AI do? | Tools run with full access today (ADR 0004). Decide this before any real text reaches one. |
+| Does it use AI? On whose text, and what may the AI do? | Choose `Answer` (no tools) or `Full` (everything you can do on the Mac) for each request (ADR 0005). Text written by someone else gets `Answer`. |
 | What does it do by itself, and how often? | Talaria is meant to be mostly automatic. |
 | When may it stop and wait for the user? | A waiting item is only for something it cannot settle itself. |
 | What reaches other people or moves money? What limits apply? | Mistakes there cannot be undone. |
@@ -30,6 +30,8 @@ Add the module to the Sandbox with invented data and agree on its list, its item
 
 1. `crates/modules/<id>/`: a crate implementing `Module`. It depends on `talaria-core` and nothing else of Talaria's.
 2. `manifest()`: id, name, description, prerequisites, settings. The id is permanent: it names the data folder and the settings section.
+   - `ai_purposes`: everything the module uses AI for, each with a permanent id. A request naming another is refused, and the AI record is kept by these.
+   - `quiet_acts`: actions Activity does not record, because they change nothing worth reading later or the module records their result itself, such as a file saved in the background. A quiet action keeps no request number, so it must be safe to run twice.
 3. `start` and `stop`: background work begins and ends here. `start` must cope with being called again after a failure. Call `ctx.changed()` when something new should appear.
 4. `home`, `query`, `act`, `undo`: test-first, through `talaria_core::api::dispatch`. What they owe Activity and companions is below.
 5. Register it once in the app's module list, and once in `ui/src/modules/index.ts`.
@@ -44,12 +46,13 @@ The engine records every `act` and `undo` itself. The module supplies the words,
 - **Background work** (a check, a sync, an automatic filing) is recorded with `ctx.record(Note { kind, title, detail, item, failed })`. Never record from `act` what the engine already records. Record outcomes worth reading later, not every idle poll.
 - **A repeated failure** is counted on one entry when its kind and title stay the same and nothing else of the module's came between. Keep the changing part (a time, a reason) in `detail`.
 - **Never** put a message body, a draft, a setting's value, a password, token or key, or text copied from a server's response into `title`, `detail`, a result message or an error message. All of them can be stored. An error's `details` is not stored, so technical text belongs there.
+- **An outcome known only later** (a send that may still fail): title the entry for what is true now, and reword it with `ctx.amend(token, title, undoable)`, which also withdraws or offers its Undo. A module can amend only its own entries, found by the token its action returned.
 - **Refusals** (`validation`, `not_found`, `prerequisite`) must mean nothing happened: they leave no entry and may be run again. After a partial change, return another error.
 - **Undo**: set `undo_survives_restart` to true only if a token still works after the Mac restarts, because what it needs is on disk. Otherwise the engine drops the module's offers each time it starts. Answer `not_found` for a token that can no longer be honoured.
 
 ### Lists and items
 
-A phone reads everything over the link and keeps what it read. So a screen's `load` asks only for lists, a page at a time where they can grow, and an item is read when it is opened. A list never carries bodies. The sample Mail reads every mail at once; do not copy that: with a real mailbox it would be slow on a phone and would save mail the user never opened there.
+A phone reads everything over the link and keeps what it read. So a screen's `load` asks only for lists, a page at a time where they can grow, and an item is read when it is opened. A list never carries bodies. Mail is the example: a screen's `open(query, id)` reads one conversation when it is shown, `shown(id)` names the quiet change to make then (marking it read), and `arriving(value)` says that something is still on its way, so it is read again soon.
 
 ### Contracts
 

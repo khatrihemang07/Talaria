@@ -7,6 +7,7 @@
   import { useApp } from '../shell/store.svelte';
   import AiConnectionCard from './AiConnectionCard.svelte';
   import AiForm from './AiForm.svelte';
+  import AiUsage from './AiUsage.svelte';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
@@ -124,7 +125,7 @@
           <div class="add"><button type="button" class="btn" data-ai="add" disabled={app.offline} onclick={() => open()}><Icon name="plus" />{SETTING.addConnection}</button></div>
         {/if}
       </div>
-      {#if view.tools}<p class="sub said">Claude, Codex and Command Code can run commands on {engine} as you.</p>{/if}
+      {#if view.tools}<p class="sub said">Each module chooses what AI may do. To only write an answer, Claude and Codex get no tools, and Command Code is not used because it can still read your files. With full access, a tool can run commands on {engine} as you.</p>{/if}
     </div>
     {#if view.modules.length}
       <div class="group pm" {@attach mark(SETTING.moduleAi)}>
@@ -143,6 +144,7 @@
         {/each}
       </div>
     {/if}
+    <AiUsage mark={mark(SETTING.usage)} />
   {:else if ai.failed}
     <p class="quiet">{ai.failed}</p>
   {:else}

@@ -1,5 +1,7 @@
 # AI tools run with full access, for now
 
+Replaced by [0005](0005-each-module-chooses-what-ai-may-do.md).
+
 A module asks AI through one shared connection: an endpoint, which only returns text, or a command-line tool on the Mac (Claude, Codex or Command Code). The tools always run with every permission prompt switched off, whichever module asks. They can run any command as the user.
 
 This is a deliberate starting point, not a settled answer. The user wants modules to be able to give a tool real work, and does not yet know which kind of limit will fit. It will be looked at again when a real module needs it.

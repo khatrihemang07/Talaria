@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import Tile from '../lib/design/Tile.svelte';
   import type { Action } from '../lib/modules/types';
@@ -53,14 +54,42 @@
     });
   });
 
+  /** The main button, unless it is one the user has to go to. */
+  const MAIN = '[data-main]:not([data-deliberate])';
   const style = (action: Action) => (action.style ? ` ${action.style}` : '');
+  $effect(() => {
+    const at = queue?.at ?? 0;
+    const key = queue?.keys[at];
+    if (key) app.reads.want(key, [queue?.keys[at - 1], queue?.keys[at + 1]]);
+  });
+  // Opened to do its main thing, whose button may only arrive once the item is read.
+  $effect(() => {
+    void view?.actions;
+    if (modal.wantsMain && element && document.activeElement === element)
+      element.querySelector<HTMLElement>(MAIN)?.focus({ preventScroll: true });
+  });
+
+  /** Why something was refused is said beside its field where the body does that, and seen. */
+  let beside = $state(false);
+  $effect(() => {
+    const problem = modal.problem;
+    beside = false;
+    if (!problem) return;
+    void tick().then(() => {
+      const why = element?.querySelector<HTMLElement>('[data-problem]');
+      beside = !!why;
+      const see = (e: Element | null | undefined) => e?.scrollIntoView({ block: 'nearest' });
+      if (problem.field) see(document.getElementById(problem.field));
+      see(why ?? element?.querySelector('.mc > .err'));
+    });
+  });
   // The item may go while it is open, as when its data is removed.
   $effect(() => {
     if (queue && !view && !modal.busy) modal.close();
   });
 </script>
 
-<Dialog {layer} kind="modal" id="modal" labelledby="m-title" initial={modal.wantsMain ? '[data-first], [data-main]' : '[data-first]'} pager={turner} bind:element>
+<Dialog {layer} kind="modal" id="modal" labelledby="m-title" initial={modal.wantsMain ? `[data-first], ${MAIN}` : '[data-first]'} pager={turner} bind:element>
   <header class="mh">
     <Tile icon={app.ui(module)?.icon ?? 'gear'} tint={app.ui(module)?.tint ?? 'grey'} />
     <b>{app.nameOf(module)}</b>
@@ -88,7 +117,7 @@
           <h2 id="m-title">{view.title}</h2>
           {#if view.meta}<p class="sub">{view.meta}</p>{/if}
           <Body {...view.body.props} {host} />
-          {#if modal.problem}<div class="err" role="alert">{modal.problem.message}</div>{/if}
+          {#if modal.problem && !beside}<div class="err" role="alert">{modal.problem.message}</div>{/if}
         </div>
       {/key}
     </div>
@@ -110,12 +139,16 @@
     <!-- A sheet keeps its footer at the bottom; a dialog keeps it still and grows below it. -->
     {#if app.toastSheet === 'item' && app.mode === 'phone'}<Toasts inline />{/if}
     <footer class="mf">
-      <!-- By position: a label may change as the form is filled in. -->
-      {#each view.actions as action, i (i)}
+      <!--
+        By position: a label may change as the form is filled in. A deliberate action has its own
+        button, so no button the user was on turns into it.
+      -->
+      {#each view.actions as action, i (action.deliberate ? action.label : i)}
         <button
           type="button"
           class="btn{style(action)}"
           data-main={action.main || undefined}
+          data-deliberate={action.deliberate || undefined}
           disabled={(off || modal.busy) && !!action.act}
           onclick={() => modal.run(action)}
         >

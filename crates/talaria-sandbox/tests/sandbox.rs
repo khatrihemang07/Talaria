@@ -7,7 +7,10 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use talaria_core::{AppError, Caller, Engine, ErrorCode, Platform, api};
+use talaria_core::{
+    AiAccess, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError, Caller, Engine,
+    ErrorCode, Platform, api,
+};
 use talaria_sandbox::SampleAi;
 
 fn open_with(dir: &Path, pace: Duration) -> Engine {
@@ -70,6 +73,18 @@ fn figure(home: &Value, module: &str) -> Value {
         .clone()
 }
 
+/// Looks again until there is something to see.
+fn until<T>(mut look: impl FnMut() -> Option<T>) -> T {
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(seen) = look() {
+            return seen;
+        }
+        assert!(std::time::Instant::now() < end, "nothing happened");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Everything a module shows, to prove that undo puts it all back.
 fn snapshot(engine: &Engine) -> Value {
     let mut home = home(engine);
@@ -115,18 +130,14 @@ fn home_shows_the_approved_sample_day() {
     assert_eq!(home["now"], json!({"date": "2026-12-26", "time": "10:20"}));
     assert_eq!(
         each(&home["waiting"], "title"),
-        [
-            "Approve application",
-            "Reply to Priya Raman",
-            "Categorise payment"
-        ]
+        ["Approve application", "Categorise payment"]
     );
-    assert_eq!(each(&home["waiting"], "since"), ["2 h", "38 min", "today"]);
-    assert_eq!(home["waiting"][2]["subtitle"], "Kestrel Coffee, 6.40");
+    assert_eq!(each(&home["waiting"], "since"), ["2 h", "today"]);
+    assert_eq!(home["waiting"][1]["subtitle"], "Kestrel Coffee, 6.40");
     assert_eq!(figure(&home, "mail")["value"], "4");
     assert_eq!(
         figure(&home, "mail")["detail"],
-        "From Priya Raman, Jonas Weld, Lumen Energy and 1 more"
+        "From Priya Raman, Jonas Weld, The Weekend Table and 1 more"
     );
     assert_eq!(figure(&home, "apply")["value"], "12");
     assert_eq!(
@@ -148,15 +159,11 @@ fn home_shows_the_approved_sample_day() {
     assert_eq!(home["fresh"][0]["heading"], "New mail");
     assert_eq!(
         each(&home["fresh"][0]["rows"], "title"),
-        ["Jonas Weld", "Lumen Energy", "Aiko Mori"]
-    );
-    assert_eq!(
-        each(&home["comingUp"], "date"),
-        ["2026-12-29", "2026-12-30", "2027-01-01", "2027-01-04"]
-    );
-    assert_eq!(
-        home["comingUp"][0]["title"],
-        "Interview slot with Priya Raman"
+        [
+            "Priya Raman, Daniel Okoro",
+            "Jonas Weld",
+            "The Weekend Table"
+        ]
     );
     assert_eq!(
         each(&home["activity"], "at"),
@@ -165,69 +172,126 @@ fn home_shows_the_approved_sample_day() {
 }
 
 #[test]
-fn mail_is_listed_and_read_with_a_draft_in_each_tone() {
+fn mail_is_listed_a_page_at_a_time_and_a_conversation_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     let list = query(&engine, "mail", "list", Value::Null);
+    assert_eq!(list["mailbox"]["status"]["state"], "ready");
+    assert_eq!(list["mailbox"]["address"], "sam@example.com");
     assert_eq!(list["unread"], 4);
-    assert_eq!(list["mails"].as_array().unwrap().len(), 8);
-    assert_eq!(
-        query(&engine, "mail", "list", json!({"filter": "unread"}))["mails"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4
+    assert_eq!(list["rows"].as_array().unwrap().len(), 50);
+    let next = list["next"].as_str().unwrap();
+    let second = query(&engine, "mail", "list", json!({"before": next}));
+    assert!(second["rows"].as_array().unwrap().len() > 5);
+    assert_eq!(second["next"], Value::Null);
+    let unread = query(&engine, "mail", "list", json!({"filter": "unread"}));
+    assert_eq!(unread["rows"].as_array().unwrap().len(), 4);
+
+    let talk = query(
+        &engine,
+        "mail",
+        "conversation",
+        json!({"id": "t-interview"}),
     );
-    let mail = query(&engine, "mail", "read", json!({"id": "m1"}));
-    assert_eq!(mail["to"], "sam@example.com");
-    assert_eq!(mail["body"][4], "Priya");
-    assert_eq!(mail["draft"]["tone"], "neutral");
+    assert_eq!(talk["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(each(&talk["replyTo"], "name"), ["Priya Raman"]);
     assert_eq!(
-        mail["draft"]["brief"],
-        "Hi Priya,\n\nTuesday at 14:00 works.\n\nSam"
+        each(&talk["replyAll"], "name"),
+        ["Priya Raman", "Daniel Okoro", "Mei Tanaka"]
     );
+    let table = query(&engine, "mail", "conversation", json!({"id": "t-table"}));
+    assert_eq!(table["messages"][0]["images"], "loading");
+    act(&engine, "mail", "opened", json!({"id": "t-table"}));
+    let message = until(|| {
+        let talk = query(&engine, "mail", "conversation", json!({"id": "t-table"}));
+        (talk["messages"][0]["images"] == "loaded").then(|| talk["messages"][0].clone())
+    });
     assert!(
-        mail["draft"]["warm"]
+        message["html"]
             .as_str()
             .unwrap()
-            .contains("Looking forward to it")
+            .contains("data:image/png;base64,")
     );
-    let params = json!({"id": "mail", "key": "drafting", "value": false});
-    call(&engine, "module_setting_set", params);
+    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 3);
+}
+
+#[test]
+fn a_reply_waits_can_be_taken_back_and_one_address_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let reply = json!({"id": "t-interview", "text": "Tuesday at 14:00.", "all": true, "written": null,
+        "to": ["priya@fieldnote.example", "daniel@fieldnote.example", "mei@fieldnote.example"]});
+    let outcome = act(&engine, "mail", "reply", reply);
     assert_eq!(
-        query(&engine, "mail", "read", json!({"id": "m1"}))["draft"],
-        Value::Null
+        outcome["message"],
+        "Sending to Priya Raman, Daniel Okoro, Mei Tanaka."
+    );
+    let talk = || {
+        query(
+            &engine,
+            "mail",
+            "conversation",
+            json!({"id": "t-interview"}),
+        )
+    };
+    assert_eq!(talk()["messages"][4]["delivery"]["state"], "waiting");
+    undo(&engine, &outcome);
+    let held = talk()["messages"][4].clone();
+    assert_eq!(held["delivery"]["state"], "held");
+    act(&engine, "mail", "discard_unsent", json!({"id": held["id"]}));
+    assert_eq!(talk()["messages"].as_array().unwrap().len(), 4);
+
+    let send = json!({"to": "fail@example.com", "subject": "Try", "body": "Hello"});
+    act(&engine, "mail", "send", send);
+    let row = until(|| {
+        let all = query(&engine, "mail", "list", json!({"filter": "all"}));
+        (all["rows"][0]["unsent"] == true).then(|| all["rows"][0].clone())
+    });
+    let id = row["id"].as_str().unwrap();
+    let message = query(&engine, "mail", "conversation", json!({"id": id}))["messages"][0].clone();
+    assert_eq!(message["delivery"]["state"], "failed");
+    act(
+        &engine,
+        "mail",
+        "discard_unsent",
+        json!({"id": message["id"]}),
     );
 }
 
 #[test]
-fn replying_names_the_interview_time_and_can_be_undone() {
-    for time in ["14:00", "16:30"] {
-        let dir = tempfile::tempdir().unwrap();
-        let engine = open(dir.path());
-        let before = snapshot(&engine);
-        let text = format!("Tuesday at {time} works.");
-        let outcome = act(&engine, "mail", "reply", json!({"id": "m1", "text": text}));
-        assert_eq!(outcome["message"], "Reply to Priya Raman sent.");
-        let after = home(&engine);
-        assert_eq!(
-            after["comingUp"][0]["title"],
-            format!("Interview with Priya Raman, {time}")
-        );
-        assert_eq!(after["waiting"].as_array().unwrap().len(), 2);
-        assert_eq!(figure(&after, "mail")["value"], "3");
-        assert_eq!(after["activity"][0]["title"], "Replied");
-        assert_eq!(after["activity"][0]["undo"], outcome["undo"]);
-        undo(&engine, &outcome);
-        assert_eq!(snapshot(&engine), before);
-        let twice = api::dispatch(
-            &engine,
-            &Caller::here(&engine),
-            "undo",
-            json!({"undo": outcome["undo"]}),
-        );
-        assert_eq!(twice.unwrap_err().code, ErrorCode::NotFound);
-    }
+fn a_google_account_can_be_disconnected_and_connected_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    act(&engine, "mail", "disconnect", Value::Null);
+    let state =
+        || query(&engine, "mail", "list", Value::Null)["mailbox"]["status"]["state"].clone();
+    assert_eq!(state(), "disconnected");
+    let empty = query(&engine, "mail", "list", json!({"filter": "all"}));
+    assert_eq!(empty["rows"], json!([]));
+    let web = try_act(
+        &engine,
+        "mail",
+        "connect",
+        json!({"client": "{\"web\": {}}"}),
+    );
+    assert_eq!(web.unwrap_err().code, ErrorCode::Validation);
+    act(
+        &engine,
+        "mail",
+        "connect",
+        json!({"client": "{\"installed\": {}}"}),
+    );
+    assert_eq!(state(), "connecting");
+    act(&engine, "mail", "connect_cancel", Value::Null);
+    assert_eq!(state(), "disconnected");
+    act(
+        &engine,
+        "mail",
+        "connect",
+        json!({"client": "{\"installed\": {}}"}),
+    );
+    until(|| (state() == "ready").then_some(()));
+    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 4);
 }
 
 #[test]
@@ -236,8 +300,14 @@ fn every_other_action_takes_effect_and_can_be_undone() {
     let engine = open(dir.path());
     let before = snapshot(&engine);
     for (module, name, input) in [
-        ("mail", "archive", json!({"id": "m1"})),
-        ("mail", "no_reply_needed", json!({"id": "m1"})),
+        ("mail", "archive", json!({"id": "t-interview"})),
+        ("mail", "to_inbox", json!({"id": "t-desk"})),
+        (
+            "mail",
+            "reply",
+            json!({"id": "t-contract", "text": "Yes.", "all": false, "written": null,
+                "to": ["jonas@weld.example"]}),
+        ),
         (
             "mail",
             "send",
@@ -270,8 +340,22 @@ fn every_other_action_takes_effect_and_can_be_undone() {
             "{module} {name}"
         );
         undo(&engine, &outcome);
-        assert_eq!(snapshot(&engine), before, "{module} {name}");
         let newest = home(&engine)["activity"][0].clone();
+        if name == "reply" {
+            // A mail taken back is kept until it is discarded.
+            let talk = query(&engine, "mail", "conversation", json!({"id": "t-contract"}));
+            let held = talk["messages"].as_array().unwrap().last().unwrap().clone();
+            assert_eq!(held["delivery"]["state"], "held");
+            act(&engine, "mail", "discard_unsent", json!({"id": held["id"]}));
+        }
+        if name == "send" {
+            let all = query(&engine, "mail", "list", json!({"filter": "all"}));
+            let id = all["rows"][0]["id"].clone();
+            let talk = query(&engine, "mail", "conversation", json!({"id": id}));
+            let held = talk["messages"][0]["id"].clone();
+            act(&engine, "mail", "discard_unsent", json!({"id": held}));
+        }
+        assert_eq!(snapshot(&engine), before, "{module} {name}");
         assert_eq!(newest["undo"], Value::Null, "{module} {name}");
         assert_eq!(newest["undoneAt"], "2026-12-26T10:20", "{module} {name}");
     }
@@ -323,8 +407,8 @@ fn filing_the_coffee_brings_the_total_to_1291() {
         query(&engine, "money", "list", Value::Null)["spent"],
         1284.6
     );
-    let quick = home(&engine)["waiting"][2]["quickAct"].clone();
-    assert_eq!(home(&engine)["waiting"][2]["action"], "File as Eating out");
+    let quick = home(&engine)["waiting"][1]["quickAct"].clone();
+    assert_eq!(home(&engine)["waiting"][1]["action"], "File as Eating out");
     act(
         &engine,
         "money",
@@ -398,7 +482,11 @@ fn bad_input_is_refused_without_failing_the_module() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     for (module, name, input) in [
-        ("mail", "reply", json!({"id": "m1", "text": "  "})),
+        (
+            "mail",
+            "reply",
+            json!({"id": "t-interview", "text": "  ", "all": false, "written": null, "to": []}),
+        ),
         (
             "mail",
             "send",
@@ -419,7 +507,7 @@ fn bad_input_is_refused_without_failing_the_module() {
         let error = try_act(&engine, module, name, input).unwrap_err();
         assert_eq!(error.code, ErrorCode::Validation, "{module} {name}");
     }
-    let missing = try_act(&engine, "mail", "archive", json!({"id": "m99"})).unwrap_err();
+    let missing = try_act(&engine, "mail", "archive", json!({"id": "t-none"})).unwrap_err();
     assert_eq!(missing.code, ErrorCode::NotFound);
     assert_eq!(
         call(&engine, "modules_list", Value::Null)[0]["status"]["state"],
@@ -445,7 +533,7 @@ fn turning_off_keeps_changes_and_removing_data_starts_the_samples_afresh() {
         json!({"id": "t1", "category": "Eating out"}),
     );
     toggle(false);
-    assert_eq!(home(&engine)["waiting"].as_array().unwrap().len(), 2);
+    assert_eq!(home(&engine)["waiting"].as_array().unwrap().len(), 1);
     toggle(true);
     assert_eq!(
         query(&engine, "money", "list", Value::Null)["spent"],
@@ -504,21 +592,6 @@ fn amounts_are_bounded_and_written_plainly() {
     assert!(limit("1800.50").is_ok());
 }
 
-#[test]
-fn a_mail_account_cannot_be_emptied() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = open(dir.path());
-    let params = json!({"id": "mail", "key": "account", "value": "  "});
-    let refused = api::dispatch(
-        &engine,
-        &Caller::here(&engine),
-        "module_setting_set",
-        params,
-    )
-    .unwrap_err();
-    assert_eq!(refused.message, "Enter the address of the mail account.");
-}
-
 /// The bytes of every Activity file.
 fn activity_files(dir: &Path) -> String {
     std::fs::read_dir(dir)
@@ -538,10 +611,11 @@ fn a_reply_is_recorded_without_its_text() {
         device: "Test Phone".into(),
         request: Some("r1".into()),
     };
-    let input = json!({"id": "m1", "text": "Tuesday at 14:00 suits the zebra."});
+    let input = json!({"id": "t-interview", "text": "Tuesday at 14:00 suits the zebra.", "all": false, "written": null,
+        "to": ["priya@fieldnote.example"]});
     let params = json!({"module": "mail", "name": "reply", "input": input});
     api::dispatch(&engine, &caller, "module_act", params).unwrap();
-    let signature = json!({"id": "mail", "key": "signature", "value": "Sam the giraffe"});
+    let signature = json!({"id": "mail", "key": "about", "value": "Sam the giraffe"});
     api::dispatch(&engine, &caller_2(), "module_setting_set", signature).unwrap();
     let files = activity_files(dir.path());
     assert!(files.contains("Priya Raman, Interview on Tuesday?"));
@@ -561,7 +635,7 @@ fn caller_2() -> Caller {
 fn sample_activity_starts_afresh_with_the_samples() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    act(&engine, "mail", "archive", json!({"id": "m1"}));
+    act(&engine, "mail", "archive", json!({"id": "t-interview"}));
     drop(engine);
     let again = open(dir.path());
     let page = call(&again, "activity_page", Value::Null);
@@ -572,7 +646,7 @@ fn sample_activity_starts_afresh_with_the_samples() {
 }
 
 fn writing(engine: &Engine) -> Value {
-    query(engine, "mail", "read", json!({"id": "m1"}))["writing"].clone()
+    query(engine, "mail", "conversation", json!({"id": "t-interview"}))["writing"].clone()
 }
 
 fn connect(engine: &Engine, model: Option<&str>) {
@@ -604,7 +678,7 @@ fn until_written(engine: &Engine, changes: &mpsc::Receiver<()>) -> Value {
 fn a_reply_is_written_by_ai_once_there_is_a_connection() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    let ask = json!({"id": "m1", "tone": "warm"});
+    let ask = json!({"id": "t-interview", "tone": "warm", "instruction": ""});
     assert_eq!(writing(&engine)["state"], "off");
     let refused = try_act(&engine, "mail", "write_reply", ask.clone()).unwrap_err();
     assert_eq!(refused.code, ErrorCode::Prerequisite);
@@ -615,12 +689,18 @@ fn a_reply_is_written_by_ai_once_there_is_a_connection() {
     act(&engine, "mail", "write_reply", ask);
     let written = until_written(&engine, &changes);
     assert_eq!(written["state"], "ready");
-    let written = &query(&engine, "mail", "read", json!({"id": "m1"}))["written"];
+    let talk = query(
+        &engine,
+        "mail",
+        "conversation",
+        json!({"id": "t-interview"}),
+    );
+    let written = &talk["written"];
     assert_eq!(written["tone"], "warm");
     assert!(written["text"].as_str().unwrap().starts_with("Hello,"));
     assert_eq!(
-        query(&engine, "mail", "read", json!({"id": "m1"}))["replied"],
-        false,
+        talk["messages"].as_array().unwrap().len(),
+        4,
         "nothing is sent"
     );
 }
@@ -636,7 +716,7 @@ fn a_reply_that_cannot_be_written_says_why_and_can_be_asked_for_again() {
             &engine,
             "mail",
             "write_reply",
-            json!({"id": "m1", "tone": "brief"}),
+            json!({"id": "t-interview", "tone": "brief", "instruction": ""}),
         );
         let failed = until_written(&engine, &changes);
         assert_eq!(failed["state"], "failed");
@@ -655,7 +735,7 @@ fn mail_stays_usable_while_a_reply_is_written_and_writing_can_be_stopped() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open_with(dir.path(), Duration::from_mins(1));
     connect(&engine, None);
-    let ask = json!({"id": "m1", "tone": "brief"});
+    let ask = json!({"id": "t-interview", "tone": "brief", "instruction": ""});
     act(&engine, "mail", "write_reply", ask.clone());
     assert_eq!(writing(&engine)["state"], "busy");
     assert_eq!(
@@ -664,21 +744,26 @@ fn mail_stays_usable_while_a_reply_is_written_and_writing_can_be_stopped() {
             .message,
         "A reply is already being written."
     );
-    act(&engine, "mail", "archive", json!({"id": "m2"}));
-    act(&engine, "mail", "stop_writing", json!({"id": "m1"}));
+    act(&engine, "mail", "archive", json!({"id": "t-contract"}));
+    act(
+        &engine,
+        "mail",
+        "stop_writing",
+        json!({"id": "t-interview"}),
+    );
     assert_eq!(writing(&engine)["state"], "ready");
 
     act(
         &engine,
         "mail",
         "write_reply",
-        json!({"id": "m1", "tone": "warm"}),
+        json!({"id": "t-interview", "tone": "warm", "instruction": ""}),
     );
     act(
         &engine,
         "mail",
         "reply",
-        json!({"id": "m1", "text": "On my way."}),
+        json!({"id": "t-interview", "text": "On my way.", "all": false, "written": null, "to": ["priya@fieldnote.example"]}),
     );
     assert_eq!(
         writing(&engine)["state"],
@@ -686,4 +771,45 @@ fn mail_stays_usable_while_a_reply_is_written_and_writing_can_be_stopped() {
         "answered, so no longer written"
     );
     engine.shutdown();
+}
+
+/// So that the Usage page, and its "no cost reported", can be tried.
+#[test]
+fn the_sample_ai_says_what_it_used_and_only_claude_what_it_cost() {
+    let ask = |target: AiTarget| {
+        let request = AiRequest::new(AiAccess::Answer, "reply", "Be brief.", "word ".repeat(400));
+        let mut report = AiReport::default();
+        let answer = SampleAi::new(Duration::ZERO)
+            .run_reporting("c1", &target, &request, &AiStop::default(), &mut report)
+            .unwrap();
+        assert_eq!(answer.usage, report.usage);
+        report
+    };
+    let tool = |tool| AiTarget::Tool {
+        tool,
+        model: None,
+        token_file: None,
+    };
+    for (target, costs) in [(tool(AiTool::Claude), true), (tool(AiTool::Codex), false)] {
+        let report = ask(target);
+        assert!(report.model.is_some() && report.version.is_some());
+        let usage = report.usage.unwrap();
+        let read = [
+            usage.fresh_input_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+        ];
+        // About four characters to a token.
+        let all: u64 = read.iter().map(|part| part.unwrap()).sum();
+        assert_eq!(usage.input_tokens, Some(all));
+        assert!((500..600).contains(&all), "{all}");
+        assert!(usage.output_tokens.unwrap() > 0);
+        assert_eq!(usage.usd.is_some(), costs);
+    }
+    let chosen = ask(AiTarget::Endpoint {
+        address: "https://example.com/v1".into(),
+        model: "sample-large".into(),
+    });
+    assert_eq!(chosen.model.as_deref(), Some("sample-large"));
+    assert_eq!(chosen.usage.unwrap().usd, None);
 }

@@ -1,6 +1,7 @@
 /** Settings, AI: connections to AI, shared by every module. */
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import type { AiRequestRow, AiUsageView } from '../lib/client/bindings';
 import { createClient } from '../lib/client/client';
 import { App } from '../shell/store.svelte';
 import { type FakeAi, type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
@@ -49,7 +50,10 @@ describe('the AI page', () => {
     expect(text()).toContain(
       'Modules can use AI once you add a connection. Talaria works without one.',
     );
-    expect(text()).toContain('Claude, Codex and Command Code can run commands on this Mac as you.');
+    expect(text()).toContain(
+      'To only write an answer, Claude and Codex get no tools, and Command Code is not used',
+    );
+    expect(text()).toContain('With full access, a tool can run commands on this Mac as you.');
     expect(app.pane.queryByRole('heading', { name: 'Found on this Mac' })).toBeNull();
   });
 
@@ -714,5 +718,131 @@ describe('offline', () => {
       'disabled',
       true,
     );
+  });
+});
+
+const totals = (patch: Partial<AiUsageView['total']> = {}) => ({
+  requests: 3,
+  failed: 1,
+  tokensIn: 12_400,
+  tokensOut: 800,
+  usd: 0.25,
+  noCost: 2,
+  ...patch,
+});
+const usage = (patch: Partial<AiUsageView['total']> = {}): AiUsageView => ({
+  total: totals(patch),
+  rows: [
+    {
+      module: 'mail',
+      name: 'Mail',
+      purpose: 'reply',
+      label: 'Replies',
+      total: totals(patch),
+      medianSeconds: 4.2,
+    },
+  ],
+});
+const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow => ({
+  id,
+  at: '2026-12-26T09:05',
+  name: 'Mail',
+  label: 'Replies',
+  connection: 'Work server',
+  model: 'small',
+  outcome: 'done',
+  tokensIn: 115,
+  tokensOut: 3,
+  usd: 0.004,
+  seconds: 2,
+  fate: null,
+  edited: null,
+  ...patch,
+});
+const spoken = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ') ?? '';
+
+describe('what AI has been used for', () => {
+  const used = (more: FakeAi = {}, width = 1440) =>
+    ai(
+      {
+        ai: {
+          usage: { month: usage(), all: usage({ requests: 9, usd: null, noCost: 9 }) },
+          requests: [
+            request(3, { outcome: 'usage_limit', usd: null, tokensIn: null, tokensOut: null }),
+            request(2, { at: '2026-12-22T18:00' }),
+            request(1, { name: 'Talaria', label: 'Connection tests', model: null }),
+          ],
+          ...more,
+        },
+      },
+      width,
+    );
+  const group = (app: Page, name: string) =>
+    spoken(app.pane.getByRole('heading', { name }).parentElement);
+
+  it('shows this month by module and purpose, and says which costs were not reported', async () => {
+    const app = await used();
+    await waitFor(() => expect(group(app, 'Usage')).toContain('Mail: Replies'));
+    expect(group(app, 'Usage')).toContain('3 requests, 1 failed');
+    expect(group(app, 'Usage')).toContain('12.4K tokens in, 800 out');
+    expect(group(app, 'Usage')).toContain('$0.25, with no cost reported for 2');
+    expect(group(app, 'Usage')).toContain('typically 4 s');
+  });
+
+  it('changes to all time by keyboard, and never shows an unreported cost as zero', async () => {
+    const app = await used();
+    const month = app.pane.getByRole('radio', { name: 'This month' });
+    await waitFor(() => expect(group(app, 'Usage')).toContain('Mail: Replies'));
+    month.focus();
+    await app.user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(group(app, 'Usage')).toContain('9 requests'));
+    expect(app.pane.getByRole('radio', { name: 'All time' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(group(app, 'Usage')).toContain('no cost reported');
+    expect(group(app, 'Usage')).not.toContain('$');
+  });
+
+  it('lists the latest requests, with more on asking', async () => {
+    const app = await used({}, 390);
+    await waitFor(() => expect(group(app, 'Recent requests')).toContain('Usage limit reached'));
+    expect(group(app, 'Recent requests')).toContain(
+      'Today 09:05, Work server, small. Usage limit reached. Tokens and cost not reported.',
+    );
+    expect(group(app, 'Recent requests')).toContain(
+      'Tue 22 Dec 18:00, Work server, small. Answered. 115 tokens in, 3 out, under $0.01, 2 s.',
+    );
+    expect(group(app, 'Recent requests')).not.toContain('Connection tests');
+    await app.user.click(app.pane.getByRole('button', { name: 'Show more' }));
+    await waitFor(() =>
+      expect(group(app, 'Recent requests')).toContain('Talaria: Connection tests'),
+    );
+    expect(app.pane.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('says what became of an answer', async () => {
+    const app = await used({
+      requests: [
+        request(3, { fate: 'used' }),
+        request(2, { fate: 'edited', edited: 20 }),
+        request(1, { fate: 'dropped' }),
+      ],
+    });
+    await waitFor(() => expect(group(app, 'Recent requests')).toContain('Sent as written.'));
+    expect(group(app, 'Recent requests')).toContain('Answered. Sent after changes. 115 tokens in');
+    await app.user.click(app.pane.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(group(app, 'Recent requests')).toContain('Not used.'));
+  });
+
+  it('says so when nothing has been asked', async () => {
+    const app = await ai();
+    await waitFor(() => expect(group(app, 'Usage')).toContain('No AI requests this month.'));
+    expect(app.pane.queryByRole('heading', { name: 'Recent requests' })).toBeNull();
+  });
+
+  it('is found by searching settings', async () => {
+    const app = await ai();
+    await app.user.type(app.pane.getByRole('searchbox'), 'usage');
+    expect(app.pane.getByRole('button', { name: /Usage/ })).toBeTruthy();
   });
 });

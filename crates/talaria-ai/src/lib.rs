@@ -16,7 +16,9 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use talaria_core::{AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError};
+use talaria_core::{
+    AiAnswer, AiFound, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError,
+};
 
 use crate::keys::Keys;
 
@@ -225,11 +227,23 @@ impl AiRunner for Runner {
         request: &AiRequest,
         stop: &AiStop,
     ) -> Result<AiAnswer, AppError> {
+        self.run_reporting(connection, target, request, stop, &mut AiReport::default())
+    }
+
+    fn run_reporting(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+        report: &mut AiReport,
+    ) -> Result<AiAnswer, AppError> {
         match target {
             AiTarget::Endpoint { address, model } => {
                 let address = address::check(address)?;
                 let key = self.keys.get(connection)?;
-                endpoint::ask(&self.config, &address, model, key.as_deref(), request, stop)
+                let key = key.as_deref();
+                endpoint::ask(&self.config, &address, model, key, request, stop, report)
             }
             AiTarget::Tool {
                 tool,
@@ -246,7 +260,7 @@ impl AiRunner for Runner {
                     request,
                     stop,
                 };
-                tools::run(&self.config, self.path(), &call)
+                tools::run(&self.config, self.path(), &call, report)
             }
         }
     }

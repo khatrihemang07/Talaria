@@ -18,6 +18,9 @@ import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
 class MainActivity : TauriActivity() {
+  // Made with the activity: the save screen has to be asked for before it starts.
+  private val files = FileSaver(this)
+
   // Safe-area insets in CSS pixels, read by the page (src/android_bridge.js).
   @Volatile private var insets = """{"top":0,"bottom":0,"left":0,"right":0}"""
 
@@ -141,6 +144,22 @@ class MainActivity : TauriActivity() {
       }
       runOnUiThread { window.decorView.performHapticFeedback(effect) }
     }
+
+    // A file from the engine, written a part at a time; see FileSaver.
+    @JavascriptInterface
+    fun saveStart(name: String, mime: String): String = files.start(name, mime)
+
+    @JavascriptInterface
+    fun saveState(handle: String): String = files.state(handle)
+
+    @JavascriptInterface
+    fun saveChunk(handle: String, base64: String): Boolean = files.write(handle, base64)
+
+    @JavascriptInterface
+    fun saveEnd(handle: String): String = files.end(handle)
+
+    @JavascriptInterface
+    fun saveCancel(handle: String) = files.cancel(handle)
 
     // Called from a WebView thread; window changes need the UI thread.
     @JavascriptInterface

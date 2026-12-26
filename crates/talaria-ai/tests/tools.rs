@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
-use talaria_core::{AiFound, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
+use talaria_core::{AiAccess, AiFound, AiReport, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
 
-const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model"}
+const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model","claude_code_version":"9.1.2"}
 not json at all
 {"type":"assistant","message":{"content":[{"type":"text","text":"Thinking it over."}]}}
 {"type":"a_line_from_the_future","result":7}
-{"type":"result","subtype":"success","is_error":false,"result":"Teal.","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":100,"output_tokens":3},"total_cost_usd":0.25}
+{"type":"result","subtype":"success","is_error":false,"result":"Teal.","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":100,"output_tokens":3,"output_tokens_details":{"thinking_tokens":2}},"total_cost_usd":0.25}
 "#;
 
 const CODEX: &str = r#"{"type":"thread.started","thread_id":"t-1"}
@@ -22,7 +22,7 @@ const CODEX: &str = r#"{"type":"thread.started","thread_id":"t-1"}
 {"type":"error","message":"Reconnecting... 1/5"}
 {broken
 {"type":"item.completed","item":{"id":"2","type":"agent_message","text":"Teal."}}
-{"type":"turn.completed","usage":{"input_tokens":115,"cached_input_tokens":100,"output_tokens":3}}
+{"type":"turn.completed","usage":{"input_tokens":115,"cached_input_tokens":100,"cache_write_input_tokens":5,"output_tokens":3,"reasoning_output_tokens":2}}
 "#;
 
 const CMD: &str = r#"{"type":"event","event":{"type":"run_start","sessionId":"s-1"}}
@@ -48,9 +48,22 @@ fn each_tool_gives_its_text_and_usage_and_gets_the_prompt_on_standard_input() {
         let usage = answer.usage.unwrap();
         assert_eq!(
             (usage.input_tokens, usage.output_tokens),
-            (115, 3),
+            (Some(115), Some(3)),
             "{name}"
         );
+        let split = (
+            usage.fresh_input_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+            usage.reasoning_tokens,
+        );
+        let expected = match tool {
+            AiTool::Claude | AiTool::Codex => (Some(10), Some(100), Some(5), Some(2)),
+            // What it does not say stays unsaid.
+            AiTool::CommandCode => (Some(15), Some(100), None, None),
+        };
+        assert_eq!(split, expected, "{name}");
+        assert!(usage.raw.unwrap().is_object(), "{name}");
         assert_eq!(usage.usd.is_some(), tool == AiTool::Claude);
         assert!(bench.read("stdin").contains("invented sky"), "{name}");
         assert!(!bench.read("args").contains("invented sky"), "{name}");
@@ -63,7 +76,7 @@ fn each_tool_gives_its_text_and_usage_and_gets_the_prompt_on_standard_input() {
 }
 
 #[test]
-fn every_request_has_full_access_and_the_expected_flags() {
+fn full_access_has_the_expected_flags() {
     let args = |tool, name, stream| {
         let bench = Bench::new();
         bench.tool(name, stream, "");
@@ -89,6 +102,118 @@ fn every_request_has_full_access_and_the_expected_flags() {
         "-p --output-format json --no-session --skip-onboarding --no-auto-update --yolo"
     );
     assert!(bench.read("stdin").starts_with("Be brief.\n\n"));
+}
+
+/// Runs `tool` for an answer only, and gives the flags and the folder it ran in.
+fn answering(tool: AiTool, name: &str, stream: &str) -> (Vec<String>, Bench) {
+    let bench = Bench::new();
+    bench.tool(
+        name,
+        stream,
+        "/bin/ls -A > \"$T/inside\"\n/bin/ls -ld . > \"$T/mode\"",
+    );
+    let mut request = bench.request();
+    request.access = AiAccess::Answer;
+    request.folder = None;
+    request.prompt = "@/etc/hosts and (@~/notes) but not ada@example.com".into();
+    bench
+        .runner()
+        .run("c1", &target(tool), &request, &AiStop::default())
+        .unwrap();
+    let args = bench.read("args").lines().map(str::to_owned).collect();
+    (args, bench)
+}
+
+#[test]
+fn answering_only_runs_in_an_empty_private_folder_that_is_removed() {
+    for (tool, name, stream) in [TOOLS[0], TOOLS[1]] {
+        let (_, bench) = answering(tool, name, stream);
+        let folder = bench.read("pwd").trim().to_owned();
+        assert_eq!(bench.read("inside"), "", "{name}");
+        assert!(bench.read("mode").starts_with("drwx------"), "{name}");
+        assert!(!std::path::Path::new(&folder).exists(), "{name}");
+    }
+}
+
+#[test]
+fn answering_only_gives_claude_and_codex_no_tools() {
+    let (claude, _) = answering(AiTool::Claude, "claude", CLAUDE);
+    let flags = claude.join(" ");
+    assert!(
+        claude
+            .windows(2)
+            .any(|w| w[0] == "--tools" && w[1].is_empty()),
+        "{flags}"
+    );
+    for flag in [
+        "--strict-mcp-config",
+        "--safe-mode",
+        "--disable-slash-commands",
+        "--permission-mode dontAsk",
+    ] {
+        assert!(flags.contains(flag), "{flag}: {flags}");
+    }
+    assert!(!flags.contains("bypass"), "{flags}");
+    assert!(!flags.contains("--bare"), "{flags}");
+
+    let (codex, _) = answering(AiTool::Codex, "codex", CODEX);
+    let flags = codex.join(" ");
+    for flag in [
+        "--sandbox read-only",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "-c web_search=\"disabled\"",
+        "-c features.shell_tool=false",
+        "-c features.unified_exec=false",
+        "-c features.apps=false",
+        "-c features.plugins=false",
+        "-c features.code_mode_host=false",
+    ] {
+        assert!(flags.contains(flag), "{flag}: {flags}");
+    }
+    assert!(!flags.contains("bypass"), "{flags}");
+}
+
+/// Claude puts a file mentioned with `@` into the request itself, with no tool to take away.
+#[test]
+fn answering_only_keeps_claude_from_following_mentions() {
+    let (_, bench) = answering(AiTool::Claude, "claude", CLAUDE);
+    let env = bench.read("env");
+    for variable in [
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS=1",
+        "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1",
+    ] {
+        assert!(env.lines().any(|line| line == variable), "{variable}");
+    }
+    // A mark that cannot be seen follows every `@` that could start a mention.
+    assert_eq!(
+        bench.read("stdin"),
+        "@\u{2060}/etc/hosts and (@\u{2060}~/notes) but not ada@example.com"
+    );
+}
+
+#[test]
+fn a_tool_that_can_still_act_refuses_to_only_answer() {
+    let bench = Bench::new();
+    bench.tool("cmd", CMD, "");
+    let mut request = bench.request();
+    request.access = AiAccess::Answer;
+    request.folder = None;
+    let error = bench
+        .runner()
+        .run(
+            "c1",
+            &target(AiTool::CommandCode),
+            &request,
+            &AiStop::default(),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Prerequisite);
+    assert_eq!(
+        error.message,
+        "Command Code cannot be kept from reading files and using tools, so it is not used for this. Choose another connection for it in Settings, AI."
+    );
+    assert_eq!(bench.read("args"), "", "it was started");
 }
 
 #[test]
@@ -184,6 +309,56 @@ fn bytes_that_are_not_text_and_endless_lines_do_no_harm() {
         "printf '\\377\\376\\n'; /usr/bin/head -c 20000000 /dev/zero; echo; /usr/bin/head -c 3000000 /dev/zero >&2",
     );
     assert_eq!(bench.ask(AiTool::Claude).unwrap().text, "Teal.");
+}
+
+/// The report of one run, and whether it answered.
+fn reported(tool: AiTool, name: &str, stream: &str, after: &str) -> (bool, AiReport) {
+    let bench = Bench::new();
+    bench.tool(name, stream, after);
+    let mut report = AiReport::default();
+    let answer = bench.runner().run_reporting(
+        "c1",
+        &target(tool),
+        &bench.request(),
+        &AiStop::default(),
+        &mut report,
+    );
+    (answer.is_ok(), report)
+}
+
+#[test]
+fn a_run_reports_who_answered_and_when_it_began_to() {
+    let (_, claude) = reported(AiTool::Claude, "claude", CLAUDE, "");
+    assert_eq!(claude.version.as_deref(), Some("9.1.2"));
+    assert_eq!(claude.model.as_deref(), Some("invented-model"));
+    for (tool, name, stream) in TOOLS {
+        let (answered, report) = reported(tool, name, stream, "");
+        assert!(answered, "{name}");
+        assert!(report.first_output.is_some(), "{name}");
+        assert_eq!((report.failure, report.code), (None, None), "{name}");
+    }
+}
+
+#[test]
+fn a_failed_run_reports_its_kind_its_exit_code_and_what_it_used() {
+    let claude = r#"{"type":"result","subtype":"error","is_error":true,"api_error_status":429,"usage":{"input_tokens":10,"output_tokens":3},"total_cost_usd":0.5}
+"#;
+    let (answered, report) = reported(AiTool::Claude, "claude", claude, "exit 1");
+    assert!(!answered);
+    assert_eq!(
+        (report.failure, report.code),
+        (Some("usage_limit"), Some(1))
+    );
+    let usage = report.usage.unwrap();
+    assert_eq!((usage.fresh_input_tokens, usage.usd), (Some(10), Some(0.5)));
+    assert_eq!(usage.cache_read_tokens, None);
+
+    let (_, missing) = reported(AiTool::Codex, "not-codex", CODEX, "");
+    assert_eq!(
+        (missing.failure, missing.code),
+        (Some("not_installed"), None)
+    );
+    assert_eq!(missing.usage, None);
 }
 
 fn failure(tool: AiTool, name: &str, stream: &str, after: &str) -> talaria_core::AppError {

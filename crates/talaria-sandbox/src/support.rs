@@ -35,13 +35,6 @@ pub fn text_setting(ctx: Option<&ModuleContext>, key: &str) -> String {
     }
 }
 
-pub fn flag_setting(ctx: Option<&ModuleContext>, key: &str) -> bool {
-    matches!(
-        ctx.and_then(|c| c.settings().remove(key)),
-        Some(SettingValue::Bool(true))
-    )
-}
-
 pub fn setting(key: &str, label: &str, help: Option<&str>, control: SettingControl) -> SettingDef {
     SettingDef {
         key: key.into(),

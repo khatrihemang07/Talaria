@@ -51,11 +51,55 @@ export type AiModuleChoice = {
 	choice: AiChoice,
 };
 
+export type AiRequestPage = {
+	requests: AiRequestRow[],
+	next: number | null,
+};
+
+export type AiRequestRow = {
+	id: number,
+	at: string,
+	name: string,
+	label: string,
+	connection: string,
+	model: string | null,
+	outcome: string,
+	tokensIn: number | null,
+	tokensOut: number | null,
+	usd: number | null,
+	seconds: number | null,
+	fate: string | null,
+	edited: number | null,
+};
+
 export type AiStatus = { state: "untested" } | { state: "testing" } | { state: "working" } | { state: "failed"; reason: string };
 
 export type AiTarget = { kind: "endpoint"; address: string; model: string } | { kind: "tool"; tool: AiTool; model: string | null; token_file: string | null };
 
 export type AiTool = "claude" | "codex" | "command_code";
+
+export type AiTotals = {
+	requests: number,
+	failed: number,
+	tokensIn: number | null,
+	tokensOut: number | null,
+	usd: number | null,
+	noCost: number,
+};
+
+export type AiUsageRow = {
+	module: string | null,
+	name: string,
+	purpose: string,
+	label: string,
+	total: AiTotals,
+	medianSeconds: number | null,
+};
+
+export type AiUsageView = {
+	total: AiTotals,
+	rows: AiUsageRow[],
+};
 
 export type AiView = {
 	tools: boolean,
@@ -257,6 +301,8 @@ export type Api = {
 	device_remove: { params: { id: string }; result: DevicesView };
 	browser_access_set: { params: { enabled: boolean }; result: DevicesView };
 	ai_view: { params: null; result: AiView };
+	ai_usage: { params: { period: "month" | "all" }; result: AiUsageView };
+	ai_requests: { params: { before?: number }; result: AiRequestPage };
 	ai_found: { params: null; result: AiFound[] };
 	ai_models: { params: { address: string; key: string | null; id: string | null }; result: string[] };
 	ai_connection_save: { params: { draft: AiDraft }; result: AiView };
@@ -266,4 +312,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "af47ae924324";
+export const CONTRACT = "aabfcc173563";

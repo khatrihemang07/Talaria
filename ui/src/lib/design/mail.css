@@ -1,0 +1,269 @@
+/* Mail: the conversation, its files and the lines of the list. */
+/* A row of mail is always the same height: each line is cut, never wrapped. */
+.item .row .txt > span.ti.oneline,
+.item .row .txt > span.sub.oneline {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.snip {
+  color: var(--text2);
+  font-weight: 450;
+}
+.snip::before {
+  content: " · " / "";
+}
+body.is-phone .oneline > span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.is-phone .snip::before {
+  content: none;
+}
+.flag {
+  color: var(--danger);
+  font-size: var(--fs2);
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+.mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text2);
+}
+.mark svg {
+  width: 15px;
+  height: 15px;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+}
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.msg + .msg {
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+  margin-top: 2px;
+}
+/* The empty line that will say how sending goes takes no room of its own. */
+.msg > [aria-live]:empty {
+  margin-top: -8px;
+}
+/* A mail gets the height there is. */
+body:not(.is-phone) .modal:has(.mailitem) {
+  top: 6vh;
+  max-height: 86vh;
+}
+.gmail {
+  align-self: flex-start;
+  margin-right: 0;
+  padding-left: 0;
+}
+.msghead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px;
+  margin: 0 -4px;
+  box-sizing: content-box;
+  border-radius: 8px;
+  text-align: left;
+}
+@media (hover: hover) and (pointer: fine) {
+  .msghead:hover {
+    background: var(--hover);
+  }
+}
+.msghead .who {
+  font-weight: 650;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.msghead .when {
+  margin-left: auto;
+  color: var(--text2);
+  font-size: var(--fs2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.msghead .to {
+  flex-basis: 100%;
+  color: var(--text2);
+  font-size: var(--fs2);
+  overflow-wrap: anywhere;
+}
+.msg:not(.open) .msghead {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.msghead .snip {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/*
+ * What a mail can never reach: it is outside the shadow root. Paint and layout are held here, so
+ * not even a style on the host can draw over Talaria.
+ */
+.mailwall {
+  position: relative;
+  contain: layout paint style;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 8px;
+  /* Never squeezed by the column it is in. */
+  flex: none;
+}
+.mc .plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 68ch;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.plain a {
+  color: var(--at);
+  text-decoration: underline;
+}
+.files {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.files .name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.files .name b {
+  font-weight: 550;
+}
+.delivery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--text2);
+}
+.draft .dh .to {
+  font-weight: 600;
+}
+.delivery .said,
+.delivery .to {
+  flex-basis: 100%;
+}
+.msg .to,
+.draft .to {
+  overflow-wrap: anywhere;
+}
+.msg .to .addr {
+  font-weight: 450;
+  color: var(--text2);
+}
+.elsewhere {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  overflow-wrap: anywhere;
+}
+.replyall {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: var(--fs2);
+}
+.draft .ask .field {
+  flex: 1 1 220px;
+  width: auto;
+}
+/* On a touch screen every line of a conversation is a full target. */
+@media (hover: none), (pointer: coarse) {
+  .msghead {
+    min-height: 36px;
+  }
+  .msg:not(.open) .msghead {
+    min-height: 36px;
+    padding: 4px;
+  }
+  .gmail {
+    min-height: 44px;
+  }
+}
+.google {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.google .howto {
+  list-style: decimal;
+  padding-left: 20px;
+}
+.google .howto li + li {
+  margin-top: 6px;
+}
+.google a {
+  color: var(--at);
+  text-decoration: underline;
+}
+@media (hover: none), (pointer: coarse) {
+  .google .btn,
+  .files .btn,
+  .delivery .btn,
+  .draft .ask .btn {
+    min-height: 44px;
+  }
+}
+
+body:not(.is-phone) .google {
+  margin-top: 16px;
+}
+@media (hover: none), (pointer: coarse) {
+  .google .permission {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* The numbers stand inside the card a phone puts the panel in. */
+body.is-phone .sbody .group.google > .howto {
+  padding-left: 36px;
+}
+.stopped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+@media (hover: none), (pointer: coarse) {
+  .stopped .btn {
+    min-height: 44px;
+  }
+}

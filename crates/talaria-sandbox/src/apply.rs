@@ -294,6 +294,8 @@ impl Module for Apply {
         Manifest {
             contract: contracts::APPLY,
             undo_survives_restart: false,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
             id: "apply",
             name: "Auto Apply",
             description: "Finds matching roles and prepares applications for your approval",

@@ -40,6 +40,7 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
       SETTING.connections,
       SETTING.addConnection,
       ...(app.modules.length ? [SETTING.moduleAi] : []),
+      SETTING.usage,
     ],
     devices:
       app.device.role === 'engine' || app.isCompanion
@@ -57,6 +58,9 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
         ['modules', 'Modules'] as const,
         ...app.modules.flatMap((m) => [
           [`module:${m.id}`, moduleRow(m.name)] as const,
+          ...(m.status.state === 'off' ? [] : (app.ui(m.id)?.settingsRows ?? [])).map(
+            (name) => [`module:${m.id}`, name] as const,
+          ),
           // A module that is off shows only its switch and its data.
           ...(m.status.state === 'off' ? [] : m.settings).map(
             (s) => [`module:${m.id}`, s.label] as const,

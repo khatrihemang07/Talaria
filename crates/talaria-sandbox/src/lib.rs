@@ -1,8 +1,9 @@
-//! Four sample modules filled with invented data. Never part of a production build.
+//! Mail with an invented mailbox and three sample modules, all invented data. Never part of a
+//! production build.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use specta::Types;
@@ -10,7 +11,6 @@ use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, No
 
 mod apply;
 mod contracts;
-mod mail;
 mod money;
 mod resume;
 mod sample_ai;
@@ -24,6 +24,9 @@ pub use sample_ai::SampleAi;
 const TODAY: &str = "2026-12-26";
 const TIME: &str = "10:20";
 const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
+
+/// Modules that are real, and keep their contract in their own crate.
+pub const OWN_CRATE: [&str; 1] = ["mail"];
 
 /// What the sample modules had done before today.
 fn past() -> Vec<(&'static str, &'static str, Note)> {
@@ -53,10 +56,47 @@ fn past() -> Vec<(&'static str, &'static str, Note)> {
     ]
 }
 
-/// The sample modules, in the order they are shown.
-pub fn modules() -> Vec<Box<dyn Module>> {
+/// The sample day at [`TIME`], in seconds since 1970. The sample clock has no time zone.
+const NOW: i64 = 1_798_280_400;
+
+/// The local date and time of a moment on the sample clock.
+fn local(seconds: i64) -> String {
+    // Howard Hinnant's days-to-date.
+    let days = seconds.div_euclid(86_400) + 719_468;
+    let rest = seconds.rem_euclid(86_400);
+    let era = days.div_euclid(146_097);
+    let day = days.rem_euclid(146_097);
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let of_year = day - (365 * year + year / 4 - year / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let date = of_year - (153 * shifted + 2) / 5 + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    let year = year + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{date:02}T{:02}:{:02}",
+        rest / 3600,
+        rest / 60 % 60
+    )
+}
+
+/// Mail with the invented mailbox. What it saves stays with the Sandbox's own data.
+fn mail(data_dir: &Path) -> talaria_mail::Mail {
+    let clock = talaria_mail::Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    };
+    let documents = data_dir.join("Documents").join("Talaria");
+    talaria_mail::Mail::new(talaria_mail::Setup::invented(documents, clock))
+}
+
+/// The sample modules, in the order they are shown. `data_dir` is the engine's.
+pub fn modules(data_dir: &Path) -> Vec<Box<dyn Module>> {
     vec![
-        Box::new(mail::Mail::default()),
+        Box::new(mail(data_dir)),
         Box::new(apply::Apply::default()),
         Box::new(money::Money::default()),
         Box::new(resume::Resume::default()),
@@ -77,14 +117,16 @@ pub fn engine(
         device_name: device_name.into(),
         platform,
         can_be_engine: true,
-        capabilities: BTreeSet::from(["mail_account".into()]),
+        capabilities: BTreeSet::new(),
         engine_prerequisites: Vec::new(),
         clock: Box::new(|| Now {
             date: TODAY.into(),
             time: TIME.into(),
         }),
     };
-    let engine = Engine::with_ai(data_dir, modules(), device, ai)?;
+    let data_dir = data_dir.into();
+    let modules = modules(&data_dir);
+    let engine = Engine::with_ai(data_dir, modules, device, ai)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
             engine.sample_enable(id)?;
@@ -103,11 +145,15 @@ pub fn bindings() -> Result<Vec<(&'static str, String)>, String> {
         .collect())
 }
 
-/// The generated `contracts.rs` of this crate.
-pub fn contracts_rs() -> Result<String, String> {
+/// The generated `contracts.rs` of this crate, or of `module` when it has a crate of its own.
+pub fn contracts_rs(module: Option<&str>) -> Result<String, String> {
     let types = module_types()?;
     let constants: Vec<_> = types
         .iter()
+        .filter(|(id, _)| match module {
+            Some(module) => *id == module,
+            None => !OWN_CRATE.contains(id),
+        })
         .map(|(id, text)| {
             let what = format!("`{id}/types.ts`");
             (
@@ -129,9 +175,9 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
         (
             "mail",
             "Mail",
-            mail::types(Types::default()),
-            mail::QUERIES,
-            mail::ACTS,
+            talaria_mail::types(Types::default()),
+            talaria_mail::QUERIES,
+            talaria_mail::ACTS,
         ),
         (
             "apply",
@@ -173,4 +219,13 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
         Ok((id, out))
     })
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_sample_clock_reads_as_the_sample_day() {
+        assert_eq!(super::local(super::NOW), "2026-12-26T10:20");
+        assert_eq!(super::local(super::NOW - 26 * 86_400), "2026-11-30T10:20");
+    }
 }

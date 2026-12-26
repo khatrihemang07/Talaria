@@ -21,6 +21,8 @@ export const READS = [
   'activity_page',
   'devices_list',
   'ai_view',
+  'ai_usage',
+  'ai_requests',
   'ai_found',
   'ai_models',
 ];

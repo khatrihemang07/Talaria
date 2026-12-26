@@ -10,39 +10,53 @@ const typing = (t: EventTarget | null) =>
 const within = (t: EventTarget | null, selector: string) =>
   t instanceof Element ? t.closest<HTMLElement>(selector) : null;
 
-const focusables = (root: Element | null) =>
+/** Where the key was pressed, even inside a mail's shadow root. */
+const aim = (e: KeyboardEvent) => e.composedPath()[0] ?? e.target;
+
+const FOCUSABLE = 'button, input, select, textarea, a[href], summary, [data-shadow]';
+/** What Tab reaches, a mail's links included. */
+const focusables = (root: ParentNode | null): HTMLElement[] =>
   root
-    ? [...root.querySelectorAll<HTMLElement>('button, input, select, textarea')].filter(
-        (x) => !x.matches(':disabled') && x.tabIndex >= 0 && !x.closest('[hidden], [inert]'),
-      )
+    ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].flatMap((x) => {
+        if (x.closest('[hidden], [inert]')) return [];
+        if (x.shadowRoot) return focusables(x.shadowRoot);
+        return !x.matches(':disabled') && x.tabIndex >= 0 ? [x] : [];
+      })
     : [];
 
+const focused = () => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at as HTMLElement;
+};
+
 const move = (list: HTMLElement[], by: number) => {
-  const at = list.indexOf(document.activeElement as HTMLElement);
+  const at = list.indexOf(focused());
   const next = at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length;
   list[next]?.focus();
 };
 
 function inModal(app: App, e: KeyboardEvent) {
   const { modal } = app;
+  const target = aim(e);
   const meta = e.metaKey || e.ctrlKey;
   const low = e.key.toLowerCase();
   if (e.key === 'Enter') {
     // A double or held press must never act on the item that has just arrived.
     if (e.repeat || modal.guarded) return e.preventDefault();
-    if (!meta && (typing(e.target) || within(e.target, 'button'))) return;
+    if (!meta && (typing(target) || within(target, 'button, a[href], summary'))) return;
     const main = document.querySelector<HTMLButtonElement>('#modal .mf [data-main]');
-    if (main && !main.disabled) {
+    if (main && !main.disabled && (meta || !main.dataset.deliberate)) {
       e.preventDefault();
       main.click();
     }
     return;
   }
-  if (meta || e.altKey || typing(e.target)) return;
+  if (meta || e.altKey || typing(target)) return;
   const forward = low === 'j' || e.key === 'ArrowDown' || e.key === 'ArrowRight';
   const back = low === 'k' || e.key === 'ArrowUp' || e.key === 'ArrowLeft';
   // Arrows inside a radio group move within it.
-  if (within(e.target, '[role="radiogroup"]') && e.key.startsWith('Arrow')) return;
+  if (within(target, '[role="radiogroup"], [role="switch"]') && e.key.startsWith('Arrow')) return;
   if (forward || back) {
     e.preventDefault();
     return modal.step(forward ? 1 : -1);

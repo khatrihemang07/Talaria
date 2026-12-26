@@ -1,6 +1,6 @@
 [package]
 name = "talaria-sandbox"
-description = "Four sample modules with invented data, and the dev server. Never in a production build."
+description = "Sample modules and an invented mailbox, and the dev server. Never in a production build."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,6 +22,7 @@ required-features = ["serve"]
 
 [dependencies]
 talaria-core.workspace = true
+talaria-mail = { workspace = true, features = ["invented"] }
 talaria-ai = { workspace = true, optional = true }
 talaria-link = { path = "../talaria-link", optional = true }
 serde.workspace = true

@@ -3626,6 +3626,7 @@ dependencies = [
  "talaria-ai",
  "talaria-core",
  "talaria-link",
+ "talaria-mail",
  "talaria-sandbox",
  "tauri",
  "tauri-build",
@@ -3674,6 +3675,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "talaria-mail"
+version = "0.4.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "talaria-core",
+ "talaria-mail",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "talaria-sandbox"
 version = "0.4.0"
 dependencies = [
@@ -3684,6 +3702,7 @@ dependencies = [
  "talaria-ai",
  "talaria-core",
  "talaria-link",
+ "talaria-mail",
  "tempfile",
 ]
 

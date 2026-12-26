@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use talaria_core::{AiAnswer, AiRequest, AiStop, AiUsage, AppError};
+use talaria_core::{AiAnswer, AiReport, AiRequest, AiStop, AiUsage, AppError};
 use ureq::Agent;
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 use ureq::unversioned::resolver::DefaultResolver;
@@ -230,13 +230,17 @@ fn refusal(reply: &Reply, has_key: bool, asking: bool) -> Failure {
     }
 }
 
-fn successful(reply: Reply, has_key: bool, asking: bool) -> Result<(u16, Value), AppError> {
+fn successful(
+    reply: Reply,
+    has_key: bool,
+    asking: bool,
+) -> Result<(u16, Value), (Failure, Option<u16>)> {
     let status = reply.status;
     if !(200..300).contains(&status) {
-        return Err(fail(refusal(&reply, has_key, asking), Some(status)));
+        return Err((refusal(&reply, has_key, asking), Some(status)));
     }
     let value =
-        serde_json::from_str(&reply.body).map_err(|_| fail(Failure::Unreadable, Some(status)))?;
+        serde_json::from_str(&reply.body).map_err(|_| (Failure::Unreadable, Some(status)))?;
     Ok((status, value))
 }
 
@@ -252,7 +256,8 @@ pub(crate) fn models(
     }
     .wait(config, Instant::now() + MODELS_LIMIT, &AiStop::default())
     .map_err(|failure| fail(failure, None))?;
-    let (status, list) = successful(reply, key.is_some(), false)?;
+    let (status, list) = successful(reply, key.is_some(), false)
+        .map_err(|(failure, status)| fail(failure, status))?;
     let models = list["data"]
         .as_array()
         .ok_or_else(|| fail(Failure::Unreadable, Some(status)))?;
@@ -286,6 +291,9 @@ fn body(model: &str, request: &AiRequest, with_format: bool) -> Value {
     body
 }
 
+/// Why there is no answer, and the status if the server gave one.
+type Unanswered = (Failure, Option<u16>);
+
 pub(crate) fn ask(
     config: &Config,
     address: &str,
@@ -293,7 +301,24 @@ pub(crate) fn ask(
     key: Option<&str>,
     request: &AiRequest,
     stop: &AiStop,
+    report: &mut AiReport,
 ) -> Result<AiAnswer, AppError> {
+    asked(config, address, model, key, request, stop, report).map_err(|(failure, status)| {
+        report.failure = Some(failure.kind());
+        report.code = status.map(i32::from);
+        fail(failure, status)
+    })
+}
+
+fn asked(
+    config: &Config,
+    address: &str,
+    model: &str,
+    key: Option<&str>,
+    request: &AiRequest,
+    stop: &AiStop,
+    report: &mut AiReport,
+) -> Result<AiAnswer, Unanswered> {
     let deadline = Instant::now() + request.time_limit;
     let post = |with_format| {
         Outgoing {
@@ -302,7 +327,7 @@ pub(crate) fn ask(
             body: Some(body(model, request, with_format).to_string()),
         }
         .wait(config, deadline, stop)
-        .map_err(|failure| fail(failure, None))
+        .map_err(|failure| (failure, None))
     };
     let mut reply = post(true)?;
     let words = reply.body.to_ascii_lowercase();
@@ -313,12 +338,14 @@ pub(crate) fn ask(
         reply = post(false)?;
     }
     let (status, reply) = successful(reply, key.is_some(), true)?;
-    let unreadable = || fail(Failure::Unreadable, Some(status));
+    report.model = reply["model"].as_str().map(str::to_owned);
+    report.usage = usage(&reply["usage"]);
+    let unreadable = || (Failure::Unreadable, Some(status));
     let choice = &reply["choices"][0];
     let text = choice["message"]["content"].as_str().unwrap_or_default();
     if text.trim().is_empty() {
         return Err(if choice["finish_reason"] == "length" {
-            fail(Failure::TooLong, Some(status))
+            (Failure::TooLong, Some(status))
         } else {
             unreadable()
         });
@@ -327,14 +354,25 @@ pub(crate) fn ask(
         Some(_) => Some(transcript::json(text).ok_or_else(unreadable)?),
         None => None,
     };
-    let usage = &reply["usage"];
     Ok(AiAnswer {
+        record: None,
         text: text.to_owned(),
         value,
-        usage: usage.is_object().then(|| AiUsage {
-            input_tokens: usage["prompt_tokens"].as_u64().unwrap_or(0),
-            output_tokens: usage["completion_tokens"].as_u64().unwrap_or(0),
-            usd: None,
-        }),
+        usage: report.usage.clone(),
+    })
+}
+
+/// The usual fields, where the server gives them.
+fn usage(usage: &Value) -> Option<AiUsage> {
+    let details = &usage["prompt_tokens_details"];
+    usage.is_object().then(|| AiUsage {
+        output_tokens: usage["completion_tokens"].as_u64(),
+        reasoning_tokens: usage["completion_tokens_details"]["reasoning_tokens"].as_u64(),
+        raw: Some(usage.clone()),
+        ..transcript::usage_of_a_total(
+            usage["prompt_tokens"].as_u64(),
+            details["cached_tokens"].as_u64(),
+            details["cache_write_tokens"].as_u64(),
+        )
     })
 }

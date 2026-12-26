@@ -123,6 +123,10 @@
     {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
   </div>
   {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
+  {#if on && app.ui(id)?.settings}
+    {@const Own = app.ui(id)!.settings!}
+    <Own />
+  {/if}
   {#if on && (values || app.offline)}
     {#each groups as [group, defs] (group)}
       <div class="group">

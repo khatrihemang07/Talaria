@@ -7,6 +7,7 @@ use std::{fs, io};
 use serde_json::{Map, Value};
 
 use crate::activity::{self, Begin, Draft};
+use crate::ai::asking_from;
 use crate::engine::{Engine, accepts, lock};
 use crate::settings::{Store, merge_core, table_mut};
 use crate::slot::{Running, Slot};
@@ -120,6 +121,7 @@ impl Engine {
         self.save_enabled(slot, false)?;
         Self::stop(slot, running);
         slot.ai.drain(slot.manifest.id);
+        slot.ai.record.unlink(slot.manifest.id);
         match fs::remove_dir_all(self.module_dir(slot.manifest.id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 let name = slot.manifest.name;
@@ -266,6 +268,12 @@ impl Engine {
     ) -> Result<Outcome, AppError> {
         self.require_engine()?;
         let slot = self.slot(module)?;
+        if slot.manifest.quiet_acts.contains(&name) {
+            let result =
+                asking_from(caller, || slot.call(|m| m.act(name, input))).map(|c| outcome(slot, c));
+            self.changed_unless_refused(&result);
+            return result;
+        }
         // Named after the action until the module says what it did.
         let mut entry_draft = draft(Some(module), "action", &spoken(name), slot.manifest.name);
         let entry = match self.log.begin(&entry_draft, caller, &self.now())? {
@@ -273,7 +281,7 @@ impl Engine {
             Begin::Made(answer) => return kept(answer),
         };
         let result = slot.call_then(
-            |m| m.act(name, input),
+            |m| asking_from(caller, || m.act(name, input)),
             |result| match result {
                 Ok(change) => {
                     entry_draft.title.clone_from(&change.title);

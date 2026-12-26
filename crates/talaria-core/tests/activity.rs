@@ -81,6 +81,8 @@ impl Module for Fake {
             }],
             contract: "abc",
             undo_survives_restart: self.survives,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
         }
     }
 
@@ -913,4 +915,52 @@ fn a_settings_value_is_never_stored() {
     run(&engine, &phone("r2"), "settings_set", patch).unwrap();
     assert!(stored(dir.path(), "Signature changed"));
     assert!(!stored(dir.path(), "zebra"));
+}
+
+#[test]
+fn a_module_can_reword_its_own_entry_and_withdraw_the_undo_it_offered() {
+    let probe = Probe::default();
+    let (_dir, engine) = ready(&probe);
+    let here = Caller::here(&engine);
+    act(&engine, &here, "send").unwrap();
+    let other = json!({"module": "beta", "name": "send", "input": {"subject": "x"}});
+    call(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "beta", "enabled": true}),
+    );
+    call(&engine, "module_act", other);
+    let ctx = probe.ctx.lock().unwrap().clone().unwrap();
+    let mine = || {
+        entries(&engine)
+            .into_iter()
+            .find(|e| e["module"] == "alpha" && e["kind"] == "action")
+            .unwrap()
+    };
+    let offered = mine()["undo"].clone();
+
+    assert!(ctx.amend("t1", Some("Doing"), false).unwrap());
+    assert_eq!(
+        (mine()["title"].clone(), mine()["undo"].clone()),
+        (json!("Doing"), Value::Null)
+    );
+    // Withdrawn, not forgotten: it can still be reworded, or offered again.
+    assert!(ctx.amend("t1", None, true).unwrap());
+    assert_eq!(
+        (mine()["title"].clone(), mine()["undo"].clone()),
+        (json!("Doing"), offered.clone())
+    );
+    assert!(!ctx.amend("t9", Some("No such entry"), false).unwrap());
+    let beta = entries(&engine)
+        .into_iter()
+        .find(|e| e["module"] == "beta")
+        .unwrap();
+    assert_eq!(
+        beta["title"], "Did",
+        "another module's entry is not its own"
+    );
+    assert!(!beta["undo"].is_null());
+    // An entry already undone is history.
+    call(&engine, "undo", json!({ "undo": offered }));
+    assert!(!ctx.amend("t1", Some("Again"), true).unwrap());
 }

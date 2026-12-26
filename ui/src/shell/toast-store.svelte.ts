@@ -1,4 +1,10 @@
-export type Toast = { id: number; message: string; undo: (() => void) | null };
+export type Toast = {
+  id: number;
+  message: string;
+  undo: (() => void) | null;
+  /** Whether what Undo would take back is past taking back, as when it was undone elsewhere. */
+  spent?: (() => Promise<boolean>) | undefined;
+};
 
 const LASTS = { plain: 4000, undoable: 8000 } as const;
 
@@ -9,11 +15,20 @@ export class Toasts {
   #next = 0;
   #lasts: number = LASTS.plain;
 
-  show(message: string, undo?: () => void, lasts?: number) {
+  /** Ask again whether the Undo on offer still does anything, and take the message away if not. */
+  async review() {
+    const toast = this.current;
+    if (!toast?.spent) return;
+    const spent = await toast.spent().catch(() => false);
+    if (spent && this.current?.id === toast.id) this.dismiss();
+  }
+
+  show(message: string, undo?: () => void, lasts?: number, spent?: () => Promise<boolean>) {
     const id = ++this.#next;
     this.current = {
       id,
       message,
+      spent,
       undo: undo
         ? () => {
             this.dismiss();

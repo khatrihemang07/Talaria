@@ -107,6 +107,21 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 - Unsent text is a draft: closing never loses it.
 - Return runs the main action (⌘Return while typing), Escape leaves a field and then closes, J K or arrows step.
 
+## Mail
+
+| Part | Rules |
+|---|---|
+| Row | Who (with the count), then subject and the start of the mail on one line, cut with an ellipsis; time, a file mark, "Not sent" in the danger colour. On a phone the subject and the start take a line each. Rows are all one height. |
+| Filters | Inbox, Unread, All mail. "Show more" asks for the next page. |
+| Conversation | The newest mail is open; older ones are one-line rows that open. An open mail says who, to whom and when. "Open in Gmail" is a quiet link after the mail, and in the command menu. The dialog takes up to 86% of the window. |
+| A mail's own design | Drawn in its own box, never styled by Talaria nor styling it, made smaller to fit. White by day; in dark mode as the mail allows. A plain-text mail is in Talaria's type. |
+| Images | Until one arrives, a calm box of its size; afterwards its description. Never a broken picture. |
+| Files | Name, size, state and Save. Where it went is said under the name. |
+| Reply | Who it goes to; "Reply to all" only when that changes anyone; tone, "What should it say?" and "Write with AI" only with AI. The user's words and AI's are kept apart. The field stays above the footer. |
+| Sending | The mail stays in its conversation: Waiting with Undo (also after a reload and on another device), Sending, a still line saying why it is queued, or Not sent with Try again and Discard. A mail taken back reads "Not sent. You took it back." with Edit, Send and Discard. Undo and Edit put the words back in the box, once, and never over what is being written. |
+| Could not fetch | A first load that failed says so, with Try again. Never an empty inbox. |
+| Google account | A panel above Mail's other settings: the steps, a file button whose file is never shown, connecting, connected with the last check, signed out, and disconnect with a confirmation. Connecting is done on the Mac. |
+
 ## Layouts
 
 | | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 |

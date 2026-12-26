@@ -40,6 +40,26 @@ _Avoid_: Provider, integration
 The AI connection a module uses unless the user chose another, or none, for it.
 _Avoid_: Primary, main connection
 
+**AI request**:
+One question put to an AI connection, by a module or to test the connection.
+_Avoid_: Call, completion, generation
+
+**Purpose**:
+What a module uses AI for, such as writing replies. Every AI request names one.
+_Avoid_: Feature, use case, task
+
+**AI record**:
+The lasting details of every AI request: what it was for, how it went and what it cost, never its text.
+_Avoid_: Usage log, history, telemetry
+
+**Conversation**:
+Mails that answer one another, as Gmail groups them. Lists, reading, archiving and replying work on conversations, not on single mails.
+_Avoid_: Thread (in what the user reads), chain
+
+**Mailbox**:
+The one Google account whose mail Talaria holds, and how that copy stands: connected, loading, up to date, behind or signed out.
+_Avoid_: Account (which means an AI sign-in), inbox
+
 **Account**:
 The sign-in an AI connection uses when it is not the tool's own. Two connections to the same tool can use different accounts.
 _Avoid_: Profile, identity

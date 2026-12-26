@@ -1,6 +1,6 @@
 # Sandbox modules
 
-The four sample modules in `crates/talaria-sandbox`, filled with invented data. "Now" is 26 December 2026, 10:20. Their data is held in memory: it survives turning a module off and on, starts afresh when the app restarts or the module's data is removed, and nothing is sent anywhere. Undo tokens do not survive a module starting again (`undo_survives_restart` is false).
+What the Sandbox shows: Mail, which is the real module (`crates/modules/mail`) on an invented mailbox, and three sample modules in `crates/talaria-sandbox`, all filled with invented data. "Now" is 26 December 2026, 10:20. The data starts afresh when the app restarts or the module's data is removed, survives turning a module off and on, and nothing is sent anywhere. Undo tokens of the sample modules do not survive a module starting again (`undo_survives_restart` is false).
 
 Activity (`activity.db`) starts afresh with the sample data, each time the Sandbox engine is built, with three past entries: Interview (18 Dec), Applied (23 Dec) and Corner Market (24 Dec). The engine records every action; a module's `Change` says how it reads (`title`, `detail`, `item`), never holding a message body, a setting's value or a secret. Each module's `Manifest.contract` comes from `src/contracts.rs`, written by `make bindings`.
 
@@ -10,21 +10,15 @@ Mail, Auto Apply and Transactions are turned on at first launch. Resume starts o
 
 ## mail
 
-Needs a mail account.
+What Mail does is in `docs/modules/mail.md`; its queries and actions are those of the real module. No prerequisite. In the Sandbox:
 
-| Query | Input | Result |
-|---|---|---|
-| `list` | `{ filter?: "all" \| "unread" }` or `null` | `MailList`: unread count, account, rows |
-| `read` | `{ id }` | `MailDetail`: body and, when suggested replies are on, a draft in each tone plus the preferred `tone`. Does not mark as read |
+- The account is `sam@example.com` (Sam Carter), connected at first launch, with about 65 conversations.
+- Sending waits the real 10 seconds and then works, except to `fail@example.com`, which is refused.
+- `disconnect` and `connect` work without Google: `connect` takes any text but a Web application client, opens no browser and succeeds after about 2 seconds.
+- Web images are built-in pictures; nothing is fetched. Saved attachments go into `Documents/Talaria` inside the Sandbox's own data folder, not the user's Documents.
+- Replies by AI go to the Sandbox's sample AI once a connection is set up.
 
-| Action | Input | Notes |
-|---|---|---|
-| `reply` | `{ id, text }` | A text naming 14:00 or 16:30 (not both) puts the interview under coming up at that time |
-| `archive` | `{ id }` | |
-| `no_reply_needed` | `{ id }` | Only for a mail that is waiting |
-| `send` | `{ to, subject, body }` | A new mail |
-
-Settings: `account`, `frequency`, `drafting`, `tone`, `notify`, `signature`.
+Settings: `frequency`, `about`, `tone`.
 
 ## apply
 

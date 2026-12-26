@@ -1,5 +1,15 @@
 /* The only file that may hold raw colours. See design/DESIGN.md. */
 :root {
+  /* A mail is drawn in its own colours, on white by day; these are what it is drawn with. */
+  --mail-page: #ffffff;
+  --mail-ink: #1b1c1f;
+  --mail-link: #2f6fed;
+  --mail-missing: rgb(127 127 127 / 0.18);
+  --mail-dark-ink: #ececee;
+  --mail-dark-link: #8ab4ff;
+  --mail-dark-quote: #b4b7be;
+  --mail-dark-line: #3a3b40;
+  --mail-dark-code: #202125;
   color-scheme: light;
   --page: #fdfdfb;
   --side: #e9e8e2;
