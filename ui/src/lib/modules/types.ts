@@ -61,6 +61,8 @@ export type Action = {
   errorField?: string;
   /** A correction: the item stays on screen afterwards. */
   stays?: boolean;
+  /** The body already shows what happened, so no message says it again. */
+  quiet?: boolean;
   /** Focus this element (by id) after `run`. */
   focus?: string;
 };

@@ -59,7 +59,9 @@ impl Engine {
         running: &mut Running,
         enabled: bool,
     ) -> Result<(), AppError> {
-        if enabled && let Some(reason) = self.unmet(&slot.manifest) {
+        if enabled
+            && let Some(reason) = self.unmet(&slot.manifest, running.state == ModuleState::On)
+        {
             return Err(AppError::new(ErrorCode::Prerequisite, reason));
         }
         self.save_enabled(slot, enabled)?;
@@ -81,6 +83,7 @@ impl Engine {
 
     /// Turns a module off in memory; it is off whatever it says.
     fn stop(slot: &Slot, running: &mut Running) {
+        slot.ai.end_session(slot.manifest.id);
         if running.state == ModuleState::On {
             let _ = slot.contained(running, |m| m.stop());
         }
@@ -116,6 +119,7 @@ impl Engine {
         // Off on disk first, so that a failure part way cannot bring it back at launch.
         self.save_enabled(slot, false)?;
         Self::stop(slot, running);
+        slot.ai.drain(slot.manifest.id);
         match fs::remove_dir_all(self.module_dir(slot.manifest.id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 let name = slot.manifest.name;
@@ -236,7 +240,7 @@ impl Engine {
         value: SettingValue,
     ) -> Result<(), AppError> {
         if let Err(e) = slot.contained(running, |m| m.check_setting(key, &value)) {
-            if !e.is_callers() {
+            if !e.spares_module() {
                 slot.fail(running, e.message.clone());
             }
             return Err(e);
@@ -351,6 +355,27 @@ impl Engine {
         let result = work();
         match &result {
             Ok(()) => entry.done(&draft, None, None),
+            Err(e) => entry.failed(e),
+        }
+        self.changed_unless_refused(&result);
+        result
+    }
+
+    /// As [`Self::recorded`], for a change that answers: asked again, it gives the same answer.
+    pub(crate) fn recorded_answering(
+        &self,
+        caller: &Caller,
+        note: Note,
+        work: impl FnOnce() -> Result<Outcome, AppError>,
+    ) -> Result<Outcome, AppError> {
+        let draft = draft(None, &note.kind, &note.title, &note.detail);
+        let entry = match self.log.begin(&draft, caller, &self.now())? {
+            Begin::Run(entry) => entry,
+            Begin::Made(made) => return kept(made),
+        };
+        let result = work();
+        match &result {
+            Ok(outcome) => entry.done(&draft, None, answer(outcome)),
             Err(e) => entry.failed(e),
         }
         self.changed_unless_refused(&result);

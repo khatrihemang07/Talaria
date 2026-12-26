@@ -36,6 +36,14 @@ _Avoid_: Dependency, requirement
 A configured way for Talaria to reach AI, shared by all modules: either an endpoint or a local command-line tool.
 _Avoid_: Provider, integration
 
+**Default connection**:
+The AI connection a module uses unless the user chose another, or none, for it.
+_Avoid_: Primary, main connection
+
+**Account**:
+The sign-in an AI connection uses when it is not the tool's own. Two connections to the same tool can use different accounts.
+_Avoid_: Profile, identity
+
 **Home**:
 The screen Talaria opens to, drawing together what enabled modules have to show.
 _Avoid_: Dashboard

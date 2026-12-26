@@ -1,0 +1,461 @@
+//! The three command-line tools: how each is called, asked whether it is signed in, and read.
+
+use std::ffi::OsString;
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Instant;
+
+use talaria_core::{AiAnswer, AiFound, AiRequest, AiStop, AiTool, AppError};
+
+use crate::Config;
+use crate::error::Failure;
+use crate::process::{self, Ended, Lines, Spec};
+use crate::transcript::{self, Transcript};
+
+const ALL: [AiTool; 3] = [AiTool::Claude, AiTool::Codex, AiTool::CommandCode];
+
+/// Set inside a Claude Code session; a tool that inherits them behaves as part of it.
+const SESSION_MARKERS: [&str; 16] = [
+    "AI_AGENT",
+    "CLAUDECODE",
+    "CLAUDE_AGENT_SDK_VERSION",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SSE_PORT",
+    "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+    "CLAUDE_EFFORT",
+    "CLAUDE_PID",
+];
+
+/// Credentials and providers that Claude would use instead of a different account's token.
+const BEATS_A_TOKEN: [&str; 10] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_VERTEX",
+];
+
+const fn name(tool: AiTool) -> &'static str {
+    match tool {
+        AiTool::Claude => "Claude",
+        AiTool::Codex => "Codex",
+        AiTool::CommandCode => "Command Code",
+    }
+}
+
+const fn program(tool: AiTool) -> &'static str {
+    match tool {
+        AiTool::Claude => "claude",
+        AiTool::Codex => "codex",
+        AiTool::CommandCode => "cmd",
+    }
+}
+
+const fn login(tool: AiTool) -> &'static str {
+    match tool {
+        AiTool::Claude => "claude auth login",
+        AiTool::Codex => "codex login",
+        AiTool::CommandCode => "cmd login",
+    }
+}
+
+const fn update(tool: AiTool) -> &'static str {
+    match tool {
+        AiTool::Claude => "claude update",
+        AiTool::Codex => "codex update",
+        AiTool::CommandCode => "cmd update",
+    }
+}
+
+/// The flags that give a tool full access to this computer. Every request has it for now
+/// (docs/adr/0004); this is the one place to change when that is decided again.
+const fn access(tool: AiTool) -> &'static [&'static str] {
+    match tool {
+        AiTool::Claude => &["--permission-mode", "bypassPermissions"],
+        AiTool::Codex => &["--dangerously-bypass-approvals-and-sandbox"],
+        AiTool::CommandCode => &["--yolo"],
+    }
+}
+
+fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
+    path.iter()
+        .map(|folder| folder.join(program(tool)))
+        .find(|file| {
+            file.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// The inherited variables, without session markers, and with the `PATH` the tool was found on,
+/// which tools written as Node scripts need.
+fn environment(config: &Config, path: &[PathBuf]) -> Vec<(OsString, OsString)> {
+    let mut variables: Vec<_> = config
+        .environment
+        .iter()
+        .filter(|(name, _)| name != "PATH" && !SESSION_MARKERS.iter().any(|m| name == m))
+        .cloned()
+        .collect();
+    if let Ok(joined) = std::env::join_paths(path) {
+        variables.push(("PATH".into(), joined));
+    }
+    variables
+}
+
+/// The token in `file`, or what is wrong with it. Names the path as typed, never the content.
+pub(crate) fn read_token(file: &str, home: &Path) -> Result<String, String> {
+    let path = match file.strip_prefix('~') {
+        Some("") => home.to_owned(),
+        Some(rest) if rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
+        _ if Path::new(file).is_absolute() => PathBuf::from(file),
+        _ => return Err("Give the token file's full path, or one starting with ~/.".into()),
+    };
+    let missing = || {
+        format!("There is no token file at {file}. Put the token in that file, or change the path.")
+    };
+    let unreadable = || format!("The token file at {file} cannot be read. Check its permissions.");
+    let metadata = path.metadata().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            missing()
+        } else {
+            unreadable()
+        }
+    })?;
+    // Only a file: reading anything else could wait for ever.
+    if !metadata.is_file() {
+        return Err(format!(
+            "{file} is not a file. Choose the file that holds the token."
+        ));
+    }
+    let mut token = String::new();
+    std::fs::File::open(&path)
+        .and_then(|f| f.take(64 * 1024).read_to_string(&mut token))
+        .map_err(|_| unreadable())?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err(format!(
+            "The token file at {file} is empty. Put the token in it."
+        ));
+    }
+    if token.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return Err(format!("The file at {file} should hold only the token."));
+    }
+    Ok(token.to_owned())
+}
+
+pub(crate) struct Call<'a> {
+    pub tool: AiTool,
+    pub model: Option<String>,
+    pub token_file: Option<&'a str>,
+    pub request: &'a AiRequest,
+    pub stop: &'a AiStop,
+}
+
+/// A private file a tool reads instead of taking the text on its command line.
+fn private_file(content: &str) -> std::io::Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    std::io::Write::write_all(&mut file, content.as_bytes())?;
+    Ok(file)
+}
+
+/// How a tool is started for one request.
+struct Invocation {
+    args: Vec<OsString>,
+    /// For standard input: the prompt is never an argument, where any process could read it.
+    input: String,
+    /// Files named in `args`, removed when this is dropped.
+    files: Vec<tempfile::NamedTempFile>,
+}
+
+fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
+    let request = call.request;
+    let flags: &[&str] = match call.tool {
+        AiTool::Claude => &[
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+        ],
+        AiTool::Codex => &["exec", "--json", "--ephemeral", "--skip-git-repo-check"],
+        AiTool::CommandCode => &[
+            "-p",
+            "--output-format",
+            "json",
+            "--no-session",
+            "--skip-onboarding",
+            "--no-auto-update",
+        ],
+    };
+    let mut args: Vec<OsString> = flags
+        .iter()
+        .chain(access(call.tool))
+        .map(Into::into)
+        .collect();
+    if let Some(model) = &call.model {
+        args.extend(["--model".into(), model.into()]);
+    }
+
+    let mut files = Vec::new();
+    let mut input = Vec::new();
+    let instructions = request.instructions.trim();
+    match call.tool {
+        AiTool::Claude => {
+            // Added to Claude's own system prompt, not in place of it: with full access it needs
+            // what that says about using its tools, and the other two keep theirs too.
+            if !instructions.is_empty() {
+                let file = private_file(instructions)?;
+                args.extend(["--append-system-prompt-file".into(), file.path().into()]);
+                files.push(file);
+            }
+            if let Some(schema) = &request.schema {
+                args.extend(["--json-schema".into(), schema.to_string().into()]);
+            }
+        }
+        AiTool::Codex => {
+            args.extend(["-C".into(), folder.into()]);
+            if let Some(schema) = &request.schema {
+                let file = private_file(&schema.to_string())?;
+                args.extend(["--output-schema".into(), file.path().into()]);
+                files.push(file);
+            }
+            // Read the prompt from standard input.
+            args.push("-".into());
+            input.push(instructions.to_owned());
+        }
+        // With `-p` and no query, `cmd` reads the prompt from standard input.
+        AiTool::CommandCode => {
+            input.push(instructions.to_owned());
+            input.extend(request.schema.as_ref().map(transcript::ask_for_json));
+        }
+    }
+    input.push(request.prompt.clone());
+    input.retain(|part| !part.is_empty());
+    Ok(Invocation {
+        args,
+        input: input.join("\n\n"),
+        files,
+    })
+}
+
+pub(crate) fn run(
+    config: &Config,
+    path: &[PathBuf],
+    call: &Call<'_>,
+) -> Result<AiAnswer, AppError> {
+    let tool = call.tool;
+    let fail = |failure: Failure, details| failure.error(name(tool), login(tool), details);
+    let request = call.request;
+    let deadline = Instant::now() + request.time_limit;
+    let program = find(path, tool).ok_or_else(|| fail(Failure::NotInstalled, None))?;
+    let folder = request.folder.clone().unwrap_or_else(std::env::temp_dir);
+    if !folder.is_dir() {
+        return Err(fail(Failure::Folder, None));
+    }
+    let mut env = environment(config, path);
+    let token_file = call.token_file.filter(|_| tool == AiTool::Claude);
+    if let Some(file) = token_file {
+        let token = read_token(file, &config.home)
+            .map_err(|message| fail(Failure::TokenFile(message), None))?;
+        env.retain(|(name, _)| {
+            name != "CLAUDE_CODE_OAUTH_TOKEN" && !BEATS_A_TOKEN.iter().any(|b| name == b)
+        });
+        env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.into()));
+    }
+
+    let not_started = |_: std::io::Error| fail(Failure::Crashed, None);
+    let Invocation { args, input, files } = invocation(call, &folder).map_err(not_started)?;
+
+    if call.stop.stopped() {
+        return Err(fail(Failure::Stopped, None));
+    }
+    let spec = Spec {
+        program,
+        args,
+        env: &env,
+        folder: Some(folder),
+        input,
+    };
+    let finished = process::run(
+        spec,
+        Transcript::of(tool),
+        deadline,
+        call.stop,
+        config.kill_grace,
+    )
+    .map_err(not_started)?;
+    drop(files);
+
+    let code = match finished.ended {
+        Ended::Stopped => return Err(fail(Failure::Stopped, None)),
+        Ended::TimedOut => return Err(fail(Failure::TimedOut, None)),
+        Ended::Exited(code) => code,
+    };
+    answer(finished.out, request).map_err(|(said, unreadable)| {
+        let details = code.map(|code| format!("exit code {code}"));
+        let failure = cause(tool, code, &said, &finished.stderr).unwrap_or(
+            if unreadable || code == Some(0) {
+                Failure::Unreadable
+            } else {
+                Failure::Crashed
+            },
+        );
+        match (failure, token_file) {
+            (Failure::SignedOut, Some(file)) => {
+                fail(Failure::TokenRefused(file.to_owned()), details)
+            }
+            (Failure::UnknownModel, _) if call.model.is_none() => fail(Failure::OwnModel, details),
+            (failure, _) => fail(failure, details),
+        }
+    })
+}
+
+/// The answer, or the transcript and whether it claimed to succeed.
+fn answer(said: Transcript, request: &AiRequest) -> Result<AiAnswer, (Box<Transcript>, bool)> {
+    if !said.done || said.failed {
+        return Err((Box::new(said), false));
+    }
+    let text = said.text.clone().unwrap_or_default();
+    let value = match &request.schema {
+        None => None,
+        Some(_) => said.value.clone().or_else(|| transcript::json(&text)),
+    };
+    let missing = match &request.schema {
+        None => text.trim().is_empty(),
+        Some(_) => value.is_none(),
+    };
+    if missing {
+        return Err((Box::new(said), true));
+    }
+    let text = match &value {
+        Some(value) if text.trim().is_empty() => value.to_string(),
+        _ => text,
+    };
+    Ok(AiAnswer {
+        text,
+        value,
+        usage: said.usage,
+    })
+}
+
+/// Why it failed, from what the tool said, how it left and what it wrote to standard error.
+fn cause(tool: AiTool, code: Option<i32>, said: &Transcript, stderr: &str) -> Option<Failure> {
+    if said.done && !said.failed {
+        return None;
+    }
+    // Command Code's documented exit codes.
+    let by_code = match (tool, code) {
+        (AiTool::CommandCode, Some(3)) => Some(Failure::SignedOut),
+        (AiTool::CommandCode, Some(5 | 10)) => Some(Failure::UsageLimit),
+        (AiTool::CommandCode, Some(6)) => Some(Failure::Unreachable),
+        (AiTool::CommandCode, Some(7)) => Some(Failure::ServiceProblem),
+        _ => None,
+    };
+    // Before anything else: the same words can look like a refused model or sign-in.
+    let old = |text: &str| {
+        let text = text.to_ascii_lowercase();
+        text.contains("version") && text.contains("no longer supported")
+    };
+    if old(&said.errors) || old(stderr) {
+        return Some(Failure::OutOfDate(update(tool)));
+    }
+    said.cause
+        .clone()
+        .or(by_code)
+        .or_else(|| Failure::from_words(&said.errors))
+        .or_else(|| Failure::from_words(stderr).filter(|_| code != Some(0)))
+}
+
+/// Everything a status command printed.
+#[derive(Default)]
+struct All(String);
+
+impl Lines for All {
+    fn line(&mut self, line: &str) {
+        if self.0.len() < 64 * 1024 {
+            self.0.push_str(line);
+            self.0.push('\n');
+        }
+    }
+}
+
+/// Whether a tool is signed in, from its status command; none when it cannot tell. What the
+/// command prints names the account, so it goes no further than this.
+fn signed_in(config: &Config, path: &[PathBuf], tool: AiTool, program: PathBuf) -> Option<bool> {
+    let args: &[&str] = match tool {
+        AiTool::Claude => &["auth", "status"],
+        AiTool::Codex => &["login", "status"],
+        AiTool::CommandCode => &["status", "--json"],
+    };
+    let env = environment(config, path);
+    let spec = Spec {
+        program,
+        args: args.iter().map(Into::into).collect(),
+        env: &env,
+        folder: Some(config.home.clone()).filter(|home| home.is_dir()),
+        input: String::new(),
+    };
+    let deadline = Instant::now() + config.probe_timeout;
+    let grace = config.kill_grace.min(std::time::Duration::from_millis(500));
+    let finished = process::run(spec, All::default(), deadline, &AiStop::default(), grace).ok()?;
+    let Ended::Exited(code) = finished.ended else {
+        return None;
+    };
+    let printed = finished.out.0;
+    match tool {
+        AiTool::Claude => transcript::json(&printed)?["loggedIn"].as_bool(),
+        AiTool::Codex => {
+            let words = format!("{printed}{}", finished.stderr).to_ascii_lowercase();
+            if words.contains("not logged in") {
+                Some(false)
+            } else {
+                (code == Some(0) && words.contains("logged in")).then_some(true)
+            }
+        }
+        AiTool::CommandCode => {
+            let status = transcript::json(&printed)?;
+            // A check that failed says nothing about the sign-in.
+            status["error"]
+                .is_null()
+                .then(|| status["authenticated"].as_bool())
+                .flatten()
+        }
+    }
+}
+
+/// The installed tools, each asked at the same time as the others.
+pub(crate) fn found(config: &Config, path: &[PathBuf]) -> Vec<AiFound> {
+    thread::scope(|scope| {
+        let asked: Vec<_> = ALL
+            .into_iter()
+            .filter_map(|tool| {
+                let program = find(path, tool)?;
+                Some((
+                    tool,
+                    scope.spawn(move || signed_in(config, path, tool, program)),
+                ))
+            })
+            .collect();
+        asked
+            .into_iter()
+            .map(|(tool, answer)| AiFound {
+                tool,
+                signed_in: answer.join().ok().flatten(),
+            })
+            .collect()
+    })
+}

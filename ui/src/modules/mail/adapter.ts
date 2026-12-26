@@ -22,5 +22,7 @@ export const acts = {
   reply: (id: string, text: string) => act('reply', { id, text }),
   archive: (id: string) => act('archive', { id }),
   noReply: (id: string) => act('no_reply_needed', { id }),
+  writeReply: (id: string, tone: Tone) => act('write_reply', { id, tone }),
+  stopWriting: (id: string) => act('stop_writing', { id }),
   send: (to: string, subject: string, body: string) => act('send', { to, subject, body }),
 };

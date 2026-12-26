@@ -37,7 +37,7 @@ use state::Kept;
 const KEY_FILE: &str = "companion-key.pk8";
 
 /// Methods that change nothing: they are retried once and need no number.
-const READS: [&str; 8] = [
+const READS: [&str; 11] = [
     "engine_info",
     "modules_list",
     "settings_get",
@@ -46,6 +46,9 @@ const READS: [&str; 8] = [
     "module_query",
     "activity_page",
     "devices_list",
+    "ai_view",
+    "ai_found",
+    "ai_models",
 ];
 
 /// Where this device stands with its engine.
@@ -843,7 +846,7 @@ mod tests {
 
     /// Every method that changes something. A method is here or in `READS`, so that a new one
     /// cannot be sent as the wrong kind without anyone deciding.
-    const CHANGES: [&str; 10] = [
+    const CHANGES: [&str; 15] = [
         "module_set_enabled",
         "settings_set",
         "module_setting_set",
@@ -854,6 +857,11 @@ mod tests {
         "device_pair_cancel",
         "device_remove",
         "browser_access_set",
+        "ai_connection_save",
+        "ai_connection_remove",
+        "ai_connection_test",
+        "ai_default_set",
+        "ai_module_set",
     ];
 
     #[test]

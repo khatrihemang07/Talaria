@@ -301,6 +301,11 @@ describe('the browser client', () => {
       'device_pair_cancel',
       'device_remove',
       'browser_access_set',
+      'ai_connection_save',
+      'ai_connection_remove',
+      'ai_connection_test',
+      'ai_default_set',
+      'ai_module_set',
     ];
     expect([...READS, ...changes].sort()).toEqual(methods.sort());
   });

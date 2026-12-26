@@ -1,0 +1,1087 @@
+//! AI connections, driven through `api::dispatch` and a made-up module's `ModuleContext`, with an
+//! AI that the test answers by hand.
+// Test helpers may stop the test on the spot.
+#![allow(clippy::unwrap_used, clippy::unnecessary_box_returns)]
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use talaria_core::{
+    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AiTool, AppError, Caller, Change,
+    Device, Engine, ErrorCode, Manifest, Module, ModuleContext, Now, Platform, PrerequisiteDef,
+    api,
+};
+
+const WAIT: Duration = Duration::from_secs(5);
+const KEY: &str = "sk-invented-0000";
+const ADDRESS: &str = "https://ai.example.com/v1";
+
+enum Reply {
+    Answer(&'static str),
+    Fail(&'static str),
+    Panic,
+}
+
+struct Run {
+    connection: String,
+    target: AiTarget,
+    request: AiRequest,
+    reply: Sender<Reply>,
+}
+
+struct FakeAi {
+    keys: Mutex<HashMap<String, String>>,
+    started: Mutex<Sender<Run>>,
+    refuse_keys: AtomicBool,
+    /// Called once, just after a key is saved and before the settings are.
+    on_key: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl AiRunner for FakeAi {
+    fn tools(&self) -> bool {
+        true
+    }
+
+    fn found(&self) -> Vec<AiFound> {
+        vec![AiFound {
+            tool: AiTool::Codex,
+            signed_in: Some(true),
+        }]
+    }
+
+    fn check(&self, target: &AiTarget) -> Result<AiTarget, AppError> {
+        let mut target = target.clone();
+        if let AiTarget::Endpoint { address, model } = &mut target {
+            *address = address.trim().trim_end_matches('/').into();
+            *model = model.trim().into();
+            if !address.starts_with("https://") {
+                return Err(AppError::validation("Use an https address."));
+            }
+            if model.is_empty() {
+                return Err(AppError::validation("Enter a model."));
+            }
+        }
+        Ok(target)
+    }
+
+    fn models(&self, address: &str, key: Option<&str>) -> Result<Vec<String>, AppError> {
+        Ok(vec![address.into(), key.unwrap_or("no key").into()])
+    }
+
+    fn has_key(&self, connection: &str) -> bool {
+        self.keys.lock().unwrap().contains_key(connection)
+    }
+
+    fn key(&self, connection: &str) -> Result<Option<String>, AppError> {
+        Ok(self.keys.lock().unwrap().get(connection).cloned())
+    }
+
+    fn set_key(&self, connection: &str, key: Option<&str>) -> Result<(), AppError> {
+        if self.refuse_keys.load(Ordering::SeqCst) {
+            return Err(AppError::io("The key could not be saved.", "disk"));
+        }
+        let mut keys = self.keys.lock().unwrap();
+        match key {
+            Some(key) => keys.insert(connection.into(), key.into()),
+            None => keys.remove(connection),
+        };
+        drop(keys);
+        if let Some(then) = self.on_key.lock().unwrap().take() {
+            then();
+        }
+        Ok(())
+    }
+
+    fn run(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+    ) -> Result<AiAnswer, AppError> {
+        let (reply, answer) = channel();
+        let run = Run {
+            connection: connection.into(),
+            target: target.clone(),
+            request: request.clone(),
+            reply,
+        };
+        self.started.lock().unwrap().send(run).ok();
+        loop {
+            if stop.stopped() {
+                return Err(AppError::new(ErrorCode::Ai, "Stopped."));
+            }
+            match answer.recv_timeout(Duration::from_millis(2)) {
+                Ok(Reply::Answer(text)) => {
+                    return Ok(AiAnswer {
+                        text: text.into(),
+                        ..AiAnswer::default()
+                    });
+                }
+                Ok(Reply::Fail(reason)) => return Err(AppError::new(ErrorCode::Ai, reason)),
+                Ok(Reply::Panic) => panic!("the runner broke"),
+                Err(_) => {}
+            }
+        }
+    }
+}
+
+type Shared = Arc<Mutex<Option<ModuleContext>>>;
+type Answer = Result<AiAnswer, AppError>;
+
+struct Writer {
+    id: &'static str,
+    name: &'static str,
+    needs_ai: bool,
+    ctx: Shared,
+    answers: Sender<Answer>,
+}
+
+impl Module for Writer {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: self.id,
+            name: self.name,
+            description: "A module for tests",
+            prerequisites: self
+                .needs_ai
+                .then_some(PrerequisiteDef {
+                    id: "ai_connection",
+                    label: "An AI connection",
+                })
+                .into_iter()
+                .collect(),
+            settings: Vec::new(),
+            contract: "",
+            undo_survives_restart: false,
+        }
+    }
+
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        *self.ctx.lock().unwrap() = Some(ctx);
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn query(&self, name: &str, _input: Value) -> Result<Value, AppError> {
+        assert_ne!(name, "boom", "kaboom");
+        Ok(json!(self.id))
+    }
+
+    /// Asks while the module's lock is held, as a real module would.
+    fn act(&mut self, _name: &str, _input: Value) -> Result<Change, AppError> {
+        let ctx = self.ctx.lock().unwrap().clone().unwrap();
+        let answers = self.answers.clone();
+        ctx.ai().ask(AiRequest::new("Write.", "A reply."), {
+            let ctx = ctx.clone();
+            move |answer| {
+                ctx.changed();
+                answers.send(answer).ok();
+            }
+        })?;
+        Ok(Change {
+            message: "Writing.".into(),
+            undo: None,
+            title: "Draft".into(),
+            detail: String::new(),
+            item: None,
+        })
+    }
+}
+
+struct World {
+    dir: tempfile::TempDir,
+    ai: Arc<FakeAi>,
+    engine: Engine,
+    runs: Receiver<Run>,
+    writer: Shared,
+    answers: Receiver<Answer>,
+    changes: Receiver<()>,
+}
+
+fn device(capabilities: &[&str]) -> Device {
+    Device {
+        version: "9.9.9".into(),
+        sandbox: true,
+        device_name: "Test Mac".into(),
+        platform: Platform::Macos,
+        can_be_engine: true,
+        capabilities: capabilities
+            .iter()
+            .map(|c| (*c).to_string())
+            .collect::<BTreeSet<_>>(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
+    }
+}
+
+fn open_in(dir: tempfile::TempDir, ai: Option<Arc<FakeAi>>) -> World {
+    let (started, runs) = channel();
+    let ai = if let Some(ai) = ai {
+        *ai.started.lock().unwrap() = started;
+        ai
+    } else {
+        Arc::new(FakeAi {
+            keys: Mutex::default(),
+            started: Mutex::new(started),
+            refuse_keys: AtomicBool::new(false),
+            on_key: Mutex::default(),
+        })
+    };
+    let (answered, answers) = channel();
+    let writer = Shared::default();
+    let modules: Vec<Box<dyn Module>> = vec![
+        Box::new(Writer {
+            id: "writer",
+            name: "Writer",
+            needs_ai: true,
+            ctx: writer.clone(),
+            answers: answered.clone(),
+        }),
+        Box::new(Writer {
+            id: "plain",
+            name: "Plain",
+            needs_ai: false,
+            ctx: Shared::default(),
+            answers: answered,
+        }),
+    ];
+    let engine = Engine::with_ai(dir.path(), modules, device(&[]), ai.clone()).unwrap();
+    let (notify, changes) = channel();
+    engine.on_change(move || {
+        notify.send(()).ok();
+    });
+    World {
+        dir,
+        ai,
+        engine,
+        runs,
+        writer,
+        answers,
+        changes,
+    }
+}
+
+fn world() -> World {
+    open_in(tempfile::tempdir().unwrap(), None)
+}
+
+impl World {
+    fn restart(self) -> World {
+        let World {
+            dir, ai, engine, ..
+        } = self;
+        engine.shutdown();
+        drop(engine);
+        open_in(dir, Some(ai))
+    }
+
+    fn try_call(&self, method: &str, params: Value) -> Result<Value, AppError> {
+        api::dispatch(&self.engine, &Caller::here(&self.engine), method, params)
+    }
+
+    fn call(&self, method: &str, params: Value) -> Value {
+        self.try_call(method, params).unwrap()
+    }
+
+    fn refuse(&self, method: &str, params: Value) -> AppError {
+        self.try_call(method, params).unwrap_err()
+    }
+
+    fn view(&self) -> Value {
+        self.call("ai_view", Value::Null)
+    }
+
+    fn save(&self, draft: Value) -> Value {
+        self.call("ai_connection_save", json!({ "draft": draft }))
+    }
+
+    /// Adds an endpoint and returns its id.
+    fn add(&self, name: &str) -> String {
+        let view = self.save(draft(name, ADDRESS, Some(KEY)));
+        view["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name.trim())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .into()
+    }
+
+    fn settings_file(&self) -> String {
+        fs::read_to_string(self.dir.path().join("settings.toml")).unwrap()
+    }
+
+    fn activity(&self) -> Vec<(String, String)> {
+        self.call("activity_page", Value::Null)["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["title"].as_str().unwrap().into(),
+                    e["detail"].as_str().unwrap().into(),
+                )
+            })
+            .collect()
+    }
+}
+
+fn draft(name: &str, address: &str, key: Option<&str>) -> Value {
+    json!({
+        "id": null,
+        "name": name,
+        "target": {"kind": "endpoint", "address": address, "model": "small"},
+        "key": key,
+    })
+}
+
+fn tool(name: &str, tool: &str, token_file: Option<&str>) -> Value {
+    json!({
+        "id": null,
+        "name": name,
+        "target": {"kind": "tool", "tool": tool, "model": null, "token_file": token_file},
+        "key": null,
+    })
+}
+
+fn edit(id: &str, mut draft: Value) -> Value {
+    draft["id"] = json!(id);
+    draft
+}
+
+fn entries(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
+        .collect()
+}
+
+#[test]
+fn connections_are_listed_in_order_and_the_first_is_the_default() {
+    let w = world();
+    assert_eq!(
+        w.view(),
+        json!({"tools": true, "connections": [], "modules": [
+            {"module": "writer", "choice": {"use": "default"}},
+            {"module": "plain", "choice": {"use": "default"}},
+        ]})
+    );
+    let first = w.add("  Home server ");
+    let view = w.save(tool("Codex", "codex", None));
+    let connections = view["connections"].as_array().unwrap();
+    assert_eq!(connections.len(), 2);
+    assert_eq!(
+        connections[0],
+        json!({
+            "id": first, "name": "Home server", "hasKey": true, "isDefault": true,
+            "status": {"state": "untested"},
+            "target": {"kind": "endpoint", "address": ADDRESS, "model": "small"},
+        })
+    );
+    assert_eq!(connections[1]["name"], "Codex");
+    assert_eq!(connections[1]["isDefault"], false);
+    assert_eq!(connections[1]["hasKey"], false);
+    assert_ne!(connections[1]["id"], first);
+    assert!(!view.to_string().contains(KEY));
+    assert!(!w.settings_file().contains(KEY));
+    assert_eq!(w.ai.keys.lock().unwrap()[&first], KEY);
+}
+
+#[test]
+fn a_connection_needs_a_usable_name_and_target() {
+    let w = world();
+    w.add("Home server");
+    let long = "x".repeat(61);
+    for bad in [
+        draft("   ", ADDRESS, None),
+        draft(&long, ADDRESS, None),
+        draft("HOME SERVER", ADDRESS, None),
+        draft("Other", "http://ai.example.com", None),
+        tool("Other", "codex", Some("/invented/token")),
+    ] {
+        let error = w.refuse("ai_connection_save", json!({ "draft": bad }));
+        assert_eq!(error.code, ErrorCode::Validation, "{bad}");
+    }
+    let gone = edit("ai-nothing", draft("Other", ADDRESS, None));
+    let error = w.refuse("ai_connection_save", json!({ "draft": gone }));
+    assert_eq!(error.code, ErrorCode::NotFound);
+    w.save(tool("Claude", "claude", Some("/invented/token")));
+    w.save(draft(&"y".repeat(60), ADDRESS, None));
+    assert_eq!(w.activity().len(), 3, "refusals leave no entry");
+}
+
+#[test]
+fn a_saved_key_cannot_be_sent_to_another_address() {
+    let w = world();
+    let id = w.add("Home server");
+    let moved = "https://elsewhere.example.com/v1";
+    let error = w.refuse(
+        "ai_connection_save",
+        json!({"draft": edit(&id, draft("Home server", moved, None))}),
+    );
+    assert_eq!(
+        error.message,
+        "Enter the API key again, because the address changed."
+    );
+    assert_eq!(w.ai.keys.lock().unwrap()[&id], KEY);
+
+    // The same address written differently keeps it.
+    w.save(edit(&id, draft("Renamed", &format!("{ADDRESS}/"), None)));
+    assert_eq!(w.ai.keys.lock().unwrap()[&id], KEY);
+
+    let models = |address: &str, key: Option<&str>, id: Option<&str>| {
+        w.call(
+            "ai_models",
+            json!({"address": address, "key": key, "id": id}),
+        )[1]
+        .clone()
+    };
+    assert_eq!(models(ADDRESS, None, Some(&id)), KEY);
+    assert_eq!(models(&format!("{ADDRESS}/"), None, Some(&id)), KEY);
+    assert_eq!(models(moved, None, Some(&id)), "no key");
+    assert_eq!(models(moved, Some("typed"), Some(&id)), "typed");
+    assert_eq!(models(ADDRESS, None, None), "no key");
+
+    let view = w.save(edit(&id, draft("Renamed", moved, Some(""))));
+    assert_eq!(view["connections"][0]["hasKey"], false);
+    w.save(edit(&id, draft("Renamed", moved, Some("sk-new"))));
+    let view = w.save(edit(&id, tool("Renamed", "codex", None)));
+    assert_eq!(view["connections"][0]["hasKey"], false);
+    assert!(w.ai.keys.lock().unwrap().is_empty());
+}
+
+#[test]
+fn nothing_is_asked_while_an_address_and_its_key_change() {
+    let (w, id) = World::writing();
+    let ai = w.ctx().ai();
+    let (tell, told) = channel();
+    *w.ai.on_key.lock().unwrap() = Some(Box::new(move || {
+        let asked = ai.ask(AiRequest::new("Write.", "A reply."), |_| ());
+        tell.send(asked.unwrap_err().message).unwrap();
+    }));
+    w.save(edit(
+        &id,
+        draft("Work", "https://new.example.com/v1", Some("sk-new")),
+    ));
+    assert_eq!(
+        told.recv_timeout(WAIT).unwrap(),
+        "This connection is being changed. Try again in a moment."
+    );
+    w.nothing_starts();
+    w.ctx().ai().ready().unwrap();
+}
+
+#[test]
+fn a_key_and_the_settings_change_together() {
+    let w = world();
+    let id = w.add("Home server");
+    // Settings can no longer be written.
+    fs::create_dir(w.dir.path().join("settings.toml.tmp")).unwrap();
+    let change = edit(&id, draft("Home server", ADDRESS, Some("sk-new")));
+    let error = w.refuse("ai_connection_save", json!({ "draft": change }));
+    assert_eq!(error.code, ErrorCode::Io);
+    assert_eq!(w.ai.keys.lock().unwrap()[&id], KEY);
+    let added = draft("Second", ADDRESS, Some("sk-other"));
+    w.refuse("ai_connection_save", json!({ "draft": added }));
+    assert_eq!(w.ai.keys.lock().unwrap().len(), 1);
+    w.refuse("ai_connection_remove", json!({ "id": id }));
+    assert_eq!(w.ai.keys.lock().unwrap()[&id], KEY);
+    fs::remove_dir(w.dir.path().join("settings.toml.tmp")).unwrap();
+
+    // And with keys that cannot be saved, nothing is added.
+    w.ai.refuse_keys.store(true, Ordering::SeqCst);
+    w.refuse("ai_connection_save", json!({ "draft": added }));
+    assert_eq!(w.view()["connections"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn removing_a_connection_moves_the_default_and_its_modules() {
+    let w = world();
+    let first = w.add("Home server");
+    let second = w.add("Spare");
+    w.call(
+        "ai_module_set",
+        json!({"module": "writer", "choice": {"use": "connection", "id": first}}),
+    );
+    w.call(
+        "ai_module_set",
+        json!({"module": "plain", "choice": {"use": "off"}}),
+    );
+    let outcome = w.call("ai_connection_remove", json!({ "id": first }));
+    assert_eq!(
+        outcome,
+        json!({"message": "Home server removed. Spare is now the default.", "undo": null})
+    );
+    let view = w.view();
+    assert_eq!(view["connections"].as_array().unwrap().len(), 1);
+    assert_eq!(view["connections"][0]["isDefault"], true);
+    assert_eq!(view["modules"][0]["choice"], json!({"use": "default"}));
+    assert_eq!(view["modules"][1]["choice"], json!({"use": "off"}));
+    assert!(!w.ai.keys.lock().unwrap().contains_key(&first));
+    let outcome = w.call("ai_connection_remove", json!({ "id": second }));
+    assert_eq!(outcome["message"], "Spare removed.");
+    let error = w.refuse("ai_connection_remove", json!({ "id": second }));
+    assert_eq!(error.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn defaults_and_module_choices_refuse_what_is_not_there() {
+    let w = world();
+    let id = w.add("Home server");
+    let second = w.add("Spare");
+    let view = w.call("ai_default_set", json!({ "id": second }));
+    assert_eq!(view["connections"][0]["isDefault"], false);
+    assert_eq!(view["connections"][1]["isDefault"], true);
+    for (method, params) in [
+        ("ai_default_set", json!({"id": "ai-nothing"})),
+        ("ai_connection_test", json!({"id": "ai-nothing"})),
+        (
+            "ai_module_set",
+            json!({"module": "writer", "choice": {"use": "connection", "id": "ai-nothing"}}),
+        ),
+        (
+            "ai_module_set",
+            json!({"module": "nothing", "choice": {"use": "connection", "id": id}}),
+        ),
+    ] {
+        assert_eq!(
+            w.refuse(method, params).code,
+            ErrorCode::NotFound,
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn changes_are_in_activity_by_name_and_happen_once() {
+    let w = world();
+    let phone = |request: &str| Caller {
+        device_id: Some("phone".into()),
+        device: "Test Phone".into(),
+        request: Some(request.into()),
+    };
+    let twice = |request: &str, method: &str, params: Value| {
+        let first = api::dispatch(&w.engine, &phone(request), method, params.clone()).unwrap();
+        let again = api::dispatch(&w.engine, &phone(request), method, params).unwrap();
+        assert_eq!(first, again, "{method}");
+        first
+    };
+    let view = twice(
+        "1",
+        "ai_connection_save",
+        json!({"draft": tool("Claude", "claude", Some("/invented/token"))}),
+    );
+    let first = view["connections"][0]["id"].as_str().unwrap().to_string();
+    let second = w.add("Home server");
+    twice("2", "ai_default_set", json!({ "id": second }));
+    twice(
+        "3",
+        "ai_module_set",
+        json!({"module": "writer", "choice": {"use": "off"}}),
+    );
+    w.save(edit(&second, draft("Home server", ADDRESS, None)));
+    let removed = twice("4", "ai_connection_remove", json!({ "id": second }));
+    assert_eq!(
+        removed["message"],
+        "Home server removed. Claude is now the default."
+    );
+    assert_eq!(w.view()["connections"][0]["id"], first);
+    assert_eq!(
+        w.activity(),
+        entries(&[
+            ("AI connection removed", "Home server"),
+            ("AI connection changed", "Home server"),
+            ("Writer settings", "AI changed"),
+            ("Default AI connection changed", "Home server"),
+            ("AI connection added", "Home server"),
+            ("AI connection added", "Claude"),
+        ])
+    );
+    let seen = w.call("activity_page", Value::Null).to_string();
+    for secret in [KEY, ADDRESS, "/invented/token", "small"] {
+        assert!(!seen.contains(secret), "{secret}");
+    }
+}
+
+#[test]
+fn a_restart_keeps_connections_and_choices() {
+    let w = world();
+    w.add("Home server");
+    let second = w.save(tool("Claude", "claude", Some("/invented/token")))["connections"][1]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    w.call("ai_default_set", json!({ "id": second }));
+    w.call(
+        "ai_module_set",
+        json!({"module": "writer", "choice": {"use": "off"}}),
+    );
+    let before = w.view();
+    let w = w.restart();
+    assert_eq!(w.view(), before);
+}
+
+#[test]
+fn damaged_entries_are_skipped_and_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("settings.toml"),
+        r#"
+version = 1
+[ai]
+default = "gone"
+connections = [
+  7,
+  { name = "No id", kind = "tool", tool = "codex" },
+  { id = "a", name = "Unknown kind", kind = "telepathy" },
+  { id = "b", name = "Good", kind = "tool", tool = "codex", colour = "green" },
+  { id = "b", name = "Twice", kind = "tool", tool = "codex" },
+]
+[ai.modules]
+writer = 3
+"#,
+    )
+    .unwrap();
+    let w = open_in(dir, None);
+    let view = w.view();
+    assert_eq!(view["connections"].as_array().unwrap().len(), 1);
+    assert_eq!(view["connections"][0]["name"], "Good");
+    assert_eq!(view["connections"][0]["isDefault"], true);
+    assert_eq!(view["modules"][0]["choice"], json!({"use": "default"}));
+    w.save(edit("b", tool("Better", "codex", None)));
+    let kept = w.settings_file();
+    assert!(kept.contains("telepathy"), "{kept}");
+    assert!(kept.contains("green"), "{kept}");
+    assert_eq!(w.call("engine_info", Value::Null)["notice"], Value::Null);
+}
+
+impl World {
+    fn turn(&self, module: &str, on: bool) -> Result<Value, AppError> {
+        self.try_call("module_set_enabled", json!({"id": module, "enabled": on}))
+    }
+
+    /// Adds a connection and turns the module that needs one on.
+    fn writing() -> (Self, String) {
+        let w = world();
+        let id = w.add("Home server");
+        w.turn("writer", true).unwrap();
+        (w, id)
+    }
+
+    fn ctx(&self) -> ModuleContext {
+        self.writer.lock().unwrap().clone().unwrap()
+    }
+
+    /// Asks as the writer module; the answer arrives on the returned channel.
+    fn ask(&self, prompt: &str) -> (AiStop, Receiver<Answer>) {
+        let (answered, answer) = channel();
+        let stop = self
+            .ctx()
+            .ai()
+            .ask(AiRequest::new("Write.", prompt), move |result| {
+                // A test that does not wait for it drops the other end.
+                answered.send(result).ok();
+            })
+            .unwrap();
+        (stop, answer)
+    }
+
+    fn started(&self) -> Run {
+        self.runs.recv_timeout(WAIT).unwrap()
+    }
+
+    fn nothing_starts(&self) {
+        assert!(self.runs.recv_timeout(Duration::from_millis(100)).is_err());
+    }
+
+    /// Waits for the interface to be told until a connection's status is `state`.
+    fn until(&self, id: &str, state: &str) -> Value {
+        loop {
+            let view = self.view();
+            let found = view["connections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == id)
+                .unwrap()["status"]
+                .clone();
+            if found["state"] == state {
+                return found;
+            }
+            self.changes.recv_timeout(WAIT).unwrap();
+        }
+    }
+
+    fn status(&self, id: &str) -> Value {
+        let view = self.view();
+        let connections = view["connections"].as_array().unwrap();
+        let connection = connections.iter().find(|c| c["id"] == id).unwrap();
+        connection["status"]["state"].clone()
+    }
+}
+
+fn reply(run: &Run, reply: Reply) {
+    run.reply.send(reply).unwrap();
+}
+
+fn answer(answers: &Receiver<Answer>) -> Answer {
+    let answer = answers.recv_timeout(WAIT).unwrap();
+    // Called exactly once: the sender is gone with `done`.
+    assert!(answers.recv_timeout(WAIT).is_err());
+    answer
+}
+
+fn reason(answers: &Receiver<Answer>) -> String {
+    answer(answers).unwrap_err().message
+}
+
+fn met(w: &World) -> Value {
+    w.call("modules_list", Value::Null)[0]["prerequisites"][0]["met"].clone()
+}
+
+#[test]
+fn a_module_that_needs_ai_waits_for_a_connection() {
+    let w = world();
+    assert_eq!(met(&w), false);
+    let error = w.turn("writer", true).unwrap_err();
+    assert_eq!(error.message, "Writer needs an AI connection.");
+    let id = w.add("Home server");
+    assert_eq!(met(&w), true);
+    w.turn("writer", true).unwrap();
+    w.call("ai_connection_remove", json!({ "id": id }));
+    assert_eq!(met(&w), false);
+    w.turn("writer", true).unwrap();
+
+    let w = w.restart();
+    assert_eq!(
+        w.call("modules_list", Value::Null)[0]["status"]["state"],
+        "on"
+    );
+    let error = w.ctx().ai().ready().unwrap_err();
+    assert_eq!(error.code, ErrorCode::Prerequisite);
+    assert_eq!(error.message, "Add an AI connection in Settings, AI.");
+}
+
+#[test]
+fn a_host_may_still_say_it_has_a_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Shared::default();
+    let module = Writer {
+        id: "writer",
+        name: "Writer",
+        needs_ai: true,
+        ctx: ctx.clone(),
+        answers: channel().0,
+    };
+    let device = device(&["ai_connection"]);
+    let engine = Engine::new(dir.path(), vec![Box::new(module)], device).unwrap();
+    let call = |method: &str, params: Value| {
+        api::dispatch(&engine, &Caller::here(&engine), method, params)
+    };
+    call(
+        "module_set_enabled",
+        json!({"id": "writer", "enabled": true}),
+    )
+    .unwrap();
+
+    // Without a runner there is no AI to be had.
+    assert_eq!(call("ai_view", Value::Null).unwrap()["tools"], false);
+    let ai = ctx.lock().unwrap().clone().unwrap().ai();
+    assert_eq!(ai.ready().unwrap_err().code, ErrorCode::Prerequisite);
+    let draft = draft("Home server", ADDRESS, None);
+    let error = call("ai_connection_save", json!({ "draft": draft })).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Prerequisite);
+}
+
+#[test]
+fn asking_returns_at_once_and_holds_nothing_up() {
+    let (w, id) = World::writing();
+    w.call(
+        "module_act",
+        json!({"module": "writer", "name": "ask", "input": null}),
+    );
+    let run = w.started();
+    assert_eq!(run.connection, id);
+    assert_eq!(run.request.prompt, "A reply.");
+    let folder = w.dir.path().join("modules").join("writer");
+    assert_eq!(run.request.folder.as_deref(), Some(folder.as_path()));
+
+    w.call("home", Value::Null);
+    let query = json!({"module": "writer", "name": "any", "input": null});
+    assert_eq!(w.call("module_query", query), "writer");
+    w.ctx().ai().ready().unwrap();
+
+    w.changes.try_iter().for_each(drop);
+    reply(&run, Reply::Answer("Dear Ada"));
+    assert_eq!(
+        w.answers.recv_timeout(WAIT).unwrap().unwrap().text,
+        "Dear Ada"
+    );
+    w.changes.recv_timeout(WAIT).unwrap();
+    assert_eq!(w.status(&id), "working");
+}
+
+#[test]
+fn a_named_folder_is_created() {
+    let (w, _) = World::writing();
+    let folder = w.dir.path().join("made").join("here");
+    let mut request = AiRequest::new("Write.", "A reply.");
+    request.folder = Some(folder.clone());
+    w.ctx().ai().ask(request, drop).unwrap();
+    assert_eq!(w.started().request.folder, Some(folder.clone()));
+    assert!(folder.is_dir());
+}
+
+#[test]
+fn a_failure_says_why_and_goes_nowhere_else() {
+    let (w, id) = World::writing();
+    w.add("Spare");
+    let (_, answers) = w.ask("one");
+    reply(&w.started(), Reply::Fail("The usage limit is reached."));
+    assert_eq!(reason(&answers), "The usage limit is reached.");
+    w.nothing_starts();
+    assert_eq!(
+        w.until(&id, "failed")["reason"],
+        "The usage limit is reached."
+    );
+
+    let (_, answers) = w.ask("two");
+    reply(&w.started(), Reply::Panic);
+    assert_eq!(answer(&answers).unwrap_err().code, ErrorCode::Ai);
+    let (_, answers) = w.ask("three");
+    reply(&w.started(), Reply::Answer("yes"));
+    answer(&answers).unwrap();
+    w.until(&id, "working");
+}
+
+#[test]
+fn two_run_at_once_and_the_rest_wait_their_turn() {
+    let (w, _) = World::writing();
+    let (_, one) = w.ask("one");
+    let first = w.started();
+    let (_, _two) = w.ask("two");
+    let second = w.started();
+    let (stop_three, three) = w.ask("three");
+    let (_, _four) = w.ask("four");
+    let (_, _five) = w.ask("five");
+    w.nothing_starts();
+
+    // A waiting request that is stopped ends without running.
+    stop_three.stop();
+    assert_eq!(reason(&three), "The request was stopped.");
+
+    reply(&first, Reply::Answer("yes"));
+    answer(&one).unwrap();
+    assert_eq!(w.started().request.prompt, "four");
+    w.nothing_starts();
+    reply(&second, Reply::Answer("yes"));
+    assert_eq!(w.started().request.prompt, "five");
+}
+
+#[test]
+fn a_done_that_panics_frees_its_turn() {
+    let (w, _) = World::writing();
+    for prompt in ["one", "two"] {
+        let request = AiRequest::new("Write.", prompt);
+        w.ctx()
+            .ai()
+            .ask(request, |_| panic!("the module broke"))
+            .unwrap();
+        reply(&w.started(), Reply::Answer("yes"));
+    }
+    w.ask("three");
+    w.ask("four");
+    w.started();
+    w.started();
+}
+
+#[test]
+fn readiness_says_what_to_do() {
+    let (w, id) = World::writing();
+    let choose = |choice: Value| {
+        w.call(
+            "ai_module_set",
+            json!({"module": "writer", "choice": choice}),
+        );
+    };
+    choose(json!({"use": "off"}));
+    let ai = w.ctx().ai();
+    let off = "AI is off for Writer. Turn it on in Settings, AI.";
+    assert_eq!(ai.ready().unwrap_err().message, off);
+    let (answered, answers) = channel::<Answer>();
+    let error = ai
+        .ask(AiRequest::new("Write.", "A reply."), move |result| {
+            answered.send(result).unwrap();
+        })
+        .unwrap_err();
+    assert_eq!(error.message, off);
+    assert!(answers.recv_timeout(WAIT).is_err(), "never called");
+    choose(json!({"use": "connection", "id": id}));
+    ai.ready().unwrap();
+}
+
+#[test]
+fn a_module_that_stops_takes_its_requests_with_it() {
+    let (w, id) = World::writing();
+    let stopped = |how: &dyn Fn()| {
+        w.turn("writer", true).unwrap();
+        let ai = w.ctx().ai();
+        let (_, one) = w.ask("one");
+        let (_, two) = w.ask("two");
+        let (_, waiting) = w.ask("three");
+        w.started();
+        w.started();
+        how();
+        for answers in [one, two, waiting] {
+            assert_eq!(answer(&answers).unwrap_err().code, ErrorCode::Ai);
+        }
+        w.nothing_starts();
+        assert!(ai.ready().is_err(), "an old handle asks no more");
+    };
+    stopped(&|| {
+        w.turn("writer", false).unwrap();
+    });
+    stopped(&|| {
+        w.call("module_data_remove", json!({"id": "writer"}));
+    });
+    stopped(&|| {
+        let boom = json!({"module": "writer", "name": "boom", "input": null});
+        w.refuse("module_query", boom);
+    });
+    assert_eq!(
+        w.status(&id),
+        "untested",
+        "stopping is not the connection's fault"
+    );
+}
+
+#[test]
+fn turning_ai_off_for_a_module_stops_its_request() {
+    let (w, _) = World::writing();
+    let (_stop, answers) = w.ask("A long one.");
+    w.started();
+    let off = json!({"module": "writer", "choice": {"use": "off"}});
+    w.call("ai_module_set", off);
+    assert_eq!(reason(&answers), "Stopped.");
+}
+
+#[test]
+fn quitting_ends_every_request_before_it_returns() {
+    let (w, _) = World::writing();
+    let (_, one) = w.ask("one");
+    w.started();
+    let ai = w.ctx().ai();
+    w.engine.shutdown();
+    one.try_recv().unwrap().unwrap_err();
+    assert!(ai.ask(AiRequest::new("Write.", "late"), drop).is_err());
+}
+
+#[test]
+fn removing_or_moving_a_connection_stops_its_requests() {
+    let (w, id) = World::writing();
+    let (_, answers) = w.ask("one");
+    w.started();
+    w.save(edit(
+        &id,
+        draft("Home server", "https://new.example.com/v1", Some(KEY)),
+    ));
+    answer(&answers).unwrap_err();
+    let (_, answers) = w.ask("two");
+    w.started();
+    w.call("ai_connection_remove", json!({ "id": id }));
+    answer(&answers).unwrap_err();
+}
+
+#[test]
+fn a_test_runs_on_its_own_and_only_once() {
+    let w = world();
+    let id = w.add("Home server");
+    let view = w.call("ai_connection_test", json!({ "id": id }));
+    assert_eq!(
+        view["connections"][0]["status"],
+        json!({"state": "testing"})
+    );
+    let run = w.started();
+    w.call("ai_connection_test", json!({ "id": id }));
+    w.nothing_starts();
+    assert_eq!(run.request.prompt, "Reply with the single word: ready");
+    assert_eq!(run.request.time_limit, Duration::from_mins(1));
+    let folder = w.dir.path().join("ai").join("work");
+    assert_eq!(run.request.folder.as_deref(), Some(folder.as_path()));
+    assert!(folder.is_dir());
+    assert!(matches!(run.target, AiTarget::Endpoint { .. }));
+
+    w.changes.try_iter().for_each(drop);
+    reply(&run, Reply::Answer("ready"));
+    w.changes.recv_timeout(WAIT).unwrap();
+    assert_eq!(w.status(&id), "working");
+    assert_eq!(
+        w.activity(),
+        entries(&[("AI connection added", "Home server")])
+    );
+
+    for (said, why) in [
+        (Reply::Answer("  "), "It gave an empty answer."),
+        (Reply::Fail("The key was refused."), "The key was refused."),
+    ] {
+        w.call("ai_connection_test", json!({ "id": id }));
+        reply(&w.started(), said);
+        assert_eq!(w.until(&id, "failed")["reason"], why);
+    }
+    // Saving starts again from untested.
+    w.save(edit(&id, draft("Renamed", ADDRESS, None)));
+    assert_eq!(w.status(&id), "untested");
+}
+
+#[test]
+fn a_test_of_what_has_since_changed_is_dropped() {
+    let w = world();
+    let id = w.add("Home server");
+    w.call("ai_connection_test", json!({ "id": id }));
+    let old = w.started();
+    w.save(edit(&id, draft("Renamed", ADDRESS, None)));
+    old.reply.send(Reply::Answer("ready")).ok();
+    assert_eq!(w.status(&id), "untested");
+    w.call("ai_connection_test", json!({ "id": id }));
+    w.started();
+    w.call("ai_connection_remove", json!({ "id": id }));
+    assert_eq!(w.view()["connections"], json!([]));
+}
+
+#[test]
+fn tests_wait_in_the_same_line() {
+    let (w, id) = World::writing();
+    let (_, one) = w.ask("one");
+    let first = w.started();
+    w.ask("two");
+    w.started();
+    w.call("ai_connection_test", json!({ "id": id }));
+    w.nothing_starts();
+    assert_eq!(w.status(&id), "testing");
+    reply(&first, Reply::Answer("yes"));
+    answer(&one).unwrap();
+    assert_eq!(w.started().request.time_limit, Duration::from_mins(1));
+}
+
+#[test]
+fn found_tools_come_from_the_host() {
+    let w = world();
+    assert_eq!(
+        w.call("ai_found", Value::Null),
+        json!([{"tool": "codex", "signedIn": true}])
+    );
+}

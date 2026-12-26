@@ -18,6 +18,12 @@ export type MailDetail = {
 	neutral: string,
 	warm: string,
 } | null,
+	writing: { state: "off" } | { state: "ready" } | { state: "busy" } | { state: "failed"; reason: string },
+	written: {
+	number: number,
+	tone: "brief" | "neutral" | "warm",
+	text: string,
+} | null,
 };
 
 export type MailIdInput = {
@@ -56,6 +62,11 @@ export type SendInput = {
 	body: string,
 };
 
+export type WriteReplyInput = {
+	id: string,
+	tone: "brief" | "neutral" | "warm",
+};
+
 /** `module_query` names, inputs and results. */
 export type MailQueries = {
 	list: { input: MailListInput; result: MailList };
@@ -68,6 +79,8 @@ export type MailActs = {
 	archive: { input: MailIdInput };
 	no_reply_needed: { input: MailIdInput };
 	send: { input: SendInput };
+	write_reply: { input: WriteReplyInput };
+	stop_writing: { input: MailIdInput };
 };
 
-export const CONTRACT = "360970b3a06b";
+export const CONTRACT = "bf30573b9d2c";

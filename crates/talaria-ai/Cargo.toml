@@ -1,0 +1,22 @@
+[package]
+name = "talaria-ai"
+description = "Reaches AI: command-line tools and OpenAI-compatible endpoints. No Tauri."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+talaria-core.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+nix.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

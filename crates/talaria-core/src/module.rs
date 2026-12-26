@@ -6,8 +6,8 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::{
-    AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue, SettingValues,
-    WaitingItem,
+    Ai, AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue,
+    SettingValues, WaitingItem,
 };
 
 /// A capability a module needs from the device.
@@ -45,6 +45,7 @@ pub struct ModuleContext {
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
     pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
+    pub(crate) ai: Ai,
 }
 
 impl ModuleContext {
@@ -67,6 +68,11 @@ impl ModuleContext {
     /// recorded by the engine and must not be recorded here.
     pub fn record(&self, note: Note) -> Result<(), AppError> {
         (self.record)(note)
+    }
+
+    /// The way to AI, for as long as the module runs.
+    pub fn ai(&self) -> Ai {
+        self.ai.clone()
     }
 }
 

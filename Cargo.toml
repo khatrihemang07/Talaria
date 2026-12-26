@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
+members = ["crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.95"
 license = "UNLICENSED"
@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 talaria-core = { path = "crates/talaria-core" }
+talaria-ai = { path = "crates/talaria-ai" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 toml = "=1.1.8"
@@ -34,6 +35,10 @@ ring = { version = "=0.17.14", default-features = false }
 # Pairing: turns the code into a key without sending it.
 spake2 = { version = "=0.4.0", features = ["std"] }
 subtle = "=2.6.1"
+# Asking OpenAI-compatible endpoints (crates/talaria-ai).
+ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
+# Signalling a tool's process group and finding the login shell without unsafe (talaria-ai).
+nix = { version = "=0.31.4", default-features = false, features = ["signal", "user"] }
 base64 = "=0.23.1"
 if-addrs = "=0.15.0"
 qrcode = { version = "=0.14.1", default-features = false }

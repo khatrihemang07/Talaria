@@ -8,6 +8,7 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 |---|---|
 | `crates/talaria-core` | `Engine`, the `Module` contract, settings store, Activity, API dispatch. No Tauri. |
 | `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
+| `crates/talaria-ai` | Reaches AI for the engine: the command-line tools, OpenAI-compatible endpoints and saved API keys. |
 | `crates/talaria-sandbox` | Four sample modules and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
 | `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
@@ -68,6 +69,14 @@ The app targets SDK 36 and reaches the Mac over the home network without asking.
 2. Ask for it at run time, before the first connection to a home address or `.local` name, at pairing.
 3. Design the refusal: say what cannot be reached and how to allow it. Check on a real phone whether the Tailscale address still works without it.
 4. Check pairing, reconnecting after a change of network, and an update of an already paired phone.
+
+## AI
+
+Connections, the default and each module's choice belong to the engine and live in the `[ai]` table of the settings file. Core only knows the `AiRunner` trait; `talaria-ai` implements it and the host passes it in with `Engine::with_ai`.
+
+A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests run at a time, and turning a module off stops its own.
+
+Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Command-line tools run with full access: read ADR 0004 before giving one text written by someone else.
 
 ## Platforms
 

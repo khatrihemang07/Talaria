@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::activity::Filter;
-use crate::{AppError, Caller, Engine, ErrorCode, SettingValue, UndoToken};
+use crate::{AiChoice, AiDraft, AppError, Caller, Engine, ErrorCode, SettingValue, UndoToken};
 
 /// Every method with its parameters and result, as TypeScript.
 pub const METHODS: &[(&str, &str, &str)] = &[
@@ -55,6 +55,22 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ("device_pair_cancel", "null", "DevicesView"),
     ("device_remove", "{ id: string }", "DevicesView"),
     ("browser_access_set", "{ enabled: boolean }", "DevicesView"),
+    ("ai_view", "null", "AiView"),
+    ("ai_found", "null", "AiFound[]"),
+    (
+        "ai_models",
+        "{ address: string; key: string | null; id: string | null }",
+        "string[]",
+    ),
+    ("ai_connection_save", "{ draft: AiDraft }", "AiView"),
+    ("ai_connection_remove", "{ id: string }", "Outcome"),
+    ("ai_connection_test", "{ id: string }", "AiView"),
+    ("ai_default_set", "{ id: string }", "AiView"),
+    (
+        "ai_module_set",
+        "{ module: string; choice: AiChoice }",
+        "AiView",
+    ),
 ];
 
 /// The methods of [`METHODS`] that only the link can answer.
@@ -119,6 +135,27 @@ struct Page {
     module: Option<String>,
     device: Option<String>,
     words: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Models {
+    address: String,
+    key: Option<String>,
+    id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveConnection {
+    draft: AiDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetModuleAi {
+    module: String,
+    choice: AiChoice,
 }
 
 /// Reads a call's parameters or a module's input; `null` counts as empty.
@@ -198,6 +235,39 @@ pub fn dispatch(
             ErrorCode::Prerequisite,
             "Devices are not available here.",
         )),
+        _ => ai(engine, caller, method, params),
+    }
+}
+
+/// The `ai_*` methods, and the answer for a method there is none of.
+fn ai(engine: &Engine, caller: &Caller, method: &str, params: Value) -> Result<Value, AppError> {
+    match method {
+        "ai_view" => read::<NoParams>(params).and_then(|_| reply(engine.ai_view())),
+        "ai_found" => read::<NoParams>(params).and_then(|_| reply(engine.ai_found()?)),
+        "ai_models" => {
+            let p: Models = read(params)?;
+            reply(engine.ai_models(&p.address, p.key.as_deref(), p.id.as_deref())?)
+        }
+        "ai_connection_save" => {
+            let p: SaveConnection = read(params)?;
+            reply(engine.ai_connection_save(caller, &p.draft)?)
+        }
+        "ai_connection_remove" => {
+            let p: Id = read(params)?;
+            reply(engine.ai_connection_remove(caller, &p.id)?)
+        }
+        "ai_connection_test" => {
+            let p: Id = read(params)?;
+            reply(engine.ai_connection_test(&p.id)?)
+        }
+        "ai_default_set" => {
+            let p: Id = read(params)?;
+            reply(engine.ai_default_set(caller, &p.id)?)
+        }
+        "ai_module_set" => {
+            let p: SetModuleAi = read(params)?;
+            reply(engine.ai_module_set(caller, &p.module, &p.choice)?)
+        }
         _ => Err(AppError::not_found(format!(
             "There is no method called {method}."
         ))),

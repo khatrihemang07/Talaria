@@ -1,0 +1,87 @@
+//! How a module asks AI.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use super::hub::{Hub, Job, Runs};
+use super::runner::{AiAnswer, AiRequest, AiStop};
+use super::store::{Book, Saved};
+use super::types::AiTarget;
+use crate::AppError;
+use crate::engine::lock;
+
+/// A module's way to AI, from [`crate::ModuleContext::ai`]. Clones share it, and it is good
+/// until the module stops.
+///
+/// Which connection is used follows the user's choice for the module at the moment of asking. A
+/// request never moves to another connection when it fails.
+#[derive(Clone)]
+pub struct Ai {
+    pub(crate) hub: Arc<Hub>,
+    pub(crate) module: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) folder: PathBuf,
+    pub(crate) session: u64,
+}
+
+impl Ai {
+    /// Whether a request would have somewhere to go.
+    ///
+    /// # Errors
+    /// `Prerequisite`, saying what to do, when AI is off for the module or there is no connection;
+    /// `Validation` when the module has stopped.
+    pub fn ready(&self) -> Result<(), AppError> {
+        self.resolve(&self.hub.runs()).map(drop)
+    }
+
+    /// Asks, and returns at once. It is safe to call while the module's own lock is held, such as
+    /// during [`crate::Module::act`].
+    ///
+    /// At most two requests run at a time over the whole of Talaria; the rest wait their turn, and
+    /// the time limit starts when the turn does.
+    ///
+    /// `done` is called exactly once, on another thread, with no engine lock held: with the answer,
+    /// or with the reason there is none, also when the request was stopped. It can therefore be
+    /// called after the module has stopped. There it can update state the module shares with it and
+    /// call [`crate::ModuleContext::changed`].
+    ///
+    /// The request is stopped through the returned [`AiStop`], or when the module stops.
+    ///
+    /// # Errors
+    /// As [`Self::ready`], or when the request cannot be started. `done` is then never called.
+    pub fn ask(
+        &self,
+        mut request: AiRequest,
+        done: impl FnOnce(Result<AiAnswer, AppError>) + Send + 'static,
+    ) -> Result<AiStop, AppError> {
+        request.folder.get_or_insert_with(|| self.folder.clone());
+        let mut runs = self.hub.runs();
+        let (connection, target) = self.resolve(&runs)?;
+        let generation = runs.generation(&connection);
+        let (hub, id) = (self.hub.clone(), connection.clone());
+        let job = Job {
+            module: Some(self.module),
+            connection,
+            target,
+            request,
+        };
+        self.hub.submit(&mut runs, job, move |result, stop| {
+            hub.report(&id, generation, &result, stop);
+            done(result);
+        })
+    }
+
+    fn resolve(&self, runs: &Runs) -> Result<(String, AiTarget), AppError> {
+        if runs.closed || !runs.runs_module(self.module, self.session) {
+            return Err(AppError::validation(format!(
+                "{} is turned off.",
+                self.name
+            )));
+        }
+        let store = lock(&self.hub.store);
+        let book = Book::read(&store);
+        let Saved { id, target, .. } = book.resolve(self.module, self.name)?;
+        runs.settled(id)?;
+        Ok((id.clone(), target.clone()))
+    }
+}

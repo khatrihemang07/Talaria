@@ -5,9 +5,9 @@
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
   import { ApiError } from '../lib/client/client';
   import { messageOf, useApp } from '../shell/store.svelte';
-  import { moduleRow, removeRow } from '../shell/setting-names';
+  import { moduleRow, removeRow, SETTING } from '../shell/setting-names';
   import { grow } from '../shell/grow';
-  import { blocked, prerequisiteLine } from './modules';
+  import { blocked, needsAi, prerequisiteLine } from './modules';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
@@ -119,6 +119,7 @@
       {/snippet}
     </Row>
     <p class="sub">{prerequisiteLine(info)}</p>
+    {#if needsAi(info)}<div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>{/if}
     {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
   </div>
   {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}

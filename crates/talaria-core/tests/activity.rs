@@ -104,6 +104,7 @@ impl Module for Fake {
                     "Something is missing.",
                 ));
             }
+            "no_ai" => return Err(AppError::new(ErrorCode::Ai, "AI is resting.")),
             "break" => return Err(AppError::new(ErrorCode::Io, "The disk is asleep.")),
             "spill" => return Err(AppError::io("The disk is full.", "zebra-detail")),
             "panic" => panic!("kaboom"),
@@ -356,6 +357,17 @@ fn a_refused_change_leaves_no_entry() {
     let refused = run(&engine, &here, "devices_list", Value::Null).unwrap_err();
     assert_eq!(refused.code, ErrorCode::Prerequisite);
     assert_eq!(refused.message, "Devices are not available here.");
+}
+
+#[test]
+fn a_failure_of_ai_is_kept_but_is_not_the_modules() {
+    let probe = Probe::default();
+    let (_dir, engine) = ready(&probe);
+    let here = Caller::here(&engine);
+    let failed = act(&engine, &here, "no_ai").unwrap_err();
+    assert_eq!(failed.code, ErrorCode::Ai);
+    assert_eq!(lines(&engine), ["No ai | AI is resting. | failed"]);
+    act(&engine, &here, "add").unwrap();
 }
 
 #[test]

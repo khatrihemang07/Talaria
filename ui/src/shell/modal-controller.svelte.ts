@@ -285,6 +285,6 @@ export class ModalController {
         focusRow(rowFor(key, list));
       }
     };
-    this.app.toasts.show(message, token ? () => void reverse() : undefined);
+    if (!action.quiet) this.app.toasts.show(message, token ? () => void reverse() : undefined);
   }
 }

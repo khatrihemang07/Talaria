@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { keepCaretVisible, scrollerOf } from './caret';
 
 /** A textarea as tall as what is in it, with the caret kept in sight as it grows. */
@@ -27,7 +28,11 @@ export function grow(node: HTMLTextAreaElement, _value?: string) {
   if (scroller) room?.observe(scroller);
 
   return {
-    update: resize,
+    update(value?: string) {
+      // The new text may not be in the field yet, and it is the text that is measured.
+      if (value === undefined || value === node.value) resize();
+      else void tick().then(resize);
+    },
     destroy() {
       node.removeEventListener('input', resize);
       for (const name of events) node.removeEventListener(name, soon);

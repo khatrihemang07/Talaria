@@ -1,0 +1,149 @@
+/* Settings, AI: connections, the form for one, and each module's choice. */
+.conn {
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.group > .conn + .conn {
+  border-top: 1px solid var(--line);
+}
+/*
+ * The buttons go under the words where the two cannot share a line. The words' width is in ems, so
+ * large text moves the buttons down instead of squeezing an address.
+ */
+.ch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.ch > .l {
+  flex: 1 1 22em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A disabled quiet button stays quiet. */
+.ch .btn.plain:disabled {
+  background: none;
+}
+.mark-default {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--at);
+  margin-left: 8px;
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* A long reason or name never widens the form. */
+.form .err,
+.conn .err {
+  overflow-wrap: anywhere;
+}
+.form small {
+  display: block;
+  font-size: 13px;
+  color: var(--text2);
+  margin-top: 6px;
+}
+.form .seg {
+  flex-wrap: wrap;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.check input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+@media (pointer: coarse) {
+  .check {
+    min-height: 44px;
+  }
+}
+/* What an endpoint offers, one press each. */
+.offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.offers .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Removing is not one of the form's two answers, so it stands apart from them. */
+.form .apart {
+  margin-left: auto;
+}
+/* Stays reachable by keyboard while it works, and looks as a disabled button does. */
+.btn[aria-disabled="true"] {
+  background: var(--chip);
+  color: var(--text2);
+  cursor: default;
+}
+.group.marked,
+.group > .marked {
+  background: var(--tint);
+  box-shadow: 0 0 0 8px var(--tint);
+}
+.add {
+  padding: 8px 0;
+}
+.said {
+  padding: 4px 0;
+}
+div.need {
+  margin-top: 8px;
+}
+/*
+ * A choice goes under its module's name, all of it, when large text leaves no room beside it.
+ * The name takes the spare width while they share a line, so the choice only grows once alone.
+ * "Saved" comes before the choice, which keeps the right edge.
+ */
+.pm .set {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.pm .set .l {
+  flex: 999 1 8em;
+}
+.pm .set .saved {
+  order: 1;
+}
+.pm select.field {
+  order: 2;
+  flex: 1 1 13em;
+  min-width: 0;
+  max-width: 100%;
+}
+/* On a phone it always has its own line, so long names can be read. */
+body.is-phone .pm .set:not(.col):not(.mrow) .l {
+  min-width: 120px;
+}
+body.is-phone .pm .set > select.field {
+  flex: 1 1 100%;
+}
+/* A module waiting for AI: the way there, on its own line under the words. */
+.mrow:has(> .need) {
+  flex-wrap: wrap;
+}
+.mrow:has(> .need) > .mopen {
+  flex-basis: 0;
+}
+.mrow > .need {
+  flex-basis: 100%;
+  padding-left: 36px;
+}
+body.is-phone .set.mrow:has(> .need) {
+  flex-wrap: wrap;
+}

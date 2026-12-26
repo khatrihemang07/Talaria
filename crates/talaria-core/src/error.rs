@@ -21,6 +21,8 @@ pub enum ErrorCode {
     Unreachable,
     /// This device is not paired with the engine.
     NotPaired,
+    /// AI could not be reached or did not answer. The module that asked is still healthy.
+    Ai,
     /// A change was asked for and whether it was made is not known.
     Unconfirmed,
 }
@@ -64,12 +66,18 @@ impl AppError {
         }
     }
 
-    /// Whether the caller is at fault, so the module that returned it is still healthy.
+    /// Whether the caller is at fault: nothing happened, and it may be asked again.
     pub(crate) fn is_callers(&self) -> bool {
         matches!(
             self.code,
             ErrorCode::Validation | ErrorCode::NotFound | ErrorCode::Prerequisite
         )
+    }
+
+    /// Whether the module that returned it is still healthy. A failure of AI is a failure, but not
+    /// the module's.
+    pub(crate) fn spares_module(&self) -> bool {
+        self.is_callers() || self.code == ErrorCode::Ai
     }
 }
 

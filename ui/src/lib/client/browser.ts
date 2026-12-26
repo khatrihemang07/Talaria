@@ -20,6 +20,9 @@ export const READS = [
   'module_query',
   'activity_page',
   'devices_list',
+  'ai_view',
+  'ai_found',
+  'ai_models',
 ];
 const READ_WAIT = 10_000;
 /** How long one go at a change is waited for before it is asked again. */

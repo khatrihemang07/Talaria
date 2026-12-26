@@ -4,6 +4,11 @@
 //! lock only briefly inside it; neither is held while calling a module or the change listener, nor
 //! while taking the other. A change is stored in Activity before the module's lock is taken, so
 //! waiting for the same request number holds no lock, and is completed while it is held.
+//!
+//! AI has two locks of its own. The runs lock (`ai/hub.rs`) is taken after a module's lock and
+//! before the state lock. The AI edit lock is taken before both, holds no module's lock, and lets
+//! one change to the connections happen at a time. A request to AI runs on its own thread with no
+//! lock held, and so does what is done with its answer.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -13,13 +18,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::Value;
 
 use crate::activity::{Filter, Log};
+use crate::ai::{self, Ai, Hub, NoAi};
 use crate::contracts;
 use crate::settings::Store;
 use crate::slot::{Listener, Running, Signal, Slot};
 use crate::{
-    ActivityPage, AppError, Caller, CoreSettings, EngineInfo, EngineStatus, ErrorCode, Fresh,
-    HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note, Now,
-    Platform, Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue,
+    ActivityPage, AiRunner, AppError, Caller, CoreSettings, EngineInfo, EngineStatus, ErrorCode,
+    Fresh, HomeView, Manifest, Module, ModuleContext, ModuleFigures, ModuleInfo, ModuleState, Note,
+    Now, Platform, Prerequisite, PrerequisiteDef, SettingControl, SettingDef, SettingValue,
     SettingValues,
 };
 
@@ -55,6 +61,7 @@ pub struct Engine {
     pub(crate) log: Arc<Log>,
     pub(crate) slots: Vec<Slot>,
     listener: Arc<Listener>,
+    pub(crate) ai: Arc<Hub>,
     first_launch: bool,
 }
 
@@ -64,20 +71,33 @@ pub(crate) fn lock(store: &Mutex<Store>) -> MutexGuard<'_, Store> {
 
 impl Engine {
     /// Opens the data folder and starts the modules that were on.
-    /// `modules` is the registry: its order is the order shown.
+    /// `modules` is the registry: its order is the order shown. It offers no AI.
     pub fn new(
         data_dir: impl Into<PathBuf>,
         modules: Vec<Box<dyn Module>>,
         device: Device,
     ) -> Result<Self, AppError> {
+        Self::with_ai(data_dir, modules, device, Arc::new(NoAi))
+    }
+
+    /// As [`Self::new`], reaching AI through `runner`.
+    pub fn with_ai(
+        data_dir: impl Into<PathBuf>,
+        modules: Vec<Box<dyn Module>>,
+        device: Device,
+        runner: Arc<dyn AiRunner>,
+    ) -> Result<Self, AppError> {
         let data_dir = data_dir.into();
         let manifests: Vec<_> = modules.into_iter().map(|m| (m.manifest(), m)).collect();
-        let sections: Vec<_> = std::iter::once("core")
+        let sections: Vec<_> = ["core", "ai"]
+            .into_iter()
             .chain(manifests.iter().map(|(m, _)| m.id))
             .collect();
         let store = Store::open(&data_dir, &sections)?;
         let first_launch = store.first_launch;
         let listener = Arc::new(Listener::new());
+        let store = Arc::new(Mutex::new(store));
+        let hub = Arc::new(Hub::new(runner, store.clone(), listener.clone()));
         let slots = manifests
             .into_iter()
             .map(|(manifest, module)| Slot {
@@ -90,6 +110,7 @@ impl Engine {
                     listener: listener.clone(),
                     ..Signal::default()
                 }),
+                ai: hub.clone(),
             })
             .collect();
         let log = Arc::new(Log::open(&data_dir));
@@ -97,9 +118,10 @@ impl Engine {
             log,
             data_dir,
             device: Arc::new(device),
-            store: Arc::new(Mutex::new(store)),
+            store,
             slots,
             listener,
+            ai: hub,
             first_launch,
         };
         for slot in engine.slots.iter().filter(|_| engine.device.can_be_engine) {
@@ -132,8 +154,9 @@ impl Engine {
         self.first_launch
     }
 
-    /// Stops every running module, at quit.
+    /// Stops every running module and request to AI, at quit.
     pub fn shutdown(&self) {
+        self.ai.close();
         for slot in &self.slots {
             slot.with(|running| {
                 if running.state == ModuleState::On {
@@ -143,23 +166,32 @@ impl Engine {
                 }
             });
         }
+        self.ai.finish();
     }
 
-    fn prerequisites(&self, defs: &[PrerequisiteDef]) -> Vec<Prerequisite> {
+    fn prerequisites(&self, defs: &[PrerequisiteDef], module: Option<&str>) -> Vec<Prerequisite> {
         defs.iter()
             .map(|r| Prerequisite {
                 id: r.id.into(),
                 label: r.label.into(),
-                met: self.device.capabilities.contains(r.id),
+                met: self.meets(r.id, module),
             })
             .collect()
     }
 
-    pub(crate) fn unmet(&self, manifest: &Manifest) -> Option<String> {
-        let missing = manifest
-            .prerequisites
-            .iter()
-            .find(|r| !self.device.capabilities.contains(r.id))?;
+    /// Whether the device has `id`, or `module` has an AI connection when that is what it is.
+    fn meets(&self, id: &str, module: Option<&str>) -> bool {
+        self.device.capabilities.contains(id)
+            || (id == ai::PREREQUISITE
+                && module.is_some_and(|module| ai::usable(&lock(&self.store), module)))
+    }
+
+    /// Why a module cannot be turned on. `starting` is for one already on, which losing its AI
+    /// connection does not turn off.
+    pub(crate) fn unmet(&self, manifest: &Manifest, starting: bool) -> Option<String> {
+        let missing = manifest.prerequisites.iter().find(|r| {
+            !(self.meets(r.id, Some(manifest.id)) || starting && r.id == ai::PREREQUISITE)
+        })?;
         let mut label = missing.label.chars();
         let first = label
             .next()
@@ -177,7 +209,7 @@ impl Engine {
     }
 
     pub(crate) fn start(&self, slot: &Slot, running: &mut Running) {
-        if let Some(reason) = self.unmet(&slot.manifest) {
+        if let Some(reason) = self.unmet(&slot.manifest, true) {
             running.state = ModuleState::Failed { reason };
             return;
         }
@@ -196,8 +228,16 @@ impl Engine {
         let recorder = slot.signal.clone();
         let (id, defs) = (slot.manifest.id, slot.manifest.settings.clone());
         let signal = slot.signal.clone();
+        let ai = Ai {
+            hub: self.ai.clone(),
+            module: id,
+            name: slot.manifest.name,
+            folder: dir.clone(),
+            session: self.ai.begin_session(id),
+        };
         let ctx = ModuleContext {
             data_dir: dir,
+            ai,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
             changed: Arc::new(move || signal.raise()),
             record: Arc::new(move |note| {
@@ -227,7 +267,7 @@ impl Engine {
     /// About this engine.
     pub fn info(&self) -> EngineInfo {
         let missing: Vec<_> = self
-            .prerequisites(&self.device.engine_prerequisites)
+            .prerequisites(&self.device.engine_prerequisites, None)
             .into_iter()
             .filter(|p| !p.met)
             .collect();
@@ -279,7 +319,8 @@ impl Engine {
                 id: slot.manifest.id.into(),
                 name: slot.manifest.name.into(),
                 description: slot.manifest.description.into(),
-                prerequisites: self.prerequisites(&slot.manifest.prerequisites),
+                prerequisites: self
+                    .prerequisites(&slot.manifest.prerequisites, Some(slot.manifest.id)),
                 status: slot.lock().state.clone(),
                 settings: slot.manifest.settings.clone(),
                 contract: slot.manifest.contract.into(),

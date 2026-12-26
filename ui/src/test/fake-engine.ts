@@ -1,6 +1,11 @@
 /** An in-memory engine behind the same `call` API, with invented data. */
 import {
   type ActivityEntry,
+  type AiChoice,
+  type AiConnection,
+  type AiDraft,
+  type AiFound,
+  type AiView,
   type BrowserAccess,
   CONTRACT,
   type CoreSettings,
@@ -39,6 +44,8 @@ const message = (id: string, from: string, subject: string, draft: string | null
   body: [`Hello, this is ${from}.`],
   draft: draft ? { tone: 'neutral', brief: draft, neutral: draft, warm: draft } : null,
   needsReply: true,
+  writing: { state: 'off' },
+  written: null,
 });
 
 const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
@@ -80,6 +87,23 @@ export type FakeOptions = {
   refuses?: string;
   /** How long a new code lasts. */
   secondsLeft?: number;
+  /** AI connections; none, and no tools found, unless said. */
+  ai?: FakeAi;
+  /** Mail cannot be turned on until it has an AI connection. */
+  needsAi?: boolean;
+  /** Mail can ask AI for a reply. */
+  mailAi?: boolean;
+  /** The first mail comes with a sample draft in each tone. */
+  mailDraft?: boolean;
+};
+
+export type FakeAi = {
+  tools?: boolean;
+  found?: AiFound[];
+  connections?: (Partial<AiConnection> & Pick<AiConnection, 'id' | 'name' | 'target'>)[];
+  choices?: Record<string, AiChoice>;
+  /** What an endpoint answers when asked for its models; absent when it cannot be asked. */
+  models?: string[];
 };
 
 export const MAC = 'Sam’s MacBook';
@@ -199,14 +223,74 @@ export function fakeEngine(options: FakeOptions = {}) {
       ],
     },
   });
+  if (options.needsAi && mailInfo) {
+    mailInfo.status = { state: 'off' };
+    mailInfo.prerequisites = [{ id: 'ai_connection', label: 'An AI connection', met: false }];
+  }
+  let connections: AiConnection[] = (options.ai?.connections ?? []).map((c, i) => ({
+    hasKey: false,
+    status: { state: 'untested' },
+    isDefault: i === 0,
+    ...structuredClone(c),
+  }));
+  const choices: Record<string, AiChoice> = { ...options.ai?.choices };
+  let added = connections.length;
+  const refusals: Record<string, { code: string; message: string }> = {};
+  const aiView = (): AiView => ({
+    tools: options.ai?.tools ?? true,
+    connections,
+    modules: modules.map((m) => ({ module: m.id, choice: choices[m.id] ?? { use: 'default' } })),
+  });
+  const invalid = (text: string) => ({ code: 'validation', message: text, details: null });
+  const connection = (id: string) => {
+    const found = connections.find((c) => c.id === id);
+    if (!found) throw { code: 'not_found', message: 'No such connection.', details: null };
+    return found;
+  };
+  function saveConnection(draft: AiDraft) {
+    const before = draft.id ? connection(draft.id) : null;
+    const { target } = draft;
+    if (!draft.name.trim()) throw invalid('Give this connection a name.');
+    if (target.kind === 'endpoint' && !/^https?:\/\//.test(target.address))
+      throw invalid('Enter a full address starting with http:// or https://');
+    const moved =
+      before?.hasKey &&
+      before.target.kind === 'endpoint' &&
+      target.kind === 'endpoint' &&
+      before.target.address !== target.address;
+    if (moved && draft.key === null) throw invalid('Enter the key again for the new address.');
+    const next: AiConnection = {
+      id: before?.id ?? `c${++added}`,
+      name: draft.name,
+      target,
+      hasKey: target.kind === 'endpoint' && (draft.key === null ? !!before?.hasKey : !!draft.key),
+      status: { state: 'untested' },
+      isDefault: before?.isDefault ?? !connections.length,
+    };
+    connections = before
+      ? connections.map((c) => (c.id === next.id ? next : c))
+      : [...connections, next];
+    return aiView();
+  }
+  function removeConnection(id: string) {
+    const gone_ = connection(id);
+    connections = connections.filter((c) => c.id !== id);
+    for (const [module_, choice] of Object.entries(choices))
+      if (choice.use === 'connection' && choice.id === id) delete choices[module_];
+    const next = gone_.isDefault ? connections[0] : undefined;
+    if (next) next.isDefault = true;
+    const also = next ? ` ${next.name} is now the default.` : '';
+    return { message: `${gone_.name} removed.${also}`, undo: null };
+  }
   const stored: Record<string, string> = {};
   /** Calls waiting to be let through, by method. */
   const gates: { method: string; open: Promise<void> }[] = [];
   const messages = [
-    message('m1', 'Ada Vale', 'Lunch on Friday?', null),
+    message('m1', 'Ada Vale', 'Lunch on Friday?', options.mailDraft ? 'Sample words' : null),
     message('m2', 'Ben Orr', 'Draft contract', null),
     message('m3', 'Cleo Park', 'Walk on Sunday', null),
   ];
+  if (options.mailAi) for (const m of messages) m.writing = { state: 'ready' };
   const gone = new Set<string>();
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
@@ -348,6 +432,14 @@ export function fakeEngine(options: FakeOptions = {}) {
           return { message: `Mail to ${p.input.to} sent.`, undo: null };
         }
         const found = messages.find((m) => m.id === id)!;
+        if (p.name === 'write_reply') {
+          found.writing = { state: 'busy' };
+          return { message: `Writing a reply to ${found.from}.`, undo: null };
+        }
+        if (p.name === 'stop_writing') {
+          found.writing = { state: 'ready' };
+          return { message: 'Stopped writing.', undo: null };
+        }
         gone.add(found.id);
         history.push(() => gone.delete(found.id));
         const verb = p.name === 'reply' ? 'Reply sent to' : 'Archived';
@@ -415,6 +507,27 @@ export function fakeEngine(options: FakeOptions = {}) {
           ? { enabled: true, state: 'ready', address: 'https://sams-macbook.example.ts.net' }
           : { enabled: false, state: 'off', address: null };
         return devicesView();
+      case 'ai_view':
+        return aiView();
+      case 'ai_found':
+        return options.ai?.found ?? [];
+      case 'ai_models':
+        if (!options.ai?.models) throw invalid('Could not ask for the models.');
+        return options.ai.models;
+      case 'ai_connection_save':
+        return saveConnection((p as unknown as { draft: AiDraft }).draft);
+      case 'ai_connection_remove':
+        return removeConnection(p.id);
+      case 'ai_connection_test':
+        connection(p.id).status = { state: 'testing' };
+        return aiView();
+      case 'ai_default_set':
+        connection(p.id);
+        for (const c of connections) c.isDefault = c.id === p.id;
+        return aiView();
+      case 'ai_module_set':
+        choices[p.module] = (p as unknown as { choice: AiChoice }).choice;
+        return aiView();
       default:
         throw { code: 'not_found', message: `No method ${method}.`, details: null };
     }
@@ -459,6 +572,11 @@ export function fakeEngine(options: FakeOptions = {}) {
         const error = lost;
         await new Promise((r) => setTimeout(r, 30));
         throw error;
+      }
+      const refusal = refusals[method];
+      if (refusal) {
+        delete refusals[method];
+        throw { details: null, ...refusal };
       }
       const reply = structuredClone(answer(method, (params ?? {}) as Params));
       if (SAVED.includes(method)) {
@@ -533,6 +651,27 @@ export function fakeEngine(options: FakeOptions = {}) {
     remove() {
       become({ role: 'none', removed: true, engineName: MAC });
       changed();
+    },
+    /** A connection's test ends: it works, unless there is a reason it did not. */
+    tested(id: string, reason?: string) {
+      connection(id).status = reason ? { state: 'failed', reason } : { state: 'working' };
+      changed();
+    },
+    /** AI has written a reply to a mail. */
+    wrote(id: string, text: string, tone: 'brief' | 'neutral' | 'warm' = 'neutral') {
+      const m = messages.find((x) => x.id === id)!;
+      m.written = { number: (m.written?.number ?? 0) + 1, tone, text };
+      m.writing = { state: 'ready' };
+      changed();
+    },
+    /** Where writing a reply stands. */
+    writing(id: string, writing: Message['writing']) {
+      messages.find((m) => m.id === id)!.writing = writing;
+      changed();
+    },
+    /** The next `method` call is refused. */
+    refuse(method: string, message: string, code = 'validation') {
+      refusals[method] = { code, message };
     },
     /** A change's answer is lost, and what is heard in the end. */
     lose(error: { code: string; message: string }) {
