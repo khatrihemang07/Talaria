@@ -50,10 +50,11 @@
           </button>
         {/each}
       </div>
-      <div class="set" style="padding:0;min-height:44px">
-        <span class="l">Follow the time of day</span>
-        <Switch label="Follow the time of day" checked={app.settings.scene === 'follow'} onchange={(v) => set(SETTING.light, { scene: v ? 'follow' : app.light })} />
-      </div>
+      <Row name="Follow the time of day" quiet>
+        {#snippet control()}
+          <Switch label="Follow the time of day" checked={app.settings.scene === 'follow'} onchange={(v) => set(SETTING.light, { scene: v ? 'follow' : app.light })} />
+        {/snippet}
+      </Row>
     {/snippet}
   </Row>
 </div>

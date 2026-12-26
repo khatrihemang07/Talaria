@@ -5,6 +5,7 @@
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
   import { messageOf, useApp } from '../shell/store.svelte';
   import { moduleRow, removeRow } from '../shell/setting-names';
+  import { grow } from '../shell/grow';
   import { blocked, prerequisiteLine } from './modules';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
@@ -111,7 +112,7 @@
                   {#each control_.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                 </select>
               {:else if control_.multiline}
-                <textarea class="field" rows="2" aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
+                <textarea class="field" rows="2" use:grow={String(valueOf(def))} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
               {:else}
                 <input class="field" aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
               {/if}

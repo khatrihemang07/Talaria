@@ -215,12 +215,12 @@ body.is-mini .foot .sample {
 .band {
   position: relative;
   flex: none;
-  height: 92px;
+  min-height: 92px;
   overflow: hidden;
   padding: 0 6px;
 }
 body.is-anim .band {
-  transition: height 0.24s var(--ease);
+  transition: min-height 0.24s var(--ease);
 }
 .scene {
   position: absolute;
@@ -266,7 +266,6 @@ body.is-narrow #col {
 }
 .bin {
   position: relative;
-  height: 100%;
 }
 .head {
   display: flex;

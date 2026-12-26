@@ -24,6 +24,11 @@
   let row = $state<HTMLElement>();
   let marked = $state(false);
 
+  function pressSwitch(event: MouseEvent) {
+    if ((event.target as Element).closest('button, input, select, textarea, a')) return;
+    row?.querySelector<HTMLElement>(':scope > [role="switch"]')?.click();
+  }
+
   // Arriving from search: show where the setting is.
   onMount(() => {
     if (app.settingsMark !== name) return;
@@ -38,7 +43,9 @@
   });
 </script>
 
-<div class="set" class:col={column} class:marked data-set={name} bind:this={row}>
+<!-- Pressing the row presses its switch, which stays the one control for keyboards and readers. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="set" class:col={column} class:marked data-set={name} bind:this={row} onclick={pressSwitch}>
   <div class="l">
     <b>{name}</b>
     {#if help}<small>{help}</small>{/if}

@@ -118,6 +118,8 @@ export type UiModule<Data = unknown> = {
   tint: Tint;
   /** Which of the chart colours 1 to 4 its figure's segments take, in order. */
   figureColours?: number[];
+  /** A waiting row's button label where there is little room. */
+  shortAction?: (label: string) => string;
   /** Read the module's data through `module_query`. */
   load(query: (name: string, input?: unknown) => Promise<unknown>): Promise<Data>;
   list(data: Data, filter: string): ListView;

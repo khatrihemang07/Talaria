@@ -7,7 +7,10 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - No font weight below 400. Nothing under 12px.
 - Hover changes colour only. Nothing moves, grows or appears.
 - Fixed bars never slice content: scrolled content fades out under the header (14px mask).
-- Touch targets are at least 44px at iPad and phone sizes.
+- Touch targets are at least 44px at iPad and phone sizes. A settings row with a switch is all target, with one control.
+- Large system text cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
+- The line being typed stays in view above a sheet's footer and the keyboard.
+- A change of layout (rotating, resizing) keeps what is open, its draft and the page beneath.
 - Body text contrast is at least 4.5:1; control outlines at least 3:1.
 - Plain cards and lists; no decoration beyond the landscape.
 
@@ -108,7 +111,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Settings | Two panes, 900 by 680 | Same | Full screen, panes push |
 | Toasts | Bottom left of the content | Same | Top |
 
-Header band: 92px on Home, 60px on a module, 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
+Header band: at least 92px on Home and 60px on a module, 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
 
 ## Platforms
 

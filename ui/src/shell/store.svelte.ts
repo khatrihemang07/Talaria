@@ -264,7 +264,7 @@ export class App {
     const name = this.nameOf(id);
     const status = this.info(id)?.status;
     if (status?.state === 'failed') this.toasts.show(`${name} could not start. ${status.reason}`);
-    else if (enabled) this.toasts.show(`${name} is on and in your sidebar.`);
+    else if (enabled) this.toasts.show(`${name} is on.`);
     else this.toasts.show(`${name} turned off.`, () => void this.setEnabled(id, true, true));
   }
 
@@ -443,7 +443,7 @@ export class App {
     return layer;
   }
 
-  close(layer: Layer | undefined = this.top) {
+  close(layer: Layer | undefined) {
     if (!layer || !this.layers.some((l) => l.id === layer.id)) return;
     this.layers = this.layers.filter((l) => l.id !== layer.id);
     if (layer.kind === 'item') this.modal.closed();

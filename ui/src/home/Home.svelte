@@ -23,8 +23,9 @@
   const open = (item: ItemRef) => app.modal.open(item);
 
   function rowAction(w: WaitingItem, first: boolean) {
+    const short = app.mode === 'phone' ? app.ui(w.item.module)?.shortAction?.(w.action) : undefined;
     return {
-      text: w.action,
+      text: short ?? w.action,
       label: `${w.action}: ${w.subtitle}`,
       primary: first,
       run: () => {

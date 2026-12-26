@@ -41,7 +41,8 @@
 
   const phone = $derived(app.mode === 'phone');
   const width = $derived(mainWidth || app.width);
-  const height = $derived(
+  /** The least the header is; large text makes it taller. */
+  const base = $derived(
     cleared
       ? Math.round((mainHeight || window.innerHeight) * 0.36)
       : home
@@ -52,6 +53,9 @@
   );
 
   let band = $state<HTMLElement>();
+  let grown = $state(0);
+  /** What the hills are drawn to: the header as it came out. */
+  const height = $derived(Math.max(base, grown));
   /** How far the words in the header reach, so the hills stay below them. */
   let words = $state(0);
   $effect(() => {
@@ -75,7 +79,7 @@
   );
 </script>
 
-<div class="band" class:module={!home} style="height:{height}px" bind:this={band} data-tauri-drag-region>
+<div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region>
   <Landscape {width} {height} {low} {high} {from} {phone} />
   <div class="bin" data-tauri-drag-region>
     <header class="head" data-tauri-drag-region>

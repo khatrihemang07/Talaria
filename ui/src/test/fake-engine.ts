@@ -45,6 +45,8 @@ export type FakeOptions = {
   failed?: { id: 'mail' | 'money'; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
+  /** The waiting rows' button label. */
+  action?: string;
 };
 
 export function fakeEngine(options: FakeOptions = {}) {
@@ -102,7 +104,7 @@ export function fakeEngine(options: FakeOptions = {}) {
               title: `Reply to ${m.from}`,
               subtitle: m.subject,
               since: '1 h',
-              action: 'Reply',
+              action: options.action ?? 'Reply',
               quickAct: null,
             }))
         : [],

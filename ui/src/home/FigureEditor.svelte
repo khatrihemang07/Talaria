@@ -22,12 +22,19 @@
 
 <div bind:this={root}>
   {#each ids as id, i (id)}
+    <!-- The switch is the control; a press elsewhere on the row is a pointer shortcut. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <div
       class="erow"
       class:over={over === id}
       role="group"
       aria-label={app.nameOf(id)}
       draggable="true"
+      onclick={(e) => {
+        // The name is part of the switch's target; the buttons keep their own.
+        if ((e.target as Element).closest('button')) return;
+        app.showFigure(id, app.settings.figuresHidden.includes(id));
+      }}
       ondragstart={(e) => {
         e.dataTransfer?.setData('text/plain', id);
         if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';

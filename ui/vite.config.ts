@@ -19,6 +19,8 @@ export default defineConfig(({ command, mode }) => {
     build: {
       target: ['safari15', 'chrome111'],
       sourcemap: false,
+      // An inlined font is a data: URL, which the content security policy refuses.
+      assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
       outDir: sandbox ? 'dist-sandbox' : 'dist',
     },
     test: {

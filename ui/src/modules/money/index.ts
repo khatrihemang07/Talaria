@@ -109,6 +109,7 @@ export const money = defineModule<MoneyData>({
   id: 'money',
   icon: 'money',
   tint: 'money',
+  shortAction: (label) => (label.startsWith('File as ') ? 'File' : label),
   emptyData: { month: '', limit: 0, spent: 0, categories: [], payments: [] },
   load,
   list(data, filter) {
