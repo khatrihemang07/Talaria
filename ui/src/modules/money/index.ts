@@ -142,5 +142,5 @@ export const money = defineModule<MoneyData>({
       hint: `${amount(t.amount)}, ${t.at}`,
       section: 'Payments',
     })),
-  newItems: [{ id: NEW, label: 'Add a payment' }],
+  newItems: [{ id: NEW, label: 'Add a payment', short: 'Add' }],
 });
