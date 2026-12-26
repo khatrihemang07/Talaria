@@ -25,6 +25,10 @@ A module implements `Module` and is registered in exactly one list. Modules neve
 
 `talaria_core::api::dispatch(engine, method, params)` is the whole API. The app reaches it through one Tauri command, `call`. The sandbox dev server reaches it through `POST /call` on 127.0.0.1. TypeScript types are generated from the Rust types; a test fails when they are stale.
 
+## Platforms
+
+The same app is built for macOS and Android. The Mac can be the engine. A phone cannot, so the production Android app is a companion: until connecting to an engine is built, it reports `no_engine`, opens normally, and explains what is missing. Module calls then return `prerequisite`. The Sandbox app runs its sample modules on the device itself on every platform, so the full interface can be used on a phone.
+
 Every error crossing the API is `{ code, message, details? }`. `message` is written for the user.
 
 ## Interface

@@ -51,7 +51,9 @@ export type EngineInfo = {
   version: string;
   sandbox: boolean;
   deviceName: string;
-  status: { state: "ready" } | { state: "missing"; prerequisites: Prerequisite[] };
+  platform: "macos" | "android" | "other";
+  /** `no_engine`: this device cannot be the engine and is not connected to one, as on a phone. */
+  status: { state: "ready" } | { state: "missing"; prerequisites: Prerequisite[] } | { state: "no_engine" };
   dataFolder: string;
   /** Set when something was recovered at launch, such as an unreadable settings file. */
   notice: string | null;
