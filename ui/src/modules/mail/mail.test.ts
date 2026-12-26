@@ -353,6 +353,18 @@ describe('replying', () => {
     );
   });
 
+  it('keeps the words when the engine says who it goes to has changed', async () => {
+    const app = await inMail({ mail: { threads: [interview()] } });
+    const field = await writing(app);
+    await app.user.type(field(), 'Tuesday works');
+    await settle();
+    const changed = 'This conversation has changed. Check who the reply goes to, then send again.';
+    app.engine.refuse('module_act', changed);
+    await app.user.click(pane().getByRole('button', { name: 'Send reply' }));
+    await waitFor(() => expect(pane().getByRole('alert').textContent).toBe(changed));
+    expect(field().value).toBe('Tuesday works');
+  });
+
   it('offers no switch where there is nobody else', async () => {
     const app = await inMail();
     await open(app);
