@@ -2,18 +2,20 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use talaria_core::{CoreSettings, Theme};
-use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry};
 
 use crate::placement::{self, Rect};
 use crate::{SANDBOX, theme};
 
 const SIZE: (f64, f64) = (1200.0, 780.0);
-/// The Sandbox narrows to a phone's width to try the phone layout.
-const MIN: (f64, f64) = (if SANDBOX { 360.0 } else { 720.0 }, 560.0);
+const MIN: (f64, f64) = (720.0, 560.0);
+/// A page that never says it is ready is shown anyway, so the app is never invisible.
+const PATIENCE: Duration = Duration::from_millis(1500);
 const FILE: &str = "window.json";
 
 /// The last normal (not full screen, not minimised) place of the window.
@@ -133,26 +135,8 @@ pub fn window<'a>(
         .min_inner_size(MIN.0, MIN.1)
         .theme(native_theme(settings.theme))
         .background_color(if dark { theme::DARK } else { theme::LIGHT })
-        // Shown once the page is there, so there is no blank flash.
-        .visible(false)
-        .on_page_load(|window, payload| {
-            if payload.event() == PageLoadEvent::Finished
-                && !window.is_visible().unwrap_or(false)
-            {
-                paint(&window);
-                if let Err(e) = window.show().and_then(|()| window.set_focus()) {
-                    eprintln!("could not show the window: {e}");
-                }
-                #[cfg(target_os = "macos")]
-                super::lights::place(
-                    &window,
-                    window
-                        .state::<std::sync::Arc<talaria_core::Engine>>()
-                        .settings()
-                        .sidebar_collapsed,
-                );
-            }
-        });
+        // Hidden until the interface has painted its first frame: see `reveal`.
+        .visible(false);
     #[cfg(target_os = "macos")]
     {
         builder = builder
@@ -164,6 +148,45 @@ pub fn window<'a>(
         None => builder.inner_size(SIZE.0, SIZE.1).center(),
     };
     builder
+}
+
+/// Whether the window has been shown since launch.
+#[derive(Default)]
+pub struct Revealed(AtomicBool);
+
+/// Notes that the window has been shown, and says whether that is news.
+pub fn mark_revealed(app: &AppHandle) -> bool {
+    !app.state::<Revealed>().0.swap(true, Ordering::SeqCst)
+}
+
+/// Shows the window the first time; later calls leave a window the user has closed alone.
+pub fn reveal(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if !mark_revealed(app) {
+        return;
+    }
+    if let Err(e) = window.show().and_then(|()| window.set_focus()) {
+        eprintln!("could not show the window: {e}");
+    }
+    #[cfg(target_os = "macos")]
+    super::lights::place(
+        &window,
+        app.state::<std::sync::Arc<talaria_core::Engine>>()
+            .settings()
+            .sidebar_collapsed,
+    );
+}
+
+/// Colours the still hidden window from the theme it resolved to, and starts the fallback.
+pub fn built(window: &WebviewWindow) {
+    paint(window);
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(PATIENCE);
+        reveal(&app);
+    });
 }
 
 /// Window events: remember the place, hide instead of closing, keep the traffic lights put.

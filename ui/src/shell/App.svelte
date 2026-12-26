@@ -57,6 +57,12 @@
     announceTheme(app.theme);
   });
 
+  // The app keeps its window hidden until there is something true to show. A timer, not a
+  // frame callback: a hidden window draws no frames.
+  $effect(() => {
+    if (!app.loading || app.error) setTimeout(() => client.shown());
+  });
+
   const back = backHistory(app);
   $effect(() => {
     if (app.canGoBack) untrack(back.hold);

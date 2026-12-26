@@ -45,6 +45,16 @@ async fn call(
     })?
 }
 
+/// The interface has painted its first frame.
+#[tauri::command]
+fn ready(app: tauri::AppHandle) {
+    #[cfg(desktop)]
+    desktop::reveal(&app);
+    // Android shows its own window.
+    #[cfg(not(desktop))]
+    let _ = app;
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let data_dir = app.path().app_data_dir()?;
     #[cfg(target_os = "android")]
@@ -60,7 +70,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     let window = window.initialization_script(ANDROID_BRIDGE);
     #[cfg(desktop)]
     let window = desktop::window(app.handle(), window, &settings);
-    window.build()?;
+    let window = window.build()?;
+    #[cfg(desktop)]
+    desktop::built(&window);
+    #[cfg(not(desktop))]
+    let _ = window;
 
     // The listener must not call back into the engine, so it only wakes a thread.
     let (wake, changes) = mpsc::channel::<()>();
@@ -95,7 +109,7 @@ pub fn run() {
         std::process::exit(1);
     }
 
-    let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![call]);
+    let builder = tauri::Builder::default().invoke_handler(tauri::generate_handler![call, ready]);
     #[cfg(desktop)]
     let builder = desktop::configure(builder);
 

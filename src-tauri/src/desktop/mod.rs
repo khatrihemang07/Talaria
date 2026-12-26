@@ -15,7 +15,7 @@ use crate::count;
 mod lights;
 mod window;
 
-pub use window::window;
+pub use window::{built, reveal, window};
 
 const OPEN: &str = "open";
 const SETTINGS: &str = "settings";
@@ -26,6 +26,7 @@ fn show(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    window::mark_revealed(app);
     let shown = window
         .show()
         .and_then(|()| window.unminimize())
@@ -42,6 +43,7 @@ pub fn configure(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .manage(window::Geometry::default())
+        .manage(window::Revealed::default())
         .on_window_event(window::on_event)
         .menu(app_menu)
         .on_menu_event(|app, event| match event.id().as_ref() {

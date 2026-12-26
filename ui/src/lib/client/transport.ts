@@ -6,11 +6,14 @@ export type Transport = {
   subscribe(onChange: () => void): () => void;
   /** True inside the Mac app, which alone can offer the menu bar icon and opening at login. */
   host?: boolean;
+  /** Tells the app that the first frame is painted, so it can show its window. */
+  shown?(): void;
 };
 
 export function tauriTransport(): Transport {
   return {
     host: true,
+    shown: () => void invoke('ready'),
     send: (method, params) => invoke('call', { method, params }),
     subscribe(onChange) {
       const unlisten = listen('engine-changed', () => onChange());

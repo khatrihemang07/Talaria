@@ -87,6 +87,8 @@ impl Store {
         }
         fs::rename(&self.path, self.path.with_file_name(&name))
             .map_err(|e| AppError::io("The unreadable settings file could not be moved.", e))?;
+        // A defaults file now, so the next launch is not taken for the first one.
+        self.update(|_| {})?;
         self.notice = Some(format!(
             "Your settings could not be read, so defaults are in use. The old file was kept as {name}."
         ));

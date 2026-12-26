@@ -396,6 +396,9 @@ fn a_damaged_settings_file_is_set_aside_and_reported() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("settings.toml"), "not = [toml").unwrap();
     let engine = open(dir.path());
+    assert!(!engine.first_launch());
+    // Nor is the next launch a first one, even if nothing was changed in between.
+    assert!(!open(dir.path()).first_launch());
     let notice = call(&engine, "engine_info", Value::Null)["notice"]
         .as_str()
         .unwrap()

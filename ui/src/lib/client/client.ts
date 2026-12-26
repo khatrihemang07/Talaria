@@ -27,6 +27,8 @@ export type Client = {
   call<M extends keyof Api>(method: M, params: Api[M]['params']): Promise<Api[M]['result']>;
   /** Calls `onChange` when what is on screen may be stale. Returns a stop function. */
   subscribe(onChange: () => void): () => void;
+  /** The first frame is on screen. */
+  shown(): void;
 };
 
 export function createClient(transport: Transport): Client {
@@ -39,5 +41,6 @@ export function createClient(transport: Transport): Client {
       }
     },
     subscribe: (onChange) => transport.subscribe(onChange),
+    shown: () => transport.shown?.(),
   };
 }
