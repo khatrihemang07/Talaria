@@ -78,9 +78,10 @@ pub(crate) enum MailboxState {
     },
     /// Waiting for the user to finish in the browser on the engine.
     Connecting,
-    /// The first load.
+    /// The first load: nothing is complete yet. `reason` says why it is not getting on.
     Loading {
         have: u32,
+        reason: Option<String>,
     },
     Ready,
     /// The last check failed; what is shown is from `checked_at`.
@@ -196,7 +197,14 @@ pub(crate) enum MailDelivery {
     Sent,
     /// It can still be undone.
     Waiting,
+    /// It is being tried now.
     Sending,
+    /// It goes by itself once what `reason` says is over.
+    Queued {
+        reason: String,
+    },
+    /// Taken back: not sent and not going to be, until `send_again` or `discard_unsent`.
+    Held,
     Failed {
         reason: String,
     },
