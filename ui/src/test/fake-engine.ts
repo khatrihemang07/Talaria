@@ -290,10 +290,10 @@ export function fakeEngine(options: FakeOptions = {}) {
       waiting: on('mail')
         ? mail.waiting().map((m) => ({
             item: { module: 'mail', id: m.id },
-            title: `Reply to ${m.who}`,
+            title: m.failed ? `Not sent: ${m.subject}` : `Reply to ${m.who}`,
             subtitle: m.subject,
             since: '1 h',
-            action: options.action ?? 'Reply',
+            action: m.failed ? 'Open' : (options.action ?? 'Reply'),
             quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
           }))
         : [],

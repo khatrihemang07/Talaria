@@ -281,6 +281,7 @@ export function fakeMail(options: FakeMail = {}) {
           id: t.id,
           who: nameIn(t),
           subject: t.subject,
+          failed: t.messages.some((m) => m.delivery.state === 'failed'),
         })),
     wrote(id: string, text: string, tone: MailTone) {
       const t = find(id);

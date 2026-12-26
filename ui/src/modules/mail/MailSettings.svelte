@@ -1,5 +1,6 @@
 <!-- The Google account: connecting it, how it is, and taking it away. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import { openLink } from '../../lib/client/open-link';
   import { SETTING } from '../../shell/setting-names';
   import { whenSeen } from '../../shell/dates';
@@ -17,6 +18,7 @@
   const PERMISSIONS = 'https://myaccount.google.com/permissions';
 
   let chooser = $state<HTMLInputElement>();
+  let panel = $state<HTMLElement>();
   let refused = $state('');
   let working = $state(false);
 
@@ -34,6 +36,11 @@
       },
     );
     working = false;
+    // What was pressed may be gone: focus stays in the panel.
+    await tick();
+    const at = document.activeElement;
+    if (at === document.body || (panel?.contains(at) && at?.matches('input')))
+      panel?.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
   }
 
   async function chosen(input: HTMLInputElement) {
@@ -44,16 +51,19 @@
     if (text !== null) await change(acts.connect(text));
   }
 
-  const disconnect = () =>
+  function disconnect(event: MouseEvent & { currentTarget: HTMLElement }) {
+    // Not every browser focuses a pressed button, and Cancel comes back to what was focused.
+    event.currentTarget.focus();
     app.confirm(
       'Disconnect Google account?',
       'This deletes the sign-in and the mail Talaria holds. Your mail in Gmail stays. Files you saved stay in Documents.',
       'Disconnect',
       () => void change(acts.disconnect()),
     );
+  }
 </script>
 
-<div class="group google" data-set={SETTING.google}>
+<div class="group google" data-set={SETTING.google} bind:this={panel}>
   <h3>Google account</h3>
   {#if !box}
     <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
@@ -119,7 +129,7 @@
   {/if}
   {#if box && kind !== 'connecting'}
     <p class="sub">
-      <a href={PERMISSIONS} onclick={(e) => { e.preventDefault(); openLink(PERMISSIONS); }}>Remove Talaria’s permission at Google</a>.
+      <a class="permission" href={PERMISSIONS} onclick={(e) => { e.preventDefault(); openLink(PERMISSIONS); }}>Remove Talaria’s permission at Google</a>.
       Other tools that use the same Google project lose access too.
     </p>
   {/if}

@@ -54,6 +54,13 @@
   }
   const change = (label: string, act: () => { name: string; input: unknown }) =>
     host.run({ label, stays: true, act });
+  // Discarding the only mail takes its conversation: the next item takes its place.
+  const discard = () =>
+    host.run({
+      label: 'Discard',
+      stays: thread.messages.length > 1,
+      act: () => acts.discard(message.id),
+    });
 </script>
 
 <article class="msg" class:open aria-label="From {from}, {mailWhen(message.at)}">
@@ -89,9 +96,9 @@
     {:else if delivery.state === 'held'}
       <div class="delivery">
         <span>Not sent. You took it back.</span>
-        <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
         <button type="button" class="btn" disabled={host.off} onclick={() => change('Send', () => acts.sendAgain(message.id))}>Send</button>
-        <button type="button" class="btn danger" disabled={host.off} onclick={() => change('Discard', () => acts.discard(message.id))}>Discard</button>
+        <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
+        <button type="button" class="btn danger" disabled={host.off} onclick={discard}>Discard</button>
       </div>
     {:else if delivery.state === 'sending'}
       <div class="delivery"><span class="spin" aria-hidden="true"></span><span>Sending</span></div>
@@ -99,7 +106,8 @@
       <div class="delivery">
         <span class="err">Not sent. {delivery.reason}</span>
         <button type="button" class="btn" disabled={host.off} onclick={() => change('Try again', () => acts.sendAgain(message.id))}>Try again</button>
-        <button type="button" class="btn danger" disabled={host.off} onclick={() => change('Discard', () => acts.discard(message.id))}>Discard</button>
+        <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
+        <button type="button" class="btn danger" disabled={host.off} onclick={discard}>Discard</button>
       </div>
     {/if}
   </div>

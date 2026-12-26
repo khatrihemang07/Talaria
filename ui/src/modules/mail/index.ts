@@ -130,6 +130,7 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
     label: 'Send',
     style: 'primary',
     main: true,
+    deliberate: true,
     errorField: 'c-to',
     undone: (after) => undone(after),
     check: () => {
@@ -165,9 +166,14 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
   const who = last ? (last.mine ? 'You' : nameOf(last.from)) : summary?.who;
   const at = last?.at ?? summary?.at;
 
+  // Nothing here has gone: it can only be sent, edited or discarded.
+  const unsent = c
+    ? !c.messages.some((m) => m.delivery.state === 'sent')
+    : !!summary?.unsent && summary.count === 1;
+  const failed = !!c?.messages.some((m) => m.delivery.state === 'failed');
   const inInbox = c?.inInbox ?? summary?.inInbox;
   const away: Action | null =
-    inInbox === undefined
+    inInbox === undefined || unsent
       ? null
       : inInbox
         ? { label: 'Archive', act: () => acts.archive(id) }
@@ -175,14 +181,16 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
 
   const address = data.mailbox?.address ?? '';
   const signedOut = data.mailbox?.status.state === 'signed_out';
-  // A mail of one's own that has not gone yet has nothing to be answered.
-  const gone = !!c?.messages.some((m) => m.delivery.state === 'sent');
-  const can = !!c && gone && !signedOut && c.replyTo.length > 0;
+  const can = !!c && !unsent && !signedOut && c.replyTo.length > 0;
   const replying = `mail:replying:${id}`;
   const usual = context.setting('tone');
   const show =
     can &&
-    (wantsMain || !!c.written || c.writing.state === 'busy' || drafts.get(replying) !== undefined);
+    // Opened from Home to see what did not go, not to write.
+    ((wantsMain && !failed) ||
+      !!c.written ||
+      c.writing.state === 'busy' ||
+      drafts.get(replying) !== undefined);
   const state = () => replyTo(c!, (key) => drafts.get(key), usual);
   const field = `reply-${id}`;
 
@@ -190,6 +198,7 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     label: 'Send reply',
     style: 'primary',
     main: true,
+    deliberate: true,
     stays: true,
     spends: true,
     undone: (after) => undone(after, id),
@@ -208,9 +217,8 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     run: () => drafts.set(replying, 'yes'),
     focus: field,
   };
-  const gmail: Action | null = c?.gmailUrl
-    ? { label: 'Open in Gmail', run: () => openLink(c.gmailUrl) }
-    : null;
+  const gmail: Action | null =
+    c?.gmailUrl && !unsent ? { label: 'Open in Gmail', run: () => openLink(c.gmailUrl) } : null;
 
   const actions = [...(can ? [show ? send : reply] : []), ...(away ? [away] : [])];
   // Nothing to do to what is not there.

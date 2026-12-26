@@ -6,6 +6,7 @@
 import { ApiError } from '../../lib/client/client';
 import type { Drafts, Undone } from '../../lib/modules/types';
 import { acts, type Conversation, type Message, sentBy } from './adapter';
+import { KEEP_OWN, replyTo, together } from './reply';
 
 export const NEW = 'new:mail';
 const FORM = ['to', 'subject', 'body'].map((k) => `mail:${NEW}:${k}`);
@@ -26,21 +27,26 @@ export async function putBack(
   restore?: () => void,
 ): Promise<boolean> {
   const fresh = isNew(c, message);
-  const own = `mail:${c.id}`;
+  const get = (key: string) => drafts.get(key);
+  const now = replyTo(c, get);
+  const edit = now.edited === now.written ? undefined : now.edited;
+  const own = now.ownKey;
+  /** What the user has written since. */
+  const since = together(edit, now.own)?.trim();
   if (fresh && FORM.some((key) => drafts.get(key)?.trim())) return false;
   const discard = acts.discard(message.id);
   await act(discard.name, discard.input);
 
-  if (restore && (fresh || !drafts.get(own)?.trim())) restore();
+  if (restore && (fresh || !since)) restore();
   else if (fresh) {
     const values = [message.to.map((p) => p.address).join(', '), c.subject, message.text];
     FORM.forEach((key, i) => {
       drafts.set(key, values[i]);
     });
   } else {
-    const written = drafts.get(own)?.trim() ? `\n\n${drafts.get(own)}` : '';
-    drafts.set(own, message.text + written);
-    drafts.set(`mail:own:${c.id}`, 'keep');
+    drafts.set(own, together(message.text, since));
+    drafts.set(now.aiKey, undefined);
+    drafts.set(now.choiceKey, KEEP_OWN);
   }
   if (!fresh) drafts.set(`mail:replying:${c.id}`, 'yes');
   return true;
