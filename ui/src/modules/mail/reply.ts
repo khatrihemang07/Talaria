@@ -29,7 +29,16 @@ export function replyTo(c: Conversation, get: (key: string) => string | undefine
       .join();
   const canAll = addresses(c.replyAll) !== addresses(c.replyTo);
   const all = canAll && get(allKey) === 'yes';
+  /** Where replies are asked for, when that is not where the mail came from. */
+  const sender = c.messages
+    .filter((m) => !m.mine)
+    .at(-1)
+    ?.from.address.toLowerCase();
+  const elsewhere = sender
+    ? c.replyTo.map((p) => p.address).filter((a) => a.toLowerCase() !== sender)
+    : [];
   return {
+    elsewhere,
     tone,
     byAi,
     own,

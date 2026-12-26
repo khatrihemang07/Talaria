@@ -80,7 +80,11 @@ function allowed(name: string, value: string): boolean {
   const rest = value.replace(OWN_IMAGE, '');
   if (!VALUE.test(rest) || FETCHES.test(rest)) return false;
   if (name === 'position') return /^\s*(static|relative)\s*$/i.test(value);
-  if (name.startsWith('margin')) return value.trim().split(/\s+/).every((v) => MARGIN.test(v));
+  if (name.startsWith('margin'))
+    return value
+      .trim()
+      .split(/\s+/)
+      .every((v) => MARGIN.test(v));
   return true;
 }
 
@@ -139,7 +143,8 @@ export function pageSelector(selector: string): string | null {
     const word = WORD.exec(selector)?.[0];
     if (word) {
       const lower = word.toLowerCase();
-      const type = !brackets && (lower === 'html' || lower === 'body') && /^[\s,(>+~|]?$/.test(last);
+      const type =
+        !brackets && (lower === 'html' || lower === 'body') && /^[\s,(>+~|]?$/.test(last);
       add(type ? `mail-${lower}` : word);
       i += word.length;
       continue;

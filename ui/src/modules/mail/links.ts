@@ -51,7 +51,7 @@ const LINKS_MAX = 500;
 /** Each part is bounded and starts only at the start of a run, so reading is linear. */
 const LINK =
   /(https?:\/\/[^\s<>"]{1,2000})|(?<![\w.+-])([\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,10})/g;
-const TRAILING = new Set('.,;:!?)]}\'');
+const TRAILING = new Set(".,;:!?)]}'");
 
 export type Part = { text: string; href?: string };
 

@@ -59,8 +59,11 @@ export const acts = {
   opened: (id: string) => act('opened', { id }),
   archive: (id: string) => act('archive', { id }),
   toInbox: (id: string) => act('to_inbox', { id }),
-  reply: (id: string, text: string, all: boolean, written: number | null) =>
-    act('reply', { id, text, all, written }),
+  /** `to` is what the user was shown: the engine refuses if the mail would now go elsewhere. */
+  reply: (id: string, text: string, all: boolean, written: number | null, to: string[]) => {
+    const input = { id, text, all, written, to };
+    return act('reply', input);
+  },
   send: (to: string, subject: string, body: string) => act('send', { to, subject, body }),
   sendAgain: (message: string) => act('send_again', { id: message }),
   discard: (message: string) => act('discard_unsent', { id: message }),

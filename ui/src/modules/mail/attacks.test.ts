@@ -16,14 +16,19 @@ describe('a style that rebuilds a stylesheet out of an escaped name', () => {
     ['a custom property', `p { ${escaped(PAYLOAD)}: 1; color: red }`],
     ['a selector', `.${escaped(PAYLOAD)} { color: red } p { color: red }`],
     ['an attribute', `[title="${PAYLOAD}"] { color: red } p { color: red }`],
-    ['a media query', `@media screen and (${escaped(PAYLOAD)}) { p { color: blue } } p { color: red }`],
+    [
+      'a media query',
+      `@media screen and (${escaped(PAYLOAD)}) { p { color: blue } } p { color: red }`,
+    ],
     ['a keyframe name', `@keyframes ${escaped(PAYLOAD)} { from { color: red } } p { color: red }`],
     ['a font name', `p { font-family: "${PAYLOAD}"; color: red }`],
     ['a property value', `p { color: red; font-family: ${escaped(PAYLOAD)} }`],
   ])('through %s gets nowhere', (_, css) => {
     const made = sheetOf(css);
     expect(made).not.toMatch(COVERS);
-    const inline = safeMail(`<body><p style="${css.slice(css.indexOf('{') + 1, -1).replace(/"/g, '&quot;')}">x</p></body>`);
+    const inline = safeMail(
+      `<body><p style="${css.slice(css.indexOf('{') + 1, -1).replace(/"/g, '&quot;')}">x</p></body>`,
+    );
     expect(inline.page.querySelector('p')!.getAttribute('style') ?? '').not.toMatch(COVERS);
   });
 

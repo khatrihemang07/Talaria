@@ -6,7 +6,6 @@
   import { grow } from '../../shell/grow';
   import { acts, type Conversation } from './adapter';
   import { KEEP_OWN, replyTo } from './reply';
-  import { namesOf } from './words';
 
   let { conversation, host, usual }: {
     conversation: Conversation;
@@ -77,7 +76,8 @@
 
 <div class="draft" bind:this={box}>
   <div class="dh">
-    <span class="to">To {namesOf(reply.to)}</span>
+    <!-- Every address, so a name cannot stand for one the user did not expect. -->
+    <span class="to">To {#each reply.to as person, i (i)}{i ? ', ' : ''}{person.name}{#if person.name}<span class="addr">{` <${person.address}>`}</span>{:else}{person.address}{/if}{/each}</span>
     {#if reply.canAll}
       <span class="replyall">
         <span aria-hidden="true">Reply to all</span>
@@ -85,6 +85,9 @@
       </span>
     {/if}
   </div>
+  {#if reply.elsewhere.length}
+    <p class="elsewhere" role="status">Replies go to a different address: <b>{reply.elsewhere.join(', ')}</b></p>
+  {/if}
   {#if writing.state !== 'off'}
     <div class="dh">
       <Segmented label="Reply tone" options={TONES} value={reply.tone} disabled={busy} onchange={(tone) => host.setDraft(reply.toneKey, tone)} />

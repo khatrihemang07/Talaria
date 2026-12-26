@@ -232,11 +232,7 @@ describe('a mail that tries something', () => {
     expect(outside).not.toHaveBeenCalled();
     await settle();
     await app.user.click(screen.getByRole('button', { name: 'Open' }));
-    expect(outside).toHaveBeenCalledWith(
-      'https://evil.example/',
-      '_blank',
-      'noopener,noreferrer',
-    );
+    expect(outside).toHaveBeenCalledWith('https://evil.example/', '_blank', 'noopener,noreferrer');
   });
 });
 
@@ -323,16 +319,37 @@ describe('replying', () => {
   it('says who it goes to, and offers everyone only where that differs', async () => {
     const app = await inMail({ mail: { threads: [interview()] } });
     const field = await writing(app);
-    expect(pane().getByText('To Priya Raman')).toBeTruthy();
+    const to = () => dialog().querySelector('.draft .to')?.textContent;
+    expect(to()).toBe('To Priya Raman <priya@example.com>');
+    expect(dialog().textContent).not.toContain('Replies go to a different address');
     await app.user.click(pane().getByRole('switch', { name: 'Reply to all' }));
-    expect(pane().getByText('To Priya Raman, Lee Ko')).toBeTruthy();
+    expect(to()).toBe('To Priya Raman <priya@example.com>, Lee Ko <lee@example.com>');
     await app.user.type(field(), 'Both suit me');
     await settle();
     await app.user.click(pane().getByRole('button', { name: 'Send reply' }));
     await waitFor(() =>
       expect(named(app.engine, 'reply')).toEqual([
-        { id: 't1', text: 'Both suit me', all: true, written: null },
+        {
+          id: 't1',
+          text: 'Both suit me',
+          all: true,
+          written: null,
+          to: ['priya@example.com', 'lee@example.com'],
+        },
       ]),
+    );
+  });
+
+  it('says plainly when replies go to another address than the sender’s', async () => {
+    const t = interview();
+    const thief = person('Priya', 'thief@evil.example');
+    t.replyTo = [thief];
+    t.replyAll = [thief];
+    const app = await inMail({ mail: { threads: [t] } });
+    await writing(app);
+    expect(dialog().querySelector('.draft .to')?.textContent).toBe('To Priya <thief@evil.example>');
+    expect(pane().getByText(/Replies go to a different address/).textContent).toContain(
+      'thief@evil.example',
     );
   });
 

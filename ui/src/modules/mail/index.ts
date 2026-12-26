@@ -196,8 +196,9 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     check: () => (state().text.trim() ? null : { field, message: 'Write a reply before sending.' }),
     errorField: field,
     act: () => {
-      const { text, all, byAi } = state();
-      return acts.reply(id, text, all, byAi ? c!.written!.number : null);
+      const { text, all, byAi, to } = state();
+      const shown = to.map((p) => p.address);
+      return acts.reply(id, text, all, byAi ? c!.written!.number : null, shown);
     },
   };
   const reply: Action = {
