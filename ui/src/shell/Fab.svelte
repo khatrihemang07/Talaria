@@ -58,7 +58,7 @@
       type="button"
       class="fab"
       class:away
-      class:up={toast}
+      class:raised={toast}
       id="newbtn"
       inert={away}
       aria-haspopup={item ? 'dialog' : 'menu'}

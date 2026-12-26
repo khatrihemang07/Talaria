@@ -61,7 +61,7 @@
 {#if app.figureIds.length}
   <div class="group">
     <h3>Home</h3>
-    <Row name={SETTING.figures} help="The panel beside what is waiting">
+    <Row name={SETTING.figures} help={app.mode === 'phone' ? 'The numbers under what is waiting' : 'The panel beside what is waiting'}>
       {#snippet control()}
         <Switch label="Show figures panel" checked={!app.settings.figuresCollapsed} onchange={(v) => set(SETTING.figures, { figuresCollapsed: !v })} />
       {/snippet}

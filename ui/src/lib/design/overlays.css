@@ -251,6 +251,17 @@
   flex-direction: column;
   height: min(540px, 76vh);
 }
+/* A sheet's edge is a line: its wide shadow made every frame of a drag slow. */
+body.is-phone .dialog:is(.modal, .menu, .settings, .find) {
+  box-shadow: none;
+}
+body.is-phone :is(.modal, .menu) {
+  border-top: 1px solid var(--line);
+  will-change: transform;
+}
+body.is-phone .track {
+  will-change: transform;
+}
 /* These bring their own way of coming and going: see motion.ts. */
 .dialog.own {
   animation: none;

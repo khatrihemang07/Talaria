@@ -238,7 +238,7 @@ body.is-phone #scroll.enter > :is(.band, .chiprow, #col) {
   background: var(--chip);
   color: var(--text2);
 }
-.fab.up {
+.fab.raised {
   transform: translateY(calc(-1 * var(--toast-h, 52px)));
 }
 .fab.away {
@@ -412,7 +412,7 @@ body.is-phone #tabs {
   border-radius: 9px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: calc(12px * var(--chrome-scale, 1));
   font-weight: 700;
   line-height: 17px;
   text-align: center;
@@ -747,22 +747,34 @@ body.is-phone .sbody .group > h3 {
 body.is-phone .sbody .group > p:last-child {
   padding-bottom: 12px;
 }
-body.is-phone .set.col > .saved {
+/* "Saved" takes no room, so switches reach the edge. */
+body.is-phone .set > .saved {
+  position: absolute;
   right: 14px;
+  top: 4px;
+  width: auto;
 }
 body.is-phone .sbody {
   min-height: 0;
   flex: 1;
   padding: 12px 12px 32px;
 }
+body.is-phone .pagebody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 body.is-phone .settings .seg {
   display: flex;
+  flex: 1 0 100%;
   align-self: stretch;
 }
 body.is-phone .settings .seg button {
   flex: 1;
+  text-align: center;
 }
 body.is-phone .set {
+  position: relative;
   min-height: 58px;
   flex-wrap: wrap;
 }

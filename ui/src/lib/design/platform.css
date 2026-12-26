@@ -1,6 +1,6 @@
 /*
  * Phones and edge to edge. A host that knows its insets better than the WebView sets
- * --host-safe-top and --host-safe-bottom on <html>.
+ * --host-safe-top, -bottom, -left and -right on <html>.
  *
  * Everything here and in the other sheets works from Chrome 111 (the oldest WebView kept in
  * mind). The one newer feature used is unprefixed mask-image (Chrome 120); every use has
@@ -9,8 +9,8 @@
 :root {
   --safe-top: var(--host-safe-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--host-safe-bottom, env(safe-area-inset-bottom, 0px));
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-left: var(--host-safe-left, env(safe-area-inset-left, 0px));
+  --safe-right: var(--host-safe-right, env(safe-area-inset-right, 0px));
   --keyboard: 0px;
 }
 html,
@@ -61,8 +61,16 @@ textarea,
   pointer-events: none;
 }
 #side {
+  width: calc(var(--sw) + var(--safe-left));
   padding-bottom: calc(10px + var(--safe-bottom));
   padding-left: calc(10px + var(--safe-left));
+}
+body.is-mini #side {
+  padding-left: calc(6px + var(--safe-left));
+}
+body.is-phone #app {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
 }
 body:not(.is-phone) #scroll {
   padding-bottom: var(--safe-bottom);
@@ -110,21 +118,13 @@ body.is-phone .toasts:not(.inline) {
 }
 body.is-phone .settings {
   padding-top: var(--safe-top);
+  /* Text never runs behind the navigation buttons. */
+  padding-bottom: var(--safe-bottom);
   bottom: var(--keyboard);
-}
-body.is-phone .settings > .toasts.inline:not(:empty) {
-  padding-bottom: calc(8px + var(--safe-bottom));
-}
-body.is-phone .snav,
-body.is-phone .sbody {
-  padding-bottom: calc(32px + var(--safe-bottom));
 }
 body.is-phone .find {
   bottom: var(--keyboard);
-  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
-}
-body.is-phone .results {
-  padding-bottom: calc(16px + var(--safe-bottom));
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 /* A field smaller than 16px makes a phone zoom in on focus. */
