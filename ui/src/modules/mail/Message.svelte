@@ -4,6 +4,7 @@
   import type { BodyHost } from '../../lib/modules/types';
   import { acts, type Conversation, type Message, undoOf } from './adapter';
   import { isNew, NEW, putBack } from './edit';
+  import Addresses from './Addresses.svelte';
   import Files from './Files.svelte';
   import MailBody from './MailBody.svelte';
   import PlainText from './PlainText.svelte';
@@ -95,7 +96,8 @@
       <div class="delivery"><span>{delivery.reason}</span></div>
     {:else if delivery.state === 'held'}
       <div class="delivery">
-        <span>Not sent. You took it back.</span>
+        <span class="said">Not sent. You took it back.</span>
+        <Addresses people={[...message.to, ...message.cc]} />
         <button type="button" class="btn" disabled={host.off} onclick={() => change('Send', () => acts.sendAgain(message.id))}>Send</button>
         <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
         <button type="button" class="btn danger" disabled={host.off} onclick={discard}>Discard</button>
@@ -104,7 +106,8 @@
       <div class="delivery"><span class="spin" aria-hidden="true"></span><span>Sending</span></div>
     {:else if delivery.state === 'failed'}
       <div class="delivery">
-        <span class="err">Not sent. {delivery.reason}</span>
+        <span class="err said">Not sent. {delivery.reason}</span>
+        <Addresses people={[...message.to, ...message.cc]} />
         <button type="button" class="btn" disabled={host.off} onclick={() => change('Try again', () => acts.sendAgain(message.id))}>Try again</button>
         <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
         <button type="button" class="btn danger" disabled={host.off} onclick={discard}>Discard</button>

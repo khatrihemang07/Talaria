@@ -115,7 +115,8 @@ describe('a hostile mail', () => {
   it('reads a very long and very deep mail without failing', () => {
     expect(shown(`${'<div>'.repeat(5000)}deep`).html.length).toBeLessThan(20_000);
     expect(shown(`<p>${'a '.repeat(200_000)}</p>end`).text).toContain('end');
-    expect(shown('x'.repeat(HTML_MAX + 10)).text.length).toBeLessThanOrEqual(HTML_MAX);
+    const long = shown('x'.repeat(HTML_MAX + 10)).text.replaceAll('\u200b', '');
+    expect(long.length).toBeLessThanOrEqual(HTML_MAX);
   });
 });
 

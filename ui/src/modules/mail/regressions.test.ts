@@ -1,5 +1,5 @@
 /** What a tester found: each case here once went wrong. */
-import { screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine } from '../../test/fake-engine';
 import { ME, mailMessage, mailThread, person } from '../../test/fake-mail';
@@ -290,6 +290,26 @@ describe('focus', () => {
         screen.getByRole('button', { name: 'Choose client file' }),
       ),
     );
+  });
+});
+
+describe('the question about a link', () => {
+  it.each(['Cancel', 'Escape'])('gives focus back to the link after %s', async (how) => {
+    const t = mailThread('h1', 'Ivy Lane', 'Designed');
+    t.messages[0]!.html = '<body><a href="https://evil.example/">bank.example</a></body>';
+    const app = await inMail({ mail: { threads: [t] } });
+    await open(app, /Designed/);
+    const root = () => dialog().querySelector<HTMLElement>('.mailframe')!.shadowRoot!;
+    await waitFor(() => expect(root().querySelector('a')).toBeTruthy());
+    const link = root().querySelector('a')!;
+    // As in a browser that does not focus what is clicked.
+    fireEvent.click(link);
+    await screen.findByText('This link goes to evil.example');
+    await settle();
+    if (how === 'Cancel') await app.user.click(screen.getByRole('button', { name: 'Cancel' }));
+    else await app.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByText('This link goes to evil.example')).toBeNull());
+    await waitFor(() => expect(root().activeElement).toBe(link));
   });
 });
 

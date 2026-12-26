@@ -173,9 +173,16 @@ body:not(.is-phone) .modal:has(.mailitem) {
 }
 .draft .dh .to {
   font-weight: 600;
+}
+.delivery .said,
+.delivery .to {
+  flex-basis: 100%;
+}
+.msg .to,
+.draft .to {
   overflow-wrap: anywhere;
 }
-.draft .to .addr {
+.msg .to .addr {
   font-weight: 450;
   color: var(--text2);
 }
@@ -214,11 +221,11 @@ body:not(.is-phone) .modal:has(.mailitem) {
   flex-direction: column;
   gap: 8px;
 }
-.google .steps {
+.google .howto {
   list-style: decimal;
   padding-left: 20px;
 }
-.google .steps li + li {
+.google .howto li + li {
   margin-top: 6px;
 }
 .google a {
@@ -243,4 +250,9 @@ body:not(.is-phone) .google {
     align-items: center;
     min-height: 44px;
   }
+}
+
+/* The numbers stand inside the card a phone puts the panel in. */
+body.is-phone .sbody .group.google > .howto {
+  padding-left: 36px;
 }

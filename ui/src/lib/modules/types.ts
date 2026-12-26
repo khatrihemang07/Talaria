@@ -112,6 +112,11 @@ export type Action = {
    * in the drafts again.
    */
   undone?: (after: Undone) => Promise<boolean>;
+  /** Whether there is nothing left to take back, so the offer of Undo can go. */
+  spent?: (
+    query: (name: string, input: unknown) => Promise<unknown>,
+    token: string,
+  ) => Promise<boolean>;
   /** Focus this element (by id) after `run`. */
   focus?: string;
 };

@@ -348,6 +348,13 @@ export class ModalController {
         focusRow(rowFor(key, list));
       }
     };
-    if (!action.quiet) this.app.toasts.show(message, token ? () => void reverse() : undefined);
+    if (action.quiet) return;
+    const past = action.spent;
+    this.app.toasts.show(
+      message,
+      token ? () => void reverse() : undefined,
+      undefined,
+      token && past ? () => past(this.#asking(module).query, token.token) : undefined,
+    );
   }
 }

@@ -456,6 +456,10 @@ describe('replying', () => {
     expect(row(/Interview on Tuesday/).textContent).toContain('Not sent');
     await open(app, /Interview on Tuesday/);
     await pane().findByText('Not sent. You took it back.');
+    // Where Send would send it, in full.
+    expect(dialog().querySelector('.delivery .to')?.textContent).toBe(
+      'To Priya Raman <priya@example.com>',
+    );
     await app.user.click(pane().getByRole('button', { name: 'Send' }));
     await pane().findByText('Sending');
     expect(named(app.engine, 'send_again')).toEqual([{ id: 'b' }]);
@@ -510,18 +514,42 @@ describe('replying', () => {
     expect(app.engine.mail.threads.map((t) => t.subject)).not.toContain('Plans');
   });
 
-  it('gives a new mail back even where the engine kept no copy', async () => {
+  it('takes the toast away once the send was undone elsewhere', async () => {
+    const app = await inMail({ mail: { threads: [interview()] } });
+    await send(app);
+    expect(screen.getByText('Sending to Priya Raman.')).toBeTruthy();
+    app.engine.mail.takeBack(`send:${app.engine.mail.thread('t1').messages.at(-1)!.id}`);
+    app.engine.changed();
+    await waitFor(() => expect(screen.queryByText('Sending to Priya Raman.')).toBeNull());
+  });
+
+  it('never brings the words back twice, though a second Undo is answered as done', async () => {
     const app = await inMail();
     await write(app, TO, 'Plans', 'See you');
-    app.engine.mail.threads.splice(
-      app.engine.mail.threads.findIndex((t) => t.subject === 'Plans'),
-      1,
-    );
-    // The engine took it back by deleting it.
+    const toast = screen.getByRole('button', { name: 'Undo' });
+    // Taken back and discarded on another device, unheard of here.
+    const made = app.engine.mail.threads.findIndex((t) => t.subject === 'Plans');
+    app.engine.mail.threads.splice(made, 1);
     app.engine.mail.takeBack = () => {};
-    await app.user.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(form()).toEqual([TO, 'Plans', 'See you']));
+    await app.user.click(toast);
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it.each(['the toast', 'the mail'])(
+    'leaves the box as it was when Undo from %s comes too late',
+    async (from) => {
+      const app = await inMail({ mail: { threads: [interview()] } });
+      await send(app);
+      app.engine.refuse('undo', '', 'not_found');
+      const buttons = screen.getAllByRole('button', { name: 'Undo' });
+      const wanted = from === 'the toast' ? '.toast' : '.delivery';
+      await app.user.click(buttons.find((b) => b.closest(wanted))!);
+      await screen.findByText('That could not be done.');
+      expect(pane().queryByRole('textbox')).toBeNull();
+      expect(named(app.engine, 'discard_unsent')).toHaveLength(0);
+    },
+  );
 
   it('brings a new mail back from its conversation after a reload', async () => {
     const engine = fakeEngine({ modules: ['mail'] });

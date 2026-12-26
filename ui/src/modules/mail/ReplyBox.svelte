@@ -5,6 +5,7 @@
   import Switch from '../../lib/design/Switch.svelte';
   import type { BodyHost } from '../../lib/modules/types';
   import { grow } from '../../shell/grow';
+  import Addresses from './Addresses.svelte';
   import { acts, type Conversation } from './adapter';
   import { beforeWriting, replyTo, swap, typed } from './reply';
 
@@ -72,8 +73,7 @@
 
 <div class="draft" bind:this={box}>
   <div class="dh">
-    <!-- Every address, so a name cannot stand for one the user did not expect. -->
-    <span class="to">To {#each reply.to as person, i (i)}{i ? ', ' : ''}{person.name}{#if person.name}<span class="addr">{` <${person.address}>`}</span>{:else}{person.address}{/if}{/each}</span>
+    <Addresses people={reply.to} />
     {#if reply.canAll}
       <span class="replyall">
         <span aria-hidden="true">Reply to all</span>

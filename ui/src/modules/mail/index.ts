@@ -13,7 +13,7 @@ import { SETTING } from '../../shell/setting-names';
 import { acts, type Conversation, conversation, FILTERS, load, type MailData } from './adapter';
 import Compose from './Compose.svelte';
 import ConversationBody from './Conversation.svelte';
-import { NEW, undone } from './edit';
+import { NEW, spent, undone } from './edit';
 import MailSettings from './MailSettings.svelte';
 import { replyTo } from './reply';
 import { CONTRACT, type MailRow } from './types';
@@ -133,6 +133,7 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
     deliberate: true,
     errorField: 'c-to',
     undone: (after) => undone(after),
+    spent: (query, token) => spent(query, token),
     check: () => {
       if (!read(0).trim()) return { field: 'c-to', message: 'Say who it is for.' };
       if (!read(2).trim()) return { field: 'c-body', message: 'The message is empty.' };
@@ -202,6 +203,7 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     stays: true,
     spends: true,
     undone: (after) => undone(after, id),
+    spent: (query, token) => spent(query, token, id),
     check: () => (state().text.trim() ? null : { field, message: 'Write a reply before sending.' }),
     errorField: field,
     act: () => {

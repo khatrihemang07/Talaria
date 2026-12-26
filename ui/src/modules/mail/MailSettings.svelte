@@ -75,7 +75,7 @@
     {/if}
     {#if onMac}
       <p class="sub">Talaria reads your mail through a Google project of your own. You make it once.</p>
-      <ol class="steps">
+      <ol class="howto">
         <li>
           Open <a href={CONSOLE} onclick={(e) => { e.preventDefault(); openLink(CONSOLE); }}>Google Cloud Console</a>
           and create a project.

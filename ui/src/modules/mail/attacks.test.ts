@@ -1,6 +1,6 @@
 /** Mails built to get out of their box, freeze the app or lead somewhere else. */
 import { describe, expect, it, vi } from 'vitest';
-import { doubtful, followLink, linkParts } from './links';
+import { doubtful, followLink, linkParts, pressLink, seen } from './links';
 import { safeMail, sheetOf } from './safe-html';
 
 /** Every punctuation mark escaped, so that CSS reads the whole thing as one name. */
@@ -80,6 +80,64 @@ describe('a mail built to stall the app', () => {
   });
 });
 
+describe('a style that would take for ever to match', () => {
+  it.each([
+    '*:has(u) *',
+    'div:has(> p)',
+    '*:nth-child(2 of .a)',
+    'p:nth-child(2n+1 of div)',
+    'p:is(div p)',
+    'p:where(a, b)',
+    'p:not(div p)',
+    'p:not(:has(a))',
+    'p:empty',
+    'p::selection',
+    'a ~ a',
+    '.z ~ p ~ p',
+    'a a a a a a a a a',
+  ])('leaves out %s', (selector) => {
+    expect(sheetOf(`${selector} { color: red }`)).toBe('');
+  });
+
+  it.each([
+    'a:link, a:visited, a:hover, a:focus, a:active',
+    'li:first-child, li:last-child, li:only-child, p:first-of-type, p:last-of-type',
+    'tr:nth-child(2n+1) td, tr:nth-last-child(even), p:nth-of-type(3)',
+    'p:not(.a), a:not([href])',
+    'p::first-line, p::first-letter, p::before, p:after',
+    'table[width="600"] td > p + p a',
+  ])('keeps %s', (selector) => {
+    expect(sheetOf(`${selector} { color: red }`)).toContain('color:red');
+  });
+
+  it('leaves the sheets out of a mail too large for them', () => {
+    const css = Array.from({ length: 2000 }, (_, i) => `.c${i} div p { color: red }`).join('');
+    expect(sheetOf(css, 10)).not.toBe('');
+    expect(sheetOf(css, 8000)).toBe('');
+    expect(safeMail(`<body><style>${css}</style>${'<p></p>'.repeat(8000)}</body>`).css).toBe('');
+  });
+});
+
+describe('a mail of endless parts', () => {
+  it('is not drawn at all, so its plain words are shown', () => {
+    expect(() => safeMail(`<body>${'<b>x</b>'.repeat(13_000)}</body>`)).toThrow();
+  });
+});
+
+describe('a word without end', () => {
+  it('is given places to break, and loses nothing', () => {
+    const word = 'a'.repeat(400_000);
+    const made = safeMail(
+      `<body><p>${word.slice(0, 200_000)}<!-- -->${word.slice(200_000)}</p></body>`,
+    ).page.textContent!;
+    expect(Math.max(...made.split('\u200b').map((p) => p.length))).toBeLessThanOrEqual(1000);
+    expect(made.replaceAll('\u200b', '')).toBe(word);
+    expect(safeMail('<body><p>short words stay</p></body>').page.textContent).toBe(
+      'short words stay',
+    );
+  });
+});
+
 describe('a form that renames its own parts', () => {
   it('is read through the prototypes', () => {
     // Browsers let a field stand in for a property of its form; jsdom is made to here.
@@ -134,6 +192,70 @@ describe('a link that is not what it seems', () => {
     ['mailto:a@bank.example', 'bank.example'],
   ])('opens %s under the words %s at once', (href, words) => {
     expect(doubtful(href, words)).toBeNull();
+  });
+
+  // The tester's ways round the question, all to the same place.
+  it.each([
+    'evil.example secure page of bank.example',
+    'invoice.pdf at bank.example',
+    '"bank.example"',
+    "'bank.example'",
+    'Site:bank.example',
+    '\u2192bank.example',
+    '**bank.example**',
+    'bank\u200b.example',
+    'bank\u00ad.example',
+    'bank\u3002example',
+    'bank\uff0eexample',
+    'bank .example',
+    'bank . example',
+    'bank. example',
+    '//bank.example',
+    `${'word '.repeat(300)}bank.example`,
+  ])('asks under %s', (words) => {
+    expect(doubtful('https://evil.example/x', words)).toBe('evil.example');
+  });
+
+  it.each([
+    'Read the recipe',
+    'Open invoice.pdf',
+    'Version 3.14',
+    'Done. Now read on.',
+    'e.g. this',
+  ])('does not ask under %s, which names no host', (words) =>
+    expect(doubtful('https://evil.example/x', words)).toBeNull(),
+  );
+
+  it('compares the whole host where anyone can have a name under it', () => {
+    expect(doubtful('https://evil.github.io/', 'bank.github.io')).toBe('evil.github.io');
+    expect(doubtful('https://bank.github.io/', 'bank.github.io')).toBeNull();
+    expect(doubtful('https://evil.co.uk/', 'bank.co.uk')).toBe('evil.co.uk');
+    expect(doubtful('https://shop.bank.co.uk/', 'bank.co.uk')).toBeNull();
+  });
+
+  it('reads only what can be seen', () => {
+    const link = document.createElement('a');
+    link.innerHTML =
+      '<span style="display:none">evil.example </span><span style="visibility:hidden">evil.example </span>' +
+      '<span style="font-size:1px">evil.example </span>bank.example';
+    document.body.append(link);
+    expect(seen(link)).toBe('bank.example');
+    link.remove();
+  });
+
+  it('goes round no question by another button', () => {
+    const open = vi.fn();
+    const ask = vi.fn();
+    const press = (type: string, button: number) => {
+      const event = new MouseEvent(type, { button, cancelable: true });
+      pressLink(event, 'https://evil.example/', () => 'bank.example', ask, open);
+      return event.defaultPrevented;
+    };
+    expect(press('auxclick', 1)).toBe(true);
+    expect(press('auxclick', 2)).toBe(true);
+    expect(press('contextmenu', 2)).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it('opens only once the answer is yes', () => {

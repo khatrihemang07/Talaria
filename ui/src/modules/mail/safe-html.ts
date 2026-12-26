@@ -32,6 +32,8 @@ const ATTRIBUTES = words(
   'align alt aria-hidden bgcolor border cellpadding cellspacing class color colspan dir face height ' +
     'hidden lang nowrap rowspan size span start title valign width',
 );
+const VALUE_MAX = 1_000;
+const ELEMENTS_MAX = 12_000;
 const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp)[;,]/i;
 const LINKS = new Set(['http:', 'https:', 'mailto:']);
 
@@ -100,79 +102,115 @@ function declarations(style: CSSStyleDeclaration): [string, string, string][] {
   return out;
 }
 
-const WORD = /(?:[-\w]|[^\p{ASCII}])+/uy;
-/** Every character a selector may be made of. No braces, semicolons, escapes or at-signs. */
-const SELECTOR = /^[\p{L}\p{M}\p{N}\s_.#*>+~,:()[\]="'|^$-]+$/u;
+/*
+ * A selector is matched against every element, and some are matched by searching the whole mail for
+ * each: `:has()` over a few thousand elements stops the app for minutes. So only these are kept.
+ */
+const PLAIN_PSEUDO =
+  'link|visited|hover|focus|active|first-child|last-child|only-child|first-of-type|last-of-type';
+const NAME = String.raw`(?:[-_a-zA-Z0-9]|[^\x00-\x7f])+`;
+const ATTRIBUTE = String.raw`\[\s*${NAME}\s*(?:[~|^$*]?=\s*(?:"[^"\\]{0,200}"|'[^'\\]{0,200}'|${NAME})(?:\s+[is])?\s*)?\]`;
+const SIMPLE = String.raw`(?:\*|${NAME}|\.${NAME}|#${NAME}|${ATTRIBUTE}|:(?:${PLAIN_PSEUDO}))`;
+/** One piece of a compound selector, read where `lastIndex` is. */
+const PART = new RegExp(
+  [
+    String.raw`(?<type>\*|${NAME})`,
+    String.raw`(?<named>[.#]${NAME})`,
+    `(?<attribute>${ATTRIBUTE})`,
+    String.raw`::?(?<element>first-line|first-letter|before|after)(?![-\w(])`,
+    String.raw`:(?<root>root)(?![-\w(])`,
+    String.raw`:(?<plain>${PLAIN_PSEUDO})(?![-\w(])`,
+    String.raw`:(?<nth>(?:nth-child|nth-last-child|nth-of-type)\(\s*(?:odd|even|[+-]?\d{0,4}n(?:\s*[+-]\s*\d{1,4})?|[+-]?\d{1,4})\s*\))`,
+    String.raw`:(?<not>not\(\s*${SIMPLE}\s*\))`,
+  ].join('|'),
+  'uy',
+);
+/**
+ * No `~`: each element is then searched back along all before it, and some thousand of them take
+ * a minute. Mail's own designs do without it.
+ */
+const COMBINATOR = /\s*([>+])\s*|\s+/y;
+/** More steps than any mail's own design takes. */
+const STEPS_MAX = 8;
+
+type Selector = { text: string; steps: number };
 
 /**
- * A selector of the mail's page, for the two elements standing in for its `html` and `body`. Null
- * for one that reaches for the host or out of the shadow root, or is not plainly a selector.
+ * One selector of a list, for the two elements standing in for the page's `html` and `body`: null
+ * for anything but plain pieces from the lists above.
  */
-export function pageSelector(selector: string): string | null {
-  if (selector.length > SELECTOR_MAX || !SELECTOR.test(selector)) return null;
+function complex(source: string): Selector | null {
   let out = '';
-  let last = '';
-  let brackets = 0;
-  const add = (part: string) => {
-    out += part;
-    last = part.at(-1) ?? last;
-  };
-  for (let i = 0; i < selector.length; ) {
-    const c = selector[i]!;
-    if (c === '"' || c === "'") {
-      const end = selector.indexOf(c, i + 1);
-      if (end < 0) return null;
-      add(selector.slice(i, end + 1));
-      i = end + 1;
+  let steps = 1;
+  let started = false;
+  for (let i = 0; i < source.length; ) {
+    PART.lastIndex = i;
+    const part = PART.exec(source);
+    if (part) {
+      const { type, root } = part.groups!;
+      const lower = type?.toLowerCase();
+      if (type && started) return null;
+      if (lower === 'html' || lower === 'body') out += `mail-${lower}`;
+      else if (root) out += ':is(mail-html, .-none-)';
+      else out += part[0];
+      started = true;
+      i = PART.lastIndex;
       continue;
     }
-    if (c === '[') brackets++;
-    if (c === ']') brackets--;
-    if (c === ':' && !brackets) {
-      const colons = selector[i + 1] === ':' ? '::' : ':';
-      WORD.lastIndex = i + colons.length;
-      const name = WORD.exec(selector)?.[0] ?? '';
-      const lower = name.toLowerCase();
-      if (lower === 'host' || lower === 'host-context' || lower === 'slotted' || lower === 'part')
-        return null;
-      add(lower === 'root' ? ':is(mail-html, .-none-)' : colons + name);
-      i += colons.length + name.length;
-      continue;
-    }
-    WORD.lastIndex = i;
-    const word = WORD.exec(selector)?.[0];
-    if (word) {
-      const lower = word.toLowerCase();
-      const type =
-        !brackets && (lower === 'html' || lower === 'body') && /^[\s,(>+~|]?$/.test(last);
-      add(type ? `mail-${lower}` : word);
-      i += word.length;
-      continue;
-    }
-    add(c);
-    i++;
+    COMBINATOR.lastIndex = i;
+    const joined = COMBINATOR.exec(source);
+    if (!joined || !started || COMBINATOR.lastIndex >= source.length) return null;
+    out += joined[1] ? ` ${joined[1]} ` : ' ';
+    steps++;
+    started = false;
+    i = COMBINATOR.lastIndex;
   }
-  return out;
+  return started && steps <= STEPS_MAX ? { text: out, steps } : null;
 }
+
+/** The parts of a selector list, split at its own commas. */
+function split(selector: string): string[] {
+  return (
+    selector.match(
+      /(?:"[^"]*"|'[^']*'|\((?:"[^"]*"|'[^']*'|[^()"'])*\)|\[(?:"[^"]*"|'[^']*'|[^\]"'])*\]|[^,"'()[\]])+/g,
+    ) ?? []
+  );
+}
+
+function readSelector(selector: string): Selector | null {
+  if (selector.length > SELECTOR_MAX || /[{}\\;@<]/.test(selector)) return null;
+  const parts = split(selector);
+  if (parts.join(',') !== selector) return null;
+  const made = parts.map((p) => complex(p.trim()));
+  if (made.some((m) => !m)) return null;
+  return {
+    text: made.map((m) => m!.text).join(', '),
+    steps: made.reduce((all, m) => all + m!.steps, 0),
+  };
+}
+
+export const pageSelector = (selector: string): string | null =>
+  readSelector(selector)?.text ?? null;
 
 const STYLE_RULE = 1;
 const MEDIA_RULE = 4;
 const MEDIA = /^[a-z0-9\s(),:.\-/<>=]{1,300}$/i;
 
-type Made = { css: string; shape: string; left: number };
+type Made = { css: string; shape: string; left: number; work: number };
 
 function rules(list: CSSRuleList, depth: number, made: Made) {
   for (const rule of list) {
     if (made.left <= 0) return;
     if (rule.type === STYLE_RULE) {
       const { selectorText, style } = rule as CSSStyleRule;
-      const selector = pageSelector(selectorText);
+      const selector = readSelector(selectorText);
       const body = declarations(style)
         .map(([name, value, important]) => `${name}:${value}${important ? '!important' : ''}`)
         .join(';');
       if (!selector || !body) continue;
       made.left--;
-      made.css += `${selector}{${body}}\n`;
+      made.work += selector.steps;
+      made.css += `${selector.text}{${body}}\n`;
       made.shape += 's';
     } else if (rule.type === MEDIA_RULE && depth < 3) {
       const media = (rule as CSSMediaRule).media.mediaText;
@@ -211,14 +249,50 @@ const parsed = (css: string): CSSRuleList => {
   return sheet.cssRules;
 };
 
-/** Refused whole if, read again, it is not exactly the rules that were made. */
-export function sheetOf(css: string): string {
+/**
+ * How many times a selector's step may be tried against an element before the mail's sheets are
+ * left out: opening any mail stays within two seconds.
+ */
+const WORK_MAX = 30_000_000;
+
+/**
+ * Refused whole if, read again, it is not exactly the rules that were made, or if matching them
+ * against a mail of so many elements would take too long.
+ */
+export function sheetOf(css: string, elements = 1): string {
   try {
-    const made: Made = { css: '', shape: '', left: RULES_MAX };
+    const made: Made = { css: '', shape: '', left: RULES_MAX, work: 0 };
     rules(parsed(css), 0, made);
+    if (made.work * elements > WORK_MAX) return '';
     return shapeOf(parsed(made.css)) === made.shape ? made.css : '';
   } catch {
     return '';
+  }
+}
+
+/* ---------- long words ---------- */
+
+/** A run without a space past this takes seconds to lay out. */
+const RUN_MAX = 5_000;
+const PIECE = 1_000;
+
+/** Gives such a run places to break, which show nothing and lose nothing. */
+export const breakable = (text: string) =>
+  text.length <= RUN_MAX
+    ? text
+    : text.replace(/\S+/g, (run) => {
+        if (run.length <= RUN_MAX) return run;
+        const pieces: string[] = [];
+        for (let at = 0; at < run.length; at += PIECE) pieces.push(run.slice(at, at + PIECE));
+        return pieces.join('\u200b');
+      });
+
+function breakRuns(under: Element) {
+  // Comments taken out leave words in pieces, which lay out as one.
+  under.normalize();
+  const walker = document.createTreeWalker(under, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.data.length > RUN_MAX) node.data = breakable(node.data);
   }
 }
 
@@ -243,7 +317,8 @@ const attribute = (from: Element, name: string) =>
 
 function dress(from: Element, to: HTMLElement) {
   for (const { name, value } of attributesOf(from)) {
-    if (ATTRIBUTES.has(name)) to.setAttribute(name, value);
+    // A selector may read a value through for every rule, so none is long.
+    if (ATTRIBUTES.has(name)) to.setAttribute(name, value.slice(0, VALUE_MAX));
     else if (name === 'type' && /^(ol|ul|li)$/.test(to.localName)) to.setAttribute(name, value);
     else if (name === 'background' && DATA_IMAGE.test(value)) to.setAttribute(name, value);
     else if (name === 'role' && /^(presentation|none)$/.test(value)) to.setAttribute(name, value);
@@ -264,6 +339,7 @@ function link(from: Element, to: HTMLElement) {
     to.setAttribute('href', url.href);
     to.setAttribute('target', '_blank');
     to.setAttribute('rel', 'noopener noreferrer');
+    to.setAttribute('draggable', 'false');
     // Where it goes, never what the mail would rather say.
     to.setAttribute('title', url.href);
   } catch {
@@ -365,5 +441,9 @@ export function safeMail(html: string, loading = false): SafeMail {
   // A mail's own words for what a link is would hide where it goes.
   for (const inside of body.querySelectorAll('a[href] [title]')) inside.removeAttribute('title');
   page.append(body);
-  return { page, css: styles ? sheetOf(styles) : '' };
+  const elements = body.getElementsByTagName('*').length + 1;
+  // Past this, laying a mail out stalls the app whatever its styles: its plain words are shown.
+  if (elements > ELEMENTS_MAX) throw new Error('Too large a mail to draw.');
+  breakRuns(body);
+  return { page, css: styles ? sheetOf(styles, elements) : '' };
 }

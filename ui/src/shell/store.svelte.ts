@@ -271,6 +271,7 @@ export class App {
       this.offline = false;
       this.lastRead = this.clock = Date.now();
       this.reads.refresh();
+      void this.toasts.review();
       if (this.devices.watched) void this.devices.load();
       if (this.ai.watched) void this.ai.load();
       if (this.screen === 'activity') void this.activity.load();
@@ -639,7 +640,8 @@ export class App {
       // It may or may not have happened: read what is there now.
       if (error instanceof ApiError && error.code === 'unconfirmed') void this.refresh();
       const unsent = this.isCompanion && error instanceof ApiError && error.code === 'unreachable';
-      if (!handled?.(error)) this.toasts.show(unsent ? NOT_SENT : messageOf(error));
+      if (!handled?.(error))
+        this.toasts.show(unsent ? NOT_SENT : messageOf(error) || 'That could not be done.');
       return false;
     } finally {
       if (waiting) clearTimeout(waiting);
@@ -786,7 +788,10 @@ export class App {
 
   open(spec: LayerSpec): Layer {
     // Opened from something that is closing: return to where that would have returned.
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Down to the element itself: a link in a mail's shadow root can have the focus back.
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    const active = at instanceof HTMLElement ? at : null;
     const back = this.#closing ? this.#closing.back : active;
     const layer = { ...spec, id: ++this.#ids, back } as Layer;
     this.layers = [...this.layers, layer];

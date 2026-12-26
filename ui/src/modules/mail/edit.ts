@@ -52,6 +52,22 @@ export async function putBack(
   return true;
 }
 
+/** Whether there is nothing left to take back: the mail is no longer waiting. */
+export async function spent(
+  query: (name: string, input: unknown) => Promise<unknown>,
+  token: string,
+  conversation?: string,
+): Promise<boolean> {
+  const id = sentBy(token);
+  try {
+    const c = (await query('conversation', { id: conversation ?? id })) as Conversation;
+    return !c.messages.some((m) => m.id === id && m.delivery.state === 'waiting');
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'not_found') return true;
+    throw error;
+  }
+}
+
 /** After the toast's Undo: the mail is held, so edit it by itself. */
 export async function undone(after: Undone, conversation?: string): Promise<boolean> {
   const id = sentBy(after.token);
@@ -62,10 +78,8 @@ export async function undone(after: Undone, conversation?: string): Promise<bool
     if (!(error instanceof ApiError) || error.code !== 'not_found') throw error;
   }
   const held = c?.messages.find((m) => m.id === id && m.delivery.state === 'held');
-  // Gone already, as when another device discarded it: what was written is still ours to give back.
-  if (!c || !held) {
-    after.restore();
-    return true;
-  }
+  // No held copy: it was taken back already and dealt with, here or elsewhere. Putting the words
+  // back now would have them twice.
+  if (!c || !held) return false;
   return putBack(after.drafts, after.act, c, held, after.restore);
 }

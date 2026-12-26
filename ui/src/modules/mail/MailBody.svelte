@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { openLink } from '../../lib/client/open-link';
   import type { BodyHost } from '../../lib/modules/types';
-  import { followLink } from './links';
+  import { pressLink, seen } from './links';
   import PlainText from './PlainText.svelte';
   import { whenLifted } from './fingers';
   import { BASE, DARK } from './mail-styles';
@@ -38,9 +38,8 @@
       .composedPath()
       .find((x): x is HTMLAnchorElement => x instanceof HTMLAnchorElement);
     if (!link) return;
-    event.preventDefault();
-    if (link.hasAttribute('href') && (event as MouseEvent).button !== 2)
-      followLink(link.href, link.textContent ?? '', view.confirm, openLink);
+    if (!link.hasAttribute('href')) return event.preventDefault();
+    pressLink(event, link.href, () => seen(link), view.confirm, openLink);
   }
 
   /** An image that cannot be drawn leaves its words, not a broken picture. */
@@ -105,12 +104,14 @@
     resized.observe(host);
     root.addEventListener('click', follow);
     root.addEventListener('auxclick', follow);
+    root.addEventListener('contextmenu', follow);
     root.addEventListener('load', fit, true);
     root.addEventListener('error', broken, true);
     return () => {
       resized.disconnect();
       root.removeEventListener('click', follow);
       root.removeEventListener('auxclick', follow);
+      root.removeEventListener('contextmenu', follow);
       root.removeEventListener('load', fit, true);
       root.removeEventListener('error', broken, true);
     };
