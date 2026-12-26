@@ -242,10 +242,16 @@ fn the_whole_module_applies_past_errors_tabs_and_accounts() {
 #[test]
 #[ignore = "drives ego-browser and the installed claude"]
 fn the_whole_module_fills_what_it_can_and_asks_for_the_rest() {
-    if let Some(jobs) = apply_to(&["twopage", "pay", "frame", "applied"]) {
-        assert_eq!(
-            states(&jobs),
-            ["applied", "questions", "applied", "already_applied"]
-        );
+    // Three to a run: a fourth job at one site would wait for the user to pick.
+    if let Some(jobs) = apply_to(&["twopage", "pay", "frame"]) {
+        assert_eq!(states(&jobs), ["applied", "questions", "applied"]);
+    }
+}
+
+#[test]
+#[ignore = "drives ego-browser and the installed claude"]
+fn the_whole_module_takes_the_pages_word_and_works_fiddly_controls() {
+    if let Some(jobs) = apply_to(&["applied", "date", "dropdown"]) {
+        assert_eq!(states(&jobs), ["already_applied", "applied", "applied"]);
     }
 }
