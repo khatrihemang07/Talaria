@@ -36,13 +36,15 @@ fmt: ## Format Rust code
 	$(RUN) cargo fmt --all
 
 bindings: ## Regenerate the TypeScript from the Rust types
-	$(RUN) cargo test --workspace $(FEATURES) --test bindings regenerate_bindings -- --ignored
+	$(RUN) cargo test -p talaria-core -p talaria-sandbox $(FEATURES) --test bindings regenerate_bindings -- --ignored
 
 serve: ## Sandbox dev server on 127.0.0.1:47832 (ARGS="--port N --data-dir D --reset")
 	$(RUN) cargo run -p talaria-sandbox --features serve --bin serve -- $(ARGS)
 
 check-android: ## Check the Rust crates compile for Android
-	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-sandbox
+	@set -e; $(ANDROID_ENV); ndk="$$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"; \
+	export CC_aarch64_linux_android="$$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$$ndk/llvm-ar"; \
+	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-link -p talaria-sandbox
 
 trim: ## Free disk, keeping compiled dependencies
 	@rm -rf target/*/incremental target/*/*/incremental target/doc target/*/doc; du -sh target 2>/dev/null || true
@@ -55,7 +57,7 @@ APKS := src-tauri/gen/android/app/build/outputs/apk
 MAC_SIGN := set -e; env="$$(./scripts/signing-env.sh mac)"; eval "$$env"
 ANDROID_ENV := set -a; . ./.env.local; set +a
 
-.PHONY: dev sandbox build build-sandbox android android-sandbox android-install-sandbox setup-signing icons
+.PHONY: dev sandbox build build-sandbox android android-sandbox test-android android-install-sandbox setup-signing icons
 
 dev: ## Run the Mac app with hot reload (real data)
 	$(RUN) cargo tauri dev
@@ -72,6 +74,8 @@ build-sandbox: ## Signed Mac release Sandbox .app and .dmg
 android: ## Signed arm64 release APK (build only)
 	@set -e; $(ANDROID_ENV); unset TALARIA_ANDROID_SANDBOX; env="$$(./scripts/signing-env.sh android)"; eval "$$env"; \
 	$(RUN) cargo tauri android build --target aarch64 --apk; \
+	./scripts/check-no-test-hook.sh $(APKS)/universal/release/app-universal-release.apk; \
+	./scripts/check-no-telemetry.sh $(APKS)/universal/release/app-universal-release.apk; \
 	mkdir -p $(APK_OUT); cp $(APKS)/universal/release/app-universal-release.apk $(APK_OUT)/Talaria-android-arm64.apk; \
 	echo "Built $(APK_OUT)/Talaria-android-arm64.apk"
 
@@ -79,8 +83,13 @@ android-sandbox: ## Debug Sandbox APK (build only)
 	@set -e; $(ANDROID_ENV); export TALARIA_ANDROID_SANDBOX=1; \
 	$(RUN) cargo tauri android build --debug --target aarch64 --apk --features sandbox \
 		--config src-tauri/tauri.sandbox-android.conf.json; \
+	./scripts/check-no-telemetry.sh $(APKS)/universal/debug/app-universal-debug.apk; \
 	mkdir -p $(APK_OUT); cp $(APKS)/universal/debug/app-universal-debug.apk $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk; \
 	echo "Built $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk"
+
+test-android: ## Kotlin unit tests (needs one Android build first, for the generated Gradle files)
+	@set -e; $(ANDROID_ENV); export TALARIA_ANDROID_SANDBOX=1; \
+	$(RUN) ./src-tauri/gen/android/gradlew -p src-tauri/gen/android :app:testUniversalDebugUnitTest
 
 android-install-sandbox: ## Install the Sandbox APK on the connected phone (updates only the Sandbox)
 	$(RUN) adb install -r $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk

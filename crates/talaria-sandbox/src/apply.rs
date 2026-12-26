@@ -8,6 +8,7 @@ use talaria_core::{
     Module, ModuleContext, Timed, WaitingItem,
 };
 
+use crate::contracts;
 use crate::support::{self, Journal, choice, line, setting};
 
 pub const QUERIES: &[(&str, &str, &str)] = &[
@@ -150,26 +151,11 @@ pub struct Apply {
 
 impl Default for Apply {
     fn default() -> Self {
-        let mut journal = Journal::new("apply");
-        journal.seed(
-            "2026-12-23",
-            "23 Dec",
-            "Applied",
-            "UI Engineer at Pinecrest",
-            "a6",
-        );
-        journal.seed(
-            "2026-12-18",
-            "18 Dec",
-            "Interview",
-            "Frontend Engineer at Fieldnote",
-            "a2",
-        );
         Self {
             ctx: None,
             applications: samples(),
             searches: Vec::new(),
-            journal,
+            journal: Journal::new("apply"),
         }
     }
 }
@@ -306,6 +292,8 @@ impl Apply {
 impl Module for Apply {
     fn manifest(&self) -> Manifest {
         Manifest {
+            contract: contracts::APPLY,
+            undo_survives_restart: false,
             id: "apply",
             name: "Auto Apply",
             description: "Finds matching roles and prepares applications for your approval",
@@ -364,7 +352,6 @@ impl Module for Apply {
                 })
                 .collect(),
             figures: vec![self.figure()],
-            activity: self.journal.activity(),
             ..HomeContribution::default()
         })
     }

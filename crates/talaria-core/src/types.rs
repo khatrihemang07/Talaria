@@ -48,6 +48,8 @@ pub struct ModuleInfo {
     pub status: ModuleState,
     /// The settings it declares.
     pub settings: Vec<SettingDef>,
+    /// Which shape of its queries and actions it speaks.
+    pub contract: String,
 }
 
 /// One setting a module declares.
@@ -236,6 +238,8 @@ pub struct EngineInfo {
     pub data_folder: String,
     /// Set when something was recovered at launch, such as an unreadable settings file.
     pub notice: Option<String>,
+    /// Which shape of the API it speaks.
+    pub contract: String,
 }
 
 /// Points at one item inside a module.
@@ -355,19 +359,191 @@ pub struct ComingUp {
     pub item: Option<ItemRef>,
 }
 
-/// Something a module did.
-#[derive(Debug, Clone, Serialize, Type)]
+/// How a change ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+#[specta(inline)]
+pub enum ActivityState {
+    /// It was made.
+    Done,
+    /// It was tried and failed.
+    Failed,
+    /// Talaria stopped before it could tell.
+    Unconfirmed,
+    /// It is running.
+    Started,
+}
+
+/// One entry of Activity.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct ActivityEntry {
+    /// Its number.
+    pub id: u32,
+    /// Module id; absent for Talaria itself.
+    pub module: Option<String>,
+    /// What sort of change.
+    pub kind: String,
     /// Title.
     pub title: String,
     /// Second line.
     pub detail: String,
-    /// When, as shown.
-    pub when: String,
+    /// Local date and time, such as `2026-12-26T10:20`.
+    pub at: String,
     /// Related item.
     pub item: Option<ItemRef>,
+    /// The device that asked.
+    pub device: String,
+    /// Whether that was the engine's own device.
+    pub here: bool,
+    /// How it ended.
+    pub state: ActivityState,
+    /// How many times in a row, for repeated failures.
+    pub count: u32,
     /// How to take it back.
     pub undo: Option<UndoToken>,
+    /// When it was taken back.
+    pub undone_at: Option<String>,
+}
+
+/// A page of Activity.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ActivityPage {
+    /// Newest first, at most 50.
+    pub entries: Vec<ActivityEntry>,
+    /// Pass as `before` for the next page.
+    pub next: Option<u32>,
+    /// Every module that can be filtered by; `talaria` is the shell.
+    pub modules: Vec<String>,
+    /// Every device that can be filtered by.
+    pub devices: Vec<String>,
+}
+
+/// Something done without being asked through the API, to keep in Activity.
+/// Never put a message body, a setting's value or a secret in it.
+#[derive(Debug, Clone, Default)]
+pub struct Note {
+    /// What sort of thing.
+    pub kind: String,
+    /// Title.
+    pub title: String,
+    /// Second line.
+    pub detail: String,
+    /// Related item.
+    pub item: Option<ItemRef>,
+    /// Whether it did not work.
+    pub failed: bool,
+}
+
+/// Who asked for a change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    /// The paired device's id; absent for the engine's own device.
+    pub device_id: Option<String>,
+    /// The device's name.
+    pub device: String,
+    /// The companion's number for this change.
+    pub request: Option<String>,
+}
+
+impl Caller {
+    /// The engine's own device.
+    pub fn here(engine: &crate::Engine) -> Self {
+        Self {
+            device_id: None,
+            device: engine.device_name().into(),
+            request: None,
+        }
+    }
+}
+
+/// What a paired device is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    /// The Android app.
+    Android,
+    /// A web browser.
+    Browser,
+}
+
+/// A companion the engine recognises.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedDevice {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// What it is.
+    pub kind: DeviceKind,
+    /// Whether it is connected now.
+    pub connected: bool,
+    /// When it was last heard from.
+    pub last_seen: Option<String>,
+    /// Whether it is the one asking.
+    pub current: bool,
+}
+
+/// The code being shown to pair a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCode {
+    /// What may use it.
+    pub kind: DeviceKind,
+    /// SVG path data of the QR code.
+    pub qr: String,
+    /// Modules per side.
+    pub qr_size: u32,
+    /// Where the engine is reached.
+    pub address: String,
+    /// The code to type.
+    pub code: String,
+    /// Time before it runs out.
+    pub seconds_left: u32,
+}
+
+/// Why browsers can or cannot connect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+#[specta(inline)]
+pub enum BrowserState {
+    /// Turned off.
+    Off,
+    /// Browsers can connect.
+    Ready,
+    /// Tailscale is not installed.
+    NotInstalled,
+    /// Tailscale is signed out.
+    SignedOut,
+    /// Tailscale has no HTTPS certificates.
+    NoCertificates,
+    /// The port is used by something else.
+    PortInUse,
+    /// It did not work.
+    Failed,
+}
+
+/// Access from web browsers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct BrowserAccess {
+    /// Whether the user turned it on.
+    pub enabled: bool,
+    /// How it is going.
+    pub state: BrowserState,
+    /// Where to point a browser.
+    pub address: Option<String>,
+}
+
+/// Paired devices and how to add one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct DevicesView {
+    /// Paired devices.
+    pub devices: Vec<PairedDevice>,
+    /// The code being shown, if any.
+    pub pairing: Option<PairingCode>,
+    /// Access from web browsers.
+    pub browser: BrowserAccess,
 }
 
 /// A new thing to notice.
@@ -435,7 +611,7 @@ pub struct UndoToken {
 }
 
 /// The result of changing something.
-#[derive(Debug, Clone, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct Outcome {
     /// What happened, for the user.
     pub message: String,

@@ -22,6 +22,6 @@
 <p class="amount">{money(t.amount)}</p>
 <div>
   <span class="label">{t.category ? 'Category' : 'Choose a category'}</span>
-  <Categories {categories} current={t.category} suggest={t.suggest} numbered={host.keyHints} onpick={(c) => host.run(pick(c))} />
+  <Categories {categories} current={t.category} suggest={t.suggest} numbered={host.keyHints} disabled={host.off} onpick={(c) => host.run(pick(c))} />
 </div>
 {#if t.category && total}<p class="sub">{t.category} is {total} this month.</p>{/if}

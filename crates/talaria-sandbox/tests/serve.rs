@@ -202,3 +202,37 @@ fn built_files_are_served_and_nothing_outside_them() {
     }
     assert_eq!(get("/call").0, 405);
 }
+
+#[test]
+fn the_device_methods_are_answered_and_tailscale_is_never_found() {
+    let server = start();
+    let ok = headers("127.0.0.1:47832", "");
+    let ask = |method: &str, params: Value| -> Value {
+        let request = json!({"method": method, "params": params}).to_string();
+        let (status, body) = post(server.port, &ok, &request);
+        assert_eq!(status, 200, "{method}: {body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let view = ask("devices_list", Value::Null);
+    assert_eq!(view["devices"], json!([]));
+    assert_eq!(view["browser"]["state"], "off");
+
+    let view = ask("device_pair_start", json!({"kind": "android"}));
+    // An invented address, so nothing of this computer shows on the screen.
+    assert!(
+        view["pairing"]["address"]
+            .as_str()
+            .unwrap()
+            .starts_with("192.0.2.1:"),
+        "{view}"
+    );
+    assert_eq!(
+        ask("device_pair_cancel", Value::Null)["pairing"],
+        Value::Null
+    );
+
+    let view = ask("browser_access_set", json!({"enabled": true}));
+    assert_eq!(view["browser"]["state"], "not_installed");
+    let page = ask("activity_page", Value::Null);
+    assert_eq!(page["entries"][0]["title"], "Browser access");
+}

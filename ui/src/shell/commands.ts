@@ -4,6 +4,7 @@ import type { IconName } from '../lib/design/icons';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
 import type { Searchable } from './search';
+import { SETTING } from './setting-names';
 import { settingsIndex } from './settings-index';
 import type { App } from './store.svelte';
 
@@ -93,6 +94,14 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.go(p),
     });
   });
+  if (!app.noEngine && !app.outdated) {
+    out.push({
+      sec: 'Go to',
+      label: 'Activity',
+      icon: 'activity',
+      run: () => void app.showActivity(),
+    });
+  }
   out.push({
     sec: 'Go to',
     label: 'Settings',
@@ -100,6 +109,19 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     key: '⌘,',
     run: () => app.openSettings(),
   });
+  if (!app.noEngine && (app.device.role === 'engine' || app.isCompanion)) {
+    out.push({
+      sec: 'Devices',
+      label: 'Add a device',
+      // Also found by what someone would call it.
+      hint: 'Pair or connect a phone, iPad or browser',
+      icon: 'phone',
+      run: () => {
+        app.openSettings('devices');
+        void app.devices.add();
+      },
+    });
+  }
   for (const n of app.newItems) {
     out.push({
       sec: 'New',
@@ -160,7 +182,8 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.setFiguresCollapsed(!settings.figuresCollapsed),
     });
   }
-  if (app.mode !== 'phone' && app.engine?.platform !== 'android') {
+  // A phone has no keyboard to speak of, whatever the engine is.
+  if (app.mode !== 'phone' && app.device.platform !== 'android') {
     out.push({
       sec: 'Appearance',
       label: 'Keyboard shortcuts',
@@ -180,6 +203,8 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     });
   }
   for (const s of settingsIndex(app)) {
+    // Already a command of its own, which goes further than showing the row.
+    if (s.name === SETTING.addDevice) continue;
     out.push({
       sec: 'Settings',
       label: s.name,

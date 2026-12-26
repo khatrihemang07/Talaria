@@ -34,6 +34,7 @@
           <button
             type="button"
             role="radio"
+            disabled={app.offline}
             aria-checked={app.light === light}
             tabindex={app.light === light ? 0 : -1}
             onclick={() => pick(light)}
@@ -52,7 +53,7 @@
       </div>
       <Row name="Follow the time of day" quiet>
         {#snippet control()}
-          <Switch label="Follow the time of day" checked={app.settings.scene === 'follow'} onchange={(v) => set(SETTING.light, { scene: v ? 'follow' : app.light })} />
+          <Switch disabled={app.offline} label="Follow the time of day" checked={app.settings.scene === 'follow'} onchange={(v) => set(SETTING.light, { scene: v ? 'follow' : app.light })} />
         {/snippet}
       </Row>
     {/snippet}
@@ -63,7 +64,7 @@
     <h3>Home</h3>
     <Row name={SETTING.figures} help={app.mode === 'phone' ? 'The numbers under what is waiting' : 'The panel beside what is waiting'}>
       {#snippet control()}
-        <Switch label="Show figures panel" checked={!app.settings.figuresCollapsed} onchange={(v) => set(SETTING.figures, { figuresCollapsed: !v })} />
+        <Switch disabled={app.offline} label="Show figures panel" checked={!app.settings.figuresCollapsed} onchange={(v) => set(SETTING.figures, { figuresCollapsed: !v })} />
       {/snippet}
     </Row>
     <FigureEditor />

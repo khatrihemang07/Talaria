@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../lib/design/Icon.svelte';
   import { newMenu } from './new-menu';
-  import { OFFLINE_REASON, useApp } from './store.svelte';
+  import { useApp } from './store.svelte';
 
   /** Further than this against the way it was going shows or hides the button. */
   const TURN = 12;
@@ -14,7 +14,10 @@
       ? undefined
       : app.newItems.find((n) => n.module === app.screen),
   );
-  const shown = $derived(home ? app.newItems.length > 0 : !!item);
+  // Activity is a record to read, not a place to add to.
+  const shown = $derived(
+    app.screen !== 'activity' && (home ? app.newItems.length > 0 : !!item),
+  );
   const toast = $derived(!!app.toasts.current && !app.toastSheet);
 
   let away = $state(false);
@@ -46,7 +49,7 @@
   });
 
   function press(event: MouseEvent & { currentTarget: HTMLElement }) {
-    if (app.offline) app.toasts.show(OFFLINE_REASON);
+    if (app.offline) app.toasts.show(app.offlineReason);
     else if (item) app.modal.open({ module: item.module, id: item.id });
     else newMenu(app, event.currentTarget);
   }
@@ -64,7 +67,7 @@
       aria-haspopup={item ? 'dialog' : 'menu'}
       aria-label={item?.label ?? 'New'}
       aria-disabled={app.offline || undefined}
-      title={app.offline ? OFFLINE_REASON : undefined}
+      title={app.offline ? app.offlineReason : undefined}
       onclick={press}
     >
       <Icon name="plus" /><span>{item ? (item.short ?? item.label) : 'New'}</span>

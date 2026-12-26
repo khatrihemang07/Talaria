@@ -2,6 +2,7 @@ import { getContext, setContext, tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { moved, ordered } from '../home/figure-order';
 import type {
+  Api,
   CoreSettings,
   EngineInfo,
   HomeView,
@@ -10,12 +11,18 @@ import type {
   SettingValue,
   UndoToken,
 } from '../lib/client/bindings';
+import { CONTRACT } from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
+import { DEFAULT_SETTINGS } from '../lib/client/defaults';
+import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
+import { ActivityController } from './activity.svelte';
 import { localNow } from './dates';
+import { DevicesController } from './devices.svelte';
 import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
+import { updateLine } from './outdated';
 import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
@@ -33,6 +40,8 @@ export type Layer = {
   | { kind: 'menu'; label: string; rows: MenuRow[]; anchor: DOMRect | null }
   | { kind: 'confirm'; title: string; text: string; yes: string; run: () => void }
   | { kind: 'shortcuts' }
+  | { kind: 'adddevice' }
+  | { kind: 'why' }
 );
 type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back'> : never) : never;
 
@@ -44,17 +53,34 @@ const RECHECK = 5000;
 
 export type Handled = { module: string; message: string; undo: UndoToken | null };
 
-const DEFAULTS: CoreSettings = {
-  theme: 'system',
-  scene: 'follow',
-  sidebarWidth: 232,
-  sidebarCollapsed: false,
-  figuresCollapsed: false,
-  figuresOrder: [],
-  figuresHidden: [],
-  menuBarIcon: false,
-  openAtLogin: false,
+/** Until the device has said what it is: taken for an engine, so nothing is compared or kept. */
+const UNKNOWN: DeviceInfo = {
+  platform: 'web',
+  name: '',
+  role: 'engine',
+  engineName: null,
+  removed: false,
+  canPair: false,
 };
+
+/** Reads one answer, from the engine or from the saved copy. */
+type Read = <M extends keyof Api>(method: M, params: Api[M]['params']) => Promise<Api[M]['result']>;
+
+/** Everything one reading brings back. */
+type Reading = {
+  engine: EngineInfo;
+  modules: ModuleInfo[];
+  settings: CoreSettings;
+  home: HomeView | null;
+  data: Record<string, unknown>;
+  broken: Record<string, string>;
+};
+
+/** Said when a change is known never to have reached the Mac. */
+const NOT_SENT = 'Your Mac did not answer, so nothing was changed.';
+/** A change slower than this shows on the button that asked for it. */
+const BUSY_AFTER = 1000;
+const CHECKING = 'The connection dropped. Checking with your Mac.';
 
 const SKELETON_AFTER = 300;
 export const phoneBelow = 700;
@@ -67,9 +93,10 @@ export function modeFor(width: number): Mode {
 
 /** Everything the interface knows. The engine owns the data; this holds what it last said. */
 export class App {
+  device = $state.raw<DeviceInfo>(UNKNOWN);
   engine = $state.raw<EngineInfo | null>(null);
   modules = $state.raw<ModuleInfo[]>([]);
-  settings = $state.raw<CoreSettings>(DEFAULTS);
+  settings = $state.raw<CoreSettings>(DEFAULT_SETTINGS);
   home = $state.raw<HomeView | null>(null);
   data = $state.raw<Record<string, unknown>>({});
   /** Modules whose own data could not be read, with the reason. */
@@ -96,9 +123,15 @@ export class App {
   settingsPane = $state('general');
   settingsMark = $state<string | null>(null);
   editingFigures = $state(false);
+  /** A phone with its own samples is being asked to connect to a Mac. */
+  connecting = $state(false);
+  /** Why pairing from the address bar failed. */
+  pairFailed: string | null = null;
 
   readonly toasts = new Toasts();
   readonly modal: ModalController;
+  readonly devices: DevicesController;
+  readonly activity: ActivityController;
   readonly host: boolean;
   /** Unsent text. It outlives the modal. */
   #drafts = new SvelteMap<string, string>();
@@ -119,6 +152,8 @@ export class App {
   ) {
     this.host = options.host ?? false;
     this.modal = new ModalController(this);
+    this.devices = new DevicesController(this);
+    this.activity = new ActivityController(this);
   }
 
   get mode(): Mode {
@@ -154,7 +189,22 @@ export class App {
       this.slow = true;
     }, SKELETON_AFTER);
     void this.refresh().finally(() => clearTimeout(timer));
-    return this.client.subscribe(() => void this.refresh());
+    const stops = [
+      this.client.subscribe(() => void this.refresh()),
+      this.client.onChecking(() => {
+        // Asking again takes up to half a minute.
+        this.toasts.show(CHECKING, undefined, 35_000);
+      }),
+      // Silence means not answering, until a read says otherwise.
+      this.client.onSilence(() => {
+        this.clock = Date.now();
+        if (this.engine) this.offline = true;
+        void this.refresh();
+      }),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
   }
 
   async retry() {
@@ -178,68 +228,209 @@ export class App {
     for (const change of this.#alongside.splice(0)) change();
   }
 
-  async #read(turn: number): Promise<void> {
+  /** Take in what the device now is: leaving or joining a Mac changes everything on screen. */
+  #became(device: DeviceInfo) {
+    const before = this.loading ? null : this.device.role;
+    this.device = device;
+    if (before === null || before === device.role) return;
+    const joined = device.role === 'companion';
+    if (!joined && device.role !== 'none') return;
+    // Nothing read from where it was before belongs to where it is now.
+    this.closeAll();
+    this.screen = 'home';
+    this.engine = null;
+    this.home = null;
+    this.data = {};
+    this.modules = [];
+    if (joined) this.toasts.show(`Connected to ${this.engineName}.`);
+  }
+
+  async #read(turn: number, again = false): Promise<void> {
     const writing = this.#writing;
     try {
-      const engine = await this.client.call('engine_info', null);
-      // With no engine there are no modules to ask: only this device's own settings.
-      const none = engine.status.state === 'no_engine';
-      const [modules, settings, home] = await Promise.all([
-        none ? [] : this.client.call('modules_list', null),
-        this.client.call('settings_get', null),
-        none ? null : this.client.call('home', null),
-      ]);
-      const data: Record<string, unknown> = {};
-      const broken: Record<string, string> = {};
-      await Promise.all(
-        modules
-          .filter((m) => m.status.state === 'on')
-          .map(async (m) => {
-            const ui = this.ui(m.id);
-            if (!ui) return;
-            try {
-              data[m.id] = await ui.load((name, input = null) =>
-                this.client.call('module_query', { module: m.id, name, input }),
-              );
-            } catch (error) {
-              if (error instanceof ApiError && error.code === 'unreachable') throw error;
-              broken[m.id] = messageOf(error);
-            }
-          }),
-      );
+      const device = await this.client.device();
+      if (turn !== this.#refreshing) return this.#latest;
+      this.pairFailed = this.client.pairError() ?? this.pairFailed;
+      this.#became(device);
+      if (device.role === 'none') return await this.#unconnected(turn);
+      const live: Read = (method, params) => this.client.call(method, params);
+      const got = await this.#gather(device, live);
       if (turn !== this.#refreshing) return this.#latest;
       this.#applyAlongside();
-      this.engine = engine;
-      this.modules = modules;
       // A setting being saved right now is newer than what was read.
-      if (writing === this.#writing) this.settings = settings;
-      this.home = home;
-      this.data = data;
-      this.broken = broken;
+      this.#show(got, writing === this.#writing);
       this.offline = false;
       this.lastRead = this.clock = Date.now();
-      this.error = null;
-      this.loading = false;
-      if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
+      if (this.devices.watched) void this.devices.load();
+      if (this.screen === 'activity') void this.activity.load();
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
+      // The device has just learnt it is not paired: ask it what it is now.
+      if (!again && (error as ApiError).code === 'not_paired') return this.#read(turn, true);
       this.#applyAlongside();
-      // Keep what was last known, read-only; only a first load has nothing to show.
+      // Keep what was last known, read-only; a first load may still have the saved copy.
       this.clock = Date.now();
       if (this.engine) this.offline = true;
-      else this.error = error as ApiError;
+      else if (!(await this.#showSaved(turn, error))) this.error = error as ApiError;
       this.loading = false;
     }
   }
 
+  #show(got: Reading, settings: boolean) {
+    this.engine = got.engine;
+    this.modules = got.modules;
+    if (settings) this.settings = got.settings;
+    this.home = got.home;
+    this.data = got.data;
+    this.broken = got.broken;
+    this.error = null;
+    this.loading = false;
+    const gone = this.noEngine || this.outdated;
+    const known = this.screen === 'home' || (this.screen === 'activity' && !gone);
+    if (!known && !this.places.includes(this.screen)) this.screen = 'home';
+  }
+
+  /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
+  async #showSaved(turn: number, error: unknown): Promise<boolean> {
+    if (!this.isCompanion || (error as ApiError).code !== 'unreachable') return false;
+    let oldest = Date.now();
+    const read = this.#savedReader((at) => {
+      oldest = Math.min(oldest, at);
+    });
+    try {
+      const got = await this.#gather(this.device, read, true);
+      if (turn !== this.#refreshing) return true;
+      this.#show(got, true);
+      this.offline = true;
+      this.lastRead = oldest;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Reads the saved copy. An answer read under a contract this interface does not speak is as
+   * good as none.
+   */
+  #savedReader(found?: (at: number) => void): Read {
+    return async (method, params) => {
+      const copy = await this.client.saved(method, params);
+      const spoken =
+        method === 'module_query'
+          ? this.ui((params as Api['module_query']['params']).module)?.contract
+          : CONTRACT;
+      if (!copy || copy.contract !== spoken) {
+        throw new ApiError('unreachable', 'Could not reach your Mac.');
+      }
+      found?.(copy.at);
+      return copy.value;
+    };
+  }
+
+  /**
+   * Read the engine and its modules. A module this device does not understand is read from the
+   * saved copy, and another core contract stops at the first answer.
+   */
+  async #gather(device: DeviceInfo, read: Read, fromSaved = false): Promise<Reading> {
+    const engine = await read('engine_info', null);
+    const companion = device.role === 'companion';
+    if (companion && engine.contract !== CONTRACT) {
+      const settings = await read('settings_get', null).catch(() => this.settings);
+      return { engine, modules: [], settings, home: null, data: {}, broken: {} };
+    }
+    // With no engine there are no modules to ask: only this device's own settings.
+    const none = engine.status.state === 'no_engine';
+    const [modules, settings, home] = await Promise.all([
+      none ? [] : read('modules_list', null),
+      read('settings_get', null),
+      none ? null : read('home', null),
+    ]);
+    const data: Record<string, unknown> = {};
+    const broken: Record<string, string> = {};
+    const saved = this.#savedReader();
+    await Promise.all(
+      modules
+        .filter((m) => m.status.state === 'on')
+        .map(async (m) => {
+          const ui = this.ui(m.id);
+          if (!ui) return;
+          const differs = companion && m.contract !== ui.contract;
+          const from = differs ? saved : read;
+          try {
+            data[m.id] = await ui.load((name, input = null) =>
+              from('module_query', { module: m.id, name, input }),
+            );
+          } catch (error) {
+            const missing = error instanceof ApiError && error.code === 'unreachable';
+            if (missing && !differs && !fromSaved) throw error;
+            // Nothing saved for it: its screen says so by being empty.
+            if (!missing && !differs) broken[m.id] = messageOf(error);
+          }
+        }),
+    );
+    return { engine, modules, settings, home, data, broken };
+  }
+
+  /** Connected to nothing: only what belongs to this device can be read. */
+  async #unconnected(turn: number): Promise<void> {
+    const settings = await this.client.call('settings_get', null).catch(() => this.settings);
+    if (turn !== this.#refreshing) return this.#latest;
+    this.#applyAlongside();
+    this.settings = settings;
+    this.engine = null;
+    this.modules = [];
+    this.home = null;
+    this.data = {};
+    this.broken = {};
+    this.offline = false;
+    this.error = null;
+    this.loading = false;
+  }
+
   /* ---------- this device ---------- */
 
+  /** The Mac speaks another core contract, so only the update message can be shown. */
+  get outdated(): boolean {
+    return this.isCompanion && !!this.engine && this.engine.contract !== CONTRACT;
+  }
+  /** A module this device does not understand: its saved copy is read only. */
+  locked(id: string): boolean {
+    const info = this.info(id);
+    return this.isCompanion && !!info && info.contract !== this.ui(id)?.contract;
+  }
+  updateLine(what: string): string {
+    return updateLine(this.engine?.version ?? __VERSION__, __VERSION__, this.noun, what);
+  }
+  tryAgain() {
+    this.toasts.show('Trying your Mac.');
+    void this.refresh();
+  }
+
+  get offlineReason(): string {
+    return this.isCompanion ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
+  }
+
+  /** There is nothing to show modules from: not connected, asking to be, or no engine at all. */
   get noEngine(): boolean {
-    return this.engine?.status.state === 'no_engine';
+    return (
+      this.device.role === 'none' || this.connecting || this.engine?.status.state === 'no_engine'
+    );
   }
   /** Keyboard hints, the sidebar shortcut, traffic lights and menu bar options are for the Mac. */
   get mac(): boolean {
-    return this.engine?.platform === 'macos';
+    return this.device.platform === 'macos';
+  }
+  /** What to call this device in a sentence. */
+  get noun(): string {
+    return this.device.platform === 'android' ? 'phone' : 'device';
+  }
+  get isCompanion(): boolean {
+    return this.device.role === 'companion';
+  }
+  /** The Mac's name, as far as it is known. */
+  get engineName(): string {
+    return this.device.engineName ?? this.engine?.deviceName ?? 'your Mac';
   }
   get keyHints(): boolean {
     return this.mac && this.mode === 'desk';
@@ -248,7 +439,9 @@ export class App {
   /* ---------- back ---------- */
 
   get canGoBack(): boolean {
-    return this.layers.length > 0 || this.editingFigures || this.screen !== 'home';
+    return (
+      this.layers.length > 0 || this.editingFigures || this.connecting || this.screen !== 'home'
+    );
   }
 
   /**
@@ -262,6 +455,8 @@ export class App {
         this.settingsPane = '';
       } else if (this.mode !== 'phone' || !top.stepBack?.()) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
+    else if (this.connecting) this.connecting = false;
+    else if (this.screen === 'activity') void this.leaveActivity();
     else if (this.screen !== 'home') void this.go('home');
     else return false;
     return true;
@@ -286,12 +481,18 @@ export class App {
     return this.modules.filter((m) => m.status.state !== 'off');
   }
   get places(): string[] {
-    return ['home', ...this.active.map((m) => m.id)];
+    return this.noEngine ? ['home'] : ['home', ...this.active.map((m) => m.id)];
   }
   get newItems(): { module: string; id: string; label: string; short?: string }[] {
     return this.active.flatMap((m) =>
-      this.isOn(m.id) ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n })) : [],
+      this.isOn(m.id) && !this.locked(m.id)
+        ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n }))
+        : [],
     );
+  }
+  /** The Mac is away and the saved copy holds nothing of this module. */
+  unsaved(id: string): boolean {
+    return this.offline && this.isOn(id) && !!this.ui(id) && !(id in this.data);
   }
   moduleData(id: string): unknown {
     return this.data[id] ?? this.ui(id)?.emptyData;
@@ -311,6 +512,9 @@ export class App {
   }
 
   /* ---------- changing things ---------- */
+
+  /** The button just pressed, if the next change is its doing. */
+  pressed: HTMLButtonElement | null = null;
 
   /** Waiting items dealt with since the app opened, in the actions' own words. */
   handled = $state.raw<Handled[]>([]);
@@ -354,16 +558,27 @@ export class App {
     handled?: (error: unknown) => boolean,
   ): Promise<boolean> {
     if (this.offline) {
-      this.toasts.show(OFFLINE_REASON);
+      this.toasts.show(this.offlineReason);
       return false;
     }
+    const button = this.pressed;
+    this.pressed = null;
+    const waiting =
+      button && setTimeout(() => button.setAttribute('aria-busy', 'true'), BUSY_AFTER);
     try {
       await change();
+      if (this.toasts.current?.message === CHECKING) this.toasts.dismiss();
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unreachable') this.offline = true;
-      if (!handled?.(error)) this.toasts.show(messageOf(error));
+      // It may or may not have happened: read what is there now.
+      if (error instanceof ApiError && error.code === 'unconfirmed') void this.refresh();
+      const unsent = this.isCompanion && error instanceof ApiError && error.code === 'unreachable';
+      if (!handled?.(error)) this.toasts.show(unsent ? NOT_SENT : messageOf(error));
       return false;
+    } finally {
+      if (waiting) clearTimeout(waiting);
+      button?.removeAttribute('aria-busy');
     }
   }
 
@@ -379,6 +594,12 @@ export class App {
   async set(patch: Partial<CoreSettings>): Promise<boolean> {
     const before = this.settings;
     const writing = ++this.#writing;
+    // The theme of a device that is not the engine is its own, whether or not the Mac answers.
+    if (this.device.role !== 'engine' && Object.keys(patch).join() === 'theme') {
+      this.settings = { ...before, ...patch };
+      await this.client.call('settings_set', { patch }).catch(() => {});
+      return true;
+    }
     if (!this.offline) this.settings = { ...before, ...patch };
     const ok = await this.attempt(async () => {
       const saved = await this.client.call('settings_set', { patch });
@@ -464,6 +685,20 @@ export class App {
     document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();
   }
 
+  /** Activity is a place off the sidebar and tabs, reached from Home and the command menu. */
+  async showActivity() {
+    this.activity.reset();
+    this.#scroll.activity = 0;
+    await this.go('activity');
+    document.querySelector<HTMLElement>('[data-f="back"]')?.focus({ preventScroll: true });
+  }
+
+  /** Back from Activity, to the link it was opened with. */
+  async leaveActivity() {
+    await this.go('home');
+    document.querySelector<HTMLElement>('[data-f="activity"]')?.focus({ preventScroll: true });
+  }
+
   toggleSidebar() {
     void this.set({ sidebarCollapsed: !this.settings.sidebarCollapsed });
   }
@@ -498,6 +733,7 @@ export class App {
     this.layers = this.layers.filter((l) => l.id !== layer.id);
     if (layer.kind === 'item') this.modal.closed();
     if (layer.kind === 'settings') this.settingsMark = null;
+    if (layer.kind === 'adddevice') this.devices.closed();
     this.#closing = layer;
     void tick().then(() => {
       this.#closing = null;

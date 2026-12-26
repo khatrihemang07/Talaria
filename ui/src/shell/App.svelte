@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import Activity from '../home/Activity.svelte';
   import Home from '../home/Home.svelte';
   import type { Client } from '../lib/client/client';
   import type { UiModule } from '../lib/modules/types';
   import Settings from '../settings/Settings.svelte';
   import { App, provideApp } from './store.svelte';
+  import AddDevice from './AddDevice.svelte';
   import Band from './Band.svelte';
   import CommandMenu from './CommandMenu.svelte';
   import { chromeScale, textZoom } from './fit';
@@ -24,6 +26,7 @@
   import States from './States.svelte';
   import Tabs from './Tabs.svelte';
   import Toasts from './Toasts.svelte';
+  import Why from './Why.svelte';
 
   let { client, registry, host = false }: { client: Client; registry: UiModule[]; host?: boolean } =
     $props();
@@ -40,6 +43,11 @@
     app.mode === 'tablet',
   ));
   const ready = $derived(!app.loading && !app.error);
+  const sample = $derived.by(() => {
+    if (app.device.role === 'samples') return 'Sample data on this phone';
+    if (!app.engine?.sandbox) return null;
+    return app.isCompanion ? 'Sample data from your Mac’s Sandbox' : 'Sample data';
+  });
   const active = $derived(app.screen !== 'home' && app.places.includes(app.screen));
   const phone = $derived(app.mode === 'phone');
 
@@ -64,7 +72,7 @@
   });
   $effect(() => {
     // Until the settings arrive, keep what was painted first.
-    if (!app.engine) return;
+    if (app.loading || app.error) return;
     const root = document.documentElement;
     root.setAttribute('data-theme', app.theme);
     root.setAttribute('data-tod', app.light);
@@ -135,7 +143,9 @@
     if (event.detail > 0 && app.modal.guarded) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      return;
     }
+    app.pressed = event.target instanceof Element ? event.target.closest('button') : null;
   }
 
   function measureText() {
@@ -151,7 +161,11 @@
   }
 </script>
 
-<svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => onKey(app, e)} />
+<svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => {
+  // A change made by a shortcut is no button's doing.
+  app.pressed = null;
+  onKey(app, e);
+}} />
 
 <div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
   {#if app.mode !== 'phone'}<Sidebar />{/if}
@@ -167,7 +181,15 @@
       {#if phone}<Band {mainWidth} {mainHeight} />{/if}
       <div id="col">
         {#if ready}
-          {#if app.offline}
+          {#if app.offline && app.isCompanion}
+            <div class="banner" role="status">
+              <span class="grow"><b>Your Mac is not answering.</b> Showing what was here {app.age}. Changes are off.</span>
+              <div class="actions">
+                <button type="button" class="btn" onclick={() => app.tryAgain()}>Try again</button>
+                <button type="button" class="btn plain" onclick={() => app.open({ kind: 'why' })}>Why?</button>
+              </div>
+            </div>
+          {:else if app.offline}
             <div class="banner" role="status">
               <span class="grow"><b>Could not reach the engine.</b> Showing what was last known, from {app.age}. Changes are off.</span>
               <button type="button" class="btn" onclick={() => app.refresh()}>Retry</button>
@@ -178,6 +200,13 @@
           {/if}
           {#if app.noEngine}
             <NoEngine />
+          {:else if app.outdated}
+            <div class="empty">
+              <h2>{app.updateLine('it with your Mac')}</h2>
+              <p>The two no longer speak the same way, so nothing can be shown until then.</p>
+            </div>
+          {:else if app.screen === 'activity'}
+            <Activity />
           {:else if active}
             <ModuleScreen id={app.screen} />
           {:else}
@@ -186,7 +215,7 @@
         {:else}
           <States />
         {/if}
-        {#if app.mode === 'phone' && app.engine?.sandbox}<div class="sample">Sample data</div>{/if}
+        {#if app.mode === 'phone' && sample}<div class="sample">{sample}</div>{/if}
       </div>
     </div>
   </main>
@@ -204,6 +233,10 @@
     <Menu {layer} />
   {:else if layer.kind === 'confirm'}
     <Confirm {layer} />
+  {:else if layer.kind === 'why'}
+    <Why {layer} />
+  {:else if layer.kind === 'adddevice'}
+    <AddDevice {layer} />
   {:else}
     <Shortcuts {layer} />
   {/if}

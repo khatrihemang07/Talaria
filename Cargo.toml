@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/talaria-core", "crates/talaria-sandbox", "src-tauri"]
+members = ["crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "UNLICENSED"
@@ -19,6 +19,24 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-serde = "=0.0.12"
 specta-typescript = "=0.0.12"
 tempfile = "=3.27.0"
+rusqlite = { version = "=0.40.2", features = ["bundled"] }
+sha2 = "=0.10.9"
+# The companion link (crates/talaria-link). TLS 1.3 with pinned Ed25519 keys; `ring` is the crypto
+# provider, which needs no cmake and cross-builds for Android.
+tokio = { version = "=1.55.0", default-features = false }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server", "client"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
+http-body-util = "=0.1.5"
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "ring"] }
+ring = { version = "=0.17.14", default-features = false }
+# Pairing: turns the code into a key without sending it.
+spake2 = { version = "=0.4.0", features = ["std"] }
+subtle = "=2.6.1"
+base64 = "=0.23.1"
+if-addrs = "=0.15.0"
+qrcode = { version = "=0.14.1", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

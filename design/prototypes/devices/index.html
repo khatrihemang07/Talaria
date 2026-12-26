@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="darkreader-lock"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talaria: devices prototype</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dedcd4,#0f0f0e);--pn:light-dark(#fdfdfb,#1f1f1d);--tx:light-dark(#191917,#eeede9);--t2:light-dark(#504e48,#bab7ae);--ln:light-dark(#d3d0c7,#3a3a35);--ac:light-dark(#0e6b4b,#3cbd8d);--on:light-dark(#fff,#04120c)}
+*{box-sizing:border-box;margin:0}html,body{height:100%}
+body{font:450 14px/1.45 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--tx);display:flex;overflow:hidden}
+aside{width:300px;flex:none;background:var(--pn);overflow:auto;padding:16px;border-right:1px solid var(--ln)}
+h1{font-size:17px;margin-bottom:4px}h2{font-size:13px;margin:18px 0 6px}
+p{color:var(--t2);font-size:13px}
+.o{display:flex;flex-direction:column;gap:4px}
+button{font:inherit;color:inherit;text-align:left;border:1px solid var(--ln);background:none;border-radius:8px;padding:6px 10px;cursor:pointer;min-height:34px}
+button[aria-pressed=true]{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:600}
+main{flex:1;min-width:0;display:flex;gap:20px;padding:16px;align-items:flex-start;justify-content:center;overflow:auto}
+figure{flex:none}figcaption{font-weight:600;font-size:13px;margin-bottom:6px}
+.fr{position:relative;overflow:hidden;border-radius:14px;box-shadow:0 8px 30px #0003,0 0 0 1px var(--ln);background:var(--pn)}
+#zz{position:absolute;inset:0;background:#000c;color:#fff;display:grid;place-items:center;font-weight:600}#zz[hidden]{display:none}
+iframe{border:0;display:block;transform-origin:0 0}
+</style></head><body>
+<aside><h1>Devices prototype</h1><p>Both screens work and share one pairing. The Mac opens at Settings, Devices. All data is invented, and the QR picture does not scan.</p><div id="c"></div></aside>
+<main><figure><figcaption id="cm">Mac</figcaption><div class="fr" id="fm"><iframe id="mac" title="Mac"></iframe><div id="zz" hidden>Asleep</div></div></figure>
+<figure><figcaption id="cr">Android phone</figcaption><div class="fr" id="fr"><iframe id="rem" title="Phone"></iframe></div></figure></main>
+<script>
+var A = {id:'phone', name:'Sam’s phone', kind:'Android phone', now:true, seen:'just now'}, B = {id:'ipad', name:'Sam’s iPad', kind:'Browser on iPad', now:true, seen:'just now'};
+var L = {devices:[], code:null, target:'phone', reach:'ok', lost:'none', mismatch:false, removed:false, browser:false, ts:'ready', sandbox:false,
+  opt:{add:'dialog', connect:'steps', down:'banner', device:'row', module:'copy'}}, turn = 0, theme = 'light', remote = 'phone', show = 'both';
+document.documentElement.style.colorScheme = 'light';
+var $ = function(i){ return document.getElementById(i); };
+function push(tick, jump){ [$('mac'), $('rem')].forEach(function(f){ f.contentWindow.postMessage({link:L, theme:theme, tick:tick, jump:jump}, '*'); }); $('zz').hidden = L.reach === 'ok'; if(!tick) draw(); }
+function pairNow(){ var d = remote === 'phone' ? A : B; if(!L.devices.some(function(x){ return x.id === d.id; })) L.devices = L.devices.concat([d]); L.removed = false; L.code = null; }
+var SCEN = [
+ ['Start: nothing paired', 'On the Mac choose Add a device, then Scan on the phone.', function(){ L.devices = []; L.removed = false; }],
+ ['Paired and working', 'Reply or approve on the phone, or look through its Settings.', pairNow],
+ ['The Mac is not answering', 'Look at Home, open an item, open Settings. Try again brings it back.', function(){ pairNow(); L.reach = 'down'; }],
+ ['Answer lost, then found', 'On the phone: Approve, then Approve and send. It checks, and finishes once.', function(){ pairNow(); L.lost = 'found'; }],
+ ['Answer lost for good', 'On the phone: Approve, then Approve and send. It never guesses.', function(){ pairNow(); L.lost = 'gone'; }],
+ ['Mail is newer on the Mac', 'Open Mail on the phone. Everything else still works.', function(){ pairNow(); L.mismatch = true; }],
+ ['Removed from the Mac', 'What the removed device then shows.', function(){ L.devices = L.devices.filter(function(d){ return d.id !== remote; }); L.removed = true; }],
+ ['Sandbox phone', 'It has its own samples. In its Settings, Devices, connect it to the Mac Sandbox.', function(){ L.devices = []; L.sandbox = true; }]];
+var scen = 0;
+var OPTS = [
+ ['Adding a device', 'add', [['dialog','A dialog over Settings'],['pane','A page inside Settings']]],
+ ['Phone, before pairing', 'connect', [['steps','Steps, then Scan'],['simple','Short text and Scan'],['both','Scan and typing together']]],
+ ['When the Mac is not answering', 'down', [['banner','Banner, reasons behind Why?'],['line','One quiet line'],['card','Card with all the reasons']]],
+ ['A paired device', 'device', [['row','Remove in the row'],['page','Tap for its own page, with rename']]],
+ ['A module that needs an update', 'module', [['copy','Show the last copy, read only'],['message','Only the update message']]]];
+function box(t, items){ var d = document.createElement('div'), h = document.createElement('h2'), o = document.createElement('div'); h.textContent = t; o.className = 'o'; items.forEach(function(i){ var b = document.createElement('button'); b.textContent = i[0]; b.setAttribute('aria-pressed', !!i[1]); b.onclick = i[2]; o.appendChild(b); }); d.append(h, o); return d; }
+function draw(){
+  var c = $('c'), kids = [];
+  var s = box('Try this', SCEN.map(function(x, i){ return [x[0], i === scen, function(){ scen = i; L.reach = 'ok'; L.lost = 'none'; L.mismatch = L.sandbox = L.removed = false; L.code = null; x[2](); push(false, true); $('rem').src = 'app.html?role=' + remote; }]; }));
+  var p = document.createElement('p'); p.textContent = SCEN[scen][1]; p.style.marginTop = '8px'; s.appendChild(p); kids.push(s);
+  OPTS.forEach(function(o){ kids.push(box(o[0], o[2].map(function(v){ return [v[1], L.opt[o[1]] === v[0], function(){ L.opt[o[1]] = v[0]; push(); }]; }))); });
+  kids.push(box('Show', [['both','Both screens'],['mac','Mac, larger'],['rem','Second device, larger']].map(function(v){ return [v[1], show === v[0], function(){ show = v[0]; size(); draw(); }]; })));
+  kids.push(box('Second device', [['Android phone', remote === 'phone', function(){ setRemote('phone'); }], ['iPad browser', remote === 'ipad', function(){ setRemote('ipad'); }]]));
+  kids.push(box('Tailscale on the Mac', [['ready','Ready'],['missing','Not installed'],['signedout','Signed out'],['nocert','Certificates off']].map(function(v){ return [v[1], L.ts === v[0], function(){ L.ts = v[0]; push(); }]; })));
+  kids.push(box('Theme', [['light','Light'],['dark','Dark']].map(function(v){ return [v[1], theme === v[0], function(){ theme = v[0]; document.documentElement.style.colorScheme = v[0]; push(); }]; })));
+  var y = c.parentNode.scrollTop; c.replaceChildren.apply(c, kids); c.parentNode.scrollTop = y;
+}
+function setRemote(r){ remote = r; L.target = r; $('cr').textContent = r === 'phone' ? 'Android phone' : 'iPad browser'; $('rem').src = 'app.html?role=' + r; size(); draw(); }
+function size(){
+  var w = innerWidth - 300 - 52, H = innerHeight - 60, r = remote === 'phone' ? [390, 800] : [834, 1100], m = [1180, 760];
+  var both = show === 'both', k = Math.min(1, H / r[1], (both ? w * (remote === 'phone' ? .36 : .42) : w) / r[0]), j = Math.min(1, H / m[1], (both ? w - r[0] * k : w) / m[0]);
+  $('fm').parentNode.style.display = show === 'rem' ? 'none' : ''; $('fr').parentNode.style.display = show === 'mac' ? 'none' : '';
+  [['mac','fm',m,j],['rem','fr',r,k]].forEach(function(x){ var f = $(x[0]).style; f.width = x[2][0] + 'px'; f.height = x[2][1] + 'px'; f.transform = 'scale(' + x[3] + ')'; $(x[1]).style.width = x[2][0] * x[3] + 'px'; $(x[1]).style.height = x[2][1] * x[3] + 'px'; });
+}
+addEventListener('resize', size);
+addEventListener('message', function(e){
+  var m = e.data; if(!m || !m.talaria) return; var d = m.data;
+  if(m.type === 'hello'){ push(false, true); return; }
+  if(m.type === 'code'){ L.target = d.target; var n = String(10000000 + (++turn * 38210937) % 89999999); L.code = {digits:n.slice(0,4) + ' ' + n.slice(4), left:120, turn:turn}; }
+  if(m.type === 'uncode') L.code = null;
+  if(m.type === 'burn' && L.code) L.code.left = 0;
+  if(m.type === 'pair'){ pairNow(); scen = L.sandbox ? 7 : 1; }
+  if(m.type === 'remove'){ L.devices = L.devices.filter(function(x){ return x.id !== d.id; }); L.removed = d.id === remote; }
+  if(m.type === 'rename') L.devices.forEach(function(x){ if(x.id === d.id && d.name.trim()) x.name = d.name.trim(); });
+  if(m.type === 'set') Object.assign(L, d);
+  if(m.type === 'retry') return setTimeout(function(){ L.reach = 'ok'; scen = 1; push(); }, 1200);
+  push();
+});
+setInterval(function(){ if(L.code && L.code.left > 0){ L.code.left--; push(true); } }, 1000);
+$('mac').src = 'app.html?role=mac&screen=devices'; setRemote('phone');
+</script></body></html>

@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { ItemRef, WaitingItem } from '../lib/client/bindings';
   import { useApp } from '../shell/store.svelte';
-  import { shortDate } from '../shell/dates';
+  import { dayBefore, shortDate } from '../shell/dates';
   import { actionsBelow } from '../shell/fit';
   import { keyOf } from '../shell/modal-controller.svelte';
+  import ActivityRow from './ActivityRow.svelte';
   import Figures from './Figures.svelte';
   import ItemRow from './ItemRow.svelte';
   import MiniFigures from './MiniFigures.svelte';
@@ -14,6 +15,7 @@
   const anyOn = $derived(app.modules.some((m) => m.status.state !== 'off'));
   const waiting = $derived(home?.waiting ?? []);
   const clear = $derived(waiting.length === 0);
+  const locked = $derived(app.modules.filter((m) => app.isOn(m.id) && app.locked(m.id)));
   const failed = $derived(app.modules.filter((m) => m.status.state === 'failed'));
   const figures = $derived(!app.settings.figuresCollapsed && app.figureIds.length > 0);
 
@@ -22,6 +24,12 @@
     return { icon: ui?.icon ?? ('gear' as const), tint: ui?.tint ?? ('grey' as const) };
   };
   const open = (item: ItemRef) => app.modal.open(item);
+  /** Today's entries show the time, older ones the day. */
+  const whenOf = (at: string) => {
+    const date = at.slice(0, 10);
+    if (date === app.now.date) return at.slice(11, 16);
+    return date === dayBefore(app.now.date) ? 'Yesterday' : shortDate(date);
+  };
 
   function rowAction(w: WaitingItem, first: boolean) {
     const short = app.mode === 'phone' ? app.ui(w.item.module)?.shortAction?.(w.action) : undefined;
@@ -87,7 +95,7 @@
         {#each home.comingUp as c, i (i)}
           {#if c.item}
             {@const item = c.item}
-            <button type="button" class="up" aria-haspopup="dialog" onclick={() => open(item)}>
+            <button type="button" class="up" onclick={() => open(item)}>
               <span class="d">{shortDate(c.date)}</span><span class="t">{c.title}</span>
             </button>
           {:else}
@@ -102,33 +110,22 @@
 {#snippet activity()}
   {#if home?.activity.length}
     <section aria-label="Activity">
-      <div class="sh"><h2>Activity</h2></div>
+      <div class="sh">
+        <h2>Activity</h2>
+        <button type="button" class="link" data-f="activity" aria-label="Show all activity" onclick={() => app.showActivity()}>Show all</button>
+      </div>
       <div class="compactrow list">
-        {#each home.activity as a, i (i)}
-          <div class="activity">
-            {#if a.item}
-              <ItemRow row={{ id: a.item.id, title: a.title, sub: a.detail, meta: a.when }} item={a.item} list="activity" tile={tileFor(a.item.module)} />
-            {:else}
-              <div class="item grow">
-                <div class="row">
-                  <span class="lead"></span>
-                  <div class="hit">
-                    <span class="txt"><span class="ti">{a.title}</span><span class="sub">{a.detail}</span></span>
-                    <span class="meta">{a.when}</span>
-                  </div>
-                </div>
-              </div>
-            {/if}
-            {#if a.undo}
-              {@const undo = a.undo}
-              <button type="button" class="btn plain" disabled={app.offline} aria-label="Undo: {a.title}, {a.detail}" onclick={() => app.undoToken(undo)}>Undo</button>
-            {/if}
-          </div>
+        {#each home.activity as entry (entry.id)}
+          <ActivityRow {entry} when={whenOf(entry.at)} />
         {/each}
       </div>
     </section>
   {/if}
 {/snippet}
+
+{#each locked as m (m.id)}
+  <div class="banner" role="status"><span class="grow"><b>{app.updateLine(m.name)}</b></span></div>
+{/each}
 
 {#each failed as m (m.id)}
   <div class="banner bad" role="alert">
@@ -142,12 +139,14 @@
     <h2>Welcome to Talaria</h2>
     <p>No modules are installed yet. When there are some, what needs you will appear here.</p>
   </div>
+  {@render activity()}
 {:else if !anyOn}
   <div class="empty">
     <h2>No modules are on</h2>
     <p>Turn a module on and it appears here.</p>
     <button type="button" class="btn primary" onclick={() => app.openSettings('modules')}>Choose modules</button>
   </div>
+  {@render activity()}
 {:else if app.mode === 'phone'}
   <div>
     {@render needs()}

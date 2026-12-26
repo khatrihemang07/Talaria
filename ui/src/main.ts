@@ -2,7 +2,7 @@ import '@fontsource-variable/figtree';
 import './lib/design/index.css';
 import { mount } from 'svelte';
 import { createClient } from './lib/client/client';
-import { defaultTransport } from './lib/client/transport';
+import { defaultTransport } from './lib/client/default';
 import App from './shell/App.svelte';
 import { paintRememberedTheme } from './shell/theme';
 

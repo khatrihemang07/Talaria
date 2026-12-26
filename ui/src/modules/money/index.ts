@@ -10,6 +10,7 @@ import { acts, load, type MoneyData, type Payment } from './adapter';
 import { parseAmount } from './amount';
 import Budget from './Budget.svelte';
 import PaymentBody from './PaymentBody.svelte';
+import { CONTRACT } from './types';
 
 const NEW = 'new:payment';
 const row = (t: Payment) => ({
@@ -110,6 +111,7 @@ function payment(data: MoneyData, t: Payment): ItemView {
 
 export const money = defineModule<MoneyData>({
   id: 'money',
+  contract: CONTRACT,
   icon: 'money',
   tint: 'money',
   shortcuts: [['Choose a category', '1 to 4']],

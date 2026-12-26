@@ -9,6 +9,7 @@ use talaria_core::{
     ModuleContext, QuickAct, SettingValue, Timed, WaitingItem,
 };
 
+use crate::contracts;
 use crate::support::{self, Journal, line, setting};
 
 pub const QUERIES: &[(&str, &str, &str)] = &[
@@ -193,19 +194,11 @@ pub struct Money {
 
 impl Default for Money {
     fn default() -> Self {
-        let mut journal = Journal::new("money");
-        journal.seed(
-            "2026-12-24",
-            "24 Dec",
-            "Corner Market",
-            "84.35, Groceries",
-            "t2",
-        );
         Self {
             ctx: None,
             payments: samples(),
             added: 0,
-            journal,
+            journal: Journal::new("money"),
         }
     }
 }
@@ -315,6 +308,8 @@ impl Money {
 impl Module for Money {
     fn manifest(&self) -> Manifest {
         Manifest {
+            contract: contracts::MONEY,
+            undo_survives_restart: false,
             id: "money",
             name: "Transactions",
             description: "Tracks spending and sorts it into categories",
@@ -373,7 +368,6 @@ impl Module for Money {
                 })
                 .collect(),
             figures: vec![self.figure()],
-            activity: self.journal.activity(),
             ..HomeContribution::default()
         })
     }

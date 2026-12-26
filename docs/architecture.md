@@ -6,34 +6,80 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 
 | Crate | Holds |
 |---|---|
-| `crates/talaria-core` | `Engine`, the `Module` contract, settings store, API dispatch. No Tauri. |
-| `crates/talaria-sandbox` | Four sample modules and the `serve` dev server. Never in a production build. |
-| `src-tauri` | The Mac host: window, menus, Dock, menu bar icon, one `call` command. |
+| `crates/talaria-core` | `Engine`, the `Module` contract, settings store, Activity, API dispatch. No Tauri. |
+| `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
+| `crates/talaria-sandbox` | Four sample modules and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
+| `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
 ## The contract
 
 A module implements `Module` and is registered in exactly one list. Modules never import each other.
 
-- `manifest()`: id, name, description, prerequisites, setting definitions. Constant.
-- `start(ctx)` / `stop()`: called when turned on or off, and at launch and quit. `ctx` gives the module its own data folder, its settings, and a way to say "I changed".
-- `home()`: what it offers Home: waiting items, figures, coming up, activity.
-- `query(name, input)`: read its own data. `act(name, input)`: change something, returning a message and, where possible, an undo token. `undo(token)`.
+- `manifest()`: id, name, description, prerequisites, setting definitions, contract and whether undo tokens survive a restart. Constant.
+- `start(ctx)` / `stop()`: called when turned on or off, and at launch and quit. `ctx` gives the module its own data folder, its settings, a way to say "I changed" and a way to record what it did by itself.
+- `home()`: what it offers Home: waiting items, figures, new things, coming up.
+- `query(name, input)`: read its own data. `act(name, input)`: change something, returning a message, how Activity shows it and, where possible, an undo token. `undo(token)`.
 
 `Engine` is the only public entry: it owns the modules, applies prerequisites, stores settings, and merges what modules offer Home. A module that fails or panics is marked failed with a readable reason; the others carry on (so release builds unwind, not abort).
 
-## One API, two transports
+## One API
 
-`talaria_core::api::dispatch(engine, method, params)` is the whole API. The app reaches it through one Tauri command, `call`. The sandbox dev server reaches it through `POST /call` on 127.0.0.1. TypeScript types are generated from the Rust types; a test fails when they are stale.
+`talaria_core::api::dispatch(engine, caller, method, params)` is the whole API, and `METHODS` beside it lists every method. A `Caller` says who is asking: a paired device's id (none for the engine's own), its name, and for a companion the number it gave the change. `Caller::here(engine)` is the engine's own device.
+
+Core answers the device methods (`devices_list`, pairing, removal, browser access) with `prerequisite`; a host with a link calls `Link::dispatch`, which answers them and passes the rest to core. TypeScript types are generated from the Rust types; a test fails when they are stale.
+
+| Who | How a call reaches the engine |
+|---|---|
+| The Mac's own window | Tauri command `call`, then `Link::dispatch` |
+| A paired phone | Tauri command `call` on the phone, `Companion::call`, TLS to the Mac, `POST /call` |
+| A paired browser | `POST /call` over Tailscale HTTPS, to a listener on 127.0.0.1 |
+| The Sandbox dev server | `POST /call` on 127.0.0.1, then `Link::dispatch` |
+
+## Activity
+
+The engine writes it, modules do not (ADR 0003). It is `activity.db` in the data folder (SQLite, WAL, schema version in `user_version`).
+
+- Every changing method stores a `started` entry before the change runs and completes it after. If it cannot be stored, the change does not run. A refusal (validation, not found, prerequisite) leaves no entry; a failure or panic is kept as failed; what is still `started` at launch becomes unconfirmed.
+- A companion's request number is kept with its entry, so a change asked for twice runs once, also after a restart. Answers are kept for seven days.
+- Reading, and the settings that only lay out the window, are not recorded.
+- Modules add what they do by themselves with `ModuleContext::record`; the link uses `Engine::note`, and `Engine::recorded` for a change it makes itself.
+- Entries name people and subjects, never message bodies, setting values, secrets or an error's technical detail.
+- An entry holds the module's undo token. A module's data being removed takes its entries with it, and leaves one that says so.
+- A database that cannot be read is moved aside, a new one is started, and the user is told.
+
+Locking: a module's own lock is taken first, and the settings or Activity lock only briefly inside it. Neither is held while calling a module or the change listener. A slow change in one module does not hold up another's.
+
+## Contracts
+
+Companions and the Mac are updated separately. `make bindings` writes, for the API and for each module, the first 12 hex digits of the SHA-256 of its generated TypeScript, into `contracts.rs` for Rust and `CONTRACT` for the interface. The engine reports them in `EngineInfo.contract` and `ModuleInfo.contract`. A device whose own differs says so instead of showing data it may misread, and drops that module's saved answers. A test fails when the files are stale.
+
+## Companion and browser transports
+
+`docs/companion-link.md` is the contract, ADR 0002 the reasons. Only the companion connects.
+
+- **Android**: TLS 1.3 between two self-signed Ed25519 keys learned at pairing. It tries every address it knows (Wi-Fi, `.local`, Tailscale), is told of changes by a stream, and keeps an encrypted, read-only saved copy whose key is in the Android Keystore. A change whose answer is lost is asked for again under the same number.
+- **Browser**: the Mac serves the interface itself, only over Tailscale HTTPS, and recognises the browser by a cookie whose hash it stores. It keeps no saved copy. Tailscale is run through its command-line tool, and only our own HTTPS port is ever added or removed.
+
+## The local network on Android
+
+The app targets SDK 36 and reaches the Mac over the home network without asking. The manifest removes `ACCESS_LOCAL_NETWORK`, which Tauri's library would otherwise add. When `targetSdk` becomes 37, that permission is enforced:
+
+1. Delete the `tools:node="remove"` line, so it is declared.
+2. Ask for it at run time, before the first connection to a home address or `.local` name, at pairing.
+3. Design the refusal: say what cannot be reached and how to allow it. Check on a real phone whether the Tailscale address still works without it.
+4. Check pairing, reconnecting after a change of network, and an update of an already paired phone.
 
 ## Platforms
 
-The same app is built for macOS and Android. The Mac can be the engine. A phone cannot, so the production Android app is a companion: until connecting to an engine is built, it reports `no_engine`, opens normally, and explains what is missing. Module calls then return `prerequisite`. The Sandbox app runs its sample modules on the device itself on every platform, so the full interface can be used on a phone.
+The same app is built for macOS and Android. The Mac can be the engine. A phone cannot, so the production Android app is a companion of a Mac, and until it is paired it reports `no_engine` and explains what is missing. The Sandbox app can also run its sample modules on the device itself on every platform, so the full interface can be used on a phone with no Mac.
+
+`EngineInfo.platform` describes the engine. Layout, keys and menus follow the device the interface runs on, which the transport reports.
 
 Every error crossing the API is `{ code, message, details? }`. `message` is written for the user.
 
 ## Interface
 
-`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content only. `ui/src/lib/client` is the only code that knows which transport is in use.
+`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content only. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
 
 ## Settings
 

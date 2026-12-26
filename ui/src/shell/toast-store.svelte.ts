@@ -9,7 +9,7 @@ export class Toasts {
   #next = 0;
   #lasts: number = LASTS.plain;
 
-  show(message: string, undo?: () => void) {
+  show(message: string, undo?: () => void, lasts?: number) {
     const id = ++this.#next;
     this.current = {
       id,
@@ -21,7 +21,7 @@ export class Toasts {
           }
         : null,
     };
-    this.#lasts = undo ? LASTS.undoable : LASTS.plain;
+    this.#lasts = lasts ?? (undo ? LASTS.undoable : LASTS.plain);
     this.hold();
   }
 

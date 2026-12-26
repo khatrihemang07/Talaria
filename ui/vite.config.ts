@@ -1,12 +1,13 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { defineConfig } from 'vitest/config';
+import pkg from './package.json' with { type: 'json' };
 
 export default defineConfig(({ command, mode }) => {
   // The dev server, the tests and `--mode sandbox` are the Sandbox; a plain build is production.
   const sandbox = command === 'serve' || mode === 'sandbox';
   return {
-    define: { __SANDBOX__: JSON.stringify(sandbox) },
+    define: { __SANDBOX__: JSON.stringify(sandbox), __VERSION__: JSON.stringify(pkg.version) },
     plugins: [svelte(), svelteTesting()],
     clearScreen: false,
     server: {

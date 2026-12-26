@@ -50,3 +50,5 @@ export type MoneyActs = {
 	categorise: { input: CategoriseInput };
 	add: { input: AddPaymentInput };
 };
+
+export const CONTRACT = "54e14d71819e";

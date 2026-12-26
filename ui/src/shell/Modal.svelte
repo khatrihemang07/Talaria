@@ -16,6 +16,15 @@
   const view = $derived(modal.view());
   const queue = $derived(modal.queue);
   const module = $derived(modal.key ? refOf(modal.key).module : '');
+  const locked = $derived(!!module && app.locked(module));
+  const off = $derived(app.offline || locked);
+  const why = $derived(
+    locked
+      ? `Update Talaria on ${app.updateLine('').includes('your Mac') ? 'your Mac' : `this ${app.noun}`} to change this.`
+      : app.offline
+        ? app.offlineReason
+        : '',
+  );
   const many = $derived((queue?.keys.length ?? 0) > 1);
   const hints = $derived(app.keyHints ? [...(view?.hints ?? []), ...(many ? ['J K move'] : [])] : []);
   const host = modal.host();
@@ -107,14 +116,15 @@
           type="button"
           class="btn{style(action)}"
           data-main={action.main || undefined}
-          disabled={(app.offline && !!action.act) || (modal.busy && !!action.act)}
+          disabled={(off || modal.busy) && !!action.act}
           onclick={() => modal.run(action)}
         >
           {action.label}
         </button>
       {/each}
-      {#if view.note || hints.length}
+      {#if view.note || hints.length || why}
         <div class="info">
+          {#if why}<div>{why}</div>{/if}
           {#if view.note}<div>{view.note}</div>{/if}
           {#if hints.length}<div class="hints">{#each hints as hint (hint)}<span>{hint}</span>{/each}</div>{/if}
         </div>

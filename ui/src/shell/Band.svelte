@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import Segmented from '../lib/design/Segmented.svelte';
-  import { OFFLINE_REASON, useApp } from './store.svelte';
+  import { useApp } from './store.svelte';
   import { longDate } from './dates';
   import type { Box } from './landscape';
   import Landscape from './Landscape.svelte';
@@ -12,10 +12,15 @@
   const app = useApp();
 
   const ready = $derived(!app.loading && !app.error && !app.noEngine);
-  const home = $derived(app.screen === 'home' || !app.places.includes(app.screen));
+  const activity = $derived(app.screen === 'activity');
+  const home = $derived(!activity && (app.screen === 'home' || !app.places.includes(app.screen)));
   const ui = $derived(home ? undefined : app.ui(app.screen));
   const view = $derived(
-    ui && app.isOn(app.screen) && !app.broken[app.screen]
+    ui &&
+      app.isOn(app.screen) &&
+      !app.broken[app.screen] &&
+      !(app.locked(app.screen) && !app.data[app.screen]) &&
+      !app.unsaved(app.screen)
       ? ui.list(app.moduleData(app.screen), app.filters[app.screen] ?? '')
       : null,
   );
@@ -28,7 +33,13 @@
     app.handled.filter((h) => app.isOn(h.module)).map((h) => h.message).join(' '),
   );
   const title = $derived(
-    app.noEngine ? 'Talaria' : home ? longDate(app.now.date) : app.nameOf(app.screen),
+    app.noEngine || app.outdated
+      ? 'Talaria'
+      : activity
+        ? 'Activity'
+        : home
+          ? longDate(app.now.date)
+          : app.nameOf(app.screen),
   );
   const count = $derived(
     !ready ? '' : home ? (waiting ? `${waiting} waiting` : '') : (view?.count ?? ''),
@@ -124,6 +135,12 @@
   );
 </script>
 
+{#snippet backButton()}
+  <button type="button" class="ibtn backbtn" aria-label="Back to Home" data-f="back" onclick={() => app.leaveActivity()}>
+    <Icon name="back" />
+  </button>
+{/snippet}
+
 {#snippet searchButton()}
   <button type="button" class="ibtn" id="searchbtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
     <Icon name="search" />
@@ -133,8 +150,10 @@
 
 {#if phone}
   <div class="topbar" class:under class:on={titleGone} style:margin-bottom={barHeight ? `-${barHeight}px` : null} bind:this={bar} bind:offsetHeight={barHeight}>
+    <!-- On the phone Back stays in the bar, where scrolling cannot take it away. -->
+    {#if activity}{@render backButton()}{/if}
     <!-- The h1 below says this to a screen reader. -->
-    <b aria-hidden="true">{home && !app.noEngine ? 'Today' : title}</b>
+    <b aria-hidden="true">{home && !app.noEngine && !app.outdated ? 'Today' : title}</b>
     {@render searchButton()}
   </div>
 {/if}
@@ -144,6 +163,9 @@
   <div class="gutter">
   <div class="bin">
     <header class="head">
+      {#if activity && !phone}
+        {@render backButton()}
+      {/if}
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
       {#if filters && !phone}
@@ -163,13 +185,13 @@
       {#if !phone}
         <div class="tools">
           {#if showFigures}
-            <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" onclick={() => app.setFiguresCollapsed(false)}>
+            <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" disabled={app.offline} onclick={() => app.setFiguresCollapsed(false)}>
               <Icon name="panel" />
             </button>
           {/if}
           {@render searchButton()}
           {#if app.newItems.length}
-            <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? OFFLINE_REASON : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
+            <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? app.offlineReason : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
               <Icon name="plus" /><span>New</span>
             </button>
           {/if}

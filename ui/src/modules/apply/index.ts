@@ -15,6 +15,7 @@ import {
   STAGES,
 } from './adapter';
 import FindRole from './FindRole.svelte';
+import { CONTRACT } from './types';
 
 const NEW = 'new:role';
 const row = (a: Application) => ({
@@ -88,6 +89,7 @@ function application(a: Application | ApplicationDetail, { drafts, isOn }: ItemC
 
 export const apply = defineModule<ApplyData>({
   id: 'apply',
+  contract: CONTRACT,
   icon: 'apply',
   tint: 'apply',
   // Interview ochre, in review deep green, waiting sage.

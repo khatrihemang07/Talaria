@@ -29,7 +29,7 @@
       class:over={over === id}
       role="group"
       aria-label={app.nameOf(id)}
-      draggable="true"
+      draggable={!app.offline}
       onclick={(e) => {
         // The name is part of the switch's target; the buttons keep their own.
         if ((e.target as Element).closest('button')) return;
@@ -53,13 +53,13 @@
     >
       <span class="grip" aria-hidden="true"><Icon name="grip" /></span>
       <span class="nm">{app.nameOf(id)}</span>
-      <button type="button" class="ibtn" aria-label="Move {app.nameOf(id)} up" data-f="up-{id}" disabled={i === 0} onclick={() => move(id, i - 1, 'up')}>
+      <button type="button" class="ibtn" aria-label="Move {app.nameOf(id)} up" data-f="up-{id}" disabled={app.offline || i === 0} onclick={() => move(id, i - 1, 'up')}>
         <Icon name="up" />
       </button>
-      <button type="button" class="ibtn" aria-label="Move {app.nameOf(id)} down" data-f="down-{id}" disabled={i === ids.length - 1} onclick={() => move(id, i + 1, 'down')}>
+      <button type="button" class="ibtn" aria-label="Move {app.nameOf(id)} down" data-f="down-{id}" disabled={app.offline || i === ids.length - 1} onclick={() => move(id, i + 1, 'down')}>
         <Icon name="down" />
       </button>
-      <Switch label="Show {app.nameOf(id)} figures" checked={!app.settings.figuresHidden.includes(id)} onchange={(v) => app.showFigure(id, v)} />
+      <Switch label="Show {app.nameOf(id)} figures" disabled={app.offline} checked={!app.settings.figuresHidden.includes(id)} onchange={(v) => app.showFigure(id, v)} />
     </div>
   {/each}
 </div>

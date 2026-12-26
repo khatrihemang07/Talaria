@@ -16,6 +16,7 @@ Settle these in a discussion and record the answers in the module's own document
 | When may it stop and wait for the user? | A waiting item is only for something it cannot settle itself. |
 | What reaches other people or moves money? What limits apply? | Mistakes there cannot be undone. |
 | What can be undone, and for how long? | Every action says so honestly. |
+| What does Activity say for each action and each thing done by itself? | It is kept, and read on every paired device. |
 | Which figures does it offer Home? | At most one figure, one line and one bar. |
 | Does it react to another module, or offer something to one? | Modules never import each other. See below. |
 | What does it show with no connection, no data, or on a phone? | These states are designed, not left over. |
@@ -29,14 +30,37 @@ Add the module to the Sandbox with invented data and agree on its list, its item
 1. `crates/modules/<id>/`: a crate implementing `Module`. It depends on `talaria-core` and nothing else of Talaria's.
 2. `manifest()`: id, name, description, prerequisites, settings. The id is permanent: it names the data folder and the settings section.
 3. `start` and `stop`: background work begins and ends here. `start` must cope with being called again after a failure. Call `ctx.changed()` when something new should appear.
-4. `home`, `query`, `act`, `undo`: test-first, through `talaria_core::api::dispatch`.
+4. `home`, `query`, `act`, `undo`: test-first, through `talaria_core::api::dispatch`. What they owe Activity and companions is below.
 5. Register it once in the app's module list, and once in `ui/src/modules/index.ts`.
 6. `ui/src/modules/<id>/`: its rows, what the modal shows, and its actions. The shell owns everything else.
 7. `make bindings`, then `make test` and `make lint`.
 
+### Activity
+
+The engine records every `act` and `undo` itself. The module supplies the words, and records only what nobody asked for.
+
+- **Every `Change`** has a `title` (what was done, such as "Replied"), a `detail` (to whom or about what, such as the sender and subject) and, where there is one, the `item` it opens. Title and detail are also what Activity is searched by.
+- **Background work** (a check, a sync, an automatic filing) is recorded with `ctx.record(Note { kind, title, detail, item, failed })`. Never record from `act` what the engine already records. Record outcomes worth reading later, not every idle poll.
+- **A repeated failure** is counted on one entry when its kind and title stay the same and nothing else of the module's came between. Keep the changing part (a time, a reason) in `detail`.
+- **Never** put a message body, a draft, a setting's value, a password, token or key, or text copied from a server's response into `title`, `detail`, a result message or an error message. All of them can be stored. An error's `details` is not stored, so technical text belongs there.
+- **Refusals** (`validation`, `not_found`, `prerequisite`) must mean nothing happened: they leave no entry and may be run again. After a partial change, return another error.
+- **Undo**: set `undo_survives_restart` to true only if a token still works after the Mac restarts, because what it needs is on disk. Otherwise the engine drops the module's offers each time it starts. Answer `not_found` for a token that can no longer be honoured.
+
+### Lists and items
+
+A phone reads everything over the link and keeps what it read. So a screen's `load` asks only for lists, a page at a time where they can grow, and an item is read when it is opened. A list never carries bodies. The sample Mail reads every mail at once; do not copy that: with a real mailbox it would be slow on a phone and would save mail the user never opened there.
+
+### Contracts
+
+Set `Manifest.contract` to the module's constant in the generated `contracts.rs`, and export the generated `CONTRACT` as the screen's `contract`. It changes when the generated TypeScript does, so a phone that is behind says so instead of misreading.
+
+It does not notice a change of meaning behind the same shapes: a new unit or date format, a value that newly appears in a plain string, a changed rule for an action, or new settings. When the meaning changes, change the shape too, for instance by renaming the field.
+
 ## 4. Check it
 
 - Turn it on, off and on again. Remove its data. Restart.
+- Read Activity after each action, each undo and a failure of the background work. Search `activity.db` for a message body and a secret: neither is there.
+- Use it on a phone connected to the Mac Sandbox: every screen and action, Undo from Activity, and what is shown once the Sandbox is quit.
 - Break it on purpose: no network, wrong password, a full disk, a panic. The rest of Talaria must carry on, and the reason must be readable.
 - Look at every screen on the Mac and on an Android phone, light and dark, by keyboard and by touch.
 - Search the logs and the repository for real data. The repository is public.

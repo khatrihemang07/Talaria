@@ -132,8 +132,22 @@ The Talaria look with the behaviour of a native app. Phone rules hang on the lay
 
 ## Platforms
 
-- Mac only: menu bar icon, open at login, room for the traffic lights, key hints, the `[` shortcut.
+- Mac only: room for the traffic lights, key hints, the `[` shortcut. Menu bar icon and open at login are the Mac's, so a connected device shows them under the Mac's name.
+- Browser: as the layout for its width, with no shortcuts of the Mac's.
 - Android: edge to edge with safe-area insets; sheets and fields stay above the keyboard; Back closes the top layer, then goes Home, then leaves; no long-press selection, tap highlight or pull to refresh.
+
+## Companions, devices and Activity
+
+The screens of `design/prototypes/devices/`. What differs by device follows the device the interface is on, never the engine's platform.
+
+| Screen | Rules |
+|---|---|
+| Connect to your Mac | Replaces Home; no module tabs. Phone: four numbered steps, Scan the code, Type it instead. Browser: the 8-digit code only. What went wrong is said beside the field. |
+| Settings, Devices | The Mac first, then a row per device with Remove. Then Add a device and Browser access. Not connected: this device, and Connect. |
+| Add a device | A dialog. Android phone or iPad and browser. QR code dark on white in both themes, then address, code and time left. It closes itself with a toast and Undo. A code that ran out offers New code; Tailscale problems say what to do. |
+| Not answering | A banner: what age the screen is, Try again, Why?. Everything that changes something is off, this device's theme excepted. A saved copy never clears it. On the Mac itself the engine wording stays. |
+| Another version | The module keeps its saved copy, read only, under a banner naming which side to update. A differing core shows only that message. |
+| Activity | Home shows the newest five and Show all. The page is off the sidebar and tabs, with Back beside its title: search, module and device filters, rows grouped by day, Load more. State comes first in the row's line, in words; the device is named only when it was not the Mac. New entries do not move what is being read. |
 
 ## Writing
 

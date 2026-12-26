@@ -9,7 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use talaria_core::{AppError, Engine, ErrorCode, api};
+use talaria_core::{AppError, Caller, Engine, ErrorCode};
+use talaria_link::Link;
+
+mod devices;
 
 /// The port the interface's dev server runs on.
 const UI_PORT: u16 = 47831;
@@ -26,7 +29,8 @@ pub struct Server {
 }
 
 struct Site {
-    engine: Engine,
+    engine: Arc<Engine>,
+    link: Arc<Link>,
     dist: PathBuf,
     port: u16,
 }
@@ -47,12 +51,16 @@ struct Request {
 impl Server {
     /// Listens on 127.0.0.1; port 0 picks a free one.
     pub fn bind(port: u16, engine: Engine, dist: impl Into<PathBuf>) -> io::Result<Self> {
+        let own_port = port == 0;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         let port = listener.local_addr()?.port();
+        let engine = Arc::new(engine);
+        let link = devices::link(&engine, own_port)?;
         Ok(Self {
             listener,
             site: Arc::new(Site {
                 engine,
+                link,
                 dist: dist.into(),
                 port,
             }),
@@ -248,13 +256,18 @@ impl Site {
             return refuse(400, "The request names no method.");
         };
         let params = call.remove("params").unwrap_or(Value::Null);
-        match api::dispatch(&self.engine, &method, params) {
+        let caller = Caller::here(&self.engine);
+        match self.link.dispatch(&caller, &method, params) {
             Ok(result) => Reply::json(200, &result),
             Err(error) => {
                 let status = match error.code {
                     ErrorCode::Validation => 400,
                     ErrorCode::NotFound => 404,
-                    ErrorCode::Prerequisite | ErrorCode::ModuleFailed => 409,
+                    ErrorCode::NotPaired => 401,
+                    ErrorCode::Prerequisite | ErrorCode::ModuleFailed | ErrorCode::Unconfirmed => {
+                        409
+                    }
+                    ErrorCode::Unreachable => 503,
                     ErrorCode::Io | ErrorCode::Internal => 500,
                 };
                 Reply::json(status, &json!(error))

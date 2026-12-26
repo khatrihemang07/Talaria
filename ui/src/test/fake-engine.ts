@@ -1,7 +1,20 @@
 /** An in-memory engine behind the same `call` API, with invented data. */
-import type { CoreSettings, EngineInfo, HomeView, ModuleInfo } from '../lib/client/bindings';
-import type { Transport } from '../lib/client/transport';
+import {
+  type ActivityEntry,
+  type BrowserAccess,
+  CONTRACT,
+  type CoreSettings,
+  type DeviceKind,
+  type EngineInfo,
+  type HomeView,
+  type ModuleInfo,
+  type PairedDevice,
+  type PairingCode,
+} from '../lib/client/bindings';
+import type { DeviceInfo, Saved, Transport } from '../lib/client/transport';
 import type { Message } from '../modules/mail/adapter';
+import { CONTRACT as MAIL } from '../modules/mail/types';
+import { CONTRACT as MONEY } from '../modules/money/types';
 
 type Params = Record<string, never> & {
   id: string;
@@ -28,7 +41,8 @@ const message = (id: string, from: string, subject: string, draft: string | null
   needsReply: true,
 });
 
-const module = (id: string, name: string): ModuleInfo => ({
+const module = (id: 'mail' | 'money', name: string): ModuleInfo => ({
+  contract: id === 'mail' ? MAIL : MONEY,
   id,
   name,
   description: `${name} module`,
@@ -45,11 +59,59 @@ export type FakeOptions = {
   failed?: { id: 'mail' | 'money'; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
+  /** One payment with no category yet. */
+  payment?: boolean;
+  /** The waiting rows' button archives at once, without opening the item. */
+  quick?: boolean;
   /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
   past?: boolean;
   /** The waiting rows' button label. */
   action?: string;
+  /** The device the interface runs on; the engine's own Mac unless said. */
+  device?: Partial<DeviceInfo>;
+  /** Activity, newest first. */
+  activity?: Partial<ActivityEntry>[];
+  /** Devices already paired. */
+  paired?: PairedDevice[];
+  browser?: Partial<BrowserAccess>;
+  /** Contracts that differ from this interface's. */
+  contracts?: Partial<Record<'mail' | 'money', string>>;
+  /** What the engine says when pairing is tried. */
+  refuses?: string;
+  /** How long a new code lasts. */
+  secondsLeft?: number;
 };
+
+export const MAC = 'Sam’s MacBook';
+
+/** A phone paired with the Mac. */
+export const PHONE: Partial<DeviceInfo> = {
+  platform: 'android',
+  name: 'Sam’s phone',
+  role: 'companion',
+  engineName: MAC,
+  canPair: true,
+};
+
+const SAVED = ['engine_info', 'modules_list', 'settings_get', 'home', 'module_query'];
+const PAGE = 3;
+
+const entry = (partial: Partial<ActivityEntry>, id: number): ActivityEntry => ({
+  id,
+  module: 'mail',
+  kind: 'reply',
+  title: `Reply ${id}`,
+  detail: 'Ada Vale',
+  at: '2026-12-26T10:00',
+  item: null,
+  device: MAC,
+  here: true,
+  state: 'done',
+  count: 1,
+  undo: null,
+  undoneAt: null,
+  ...partial,
+});
 
 export function fakeEngine(options: FakeOptions = {}) {
   const ids = options.modules ?? ['mail', 'money'];
@@ -68,6 +130,33 @@ export function fakeEngine(options: FakeOptions = {}) {
     ...options.settings,
   };
   const modules = ids.map((id) => module(id, names[id]));
+  for (const m of modules) {
+    const differs = options.contracts?.[m.id as 'mail' | 'money'];
+    if (differs) m.contract = differs;
+  }
+  let device: DeviceInfo = {
+    platform: 'macos',
+    name: 'This Mac',
+    role: 'engine',
+    engineName: null,
+    removed: false,
+    canPair: false,
+    ...options.device,
+  };
+  const count = options.activity?.length ?? 0;
+  const activity = (options.activity ?? []).map((a, i) => entry(a, count - i));
+  let paired = [...(options.paired ?? [])];
+  let pairing: PairingCode | null = null;
+  let browser: BrowserAccess = {
+    enabled: false,
+    state: 'off',
+    address: null,
+    ...options.browser,
+  };
+  const devicesView = () => ({ devices: paired, pairing, browser });
+  const copies = new Map<string, Saved>();
+  const copyKey = (method: string, params: unknown) =>
+    `${method} ${JSON.stringify(params ?? null)}`;
   const { failed } = options;
   if (failed)
     modules.find((m) => m.id === failed.id)!.status = { state: 'failed', reason: failed.reason };
@@ -134,7 +223,7 @@ export function fakeEngine(options: FakeOptions = {}) {
               subtitle: m.subject,
               since: '1 h',
               action: options.action ?? 'Reply',
-              quickAct: null,
+              quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
             }))
         : [],
       figures: modules
@@ -169,23 +258,27 @@ export function fakeEngine(options: FakeOptions = {}) {
       comingUp: options.past ? [{ date: '2026-12-29', title: 'Rent is due', item: null }] : [],
       activity: options.past
         ? [
-            {
-              when: 'Today',
-              title: 'Corner Market',
-              detail: 'Groceries',
-              item: null,
-              undo: { module: 'money', token: 'u1' },
-            },
+            entry(
+              {
+                module: 'money',
+                title: 'Corner Market',
+                detail: 'Groceries',
+                undo: { module: 'money', token: 'u1' },
+              },
+              1,
+            ),
           ]
-        : [],
+        : activity.slice(0, 5),
     };
   }
 
+  const params = (p: unknown) => p as Record<string, unknown> | null;
   function answer(method: string, p: Params): unknown {
     switch (method) {
       case 'engine_info':
         return {
           version: '0.1.0',
+          contract: CONTRACT,
           sandbox: false,
           deviceName: 'This Mac',
           platform: 'macos',
@@ -217,7 +310,24 @@ export function fakeEngine(options: FakeOptions = {}) {
           const mails = messages.filter((m) => !gone.has(m.id));
           return { unread: mails.length, account: 'sam@example.com', mails };
         }
-        return { month: 'December', limit: 100, spent: 0, categories: [], payments: [] };
+        return {
+          month: 'December',
+          limit: 100,
+          spent: 0,
+          categories: options.payment ? [{ name: 'Eating out', total: 0 }] : [],
+          payments: options.payment
+            ? [
+                {
+                  id: 't1',
+                  payee: 'Corner Shop',
+                  amount: 3,
+                  category: null,
+                  suggest: null,
+                  at: 'Today',
+                },
+              ]
+            : [],
+        };
       case 'module_settings_get':
       case 'module_setting_set': {
         const q = p as unknown as { key?: string; value?: string };
@@ -244,23 +354,145 @@ export function fakeEngine(options: FakeOptions = {}) {
         return { message: `${verb} ${found.from}.`, undo: { module: 'mail', token: found.id } };
       }
       case 'undo':
+        {
+          const token = (p.undo as { token: string }).token;
+          const done = activity.find((a) => a.undo?.token === token);
+          if (done) {
+            done.undoneAt = '2026-12-26T10:24';
+            done.undo = null;
+          }
+        }
         history.pop()?.();
         return { message: 'Undone.', undo: null };
+      case 'activity_page': {
+        const q = (params(p) ?? {}) as {
+          before?: number;
+          module?: string;
+          device?: string;
+          words?: string;
+        };
+        const nameOf = (m: string | null) => modules.find((x) => x.id === m)?.name ?? 'Talaria';
+        const words = (q.words ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+        const found = activity.filter(
+          (a) =>
+            (q.before === undefined || a.id < q.before) &&
+            (!q.module || (a.module ?? 'talaria') === q.module) &&
+            (!q.device || a.device === q.device) &&
+            words.every((w) =>
+              `${a.title} ${a.detail} ${nameOf(a.module)} ${a.device}`.toLowerCase().includes(w),
+            ),
+        );
+        return {
+          entries: found.slice(0, PAGE),
+          next: found.length > PAGE ? found[PAGE - 1]!.id : null,
+          modules: [...new Set(activity.map((a) => a.module ?? 'talaria'))],
+          devices: [...new Set(activity.map((a) => a.device))],
+        };
+      }
+      case 'devices_list':
+        return devicesView();
+      case 'device_pair_start': {
+        const kind = (p as unknown as { kind: DeviceKind }).kind;
+        const phone = kind === 'android';
+        pairing = {
+          kind,
+          qr: 'M0 0h7v7h-7z',
+          qrSize: 33,
+          address: phone ? 'sams-macbook.local' : 'https://sams-macbook.example.ts.net',
+          code: '4821 0937',
+          secondsLeft: options.secondsLeft ?? 120,
+        };
+        return devicesView();
+      }
+      case 'device_pair_cancel':
+        pairing = null;
+        return devicesView();
+      case 'device_remove':
+        paired = paired.filter((d) => d.id !== p.id);
+        return devicesView();
+      case 'browser_access_set':
+        browser = p.enabled
+          ? { enabled: true, state: 'ready', address: 'https://sams-macbook.example.ts.net' }
+          : { enabled: false, state: 'off', address: null };
+        return devicesView();
       default:
         throw { code: 'not_found', message: `No method ${method}.`, details: null };
     }
   }
 
   let down = false;
+  let lost: { code: string; message: string } | null = null;
+  let frozen: Promise<void> | null = null;
   let changed = () => {};
+  let checking = () => {};
+  let silent = () => {};
+
+  function become(next: Partial<DeviceInfo>) {
+    device = { ...device, ...next };
+    return device;
+  }
+  const connect = async (): Promise<DeviceInfo> => {
+    if (options.refuses) throw { code: 'validation', message: options.refuses, details: null };
+    return become({ role: 'companion', engineName: MAC, removed: false });
+  };
+
   const transport: Transport = {
+    async device() {
+      return { ...device };
+    },
     async send(method, params) {
       calls.push({ method, params });
-      if (down) throw new TypeError('Failed to fetch');
+      // This device's own theme is answered by the device itself.
+      const own =
+        device.role !== 'engine' &&
+        method === 'settings_set' &&
+        Object.keys((params as { patch: object }).patch).join() === 'theme';
+      if (down && !own) throw new TypeError('Failed to fetch');
+      if (frozen && method === 'module_act') {
+        const thawed = frozen;
+        frozen = null;
+        await thawed;
+        throw { code: 'unreachable', message: 'Could not reach your Mac.' };
+      }
+      if (lost && method === 'module_act') {
+        checking();
+        const error = lost;
+        await new Promise((r) => setTimeout(r, 30));
+        throw error;
+      }
       const reply = structuredClone(answer(method, (params ?? {}) as Params));
+      if (SAVED.includes(method)) {
+        const asked = (params as { module?: string } | null)?.module;
+        copies.set(copyKey(method, params), {
+          value: structuredClone(reply),
+          at: Date.now(),
+          contract:
+            method === 'module_query'
+              ? modules.find((m) => m.id === asked)!.contract
+              : (options.engine?.contract ?? CONTRACT),
+        });
+      }
       const at = gates.findIndex((g) => g.method === method);
       if (at >= 0) await gates.splice(at, 1)[0]!.open;
       return reply;
+    },
+    async saved(method, params) {
+      return device.role === 'companion'
+        ? structuredClone(copies.get(copyKey(method, params)) ?? null)
+        : null;
+    },
+    pair: {
+      scan: connect,
+      code: connect,
+      leave: async () => become({ role: 'none', engineName: null }),
+    },
+    onChecking(listener) {
+      checking = listener;
+      return () => {};
+    },
+    onSilence(listener) {
+      silent = listener;
+      return () => {};
     },
     subscribe(onChange) {
       changed = onChange;
@@ -271,6 +503,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   return {
     transport,
     calls,
+    modules,
     get settings() {
       return settings;
     },
@@ -284,6 +517,54 @@ export function fakeEngine(options: FakeOptions = {}) {
         }),
       });
       return () => release();
+    },
+    /** A device finishes pairing with the code being shown. */
+    pairs(joined: PairedDevice) {
+      paired = [...paired, joined];
+      pairing = null;
+      changed();
+    },
+    /** The engine ends the code, as after three wrong tries. */
+    ends() {
+      pairing = null;
+      changed();
+    },
+    /** This device is removed by the Mac. */
+    remove() {
+      become({ role: 'none', removed: true, engineName: MAC });
+      changed();
+    },
+    /** A change's answer is lost, and what is heard in the end. */
+    lose(error: { code: string; message: string }) {
+      lost = error;
+    },
+    /** The next change waits, and ends unsent: the Mac never had it. */
+    freeze() {
+      let release = () => {};
+      frozen = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => release();
+    },
+    /** Add an entry to Activity, newest first. */
+    log(partial: Partial<ActivityEntry>) {
+      activity.unshift(entry(partial, (activity[0]?.id ?? 0) + 1));
+      changed();
+    },
+    /** The change stream goes quiet. */
+    silence: () => {
+      down = true;
+      silent();
+    },
+    /** Drop what was saved of one method, as a saved copy that never held it. */
+    forget(method: string) {
+      for (const key of copies.keys()) if (key.startsWith(`${method} `)) copies.delete(key);
+    },
+    /** As if what is saved of one method had been read under another contract. */
+    savedUnder(method: string, contract: string) {
+      for (const [key, copy] of copies) {
+        if (key.startsWith(`${method} `)) copies.set(key, { ...copy, contract });
+      }
     },
     /** Answer again. */
     recover() {

@@ -69,9 +69,13 @@ export class ModalController {
     }
     const found = rows().find((r) => r.dataset.key === key && (!list || r.dataset.list === list));
     if (found) {
-      const keys = rows()
+      let keys = rows()
         .filter((r) => r.dataset.list === found.dataset.list)
         .map((r) => r.dataset.key!);
+      // Activity names an item once per change, and some are no longer there to step to.
+      if (found.dataset.list === 'activity') {
+        keys = [...new Set(keys)].filter((k) => this.view(k));
+      }
       return { list: found.dataset.list as ListName, keys, at: keys.indexOf(key) };
     }
     if (waiting.includes(key)) return asWait();
@@ -90,7 +94,14 @@ export class ModalController {
       ? { list: 'form', keys: [key], at: 0 }
       : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
-    if (!this.view(key)) return;
+    if (!this.view(key)) {
+      // Said only where the item could not be read: the screen may still list it.
+      if (this.app.locked(ref.module)) {
+        this.app.toasts.show(this.app.updateLine(this.app.nameOf(ref.module)));
+      } else if (this.app.offline) this.app.toasts.show('That is not in the saved copy.');
+      else if (options.list === 'activity') this.app.toasts.show('That is no longer there.');
+      return;
+    }
     this.queue = queue;
     this.problem = null;
     const row = rowFor(key, queue.list);
@@ -170,6 +181,10 @@ export class ModalController {
       clearProblem: () => {
         this.problem = null;
       },
+      get off() {
+        const key = controller.key;
+        return controller.app.offline || (!!key && controller.app.locked(refOf(key).module));
+      },
       get keyHints() {
         return controller.app.keyHints;
       },
@@ -201,6 +216,10 @@ export class ModalController {
     }
 
     const { module } = refOf(key);
+    if (this.app.locked(module)) {
+      this.app.toasts.show(this.app.updateLine(this.app.nameOf(module)));
+      return;
+    }
     const inModal = this.key === key;
     const before = this.queue;
     const index = before?.keys.indexOf(key) ?? -1;

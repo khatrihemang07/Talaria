@@ -61,3 +61,5 @@ export type ApplyActs = {
 	skip: { input: ApplyIdInput };
 	find: { input: FindInput };
 };
+
+export const CONTRACT = "a14156338897";

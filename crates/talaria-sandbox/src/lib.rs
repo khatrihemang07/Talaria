@@ -5,9 +5,10 @@ use std::fmt::Write;
 use std::path::PathBuf;
 
 use specta::Types;
-use talaria_core::{AppError, Device, Engine, Module, Now, Platform};
+use talaria_core::{AppError, Device, Engine, ItemRef, Module, Note, Now, Platform};
 
 mod apply;
+mod contracts;
 mod mail;
 mod money;
 mod resume;
@@ -19,6 +20,34 @@ mod support;
 const TODAY: &str = "2026-12-26";
 const TIME: &str = "10:20";
 const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
+
+/// What the sample modules had done before today.
+fn past() -> Vec<(&'static str, &'static str, Note)> {
+    let done = |module: &'static str, id: &str, title: &str, detail: &str| Note {
+        kind: "action".into(),
+        title: title.into(),
+        detail: detail.into(),
+        item: Some(ItemRef::new(module, id)),
+        failed: false,
+    };
+    vec![
+        (
+            "apply",
+            "2026-12-18T16:05",
+            done("apply", "a2", "Interview", "Frontend Engineer at Fieldnote"),
+        ),
+        (
+            "apply",
+            "2026-12-23T11:30",
+            done("apply", "a6", "Applied", "UI Engineer at Pinecrest"),
+        ),
+        (
+            "money",
+            "2026-12-24T18:40",
+            done("money", "t2", "Corner Market", "84.35, Groceries"),
+        ),
+    ]
+}
 
 /// The sample modules, in the order they are shown.
 pub fn modules() -> Vec<Box<dyn Module>> {
@@ -53,14 +82,44 @@ pub fn engine(
     let engine = Engine::new(data_dir, modules(), device)?;
     if engine.first_launch() {
         for id in FIRST_LAUNCH {
-            engine.set_enabled(id, true)?;
+            engine.sample_enable(id)?;
         }
     }
+    // The sample data is in memory and starts afresh with the app, so Activity does too.
+    engine.sample_activity(past())?;
     Ok(engine)
 }
 
 /// Each module's `types.ts`, as (module id, file text).
 pub fn bindings() -> Result<Vec<(&'static str, String)>, String> {
+    Ok(module_types()?
+        .into_iter()
+        .map(|(id, text)| (id, talaria_core::bindings::stamp(&text)))
+        .collect())
+}
+
+/// The generated `contracts.rs` of this crate.
+pub fn contracts_rs() -> Result<String, String> {
+    let types = module_types()?;
+    let constants: Vec<_> = types
+        .iter()
+        .map(|(id, text)| {
+            let what = format!("`{id}/types.ts`");
+            (
+                id.to_uppercase(),
+                what,
+                talaria_core::bindings::contract(text),
+            )
+        })
+        .collect();
+    let constants: Vec<_> = constants
+        .iter()
+        .map(|(name, what, hash)| (name.as_str(), what.as_str(), hash.clone()))
+        .collect();
+    Ok(talaria_core::bindings::contracts(&constants))
+}
+
+fn module_types() -> Result<Vec<(&'static str, String)>, String> {
     [
         (
             "mail",

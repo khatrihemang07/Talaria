@@ -28,3 +28,18 @@ export function localNow(now = new Date()) {
     time: `${two(now.getHours())}:${two(now.getMinutes())}`,
   };
 }
+
+/** The day before an ISO date. */
+export const dayBefore = (iso: string) =>
+  new Date(Date.parse(`${iso}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/** A UTC moment on this device's clock: "today at 10:20", "yesterday at 18:05", "Tue 22 Dec". */
+export function whenSeen(utc: string, now = new Date()): string {
+  const moment = new Date(utc);
+  if (Number.isNaN(moment.getTime())) return utc;
+  const { date, time } = localNow(moment);
+  const today = localNow(now).date;
+  if (date === today) return `today at ${time}`;
+  if (date === dayBefore(today)) return `yesterday at ${time}`;
+  return shortDate(date);
+}

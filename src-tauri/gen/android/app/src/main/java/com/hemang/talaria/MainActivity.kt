@@ -1,6 +1,7 @@
 package com.hemang.talaria
 
 import android.app.UiModeManager
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -27,9 +28,27 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     window.setBackgroundDrawable(ColorDrawable(pageColour(isDark(theme))))
     styleBars(isDark(theme))
+    LinkBridge.watch(this)
+    SandboxPairing.take(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    SandboxPairing.take(intent)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    LinkBridge.foreground(true)
+  }
+
+  override fun onDestroy() {
+    LinkBridge.unwatch(this)
+    super.onDestroy()
   }
 
   override fun onStop() {
+    LinkBridge.foreground(false)
     followForSplash(savedTheme())
     super.onStop()
   }

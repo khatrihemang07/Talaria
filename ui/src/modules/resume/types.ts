@@ -41,3 +41,5 @@ export type ResumeQueries = {
 export type ResumeActs = {
 	use_for_new: { input: ResumeIdInput };
 };
+
+export const CONTRACT = "4e6b6ffa107c";

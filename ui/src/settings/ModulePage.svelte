@@ -4,7 +4,7 @@
   import Switch from '../lib/design/Switch.svelte';
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
   import { ApiError } from '../lib/client/client';
-  import { messageOf, OFFLINE_REASON, useApp } from '../shell/store.svelte';
+  import { messageOf, useApp } from '../shell/store.svelte';
   import { moduleRow, removeRow } from '../shell/setting-names';
   import { grow } from '../shell/grow';
   import { blocked, prerequisiteLine } from './modules';
@@ -16,6 +16,7 @@
   const saved = useSaved();
 
   const info = $derived(app.info(id));
+  const off = $derived(app.offline || app.locked(id));
   const on = $derived(!!info && info.status.state !== 'off');
   let values = $state.raw<Record<string, SettingValue> | null>(
     untrack(() => app.knownSettings[id] ?? null),
@@ -110,7 +111,7 @@
 
 {#if info}
 <div class="pagebody" bind:this={page}>
-  {#if app.offline}<p class="sub" role="status">{OFFLINE_REASON}</p>{/if}
+  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
   <div class="group">
     <Row name={moduleRow(info.name)} help={info.description}>
       {#snippet control()}
@@ -131,17 +132,17 @@
           <Row name={def.label} help={def.help} column={control_.type === 'text' || !!example}>
             {#snippet control()}
               {#if control_.type === 'toggle'}
-                <Switch label={def.label} checked={valueOf(def) === true} disabled={app.offline} onchange={(v) => save(def, v)} />
+                <Switch label={def.label} checked={valueOf(def) === true} disabled={off} onchange={(v) => save(def, v)} />
               {:else if control_.type === 'choice' && control_.options.length <= 3}
-                <Segmented label={def.label} options={control_.options} value={String(valueOf(def))} disabled={app.offline} onchange={(v) => save(def, v)} />
+                <Segmented label={def.label} options={control_.options} value={String(valueOf(def))} disabled={off} onchange={(v) => save(def, v)} />
               {:else if control_.type === 'choice'}
-                <select class="field" aria-label={def.label} value={valueOf(def)} disabled={app.offline} onchange={(e) => save(def, e.currentTarget.value)}>
+                <select class="field" aria-label={def.label} value={valueOf(def)} disabled={off} onchange={(e) => save(def, e.currentTarget.value)}>
                   {#each control_.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                 </select>
               {:else if control_.multiline}
-                <textarea class="field" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} rows="2" use:grow={String(valueOf(def))} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
+                <textarea class="field" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} rows="2" use:grow={String(valueOf(def))} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={off} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)}></textarea>
               {:else}
-                <input class="field" autocomplete="off" enterkeyhint="done" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} onkeydown={(e) => e.key === 'Enter' && flush()} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={app.offline} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
+                <input class="field" autocomplete="off" enterkeyhint="done" data-setting={def.key} aria-invalid={errors[def.key] ? true : undefined} onkeydown={(e) => e.key === 'Enter' && flush()} aria-label={def.label} placeholder={control_.placeholder ?? ''} value={String(valueOf(def))} readonly={off} onfocus={() => focused.add(def.key)} oninput={(e) => typed(def, e.currentTarget.value)} onblur={() => left(def)} />
               {/if}
               {#if errors[def.key]}<div class="err" role="alert">{errors[def.key]}</div>{/if}
               {#if example}<div class="example">{example}</div>{/if}
@@ -154,7 +155,7 @@
   <div class="group">
     <Row name={removeRow(info.name)} help="Deletes what this module holds on the engine" quiet>
       {#snippet control()}
-        <button type="button" class="btn danger" aria-label={removeRow(info.name)} disabled={app.offline} onclick={() => app.removeData(id)}>Remove</button>
+        <button type="button" class="btn danger" aria-label={removeRow(info.name)} disabled={off} onclick={() => app.removeData(id)}>Remove</button>
       {/snippet}
     </Row>
   </div>

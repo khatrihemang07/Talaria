@@ -5,13 +5,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ui = fileURLToPath(new URL('..', import.meta.url));
-// Sample data, the dev server's path, and text that only the sample screens contain.
+// Sample data, and text that only the sample screens contain.
 const MARKERS = [
   'data:font',
   'Northwind',
   'Kestrel',
   'Priya',
-  '/call',
   'Why it matches',
   'Use for new applications',
 ];
