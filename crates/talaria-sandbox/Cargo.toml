@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # The dev server. The apps never turn it on.
-serve = []
+serve = ["dep:talaria-link"]
 
 [[bin]]
 name = "serve"
@@ -22,6 +22,7 @@ required-features = ["serve"]
 
 [dependencies]
 talaria-core.workspace = true
+talaria-link = { path = "../talaria-link", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true

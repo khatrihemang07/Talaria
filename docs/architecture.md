@@ -8,7 +8,7 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 |---|---|
 | `crates/talaria-core` | `Engine`, the `Module` contract, settings store, Activity, API dispatch. No Tauri. |
 | `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
-| `crates/talaria-sandbox` | Four sample modules and the `serve` dev server. Never in a production build. |
+| `crates/talaria-sandbox` | Four sample modules and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
 | `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
 ## The contract
@@ -33,7 +33,7 @@ Core answers the device methods (`devices_list`, pairing, removal, browser acces
 | The Mac's own window | Tauri command `call`, then `Link::dispatch` |
 | A paired phone | Tauri command `call` on the phone, `Companion::call`, TLS to the Mac, `POST /call` |
 | A paired browser | `POST /call` over Tailscale HTTPS, to a listener on 127.0.0.1 |
-| The Sandbox dev server | `POST /call` on 127.0.0.1 |
+| The Sandbox dev server | `POST /call` on 127.0.0.1, then `Link::dispatch` |
 
 ## Activity
 

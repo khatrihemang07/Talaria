@@ -42,7 +42,8 @@ fn reset(data_dir: &Path) -> std::io::Result<()> {
         _ => Ok(()),
     };
     ignore_missing(std::fs::remove_file(data_dir.join("settings.toml")))?;
-    ignore_missing(std::fs::remove_dir_all(data_dir.join("modules")))
+    ignore_missing(std::fs::remove_dir_all(data_dir.join("modules")))?;
+    ignore_missing(std::fs::remove_dir_all(data_dir.join("link")))
 }
 
 fn run() -> Result<(), String> {
