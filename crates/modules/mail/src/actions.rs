@@ -1,5 +1,6 @@
 //! What the user asks for. Everything is kept and shown at once; the mailbox is told later.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -359,9 +360,24 @@ fn body(text: &str, empty: &str) -> Result<String, AppError> {
     Ok(text.replace("\r\n", "\n"))
 }
 
-fn sending(people: &[MailPerson]) -> String {
-    let names: Vec<_> = people.iter().map(views::name_of).collect();
-    format!("Sending to {}.", names.join(", "))
+/// The names of who a mail goes to, with the address of those in `elsewhere`.
+fn named(people: &[MailPerson], elsewhere: &[String]) -> String {
+    let names: Vec<_> = people
+        .iter()
+        .map(|p| {
+            let spelled = elsewhere.iter().any(|a| a.eq_ignore_ascii_case(&p.address));
+            if spelled && !p.name.is_empty() {
+                format!("{} <{}>", p.name, p.address)
+            } else {
+                views::name_of(p).to_string()
+            }
+        })
+        .collect();
+    names.join(", ")
+}
+
+fn sending(people: &[MailPerson], elsewhere: &[String]) -> String {
+    format!("Sending to {}.", named(people, elsewhere))
 }
 
 fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
@@ -369,6 +385,7 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
         id,
         text,
         all,
+        to: shown,
         written,
     } = input;
     let id = run.resolve(&id)?;
@@ -384,13 +401,21 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
     if to.is_empty() {
         return Err(AppError::validation("There is nobody to reply to."));
     }
+    let set = |addresses: &mut dyn Iterator<Item = &String>| -> BTreeSet<String> {
+        addresses.map(|a| a.to_ascii_lowercase()).collect()
+    };
+    if set(&mut shown.iter()) != set(&mut to.iter().map(|p| &p.address)) {
+        return Err(AppError::validation(
+            "This conversation has changed. Check who the reply goes to, then send again.",
+        ));
+    }
     let first = letters.first().map(|l| l.head.subject.as_str());
     let first = compose::one_line(first.unwrap_or_default());
     let answered = first
         .get(..3)
         .is_some_and(|p| p.eq_ignore_ascii_case("re:"));
     let subject = if answered {
-        first
+        first.clone()
     } else {
         format!("Re: {first}")
     };
@@ -398,7 +423,14 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
     // The newest twenty are enough to keep it in its conversation.
     let mut references: Vec<_> = references.split_whitespace().rev().take(20).collect();
     references.reverse();
-    let (message, detail_about) = (sending(&to), views::about(&letters, &me));
+    // Where a mail asks for replies elsewhere than it came from, the address is named.
+    let elsewhere = views::elsewhere(&letters, &me);
+    let message = sending(&to, &elsewhere);
+    let detail_about = if elsewhere.is_empty() {
+        views::about(&letters, &me)
+    } else {
+        format!("{}, {first}", named(&to, &elsewhere))
+    };
     let mail = Outgoing {
         thread: Some(id.clone()),
         subject,
@@ -425,7 +457,7 @@ fn send(run: &Run, input: MailSendInput) -> Result<Change, AppError> {
     let to = compose::recipients(&to)?;
     let text = body(&text, "The message is empty.")?;
     let me = sender(run)?;
-    let message = sending(&to);
+    let message = sending(&to, &[]);
     let mail = Outgoing {
         thread: None,
         subject: compose::one_line(&subject).chars().take(500).collect(),
@@ -467,7 +499,7 @@ fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
         "Replied"
     };
     Ok(about(
-        &sending(&entry.payload.to),
+        &sending(&entry.payload.to, &[]),
         title,
         entry.payload.about,
         &letter.thread,

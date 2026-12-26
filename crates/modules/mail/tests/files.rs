@@ -373,8 +373,7 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
         assert!(request.facts["characters"] > 100.0);
     }
     let number = talk["written"]["number"].clone();
-    let reply =
-        json!({"id": "t1", "text": "Tuesday at three suits me.", "all": false, "written": number});
+    let reply = json!({"id": "t1", "text": "Tuesday at three suits me.", "all": false, "to": ["priya@fieldnote.example"], "written": number});
     world.act("reply", reply);
     assert_eq!(
         newest(&world)["fate"],
@@ -418,7 +417,7 @@ fn an_answer_in_a_mail_not_yet_gone_keeps_its_fate_for_later() {
     };
     let send = |world: &World, written: &Value| {
         let text = written["text"].clone();
-        let input = json!({"id": "t1", "text": text, "all": false, "written": written["number"]});
+        let input = json!({"id": "t1", "text": text, "all": false, "to": ["priya@fieldnote.example"], "written": written["number"]});
         world.act("reply", input)
     };
     let written = write(&world);

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::parse::hidden;
+
 const NAME_LIMIT: usize = 150;
 
 fn hashed(text: &str) -> String {
@@ -41,15 +43,6 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     fs::rename(new, path)
-}
-
-/// Whether a character has no place in a file's name: controls, and those that turn the writing
-/// around or are not seen.
-fn hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 /// A name that names a file and nothing else.
