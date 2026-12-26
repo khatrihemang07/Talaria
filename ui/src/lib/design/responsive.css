@@ -76,10 +76,13 @@ body.is-phone #main {
   flex: 1;
   min-height: 0;
 }
-body.is-phone .bin,
-body.is-phone #col {
+body.is-phone .bin {
   padding-left: 8px;
   padding-right: 8px;
+}
+body.is-phone #col {
+  padding-left: 12px;
+  padding-right: 12px;
 }
 body.is-phone .head {
   padding: 12px 0 0 var(--edge);
@@ -135,12 +138,77 @@ body.is-phone .two,
 body.is-phone .homegrid {
   grid-template-columns: minmax(0, 1fr);
 }
+/* Lists are cards with the heading above; .surface is the waiting one, already a card. */
+body.is-phone section {
+  margin-top: 18px;
+}
+body.is-phone .sh {
+  padding: 0 4px 4px;
+}
+body.is-phone .surface,
+body.is-phone .list {
+  background: var(--card);
+  border-radius: 18px;
+  box-shadow: var(--shadow-s);
+  overflow: hidden;
+}
+body.is-phone .list > * + * {
+  border-top: 1px solid var(--line);
+}
+body.is-phone :is(.surface, .list) .row,
+body.is-phone .list .up {
+  border-radius: 0;
+}
+/* The rows at the ends follow the card, so their focus ring does too. */
+body.is-phone :is(.surface, .list) > :first-child :is(.row, .up),
+body.is-phone :is(.surface, .list) > .up:first-child {
+  border-top-left-radius: 18px;
+  border-top-right-radius: 18px;
+}
+body.is-phone :is(.surface, .list) > :last-child :is(.row, .up),
+body.is-phone :is(.surface, .list) > .up:last-child {
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 18px;
+}
 body.is-phone .row,
 body.is-phone .surface .row {
-  min-height: 58px;
+  min-height: 66px;
+  padding: 5px 14px;
 }
-body.is-phone .compactrow .row {
-  min-height: 48px;
+body.is-phone .row .lead {
+  width: 30px;
+}
+body.is-phone .row .tile {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+body.is-phone .row .tile svg {
+  width: 18px;
+  height: 18px;
+}
+body.is-phone .row .dot {
+  width: 9px;
+  height: 9px;
+}
+/* Words with no lead start where the words of other rows do. */
+body.is-phone .list .up,
+body.is-phone .list > .quiet {
+  min-height: 66px;
+  padding: 8px 14px 8px 56px;
+}
+body.is-phone .list > .quiet {
+  display: flex;
+  align-items: center;
+}
+body.is-phone .list .up:focus-visible {
+  outline-offset: -2px;
+}
+body.is-phone .activity > .btn {
+  margin-right: 8px;
+}
+body.is-phone .activity > .item:not(:last-child) > .row {
+  padding-right: 4px;
 }
 body.is-phone .compactrow .txt {
   display: block;
@@ -157,7 +225,15 @@ body.is-phone .cats {
   gap: 8px 20px;
 }
 body.is-phone .budget {
-  padding-left: 16px;
+  margin: 0 4px 4px;
+  padding: 16px;
+  border-radius: 18px;
+}
+body.is-phone .budget b.big {
+  font-size: 28px;
+}
+body.is-phone .meter {
+  margin-top: 10px;
 }
 body.is-phone #tabs {
   display: flex;
@@ -244,10 +320,33 @@ body.is-phone .mc {
   padding: 16px;
 }
 body.is-phone .mf {
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
 }
 body.is-phone .mf .btn {
   flex: 1 1 auto;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+body.is-phone .mf .btn.primary {
+  flex-grow: 2;
+}
+body.is-phone :is(.mc, .snav, .sbody) .field {
+  min-height: 50px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+/* The focus ring lies on the border, not around it. */
+body.is-phone :is(.mc, .snav, .sbody) .field:focus-visible:not([aria-invalid="true"]) {
+  outline-offset: -2px;
+}
+body.is-phone .chip {
+  padding: 0 16px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+body.is-phone .chip[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 body.is-phone .mf .info {
   flex-basis: 100%;
@@ -289,26 +388,47 @@ body.is-phone .spane {
 body.is-phone .snav {
   width: auto;
   flex: 1;
-  padding: 8px 16px 32px;
+  padding: 8px 12px 32px;
 }
+/* Settings groups are the same cards, their rows reaching both edges. */
 body.is-phone .snav .group,
 body.is-phone .sbody .group {
   background: var(--card);
-  border-radius: 12px;
-  padding: 4px 14px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-s);
+  overflow: hidden;
+  flex: none;
 }
-body.is-phone .snav .nav {
-  min-height: 48px;
+body.is-phone .snav .group > .nav {
+  min-height: 56px;
+  padding: 0 14px;
+  border-radius: 0;
+}
+body.is-phone .snav .group > .nav + .nav {
+  border-top: 1px solid var(--line);
+}
+body.is-phone .snav .group > .nav:focus-visible {
+  outline-offset: -2px;
+}
+body.is-phone .sbody .group > * {
+  padding-left: 14px;
+  padding-right: 14px;
 }
 body.is-phone .sbody .group > h3 {
-  padding-top: 8px;
+  padding-top: 12px;
+}
+body.is-phone .sbody .group > p:last-child {
+  padding-bottom: 12px;
+}
+body.is-phone .set.col > .saved {
+  right: 14px;
 }
 body.is-phone .shead {
   padding: 8px 12px;
   gap: 4px;
 }
 body.is-phone .sbody {
-  padding: 4px 16px 32px;
+  padding: 4px 12px 32px;
 }
 body.is-phone .set {
   flex-wrap: wrap;

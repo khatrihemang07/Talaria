@@ -162,7 +162,7 @@ body.is-phone .compactrow .txt > span,
   flex-wrap: wrap;
 }
 .surface.below .hit {
-  flex: 1 0 calc(100% - 36px);
+  flex: 1 0 calc(100% - 42px);
 }
 .surface.below .act {
   margin-left: auto;
@@ -188,7 +188,7 @@ body.is-phone .head.stacked .tools {
   flex-wrap: wrap;
 }
 .minis button {
-  flex: 1 1 72px;
+  flex: 1 1 104px;
   min-width: min-content;
 }
 .minis span {

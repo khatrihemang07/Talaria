@@ -174,7 +174,7 @@ section {
   flex: 1;
   min-width: 0;
 }
-.compactrow .tile {
+body:not(.is-phone) .compactrow .tile {
   background: none;
   box-shadow: none;
   color: var(--text2);
@@ -415,15 +415,15 @@ section {
 }
 .minis {
   display: flex;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 8px;
+  margin: 16px 4px 0;
 }
 .minis button {
   flex: 1;
   min-width: 0;
   background: var(--soft);
-  border-radius: 12px;
-  padding: 8px 10px;
+  border-radius: 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   transition: background-color 0.1s;
@@ -434,7 +434,7 @@ section {
   }
 }
 .minis span {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text2);
   white-space: nowrap;
   overflow: hidden;
@@ -442,7 +442,8 @@ section {
 }
 .minis b {
   white-space: nowrap;
-  font-size: 18px;
+  font-size: 22px;
+  line-height: 1.2;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
