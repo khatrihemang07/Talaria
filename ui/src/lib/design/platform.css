@@ -98,7 +98,7 @@ body.is-phone .menu {
   padding-bottom: calc(12px + var(--safe-bottom));
 }
 body.is-phone .mf {
-  padding-bottom: calc(10px + var(--safe-bottom));
+  padding-bottom: calc(14px + var(--safe-bottom));
 }
 body.is-phone .toasts {
   top: calc(6px + var(--safe-top));

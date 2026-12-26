@@ -205,6 +205,7 @@ body.is-phone .hints {
 body.is-phone .sample {
   padding: 24px 12px 0;
 }
+/* Search is the whole screen, with its bar on top and nothing dimmed behind. */
 body.is-phone .find {
   inset: 0;
   width: auto;
@@ -295,7 +296,7 @@ body.is-phone .mbody {
 }
 body.is-phone .grab {
   display: block;
-  height: 16px;
+  height: 22px;
   flex: none;
   position: relative;
   touch-action: none;
@@ -303,26 +304,41 @@ body.is-phone .grab {
 body.is-phone .grab::after {
   content: "";
   position: absolute;
-  left: calc(50% - 20px);
-  top: 7px;
-  width: 40px;
-  height: 5px;
-  border-radius: 3px;
+  left: calc(50% - 18px);
+  top: 9px;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--ctl);
 }
 body.is-phone .mh {
   touch-action: none;
-  padding-left: 16px;
+  padding: 0 8px 6px 16px;
   gap: 8px;
+  border-bottom: 0;
+}
+body.is-phone .mh .ibtn {
+  min-width: 48px;
+  height: 48px;
 }
 body.is-phone .mc {
-  padding: 16px;
+  padding: 6px 16px 20px;
+}
+body.is-phone .mc h2 {
+  font-size: 22px;
+  line-height: 1.25;
 }
 body.is-phone .mf {
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  padding: 10px 16px;
 }
 body.is-phone .mf .btn {
   flex: 1 1 auto;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+}
+body.is-phone .mf .btn.primary {
+  flex-grow: 2;
 }
 body.is-phone .mf .info {
   flex-basis: 100%;
@@ -338,7 +354,26 @@ body.is-phone .menu {
   right: 0;
   bottom: 0;
   border-radius: 24px 24px 0 0;
-  padding: 0 8px calc(12px + env(safe-area-inset-bottom));
+  padding: 0;
+}
+body.is-phone .menu .nav {
+  min-height: 58px;
+  gap: 14px;
+  padding: 0 16px;
+  border-radius: 0;
+  font-weight: 550;
+}
+body.is-phone .menu .nav > svg {
+  width: 22px;
+  height: 22px;
+}
+body.is-phone .confirm .actions .btn {
+  flex: 1 1 0;
+  min-width: min-content;
+  min-height: 48px;
+  border-radius: 12px;
+  white-space: normal;
+  text-align: center;
 }
 body.is-phone .toasts {
   top: 6px;
@@ -354,36 +389,113 @@ body.is-phone .settings {
   height: auto;
   border-radius: 0;
   flex-direction: column;
-  background: var(--side);
-}
-body.is-phone .spane {
   background: var(--page);
-  min-height: 0;
+}
+/* The page behind gives way a little while Settings is over it. */
+body.is-phone #app {
+  transition: transform 0.28s var(--ease);
+}
+body.is-phone.is-behind #app {
+  transform: translateX(-25%);
+}
+.sstack {
   flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: clip;
+}
+.sstack > div {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+}
+.sstack > .slist {
+  transition: transform 0.24s var(--ease);
+}
+.sstack > .slist[inert] {
+  transform: translateX(-25%);
+}
+.sstack > .spane {
+  z-index: 1;
+}
+body.is-phone .shead {
+  min-height: 60px;
+  padding: 0 8px 0 4px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+body.is-phone .shead .ibtn {
+  flex: none;
+  min-width: 48px;
+  height: 48px;
+}
+body.is-phone .shead :is(h1, h2) {
+  flex: 1;
+  min-width: 0;
+  font-size: 19px;
 }
 body.is-phone .snav {
   width: auto;
   flex: 1;
-  padding: 8px 16px 32px;
+  min-height: 0;
+  background: none;
+  padding: 12px 12px 32px;
+}
+body.is-phone .snav > .field {
+  min-height: 48px;
+}
+body.is-phone .snav h4 {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  padding: 18px 4px 6px;
 }
 body.is-phone .snav .group,
 body.is-phone .sbody .group {
   background: var(--card);
-  border-radius: 12px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-s);
   padding: 4px 14px;
 }
+body.is-phone .snav .group {
+  flex: none;
+  padding: 0;
+  overflow: hidden;
+}
 body.is-phone .snav .nav {
-  min-height: 48px;
+  min-height: 58px;
+  padding: 0 14px;
+  border-radius: 0;
+  font-weight: 550;
+}
+body.is-phone .snav .nav:hover {
+  background: var(--hover);
+}
+body.is-phone .snav .nav + .nav {
+  border-top: 1px solid var(--line);
+}
+body.is-phone .snav .nav:focus-visible {
+  outline-offset: -2px;
 }
 body.is-phone .sbody .group > h3 {
   padding-top: 8px;
 }
-body.is-phone .shead {
-  padding: 8px 12px;
-  gap: 4px;
-}
 body.is-phone .sbody {
-  padding: 4px 16px 32px;
+  min-height: 0;
+  flex: 1;
+  padding: 12px 12px 32px;
+}
+body.is-phone .settings .seg {
+  display: flex;
+  align-self: stretch;
+}
+body.is-phone .settings .seg button {
+  flex: 1;
+}
+body.is-phone .set {
+  min-height: 58px;
 }
 body.is-phone .set {
   flex-wrap: wrap;
@@ -400,14 +512,6 @@ body.is-phone .mrow .saved {
   position: absolute;
   right: 0;
   top: 0;
-}
-.push {
-  animation: push 0.24s var(--ease);
-}
-@keyframes push {
-  from {
-    transform: translateX(100%);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
