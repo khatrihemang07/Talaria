@@ -105,6 +105,7 @@ impl Module for Fake {
                 ));
             }
             "break" => return Err(AppError::new(ErrorCode::Io, "The disk is asleep.")),
+            "spill" => return Err(AppError::io("The disk is full.", "zebra-detail")),
             "panic" => panic!("kaboom"),
             "wait" => {
                 if let Some(entered) = self.probe.entered.lock().unwrap().take() {
@@ -421,22 +422,91 @@ fn the_same_number_runs_once_even_after_a_restart() {
     assert_eq!(entries(&engine).len(), 2);
 }
 
+/// Long enough for anything that is going to happen; a hang fails here.
+const SOON: Duration = Duration::from_secs(5);
+
+/// Runs `work` on its own thread and hands back where its result arrives.
+fn start<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
+    let (send, result) = mpsc::channel();
+    std::thread::spawn(move || send.send(work()));
+    result
+}
+
 #[test]
 fn the_same_number_waits_for_the_one_still_running() {
     let probe = Probe::default();
     let (_dir, engine) = ready(&probe);
+    let engine = Arc::new(engine);
     let (inside, release) = probe.hold();
-    std::thread::scope(|scope| {
-        let first = scope.spawn(|| act(&engine, &phone("r1"), "wait").unwrap());
-        inside.recv().unwrap();
-        let second = scope.spawn(|| act(&engine, &phone("r1"), "wait").unwrap());
-        // The second must still be waiting.
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(!second.is_finished());
-        release.send(()).unwrap();
-        assert_eq!(first.join().unwrap(), second.join().unwrap());
-    });
+    let ask = || {
+        let engine = engine.clone();
+        start(move || act(&engine, &phone("r1"), "wait").unwrap())
+    };
+    let first = ask();
+    inside.recv_timeout(SOON).unwrap();
+    let second = ask();
+    // The second must still be waiting.
+    assert!(second.recv_timeout(Duration::from_millis(100)).is_err());
+    release.send(()).unwrap();
+    assert_eq!(
+        first.recv_timeout(SOON).unwrap(),
+        second.recv_timeout(SOON).unwrap()
+    );
     assert_eq!(probe.ran(), 1);
+}
+
+#[test]
+fn a_panic_in_the_hosts_own_change_is_kept_as_failed_and_frees_whoever_waits() {
+    let probe = Probe::default();
+    let (_dir, engine) = ready(&probe);
+    let engine = Arc::new(engine);
+    let note = || Note {
+        kind: "device".into(),
+        title: "Removed".into(),
+        detail: "Test Phone".into(),
+        ..Note::default()
+    };
+    let (entered, inside) = mpsc::channel();
+    let (release, gate) = mpsc::channel::<()>();
+    let first = {
+        let engine = engine.clone();
+        start(move || {
+            let work = || -> Result<(), AppError> {
+                entered.send(()).unwrap();
+                gate.recv_timeout(SOON).unwrap();
+                panic!("kaboom")
+            };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                engine.recorded(&phone("r1"), note(), work)
+            }))
+            .is_err()
+        })
+    };
+    inside.recv_timeout(SOON).unwrap();
+    let second = {
+        let engine = engine.clone();
+        start(move || engine.recorded(&phone("r1"), note(), || Ok(())))
+    };
+    assert!(second.recv_timeout(Duration::from_millis(100)).is_err());
+    release.send(()).unwrap();
+    assert!(first.recv_timeout(SOON).unwrap());
+    // Never told it worked.
+    let error = second.recv_timeout(SOON).unwrap().unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal);
+    assert_eq!(lines(&engine), ["Removed | Test Phone | failed"]);
+}
+
+#[test]
+fn an_errors_technical_detail_is_never_stored() {
+    let probe = Probe::default();
+    let (dir, engine) = ready(&probe);
+    let error = act(&engine, &phone("r1"), "spill").unwrap_err();
+    assert_eq!(error.details.as_deref(), Some("zebra-detail"));
+    let again = act(&engine, &phone("r1"), "spill").unwrap_err();
+    assert_eq!(again.message, "The disk is full.");
+    assert_eq!(again.details, None);
+    assert!(stored(dir.path(), "The disk is full."));
+    assert!(!stored(dir.path(), "zebra"));
 }
 
 #[test]
@@ -708,6 +778,61 @@ fn a_database_that_cannot_be_opened_is_set_aside_and_reported() {
     assert_eq!(kept, 1);
     enable(&engine, "alpha");
     assert_eq!(lines(&engine), ["Alpha | Turned on | done"]);
+}
+
+#[test]
+fn a_database_from_a_newer_talaria_is_set_aside_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let newer = rusqlite::Connection::open(dir.path().join("activity.db")).unwrap();
+    newer
+        .execute_batch("CREATE TABLE later (x); PRAGMA user_version = 2")
+        .unwrap();
+    drop(newer);
+    let engine = open(dir.path(), &Probe::default());
+    let notice = call(&engine, "engine_info", Value::Null)["notice"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let name = notice
+        .split_whitespace()
+        .find(|w| w.starts_with("activity.damaged-"))
+        .unwrap()
+        .trim_end_matches('.');
+    let kept = rusqlite::Connection::open(dir.path().join(name)).unwrap();
+    let version: i64 = kept
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
+    assert_eq!(entries(&engine), Vec::<Value>::new());
+}
+
+#[test]
+fn a_page_can_start_from_an_entry_that_has_since_been_removed() {
+    let probe = Probe::default();
+    let (_dir, engine) = ready(&probe);
+    let here = Caller::here(&engine);
+    let shell = |title: &str| {
+        let note = Note {
+            kind: "device".into(),
+            title: title.into(),
+            ..Note::default()
+        };
+        engine.note(&here, note).unwrap();
+    };
+    shell("First");
+    shell("Second");
+    probe.note("fetch", "Of the module", "", false);
+    let cursor = entries(&engine)[0]["id"].clone();
+    shell("Third");
+    call(&engine, "module_data_remove", json!({"id": "alpha"}));
+    let older = page(&engine, json!({"before": cursor}));
+    let titles: Vec<_> = older["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["title"].clone())
+        .collect();
+    assert_eq!(titles, ["Second", "First"]);
 }
 
 #[test]

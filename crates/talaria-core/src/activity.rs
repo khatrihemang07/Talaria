@@ -630,10 +630,14 @@ impl Pending<'_> {
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
+            // Kept, so that asking again under the same number never reads as success.
+            let error = AppError::new(ErrorCode::Internal, "Something went wrong.");
+            let kept = serde_json::to_string(&error).ok();
             self.finish(|db| {
                 db.execute(
-                    "UPDATE entry SET state = 'failed' WHERE id = ?1 AND state = 'started'",
-                    [self.id],
+                    "UPDATE entry SET state = 'failed', error = ?2
+                     WHERE id = ?1 AND state = 'started'",
+                    params![self.id, kept],
                 )
                 .map(drop)
             });
