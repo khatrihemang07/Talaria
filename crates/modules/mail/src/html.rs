@@ -1268,9 +1268,23 @@ pub fn document(html: &str, data: &Swap) -> String {
     )
 }
 
+/// A link of a mail: its visible words and where it goes, which is a web address.
+pub struct Link {
+    pub words: String,
+    pub url: String,
+}
+
 /// The words of an HTML mail as its reader sees them: not what its inline styles hide.
 pub fn text_of(html: &str) -> String {
+    read(html).0
+}
+
+/// The words of an HTML mail and the links its reader can see.
+pub fn read(html: &str) -> (String, Vec<Link>) {
     let mut out = String::new();
+    let mut links = Vec::new();
+    // The link being read.
+    let mut link: Option<Link> = None;
     let mut open: Open<Unseen> = Open::new();
     let pieces = pieces(cut(html));
     let classes = hidden_classes(&pieces);
@@ -1282,6 +1296,9 @@ pub fn text_of(html: &str) -> String {
                 }
                 for c in decoded(text).chars() {
                     let c = if c.is_whitespace() { ' ' } else { c };
+                    if let Some(link) = &mut link {
+                        link.words.push(c);
+                    }
                     if c != ' ' || !(out.ends_with([' ', '\n']) || out.is_empty()) {
                         out.push(c);
                     }
@@ -1294,6 +1311,28 @@ pub fn text_of(html: &str) -> String {
                     open.implied(&tag.name, |_| {});
                     let unseen = open.top().unwrap_or_default().within(&tag, &classes);
                     open.push(&tag, unseen);
+                }
+                let seen = !open.top().is_some_and(Unseen::any);
+                match tag.name.as_str() {
+                    "a" => {
+                        links.extend(link.take());
+                        let href = tag.get("href").filter(|_| seen && !tag.closing);
+                        link = href.and_then(web).map(|url| Link {
+                            words: String::new(),
+                            url,
+                        });
+                    }
+                    // A picture that is a button says what it does.
+                    "img" if seen => {
+                        if let (Some(link), Some(alt)) = (&mut link, tag.get("alt")) {
+                            link.words.push_str(&decoded(alt));
+                        }
+                    }
+                    // Cells stand apart, as they are seen to.
+                    "td" | "th" if seen && !out.is_empty() && !out.ends_with([' ', '\n']) => {
+                        out.push(' ');
+                    }
+                    _ => {}
                 }
                 let block = matches!(
                     tag.name.as_str(),
@@ -1330,7 +1369,11 @@ pub fn text_of(html: &str) -> String {
             Piece::Css(_) => {}
         }
     }
-    out.trim().to_string()
+    links.extend(link);
+    for link in &mut links {
+        link.words = link.words.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    (out.trim().to_string(), links)
 }
 
 #[cfg(test)]

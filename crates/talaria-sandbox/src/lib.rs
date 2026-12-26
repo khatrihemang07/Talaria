@@ -9,7 +9,6 @@ use std::sync::Arc;
 use specta::Types;
 use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, Now, Platform};
 
-mod apply;
 mod contracts;
 mod money;
 mod resume;
@@ -26,7 +25,7 @@ const TIME: &str = "10:20";
 const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
 
 /// Modules that are real, and keep their contract in their own crate.
-pub const OWN_CRATE: [&str; 1] = ["mail"];
+pub const OWN_CRATE: [&str; 2] = ["mail", "apply"];
 
 /// What the sample modules had done before today.
 fn past() -> Vec<(&'static str, &'static str, Note)> {
@@ -40,13 +39,13 @@ fn past() -> Vec<(&'static str, &'static str, Note)> {
     vec![
         (
             "apply",
-            "2026-12-18T16:05",
-            done("apply", "a2", "Interview", "Frontend Engineer at Fieldnote"),
+            "2026-12-16T10:20",
+            done("apply", "j2", "Applied", "UI Engineer at Maplewood"),
         ),
         (
             "apply",
-            "2026-12-23T11:30",
-            done("apply", "a6", "Applied", "UI Engineer at Pinecrest"),
+            "2026-12-23T10:20",
+            done("apply", "j5", "Applied", "UI Engineer at Pinecrest"),
         ),
         (
             "money",
@@ -93,11 +92,19 @@ fn mail(data_dir: &Path) -> talaria_mail::Mail {
     talaria_mail::Mail::new(talaria_mail::Setup::invented(documents, clock))
 }
 
+/// Auto Apply with invented jobs.
+fn apply() -> talaria_apply::Apply {
+    talaria_apply::Apply::new(talaria_apply::Setup::invented(talaria_apply::Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    }))
+}
+
 /// The sample modules, in the order they are shown. `data_dir` is the engine's.
 pub fn modules(data_dir: &Path) -> Vec<Box<dyn Module>> {
     vec![
         Box::new(mail(data_dir)),
-        Box::new(apply::Apply::default()),
+        Box::new(apply()),
         Box::new(money::Money::default()),
         Box::new(resume::Resume::default()),
     ]
@@ -182,9 +189,9 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
         (
             "apply",
             "Apply",
-            apply::types(Types::default()),
-            apply::QUERIES,
-            apply::ACTS,
+            talaria_apply::types(Types::default()),
+            talaria_apply::QUERIES,
+            talaria_apply::ACTS,
         ),
         (
             "money",

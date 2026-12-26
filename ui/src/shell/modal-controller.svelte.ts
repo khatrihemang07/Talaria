@@ -54,6 +54,7 @@ export class ModalController {
       wantsMain: this.wantsMain,
       isOn: (other) => this.app.isOn(other),
       read: this.app.reads.get(key),
+      onEngine: this.app.device.role === 'engine',
       setting: (name) => {
         const value = this.app.knownSettings[module]?.[name];
         return value === undefined ? undefined : String(value);

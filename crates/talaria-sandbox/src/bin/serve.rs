@@ -85,6 +85,11 @@ fn run() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("talaria-apply") {
+        return u8::try_from(talaria_apply::command(args))
+            .map_or(ExitCode::FAILURE, ExitCode::from);
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {

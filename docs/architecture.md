@@ -20,9 +20,16 @@ A module implements `Module` and is registered in exactly one list. Modules neve
 - `manifest()`: id, name, description, prerequisites, setting definitions, contract and whether undo tokens survive a restart. Constant.
 - `start(ctx)` / `stop()`: called when turned on or off, and at launch and quit. `ctx` gives the module its own data folder, its settings, a way to say "I changed" and a way to record what it did by itself.
 - `home()`: what it offers Home: waiting items, figures, new things, coming up.
+- `offer(name, to, input)` and `offer_ready(name)`: what it gives another module (below).
 - `query(name, input)`: read its own data. `act(name, input)`: change something, returning a message, how Activity shows it and, where possible, an undo token. `undo(token)`.
 
 `Engine` is the only public entry: it owns the modules, applies prerequisites, stores settings, and merges what modules offer Home. A module that fails or panics is marked failed with a readable reason; the others carry on (so release builds unwind, not abort).
+
+## Modules working together
+
+A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now.
+
+`ctx.offers().ask(from, offer, input, limit, done)` returns at once, as `ctx.ai().ask` does. On a thread of its own the engine calls the giver's `offer` under the giver's lock, which only returns the work; the work runs with no lock held, may use the network and ends in an `Offered`: the answer, and what to do as it is handed over, such as recording it. Past `limit`, or if the switch was turned off meanwhile, nothing is handed over and that is not run. There is no API method for an offer.
 
 ## One API
 
@@ -75,9 +82,9 @@ The app targets SDK 36 and reaches the Mac over the home network without asking.
 
 Connections, the default and each module's choice belong to the engine and live in the `[ai]` table of the settings file. Core only knows the `AiRunner` trait; `talaria-ai` implements it and the host passes it in with `Engine::with_ai`.
 
-A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests run at a time, and turning a module off stops its own.
+A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests that may only answer run at a time, and beside them one with full access, so a long piece of work neither holds up a quick answer nor waits behind it. Turning a module off stops its own.
 
-Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Every request says what the AI may do (`AiAccess`, ADR 0005). `Full` runs a command-line tool with every permission prompt off, in the module's folder. `Answer` gives it no tools and an empty folder of its own, and a tool that cannot be held to that is refused. Use `Answer` for text written by someone else. `access` in `crates/talaria-ai/src/tools.rs` is the one place that says how, and `tests/access.rs` there checks it against the installed tools.
+Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Every request says what the AI may do (`AiAccess`, ADR 0005). `Full` runs a command-line tool with every permission prompt off, in the module's folder. `Answer` gives it no tools and an empty folder of its own, and a tool that cannot be held to that is refused. Use `Answer` for text written by someone else. A `Full` request may also name `bounds` (`AiBounds`): the only tools there are and the commands and reads refused. Claude alone can be held to them, and then loads none of the user's own instructions, settings, hooks, plugins or MCP servers; any other tool, and an endpoint, is refused. `access` in `crates/talaria-ai/src/tools.rs` is the one place that says how, and `tests/access.rs` there checks it against the installed tools.
 
 ### The record of requests
 

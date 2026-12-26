@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
-use talaria_core::{AiAccess, AiAnswer, AiFound, AiReport, AiRequest, AiStop, AiTool, AppError};
+use talaria_core::{
+    AiAccess, AiAnswer, AiBounds, AiFound, AiReport, AiRequest, AiStop, AiTool, AppError,
+};
 
 use crate::Config;
 use crate::error::Failure;
@@ -149,6 +151,29 @@ const NO_MENTIONS: [&str; 2] = [
     "CLAUDE_CODE_DISABLE_ATTACHMENTS",
     "CLAUDE_CODE_DISABLE_FILE_MENTIONS",
 ];
+
+/// What Claude gets instead of the user's own setup when a request has bounds: none of their
+/// instructions, settings, hooks, plugins or MCP servers, and only the tools named.
+const BOUNDED: [&str; 4] = [
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--setting-sources",
+    "",
+];
+
+/// The settings of a bounded run.
+fn bounded_settings(bounds: &AiBounds) -> String {
+    serde_json::json!({
+        "permissions": { "deny": bounds.blocked },
+        // The built-in plugin refuses any command that holds the user's email address, which
+        // filling a form needs. The other would load an `AGENTS.md` near the folder.
+        "enabledPlugins": {
+            "cc-plugin-privacy@builtin": false,
+            "cc-plugin-agents-md@builtin": false,
+        },
+    })
+    .to_string()
+}
 
 /// `text` with a word joiner, which cannot be seen, after each `@` that could start a mention: no
 /// file has a name that begins with it. Addresses such as `ada@example.com` are left alone.
@@ -301,6 +326,13 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
     let instructions = request.instructions.trim();
     match call.tool {
         AiTool::Claude => {
+            if let Some(bounds) = &request.bounds {
+                args.extend(["--tools".into(), bounds.tools.join(",").into()]);
+                args.extend(BOUNDED.map(OsString::from));
+                let file = private_file(&bounded_settings(bounds))?;
+                args.extend(["--settings".into(), file.path().into()]);
+                files.push(file);
+            }
             // Added to Claude's own system prompt, not in place of it: with full access it needs
             // what that says about using its tools, and the other two keep theirs too.
             if !instructions.is_empty() {
@@ -369,6 +401,9 @@ fn asked(
     if request.access == AiAccess::Answer && !can_only_answer(tool) {
         return Err(fail(Failure::CannotOnlyAnswer));
     }
+    if request.bounds.is_some() && tool != AiTool::Claude {
+        return Err(fail(Failure::CannotBeBounded));
+    }
     let program = find(path, tool).ok_or_else(|| fail(Failure::NotInstalled))?;
     // To only answer, a tool gets an empty folder of its own, never one that holds anything.
     let empty = match request.access {
@@ -385,6 +420,10 @@ fn asked(
     let mut env = environment(config, path);
     if tool == AiTool::Claude && request.access == AiAccess::Answer {
         env.extend(NO_MENTIONS.map(|name| (name.into(), "1".into())));
+    }
+    // What it would remember of the user's other work belongs to their own setup too.
+    if tool == AiTool::Claude && request.bounds.is_some() {
+        env.push(("CLAUDE_CODE_DISABLE_AUTO_MEMORY".into(), "1".into()));
     }
     let token_file = call.token_file.filter(|_| tool == AiTool::Claude);
     if let Some(file) = token_file {

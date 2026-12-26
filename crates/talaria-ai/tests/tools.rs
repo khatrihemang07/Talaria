@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
-use talaria_core::{AiAccess, AiFound, AiReport, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
+use talaria_core::{
+    AiAccess, AiBounds, AiFound, AiReport, AiRunner, AiStop, AiTarget, AiTool, ErrorCode,
+};
 
 const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model","claude_code_version":"9.1.2"}
 not json at all
@@ -771,4 +773,78 @@ fn a_tool_in_the_home_folder_is_found_when_the_shell_hangs() {
     );
     assert_eq!(answer.unwrap().text, "Teal.");
     assert!(began.elapsed() < Duration::from_secs(4));
+}
+
+fn bounds() -> AiBounds {
+    AiBounds {
+        tools: vec!["Bash".into(), "Read".into()],
+        blocked: vec!["Bash(sudo:*)".into(), "Read(//invented/logins.json)".into()],
+    }
+}
+
+#[test]
+fn bounds_keep_claude_to_its_tools_and_away_from_the_users_own_setup() {
+    let bench = Bench::new();
+    bench.tool("claude", CLAUDE, "");
+    let mut request = bench.request();
+    request.bounds = Some(bounds());
+    bench
+        .runner()
+        .run("c1", &target(AiTool::Claude), &request, &AiStop::default())
+        .unwrap();
+    let args: Vec<String> = bench.read("args").lines().map(str::to_owned).collect();
+    let after = |flag: &str| {
+        let at = args.iter().position(|a| a == flag).expect(flag);
+        args[at + 1].as_str()
+    };
+    assert_eq!(after("--tools"), "Bash,Read");
+    assert_eq!(after("--setting-sources"), "");
+    assert_eq!(after("--permission-mode"), "bypassPermissions");
+    for flag in ["--strict-mcp-config", "--disable-slash-commands"] {
+        assert!(args.iter().any(|a| a == flag), "{flag}");
+    }
+    let settings: serde_json::Value = serde_json::from_str(&bench.read("settings")).unwrap();
+    assert_eq!(
+        settings["permissions"]["deny"],
+        json!(["Bash(sudo:*)", "Read(//invented/logins.json)"])
+    );
+    assert_eq!(
+        settings["enabledPlugins"]["cc-plugin-privacy@builtin"],
+        json!(false)
+    );
+    assert!(bench.read("settings.mode").starts_with("-rw-------"));
+    assert!(!std::path::Path::new(after("--settings")).exists());
+    assert!(
+        bench
+            .read("env")
+            .lines()
+            .any(|line| line == "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+    );
+}
+
+#[test]
+fn only_claude_is_given_a_request_with_bounds() {
+    let refused = |target: AiTarget, bench: &Bench| {
+        let mut request = bench.request();
+        request.bounds = Some(bounds());
+        let mut report = AiReport::default();
+        let error = bench
+            .runner()
+            .run_reporting("c1", &target, &request, &AiStop::default(), &mut report)
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Prerequisite);
+        assert!(
+            error.message.contains("Claude connection"),
+            "{}",
+            error.message
+        );
+        assert_eq!(report.failure, Some("unsupported_bounds"));
+    };
+    for (tool, name, stream) in [TOOLS[1], TOOLS[2]] {
+        let bench = Bench::new();
+        bench.tool(name, stream, "");
+        refused(target(tool), &bench);
+        assert_eq!(bench.read("args"), "", "{name} must not run");
+    }
+    refused(common::endpoint("https://ai.example.com/v1"), &Bench::new());
 }

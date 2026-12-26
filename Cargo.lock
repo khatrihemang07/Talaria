@@ -3624,6 +3624,7 @@ dependencies = [
  "serde",
  "serde_json",
  "talaria-ai",
+ "talaria-apply",
  "talaria-core",
  "talaria-link",
  "talaria-mail",
@@ -3634,6 +3635,22 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "whoami",
+]
+
+[[package]]
+name = "talaria-apply"
+version = "0.5.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "talaria-ai",
+ "talaria-core",
+ "tempfile",
 ]
 
 [[package]]
@@ -3700,6 +3717,7 @@ dependencies = [
  "specta",
  "specta-typescript",
  "talaria-ai",
+ "talaria-apply",
  "talaria-core",
  "talaria-link",
  "talaria-mail",

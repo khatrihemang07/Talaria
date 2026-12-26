@@ -85,6 +85,23 @@ fn until<T>(mut look: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// The waiting item of a module, when it has one.
+fn waiting<'a>(home: &'a Value, module: &str) -> Option<&'a Value> {
+    home["waiting"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["item"]["module"] == module)
+}
+
+/// Auto Apply's list without the job that runs, which goes on by itself.
+fn jobs(engine: &Engine) -> Value {
+    let mut list = query(engine, "apply", "list", Value::Null);
+    let rows = list["rows"].as_array_mut().unwrap();
+    rows.retain(|r| r["state"] != "running");
+    list
+}
+
 /// Everything a module shows, to prove that undo puts it all back.
 fn snapshot(engine: &Engine) -> Value {
     let mut home = home(engine);
@@ -92,7 +109,7 @@ fn snapshot(engine: &Engine) -> Value {
     json!([
         home,
         query(engine, "mail", "list", Value::Null),
-        query(engine, "apply", "list", Value::Null),
+        jobs(engine),
         query(engine, "money", "list", Value::Null),
     ])
 }
@@ -128,26 +145,23 @@ fn home_shows_the_approved_sample_day() {
     let dir = tempfile::tempdir().unwrap();
     let home = home(&open(dir.path()));
     assert_eq!(home["now"], json!({"date": "2026-12-26", "time": "10:20"}));
-    assert_eq!(
-        each(&home["waiting"], "title"),
-        ["Approve application", "Categorise payment"]
+    let titles = each(&home["waiting"], "title");
+    assert!(titles.contains(&"Answer 3 questions"), "{titles:?}");
+    assert!(
+        titles.contains(&"Product Engineer at Northwind"),
+        "{titles:?}"
     );
-    assert_eq!(each(&home["waiting"], "since"), ["2 h", "today"]);
-    assert_eq!(home["waiting"][1]["subtitle"], "Kestrel Coffee, 6.40");
+    assert_eq!(
+        waiting(&home, "money").unwrap()["subtitle"],
+        "Kestrel Coffee, 6.40"
+    );
     assert_eq!(figure(&home, "mail")["value"], "4");
     assert_eq!(
         figure(&home, "mail")["detail"],
         "From Priya Raman, Jonas Weld, The Weekend Table and 1 more"
     );
-    assert_eq!(figure(&home, "apply")["value"], "12");
-    assert_eq!(
-        each(&figure(&home, "apply")["bar"]["segments"], "display"),
-        ["1", "3", "8"]
-    );
-    assert_eq!(
-        figure(&home, "apply")["link"]["label"],
-        "Fieldnote wants to meet"
-    );
+    assert_eq!(figure(&home, "apply")["value"], "2");
+    assert_eq!(figure(&home, "apply")["unit"], "applied this week");
     let money = figure(&home, "money");
     assert_eq!(money["value"], "1,284.60");
     assert_eq!(money["unit"], "of 1,800.00");
@@ -167,7 +181,7 @@ fn home_shows_the_approved_sample_day() {
     );
     assert_eq!(
         each(&home["activity"], "at"),
-        ["2026-12-24T18:40", "2026-12-23T11:30", "2026-12-18T16:05"]
+        ["2026-12-24T18:40", "2026-12-23T10:20", "2026-12-16T10:20"]
     );
 }
 
@@ -298,6 +312,8 @@ fn a_google_account_can_be_disconnected_and_connected_again() {
 fn every_other_action_takes_effect_and_can_be_undone() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
+    // The slow job runs for about a minute; it is waited for so that the counts stand still.
+    until(|| (query(&engine, "apply", "list", Value::Null)["running"] == 1).then_some(()));
     let before = snapshot(&engine);
     for (module, name, input) in [
         ("mail", "archive", json!({"id": "t-interview"})),
@@ -313,9 +329,15 @@ fn every_other_action_takes_effect_and_can_be_undone() {
             "send",
             json!({"to": "jo@example.com", "subject": "Hi", "body": "Hello"}),
         ),
-        ("apply", "approve", json!({"id": "a1", "note": "Edited."})),
-        ("apply", "skip", json!({"id": "a1"})),
-        ("apply", "find", json!({"role": "Product engineer, remote"})),
+        ("apply", "mark_applied", json!({"id": "j12"})),
+        ("apply", "not_applying", json!({"id": "j13"})),
+        ("apply", "remove", json!({"id": "j14"})),
+        (
+            "apply",
+            "fact_save",
+            json!({"id": null, "name": "Notice period", "value": "60 days", "group": "Work",
+                "company": null}),
+        ),
         (
             "money",
             "categorise",
@@ -362,37 +384,25 @@ fn every_other_action_takes_effect_and_can_be_undone() {
 }
 
 #[test]
-fn approving_keeps_the_edited_note_and_counts_thirteen_sent() {
+fn an_application_up_for_review_is_read_and_queued_to_be_sent() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    let detail = query(&engine, "apply", "detail", json!({"id": "a1"}));
-    assert_eq!(detail["gap"], "Asks for Go, which is not on your resume");
-    assert_eq!(detail["resume"], "Product engineering");
-    assert_eq!(query(&engine, "apply", "list", Value::Null)["sent"], 12);
-    let outcome = act(
+    let list = query(&engine, "apply", "list", json!({"filter": "needs_you"}));
+    let rows = list["rows"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["stop"] == "review").unwrap();
+    let job = query(&engine, "apply", "job", json!({"id": row["id"]}));
+    assert!(!job["answers"].as_array().unwrap().is_empty());
+    let picture = query(
         &engine,
         "apply",
-        "approve",
-        json!({"id": "a1", "note": "Shorter."}),
+        "picture",
+        json!({"id": row["id"], "page": 1}),
     );
+    assert!(picture["data"].as_str().unwrap().starts_with("UklGR"));
+    let outcome = act(&engine, "apply", "send", json!({"id": row["id"]}));
+    assert_eq!(outcome["message"], "It will be sent.");
     assert_eq!(
-        outcome["message"],
-        "Approved. Application to Northwind queued to send."
-    );
-    assert_eq!(query(&engine, "apply", "list", Value::Null)["sent"], 13);
-    assert_eq!(figure(&home(&engine), "apply")["value"], "13");
-    let detail = query(&engine, "apply", "detail", json!({"id": "a1"}));
-    assert_eq!(detail["note"], "Shorter.");
-    assert_eq!(detail["status"], "applied");
-    let waiting = query(
-        &engine,
-        "apply",
-        "list",
-        json!({"status": "needs_approval"}),
-    );
-    assert_eq!(waiting["applications"], json!([]));
-    assert_eq!(
-        try_act(&engine, "apply", "approve", json!({"id": "a1"}))
+        try_act(&engine, "apply", "send", json!({"id": row["id"]}))
             .unwrap_err()
             .code,
         ErrorCode::Validation
@@ -407,8 +417,9 @@ fn filing_the_coffee_brings_the_total_to_1291() {
         query(&engine, "money", "list", Value::Null)["spent"],
         1284.6
     );
-    let quick = home(&engine)["waiting"][1]["quickAct"].clone();
-    assert_eq!(home(&engine)["waiting"][1]["action"], "File as Eating out");
+    let coffee = waiting(&home(&engine), "money").unwrap().clone();
+    let quick = coffee["quickAct"].clone();
+    assert_eq!(coffee["action"], "File as Eating out");
     act(
         &engine,
         "money",
@@ -502,7 +513,7 @@ fn bad_input_is_refused_without_failing_the_module() {
             "categorise",
             json!({"id": "t1", "category": "Nope"}),
         ),
-        ("apply", "skip", json!({"id": "a2"})),
+        ("apply", "send", json!({"id": "j11"})),
     ] {
         let error = try_act(&engine, module, name, input).unwrap_err();
         assert_eq!(error.code, ErrorCode::Validation, "{module} {name}");
@@ -533,7 +544,7 @@ fn turning_off_keeps_changes_and_removing_data_starts_the_samples_afresh() {
         json!({"id": "t1", "category": "Eating out"}),
     );
     toggle(false);
-    assert_eq!(home(&engine)["waiting"].as_array().unwrap().len(), 1);
+    assert_eq!(waiting(&home(&engine), "money"), None);
     toggle(true);
     assert_eq!(
         query(&engine, "money", "list", Value::Null)["spent"],
@@ -641,7 +652,7 @@ fn sample_activity_starts_afresh_with_the_samples() {
     let page = call(&again, "activity_page", Value::Null);
     assert_eq!(
         each(&page["entries"], "title"),
-        ["Corner Market", "Applied", "Interview"]
+        ["Corner Market", "Applied", "Applied"]
     );
 }
 
@@ -812,4 +823,61 @@ fn the_sample_ai_says_what_it_used_and_only_claude_what_it_cost() {
     });
     assert_eq!(chosen.model.as_deref(), Some("sample-large"));
     assert_eq!(chosen.usage.unwrap().usd, None);
+}
+
+#[test]
+fn a_code_is_got_from_the_invented_mail_only_once_that_is_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    // The invented jobs ahead in the queue would run first.
+    let ahead = query(&engine, "apply", "list", json!({"filter": "all"}));
+    for row in ahead["rows"].as_array().unwrap() {
+        if row["state"] == "queued" || row["state"] == "running" {
+            act(&engine, "apply", "remove", json!({"id": row["id"]}));
+        }
+    }
+    let link = "https://jobs.globex.example/roles/code";
+    act(
+        &engine,
+        "apply",
+        "add",
+        json!({"links": link, "review": false, "resume": null}),
+    );
+    let job = || {
+        let list = query(&engine, "apply", "list", json!({"filter": "all"}));
+        list["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["company"] == "Globex" || r["site"] == "jobs.globex.example")
+            .unwrap()
+            .clone()
+    };
+    let allow = "Allow Auto Apply to get codes from Mail, or enter it yourself";
+    let stopped = until(|| Some(job()).filter(|j| j["state"] == "stopped"));
+    assert_eq!(
+        (&stopped["stop"], &stopped["line"]),
+        (&json!("code"), &json!(allow))
+    );
+
+    let links = &call(&engine, "modules_list", Value::Null)[1]["links"];
+    assert_eq!(links[0]["unavailable"], Value::Null);
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "apply", "key": "mail_codes", "value": true}),
+    );
+    act(&engine, "apply", "try_again", json!({"id": stopped["id"]}));
+    until(|| Some(job()).filter(|j| j["state"] == "applied"));
+
+    let page = call(&engine, "activity_page", json!({}));
+    let handed: Vec<_> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["title"] == "Handed a mail to Auto Apply")
+        .map(|e| e["detail"].as_str().unwrap())
+        .collect();
+    assert_eq!(handed, ["no-reply@globex.example: Your verification code"]);
+    assert!(!page.to_string().contains("482913"));
 }

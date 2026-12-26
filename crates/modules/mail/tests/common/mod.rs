@@ -16,7 +16,8 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use talaria_core::{
     AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AppError, Caller, Device, Engine,
-    ErrorCode, Now, Platform, api,
+    ErrorCode, Manifest, Module, ModuleContext, Now, Platform, SettingControl, SettingDef, Take,
+    api,
 };
 use talaria_mail::{Clock, Endpoints, Mail, Pace, Setup};
 
@@ -102,6 +103,17 @@ impl Message {
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.retain(|(n, _)| n != name);
         self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    /// Another header of the same name, after those already there.
+    pub fn and_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    pub fn html(mut self, html: &str) -> Self {
+        self.html = Some(html.into());
         self
     }
 
@@ -428,6 +440,21 @@ impl Google {
                 self.sent.push(raw);
                 ok(json!({"id": sent, "threadId": thread}))
             }
+            ("GET", ["messages"]) if value_of(query, "labelIds").is_empty() => {
+                let trash = value_of(query, "includeSpamTrash") == "true";
+                let mut held: Vec<_> = self
+                    .messages
+                    .iter()
+                    .filter(|m| trash || !m.labels.iter().any(|l| l == "SPAM" || l == "TRASH"))
+                    .collect();
+                held.sort_by_key(|m| m.ago);
+                let listed: Vec<_> = held
+                    .iter()
+                    .take(value_of(query, "maxResults").parse().unwrap_or(100))
+                    .map(|m| json!({"id": m.id, "threadId": m.thread}))
+                    .collect();
+                ok(json!({ "messages": listed }))
+            }
             ("GET", ["messages"]) => {
                 assert_eq!(value_of(query, "labelIds"), "SENT");
                 let sent: Vec<_> = self
@@ -593,6 +620,46 @@ pub fn pace() -> Pace {
     }
 }
 
+/// Stands where Auto Apply does: a module Mail may hand mails to, when allowed.
+pub struct Asker(pub Arc<Mutex<Option<ModuleContext>>>);
+
+impl Module for Asker {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: "apply",
+            name: "Auto Apply",
+            description: "Asks",
+            prerequisites: Vec::new(),
+            settings: vec![SettingDef {
+                key: "mail_codes".into(),
+                label: "Get sign-up codes from Mail".into(),
+                help: None,
+                group: None,
+                control: SettingControl::Toggle { default: false },
+            }],
+            contract: "",
+            undo_survives_restart: false,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
+            offers: &[],
+            takes: &[Take {
+                from: "mail",
+                offer: "mails_from_site",
+                setting: "mail_codes",
+            }],
+        }
+    }
+
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        *self.0.lock().unwrap() = Some(ctx);
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        Ok(())
+    }
+}
+
 /// Everything a test drives.
 pub struct World {
     pub dir: tempfile::TempDir,
@@ -607,6 +674,8 @@ pub struct World {
     pub mark: Option<talaria_mail::Marker>,
     pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
     pub steps: Option<talaria_mail::Steps>,
+    /// A module beside Mail that may ask it, and where its context is left.
+    pub asker: Option<Arc<Mutex<Option<ModuleContext>>>>,
 }
 
 impl World {
@@ -650,6 +719,7 @@ impl World {
             mark: None,
             clock: None,
             steps: None,
+            asker: None,
         }
     }
 
@@ -727,15 +797,25 @@ impl World {
                 time: "10:20".into(),
             }),
         };
+        let mut modules: Vec<Box<dyn Module>> = vec![Box::new(Mail::new(setup))];
+        if let Some(asker) = &self.asker {
+            modules.push(Box::new(Asker(asker.clone())));
+        }
         let engine = Engine::with_ai(
             self.dir.path().join("data"),
-            vec![Box::new(Mail::new(setup))],
+            modules,
             device,
             self.ai.clone(),
         )
         .unwrap();
         self.engine = Some(engine);
         self.call("module_set_enabled", json!({"id": "mail", "enabled": true}));
+        if self.asker.is_some() {
+            self.call(
+                "module_set_enabled",
+                json!({"id": "apply", "enabled": true}),
+            );
+        }
     }
 
     pub fn quit(&mut self) {

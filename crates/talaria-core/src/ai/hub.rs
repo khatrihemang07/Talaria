@@ -12,14 +12,20 @@ use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
 
 use super::record::{Asked, Ended, Record};
-use super::runner::{AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
+use super::runner::{AiAccess, AiAnswer, AiReport, AiRequest, AiRunner, AiStop};
 use super::types::{AiStatus, AiTarget};
 use crate::settings::Store;
 use crate::slot::Listener;
 use crate::{AppError, ErrorCode};
 
-/// Runs at once over the whole engine; the rest wait their turn.
-const AT_ONCE: usize = 2;
+/// Runs at once over the whole engine, of those that may only answer and of those with full
+/// access; the rest wait their turn. A long piece of work so holds up no quick answer.
+const fn at_once(access: AiAccess) -> usize {
+    match access {
+        AiAccess::Answer => 2,
+        AiAccess::Full => 1,
+    }
+}
 /// How often a waiting run looks whether it was stopped.
 const LOOK: Duration = Duration::from_millis(20);
 /// How long quitting, or removing a module's data, waits for runs to end.
@@ -41,8 +47,9 @@ pub(crate) struct Hub {
 pub(crate) struct Runs {
     /// Numbers runs, module sessions and status generations, so none is ever seen twice.
     last: u64,
-    waiting: VecDeque<u64>,
-    running: usize,
+    /// In the order asked, each with what it may do.
+    waiting: VecDeque<(u64, AiAccess)>,
+    running: Vec<AiAccess>,
     live: BTreeMap<u64, Live>,
     /// The modules that are running now.
     sessions: HashMap<&'static str, u64>,
@@ -83,6 +90,13 @@ impl Runs {
     fn number(&mut self) -> u64 {
         self.last += 1;
         self.last
+    }
+
+    /// Whether it is this one's turn: a place of its kind is free, and it is the first of its
+    /// kind in line.
+    fn has_turn(&self, ticket: u64, access: AiAccess) -> bool {
+        self.running.iter().filter(|a| **a == access).count() < at_once(access)
+            && self.waiting.iter().find(|(_, a)| *a == access) == Some(&(ticket, access))
     }
 
     pub(crate) fn runs_module(&self, module: &str, session: u64) -> bool {
@@ -201,6 +215,7 @@ impl Hub {
             local: &job.asked,
         })?;
         let ticket = runs.number();
+        let access = job.request.access;
         let stop = AiStop::default();
         let (hub, flag) = (self.clone(), stop.clone());
         let connection = job.connection.clone();
@@ -229,7 +244,7 @@ impl Hub {
                     ..AppError::new(ErrorCode::Internal, "The request could not be started.")
                 }
             })?;
-        runs.waiting.push_back(ticket);
+        runs.waiting.push_back((ticket, access));
         runs.live.insert(
             ticket,
             Live {
@@ -264,14 +279,14 @@ impl Hub {
         let mut runs = self.runs();
         loop {
             if stop.stopped() {
-                runs.waiting.retain(|t| *t != ticket);
+                runs.waiting.retain(|(t, _)| *t != ticket);
                 ended("stopped", None, &report);
                 Self::returned(&mut runs, ticket);
                 drop(runs);
                 self.moved.notify_all();
                 return Err(stopped());
             }
-            if runs.running < AT_ONCE && runs.waiting.front() == Some(&ticket) {
+            if runs.has_turn(ticket, job.request.access) {
                 break;
             }
             runs = self
@@ -280,8 +295,8 @@ impl Hub {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        runs.waiting.pop_front();
-        runs.running += 1;
+        runs.waiting.retain(|(t, _)| *t != ticket);
+        runs.running.push(job.request.access);
         drop(runs);
         self.moved.notify_all();
         let started = SystemTime::now();
@@ -319,7 +334,9 @@ impl Hub {
         // Before the run counts as over, so that removing a module's data comes after it.
         ended(outcome, Some(started), &report);
         let mut runs = self.runs();
-        runs.running -= 1;
+        if let Some(at) = runs.running.iter().position(|a| *a == job.request.access) {
+            runs.running.swap_remove(at);
+        }
         Self::returned(&mut runs, ticket);
         drop(runs);
         self.moved.notify_all();

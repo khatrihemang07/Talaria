@@ -1,0 +1,261 @@
+/* Auto Apply: the questions, a job, and what its settings add. */
+/* Its rows have no dot: on a phone the words take that room. */
+body.is-phone .item[data-key^="apply:"] .lead:empty {
+  display: none;
+}
+.questions {
+  display: flex;
+  flex-direction: column;
+}
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 14px;
+}
+.question + .question {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.question .ask {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.question select.field {
+  max-width: 100%;
+  align-self: flex-start;
+}
+.kept {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.kept select {
+  border: 0;
+  background: none;
+  color: var(--at);
+  font-weight: 600;
+  min-height: 30px;
+  border-radius: 8px;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.standing {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+blockquote {
+  border-left: 3px solid var(--ctl);
+  padding: 4px 0 4px 12px;
+  overflow-wrap: break-word;
+}
+.picks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chip.pick {
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: 8px 14px;
+}
+.chip.pick small {
+  display: block;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--text2);
+}
+.given dl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.given dt {
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+.given dd {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.given dd.sub {
+  font-weight: 450;
+}
+section.given {
+  margin: 0;
+}
+.fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+}
+.fold > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--text2);
+  border-width: 1.65px 1.65px 0 0;
+  transform: rotate(45deg);
+}
+.fold[open] > summary::after {
+  transform: rotate(135deg);
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.posting {
+  white-space: pre-line;
+}
+.steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.steps li {
+  display: flex;
+  gap: 12px;
+}
+.steps li.bad span:last-child {
+  color: var(--danger);
+}
+.shots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.shots figure {
+  width: 180px;
+}
+.shots figure.big {
+  width: 100%;
+}
+.shot {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--card);
+}
+.shot img {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+  object-position: top;
+}
+.big .shot img {
+  max-height: none;
+}
+.shot.waiting {
+  height: 120px;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  text-align: center;
+  color: var(--text2);
+}
+.more-actions {
+  margin-left: -14px;
+}
+.links.field {
+  min-height: 150px;
+}
+
+/* settings */
+.waiting {
+  margin: 0;
+  gap: 6px;
+}
+body:not(.is-phone) .waiting {
+  margin: 8px 0 20px;
+}
+.waiting > .fold dl {
+  padding: 4px 0 8px;
+}
+.profile .fold + .fold {
+  border-top: 1px solid var(--line);
+}
+.editor textarea.field {
+  width: 100%;
+}
+.profile {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.profile .label {
+  margin-bottom: 2px;
+}
+.set.fact {
+  width: 100%;
+  border-radius: 8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .set.fact:hover {
+    background: var(--hover);
+  }
+}
+.set.fact small {
+  overflow-wrap: anywhere;
+}
+.set.gap .field {
+  width: 190px;
+  flex: none;
+}
+.actions.spaced {
+  margin-top: 8px;
+}
+.field.short {
+  /* Room for a year at any size of text. */
+  width: 6em;
+  flex: none;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+}
+.editor label {
+  display: block;
+}
+
+@media (max-width: 1100px) {
+  .fold > summary,
+  .kept select {
+    min-height: 44px;
+  }
+  .kept select {
+    font-size: 16px;
+  }
+}
+/* In a card, rows are parted by straight hairlines, unfolded facts too. */
+body.is-phone .set.fact {
+  border-radius: 0;
+}
+body.is-phone .fold > .set + .set {
+  border-top: 1px solid var(--line);
+}
+/* The ring a picker leaves behind on a touch screen reads as a choice. */
+body.is-phone .kept select:focus-visible {
+  outline: none;
+}
+body.is-phone .set.gap {
+  flex-wrap: wrap;
+}
+body.is-phone .set.gap .l {
+  flex-basis: 100%;
+}
+body.is-phone .set.gap .field {
+  flex: 1;
+}

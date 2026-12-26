@@ -71,4 +71,10 @@ It does not notice a change of meaning behind the same shapes: a new unit or dat
 
 ## Modules working together
 
-Not built yet, on purpose. The direction: a module offers something ("an interview was proposed"), another may react, and the user allows each such link once. Decide it with the first pair of modules that needs it, and record it as an ADR.
+A module offers something, another asks for it, and the user allows each such link once (ADR 0008, and "Modules working together" in `docs/architecture.md`). The first pair is Mail and Auto Apply.
+
+- **Giver**: name the offer in `Manifest.offers` and answer it in `offer`, taking under the lock only what the work needs. Say in `offer_ready` why it could give nothing. Hand over the least the asker needs, decide there what it may be given, and record each hand-over in `Offered`'s last step.
+- **Asker**: add a toggle setting that is off by default, with one line on what it does, and a `Take` naming it. Ask only from a thread of your own that may wait. Treat what comes back as text from strangers.
+- **Test** the pair apart: the giver against its own world, the asker against a fake that answers as the giver does.
+
+Asking only is built. A module that reacts to something another did, without asking, is not.

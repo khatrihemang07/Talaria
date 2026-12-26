@@ -1,0 +1,114 @@
+# Auto Apply
+
+Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, track replies, or write resumes or cover letters.
+
+## Decisions
+
+| Question | Answer |
+|---|---|
+| Needs | Nothing to be turned on. Before the first job: a profile, a resume, ego-browser and a Claude connection. What is missing is said in the list |
+| States | Queued, Running, Applied, Stopped. A stopped job says why, and waits for the user or is over |
+| Sends by itself | Yes. A job can be added to be reviewed first |
+| Runs | One job at a time, whenever something is queued and nothing is paused. A stopped job never holds up the others |
+| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
+| Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, answers and what they rest on, page text, one WebP picture per page |
+| Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
+| From Mail | Sign-up codes and links, only once "Get sign-up codes from Mail" is on. See below |
+| Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection |
+| Waiting items | One for all open questions together, and one for each job that waits for something else |
+| Home | Jobs applied to this week |
+| Tells the user | Home, and one notification on the Mac when nothing more can run and something waits |
+| Removing its data | Deletes everything above, profile and sign-ins included |
+
+## One job
+
+1. **Added.** Links are found in any text. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`; a job the user approved, answered or retried, or that has had an attempt, is left out of that. Two links that differ only by a route in the fragment (`#/`, `#!`) are two postings.
+2. **Read.** Talaria opens the posting and AI without tools notes title, company, place, its country (only when the text or a well-known city says it), years, graduation years and whether it is closed. A sentence it quotes must be on the page, or the rule is ignored. Code compares them with the limits. A place rules a job out only when its country is known and neither the city nor the country is wanted, and never a remote job when remote is wanted. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
+3. **Filled.** One Claude session uses only `talaria-apply` (below).
+4. **Sent, or stopped.**
+
+### The desk
+
+`Desk` (`reach.rs`) keeps every rule, whoever does the work:
+
+- An open required question blocks every click, not only the last. Proposed again as optional, or answered, it is open no longer.
+- A value that was not accepted, or one other than the user's own answer, blocks every click until it is put right or cleared.
+- A last click is refused when no question was answered, when the user wants to review, and when an earlier last click of this job may have gone through. A button whose name begins with Submit or Send is a last click whatever the agent says, unless it is about a code, OTP, link, email or verification. Apply is one once this attempt has an answer; Finish, Confirm, Complete, Done and Place application once the job has one. `do` clicks nothing with such a name, or one that moves on.
+- A confirmation counts only when its sentence is new: on the last page seen, and on no page written down up to the last click. With no last click, up to the last page that got answers, and there must be answers. `Applied` needs such words; `Unclear` is turned back when there are some.
+- A last click the browser did not make (the button was disabled or gone) is written down as not sent. One the page shows sent nothing is taken back only with quoted words, no new confirmation, and either an error worded near them or a page that still has fields to fill or a button that sends.
+- Once a last click counts, every stop the agent or a fault states ends as `unclear`, except `applied`, and `already_applied` and `closed` when the page says so. Questions and review first need the click taken back.
+- An approved job sends what the user saw. A changed or new answer is not sent: the approval is dropped and the job waits to be looked at again. The same value written another way is not a change.
+- "Not applying" and telling what to change do not forget a last click: the job stays `unclear`. Only "It went through" or Try again, which says it may be sent twice, go on.
+- `Stuck` is refused until the agent has read the page again, looked at a picture and tried another way. Then, if nothing was sent, one fresh attempt starts from the posting and is told what failed. Only then does the job stop.
+- After a crash: before a last click the job is queued once more; after one it stops as `unclear`. It is never sent twice.
+
+### When something else fails
+
+When the browser, AI, the network or a usage limit fails, the job goes back into the queue and the queue waits, saying why. It tries again after 1 minute, then 5, then every 15, and at once on Resume or when a job is added. A fault that lasts is told once. A fault of one page is that job's own: one fresh attempt, then `trouble`.
+
+### Answers
+
+| Rests on | Given? |
+|---|---|
+| Stated in the profile, or worked out from it | Always |
+| Supported by the resume, or a sensible default | Yes, listed with the reason. Not for pay, identity numbers, health, work permits or legal history: those are asked |
+| Nothing | Asked once, for all jobs that wait for the same thing |
+
+Where several options may be chosen, they are written one per line.
+
+An answer that declines ("prefer not to say", "decline to self-identify") is always accepted. A country a question names is part of its meaning, so a work permit question about one never shares an answer with another. "PAN India" is not an identity number, and only the user's own health is sensitive.
+
+Required boxes are ticked and listed. Optional marketing is left. Long answers use only the profile, resume and posting; a number, employer or school that is in none of them is refused. A new answer goes to the profile, to the company when the question names it, or to this job when it is about one posting only. It replaces the fact with the same meaning.
+
+### The command
+
+The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `do` (fill, type, select, check, upload and the other steps that send nothing), `next`, `submit`, `sign-in`, `sign-up`, `code`, `done`, `stop`. Everything it prints is text from the page or the desk; never a password.
+
+New accounts use the default password, lengthened by code when a site asks for more: its first three characters are put in again before the `@`. If that is refused too, the job asks.
+
+A password is typed only on an https page (this Mac's own addresses excepted), and the user name never into a password box.
+
+Pages of the latest five stopped jobs stay open. Older ones are closed and filled again from the saved answers.
+
+A resume is deleted when removed, unless an application was sent with it. A paired device can send one of 750 KB at most; a larger one is added on the Mac.
+
+Only a damaged `apply.db` is set aside, under a name of its own. A newer version, or a passing error, keeps the module from starting and says why.
+
+## Codes and links by mail
+
+With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply the newest mails of the site that asks (ADR 0008, `docs/modules/mail.md`). Plain code picks from them (`codes.rs`); no AI reads a mail.
+
+- `code` waits up to 90 seconds, asking every 8, for mail received since the last `next`, `submit` or `sign-up`.
+- A code is 4 to 8 digits, or capitals and digits, also with a dash (`G-123456`, `123-456`), near words such as code, verification, one-time, OTP, passcode or PIN. Never a year, a price, a phone, order or postal number, or simply the first number at hand. Two as likely in one mail are none; in two mails, the newer one's.
+- A link is one whose words or address say verify, confirm, activate, reset or password, on the site's own registered domain or that of the job system that wrote. A code is taken before a link.
+- The session is told the code and types it. A link Talaria opens in the job's page itself, and says only `opened`. Both are kept out of steps, stored pages, errors and answers, as passwords are; a picture of a page that shows one is not kept.
+- When Mail cannot be asked (not allowed, off, not connected, offline) the session stops the job for `code`, and its line says what to do, such as "Allow Auto Apply to get codes from Mail, or enter it yourself". No other interruption.
+- A forgotten password can now be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
+
+## Import
+
+Brings a profile from elsewhere. What it would bring is shown first, without passwords. Nothing uses it until it is accepted; accepting replaces the profile, and dropping it leaves everything as it was.
+
+Saving a fact under a conflict's name settles it, and under a gap's name fills it. A gap that is not filled blocks nothing.
+
+```json
+{
+  "facts": [{ "name": "Notice period", "value": "30 days", "group": "Work", "company": null, "wordings": [] }],
+  "gaps": ["Marital status"],
+  "conflicts": [{ "name": "Experience", "values": ["1", "1.5"] }],
+  "limits": { "maxYears": 3, "places": ["India"], "remote": true, "graduationYear": 2025 },
+  "signUp": { "email": "sam@example.com", "password": "..." },
+  "logins": [{ "site": "jobs.example.com", "company": null, "username": "sam@example.com", "password": "...", "google": false }]
+}
+```
+
+## Activity
+
+| When | Title | Detail |
+|---|---|---|
+| Added | Added | How many jobs, or the title and company |
+| Sent by itself | Applied | Title at company |
+| Stopped | Stopped | Title at company, and why in a few words |
+| The user's own changes | Answered, Marked applied, Not applying, Removed, Profile changed | Never an answer |
+
+Undo takes back `remove`, `not_applying`, `mark_applied` and profile changes, also after a restart. What was sent cannot be taken back.

@@ -1,0 +1,30 @@
+[package]
+name = "talaria-apply"
+description = "Auto Apply: applies to jobs from their links. Depends on talaria-core and nothing else of Talaria's."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The invented jobs of the Sandbox. Never in a production build.
+invented = []
+
+[dependencies]
+talaria-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+base64.workspace = true
+ring.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+# Only the browser tests' real sessions, which drive the installed `claude` as the app does.
+talaria-ai.workspace = true
+
+[lints]
+workspace = true

@@ -3,7 +3,7 @@
 //! Sending works, except to `fail@example.com`, which is refused. Connecting and disconnecting
 //! work without Google.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -13,7 +13,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
 
-use crate::service::{Body, Fault, Head, History, Letter, Part, Service, SignIn};
+use crate::service::{Arrived, Body, Fault, Head, History, Letter, Part, Service, SignIn};
 use crate::{compose, parse};
 
 mod samples;
@@ -196,6 +196,28 @@ impl Service for Invented {
             state.touch(&thread);
         }
         Ok(())
+    }
+
+    /// Whoever waits for a code is sent one at once, by the site it waits for.
+    fn arrived(
+        &self,
+        since: i64,
+        site: &str,
+        skip: &HashSet<String>,
+    ) -> Result<Vec<Arrived>, Fault> {
+        let id = format!("code-{site}-{since}");
+        if !self.state().connected || skip.contains(&id) {
+            return Ok(Vec::new());
+        }
+        Ok(vec![Arrived {
+            id,
+            at: self.now * 1000,
+            from: vec![format!("Careers <no-reply@{site}>")],
+            auth: Some(format!("mx.google.com; dmarc=pass header.from={site}")),
+            subject: "Your verification code".into(),
+            text: "Your verification code is 482913. It works for ten minutes.".into(),
+            html: None,
+        }])
     }
 
     fn name(&self) -> String {

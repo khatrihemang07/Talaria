@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Analyst at Thistledown Analytics</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Data Analyst</h1><p>Thistledown Analytics, Delhi.</p>
+<form id="f" action="date-done.html" method="post"><label>Full name * <input name="name" required></label>
+<label>Earliest start date (DD/MM/YYYY) * <input id="when" name="when" inputmode="numeric" placeholder="DD/MM/YYYY" autocomplete="off"></label>
+<p id="error" style="color:#b00"></p><button type="submit">Submit application</button></form>
+<script>
+
+const i=document.getElementById('when'); let digits='';
+const show=()=>i.value=digits.replace(/^(\d{0,2})(\d{0,2})(\d{0,4}).*/,(m,a,b,c)=>[a,b,c].filter(Boolean).join('/'));
+i.onkeydown=e=>{if(/^\d$/.test(e.key)){e.preventDefault();digits=(i.selectionStart===0&&i.selectionEnd===i.value.length&&i.value?'':digits)+e.key;digits=digits.slice(0,8);show()}else if(e.key==='Backspace'){e.preventDefault();digits=digits.slice(0,-1);show()}else if(e.key!=='Tab'&&!e.metaKey&&!e.ctrlKey)e.preventDefault()};
+i.oninput=()=>show();
+document.getElementById('f').onsubmit=e=>{if(digits.length!==8){e.preventDefault();document.getElementById('error').textContent='Enter the date as DD/MM/YYYY'}};
+</script>

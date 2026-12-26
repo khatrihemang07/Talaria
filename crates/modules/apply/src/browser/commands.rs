@@ -1,0 +1,896 @@
+//! What each word of `talaria-apply` does in one attempt. Everything that answers, clicks or ends
+//! goes through the desk first.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use talaria_core::AppError;
+
+use super::ego::{Ego, Out};
+use super::snapshot::{self, Element};
+use crate::codes::{self, Found, Inbox, Mails, Outcome, Patience};
+use crate::desk::UNSAFE;
+use crate::guard;
+use crate::posting;
+use crate::reach::{Brief, Claim, Desk, Gate, Halt, Proposed, Ruling, Seen};
+use crate::types::{ApplyBasis, ApplyStop};
+
+/// More than this is put in a file: a tool cuts off long output.
+const PRINTED: usize = 24_000;
+/// Button labels that move a form on or send it. Such a button is for `next` or `submit`.
+const MOVES_ON: [&str; 16] = [
+    "submit", "send", "apply", "next", "continue", "save and", "save &", "finish", "complete",
+    "proceed", "sign in", "sign up", "log in", "login", "register", "create",
+];
+const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref or -> <password ref> [confirm ref] [--length n] | code | not-sent \"<words on the page>\" | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
+
+/// What a command says back, and whether it did what was asked.
+#[derive(Debug)]
+pub(crate) struct Reply {
+    pub ok: bool,
+    pub text: String,
+}
+
+fn said(text: impl Into<String>) -> Reply {
+    Reply {
+        ok: true,
+        text: text.into(),
+    }
+}
+
+fn no(text: impl Into<String>) -> Reply {
+    Reply {
+        ok: false,
+        text: text.into(),
+    }
+}
+
+/// One answer as the agent writes it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Given {
+    question: String,
+    #[serde(default)]
+    answer: Option<String>,
+    basis: ApplyBasis,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    options: Vec<String>,
+    #[serde(default)]
+    many: bool,
+    #[serde(default)]
+    required: bool,
+    #[serde(default)]
+    consent: bool,
+}
+
+impl From<Given> for Proposed {
+    fn from(given: Given) -> Self {
+        Self {
+            question: given.question,
+            options: given.options,
+            many: given.many,
+            required: given.required,
+            value: given.answer.filter(|value| !value.trim().is_empty()),
+            basis: given.basis,
+            reason: given.reason,
+            consent: given.consent,
+        }
+    }
+}
+
+/// One thing to do on the page.
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Action {
+    #[serde(rename = "ref", deserialize_with = "reference_of")]
+    target: String,
+    act: String,
+    #[serde(default)]
+    value: Value,
+}
+
+/// `12`, `"12"`, `"@12"` and `"ref=12"` all name `@12`.
+fn reference(written: &str) -> Option<String> {
+    let number = written.trim().trim_start_matches('@');
+    let number = number.strip_prefix("ref=").unwrap_or(number);
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| format!("@{number}"))
+}
+
+fn reference_of<'de, D: serde::Deserializer<'de>>(from: D) -> Result<String, D::Error> {
+    let written = match Value::deserialize(from)? {
+        Value::String(text) => text,
+        other => other.to_string(),
+    };
+    reference(&written).ok_or_else(|| serde::de::Error::custom(format!("{written} is not a ref")))
+}
+
+/// Whether a click on it moves the form on or sends it, whatever sort of element it is.
+fn moves_on(element: &Element) -> bool {
+    let label = element.label.trim().to_lowercase();
+    MOVES_ON.iter().any(|word| label.starts_with(word))
+        || guard::last_label(&element.label, true, true)
+}
+
+/// The work of one attempt, between its session's commands.
+// Separate things that are or are not so about one session.
+#[allow(clippy::struct_excessive_bools)]
+pub(super) struct Work {
+    pub ego: Ego,
+    pub desk: Arc<dyn Desk>,
+    pub halt: Halt,
+    pub brief: Brief,
+    /// The attempt's private folder.
+    pub folder: PathBuf,
+    /// The copy of the resume in it.
+    pub resume: Option<PathBuf>,
+    /// Where the browser window goes. Only tests set it.
+    pub window: Option<Value>,
+    /// The page's label in the task space.
+    page: String,
+    /// The last page printed, whose refs the agent holds.
+    snapshot: String,
+    /// Passwords typed, kept out of everything printed or written down.
+    secrets: Vec<String>,
+    /// Codes and links taken from mail, kept out the same way, with what stands for each.
+    mailed: Vec<(String, &'static str)>,
+    /// Where codes and links come from. None unless the reach says.
+    pub mails: Arc<dyn Mails>,
+    pub patience: Patience,
+    /// What arrived, and what was taken from it.
+    inbox: Inbox,
+    /// The time, in seconds since 1970.
+    pub now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    /// When the click was made that may have the site send a code: mail from before is not it.
+    pub since: i64,
+    /// What the desk last said was wrong with the answers.
+    problems: Vec<String>,
+    pictures: u32,
+    /// The last page the desk was given: its number, address and words.
+    written: Option<(u32, String, String)>,
+    /// `stuck` was turned back once: reading again and another way now count.
+    tried: bool,
+    /// `trouble` was turned back once.
+    doubted: bool,
+    /// A claim was accepted.
+    pub over: bool,
+    /// A last click was made and nothing said it sent nothing.
+    pub sent: bool,
+    /// This attempt has given an answer.
+    gave: bool,
+    /// The browser is lost: the queue's to wait for, not the job's.
+    pub down: Option<AppError>,
+    /// The session ran a command.
+    pub used: bool,
+}
+
+/// The job's place in the browser.
+pub(super) fn space_name(space: &str) -> String {
+    if space.starts_with("talaria-apply-") {
+        space.to_owned()
+    } else {
+        // The job's own name already says `apply`.
+        format!(
+            "talaria-apply-{}",
+            space.strip_prefix("apply-").unwrap_or(space)
+        )
+    }
+}
+
+impl Work {
+    pub fn new(
+        ego: Ego,
+        desk: Arc<dyn Desk>,
+        halt: Halt,
+        brief: Brief,
+        folder: PathBuf,
+        resume: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            ego,
+            desk,
+            halt,
+            brief,
+            folder,
+            resume,
+            window: None,
+            page: "p1".into(),
+            snapshot: String::new(),
+            secrets: Vec::new(),
+            mailed: Vec::new(),
+            mails: Arc::new(codes::NoMails),
+            patience: Patience::default(),
+            inbox: Inbox::default(),
+            now: Arc::new(codes::clock),
+            since: codes::clock(),
+            problems: Vec::new(),
+            pictures: 0,
+            written: None,
+            tried: false,
+            doubted: false,
+            over: false,
+            sent: false,
+            gave: false,
+            down: None,
+            used: false,
+        }
+    }
+
+    /// What is kept out, and what stands for it.
+    fn hidden(&self) -> impl Iterator<Item = (&str, &str)> {
+        let passwords = self.secrets.iter().map(|s| (s.as_str(), "(password)"));
+        let mailed = self.mailed.iter().map(|(s, stands)| (s.as_str(), *stands));
+        passwords.chain(mailed).filter(|(s, _)| !s.is_empty())
+    }
+
+    fn scrub(&self, text: &str) -> String {
+        self.hidden()
+            .fold(text.to_owned(), |text, (secret, stands)| {
+                text.replace(secret, stands)
+            })
+    }
+
+    fn shows_a_secret(&self, out: &Out) -> bool {
+        self.hidden()
+            .any(|(s, _)| out.snapshot.contains(s) || out.fields.iter().any(|f| f.contains(s)))
+    }
+
+    /// Runs one round, with a picture at `picture` when given one.
+    fn round(&mut self, mut config: Value, picture: Option<&PathBuf>) -> Result<Out, AppError> {
+        config["space"] = json!(space_name(&self.brief.space));
+        config["page"] = json!(self.page);
+        if config.get("link").is_none() {
+            config["link"] = json!(self.brief.link);
+        }
+        config["create"] = json!(true);
+        config["settle"] = json!(12_000);
+        config["resume"] = json!(self.resume);
+        config["window"] = json!(self.window);
+        config["picture"] = json!(picture);
+        let out = self.ego.round(config, &self.folder, &self.halt);
+        self.down = out
+            .as_ref()
+            .err()
+            .filter(|e| crate::run::of_the_world(e))
+            .cloned();
+        let mut out = out?;
+        self.page.clone_from(&out.page);
+        self.snapshot.clone_from(&out.snapshot);
+        // A shown password would be in the picture.
+        if self.shows_a_secret(&out) {
+            out.pictured = false;
+            if let Some(path) = picture {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The page as the agent is shown it.
+    fn show(&self, out: &Out, picture: Option<&PathBuf>) -> String {
+        let mut text = String::new();
+        for note in &out.notes {
+            text.push_str(note);
+            text.push('\n');
+        }
+        let _ = writeln!(text, "Address: {}\nTitle: {}", out.url, out.title);
+        if let Some(path) = picture.filter(|_| out.pictured) {
+            let _ = writeln!(text, "Picture: {} (open it with Read)", path.display());
+        }
+        let shown = snapshot::compact(&out.snapshot);
+        if shown.trim().is_empty() {
+            text.push_str("(The page shows nothing to read. Wait and run page again, or look at a picture.)\n");
+        }
+        text.push_str(&shown);
+        if !out.fields.is_empty() {
+            text.push_str("Form fields, from the page's code:\n");
+            for field in &out.fields {
+                let _ = writeln!(text, "- {field}");
+            }
+        }
+        let mut text = self.scrub(&text);
+        if text.len() > PRINTED {
+            let file = self.folder.join("page.txt");
+            let _ = std::fs::write(&file, &text);
+            let mut end = PRINTED;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+            let _ = writeln!(
+                text,
+                "\n... cut here. The whole page is in {}",
+                file.display()
+            );
+        }
+        text
+    }
+
+    fn trouble(&self, error: &AppError) -> Reply {
+        let text = match &error.details {
+            Some(details) if !details.is_empty() => format!("{} ({details})", error.message),
+            _ => error.message.clone(),
+        };
+        let text = self.scrub(&text);
+        self.desk.step(&self.scrub(&error.message), true);
+        no(text)
+    }
+
+    /// Gives the page a round found to the desk to write down, with the picture it took at `file`.
+    fn write_down(&mut self, out: &Out, file: &PathBuf) -> Result<u32, AppError> {
+        let picture = if out.pictured {
+            std::fs::read(file).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let _ = std::fs::remove_file(file);
+        let mut text = out.text.clone();
+        let framed = snapshot::frame_words(&out.snapshot);
+        if !framed.is_empty() {
+            text.push('\n');
+            text.push_str(&framed);
+        }
+        let text = self.scrub(&text);
+        let (fields, buttons) = snapshot::controls(&out.snapshot);
+        let number = self.desk.seen(Seen {
+            fields,
+            buttons,
+            address: self.scrub(&out.url),
+            title: self.scrub(&out.title),
+            text: text.clone(),
+            picture,
+        })?;
+        self.written = Some((number, out.url.clone(), text));
+        Ok(number)
+    }
+
+    /// Reads the page and writes it down.
+    fn record(&mut self) -> Result<(u32, Out), AppError> {
+        let file = self.folder.join("seen.webp");
+        let out = self.round(json!({"cmd": "look"}), Some(&file))?;
+        let number = self.write_down(&out, &file)?;
+        Ok((number, out))
+    }
+
+    /// Writes the page down unless it is the one written down last.
+    fn record_if_new(&mut self) -> Result<(), AppError> {
+        let file = self.folder.join("seen.webp");
+        let out = self.round(json!({"cmd": "look"}), Some(&file))?;
+        let framed = snapshot::frame_words(&out.snapshot);
+        let mut text = out.text.clone();
+        if !framed.is_empty() {
+            text.push('\n');
+            text.push_str(&framed);
+        }
+        let text = self.scrub(&text);
+        let same = self
+            .written
+            .as_ref()
+            .is_some_and(|(_, url, written)| *url == out.url && *written == text);
+        if same {
+            let _ = std::fs::remove_file(&file);
+            return Ok(());
+        }
+        self.write_down(&out, &file).map(drop)
+    }
+
+    /// The sentences of the last page written down that say the application went through.
+    pub fn confirmations(&self) -> Vec<String> {
+        let text = self.written.as_ref().map_or("", |(_, _, text)| text);
+        guard::confirmations(text).map(str::to_owned).collect()
+    }
+
+    /// The desk hears of another way tried, which it asks for before it believes `stuck`.
+    fn another_way(&mut self) {
+        if let Some((number, ..)) = self.written
+            && self.tried
+        {
+            // With no answers it writes nothing down about the job.
+            if let Err(error) = self.desk.answer(number, Vec::new()) {
+                self.desk.step(&error.message, true);
+            }
+        }
+    }
+
+    fn page(&mut self, rest: &[String]) -> Reply {
+        let pictured = rest.iter().any(|r| r == "--picture");
+        let restart = rest.iter().any(|r| r == "--restart");
+        self.pictures += u32::from(pictured);
+        let file = pictured.then(|| self.folder.join(format!("page-{}.webp", self.pictures)));
+        let out = match self.round(json!({"cmd": "look", "restart": restart}), file.as_ref()) {
+            Ok(out) => out,
+            Err(error) => return self.trouble(&error),
+        };
+        if out.pictured {
+            self.desk.looked();
+        }
+        let text = self.show(&out, file.as_ref());
+        if restart {
+            self.another_way();
+        }
+        said(text)
+    }
+
+    fn act(&mut self, input: &str) -> Reply {
+        let actions: Vec<Action> = match serde_json::from_str(input.trim()) {
+            Ok(actions) => actions,
+            Err(e) => {
+                return no(format!(
+                    "Give a JSON list of {{\"ref\", \"act\", \"value\"}} on standard input: {e}"
+                ));
+            }
+        };
+        let mut actions = actions;
+        for action in &mut actions {
+            let Some(element) = snapshot::element(&self.snapshot, &action.target) else {
+                return no(format!(
+                    "Nothing was done: {} is not on the page as last printed. Run page and use its refs.",
+                    action.target
+                ));
+            };
+            let key = action.value.as_str().unwrap_or_default();
+            let sends = match action.act.as_str() {
+                "click" => moves_on(&element),
+                // Enter sends a form from nearly anywhere but a list.
+                "press" if key.ends_with("Enter") => !matches!(
+                    element.role.as_str(),
+                    "combobox" | "comboboxgrouping" | "comboboxmenubutton" | "listbox" | "option"
+                ),
+                "press" if key == "Space" => moves_on(&element),
+                _ => false,
+            };
+            if sends {
+                return no(format!(
+                    "Nothing was done: {} ({}) moves the form on or sends it. Use next {} or submit {} for it. To pick from a list, click the option.",
+                    action.target, element.label, action.target, action.target
+                ));
+            }
+            if action.act == "upload" && self.resume.is_none() {
+                return no("Nothing was done: there is no resume to upload.");
+            }
+            // A line break typed into a box sends the form.
+            if action.act == "type"
+                && let Some(text) = action.value.as_str()
+            {
+                action.value = json!(text.replace(['\r', '\n'], " "));
+            }
+        }
+        match self.round(json!({"cmd": "do", "actions": actions}), None) {
+            Ok(out) => {
+                self.another_way();
+                said(self.show(&out, None))
+            }
+            Err(error) => self.trouble(&error),
+        }
+    }
+
+    fn click(&mut self, rest: &[String], input: &str, last: bool) -> Reply {
+        let Some(target) = rest.first().and_then(|r| reference(r)) else {
+            return no("Name the button's ref, as in: talaria-apply next 12");
+        };
+        let input = input.trim();
+        let given: Vec<Given> = if input.is_empty() {
+            Vec::new()
+        } else {
+            match serde_json::from_str(input) {
+                Ok(given) => given,
+                Err(e) => {
+                    return no(format!(
+                        "Nothing was clicked. Give a JSON list of answers on standard input: {e}"
+                    ));
+                }
+            }
+        };
+        let (number, out) = match self.record() {
+            Ok(seen) => seen,
+            Err(error) => return self.trouble(&error),
+        };
+        // A code from mail is not an answer to keep.
+        let given: Vec<Given> = given
+            .into_iter()
+            .filter(|g| {
+                let answer = g.answer.as_deref().unwrap_or_default();
+                let mut words = answer
+                    .split_whitespace()
+                    .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()));
+                !words.any(|word| self.mailed.iter().any(|(code, _)| code == word))
+            })
+            .collect();
+        let Some(element) = snapshot::element(&out.snapshot, &target) else {
+            return no(format!(
+                "Nothing was clicked: {target} is not on the page now.\n{}",
+                self.show(&out, None)
+            ));
+        };
+        // An open required question stops the click at the desk; asking twice would add nothing.
+        let open = given.iter().any(|g| g.required && g.answer.is_none());
+        let answered = given.iter().any(|g| g.answer.is_some());
+        self.gave |= given.iter().any(|g| g.answer.is_some() && !g.consent);
+        if !given.is_empty() {
+            let proposed = given.into_iter().map(Proposed::from).collect();
+            let problems = match self.desk.answer(number, proposed) {
+                Ok(problems) => problems,
+                Err(error) => return self.trouble(&error),
+            };
+            // Once with the same answers back is enough: then the desk decides about the click.
+            if !problems.is_empty() && answered && !open && problems != self.problems {
+                self.problems.clone_from(&problems);
+                return no(format!(
+                    "Nothing was clicked yet:\n- {}\nPut right in the form what you can, then run the same command again with the corrected answers. Notes about blank, unticked or optional fields are passed by running it again unchanged; a value that was not accepted never is.",
+                    problems.join("\n- ")
+                ));
+            }
+        }
+        let label = if element.label.is_empty() {
+            "(no label)"
+        } else {
+            &element.label
+        };
+        match self.desk.click(number, label, last) {
+            Ok(Gate::Go) => {}
+            Ok(Gate::Refused(why)) => return no(format!("Not clicked. {why}")),
+            Err(error) => return self.trouble(&error),
+        }
+        // The desk reads a button's name itself, so it may hold this one to be a last click.
+        let ever = self.gave || !self.brief.answered.is_empty();
+        let sends = last || guard::last_label(label, self.gave, ever);
+        self.sent |= sends;
+        self.problems.clear();
+        self.since = (self.now)();
+        // What a last click led to is written down at once: the session may end before it is read.
+        let file = sends.then(|| self.folder.join("seen.webp"));
+        match self.round(json!({"cmd": "press", "ref": target}), file.as_ref()) {
+            Ok(out) => {
+                if let Some(why) = &out.refused {
+                    // The button did not click, so nothing was sent.
+                    if sends {
+                        if let Err(error) = self.desk.unmade() {
+                            return self.trouble(&error);
+                        }
+                        self.sent = false;
+                    }
+                    return no(format!("{why}\n{}", self.show(&out, None)));
+                }
+                if let Some(file) = &file
+                    && let Err(error) = self.write_down(&out, file)
+                {
+                    return self.trouble(&error);
+                }
+                self.desk.step(
+                    if last {
+                        "Made the last click."
+                    } else {
+                        "Moved on."
+                    },
+                    false,
+                );
+                let mut text = String::from("Clicked.\n");
+                text.push_str(&self.show(&out, None));
+                said(text)
+            }
+            Err(error) => self.trouble(&error),
+        }
+    }
+
+    /// Types a sign-in into boxes of the right kind. `boxes` are refs; true for a password box.
+    fn type_login(&mut self, boxes: Vec<(String, String, bool)>) -> Reply {
+        let boxes: Vec<Value> = boxes
+            .into_iter()
+            .map(|(target, value, secret)| json!({"ref": target, "value": value, "secret": secret}))
+            .collect();
+        match self.round(json!({"cmd": "type_login", "boxes": boxes}), None) {
+            Ok(out) => match &out.refused {
+                Some(why) => no(format!("{why}\n{}", self.show(&out, None))),
+                None => said(format!(
+                    "Typed. Now click the button with next.\n{}",
+                    self.show(&out, None)
+                )),
+            },
+            Err(error) => self.trouble(&error),
+        }
+    }
+
+    /// The address that will get what is typed into a box: its frame's, or the page's.
+    fn address_of(&mut self, target: &str) -> Result<String, Reply> {
+        let out = self
+            .round(json!({"cmd": "look"}), None)
+            .map_err(|e| self.trouble(&e))?;
+        match snapshot::element(&out.snapshot, target) {
+            // A frame without an address of its own, such as `about:blank`, is the page's.
+            Some(element) => Ok(element
+                .frame
+                .filter(|frame| frame.starts_with("http"))
+                .unwrap_or(out.url)),
+            None => Err(no(format!(
+                "{target} is not on the page now.\n{}",
+                self.show(&out, None)
+            ))),
+        }
+    }
+
+    fn sign_in(&mut self, rest: &[String]) -> Reply {
+        let (username, password) = match rest {
+            [username, password] => (reference(username), reference(password)),
+            _ => return no("Name the two boxes: sign-in <user ref or -> <password ref>"),
+        };
+        let Some(password) = password else {
+            return no("Name the password box's ref.");
+        };
+        let address = match self.address_of(&password) {
+            Ok(address) => address,
+            Err(reply) => return reply,
+        };
+        if !posting::secure(&address) {
+            return no(UNSAFE);
+        }
+        let Some(login) = self.desk.login(&address) else {
+            return no(
+                "No sign-in is saved for this site. If an account is needed, make one with sign-up.",
+            );
+        };
+        let Some(secret) = login.password else {
+            return no("This site is signed in to with Google: click its Google button with next.");
+        };
+        self.secrets.push(secret.clone());
+        let mut boxes = Vec::new();
+        if let Some(username) = username {
+            boxes.push((username, login.username, false));
+        }
+        boxes.push((password, secret, true));
+        let reply = self.type_login(boxes);
+        if reply.ok {
+            self.desk.step("Typed the saved sign-in.", false);
+        }
+        reply
+    }
+
+    fn sign_up(&mut self, rest: &[String]) -> Reply {
+        let mut length = 0;
+        let mut refs = Vec::new();
+        let mut rest = rest.iter();
+        while let Some(word) = rest.next() {
+            if word == "--length" {
+                match rest.next().and_then(|n| n.parse().ok()) {
+                    Some(n) if n <= 64 => length = n,
+                    _ => return no("--length takes a number up to 64."),
+                }
+            } else if word == "-" && refs.is_empty() {
+                // No email box, as where a password is reset.
+                refs.push(String::new());
+            } else {
+                match reference(word) {
+                    Some(target) => refs.push(target),
+                    None => return no(format!("{word} is not a ref.")),
+                }
+            }
+        }
+        let (email, password, confirm) = match refs.as_slice() {
+            [email, password] => (email, password, None),
+            [email, password, confirm] => (email, password, Some(confirm)),
+            _ => {
+                return no(
+                    "Name the boxes: sign-up <email ref or -> <password ref> [confirm ref] [--length n]",
+                );
+            }
+        };
+        let address = match self.address_of(password) {
+            Ok(address) => address,
+            Err(reply) => return reply,
+        };
+        if !posting::secure(&address) {
+            return no(UNSAFE);
+        }
+        let login = match self.desk.new_login(&address, length) {
+            Ok(login) => login,
+            Err(error) => return self.trouble(&error),
+        };
+        let Some(secret) = login.password else {
+            return no("This site is signed in to with Google: click its Google button with next.");
+        };
+        self.secrets.push(secret.clone());
+        let mut boxes = vec![(password.clone(), secret.clone(), true)];
+        if !email.is_empty() {
+            boxes.insert(0, (email.clone(), login.username, false));
+        }
+        if let Some(confirm) = confirm {
+            boxes.push((confirm.clone(), secret, true));
+        }
+        self.since = (self.now)();
+        let reply = self.type_login(boxes);
+        if reply.ok {
+            self.desk.step("Typed a new account's sign-in.", false);
+        }
+        reply
+    }
+
+    fn not_sent(&mut self, rest: &[String]) -> Reply {
+        let [words] = rest else {
+            return no("Say: not-sent \"<the error or the next step, as the page words it>\"");
+        };
+        let out = match self.record() {
+            Ok((_, out)) => out,
+            Err(error) => return self.trouble(&error),
+        };
+        match self.desk.not_sent(&self.scrub(words)) {
+            Ok(Gate::Go) => {
+                self.sent = false;
+                said(format!(
+                    "Taken as not sent. Put right what is wrong, fill what appeared, and submit again.\n{}",
+                    self.show(&out, None)
+                ))
+            }
+            Ok(Gate::Refused(why)) => no(why),
+            Err(error) => self.trouble(&error),
+        }
+    }
+
+    /// Keeps a code, also as a box may take it: without its dash or its letters before one.
+    fn keep_code(&mut self, code: &str) {
+        let mut forms = vec![code.to_owned(), code.replace('-', "")];
+        if let Some((letters, digits)) = code.split_once('-')
+            && letters.bytes().all(|b| b.is_ascii_uppercase())
+        {
+            forms.push(digits.to_owned());
+        }
+        forms.dedup();
+        self.mailed
+            .extend(forms.into_iter().map(|form| (form, "(code)")));
+    }
+
+    /// Keeps a link out, and the long words in it that a page may show again.
+    fn keep_link(&mut self, link: &str) {
+        self.mailed.push((link.to_owned(), "(link)"));
+        let after = link.splitn(4, '/').nth(3).unwrap_or_default();
+        let tokens = after
+            .split(['/', '?', '&', '=', '#'])
+            .filter(|part| part.len() >= 16);
+        self.mailed
+            .extend(tokens.map(|part| (part.to_owned(), "(link)")));
+    }
+
+    /// Waits for the code or the link the page says was mailed. A code is told; a link is opened
+    /// here, and never told.
+    fn code(&mut self) -> Reply {
+        let out = match self.record() {
+            Ok((_, out)) => out,
+            Err(error) => return self.trouble(&error),
+        };
+        let site = codes::host(&out.url).unwrap_or_default().to_owned();
+        let mails = self.mails.clone();
+        let outcome = self
+            .inbox
+            .wait(mails.as_ref(), &site, self.since, self.patience, &self.halt);
+        match outcome {
+            Outcome::Found(Found::Code(code)) => {
+                self.desk.no_code(None);
+                self.keep_code(&code);
+                self.desk.step("Got a code from Mail.", false);
+                said(format!(
+                    "Code: {code}\nType it into the page with do (leave the dash out if the box takes digits only), then click the button with next."
+                ))
+            }
+            Outcome::Found(Found::Link(link)) => {
+                self.desk.no_code(None);
+                self.keep_link(&link);
+                let open = json!({"cmd": "look", "restart": true, "link": link});
+                match self.round(open, None) {
+                    Ok(out) => {
+                        self.desk.step("Opened the link from a mail.", false);
+                        said(self.scrub(&format!("opened\n{}", self.show(&out, None))))
+                    }
+                    Err(error) => self.trouble(&error),
+                }
+            }
+            Outcome::Missing(line) => {
+                self.desk.no_code(Some(&line));
+                no(format!(
+                    "No code: {line}\nRun: talaria-apply stop code \"<what the page asks for>\""
+                ))
+            }
+            Outcome::Nothing => no(
+                "No mail with a code or a link arrived. If the page can send it again, do that and run code once more; else run: talaria-apply stop code \"<what the page asks for>\"",
+            ),
+        }
+    }
+
+    /// Hands a claim to the desk, after writing down the page it is made on.
+    fn end(&mut self, claim: Claim) -> Reply {
+        // To be stuck is only believed after the page was read again, so it is written down again.
+        // The other claims need the page once. A browser that is gone keeps no job from closing.
+        let written = if matches!(claim, Claim::Applied(_) | Claim::Unclear(_)) {
+            self.record_if_new()
+        } else {
+            self.record().map(drop)
+        };
+        if let Err(error) = written {
+            self.desk.step(&error.message, true);
+        }
+        let stuck = matches!(claim, Claim::Stopped(ApplyStop::Stuck, _));
+        match self.desk.end(claim) {
+            Ok(Ruling::Over) => {
+                self.over = true;
+                said("Written down. End the session now.")
+            }
+            Ok(Ruling::NotYet(first)) => {
+                self.tried |= stuck;
+                no(format!("Not accepted yet. {first}"))
+            }
+            Err(error) => self.trouble(&error),
+        }
+    }
+
+    fn done(&mut self, rest: &[String]) -> Reply {
+        match rest {
+            [how, words] if how == "applied" => self.end(Claim::Applied(self.scrub(words))),
+            [how, words] if how == "unclear" => self.end(Claim::Unclear(self.scrub(words))),
+            _ => no("Say: done applied|unclear \"<the words on the page>\""),
+        }
+    }
+
+    fn stop(&mut self, rest: &[String]) -> Reply {
+        const REASONS: &str = "questions, review, captcha, code, stuck, closed, not_eligible, company_limit, already_applied or trouble";
+        let [reason, why] = rest else {
+            return no(format!(
+                "Say: stop <reason> \"<why, or the question>\". The reason is one of {REASONS}."
+            ));
+        };
+        match serde_json::from_value::<ApplyStop>(json!(reason)) {
+            Ok(ApplyStop::Unclear | ApplyStop::Pick | ApplyStop::NotApplying) | Err(_) => {
+                no(format!("The reason is one of {REASONS}."))
+            }
+            Ok(ApplyStop::Trouble) if !self.doubted && self.readable() => {
+                self.doubted = true;
+                no(
+                    "Not yet: the page can still be read. Look at a picture of it (page --picture), open the job's link again (page --restart) and try once more. If it is still so, say stop trouble again.",
+                )
+            }
+            // With the browser lost there is nothing to say about the job.
+            Ok(ApplyStop::Trouble) if self.down.is_some() && !self.sent => {
+                self.over = true;
+                said("Written down. End the session now.")
+            }
+            Ok(stop) => {
+                let why = self.scrub(why);
+                self.end(Claim::Stopped(stop, why))
+            }
+        }
+    }
+
+    /// Whether the browser still gives a page with something on it.
+    fn readable(&mut self) -> bool {
+        self.round(json!({"cmd": "look"}), None)
+            .is_ok_and(|out| !out.text.trim().is_empty() || out.snapshot.contains("[ref="))
+    }
+
+    pub fn handle(&mut self, args: &[String], input: &str) -> Reply {
+        self.used = true;
+        if self.over {
+            return no("This job is written down and closed. End the session now.");
+        }
+        let Some((command, rest)) = args.split_first() else {
+            return no(USAGE);
+        };
+        // The one reply that tells a code.
+        if command == "code" {
+            return self.code();
+        }
+        let mut reply = match command.as_str() {
+            "page" => self.page(rest),
+            "do" => self.act(input),
+            "next" => self.click(rest, input, false),
+            "submit" => self.click(rest, input, true),
+            "sign-in" => self.sign_in(rest),
+            "sign-up" => self.sign_up(rest),
+            "not-sent" => self.not_sent(rest),
+            "done" => self.done(rest),
+            "stop" => self.stop(rest),
+            _ => no(USAGE),
+        };
+        reply.text = self.scrub(&reply.text);
+        reply
+    }
+}

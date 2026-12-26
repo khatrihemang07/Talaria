@@ -1,0 +1,665 @@
+//! `apply.db`: the jobs, everything that happened to each, the profile and what can be undone.
+//! A job's own row says where it stands; what was seen, answered, asked and clicked is only ever
+//! added to.
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use ring::rand::SecureRandom as _;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::guard;
+use crate::profile::{self, Profile};
+use crate::run::squash;
+use crate::types::{ApplyBasis, ApplyState, ApplyStop};
+
+const VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER NOT NULL, at INTEGER NOT NULL,
+    data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS event_job ON event (job, id);
+CREATE TABLE IF NOT EXISTS picture (
+    job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
+CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+";
+
+/// Why `apply.db` cannot be used.
+#[derive(Debug)]
+pub(crate) enum Closed {
+    /// A newer Talaria wrote it. It is left alone.
+    Newer,
+    /// The file may be fine and only out of reach for now. It is left alone.
+    Passing(rusqlite::Error),
+}
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Newer => write!(
+                f,
+                "A newer Talaria wrote what Auto Apply holds. Update Talaria to use it."
+            ),
+            Self::Passing(e) => write!(
+                f,
+                "Auto Apply could not open what it holds ({e}). Turn it on again later."
+            ),
+        }
+    }
+}
+
+/// Whether the file may be fine and only out of reach for now.
+fn passing(error: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode as Sqlite;
+    matches!(
+        error.sqlite_error_code(),
+        Some(
+            Sqlite::DatabaseBusy
+                | Sqlite::DatabaseLocked
+                | Sqlite::DiskFull
+                | Sqlite::CannotOpen
+                | Sqlite::PermissionDenied
+                | Sqlite::SystemIoFailure
+        )
+    )
+}
+
+/// Moves a damaged database out of the way, under a name of its own.
+fn set_aside(dir: &Path) -> std::io::Result<()> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut name = format!("apply.damaged-{stamp}.db");
+    let mut n = 1;
+    while dir.join(&name).exists() {
+        n += 1;
+        name = format!("apply.damaged-{stamp}-{n}.db");
+    }
+    fs::rename(dir.join("apply.db"), dir.join(&name))?;
+    for suffix in ["-wal", "-shm"] {
+        let beside = dir.join(format!("apply.db{suffix}"));
+        if beside.exists() {
+            fs::rename(beside, dir.join(format!("{name}{suffix}")))?;
+        }
+    }
+    Ok(())
+}
+
+/// Opens `apply.db`. A damaged one is moved aside, and `true` says so.
+pub(crate) fn open(dir: &Path) -> Result<(Connection, bool), Closed> {
+    let path = dir.join("apply.db");
+    match connect(&path) {
+        Ok(db) => Ok((db, false)),
+        Err(Some(e)) if passing(&e) => Err(Closed::Passing(e)),
+        Err(None) => Err(Closed::Newer),
+        Err(Some(e)) => {
+            if !path.exists() || set_aside(dir).is_err() {
+                return Err(Closed::Passing(e));
+            }
+            connect(&path)
+                .map(|db| (db, true))
+                .map_err(|again| again.map_or(Closed::Newer, Closed::Passing))
+        }
+    }
+}
+
+/// `Err(None)` for a database of a newer version.
+fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
+    let db = Connection::open(path)?;
+    private(path);
+    db.busy_timeout(Duration::from_secs(1))?;
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version > VERSION {
+        return Err(None);
+    }
+    db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    // A last click is on disk before it is made, and what is deleted is gone.
+    db.execute_batch("PRAGMA synchronous = FULL; PRAGMA secure_delete = ON")?;
+    let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if sound != "ok" {
+        return Err(Some(rusqlite::Error::InvalidQuery));
+    }
+    db.execute_batch(SCHEMA)?;
+    db.pragma_update(None, "user_version", VERSION)?;
+    Ok(db)
+}
+
+#[cfg(unix)]
+fn private(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn private(_path: &Path) {}
+
+fn to_json<T: Serialize>(value: &T) -> rusqlite::Result<String> {
+    serde_json::to_string(value).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
+fn from_json<T: DeserializeOwned>(text: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+pub(crate) fn meta(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+        .optional()
+}
+
+pub(crate) fn set_meta(db: &Connection, key: &str, value: Option<&str>) -> rusqlite::Result<()> {
+    match value {
+        Some(value) => db.execute(
+            "INSERT INTO meta VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
+            [key, value],
+        ),
+        None => db.execute("DELETE FROM meta WHERE key = ?1", [key]),
+    }?;
+    Ok(())
+}
+
+pub(crate) fn number(db: &Connection, key: &str) -> rusqlite::Result<i64> {
+    Ok(meta(db, key)?.and_then(|v| v.parse().ok()).unwrap_or(0))
+}
+
+pub(crate) fn profile(db: &Connection) -> rusqlite::Result<Profile> {
+    meta(db, "profile")?.map_or_else(|| Ok(Profile::default()), |text| from_json(&text))
+}
+
+pub(crate) fn save_profile(db: &Connection, profile: &Profile) -> rusqlite::Result<()> {
+    set_meta(db, "profile", Some(&to_json(profile)?))
+}
+
+/// One application. Moments are seconds since 1970.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+// Separate things that are each so or not; the states are in `state` and `stop`.
+#[allow(clippy::struct_excessive_bools)]
+pub(crate) struct Job {
+    /// Also its place in the queue: the older goes first.
+    #[serde(skip)]
+    pub id: i64,
+    /// Tells its place in the browser from that of any other Talaria's or earlier job.
+    #[serde(default)]
+    pub mark: String,
+    pub link: String,
+    /// The posting's own address.
+    pub address: String,
+    #[serde(default)]
+    pub number: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub place: String,
+    pub state: ApplyState,
+    #[serde(default)]
+    pub stop: Option<ApplyStop>,
+    pub added: i64,
+    pub at: i64,
+    #[serde(default)]
+    pub applied: Option<i64>,
+    #[serde(default)]
+    pub review: bool,
+    /// The user has seen it filled and wants it sent.
+    #[serde(default)]
+    pub approved: bool,
+    #[serde(default)]
+    pub anyway: bool,
+    /// The user picked it among a company's jobs.
+    #[serde(default)]
+    pub picked: bool,
+    #[serde(default)]
+    pub removed: bool,
+    #[serde(default)]
+    pub resume: Option<String>,
+    /// The name of the resume the latest attempt was given.
+    #[serde(default)]
+    pub sent_with: Option<String>,
+    /// And its id, while it is kept.
+    #[serde(default)]
+    pub sent_resume: Option<String>,
+    #[serde(default)]
+    pub rule: Option<String>,
+    #[serde(default)]
+    pub confirmation: Option<String>,
+    /// Whether the posting was read.
+    #[serde(default)]
+    pub read: bool,
+    /// The one fresh attempt was given.
+    #[serde(default)]
+    pub fresh: bool,
+    #[serde(default)]
+    pub attempt: u32,
+    /// How often the browser or AI failed on its turn.
+    #[serde(default)]
+    pub faults: u32,
+    #[serde(default)]
+    pub page_open: bool,
+    /// The order in which jobs stopped.
+    #[serde(default)]
+    pub stopped: i64,
+    /// What the line under a stopped job says, when its kind of stop is not enough.
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub told: Vec<String>,
+    #[serde(default)]
+    pub before: Vec<String>,
+}
+
+impl Job {
+    /// Stopped, and waiting for the user.
+    pub fn waits(&self) -> bool {
+        self.state == ApplyState::Stopped && self.stop.is_some_and(waits)
+    }
+
+    pub fn key(&self) -> String {
+        format!("j{}", self.id)
+    }
+
+    /// The name of its place in the browser.
+    pub fn space(&self) -> String {
+        format!("apply-j{}{}", self.id, self.mark)
+    }
+
+    /// The company as it is compared: what the posting said, or else what the link says.
+    pub fn company_key(&self) -> String {
+        let said = crate::posting::company_key(&self.company);
+        if said.is_empty() {
+            crate::posting::company_of(&self.link).unwrap_or_default()
+        } else {
+            said
+        }
+    }
+
+    /// "Title at Company", or the site while the posting is unread.
+    pub fn about(&self) -> String {
+        match (self.title.is_empty(), self.company.is_empty()) {
+            (false, false) => format!("{} at {}", self.title, self.company),
+            (false, true) => self.title.clone(),
+            _ => format!("A job on {}", crate::posting::site(&self.link)),
+        }
+    }
+}
+
+/// A few random letters, such as `-3fa9c1`. Without chance to be had, none.
+pub(crate) fn mark() -> String {
+    let mut bytes = [0_u8; 3];
+    match ring::rand::SystemRandom::new().fill(&mut bytes) {
+        Ok(()) => format!("-{:02x}{:02x}{:02x}", bytes[0], bytes[1], bytes[2]),
+        Err(_) => String::new(),
+    }
+}
+
+pub(crate) fn waits(stop: ApplyStop) -> bool {
+    use ApplyStop as S;
+    matches!(
+        stop,
+        S::Questions
+            | S::Review
+            | S::Captcha
+            | S::Code
+            | S::Unclear
+            | S::Stuck
+            | S::Pick
+            | S::Trouble
+    )
+}
+
+fn row(id: i64, data: &str) -> rusqlite::Result<Job> {
+    let mut job: Job = from_json(data)?;
+    job.id = id;
+    Ok(job)
+}
+
+/// Every job, the removed ones too, oldest first. Without descriptions.
+pub(crate) fn all_jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
+    let mut statement = db.prepare("SELECT id, data FROM job ORDER BY id")?;
+    let found = statement.query_map([], |r| row(r.get(0)?, &r.get::<_, String>(1)?))?;
+    found.collect()
+}
+
+/// The jobs the user sees.
+pub(crate) fn jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
+    let mut jobs = all_jobs(db)?;
+    jobs.retain(|j| !j.removed);
+    Ok(jobs)
+}
+
+pub(crate) fn job(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
+    db.query_row("SELECT data FROM job WHERE id = ?1", [id], |r| {
+        row(id, &r.get::<_, String>(0)?)
+    })
+    .optional()
+}
+
+pub(crate) fn insert(db: &Connection, job: &mut Job) -> rusqlite::Result<()> {
+    db.execute("INSERT INTO job (data) VALUES (?1)", [to_json(job)?])?;
+    job.id = db.last_insert_rowid();
+    Ok(())
+}
+
+pub(crate) fn save(db: &Connection, job: &Job) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE job SET data = ?2 WHERE id = ?1",
+        params![job.id, to_json(job)?],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn description(db: &Connection, id: i64) -> rusqlite::Result<String> {
+    let found = db
+        .query_row("SELECT description FROM job WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(found.unwrap_or_default())
+}
+
+pub(crate) fn set_description(db: &Connection, id: i64, text: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE job SET description = ?2 WHERE id = ?1",
+        params![id, text],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Page {
+    pub number: u32,
+    pub title: String,
+    pub address: String,
+    pub text: String,
+    pub picture: bool,
+    #[serde(default)]
+    pub fields: usize,
+    #[serde(default)]
+    pub buttons: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Answer {
+    pub page: u32,
+    pub question: String,
+    pub value: String,
+    pub basis: ApplyBasis,
+    pub reason: Option<String>,
+    pub consent: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Asked {
+    pub page: u32,
+    pub question: String,
+    pub options: Vec<String>,
+    pub many: bool,
+    pub suggested: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) enum Event {
+    /// A new session begins.
+    Attempt,
+    Page(Page),
+    Answer(Answer),
+    /// A required question that has no answer yet.
+    Asked(Asked),
+    /// The profile answers it now.
+    Settled(String),
+    /// The user starts it over: nothing is open and no earlier click counts.
+    Cleared,
+    /// A last click, written down before it is made.
+    Click(String),
+    /// The page itself showed that the last click sent nothing, in these words.
+    NotSent(String),
+    Step {
+        text: String,
+        trouble: bool,
+    },
+}
+
+pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite::Result<i64> {
+    db.execute(
+        "INSERT INTO event (job, at, data) VALUES (?1, ?2, ?3)",
+        params![job, at, to_json(event)?],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+/// What a job's events come to.
+#[derive(Debug, Default)]
+pub(crate) struct Record {
+    /// The latest answer to each question, in the order first given. Consents too.
+    pub answers: Vec<(i64, String, Answer)>,
+    /// What waits for an answer, with the number of the event that first asked.
+    pub open: Vec<(i64, String, Asked)>,
+    pub pages: Vec<(i64, Page)>,
+    /// `(when, what, whether it was trouble)`.
+    pub steps: Vec<(i64, String, bool)>,
+    /// A last click may have gone through.
+    pub clicked: bool,
+    /// How many pages were written down before that click.
+    before_click: usize,
+    /// The last page that got an answer.
+    answered_page: Option<u32>,
+    /// This attempt has given an answer.
+    pub attempt_answered: bool,
+}
+
+impl Record {
+    /// The sentences of the last page that say the application went through and were not there
+    /// before: not up to the last click, or, with none, not up to the last page that got answers.
+    pub fn new_confirmations(&self) -> Vec<String> {
+        let before = if self.clicked {
+            self.before_click
+        } else if let Some(answered) = self.answered_page {
+            self.pages
+                .iter()
+                .filter(|(_, p)| p.number <= answered)
+                .count()
+        } else {
+            return Vec::new();
+        };
+        let Some((_, last)) = self.pages.get(before..).and_then(<[_]>::last) else {
+            return Vec::new();
+        };
+        let earlier: Vec<String> = self.pages[..before]
+            .iter()
+            .map(|(_, p)| squash(&p.text))
+            .collect();
+        guard::confirmations(&last.text)
+            .map(squash)
+            .filter(|s| !earlier.iter().any(|page| page.contains(s)))
+            .collect()
+    }
+
+    /// No page was written down since the last click.
+    pub fn unread_since_click(&self) -> bool {
+        self.pages.len() == self.before_click
+    }
+
+    /// Takes one more event in.
+    pub fn take(&mut self, id: i64, at: i64, event: Event, company: &str) {
+        match event {
+            Event::Attempt => self.attempt_answered = false,
+            Event::Page(page) => self.pages.push((at, page)),
+            Event::Answer(answer) => {
+                if !answer.consent {
+                    self.attempt_answered = true;
+                    self.answered_page = self.answered_page.max(Some(answer.page));
+                }
+                let meaning = profile::key(&answer.question, company);
+                self.open.retain(|(_, k, _)| *k != meaning);
+                match self.answers.iter_mut().find(|(_, k, _)| *k == meaning) {
+                    Some(old) => old.2 = answer,
+                    None => self.answers.push((id, meaning, answer)),
+                }
+            }
+            Event::Asked(asked) => {
+                let meaning = profile::key(&asked.question, company);
+                self.answers.retain(|(_, k, _)| *k != meaning);
+                match self.open.iter_mut().find(|(_, k, _)| *k == meaning) {
+                    Some(old) => old.2 = asked,
+                    None => self.open.push((id, meaning, asked)),
+                }
+            }
+            Event::Settled(question) => {
+                let meaning = profile::key(&question, company);
+                self.open.retain(|(_, k, _)| *k != meaning);
+            }
+            Event::Cleared => {
+                self.open.clear();
+                self.clicked = false;
+            }
+            Event::Click(_) => {
+                self.clicked = true;
+                self.before_click = self.pages.len();
+            }
+            Event::NotSent(_) => self.clicked = false,
+            Event::Step { text, trouble } => self.steps.push((at, text, trouble)),
+        }
+    }
+
+    /// The questions answered, without the boxes that were ticked.
+    pub fn answered(&self) -> usize {
+        self.answers.iter().filter(|(_, _, a)| !a.consent).count()
+    }
+}
+
+/// The record of a job. `company` is left out of what its questions mean.
+pub(crate) fn record(db: &Connection, job: i64, company: &str) -> rusqlite::Result<Record> {
+    let mut statement = db.prepare("SELECT id, at, data FROM event WHERE job = ?1 ORDER BY id")?;
+    let rows = statement.query_map([job], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            from_json::<Event>(&r.get::<_, String>(2)?)?,
+        ))
+    })?;
+    let mut record = Record::default();
+    for row in rows {
+        let (id, at, event) = row?;
+        record.take(id, at, event, company);
+    }
+    Ok(record)
+}
+
+/// The latest thing a job's session said it was doing.
+pub(crate) fn last_step(db: &Connection, job: i64) -> rusqlite::Result<Option<String>> {
+    let mut statement =
+        db.prepare("SELECT data FROM event WHERE job = ?1 ORDER BY id DESC LIMIT 40")?;
+    let rows = statement.query_map([job], |r| from_json::<Event>(&r.get::<_, String>(0)?))?;
+    for event in rows {
+        match event? {
+            Event::Step { text, .. } => return Ok(Some(text)),
+            Event::Attempt => break,
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn save_picture(
+    db: &Connection,
+    job: i64,
+    page: u32,
+    data: &[u8],
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO picture VALUES (?1, ?2, ?3)",
+        params![job, page, data],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn picture(db: &Connection, job: i64, page: u32) -> rusqlite::Result<Option<Vec<u8>>> {
+    db.query_row(
+        "SELECT data FROM picture WHERE job = ?1 AND page = ?2",
+        params![job, page],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+pub(crate) fn keep_undo<T: Serialize>(db: &Connection, undo: &T) -> rusqlite::Result<i64> {
+    db.execute("INSERT INTO undo (data) VALUES (?1)", [to_json(undo)?])?;
+    Ok(db.last_insert_rowid())
+}
+
+pub(crate) fn take_undo<T: DeserializeOwned>(
+    db: &Connection,
+    id: i64,
+) -> rusqlite::Result<Option<T>> {
+    let found: Option<String> = db
+        .query_row("SELECT data FROM undo WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?;
+    found.map(|text| from_json(&text)).transpose()
+}
+
+/// Forgets every way back to an earlier profile.
+pub(crate) fn drop_profile_undos(db: &Connection) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM undo WHERE data LIKE '{\"Profile\"%'", [])?;
+    Ok(())
+}
+
+pub(crate) fn drop_undo(db: &Connection, id: i64) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM undo WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn aside(dir: &Path) -> usize {
+        fs::read_dir(dir).map_or(0, |d| {
+            d.filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().contains(".damaged"))
+                .count()
+        })
+    }
+
+    #[test]
+    fn only_a_damaged_database_is_set_aside() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("apply.db");
+        let db = Connection::open(&path)?;
+        db.pragma_update(None, "user_version", VERSION + 1)?;
+        drop(db);
+        assert!(matches!(open(dir.path()), Err(Closed::Newer)));
+        assert_eq!(aside(dir.path()), 0);
+
+        fs::remove_file(&path)?;
+        let (held, _) = open(dir.path()).map_err(|e| e.to_string())?;
+        drop(held);
+        let locker = Connection::open(&path)?;
+        locker
+            .execute_batch("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; CREATE TABLE x(y)")?;
+        assert!(matches!(open(dir.path()), Err(Closed::Passing(_))));
+        assert_eq!(aside(dir.path()), 0);
+        drop(locker);
+
+        for round in 1..3 {
+            for suffix in ["-wal", "-shm"] {
+                let _ = fs::remove_file(dir.path().join(format!("apply.db{suffix}")));
+            }
+            fs::write(
+                &path,
+                "not a database at all, but long enough to be read as one",
+            )?;
+            assert!(matches!(open(dir.path()), Ok((_, true))));
+            assert_eq!(aside(dir.path()), round);
+        }
+        Ok(())
+    }
+}

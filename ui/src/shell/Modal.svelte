@@ -62,11 +62,17 @@
     const key = queue?.keys[at];
     if (key) app.reads.want(key, [queue?.keys[at - 1], queue?.keys[at + 1]]);
   });
-  // Opened to do its main thing, whose button may only arrive once the item is read.
+  // A read can take away what had the focus: an answered question, or the button shown while the
+  // item was being read. It stays in the dialog. Opened to do its main thing, it then goes to that
+  // button, which may only now have arrived.
   $effect(() => {
     void view?.actions;
-    if (modal.wantsMain && element && document.activeElement === element)
-      element.querySelector<HTMLElement>(MAIN)?.focus({ preventScroll: true });
+    void tick().then(() => {
+      if (!element?.isConnected || element.inert) return;
+      if (document.activeElement === document.body) element.focus({ preventScroll: true });
+      if (modal.wantsMain && document.activeElement === element)
+        element.querySelector<HTMLElement>(MAIN)?.focus({ preventScroll: true });
+    });
   });
 
   /** Why something was refused is said beside its field where the body does that, and seen. */

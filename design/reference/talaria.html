@@ -500,6 +500,26 @@ body.is-still .spin{animation-duration:.7s!important}
 (function(){
 'use strict';
 var D = window.TALARIA;
+/* Auto Apply's own sample jobs. The shared file keeps the older shape the devices mock reads. */
+D.modules.forEach(function(m){ if(m.id === 'apply'){ m.desc = 'Applies to jobs from the links you give it'; m.needs = null; } });
+D.applications = [
+  {id:'a0', kind:'running', role:'Frontend Engineer', company:'Lumen Labs', place:'Pune', line:'Filling page 2', at:'10:12'},
+  {id:'aq', kind:'questions', name:'2 questions', line:'Answer once, and every job that waits goes on', at:''},
+  {id:'a1', kind:'review', role:'Product Engineer', company:'Northwind', place:'Remote', line:'Filled, waiting for you to send it', at:'08:20'},
+  {id:'a2', kind:'captcha', role:'Backend Engineer', company:'Quarry', place:'Pune', line:'The form shows a captcha', at:'Yesterday'},
+  {id:'a3', kind:'stuck', role:'Data Engineer', company:'Marlow Systems', place:'Remote', line:'The date field would not take a date', flag:'Stuck', at:'Yesterday'},
+  {id:'a4', kind:'queued', name:'boards.example.org', line:'Waiting its turn', at:'10:01'},
+  {id:'a5', kind:'applied', role:'UI Engineer', company:'Pinecrest', place:'Remote', line:'Applied', at:'23 Dec'},
+  {id:'a6', kind:'applied', role:'Design Engineer', company:'Lantern', place:'Remote', line:'Applied', at:'21 Dec'},
+  {id:'a7', kind:'not_eligible', role:'Staff Engineer', company:'Granite', place:'Pune', line:'Asks for 8 years', at:'19 Dec'}
+];
+D.applications.forEach(function(a){
+  a.name = a.name || a.role + ' at ' + a.company;
+  a.status = a.kind === 'running' ? 'Running' : a.kind === 'queued' ? 'Queued' : a.kind === 'applied' || a.kind === 'not_eligible' ? 'Earlier' : 'Needs you';
+});
+D.attention = [{id:'n0', module:'apply', title:'2 questions', subject:'Jobs are waiting for your answers', since:'waiting 1 h', action:'Answer', ref:'aq'},
+  {id:'n1', module:'apply', title:'Product Engineer at Northwind', subject:'Filled, waiting for you to send it', since:'waiting 2 h', action:'Review', ref:'a1'}]
+  .concat(D.attention.filter(function(n){ return n.module !== 'apply'; }));
 var $ = function(id){ return document.getElementById(id); };
 var params = new URLSearchParams(location.search);
 
@@ -742,7 +762,7 @@ function toast(msg, undo){
 function rowText(key){
   var k = key.split(':')[0], x = thing(key);
   if(k === 'mail') return {title:x.from + (x.older ? ' (' + (x.older.length + 1) + ')' : ''), sub:x.subject, snip:x.body[1] || x.body[0], meta:x.at, unread:x.unread, dot:true};
-  if(k === 'apply') return {title:x.role + ' at ' + x.company, sub:x.place + (x.status === 'Needs approval' ? ', ready for your approval' : ''), meta:x.at};
+  if(k === 'apply') return {title:x.name, sub:x.line, flag:x.flag, meta:x.at};
   if(k === 'money') return {title:x.payee, sub:x.category || 'No category yet', extra:x.at, meta:num(x.amount), amt:true};
   return {title:x.name, sub:'Edited ' + x.edited + ', used by ' + x.usedBy + ' applications', meta:S.prefs.resume === x.name ? 'Default' : ''};
 }
@@ -753,7 +773,7 @@ function needText(key){
 function recentText(key){
   var k = key.split(':')[0], x = thing(key);
   if(k === 'mail') return {title:x.replied ? 'Replied' : 'Read', sub:x.from + ', ' + x.subject, meta:x.at};
-  if(k === 'apply') return {title:x.status === 'Interview' ? 'Interview' : x.status, sub:x.role + ' at ' + x.company, meta:x.at};
+  if(k === 'apply') return {title:'Applied', sub:x.name, meta:x.at};
   return {title:x.payee, sub:num(x.amount) + ', ' + x.category, meta:x.at};
 }
 function item(key, list){
@@ -762,6 +782,7 @@ function item(key, list){
   var hit = h('button.hit', {'aria-haspopup':'dialog'},
     d.unread && h('span.sr', {text:'Unread. '}),
     h('span.txt', null, h('span.ti', {text:d.title}), h('span.sub', null, d.sub, d.snip && h('span.snip', {text:' · ' + d.snip}))),
+    d.flag && h('span.meta', {text:d.flag, style:'color:var(--danger);font-weight:600'}),
     d.extra && h('span.meta', {text:d.extra}),
     d.meta ? h('span.meta' + (d.amt ? '.amt' : ''), {text:d.meta}) : null);
   var row = h('div.row', {onclick:function(){ openModal(key, {list:list}); }},
@@ -772,9 +793,9 @@ function item(key, list){
 }
 function lead(c){ return h('span.lead', null, c); }
 function rowAction(key){
-  var k = key.split(':')[0], x = thing(key);
-  var text = k === 'money' ? (mode === 'phone' ? 'File' : 'File as ' + x.suggest) : k === 'apply' ? 'Approve' : 'Reply';
-  var label = k === 'money' ? 'File as ' + x.suggest + ', ' + x.payee : k === 'apply' ? 'Review and approve ' + x.company : 'Reply to ' + x.from;
+  var k = key.split(':')[0], x = thing(key), need = needFor(x.id);
+  var text = k === 'money' ? (mode === 'phone' ? 'File' : 'File as ' + x.suggest) : k === 'apply' ? need.action : 'Reply';
+  var label = k === 'money' ? 'File as ' + x.suggest + ', ' + x.payee : k === 'apply' ? need.action + ': ' + need.subject : 'Reply to ' + x.from;
   var first = waitKeys()[0] === key;
   return h('button.btn.act' + (first ? '.primary' : ''), {text:text, 'aria-label':label, onclick:function(e){
     e.stopPropagation();
@@ -818,14 +839,11 @@ function act(key, msg, doIt, undoIt){
 }
 function handle(id){ S.handled[id] = true; }
 function unhandle(id){ delete S.handled[id]; }
-function approve(a){
-  var n = needFor(a.id), at = a.at;
-  act('apply:' + a.id, 'Approved. Application to ' + a.company + ' queued to send.', function(){ a.status = 'Applied'; a.at = 'Today'; if(n) handle(n.id); },
-    function(){ a.status = 'Needs approval'; a.at = at; if(n) unhandle(n.id); });
-}
-function skipApp(a){
-  var n = needFor(a.id);
-  act('apply:' + a.id, 'Skipped ' + a.company + '.', function(){ a.status = 'Skipped'; if(n) handle(n.id); }, function(){ a.status = 'Needs approval'; if(n) unhandle(n.id); });
+/* One thing done to a job: it leaves what waits, and Undo puts it back. */
+function job(a, msg, kind, line){
+  var n = needFor(a.id), was = {kind:a.kind, status:a.status, line:a.line};
+  act('apply:' + a.id, msg, function(){ a.kind = kind; a.status = kind === 'queued' ? 'Queued' : 'Earlier'; a.line = line; if(n) handle(n.id); },
+    function(){ a.kind = was.kind; a.status = was.status; a.line = was.line; if(n) unhandle(n.id); });
 }
 function categorise(t, cat){
   var n = needFor(t.id), was = t.category, wasH = n && S.handled[n.id];
@@ -908,25 +926,40 @@ function mailView(m){
 function fact(t, gap){ return h('li' + (gap ? '.gapline' : ''), null, icon(gap ? 'alert' : 'check'), h('span', {text:(gap ? 'Gap: ' : '') + t})); }
 function facts(rows){ return h('dl.dl', null, rows.map(function(r){ return [h('dt', {text:r[0]}), h('dd', {text:r[1]})]; })); }
 function appView(a){
-  var ask = a.status === 'Needs approval';
-  var out = {mod:'apply', title:a.role + ' at ' + a.company, meta:a.place + ' · ' + (ask ? 'prepared ' + a.at + ', needs your approval' : a.status + ', ' + a.at)};
-  if(!a.match){
-    var line = {Interview:'They asked to meet. Their message is in Mail.', 'In review':'The company has your application. Nothing for you to do.', Applied:'Sent and waiting to hear back. Nothing for you to do.', Skipped:'You skipped this role.'}[a.status];
-    var msg = a.status === 'Interview' && on('mail') && !S.archived.m1 && find(D.mail, 'm1');
-    out.body = [h('p', {text:line}), facts([['Status', a.status], ['Last change', a.at], ['Place', a.place]])];
-    out.foot = [msg ? mainBtn('Open the message', function(){ showKey('mail:m1'); }) : closeBtn()];
-    out.hints = [];
+  var queued = function(msg){ job(a, msg, 'queued', 'Waiting its turn'); };
+  var drop = function(){ job(a, 'Not applying to ' + (a.company || a.name) + '.', 'dropped', 'You are not applying'); };
+  var out = {mod:'apply', title:a.role || a.name, meta:[a.company, a.place, a.at].filter(Boolean).join(' · '), hints:[], note:''};
+  var said = function(head){ return h('div', null, h('h3', {text:head}), h('p', {text:a.line})); };
+  if(a.kind === 'questions'){
+    var choice = function(t){ return h('button.chip', {'aria-pressed':String(S.drafts.move === t), onclick:function(){ S.drafts.move = t; drawModal(false); }}, t); };
+    var kept = function(where){ return h('p.sub', {text:'Saved to ' + where}); };
+    out.title = '2 questions'; out.meta = 'Each answer is used wherever it is asked.';
+    out.body = [h('div', null, h('label.label', {for:'notice', text:'What is your notice period?'}), h('p.sub', {text:'For Product Engineer at Fernhill and Web Developer at Copperfield'}),
+        h('input.field', {id:'notice', value:'15 days', 'data-first':true}), h('p.sub', {text:'Replaces 30 days with 15 days.'}), kept('Your profile')),
+      h('div', null, h('span.label', {text:'Can you move to Bengaluru?'}), h('p.sub', {text:'For Product Engineer at Fernhill'}), h('div.chips', null, choice('Yes'), choice('No')), kept('This company'))];
+    out.foot = [mainBtn('Send answers', function(){ job(a, 'Answers sent.', 'queued', 'Waiting its turn'); })];
+    out.hints = ['⌘↵ send'];
     return out;
   }
-  var key = 'note-' + a.id, value = S.drafts[key] !== undefined ? S.drafts[key] : a.note;
-  var area = h('textarea.field', {rows:3, id:key, value:value, readonly:!ask, oninput:function(e){ S.drafts[key] = e.target.value; grow(e.target); }});
-  area.textContent = value;
-  out.body = [h('div', null, h('span.label', {text:'Why it matches'}), h('ul.facts', null, a.match.map(function(t){ return fact(t); }), fact(a.gap, true))),
-    h('div', null, h('label.label', {for:key, text:'Cover note'}), area),
-    !ask && h('p.okt', {text:a.status === 'Skipped' ? 'You skipped this role.' : 'Approved and queued to send.'})];
-  out.foot = ask ? [mainBtn('Approve and send', function(){ approve(a); }), btn('Skip this role', function(){ skipApp(a); })] : [closeBtn()];
-  out.note = ask ? 'Sends this note and your ' + S.prefs.resume + ' resume to ' + a.company + '.' : '';
-  out.hints = ask ? ['⌘↵ approve'] : [];
+  if(a.kind === 'review'){
+    out.body = [said('Filled and ready to send'),
+      h('div', null, h('span.label', {text:'Answers it chose'}), facts([['How did you hear about us?', 'Company website'], ['Comfortable with TypeScript?', 'Yes']])),
+      h('div', null, h('span.label', {text:'Other answers'}), facts([['Full name', 'Sam Quill'], ['Email', 'sam@example.com']]))];
+    out.foot = [mainBtn('Send application', function(){ queued('Sending to ' + a.company + '.'); }), btn('Not applying', drop)];
+    out.note = 'Sends this to ' + a.company + '.'; out.hints = ['⌘↵ send'];
+  } else if(a.kind === 'captcha'){
+    out.body = [said('The site wants a captcha solved'), h('p.sub', {text:'Open the page, solve it, then choose Try again.'})];
+    out.foot = [mainBtn('Open the page', function(){ toast('The page is open in your browser.'); }), btn('Try again', function(){ queued(a.company + ' is queued again.'); })];
+  } else if(a.kind === 'stuck'){
+    out.body = [said('It could not get through'), h('div', null, h('label.label', {for:'tell', text:'What should it do differently?'}), h('textarea.field', {id:'tell', rows:2}))];
+    out.foot = [mainBtn('Tell the agent', function(){ queued('It will try again with that.'); }), btn('Try again', function(){ queued(a.company + ' is queued again.'); }), btn('Open the page', function(){ toast('The page is open in your browser.'); })];
+  } else if(a.kind === 'not_eligible'){
+    out.body = [said('The posting rules you out'), h('p', {text:'“You have at least 8 years of experience.”'})];
+    out.foot = [btn('Apply anyway', function(){ queued(a.company + ' is queued.'); }, '.primary'), closeBtn()];
+  } else {
+    out.body = [said({running:'Applying now', queued:'Queued', applied:'Applied', dropped:'You are not applying'}[a.kind])];
+    out.foot = [closeBtn()];
+  }
   return out;
 }
 function catChips(current, pick, suggest, numbered){
@@ -956,7 +989,7 @@ function resumeView(r){
       toast(r.name + ' is now the default.', function(){ S.prefs.resume = was; render(); if(M) drawModal(false); }); })],
     note:used ? 'Used for new applications.' : '', hints:[]};
 }
-var NEW = [{id:'mail', label:'Write a mail', mod:'mail'}, {id:'money', label:'Add a payment', mod:'money'}, {id:'apply', label:'Find a role', mod:'apply'}];
+var NEW = [{id:'mail', label:'Write a mail', mod:'mail'}, {id:'money', label:'Add a payment', mod:'money'}, {id:'apply', label:'Add links', mod:'apply'}];
 function newView(id){
   var c = S.drafts['new-' + id] || (S.drafts['new-' + id] = {});
   var err = h('div.err', {role:'alert'}), body = [], main;
@@ -990,12 +1023,13 @@ function newView(id){
       toast('Added ' + num(v) + ' to ' + t.payee + '.', function(){ D.transactions.splice(D.transactions.indexOf(t), 1); render(); });
     });
   } else {
-    body = [input('role','Role and preferences',{'data-first':true, placeholder:'Product engineer, remote'})];
-    main = mainBtn('Start looking', function(){
-      if(!(c.role || '').trim()) return bad('role','Describe the role you want.');
-      main.disabled = true; main.textContent = ''; add(main, [h('span.spin'), 'Saving search']);
-      var mine = M;
-      setTimeout(function(){ var role = c.role; delete S.drafts['new-' + id]; if(M === mine) closeModal(); toast('Looking for “' + role + '”. Matches will appear under waiting on Home.'); }, 900);
+    body = [input('links','Links',{'data-first':true, rows:6, placeholder:'Paste links to job postings'}),
+      row('Review before sending', 'Each form is filled, then waits for you.', sw('Review before sending', c.review, function(v){ c.review = v; drawModal(false); }), false, true),
+      row('Resume', null, select('Resume', ['Best match first','General','Product engineering'], c.resume, function(v){ c.resume = v; }), false, true)];
+    main = mainBtn('Add jobs', function(){
+      var n = ((c.links || '').match(/https?:\/\/\S+/g) || []).length;
+      if(!n) return bad('links','Paste at least one link.');
+      finish(); toast(n === 1 ? 'Added 1 job.' : 'Added ' + n + ' jobs.');
     });
   }
   body.push(err);
@@ -1144,11 +1178,7 @@ function comingUp(){
 }
 function recentKeys(){
   var wait = waitKeys(), out = [];
-  if(on('apply')){
-    var sent = D.applications.filter(function(a){ return a.status !== 'Needs approval' && a.status !== 'Skipped'; });
-    var today = sent.filter(function(a){ return a.at === 'Today'; }), meet = sent.filter(function(a){ return a.status === 'Interview'; });
-    today.concat(meet, sent.filter(function(a){ return a.status === 'Applied' && a.at !== 'Today'; }).slice(0,1)).forEach(function(a){ out.push('apply:' + a.id); });
-  }
+  if(on('apply')) apps('Earlier').filter(function(a){ return a.kind === 'applied'; }).slice(0,2).forEach(function(a){ out.push('apply:' + a.id); });
   if(on('money')) D.transactions.filter(function(t){ return t.category && t.category !== 'Rent'; }).slice(0, out.length ? 1 : 3).forEach(function(t){ out.push('money:' + t.id); });
   return out.filter(function(k){ return wait.indexOf(k) < 0; }).slice(0,3);
 }
@@ -1156,8 +1186,7 @@ function section(title, m, body){
   return h('section', {'aria-label':title}, h('div.sh', null, h('h2', {text:title}),
     m && h('button.link', {text:'Show all', 'aria-label':'Show all ' + SCREENS[m], onclick:function(){ go(m); }})), body);
 }
-function sentCount(){ return D.applications.filter(function(a){ return a.status !== 'Needs approval' && a.status !== 'Skipped'; }).length; }
-function stages(){ return [[apps('Interview').length,'interview','var(--c3)'],[apps('In review').length,'in review','var(--c1)'],[apps('Applied').length,'waiting','var(--c2)']]; }
+function sentCount(){ return D.applications.filter(function(a){ return a.kind === 'applied'; }).length; }
 
 /* ---------- figures ---------- */
 function figMods(){
@@ -1173,13 +1202,7 @@ var FIGS = {
     var names = un.slice(0,3).map(function(m){ return m.from; }).join(', ') + (un.length > 3 ? ' and ' + (un.length - 3) + ' more' : '');
     return [fig(un.length, 'unread'), h('p.sub', {text:un.length ? 'From ' + names : 'Nothing unread.'})];
   },
-  apply:function(){
-    var st = stages(), total = st.reduce(function(a,x){ return a + x[0]; }, 0) || 1, meet = apps('Interview')[0];
-    return [fig(sentCount(), 'sent'),
-      h('div.bar', {'aria-hidden':'true'}, segments(st.map(function(x){ return [x[0] / total * 100, x[2]]; }))),
-      h('div.stagel', null, st.map(function(x){ return h('div', null, h('i', {style:'background:' + x[2], 'aria-hidden':'true'}), h('b', {text:String(x[0])}), x[1]); })),
-      meet && h('button.meet', {'aria-haspopup':'dialog', onclick:function(){ openModal('apply:' + meet.id); }}, h('span', {text:meet.company + ' wants to meet'}), icon('chevron'))];
-  },
+  apply:function(){ return [fig(sentCount(), 'applied this week')]; },
   money:function(){
     var s = spent(), lim = S.prefs.limit, scale = Math.max(lim, s) || 1, col = ['var(--c1)','var(--c2)','var(--c3)','var(--c4)'];
     return [fig(num(s), 'of ' + num(lim)),
@@ -1234,14 +1257,14 @@ function miniFigures(){
   if(S.figs.collapsed) return null;
   var out = shownFigs().map(function(m){
     var n = m === 'mail' ? String(mails().filter(function(x){ return x.unread; }).length) : m === 'apply' ? String(sentCount()) : m === 'money' ? num(spent()) : String(D.resumes.length);
-    var label = m === 'mail' ? 'unread mail' : m === 'apply' ? 'sent, ' + apps('Interview').length + ' interview' : m === 'money' ? 'of ' + num(S.prefs.limit) : 'resumes';
+    var label = m === 'mail' ? 'unread mail' : m === 'apply' ? 'applied this week' : m === 'money' ? 'of ' + num(S.prefs.limit) : 'resumes';
     return h('button', {onclick:function(){ go(m); }}, h('b', {text:n}), h('span', {text:label}));
   });
   return out.length ? h('div.minis', null, out) : null;
 }
 function doneLine(){
   var bits = D.attention.filter(function(n){ return S.handled[n.id] && on(n.module); }).map(function(n){
-    if(n.module === 'apply'){ var a = find(D.applications, n.ref); return a.company + (a.status === 'Skipped' ? ' skipped' : ' approved'); }
+    if(n.module === 'apply'){ var a = find(D.applications, n.ref); return a.kind === 'questions' ? 'Answers sent' : a.company + ' dealt with'; }
     if(n.module === 'mail'){ var m = find(D.mail, n.ref); return S.archived[m.id] ? m.from + ' archived' : m.replied ? m.from + ' answered' : m.from + ' needs no reply'; }
     var t = find(D.transactions, n.ref); return t.payee + ' filed under ' + t.category;
   });
@@ -1282,12 +1305,13 @@ var views = {
   },
   apply:function(){
     var f = S.filter.apply;
-    var out = [head('Auto Apply', sentCount() + ' sent', filterControl('apply', ['All','Needs approval','Interview','In review','Applied']))];
-    ['Needs approval','Interview','In review','Applied','Skipped'].forEach(function(st){
-      if(f !== 'All' && f !== st) return;
-      var l = apps(st); if(l.length) out.push(section(st, null, l.map(function(a){ return item('apply:' + a.id, 'all'); })));
+    var out = [head('Auto Apply', sentCount() + ' applied', filterControl('apply', ['All','Needs you','Queued','Applied','Over']))];
+    var shows = function(a){ return f === 'All' || (f === 'Needs you' && a.status === 'Needs you') || (f === 'Queued' && a.status === 'Queued') ||
+      (f === 'Applied' && a.kind === 'applied') || (f === 'Over' && (a.kind === 'not_eligible' || a.kind === 'dropped')); };
+    ['Running','Needs you','Queued','Earlier'].forEach(function(st){
+      var l = apps(st).filter(shows); if(l.length) out.push(section(st, null, l.map(function(a){ return item('apply:' + a.id, 'all'); })));
     });
-    if(out.length === 1) out.push(emptyBox('Nothing here', f === 'Needs approval' ? 'New matches appear here before anything is sent.' : 'No applications at this stage.'));
+    if(out.length === 1) out.push(emptyBox('Nothing here', 'No jobs under this filter.'));
     return out;
   },
   money:function(){
@@ -1459,16 +1483,15 @@ function itemActions(key){
   var p = key.split(':'), kind = p[0], out = [];
   if(kind === 'new') return out;
   var x = thing(key); if(!x) return out;
-  var name = kind === 'mail' ? x.from : kind === 'apply' ? x.company : kind === 'money' ? x.payee : x.name;
+  var name = kind === 'mail' ? x.from : kind === 'apply' ? (x.company || x.name) : kind === 'money' ? x.payee : x.name;
   var open = M && M.keys[M.i] === key;
   function push(label, ic, run, k, step){ out.push({sec:'For ' + name, label:label, icon:ic, run:run, key:k, step:step}); }
   if(kind === 'mail' && !S.archived[x.id]){
     push('Reply', 'reply', function(){ S.replying[x.id] = true; showKey(key); drawModal(false); var a = $('reply-' + x.id); if(a) a.focus(); });
     push('Archive', 'archive', function(){ archive(x); }, 'E');
   }
-  if(kind === 'apply' && x.status === 'Needs approval'){
-    push('Review and approve', 'check', function(){ showKey(key); });
-    push('Skip this role', 'close', function(){ skipApp(x); });
+  if(kind === 'apply' && x.status === 'Needs you'){
+    push('Open', 'check', function(){ showKey(key); });
   }
   if(kind === 'money'){
     if(!x.category) push('File as ' + x.suggest, 'check', function(){ categorise(x, x.suggest); });
@@ -1496,7 +1519,7 @@ function cmdRoot(target){
   if(S.engine){
     var push = function(m, sec, list, label, hint){ if(on(m)) list.forEach(function(x){ out.push({sec:sec, label:label(x), hint:hint(x), icon:m, later:true, content:true, run:function(){ showKey(m + ':' + x.id); }}); }); };
     push('mail', 'Mail', mails(), function(m){ return m.subject; }, function(m){ return m.from; });
-    push('apply', 'Applications', D.applications, function(a){ return a.role + ' at ' + a.company; }, function(a){ return a.status; });
+    push('apply', 'Jobs', D.applications, function(a){ return a.name; }, function(a){ return a.status; });
     push('money', 'Payments', D.transactions, function(t){ return t.payee; }, function(t){ return num(t.amount) + ', ' + t.at; });
     push('resume', 'Resume', D.resumes, function(r){ return r.name; }, function(){ return 'Resume version'; });
   }
@@ -1580,7 +1603,7 @@ var SETTINGS = [
   ['privacy','Crash reports'],['privacy','Export data'],['privacy','Delete all data'],
   ['about','Version'],['modules','Modules'],
   ['s-mail','Mail module'],['s-mail','Google account'],['s-mail','Check for mail'],['s-mail','About you'],['s-mail','Writing tone'],['s-mail','Remove mail data'],
-  ['s-apply','Role preferences'],['s-apply','Resume used'],['s-money','Monthly limit'],['s-resume','Default version']];
+  ['s-apply','Pause applying'],['s-apply','Profile'],['s-apply','Limits'],['s-apply','Resumes'],['s-apply','Sign-ins'],['s-money','Monthly limit'],['s-resume','Default version']];
 function paneName(p){
   if(p === 'modules') return 'Modules';
   if(p.indexOf('s-') === 0) return mod(p.slice(2)).name;
@@ -1856,10 +1879,13 @@ var panes = {
           D.mail.length = 0; drawSettings(); render(); toast('Mail data removed.'); });
       }}), false, true))];
   },
-  's-apply':function(){ return group(null, moduleSwitch('apply'),
-    row('Role preferences', null, h('input.field', {'aria-label':'Role preferences', value:S.prefs.role, oninput:function(e){ S.prefs.role = e.target.value; saved('Role preferences'); }}), true),
-    row('Resume used', null, select('Resume used', ['General','Product engineering'], S.prefs.resume, function(v){ S.prefs.resume = v; })),
-    row('Approval', 'Every application waits for you. This is always on.', null, false, true)); },
+  's-apply':function(){ return [group(null, moduleSwitch('apply'),
+      row('Pause applying', 'Nothing is applied while this is on.', sw('Pause applying', S.prefs.paused, function(v){ S.prefs.paused = v; }), false, true)),
+    group('Profile', row('Notice period', '30 days', null, false, true), row('Email', 'sam@example.com', null, false, true)),
+    group('Limits', row('Most years of experience', 'A posting asking for more is not for you', h('input.field', {'aria-label':'Most years of experience', style:'width:96px', value:'3'}), false, true),
+      row('Remote jobs are fine', null, sw('Remote jobs are fine', true, function(){}), false, true)),
+    group('Resumes', row('General', 'Usual, most engineering jobs', null, false, true), row('Product engineering', 'Product roles', null, false, true)),
+    group('Sign-ins', row('jobs.northwind.example', 'sam@example.com', btn('Remove', function(){ toast('Sign-in removed.'); }, '.danger'), false, true))]; },
   's-money':function(){ return group(null, moduleSwitch('money'),
     row('Monthly limit', null, h('input.field', {'aria-label':'Monthly limit', inputmode:'decimal', style:'width:120px', value:String(S.prefs.limit), onchange:function(e){
       var v = Number(e.target.value); if(v > 0){ S.prefs.limit = v; change('Monthly limit'); } else { e.target.setAttribute('aria-invalid','true'); toast('Enter a limit above zero.'); } }})),
@@ -1997,7 +2023,7 @@ function init(){
   if(scr === 'error') S.offline = true;
   if(scr === 'clear'){
     D.attention.forEach(function(n){ S.handled[n.id] = true; });
-    var a = find(D.applications, 'a1'); a.status = 'Applied'; a.at = 'Today';
+    D.applications.forEach(function(a){ if(a.status === 'Needs you'){ a.kind = 'queued'; a.status = 'Queued'; a.line = 'Waiting its turn'; } });
     find(D.mail, 'm1').unread = false;
     find(D.transactions, 't1').category = 'Eating out';
   }
