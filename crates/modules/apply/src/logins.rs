@@ -1,0 +1,197 @@
+//! `logins.json`: every password Talaria holds. Owner-only and written whole.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Write};
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::posting::company_key;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct Signup {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Saved {
+    pub id: String,
+    pub site: String,
+    pub company: Option<String>,
+    pub username: String,
+    pub password: Option<String>,
+    pub google: bool,
+}
+
+/// The sign-ins and the address and password new accounts are made with.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Sheet {
+    pub sign_up: Option<Signup>,
+    pub logins: Vec<Saved>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Vault {
+    #[serde(flatten)]
+    pub sheet: Sheet,
+    /// What an undo would put back, by its number. Secrets stay in this file.
+    pub kept: BTreeMap<i64, Sheet>,
+    pub next: u64,
+}
+
+const NAME: &str = "logins.json";
+
+/// Writes a secret file only its owner can read, whole or not at all.
+pub(crate) fn write_private(path: &Path, text: &[u8]) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let _ = fs::remove_file(&new);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&new)?;
+    file.write_all(text)?;
+    file.sync_all()?;
+    fs::rename(&new, path)
+}
+
+impl Vault {
+    pub fn load(dir: &Path) -> io::Result<Self> {
+        match fs::read(dir.join(NAME)) {
+            // An unreadable file is never written over.
+            Ok(text) => serde_json::from_slice(&text)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "not the sign-ins")),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn store(&self, dir: &Path) -> io::Result<()> {
+        write_private(&dir.join(NAME), &serde_json::to_vec_pretty(self)?)
+    }
+
+    /// The sign-in for a host: the longest site that holds it, the company's own first.
+    pub fn find(&self, host: &str, company: &str) -> Option<&Saved> {
+        let ours = company_key(company);
+        self.sheet
+            .logins
+            .iter()
+            .filter(|l| {
+                let site = l.site.to_lowercase();
+                let site = site.trim_start_matches("www.");
+                host == site || host.ends_with(&format!(".{site}"))
+            })
+            .filter(|l| l.company.as_deref().is_none_or(|c| company_key(c) == ours))
+            .max_by_key(|l| (l.company.is_some(), l.site.len()))
+    }
+
+    pub fn add(&mut self, mut login: Saved) {
+        self.next += 1;
+        login.id = format!("l{}", self.next);
+        self.sheet.logins.push(login);
+    }
+
+    /// The sign-in for a new account on `host`, with a password of at least `length`, added here.
+    pub fn new_login(&mut self, host: &str, company: &str, length: usize) -> Result<Saved, String> {
+        let Some(signup) = self.sheet.sign_up.clone() else {
+            return Err("There is no address and password for new accounts.".into());
+        };
+        let password = lengthened(&signup.password, length)?;
+        // A site that asked for more gets the same entry with the longer password.
+        if let Some(login) = self
+            .sheet
+            .logins
+            .iter_mut()
+            .find(|l| l.site == host && l.username == signup.email && !l.google)
+        {
+            if login.password.as_ref().is_none_or(|p| p.len() < length) {
+                login.password = Some(password);
+            }
+            return Ok(login.clone());
+        }
+        let company = (!company.is_empty()).then(|| company.to_string());
+        self.add(Saved {
+            id: String::new(),
+            site: host.into(),
+            company,
+            username: signup.email,
+            password: Some(password),
+            google: false,
+        });
+        self.sheet
+            .logins
+            .last()
+            .cloned()
+            .ok_or_else(|| "The sign-in could not be kept.".into())
+    }
+}
+
+/// The default password when it is long enough; else its first three characters put in again
+/// before the `@`. The reasons never hold the password.
+pub(crate) fn lengthened(password: &str, length: usize) -> Result<String, String> {
+    let count = password.chars().count();
+    if count >= length {
+        return Ok(password.into());
+    }
+    let cannot = || {
+        format!(
+            "The site asks for {length} characters and the default password cannot be made \
+             that long."
+        )
+    };
+    let at = password.find('@').ok_or_else(cannot)?;
+    let first: String = password.chars().take(3).collect();
+    if count + first.chars().count() < length {
+        return Err(cannot());
+    }
+    Ok(format!("{}{first}{}", &password[..at], &password[at..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_default_password_is_lengthened_and_the_reason_holds_none_of_it() {
+        assert_eq!(lengthened("abcX@123456", 11).as_deref(), Ok("abcX@123456"));
+        assert_eq!(lengthened("abcX@123456", 12).as_deref(), Ok("abcXabc@123456"));
+        assert_eq!(lengthened("abcX@123456", 14).as_deref(), Ok("abcXabc@123456"));
+        for (password, length) in [("abcX@123456", 15), ("abcX123456", 12)] {
+            let reason = lengthened(password, length).err().unwrap_or_default();
+            assert!(!reason.is_empty() && !reason.contains("abc"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn the_file_is_owner_only_and_a_new_account_is_kept_before_use() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut vault = Vault::default();
+        vault.sheet.sign_up = Some(Signup {
+            email: "sam@example.com".into(),
+            password: "abcX@123456".into(),
+        });
+        let first = vault.new_login("jobs.example.com", "Globex", 8);
+        let again = vault.new_login("jobs.example.com", "Globex", 13);
+        assert_eq!(first.map(|l| l.id), again.as_ref().map(|l| l.id.clone()).map_err(Clone::clone));
+        assert_eq!(again.ok().and_then(|l| l.password).as_deref(), Some("abcXabc@123456"));
+        vault.store(dir.path())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(dir.path().join(NAME))?.permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let read = Vault::load(dir.path())?;
+        assert!(read.find("jobs.example.com", "globex").is_some());
+        assert!(read.find("jobs.example.com", "Initech").is_none());
+        Ok(())
+    }
+}
