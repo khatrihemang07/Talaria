@@ -50,19 +50,99 @@
   color: var(--text2);
   filter: none;
 }
-.btn:active,
-.nav:active,
-.ibtn:active,
-.chip:active,
-.row:active,
-.up:active,
-.meet:active,
-.minis button:active,
-.res:active,
-.seg button:active,
-.link:active,
-#tabs button:active {
-  filter: brightness(0.95);
+/* A mouse press darkens. */
+@media (hover: hover) and (pointer: fine) {
+  .btn:active,
+  .nav:active,
+  .ibtn:active,
+  .chip:active,
+  .row:active,
+  .up:active,
+  .meet:active,
+  .minis button:active,
+  .res:active,
+  .seg button:active,
+  .link:active,
+  #tabs button:active {
+    filter: brightness(0.95);
+  }
+}
+/*
+ * A finger. Rows light up after a beat, so starting a scroll never flashes them, and let go slowly;
+ * buttons and cards shrink a little. A row stays dark while the button inside it is pressed.
+ */
+@media (hover: none), (pointer: coarse) {
+  .row,
+  button.up,
+  .nav,
+  .res,
+  .meet,
+  .link,
+  .fg .fh,
+  #tabs button,
+  .mrow,
+  .set:has(> .switch) {
+    transition:
+      background-color 0.3s,
+      box-shadow 0.3s;
+  }
+  .row:has(> button.hit):active:not(:has(.act:active)),
+  button.up:active,
+  .nav:active,
+  .res:active,
+  .meet:active,
+  .link:active,
+  .fg .fh:active,
+  #tabs button:active,
+  .mrow:active:not(:has(.switch:active)),
+  .set:has(> .switch):active:not(:has(button:active)) {
+    background-color: var(--hover);
+    transition:
+      background-color 0.06s 0.05s,
+      box-shadow 0.06s 0.05s;
+  }
+  /* A settings row has no padding of its own beside the sidebar of its pane. */
+  body:not(.is-phone) .mrow:active:not(:has(.switch:active)),
+  body:not(.is-phone) .set:has(> .switch):active:not(:has(button:active)) {
+    box-shadow: 0 0 0 8px var(--hover);
+  }
+  #side .nav:active:not([aria-current="page"]) {
+    background-color: var(--side-hover);
+  }
+  .btn,
+  .ibtn,
+  .chip,
+  .minis button,
+  .seg button,
+  .tods [role="radio"],
+  .toast button {
+    transition:
+      background-color 0.1s,
+      transform 0.2s var(--ease),
+      filter 0.2s;
+  }
+  .btn:active:not(:disabled),
+  .ibtn:active:not(:disabled),
+  .chip:active,
+  .minis button:active,
+  .seg button:active:not(:disabled),
+  .tods [role="radio"]:active,
+  .toast button:active {
+    transform: scale(0.97);
+    filter: brightness(0.92);
+    transition-duration: 0.06s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled),
+  .ibtn:active:not(:disabled),
+  .chip:active,
+  .minis button:active,
+  .seg button:active:not(:disabled),
+  .tods [role="radio"]:active,
+  .toast button:active {
+    transform: none;
+  }
 }
 .spin {
   width: 14px;
