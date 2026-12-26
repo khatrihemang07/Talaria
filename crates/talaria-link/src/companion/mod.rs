@@ -400,7 +400,8 @@ impl Inner {
             self.keep(pairing, method, params, &value);
             return Ok(value);
         }
-        let error = serde_json::from_slice::<AppError>(body).map_err(|_| stopped())?;
+        // Turned away without a word: an engine that does not know this device.
+        let error = serde_json::from_slice::<AppError>(body).map_err(|_| unreachable())?;
         if error.code == ErrorCode::NotPaired {
             self.removed(pairing);
         } else {
