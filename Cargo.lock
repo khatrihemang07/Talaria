@@ -3596,6 +3596,7 @@ name = "talaria-app"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "jni",
  "objc2",
  "objc2-app-kit",
  "objc2-core-graphics",
@@ -3603,11 +3604,13 @@ dependencies = [
  "serde",
  "serde_json",
  "talaria-core",
+ "talaria-link",
  "talaria-sandbox",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
+ "tempfile",
  "whoami",
 ]
 

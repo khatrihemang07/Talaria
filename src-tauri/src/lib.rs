@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use serde_json::Value;
-use talaria_core::{AppError, Caller, Engine, ErrorCode};
+use talaria_core::{AppError, ErrorCode};
+use talaria_link::Saved;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
@@ -152,9 +153,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         link
     };
     #[cfg(target_os = "android")]
-    app.manage::<Arc<dyn Host>>(
-        phone::android::start(app.handle(), Arc::clone(&engine)).map_err(|e| e.message)?,
-    );
+    app.manage(phone::android::start(app.handle(), Arc::clone(&engine)));
     engine.on_change(move || {
         // Fails only once the app is quitting.
         let _ = wake.send(());

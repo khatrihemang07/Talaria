@@ -10,11 +10,11 @@ use jni::objects::JClass;
 use jni::sys::jboolean;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 use talaria_core::{AppError, Engine, ErrorCode};
 use talaria_link::{Companion, Pace, Vault};
-use tauri::plugin::mobile::{PluginHandle, PluginInvokeError};
-use tauri::plugin::{Builder, TauriPlugin};
+use tauri::plugin::mobile::PluginInvokeError;
+use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use super::{Phone, Remote};
@@ -101,7 +101,7 @@ fn early() -> MutexGuard<'static, Early> {
 }
 
 /// Builds the phone's host and tells the interface when the link has news.
-pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Result<Arc<dyn Host>, AppError> {
+pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Arc<dyn Host> {
     let handle = app.state::<Kotlin>().0.clone();
     let name = ask::<Name>(&handle, "deviceName", Value::Null)
         .map_or_else(|_| "Android phone".into(), |n| n.name);
@@ -139,7 +139,7 @@ pub fn start(app: &AppHandle, engine: Arc<Engine>) -> Result<Arc<dyn Host>, AppE
     if let Some(link) = link {
         pair(app.clone(), Arc::clone(&host), link);
     }
-    Ok(host)
+    host
 }
 
 /// `device-changed` when this device's standing changes, `engine-changed` otherwise.
