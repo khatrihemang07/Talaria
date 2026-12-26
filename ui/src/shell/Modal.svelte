@@ -5,6 +5,7 @@
   import { type Layer, useApp } from './store.svelte';
   import Dialog from './Dialog.svelte';
   import { refOf } from './modal-controller.svelte';
+  import { calm } from './motion';
   import Toasts from './Toasts.svelte';
   import { PageTurner } from './turn.svelte';
 
@@ -36,7 +37,7 @@
     if (scroller) scroller.scrollTop = 0;
     const after = element?.offsetHeight ?? 0;
     if (!phone || !before || !after || Math.abs(after - before) < 2) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (calm()) return;
     element?.animate([{ height: `${before}px` }, { height: `${after}px` }], {
       duration: 220,
       easing: 'cubic-bezier(.25,.8,.25,1)',
@@ -57,10 +58,10 @@
     <span class="pos" aria-live="polite">{many && queue ? `${queue.at + 1} of ${queue.keys.length}` : ''}</span>
     {#if many && queue}
       <!-- A phone turns pages by swiping; these stay for screen readers. -->
-      <button type="button" class={phone ? 'sr' : 'ibtn'} aria-label="Previous item" title="Previous (K)" disabled={queue.at <= 0} onclick={() => modal.step(-1)}>
+      <button type="button" class={phone ? 'sr' : 'ibtn'} tabindex={phone ? -1 : undefined} aria-label="Previous item" title="Previous (K)" disabled={queue.at <= 0} onclick={() => modal.step(-1)}>
         <Icon name="back" />
       </button>
-      <button type="button" class={phone ? 'sr' : 'ibtn'} aria-label="Next item" title="Next (J)" disabled={queue.at >= queue.keys.length - 1} onclick={() => modal.step(1)}>
+      <button type="button" class={phone ? 'sr' : 'ibtn'} tabindex={phone ? -1 : undefined} aria-label="Next item" title="Next (J)" disabled={queue.at >= queue.keys.length - 1} onclick={() => modal.step(1)}>
         <Icon name="chevron" />
       </button>
     {/if}

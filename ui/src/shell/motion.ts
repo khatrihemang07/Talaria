@@ -12,7 +12,18 @@ export type Look = 'centre' | 'still' | 'unfold' | 'sheet' | 'push' | 'page';
 type Options = { look: Look; from?: DOMRect | null };
 
 const decelerate = (t: number) => 1 - (1 - t) ** 3;
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+/** Whether the device asks for less movement. */
+export const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+const ARRIVES: Record<Look, number> = {
+  centre: 0,
+  still: 0,
+  unfold: 220,
+  sheet: 280,
+  push: 280,
+  page: 180,
+};
+/** Whether a look moves by itself, rather than by the fade every dialog has in CSS. */
+export const moves = (look: Look) => ARRIVES[look] > 0;
 const NONE = { duration: 0 };
 
 function styles(node: HTMLElement, { look, from }: Options): ((t: number) => string) | null {
@@ -36,8 +47,7 @@ function styles(node: HTMLElement, { look, from }: Options): ((t: number) => str
 export function arrive(node: HTMLElement, options: Options) {
   const css = calm() ? null : styles(node, options);
   if (!css) return NONE;
-  const duration = { sheet: 280, push: 280, unfold: 220, page: 180 }[options.look as 'sheet'] ?? 0;
-  return { duration, easing: decelerate, css };
+  return { duration: ARRIVES[options.look], easing: decelerate, css };
 }
 
 export function depart(node: HTMLElement, options: Options) {

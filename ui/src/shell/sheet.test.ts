@@ -2,6 +2,8 @@ import { screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dialog, places, renderApp, waitingList } from '../test/render';
 import { drag, sized } from '../test/touch';
+import type { ModalController } from './modal-controller.svelte';
+import { PageTurner } from './turn.svelte';
 
 let unsize: () => void;
 beforeEach(() => {
@@ -87,6 +89,34 @@ describe('a sheet on a phone', () => {
     await waitFor(() => expect(heading()).toBe(first));
   });
 
+  it('takes no press or key while the page is still turning', async () => {
+    const { user, engine } = await renderApp({}, 390);
+    await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+    const title = heading();
+    const at = Number(dialog().querySelector('.pos')?.textContent?.split(' of ')[0]);
+    const swipe: [number, number][] =
+      at === 1
+        ? [
+            [300, 300],
+            [285, 300],
+            [120, 302],
+          ]
+        : [
+            [100, 300],
+            [115, 300],
+            [290, 302],
+          ];
+    drag(dialog().querySelector('.mc')!, swipe);
+    const act = vi.spyOn(engine.transport, 'send');
+    await user.click(screen.getByRole('button', { name: 'Archive' }));
+    await user.keyboard('{Enter}{j}{k}');
+    expect(act.mock.calls.filter(([method]) => method === 'module_act')).toEqual([]);
+    await waitFor(() => expect(heading()).not.toBe(title));
+    expect(Number(dialog().querySelector('.pos')?.textContent?.split(' of ')[0])).toBe(
+      at === 1 ? 2 : at - 1,
+    );
+  });
+
   it('does nothing of the kind on a wider screen', async () => {
     await openMail(900);
     drag(dialog().querySelector('.mc')!, PULL);
@@ -101,5 +131,26 @@ describe('a sheet on a phone', () => {
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(haptic).toHaveBeenCalledWith('done'));
     delete window.TalariaAndroid;
+  });
+});
+
+describe('a page turning while the list changes', () => {
+  const turnTo = async (after: string[]) => {
+    const step = vi.fn();
+    const modal = { queue: { list: 'all', keys: ['a', 'b', 'c'], at: 1 }, turning: false, step };
+    const turner = new PageTurner(modal as unknown as ModalController);
+    turner.start();
+    turner.end(1);
+    modal.queue = { list: 'all', keys: after, at: after.indexOf('b') };
+    await new Promise((r) => setTimeout(r, 260));
+    expect(modal.turning).toBe(false);
+    return step.mock.calls;
+  };
+
+  it('lands on the item it was turning to, wherever that is now', async () => {
+    expect(await turnTo(['b', 'x', 'c'])).toEqual([[2]]);
+  });
+  it('stays where it is when that item has gone', async () => {
+    expect(await turnTo(['a', 'b'])).toEqual([]);
   });
 });

@@ -20,13 +20,15 @@ afterEach(() => {
 /** A finger or a mouse drawn over the toast. */
 function pull(on: Element, ...points: [number, number][]) {
   let time = 1000;
-  const send = (type: string, [x, y]: [number, number]) => {
+  const send = (type: string, [x, y]: [number, number], isPrimary = true) => {
     const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
-    Object.defineProperty(event, 'timeStamp', { value: time });
+    Object.defineProperties(event, { timeStamp: { value: time }, isPrimary: { value: isPrimary } });
     fireEvent(on, event);
     time += 100;
   };
   send('pointerdown', points[0]!);
+  // Another finger landing far away changes nothing.
+  send('pointerdown', [900, 900], false);
   for (const point of points.slice(1)) send('pointermove', point);
   send('pointerup', points.at(-1)!);
 }

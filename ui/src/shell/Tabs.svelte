@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../lib/design/Icon.svelte';
+  import { calm } from './motion';
   import { useApp } from './store.svelte';
   import PlaceIcon from './PlaceIcon.svelte';
 
@@ -18,8 +19,7 @@
 
   function press(place: string) {
     if (app.screen !== place) return void app.go(place);
-    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById('scroll')?.scrollTo?.({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+    document.getElementById('scroll')?.scrollTo?.({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
     void app.refresh();
   }
 

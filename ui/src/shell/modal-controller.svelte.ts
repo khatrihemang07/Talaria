@@ -31,6 +31,8 @@ export class ModalController {
   /** Set when the item was opened to do its main thing. */
   wantsMain = $state(false);
   lastDone = 0;
+  /** A finger is turning to another item: nothing may act until it has landed. */
+  turning = false;
   /** Where the opened row sat, to find a neighbour if it has gone on closing. */
   #rowIndex = -1;
 
@@ -53,7 +55,7 @@ export class ModalController {
   }
 
   get guarded(): boolean {
-    return Date.now() - this.lastDone < PRESS_GUARD;
+    return this.turning || Date.now() - this.lastDone < PRESS_GUARD;
   }
 
   /* ---------- opening ---------- */
@@ -124,6 +126,7 @@ export class ModalController {
     this.#last = key && this.queue ? { key, list: this.queue.list } : null;
     this.queue = null;
     this.problem = null;
+    this.turning = false;
   }
 
   close() {
@@ -131,7 +134,7 @@ export class ModalController {
   }
 
   step(by: number) {
-    if (!this.queue) return;
+    if (!this.queue || this.turning) return;
     const next = step(this.queue, by);
     if (next === this.queue) return;
     this.queue = next;

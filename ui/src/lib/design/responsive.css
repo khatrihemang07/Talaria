@@ -83,6 +83,8 @@ body.is-phone .bin {
 body.is-phone #col {
   padding-left: 12px;
   padding-right: 12px;
+  /* Room for the New button, so it never covers the last row. */
+  padding-bottom: 96px;
 }
 body.is-phone .head {
   padding: 12px 8px 14px;
@@ -204,11 +206,6 @@ body.is-phone #scroll.enter > :is(.band, .chiprow, #col) {
     transform: translateY(10px);
   }
 }
-/* Room for the New button, so it never covers the last row. */
-body.is-phone #col {
-  padding-bottom: 96px;
-}
-
 /* The New button stands on the tabs, in a slot that takes no room. */
 .fabslot {
   position: relative;
@@ -767,8 +764,6 @@ body.is-phone .settings .seg button {
 }
 body.is-phone .set {
   min-height: 58px;
-}
-body.is-phone .set {
   flex-wrap: wrap;
 }
 body.is-phone .set:not(.col):not(.mrow) .l {

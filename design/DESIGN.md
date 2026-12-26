@@ -98,7 +98,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 
 ## The modal
 
-- Every item opens in the same frame: tile, module, "2 of 5", previous, next, close; title, one meta line, content; footer actions with the main one first.
+- Every item opens in the same frame: tile, module, "2 of 5", previous and next (a sideways swipe on the phone), close; title, one meta line, content; footer actions with the main one first.
 - The top edge is fixed at 9vh, so content changing height never moves the header.
 - Finishing an item brings the next into its place. The waiting list wraps to what was skipped; any list closes after its last. Undo puts the item back where it was.
 - A change that is only a correction (recategorising) stays on the item.
@@ -117,7 +117,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Settings | Two panes, 900 by 680 | Same | Full screen, panes push |
 | Toasts | Bottom centre of the content, inside an open item or settings | Same | Above the tabs, or in the sheet |
 
-Header band: at least 92px on Home and 60px on a module, 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
+Header band: at least 92px on Home and 60px on a module (on the phone, as tall as its words), 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
 
 ## The phone
 

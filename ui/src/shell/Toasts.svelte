@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../lib/design/Icon.svelte';
   import { type Claim, claim, closes, type Point, speed, turns } from './drag';
+  import { calm } from './motion';
   import { useApp } from './store.svelte';
 
   let { sidebar = 0, inline = false }: { sidebar?: number; inline?: boolean } = $props();
@@ -14,8 +15,6 @@
   $effect(() => {
     if (!inline) document.documentElement.style.setProperty('--toast-h', `${height}px`);
   });
-
-  const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   /** A short rise and fade in, and the same way out, from as faded as a drag left it. */
   function rise(node: HTMLElement) {
@@ -52,7 +51,7 @@
 
     const down = (e: PointerEvent) => {
       // A press on a button is never the start of a drag.
-      if (e.button > 0 || (e.target as Element).closest('button')) return;
+      if (!e.isPrimary || e.button > 0 || (e.target as Element).closest('button')) return;
       start = { x: e.clientX, y: e.clientY };
       doing = null;
       distance = 0;
@@ -60,10 +59,11 @@
       app.toasts.pause();
     };
     const move = (e: PointerEvent) => {
-      if (!start) return;
+      if (!start || !e.isPrimary) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
       if (!doing) {
+        // 'page' is sideways and 'close' is down; both send it away.
         doing = claim({ dx, dy, atTop: true, typing: false, paged: true });
         if (doing === 'leave') start = null;
         else if (doing) {
@@ -79,7 +79,7 @@
       put(sideways ? distance : 0, sideways ? 0 : distance, Math.abs(distance) / (far || 1));
     };
     const up = (e: PointerEvent) => {
-      if (!start) return;
+      if (!start || !e.isPrimary) return;
       start = null;
       const end = { distance, speed: speed(trail, e.timeStamp) };
       const gone =
@@ -139,6 +139,8 @@
     return {
       destroy() {
         clearTimeout(idle);
+        // Shown somewhere else from now on, where nothing holds it.
+        if (app.toasts.current) app.toasts.hold();
         for (const [type, listener] of Object.entries(listeners))
           node.removeEventListener(type, listener);
         node.removeEventListener('wheel', wheel);
@@ -157,7 +159,7 @@
           <button type="button" onclick={undo}>Undo</button>
         {/if}
         <!-- On a phone a swipe does it; a screen reader still needs the button. -->
-        <button type="button" class="dismiss" class:sr={app.mode === 'phone'} aria-label="Dismiss" onclick={() => app.toasts.dismiss()}>
+        <button type="button" class="dismiss" class:sr={app.mode === 'phone'} tabindex={app.mode === 'phone' ? -1 : undefined} aria-label="Dismiss" onclick={() => app.toasts.dismiss()}>
           <Icon name="close" />
         </button>
       </div>

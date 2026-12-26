@@ -19,8 +19,9 @@
 
   const phone = $derived(app.mode === 'phone');
 
+  /** Search opens out of its button for a mouse; touch screens have their own ways. */
   const button = () =>
-    app.mode === 'phone'
+    phone || window.matchMedia?.('(pointer: coarse)').matches
       ? null
       : (document.getElementById('searchbtn')?.getBoundingClientRect() ?? null);
   let from = $state.raw(button());

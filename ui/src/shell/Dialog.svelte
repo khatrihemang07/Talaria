@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { type Layer, useApp } from './store.svelte';
-  import { arrive, depart, lift, type Look } from './motion';
+  import { arrive, depart, lift, type Look, moves } from './motion';
   import { type Pager, sheet } from './sheet';
 
   let {
@@ -45,7 +45,6 @@
     if (kind === 'settings') return 'push';
     return kind === 'find' ? 'page' : 'sheet';
   });
-  const own = $derived(look === 'sheet' || look === 'push' || look === 'page' || look === 'unfold');
 
   onMount(() => {
     const first = element?.querySelector<HTMLElement>(initial);
@@ -58,7 +57,7 @@
 <div class="scrim" class:menuscrim={clear} inert={!top} onclick={() => app.close(layer)} out:lift|global={{ look }}></div>
 <div
   class="dialog {kind}"
-  class:own
+  class:own={moves(look)}
   role="dialog"
   aria-modal="true"
   aria-label={label}
