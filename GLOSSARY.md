@@ -16,6 +16,18 @@ _Avoid_: Server, host, main device
 A device running Talaria that relies on the engine for data and work.
 _Avoid_: Client, remote
 
+**Pairing**:
+The one-time step that makes a device a companion of an engine, by scanning or typing a code the engine's side shows.
+_Avoid_: Sync, linking, login
+
+**Paired device**:
+A companion the engine recognises, with the same powers as sitting at the engine, until it is removed.
+_Avoid_: Trusted device, session, peer
+
+**Saved copy**:
+What a companion last saw, kept so it can be read when the engine does not answer. It is never changed on the companion.
+_Avoid_: Cache, replica, offline data, sync
+
 **Prerequisite**:
 Something a device must have before it can be the engine, or before a particular module can be turned on.
 _Avoid_: Dependency, requirement
@@ -37,7 +49,7 @@ The few numbers an enabled module offers to Home, such as unread mail or money s
 _Avoid_: Stats, metrics, widget
 
 **Activity**:
-The record of what modules have done, on their own or at the user's request, each undoable where that is possible.
+The one lasting record of everything that changed in Talaria: what modules did, on their own or at the user's request, and changes to settings, modules and paired devices. Each entry says when, where and from which device, and can be undone where that is possible.
 _Avoid_: History, log, recent
 
 **Sandbox**:

@@ -1,0 +1,23 @@
+.banner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--soft);border-radius:12px;padding:10px 14px;margin:0 0 12px;box-shadow:inset 0 0 0 1px var(--line)}
+.banner .grow{flex:1 1 200px}
+.downcard{padding:16px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px}
+.downline{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 8px 0 18px;color:var(--text2);margin-bottom:4px}
+.downline .dot{background:var(--c3);margin-right:8px}.downline b{color:var(--at);font-weight:650}
+.facts li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--ctl);flex:none;margin-top:9px}
+.confirm.adddlg{width:min(600px,calc(100vw - 32px))}
+.adddlg .actions:last-child{margin-top:0}
+.codebox{display:flex;gap:20px;align-items:center;min-height:212px;flex-wrap:wrap}
+.codebox.need{flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;background:var(--soft);border-radius:12px;padding:20px}
+.codebox.need .actions{justify-content:flex-start}
+.codetext{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.qr{width:208px;height:208px;background:#fff;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);flex:none;padding:4px}
+.qr svg{width:100%;height:100%;fill:#191917;stroke:none}
+.sel{user-select:text;overflow-wrap:anywhere}.sel.big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.steps{list-style:none;display:flex;flex-direction:column;gap:10px;margin:4px 0 6px}
+.steps li{display:flex;gap:12px;align-items:center}
+.steps i{font-style:normal;width:26px;height:26px;border-radius:50%;background:var(--chip);display:grid;place-items:center;font-size:13px;font-weight:650;flex:none}
+.scan{inset:0;border-radius:0;background:#141412;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:24px;text-align:center}
+.finder{width:min(240px,70vw);aspect-ratio:1;border-radius:20px;box-shadow:inset 0 0 0 3px #fff}
+.scan .btn{background:#343430;color:#fff}
+body.is-phone .set.dev{flex-wrap:nowrap}
+body.is-phone .set.dev:not(.col) .l{min-width:0}
