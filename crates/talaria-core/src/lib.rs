@@ -6,6 +6,7 @@ pub mod api;
 pub mod bindings;
 mod changes;
 mod contracts;
+mod db;
 mod engine;
 mod error;
 mod module;

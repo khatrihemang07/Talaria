@@ -34,6 +34,34 @@ pub(crate) enum Failure {
 }
 
 impl Failure {
+    /// Its short code, as the record keeps it.
+    pub(crate) const fn kind(&self) -> &'static str {
+        match self {
+            Self::NotInstalled => "not_installed",
+            Self::CannotOnlyAnswer => "unsupported_access",
+            Self::SignedOut => "signed_out",
+            Self::TokenRefused(_) => "token_refused",
+            Self::TokenFile(_) => "token_file",
+            Self::Folder => "folder",
+            Self::UsageLimit => "usage_limit",
+            Self::KeyRefused => "key_refused",
+            Self::KeyMissing => "key_missing",
+            Self::Unreachable => "unreachable",
+            Self::UnknownModel => "unknown_model",
+            Self::OwnModel => "own_model",
+            Self::OutOfDate(_) => "out_of_date",
+            Self::NothingThere => "nothing_there",
+            Self::Redirected => "redirected",
+            Self::Rejected => "rejected",
+            Self::ServiceProblem => "service_problem",
+            Self::TooLong => "too_long",
+            Self::TimedOut => "timed_out",
+            Self::Stopped => "stopped",
+            Self::Unreadable => "unreadable",
+            Self::Crashed => "crashed",
+        }
+    }
+
     /// The error for the user. `who` names what was asked, `login` the command that signs in.
     pub(crate) fn error(self, who: &str, login: &str, details: Option<String>) -> AppError {
         let code = match self {

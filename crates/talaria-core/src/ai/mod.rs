@@ -3,15 +3,18 @@
 mod connections;
 mod handle;
 mod hub;
+mod record;
 mod runner;
 mod store;
 mod types;
 
 pub use handle::Ai;
 pub(crate) use hub::Hub;
+pub(crate) use record::{Record, asking_from};
 pub(crate) use runner::NoAi;
 pub use runner::{
-    AiAccess, AiAnswer, AiFate, AiPurpose, AiRequest, AiRunner, AiStop, AiTrigger, AiUsage,
+    AiAccess, AiAnswer, AiFate, AiPurpose, AiReport, AiRequest, AiRunner, AiStop, AiTrigger,
+    AiUsage,
 };
 pub(crate) use store::usable;
 pub use types::*;

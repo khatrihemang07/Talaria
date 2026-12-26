@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use common::{Bench, Reply, Server, endpoint, eventually, stop_later};
 use serde_json::{Value, json};
-use talaria_core::{AiAnswer, AiRunner, AiStop, AppError, ErrorCode};
+use talaria_core::{AiAnswer, AiReport, AiRunner, AiStop, AppError, ErrorCode};
 
 fn said(text: &str) -> Value {
     json!({
@@ -40,7 +40,13 @@ fn a_question_is_posted_and_the_answer_read() {
     let usage = answer.usage.unwrap();
     assert_eq!(
         (usage.input_tokens, usage.output_tokens, usage.usd),
-        (12, 3, None)
+        (Some(12), Some(3), None)
+    );
+    // What the server does not say stays unsaid.
+    assert_eq!(usage.fresh_input_tokens, Some(12));
+    assert_eq!(
+        (usage.cache_read_tokens, usage.reasoning_tokens),
+        (None, None)
     );
     let seen = server.requests().remove(0);
     assert!(seen.head.starts_with("post /v1/chat/completions "));
@@ -312,4 +318,57 @@ fn https_works_with_trusted_certificates_only() {
         "{}",
         error.message
     );
+}
+
+fn reported(reply: Reply) -> AiReport {
+    let server = Server::new(vec![reply]);
+    let bench = Bench::new();
+    let mut report = AiReport::default();
+    let _ = bench.runner().run_reporting(
+        "c1",
+        &endpoint(&server.address),
+        &bench.request(),
+        &AiStop::default(),
+        &mut report,
+    );
+    report
+}
+
+#[test]
+fn a_run_reports_the_model_the_split_of_tokens_and_how_it_failed() {
+    let answered = reported(Reply::ok(json!({
+        "model": "invented-model-2",
+        "choices": [{"message": {"content": "Teal."}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": 115, "completion_tokens": 3,
+            "prompt_tokens_details": {"cached_tokens": 100, "cache_write_tokens": 5},
+            "completion_tokens_details": {"reasoning_tokens": 2},
+        },
+    })));
+    assert_eq!(answered.model.as_deref(), Some("invented-model-2"));
+    let usage = answered.usage.unwrap();
+    assert_eq!(
+        (
+            usage.fresh_input_tokens,
+            usage.cache_read_tokens,
+            usage.cache_write_tokens,
+            usage.reasoning_tokens,
+        ),
+        (Some(10), Some(100), Some(5), Some(2))
+    );
+
+    let refused = reported(Reply::status(429, "zebra"));
+    assert_eq!(
+        (refused.failure, refused.code),
+        (Some("usage_limit"), Some(429))
+    );
+    assert_eq!(refused.usage, None);
+
+    // It ran out of room, and still says what that cost.
+    let long = reported(Reply::ok(json!({
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 12, "completion_tokens": 900},
+    })));
+    assert_eq!(long.failure, Some("too_long"));
+    assert_eq!(long.usage.unwrap().output_tokens, Some(900));
 }

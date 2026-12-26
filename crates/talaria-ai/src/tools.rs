@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
-use talaria_core::{AiAccess, AiAnswer, AiFound, AiRequest, AiStop, AiTool, AppError};
+use talaria_core::{AiAccess, AiAnswer, AiFound, AiReport, AiRequest, AiStop, AiTool, AppError};
 
 use crate::Config;
 use crate::error::Failure;
@@ -338,22 +338,41 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
     Ok(Invocation { args, input, files })
 }
 
+/// Why there is no answer, and the exit code if the tool got as far as leaving.
+type Unanswered = (Failure, Option<i32>);
+
 pub(crate) fn run(
     config: &Config,
     path: &[PathBuf],
     call: &Call<'_>,
+    report: &mut AiReport,
 ) -> Result<AiAnswer, AppError> {
     let tool = call.tool;
-    let fail = |failure: Failure, details| failure.error(name(tool), login(tool), details);
+    asked(config, path, call, report).map_err(|(failure, code)| {
+        report.failure = Some(failure.kind());
+        report.code = code;
+        let details = code.map(|code| format!("exit code {code}"));
+        failure.error(name(tool), login(tool), details)
+    })
+}
+
+fn asked(
+    config: &Config,
+    path: &[PathBuf],
+    call: &Call<'_>,
+    report: &mut AiReport,
+) -> Result<AiAnswer, Unanswered> {
+    let tool = call.tool;
+    let fail = |failure: Failure| (failure, None);
     let request = call.request;
     let deadline = Instant::now() + request.time_limit;
     if request.access == AiAccess::Answer && !can_only_answer(tool) {
-        return Err(fail(Failure::CannotOnlyAnswer, None));
+        return Err(fail(Failure::CannotOnlyAnswer));
     }
-    let program = find(path, tool).ok_or_else(|| fail(Failure::NotInstalled, None))?;
+    let program = find(path, tool).ok_or_else(|| fail(Failure::NotInstalled))?;
     // To only answer, a tool gets an empty folder of its own, never one that holds anything.
     let empty = match request.access {
-        AiAccess::Answer => Some(empty_folder().map_err(|_| fail(Failure::Folder, None))?),
+        AiAccess::Answer => Some(empty_folder().map_err(|_| fail(Failure::Folder))?),
         AiAccess::Full => None,
     };
     let folder = match &empty {
@@ -361,7 +380,7 @@ pub(crate) fn run(
         None => request.folder.clone().unwrap_or_else(std::env::temp_dir),
     };
     if !folder.is_dir() {
-        return Err(fail(Failure::Folder, None));
+        return Err(fail(Failure::Folder));
     }
     let mut env = environment(config, path);
     if tool == AiTool::Claude && request.access == AiAccess::Answer {
@@ -369,19 +388,19 @@ pub(crate) fn run(
     }
     let token_file = call.token_file.filter(|_| tool == AiTool::Claude);
     if let Some(file) = token_file {
-        let token = read_token(file, &config.home)
-            .map_err(|message| fail(Failure::TokenFile(message), None))?;
+        let token =
+            read_token(file, &config.home).map_err(|message| fail(Failure::TokenFile(message)))?;
         env.retain(|(name, _)| {
             name != "CLAUDE_CODE_OAUTH_TOKEN" && !BEATS_A_TOKEN.iter().any(|b| name == b)
         });
         env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token.into()));
     }
 
-    let not_started = |_: std::io::Error| fail(Failure::Crashed, None);
+    let not_started = |_: std::io::Error| fail(Failure::Crashed);
     let Invocation { args, input, files } = invocation(call, &folder).map_err(not_started)?;
 
     if call.stop.stopped() {
-        return Err(fail(Failure::Stopped, None));
+        return Err(fail(Failure::Stopped));
     }
     let spec = Spec {
         program,
@@ -400,13 +419,19 @@ pub(crate) fn run(
     .map_err(not_started)?;
     drop(files);
 
+    // Also of a run that was cut short.
+    let said = finished.out;
+    report.version.clone_from(&said.version);
+    report.model.clone_from(&said.model);
+    report.first_output = said.first_output;
+    report.usage.clone_from(&said.usage);
+
     let code = match finished.ended {
-        Ended::Stopped => return Err(fail(Failure::Stopped, None)),
-        Ended::TimedOut => return Err(fail(Failure::TimedOut, None)),
+        Ended::Stopped => return Err(fail(Failure::Stopped)),
+        Ended::TimedOut => return Err(fail(Failure::TimedOut)),
         Ended::Exited(code) => code,
     };
-    answer(finished.out, request).map_err(|(said, unreadable)| {
-        let details = code.map(|code| format!("exit code {code}"));
+    answer(said, request).map_err(|(said, unreadable)| {
         let failure = cause(tool, code, &said, &finished.stderr).unwrap_or(
             if unreadable || code == Some(0) {
                 Failure::Unreadable
@@ -414,13 +439,12 @@ pub(crate) fn run(
                 Failure::Crashed
             },
         );
-        match (failure, token_file) {
-            (Failure::SignedOut, Some(file)) => {
-                fail(Failure::TokenRefused(file.to_owned()), details)
-            }
-            (Failure::UnknownModel, _) if call.model.is_none() => fail(Failure::OwnModel, details),
-            (failure, _) => fail(failure, details),
-        }
+        let failure = match (failure, token_file) {
+            (Failure::SignedOut, Some(file)) => Failure::TokenRefused(file.to_owned()),
+            (Failure::UnknownModel, _) if call.model.is_none() => Failure::OwnModel,
+            (failure, _) => failure,
+        };
+        (failure, code)
     })
 }
 
