@@ -24,6 +24,7 @@ mod invented;
 mod outbox;
 mod parse;
 mod run;
+mod send;
 mod service;
 mod setup;
 mod store;
@@ -32,6 +33,8 @@ mod types;
 mod views;
 
 pub use contracts::MAIL as CONTRACT;
+#[cfg(feature = "steps")]
+pub use setup::Steps;
 pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup};
 pub use types::{ACTS, QUERIES, types};
 
@@ -167,6 +170,8 @@ impl Module for Mail {
                 "connect_cancel",
                 "stop_writing",
                 "file_get",
+                // The send's own entry says what became of the mail.
+                "discard_unsent",
                 // Recorded once the file is there.
                 "file_save",
             ],

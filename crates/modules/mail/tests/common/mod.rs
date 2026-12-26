@@ -169,8 +169,12 @@ pub struct Google {
     pub scope: String,
     pub refresh_refused: bool,
     pub delay: Duration,
+    /// Takes this much longer over requests that hold this piece of `METHOD path`.
+    pub slow: Option<(String, Duration)>,
     /// Raw mails that were accepted, decoded.
     pub sent: Vec<String>,
+    /// Raw mails the user sent from a draft by hand in Gmail.
+    pub hand_sent: Vec<String>,
 }
 
 impl Google {
@@ -189,6 +193,34 @@ impl Google {
         self.history += 10;
         self.floor = self.history;
         self.changes.clear();
+    }
+
+    pub fn drafts_left(&self) -> usize {
+        self.drafts.len()
+    }
+
+    /// The user deletes a draft in Gmail.
+    pub fn delete_by_hand(&mut self, nth: usize) {
+        if nth < self.drafts.len() {
+            let (id, ..) = self.drafts.remove(nth);
+            self.messages.retain(|m| m.id != format!("dm{id}"));
+        }
+    }
+
+    /// The user sends a draft from Gmail.
+    pub fn send_by_hand(&mut self, nth: usize) {
+        if nth < self.drafts.len() {
+            let (id, thread, raw) = self.drafts.remove(nth);
+            self.messages.retain(|m| m.id != format!("dm{id}"));
+            let sent = format!("hand-{}", self.hand_sent.len() + 1);
+            let message = Message::new(&sent, &thread, ME, &header_of(&raw, "Subject: "), "sent")
+                .labels(&["SENT"])
+                .ago(0)
+                .header("To", &header_of(&raw, "To: "))
+                .header("Message-ID", &header_of(&raw, "Message-ID: "));
+            self.add(message);
+            self.hand_sent.push(raw);
+        }
     }
 
     pub fn labels_of(&self, id: &str) -> Vec<String> {
@@ -396,6 +428,22 @@ impl Google {
                 self.sent.push(raw);
                 ok(json!({"id": sent, "threadId": thread}))
             }
+            ("GET", ["messages"]) => {
+                assert_eq!(value_of(query, "labelIds"), "SENT");
+                let sent: Vec<_> = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .filter(|m| m.labels.iter().any(|l| l == "SENT"))
+                    .take(25)
+                    .map(|m| json!({"id": m.id, "threadId": m.thread}))
+                    .collect();
+                ok(json!({ "messages": sent }))
+            }
+            ("GET", ["messages", id]) => {
+                let message = self.messages.iter().find(|m| m.id == *id)?;
+                ok(message.json())
+            }
             ("GET", ["messages", id, "attachments", attachment]) => {
                 let message = self.messages.iter().find(|m| m.id == *id)?;
                 let part = attachment.strip_prefix("att-")?;
@@ -558,6 +606,7 @@ pub struct World {
     pub reach: Option<talaria_mail::Reach>,
     pub mark: Option<talaria_mail::Marker>,
     pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
+    pub steps: Option<talaria_mail::Steps>,
 }
 
 impl World {
@@ -575,7 +624,15 @@ impl World {
         let google = Arc::new(Mutex::new(google));
         let served = google.clone();
         let url = serve(move |method, path, query, body| {
-            let delay = served.lock().unwrap().delay;
+            let delay = {
+                let google = served.lock().unwrap();
+                let line = format!("{method} {path}");
+                let slow = google
+                    .slow
+                    .as_ref()
+                    .filter(|(piece, _)| line.contains(piece.as_str()));
+                google.delay + slow.map_or(Duration::ZERO, |(_, more)| *more)
+            };
             thread::sleep(delay);
             let answer = served.lock().unwrap().answer(method, path, query, body);
             answer.map(|(status, body)| (status, Vec::new(), body.into_bytes()))
@@ -592,6 +649,7 @@ impl World {
             reach: None,
             mark: None,
             clock: None,
+            steps: None,
         }
     }
 
@@ -649,6 +707,9 @@ impl World {
         .pace(self.pace);
         if let Some(reach) = &self.reach {
             setup = setup.reach(reach.clone());
+        }
+        if let Some(steps) = &self.steps {
+            setup = setup.steps(steps.clone());
         }
         if let Some(mark) = &self.mark {
             setup = setup.mark(mark.clone());

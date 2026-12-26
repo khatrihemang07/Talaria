@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::service::{Head, Letter};
 use crate::types::MailPerson;
 
-const VERSION: i64 = 1;
+/// A file of another version, such as one from an earlier build, is set aside and loaded again.
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -23,7 +24,10 @@ CREATE TABLE IF NOT EXISTS outbox (
     payload TEXT NOT NULL, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'queued');
 CREATE TABLE IF NOT EXISTS alias (old TEXT PRIMARY KEY, thread TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS image (mail TEXT NOT NULL, key TEXT NOT NULL, data TEXT, PRIMARY KEY (mail, key));
+CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY, how TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS image (
+    mail TEXT NOT NULL, key TEXT NOT NULL, data TEXT, pixels INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (mail, key));
 CREATE TABLE IF NOT EXISTS file (
     mail TEXT NOT NULL, part TEXT NOT NULL, saved TEXT, failed TEXT, PRIMARY KEY (mail, part));
 ";
@@ -53,7 +57,7 @@ fn connect(path: &Path) -> rusqlite::Result<Connection> {
     db.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if sound != "ok" || version > VERSION {
+    if sound != "ok" || (version != 0 && version != VERSION) {
         return Err(rusqlite::Error::InvalidQuery);
     }
     db.execute_batch(SCHEMA)?;
@@ -223,8 +227,8 @@ words!(
         // A try is under way.
         Sending = "sending",
         Failed = "failed",
-        // Gmail took it and it has not been seen yet.
-        Sent = "sent",
+        // It may have left: looked for among the sent mails.
+        Looking = "looking",
         // Taken back: it stays until it is sent again or discarded.
         Held = "held",
     }
@@ -271,15 +275,18 @@ pub(crate) struct Payload {
     pub draft: String,
     #[serde(default)]
     pub gmail_thread: String,
-    /// A draft was asked for, so one may be there.
-    #[serde(default)]
-    pub drafting: bool,
     /// Sending was asked for and the answer is not known.
     #[serde(default)]
     pub unknown: bool,
-    /// When it was first sent, in milliseconds on the engine's clock.
+    /// A draft was asked for at some time: the mail may have left by it.
     #[serde(default)]
-    pub since: i64,
+    pub made: bool,
+    /// A draft may be at Gmail that nobody knows the id of.
+    #[serde(default)]
+    pub stray: bool,
+    /// How often it has been looked for.
+    #[serde(default)]
+    pub looks: u32,
 }
 
 /// The outbox, in the order it was filled.
@@ -314,8 +321,9 @@ pub(crate) fn queue(
     Ok(())
 }
 
+/// Writes an entry. One that is not there is an error: nothing is brought back.
 pub(crate) fn update(db: &Connection, entry: &Entry) -> rusqlite::Result<()> {
-    db.execute(
+    let changed = db.execute(
         "UPDATE outbox SET payload = ?2, due = ?3, tries = ?4, state = ?5 WHERE id = ?1",
         params![
             entry.id,
@@ -325,7 +333,30 @@ pub(crate) fn update(db: &Connection, entry: &Entry) -> rusqlite::Result<()> {
             entry.state
         ],
     )?;
-    Ok(())
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    }
+}
+
+/// Writes an entry only if the try numbered `this_try` still has it. `false` when it does not: it
+/// was taken back, discarded or changed meanwhile, and the try must stop where it is.
+pub(crate) fn advance(db: &Connection, entry: &Entry, this_try: u32) -> rusqlite::Result<bool> {
+    let changed = db.execute(
+        "UPDATE outbox SET payload = ?2, due = ?3, tries = ?4, state = ?5
+         WHERE id = ?1 AND state = ?6 AND tries = ?7",
+        params![
+            entry.id,
+            text(&entry.payload),
+            entry.due,
+            entry.tries,
+            entry.state,
+            Phase::Sending,
+            this_try,
+        ],
+    )?;
+    Ok(changed == 1)
 }
 
 pub(crate) fn remove(db: &Connection, id: i64) -> rusqlite::Result<()> {
@@ -333,28 +364,25 @@ pub(crate) fn remove(db: &Connection, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// The mail Talaria wrote that `entry` sends, among those of its conversation: by its marks, or
-/// else the newest sent after we asked.
-fn arrived(letters: &[Letter], ours: &str, since: i64) -> bool {
-    letters
-        .iter()
-        .filter(|l| l.has("SENT"))
-        .any(|l| l.head.message_id == ours || l.head.ours == ours || l.at >= since - 60_000)
-}
-
-/// Lets go of the copy of a mail that Gmail took without saying so, once it is there.
-pub(crate) fn settle(db: &Connection, id: &str, letters: &[Letter]) -> rusqlite::Result<()> {
-    for entry in outbox(db)? {
-        if entry.state != Phase::Sent || entry.payload.gmail_thread != id {
-            continue;
-        }
-        let ours = one(db, &entry.target)?.map(|l| l.head.message_id);
-        if ours.is_none_or(|ours| arrived(letters, &ours, entry.payload.since)) {
-            db.execute("DELETE FROM mail WHERE id = ?1", [&entry.target])?;
-            remove(db, entry.id)?;
-        }
+/// Our own mail, found in what is held with Gmail's `SENT` mark, for an entry that is in doubt:
+/// Gmail's id and conversation. The only proof that it left.
+pub(crate) fn proof(db: &Connection, entry: &Entry) -> rusqlite::Result<Option<(String, String)>> {
+    let doubtful =
+        entry.state == Phase::Looking || (entry.state == Phase::Failed && entry.payload.unknown);
+    if entry.kind != Kind::Send || !doubtful {
+        return Ok(None);
     }
-    Ok(())
+    let Some(ours) = one(db, &entry.target)?.map(|l| l.head.message_id) else {
+        return Ok(None);
+    };
+    Ok(thread(db, &entry.payload.gmail_thread)?
+        .into_iter()
+        .find(|l| {
+            !l.id.starts_with("local-")
+                && l.has("SENT")
+                && (l.head.message_id == ours || l.head.ours == ours)
+        })
+        .map(|l| (l.id, l.thread)))
 }
 
 /// Keeps the id a new conversation had before Gmail gave it one.
@@ -374,6 +402,18 @@ pub(crate) fn resolve(db: &Connection, id: &str) -> rusqlite::Result<String> {
         })
         .optional()?;
     Ok(now.unwrap_or_else(|| id.into()))
+}
+
+/// Remembers what became of a mail that was waiting to be sent, so that a late Undo can say:
+/// `sent` or `discarded`.
+pub(crate) fn set_gone(db: &Connection, id: &str, how: &str) -> rusqlite::Result<()> {
+    db.execute("INSERT OR REPLACE INTO gone VALUES (?1, ?2)", [id, how])?;
+    Ok(())
+}
+
+pub(crate) fn gone(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT how FROM gone WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
 }
 
 /// Drops the images and file marks of mails that are no longer held.

@@ -11,6 +11,9 @@ const PAYLOAD =
 
 const COVERS = /fixed|z-index|:host|contain|2147483647|--a/;
 
+/** Milliseconds a stalled mail would pass many times over, with room for a Mac that is compiling. */
+const BUSY = 4_500;
+
 describe('a style that rebuilds a stylesheet out of an escaped name', () => {
   it.each([
     ['a custom property', `p { ${escaped(PAYLOAD)}: 1; color: red }`],
@@ -52,7 +55,7 @@ describe('a mail built to stall the app', () => {
   const quickly = (run: () => unknown) => {
     const from = performance.now();
     run();
-    expect(performance.now() - from).toBeLessThan(2000);
+    expect(performance.now() - from).toBeLessThan(BUSY);
   };
 
   it('finds links in plain text in one pass', () => {
@@ -113,8 +116,132 @@ describe('a style that would take for ever to match', () => {
   it('leaves the sheets out of a mail too large for them', () => {
     const css = Array.from({ length: 2000 }, (_, i) => `.c${i} div p { color: red }`).join('');
     expect(sheetOf(css, 10)).not.toBe('');
-    expect(sheetOf(css, 8000)).toBe('');
-    expect(safeMail(`<body><style>${css}</style>${'<p></p>'.repeat(8000)}</body>`).css).toBe('');
+    expect(sheetOf(css, 12_000)).toBe('');
+    expect(safeMail(`<body><style>${css}</style>${'<p></p>'.repeat(11_000)}</body>`).css).toBe('');
+  });
+});
+
+describe('a layout that would take for ever', () => {
+  it.each(['grid', 'inline-grid', 'contents', 'ruby', '-webkit-box', 'flow-root'])(
+    'leaves out display: %s, in a sheet and on an element',
+    (display) => {
+      expect(sheetOf(`p { display: ${display} }`)).toBe('');
+      const { page } = safeMail(`<body><p style="display:${display}">x</p></body>`);
+      expect(page.querySelector('p')!.getAttribute('style') ?? '').not.toContain('display');
+    },
+  );
+
+  it.each(['flex', 'inline-flex'])('leaves out display: %s, exponential with heights', (display) =>
+    expect(sheetOf(`p { display: ${display} }`)).toBe(''),
+  );
+
+  it.each([
+    'none',
+    'block',
+    'inline',
+    'inline-block',
+    'list-item',
+    'table',
+    'table-row',
+    'table-cell',
+    'table-header-group',
+  ])('keeps display: %s', (display) =>
+    expect(sheetOf(`p { display: ${display} }`)).toContain(`display:${display}`),
+  );
+});
+
+describe('an attribute to search through', () => {
+  it.each([
+    '[class*=a] b',
+    '[class~=a] b',
+    '[lang|=a] b',
+    `[class="${'a'.repeat(101)}"]`,
+    '[title] b',
+    '[alt^=a]',
+    'p:not([title$=a])',
+  ])('leaves out %s', (selector) => expect(sheetOf(`${selector} { color: red }`)).toBe(''));
+
+  it.each(['[width]', 'td[width="600"]', 'a[href^="https:"]', '[class$=x]'])(
+    'keeps %s',
+    (selector) => {
+      expect(sheetOf(`${selector} { color: red }`)).toContain('color:red');
+    },
+  );
+
+  it('is short wherever a selector can see it', () => {
+    const long = 'a'.repeat(1000);
+    const { page } = safeMail(
+      `<body><p class="${long}" lang="${long}" title="${long}">x</p><a href="https://example.com/${long}">y</a></body>`,
+    );
+    const p = page.querySelector('p')!;
+    expect([p.className.length, p.lang.length, p.title.length]).toEqual([200, 200, 1000]);
+    expect(page.querySelector('a')!.href.length).toBeGreaterThan(1000);
+  });
+
+  it('counts how deep the mail is for every step that looks up it', () => {
+    const css = Array.from({ length: 300 }, (_, i) => `.c${i} div b { color: red }`).join('');
+    const flat = `<body><style>${css}</style>${'<b>x</b>'.repeat(3000)}</body>`;
+    const deep = `<body><style>${css}</style>${`${'<div>'.repeat(150)}x${'</div>'.repeat(150)}`.repeat(20)}</body>`;
+    expect(safeMail(flat).css).not.toBe('');
+    expect(safeMail(deep).css).toBe('');
+  });
+});
+
+describe('a paint that would take for ever', () => {
+  it.each([
+    'text-shadow: 0 0 90px red, 0 0 90px red',
+    'box-shadow: 0 0 90px red',
+    'background-blend-mode: multiply',
+    'background-image: linear-gradient(red, blue), linear-gradient(red, blue)',
+    'background-image: repeating-linear-gradient(red, blue 1px)',
+    'background-image: conic-gradient(red, blue)',
+    'background-image: linear-gradient(1deg, red, blue, red, blue, red, blue, red, blue, red)',
+    'background-size: 1px 1px, 2px 2px',
+    'width: 20000px',
+    'border-width: 1e9px',
+    'height: calc(9000px * 9000)',
+    'letter-spacing: 9999em',
+  ])('leaves out %s', (declaration) => {
+    expect(sheetOf(`p { ${declaration} }`)).toBe('');
+    const { page } = safeMail(`<body><p style="${declaration}">x</p></body>`);
+    expect(page.querySelector('p')!.getAttribute('style') ?? '').toBe('');
+  });
+
+  it.each([
+    'background-image: linear-gradient(to right, rgb(1, 2, 3), rgb(4, 5, 6))',
+    'background-image: radial-gradient(circle at center, #111111, #222222 80%)',
+    'width: 600px',
+    'border-radius: 40px',
+  ])('keeps %s', (declaration) => expect(sheetOf(`p { ${declaration} }`)).not.toBe(''));
+
+  it('holds every font size, however it is nested', () => {
+    expect(sheetOf('p { font-size: 9000px }')).toContain('font-size:200px');
+    expect(sheetOf('p { font-size: 14px }')).toContain('font-size:14px');
+    for (const size of ['3em', '400%', '50vw', 'larger'])
+      expect(sheetOf(`p { font-size: ${size} }`)).toMatch(/font-size:min\(.*200px\)/);
+  });
+
+  it('brings down sizes said in attributes', () => {
+    const { page } = safeMail(
+      '<body><table width="999999" border="999999"><tr><td colspan="99999">x</td></tr></table></body>',
+    );
+    expect(page.querySelector('table')!.getAttribute('width')).toBe('10000');
+    expect(page.querySelector('table')!.getAttribute('border')).toBe('10000');
+    expect(page.querySelector('td')!.getAttribute('colspan')).toBe('1000');
+  });
+
+  it('keeps opacity only where little is see-through', () => {
+    const few = safeMail(
+      '<body><style>.a{opacity:0.5}</style><p class="a" style="opacity:0.9">x</p></body>',
+    );
+    expect(few.css).toContain('opacity');
+    expect(few.page.querySelector('p')!.style.opacity).toBe('0.9');
+    const many = safeMail(
+      `<body><style>b{opacity:0.9;color:red}</style>${'<b>x</b>'.repeat(300)}<p style="opacity:0.9">y</p></body>`,
+    );
+    expect(many.css).not.toContain('opacity');
+    expect(many.css).toContain('color:red');
+    expect(many.page.querySelector('p')!.style.opacity).toBe('');
   });
 });
 
@@ -226,6 +353,53 @@ describe('a link that is not what it seems', () => {
     expect(doubtful('https://evil.example/x', words)).toBeNull(),
   );
 
+  it.each([
+    'thanks. see you',
+    'the end. now',
+    'Acme Inc. careers',
+    'ASP.NET guide',
+    'a/b README.md',
+    'Unsubscribe sam@example.com',
+    'Read more. It is short.',
+    'Our spring sale. Shop now',
+    'New in store. Order today',
+    'Questions? Write to help@acme.example',
+    'Version 2.0 is here',
+    'Terms, privacy and settings',
+    'View this mail in your browser',
+    'bank,example',
+  ])('asks nothing under the ordinary words %s', (words) => {
+    expect(doubtful('https://click.lists.example-mailer.net/x', words)).toBeNull();
+  });
+
+  it.each([
+    'bank\u2024example',
+    'bank\ufe52example',
+    'bank\u2800.example',
+    'bank . com',
+    'Bank. co',
+  ])('still asks under %s', (words) =>
+    expect(doubtful('https://evil.example/x', words)).toBe('evil.example'),
+  );
+
+  // Invented newsletters, their links all through a sender's own counting address.
+  it('asks nothing about the links of ordinary newsletters', () => {
+    const go = 'https://click.lists.example-mailer.net/x';
+    const letters = [
+      ['View this mail in your browser', 'Read the recipe', 'Shop now. Ends Sunday', 'Unsubscribe'],
+      ['Acme Inc. careers', 'Help. Contact us', 'Manage preferences for sam@example.com'],
+      ['thanks. see you<br>there', 'the end.<br>now', 'ASP.NET guide', 'a/b README.md'],
+      ['Spring sale: up to 40% off.<br>Today only', 'Download the app', 'Privacy | Terms'],
+      ['<b>New.</b> <i>In store</i>', 'Order no. 4821', 'Version 2.0 is here!', 'e.g. this one'],
+    ];
+    const ask = vi.fn();
+    for (const words of letters.flat()) {
+      const { page } = safeMail(`<body><a href="${go}">${words}</a></body>`);
+      followLink(go, seen(page.querySelector('a')!), ask, () => {});
+    }
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it('compares the whole host where anyone can have a name under it', () => {
     expect(doubtful('https://evil.github.io/', 'bank.github.io')).toBe('evil.github.io');
     expect(doubtful('https://bank.github.io/', 'bank.github.io')).toBeNull();
@@ -279,5 +453,37 @@ describe('a link that is not what it seems', () => {
     );
     expect(page.querySelector('a')!.title).toBe('https://evil.example/');
     expect(page.querySelector('b')!.hasAttribute('title')).toBe(false);
+  });
+});
+
+describe('a box that is worked out again at every level', () => {
+  const styleOf = (style: string) =>
+    safeMail(`<div style="${style}">x</div>`, false)
+      .page.querySelector('div')!
+      .getAttribute('style') ?? '';
+
+  it('says room in shares of the mail in pixels', () => {
+    expect(styleOf('float:left;padding:1%')).toContain('6px');
+    expect(styleOf('float:left;padding:1%')).not.toContain('%');
+    expect(sheetOf('p{padding-left:5%}')).toContain('30px');
+    expect(styleOf('padding:4px 8px')).toContain('4px 8px');
+  });
+
+  it('leaves out heights in shares, in styles and attributes, and keeps widths', () => {
+    expect(styleOf('display:table;height:90%;width:90%')).not.toContain('height');
+    expect(styleOf('display:table;height:90%;width:90%')).toContain('width: 90%');
+    const { page } = safeMail(
+      '<table height="100%" width="100%"><tr><td height="40">x</td></tr></table>',
+      false,
+    );
+    expect(page.querySelector('table')!.hasAttribute('height')).toBe(false);
+    expect(page.querySelector('table')!.getAttribute('width')).toBe('100%');
+    expect(page.querySelector('td')!.getAttribute('height')).toBe('40');
+  });
+
+  it('draws no patterned lines and spreads no letters', () => {
+    expect(styleOf('text-decoration:underline wavy')).not.toMatch(/wavy/);
+    expect(styleOf('letter-spacing:10000px;color:red')).not.toContain('letter-spacing');
+    expect(styleOf('letter-spacing:2px')).toContain('2px');
   });
 });

@@ -259,8 +259,6 @@ fn css_is_bounded_so_that_a_mail_cannot_freeze_the_reader() {
     // All of a mail's CSS together.
     let many = "<style>p{color:red}</style>".repeat(10_000);
     assert_eq!(doc(&many).matches("p{color:red}").count(), 50_000 / 12);
-    let inline = format!("<p style=\"{}\">x</p>", "a:b;".repeat(1000)).repeat(100);
-    assert!(doc(&inline).len() < 100_000);
 }
 
 /// How deep the elements of a document go, as its tags are written.
@@ -287,13 +285,7 @@ fn elements_are_not_nested_without_end() {
         assert!(deep.contains("DEEP"));
     }
     // Siblings that close each other are not nesting.
-    for flat in [
-        "<p>a",
-        "<li>a",
-        "<tr><td>a",
-        "<svg><path/></svg>",
-        "<div></div>",
-    ] {
+    for flat in ["<p>a", "<li>a", "<tr><td>a", "<span></span>", "<div></div>"] {
         let out = doc(&flat.repeat(600));
         let first = flat.split_inclusive('>').next().unwrap_or(flat);
         assert_eq!(
@@ -302,4 +294,137 @@ fn elements_are_not_nested_without_end() {
             "{flat}"
         );
     }
+}
+
+#[test]
+fn only_what_talaria_puts_in_is_a_data_address() {
+    let html = "<img src=\"data:image/png;base64,BOMB\"><img srcset=\"data:image/png;base64,BOMB 2x\">\
+        <img src=\" DA\tTA:image/png;base64,BOMB\"><img src=\"data&colon;image/png;base64,BOMB\">\
+        <table background=\"data:image/png;base64,BOMB\"></table><video poster=\"data:image/png;base64,BOMB\"></video>\
+        <input type=image src=\"data:image/png;base64,BOMB\"><a href=\"data:text/html,BOMB\">l</a>\
+        <div style=\"background:url(data:image/png;base64,BOMB)\"></div>\
+        <div style=\"background:url('d\\61 ta:image/png;base64,BOMB')\"></div>\
+        <div style=\"background-image:image-set('data:image/png;base64,BOMB' 1x)\"></div>\
+        <style>.a{background:URL(DATA:image/png;base64,BOMB)}</style><style>.b{x:url(\\64 ata:BOMB)}</style>";
+    for doc in [doc(html), loaded(html)] {
+        let body = body(&doc).replace("data-blocked", "x");
+        assert!(
+            !body.contains("BOMB") || !body.to_ascii_lowercase().contains("data:"),
+            "{body}"
+        );
+        for bad in [
+            "data:image/png;base64,BOMB",
+            "data&colon;",
+            "data:text",
+            "DATA:",
+            "d\\61 ta",
+            "\\64 ata",
+        ] {
+            assert!(!body.contains(bad), "{bad}: {body}");
+        }
+    }
+    let shown =
+        loaded("<img src=\"cid:a\"><div style=\"background:url(https://a.example/x.png)\"></div>");
+    assert_eq!(body(&shown).matches("data:image/png").count(), 2);
+}
+
+#[test]
+fn words_the_reader_cannot_see_are_left_out() {
+    let hidden = [
+        "<template>HIDDEN</template>",
+        "<select><option>HIDDEN</option></select>",
+        "<svg><text>HIDDEN</text></svg>",
+        "<math><mi>HIDDEN</mi></math>",
+        "<button>HIDDEN</button><canvas>HIDDEN</canvas><video>HIDDEN</video><audio>HIDDEN</audio>",
+        "<datalist><option>HIDDEN</datalist><object data=x>HIDDEN</object><noscript>HIDDEN</noscript>",
+        "<textarea>HIDDEN</textarea><iframe>HIDDEN</iframe>",
+        "<details><summary>Seen</summary><p>HIDDEN</p></details>",
+        "<p style=\"display:/*x*/none\">HIDDEN</p>",
+        "<p style=\"\\64 isplay: n\\6f ne\">HIDDEN</p>",
+        "<p style=\"display:none ! important\">HIDDEN</p>",
+        "<p style=\"font-size:2px\">HIDDEN</p>",
+        "<p style=\"font: 0/0 serif\">HIDDEN</p>",
+        "<p style=\"font:italic 1px/2 serif\">HIDDEN</p>",
+        "<p style=\"color: transparent\">HIDDEN</p>",
+        "<p style=\"color:rgba(1, 2, 3, 0)\">HIDDEN</p>",
+        "<div style=\"height:1px;overflow:hidden\">HIDDEN</div>",
+        "<div style=\"max-width:0px; overflow : hidden\">HIDDEN</div>",
+        "<style>.pre{display:none}</style><div class=\"a pre\">HIDDEN</div>",
+    ];
+    for html in hidden {
+        let text = text_of(&format!("<p>Seen</p>{html}<p>Also seen</p>"));
+        assert!(!text.contains("HIDDEN"), "{html}: {text}");
+        assert!(
+            text.starts_with("Seen") && text.ends_with("Also seen"),
+            "{html}: {text}"
+        );
+    }
+    for html in [
+        "<details open><p>SHOWN</p></details>",
+        "<div style=\"height:1px\">SHOWN</div>",
+        "<p style=\"font-size:12px\">SHOWN</p>",
+        "<style>@media (max-width:600px){.m{display:none}}</style><div class=\"m\">SHOWN</div>",
+    ] {
+        assert!(text_of(html).contains("SHOWN"), "{html}");
+    }
+    let shown = doc("<p>a</p><button>HIDDEN</button><noscript>HIDDEN</noscript>");
+    assert!(
+        !shown.contains("HIDDEN"),
+        "the screen drops them too: {shown}"
+    );
+}
+
+#[test]
+fn an_ordinary_newsletter_keeps_all_its_styles() {
+    let cell = "<td style=\"padding:12px 16px;font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#333333;border-bottom:1px solid #eeeeee\">Story</td>";
+    let html = format!(
+        "<div style=\"display:none;max-height:0;overflow:hidden\">Preheader</div><table>{}</table>\
+         <p style=\"display:none\">LAST</p>",
+        format!("<tr>{cell}</tr>").repeat(600)
+    );
+    let out = doc(&html);
+    assert_eq!(out.matches("border-bottom:1px solid").count(), 600);
+    assert!(out.contains("<div style=\"display:none;max-height:0;overflow:hidden\">"));
+    assert!(out.contains("<p style=\"display:none\">"));
+}
+
+#[test]
+fn every_kind_of_line_break_is_one_in_css() {
+    for gap in ["\u{c}", "\r", "\r\n", "&#12;", "&#13;"] {
+        let inline =
+            format!("<div style=\"background:url('da\\{gap}ta:image/png;base64,BOMB')\">x</div>");
+        let block =
+            format!("<style>.a{{background:url(\"da\\{gap}ta:image/png;base64,BOMB\")}}</style>");
+        // A style sheet's text is taken as written: no entity is read there.
+        let both = if gap.starts_with('&') {
+            vec![inline]
+        } else {
+            vec![inline, block]
+        };
+        for html in both {
+            let doc = doc(&html);
+            assert!(!body(&doc).contains("BOMB"), "{gap:?}: {}", body(&doc));
+        }
+    }
+    let kept = doc("<style>p {\r\n color: red;\u{c}}\0</style>");
+    assert!(
+        body(&kept).contains("p {\n color: red;\n}</style>"),
+        "{}",
+        body(&kept)
+    );
+}
+
+#[test]
+fn slots_clear_colours_and_clipped_boxes_are_not_read() {
+    for hidden in [
+        "<slot>HIDDEN</slot>",
+        "<p style=\"color:rgb(0 0 0 / 0)\">HIDDEN</p>",
+        "<p style=\"color: hsl(10deg 50% 50% / 0%)\">HIDDEN</p>",
+        "<p style=\"color:hsla(1, 2%, 3%, 0)\">HIDDEN</p>",
+        "<div style=\"height:0;overflow:clip\">HIDDEN</div>",
+    ] {
+        let text = text_of(&format!("<p>Seen</p>{hidden}"));
+        assert_eq!(text, "Seen", "{hidden}");
+    }
+    assert!(text_of("<p style=\"color:rgb(0 0 0 / 0.5)\">SHOWN</p>").contains("SHOWN"));
 }

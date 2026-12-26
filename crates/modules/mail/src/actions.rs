@@ -19,7 +19,7 @@ use crate::types::{
     MailConnectInput, MailFileInput, MailIdInput, MailPerson, MailReplyInput, MailSendInput,
     MailWriteReplyInput,
 };
-use crate::{ai, compose, files, views};
+use crate::{ai, compose, files, parse, send, views};
 
 const TEXT_LIMIT: usize = 100_000;
 
@@ -253,37 +253,79 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     Ok(change_back)
 }
 
-/// Takes a mail back while nothing of it can have been sent. It stays, with its text, until it is
-/// sent again or discarded: the undo may come from Activity, another device or a later day.
+/// What Undo of a send finds.
+enum Taken {
+    /// Held now, or held already.
+    Back {
+        thread: String,
+        about: String,
+    },
+    /// Gmail may have it.
+    TooLate,
+    /// Gmail has it.
+    Sent,
+    Discarded,
+    /// Nothing is known of it any more.
+    Unknown,
+}
+
+/// Takes a mail back while nothing of it can have been sent, also while a try is under way. It
+/// stays, with its text, until it is sent again or discarded: the undo may come from Activity,
+/// another device or a later day. Once this has answered, only `send_again` can send it.
 fn hold(run: &Run, id: &str) -> Result<Change, AppError> {
-    // Under the same lock as the one that marks it as going.
-    let found = run.db(|db| {
-        let entry = store::outbox(db)?
+    // One transaction: the try's own writes go only to an entry still marked as its own, so none
+    // of them can follow this one.
+    let taken = run.db(|db| {
+        let all = db.unchecked_transaction()?;
+        let entry = store::outbox(&all)?
             .into_iter()
             .find(|e| e.kind == Kind::Send && e.target == id);
         let Some(mut entry) = entry else {
-            return Ok(None);
+            return Ok(match store::gone(&all, id)?.as_deref() {
+                Some("sent") => Taken::Sent,
+                Some(_) => Taken::Discarded,
+                None => Taken::Unknown,
+            });
         };
-        let taken = entry.state == Phase::Queued && !entry.payload.unknown;
-        let going = entry.state == Phase::Sending && !entry.payload.unknown;
-        if taken {
+        if entry.payload.unknown && entry.state != Phase::Held {
+            return Ok(Taken::TooLate);
+        }
+        if entry.state != Phase::Held {
             entry.state = Phase::Held;
             entry.payload.reason = String::new();
-            store::update(db, &entry)?;
+            // The draft made for it must not be left to be sent by hand.
+            let draft = std::mem::take(&mut entry.payload.draft);
+            if let Some(letter) = store::one(&all, id)? {
+                let payload = &entry.payload;
+                let ours = &letter.head.message_id;
+                send::queue_cleanup(&all, ours, &draft, &payload.gmail_thread, payload.stray)?;
+            }
+            store::update(&all, &entry)?;
         }
-        let thread = store::one(db, id)?.map(|letter| letter.thread);
-        Ok(thread.map(|thread| (taken, going, thread, entry.payload.about)))
+        let thread = store::one(&all, id)?.map(|letter| letter.thread);
+        all.commit()?;
+        Ok(thread.map_or(Taken::Unknown, |thread| Taken::Back {
+            thread,
+            about: entry.payload.about,
+        }))
     })?;
-    match found {
-        Some((true, _, thread, detail)) => {
+    match taken {
+        Taken::Back {
+            thread,
+            about: detail,
+        } => {
             // Offered until the engine has marked it undone.
             run.ctx
                 .amend(&format!("send:{id}"), Some("Taken back"), true)?;
             Ok(about("Not sent. It is kept.", "Undone", detail, &thread))
         }
-        // Not gone for good: a refusal keeps the offer, should the try come to nothing.
-        Some((_, true, ..)) => Err(AppError::validation("It is being sent right now.")),
-        _ => Err(AppError::not_found("That has already been sent.")),
+        // A refusal, not "not found": the engine keeps the token, by which the entry is found.
+        Taken::TooLate => Err(AppError::validation(
+            "Too late: it may already have been sent.",
+        )),
+        Taken::Sent => Err(AppError::not_found("That has already been sent.")),
+        Taken::Discarded => Err(AppError::not_found("That was discarded.")),
+        Taken::Unknown => Err(AppError::not_found("That can no longer be undone.")),
     }
 }
 
@@ -380,9 +422,9 @@ fn named(people: &[MailPerson], elsewhere: &[String]) -> String {
         .map(|p| {
             let spelled = elsewhere.iter().any(|a| a.eq_ignore_ascii_case(&p.address));
             if spelled && !p.name.is_empty() {
-                format!("{} <{}>", p.name, p.address)
+                format!("{} <{}>", p.name, parse::shown(&p.address))
             } else {
-                views::name_of(p).to_string()
+                views::name_of(p).into_owned()
             }
         })
         .collect();
@@ -414,10 +456,14 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
     if to.is_empty() {
         return Err(AppError::validation("There is nobody to reply to."));
     }
-    let set = |addresses: &mut dyn Iterator<Item = &String>| -> BTreeSet<String> {
-        addresses.map(|a| a.to_ascii_lowercase()).collect()
-    };
-    if set(&mut shown.iter()) != set(&mut to.iter().map(|p| &p.address)) {
+    compose::sendable(&to)?;
+    // Compared as the interface was given them.
+    let seen: BTreeSet<String> = shown.iter().map(|a| a.to_ascii_lowercase()).collect();
+    let now: BTreeSet<String> = to
+        .iter()
+        .map(|p| parse::shown(&p.address).to_ascii_lowercase())
+        .collect();
+    if seen != now {
         return Err(AppError::validation(
             "This conversation has changed. Check who the reply goes to, then send again.",
         ));
@@ -499,14 +545,21 @@ fn unsent(run: &Run, mail: &str) -> Result<(Entry, Letter), AppError> {
         .ok_or_else(|| AppError::not_found("That mail is not waiting to be sent."))
 }
 
+/// Lines a mail that was not sent up again, as a new one is: it waits, and can be taken back,
+/// before the outbox sends it the one way there is.
 fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
     sender(run)?;
     let (mut entry, letter) = unsent(run, id)?;
+    compose::sendable(&entry.payload.to)?;
+    compose::sendable(&entry.payload.cc)?;
     entry.state = Phase::Queued;
-    entry.due = wall();
+    entry.tries = 0;
+    entry.due = wall() + i64::try_from(run.setup.pace.send.as_millis()).unwrap_or(0);
     entry.payload.reason = String::new();
     run.db(|db| store::update(db, &entry))?;
-    let message = sending(&entry.payload.to, &[]);
+    // The addresses are named: it may be long since they were seen.
+    let all: Vec<_> = entry.payload.to.iter().map(|p| p.address.clone()).collect();
+    let message = sending(&entry.payload.to, &all);
     Ok(Change {
         // Not where an earlier try may have reached Gmail.
         undo: (!entry.payload.unknown).then(|| format!("send:{id}")),
@@ -519,25 +572,37 @@ fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
     })
 }
 
+/// Lets a mail that was not sent go for good. Safe to ask twice, as a quiet action must be.
 fn discard(run: &Run, id: &str) -> Result<Change, AppError> {
+    let done = |thread: &str| about("Discarded.", "Discarded", String::new(), thread);
+    if run.db(|db| store::gone(db, id))?.as_deref() == Some("discarded") {
+        return Ok(done(""));
+    }
     let (entry, letter) = unsent(run, id)?;
     run.db(|db| {
-        store::remove(db, entry.id)?;
-        let draft = &entry.payload.draft;
-        if !draft.is_empty() {
-            store::queue(db, Kind::DropDraft, draft, &Payload::default(), wall())?;
-        }
-        db.execute("DELETE FROM mail WHERE id = ?1", [id])
+        let all = db.unchecked_transaction()?;
+        store::remove(&all, entry.id)?;
+        let payload = &entry.payload;
+        send::queue_cleanup(
+            &all,
+            &letter.head.message_id,
+            &payload.draft,
+            &payload.gmail_thread,
+            payload.stray,
+        )?;
+        store::set_gone(&all, id, "discarded")?;
+        all.execute("DELETE FROM mail WHERE id = ?1", [id])?;
+        all.commit()
     })?;
     if let Some(record) = entry.payload.record {
         ai::discarded(run, &letter.thread, record)?;
     }
-    Ok(about(
-        "Discarded.",
-        "Discarded an unsent mail",
-        entry.payload.about,
-        &letter.thread,
-    ))
+    // One send, one line: a mail taken back says so already.
+    if entry.state == Phase::Failed {
+        run.ctx
+            .amend(&format!("send:{id}"), Some("Discarded"), false)?;
+    }
+    Ok(done(&letter.thread))
 }
 
 fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError> {

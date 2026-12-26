@@ -266,6 +266,17 @@ impl Run {
         self.db(|db| store::set_meta(db, key, value))
     }
 
+    /// A step of a send is reached. A test may act here.
+    #[cfg_attr(not(feature = "steps"), allow(clippy::unused_self))]
+    pub fn at(&self, step: &str) {
+        #[cfg(feature = "steps")]
+        if let Some(steps) = &self.setup.steps {
+            steps(step);
+        }
+        #[cfg(not(feature = "steps"))]
+        let _ = step;
+    }
+
     /// The number of the load whose mail is held.
     pub fn load_number(&self) -> i64 {
         let load = self.meta("load").ok().flatten();

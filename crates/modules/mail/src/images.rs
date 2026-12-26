@@ -139,49 +139,172 @@ pub(crate) fn fetch(url: &str, reach: &Reach, by: Instant) -> Option<Vec<u8>> {
     None
 }
 
-/// How many pixels a picture says it has, from its own head. `None` when that cannot be read.
-pub(crate) fn pixels(bytes: &[u8]) -> Option<u64> {
-    let be = |at: usize, n: usize| {
-        let part = bytes.get(at..at + n)?;
-        Some(part.iter().fold(0_u64, |v, &b| v << 8 | u64::from(b)))
-    };
-    let le = |at: usize, n: usize| {
-        let part = bytes.get(at..at + n)?;
-        Some(part.iter().rev().fold(0_u64, |v, &b| v << 8 | u64::from(b)))
-    };
-    let (width, height) = match kind(bytes)? {
-        "image/png" if bytes.get(12..16) == Some(b"IHDR") => (be(16, 4)?, be(20, 4)?),
-        "image/gif" => (le(6, 2)?, le(8, 2)?),
-        "image/jpeg" => {
-            let mut at = 2;
-            loop {
-                if *bytes.get(at)? != 0xff {
-                    return None;
+fn big_endian(bytes: &[u8], at: usize, n: usize) -> Option<u64> {
+    let part = bytes.get(at..at.checked_add(n)?)?;
+    Some(part.iter().fold(0, |v, &b| v << 8 | u64::from(b)))
+}
+
+fn little_endian(bytes: &[u8], at: usize, n: usize) -> Option<u64> {
+    let part = bytes.get(at..at.checked_add(n)?)?;
+    Some(part.iter().rev().fold(0, |v, &b| v << 8 | u64::from(b)))
+}
+
+/// What a picture unpacks to: width and height, and how many frames.
+type Size = (u64, u64, u64);
+
+fn png(bytes: &[u8]) -> Option<Size> {
+    if bytes.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let (width, height) = (big_endian(bytes, 16, 4)?, big_endian(bytes, 20, 4)?);
+    // A moving one says how many frames it has before its first.
+    let mut frames = 1;
+    let mut at = 8;
+    while let (Some(length), Some(name)) = (big_endian(bytes, at, 4), bytes.get(at + 4..at + 8)) {
+        match name {
+            b"acTL" => frames = big_endian(bytes, at + 8, 4)?.max(1),
+            b"IDAT" | b"IEND" => break,
+            _ => {}
+        }
+        at = at.checked_add(usize::try_from(length).ok()?.checked_add(12)?)?;
+    }
+    Some((width, height, frames))
+}
+
+/// Where the data sub-blocks of a GIF that start at `at` end.
+fn gif_blocks(bytes: &[u8], mut at: usize) -> Option<usize> {
+    loop {
+        let length = usize::from(*bytes.get(at)?);
+        at += 1 + length;
+        if length == 0 {
+            return Some(at);
+        }
+    }
+}
+
+/// A colour table follows a byte that says so, three bytes to a colour.
+fn gif_table(packed: u8) -> usize {
+    if packed & 0x80 == 0 {
+        0
+    } else {
+        3 << ((packed & 7) + 1)
+    }
+}
+
+/// Every frame of a GIF, whatever its screen says.
+fn gif(bytes: &[u8]) -> Option<Size> {
+    let (mut width, mut height) = (little_endian(bytes, 6, 2)?, little_endian(bytes, 8, 2)?);
+    let mut at = 13 + gif_table(*bytes.get(10)?);
+    let mut frames = 0;
+    loop {
+        match *bytes.get(at)? {
+            0x21 => at = gif_blocks(bytes, at + 2)?,
+            0x2c => {
+                let right = little_endian(bytes, at + 1, 2)? + little_endian(bytes, at + 5, 2)?;
+                let bottom = little_endian(bytes, at + 3, 2)? + little_endian(bytes, at + 7, 2)?;
+                width = width.max(right);
+                height = height.max(bottom);
+                frames += 1;
+                let table = gif_table(*bytes.get(at + 9)?);
+                at = gif_blocks(bytes, at + 11 + table)?;
+            }
+            0x3b => break,
+            _ => return None,
+        }
+    }
+    (frames > 0).then_some((width, height, frames))
+}
+
+fn jpeg(bytes: &[u8]) -> Option<Size> {
+    let mut at = 2;
+    loop {
+        if *bytes.get(at)? != 0xff {
+            return None;
+        }
+        let marker = *bytes.get(at + 1)?;
+        match marker {
+            0xff => at += 1,
+            0x01 | 0xd0..=0xd8 => at += 2,
+            _ => {
+                let length = usize::try_from(big_endian(bytes, at + 2, 2)?).ok()?;
+                // The whole segment has to be there.
+                bytes.get(at + 1 + length)?;
+                // A frame: its height and width.
+                if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
+                    let height = big_endian(bytes, at + 5, 2)?;
+                    return Some((big_endian(bytes, at + 7, 2)?, height, 1));
                 }
-                let marker = *bytes.get(at + 1)?;
-                match marker {
-                    // A frame: its height and width.
-                    0xc0..=0xcf if ![0xc4, 0xc8, 0xcc].contains(&marker) => {
-                        break (be(at + 7, 2)?, be(at + 5, 2)?);
-                    }
-                    0xff => at += 1,
-                    0x01 | 0xd0..=0xd8 => at += 2,
-                    _ => at += 2 + usize::try_from(be(at + 2, 2)?).ok()?,
-                }
+                at += 2 + length;
             }
         }
-        "image/webp" => match bytes.get(12..16)? {
-            b"VP8 " => (le(26, 2)? & 0x3fff, le(28, 2)? & 0x3fff),
-            b"VP8L" if bytes.get(20) == Some(&0x2f) => {
-                let both = le(21, 4)?;
-                ((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1)
+    }
+}
+
+/// The size a `VP8 ` or `VP8L` chunk gives for itself.
+fn vp8(name: &[u8], data: &[u8]) -> Option<(u64, u64)> {
+    if name == b"VP8 " {
+        let side = |at| little_endian(data, at, 2).map(|n| n & 0x3fff);
+        Some((side(6)?, side(8)?))
+    } else if data.first() == Some(&0x2f) {
+        let both = little_endian(data, 1, 4)?;
+        Some(((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1))
+    } else {
+        None
+    }
+}
+
+/// Every chunk of a WebP: the canvas, or anything in it that says it is larger.
+fn webp(bytes: &[u8]) -> Option<Size> {
+    let (mut width, mut height, mut frames) = (0, 0, 0);
+    let mut at = 12;
+    while at < bytes.len() {
+        let name = bytes.get(at..at + 4)?;
+        let length = usize::try_from(little_endian(bytes, at + 4, 4)?).ok()?;
+        let data = bytes.get(at + 8..at.checked_add(8)?.checked_add(length)?)?;
+        let side = |at| little_endian(data, at, 3);
+        match name {
+            b"VP8X" => {
+                width = width.max(side(4)? + 1);
+                height = height.max(side(7)? + 1);
             }
-            b"VP8X" => (le(24, 3)? + 1, le(27, 3)? + 1),
-            _ => return None,
-        },
+            b"VP8 " | b"VP8L" => {
+                let (w, h) = vp8(name, data)?;
+                width = width.max(w);
+                height = height.max(h);
+            }
+            b"ANMF" => {
+                frames += 1;
+                width = width.max(side(0)? * 2 + side(6)? + 1);
+                height = height.max(side(3)? * 2 + side(9)? + 1);
+                // What the frame holds may claim more than the frame.
+                if let (Some(name), Some(inner)) = (data.get(16..20), data.get(24..))
+                    && let Some((w, h)) = vp8(name, inner)
+                {
+                    width = width.max(w);
+                    height = height.max(h);
+                }
+            }
+            _ => {}
+        }
+        at += 8 + length + length % 2;
+    }
+    Some((width, height, frames.max(1)))
+}
+
+/// How many pixels a picture unpacks to, its frames together: the largest of what it says of
+/// itself and of any part of it, times its frames. `None` when that cannot be read.
+pub(crate) fn pixels(bytes: &[u8]) -> Option<u64> {
+    let (width, height, frames) = match kind(bytes)? {
+        "image/png" => png(bytes)?,
+        "image/gif" => gif(bytes)?,
+        "image/jpeg" => jpeg(bytes)?,
+        "image/webp" => webp(bytes)?,
         _ => return None,
     };
-    width.checked_mul(height).filter(|&n| n > 0)
+    width
+        .checked_mul(height)?
+        .checked_mul(frames)
+        .filter(|&n| n > 0)
 }
 
 /// The kind of picture, by its first bytes. Never SVG.
@@ -242,5 +365,114 @@ mod tests {
             let ip: IpAddr = ip.parse().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
             assert!(public(SocketAddr::new(ip, 443)), "{ip}");
         }
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    /// A GIF with a screen of 1 by 1 and these frames, as (left, top, width, height).
+    fn gif(frames: &[(u16, u16, u16, u16)]) -> Vec<u8> {
+        let mut out = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+        for &(left, top, width, height) in frames {
+            out.extend([0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x2c]);
+            for n in [left, top, width, height] {
+                out.extend(n.to_le_bytes());
+            }
+            out.extend([0, 2, 2, 0x4c, 0x01, 0]);
+        }
+        out.push(0x3b);
+        out
+    }
+
+    fn jpeg(width: u16, height: u16) -> Vec<u8> {
+        let mut out = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8];
+        out.extend(height.to_be_bytes());
+        out.extend(width.to_be_bytes());
+        out.extend([1, 1, 0x11, 0, 0xff, 0xd9]);
+        out
+    }
+
+    fn chunk(name: [u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = name.to_vec();
+        out.extend(u32::try_from(data.len()).unwrap_or(0).to_le_bytes());
+        out.extend(data);
+        out.resize(out.len() + data.len() % 2, 0);
+        out
+    }
+
+    fn webp(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let body = chunks.concat();
+        let mut out = b"RIFF".to_vec();
+        out.extend(u32::try_from(body.len() + 4).unwrap_or(0).to_le_bytes());
+        out.extend(b"WEBP");
+        out.extend(body);
+        out
+    }
+
+    fn three(n: u32) -> [u8; 3] {
+        let b = n.to_le_bytes();
+        [b[0], b[1], b[2]]
+    }
+
+    fn lossy(width: u16, height: u16) -> Vec<u8> {
+        let mut data = vec![0, 0, 0, 0x9d, 0x01, 0x2a];
+        data.extend(width.to_le_bytes());
+        data.extend(height.to_le_bytes());
+        chunk(*b"VP8 ", &data)
+    }
+
+    fn extended(width: u32, height: u32) -> Vec<u8> {
+        chunk(
+            *b"VP8X",
+            &[&[2, 0, 0, 0][..], &three(width - 1), &three(height - 1)].concat(),
+        )
+    }
+
+    fn animation(width: u32, height: u32) -> Vec<u8> {
+        let head = [
+            three(0),
+            three(0),
+            three(width - 1),
+            three(height - 1),
+            three(1),
+        ]
+        .concat();
+        chunk(*b"ANMF", &[head, vec![0], lossy(1, 1)].concat())
+    }
+
+    fn cut_short(mut bytes: Vec<u8>) -> Vec<u8> {
+        bytes.truncate(bytes.len() - 6);
+        bytes
+    }
+
+    #[test]
+    fn a_picture_costs_its_largest_frame_times_its_frames() {
+        assert_eq!(pixels(&gif(&[(0, 0, 10, 10)])), Some(100));
+        // The screen says 1 by 1; a frame says otherwise.
+        assert_eq!(pixels(&gif(&[(0, 0, 8000, 8000)])), Some(64_000_000));
+        assert_eq!(
+            pixels(&gif(&[(90, 40, 10, 10), (0, 0, 2, 2)])),
+            Some(2 * 100 * 50)
+        );
+        assert_eq!(pixels(&gif(&[(0, 0, 1000, 1000); 200])), Some(200_000_000));
+        assert_eq!(pixels(&cut_short(gif(&[(0, 0, 10, 10)]))), None);
+        assert_eq!(pixels(&gif(&[])), None, "nothing to show");
+
+        assert_eq!(pixels(&jpeg(640, 480)), Some(307_200));
+        assert_eq!(pixels(&cut_short(jpeg(640, 480))), None);
+        assert_eq!(pixels(&jpeg(0, 480)), None);
+
+        assert_eq!(pixels(&webp(&[lossy(30, 20)])), Some(600));
+        assert_eq!(pixels(&webp(&[extended(30, 20), lossy(30, 20)])), Some(600));
+        // The canvas says little; what is in it says more.
+        assert_eq!(
+            pixels(&webp(&[extended(1, 1), lossy(8000, 8000)])),
+            Some(64_000_000)
+        );
+        let moving = webp(&[extended(10, 10), animation(10, 10), animation(20, 30)]);
+        assert_eq!(pixels(&moving), Some(2 * 600));
+        assert_eq!(pixels(&cut_short(webp(&[lossy(30, 20)]))), None);
     }
 }

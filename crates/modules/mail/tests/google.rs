@@ -307,7 +307,11 @@ fn a_send_whose_answer_is_lost_is_not_sent_twice() {
     world.act("reply", reply(&world, "t1", "Yes.", false));
     exactly_once(&world, "t1");
     assert_eq!(world.google().count("POST /gmail/v1/users/me/drafts?"), 1);
-    assert_eq!(world.google().count("drafts/send"), 2);
+    assert_eq!(
+        world.google().count("drafts/send"),
+        1,
+        "it is found, not asked again"
+    );
 }
 
 #[test]
@@ -410,6 +414,8 @@ fn a_refused_send_is_kept_and_can_be_sent_again_or_discarded() {
     world.act("send_again", json!({ "id": mail }));
     wait_sent(&world, "t1");
 
+    // Later than the one sent, so that it is the last of the conversation.
+    world.now.fetch_add(60, Ordering::SeqCst);
     world
         .google()
         .failures
@@ -727,31 +733,63 @@ fn a_new_mails_old_id_still_opens_it_also_after_a_restart() {
     }
 }
 
-#[test]
-fn a_fault_while_sending_leaves_the_mail_to_go_out_once() {
+/// Breaks the sender the first time it reaches `step`, and says what was left.
+fn broken_at(step: &'static str) {
     let mut world = World::connected(vec![hello()]);
     let broken = Arc::new(AtomicBool::new(false));
-    let now = world.now.clone();
-    let flag = broken.clone();
-    world.clock = Some(Arc::new(move || {
-        // The time of the first try at sending is asked for last thing before it.
-        let sender = thread::current().name() == Some("talaria-mail-outbox");
-        assert!(!(sender && flag.swap(false, Ordering::SeqCst)), "boom");
-        now.load(Ordering::SeqCst)
+    let once = broken.clone();
+    world.steps = Some(Arc::new(move |reached: &str| {
+        let now = reached == step && !once.swap(true, Ordering::SeqCst);
+        assert!(!now, "boom at {reached}");
     }));
     world.start();
     world.ready();
-    broken.store(true, Ordering::SeqCst);
-    world.act("reply", reply(&world, "t1", "Yes.", false));
-    wait_sent(&world, "t1");
-    assert!(!broken.load(Ordering::SeqCst), "it did break");
-    assert!(
-        world
-            .titles()
-            .contains(&"Mail could not be checked".to_string())
-    );
+    world.act("reply", reply(&world, "t1", "Precious words.", false));
+    // Gmail may have it before Mail has said anything: both are waited for.
+    until(|| {
+        let titles = world.titles();
+        let noted = titles.iter().any(|t| t == "Mail could not be checked");
+        let said = titles.iter().any(|t| t == "Replied");
+        (noted && said && world.google().drafts_left() == 0).then_some(())
+    });
+    assert!(broken.load(Ordering::SeqCst), "{step}: it did break");
     thread::sleep(Duration::from_millis(200));
-    assert_eq!(world.google().sent.len(), 1);
+    let google = world.google();
+    assert_eq!(google.sent.len(), 1, "{step}: {:#?}", google.log);
+    let words = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        "Precious words.",
+    );
+    assert!(google.sent[0].contains(&words), "{step}");
+    assert_eq!(google.drafts_left(), 0, "{step}");
+    drop(google);
+    assert_eq!(mails(&world, "t1"), 2, "{step}");
+    assert_eq!(delivery(&world, "t1"), "sent", "{step}");
+}
+
+#[test]
+fn a_fault_before_the_draft_is_made_leaves_the_mail_to_go_out_once() {
+    broken_at("before_draft_create");
+}
+
+#[test]
+fn a_fault_after_the_draft_is_made_leaves_the_mail_to_go_out_once() {
+    broken_at("after_draft_create");
+}
+
+#[test]
+fn a_fault_just_before_sending_leaves_the_mail_to_go_out_once() {
+    broken_at("before_draft_send");
+}
+
+#[test]
+fn a_fault_just_after_sending_leaves_the_mail_gone_once() {
+    broken_at("after_draft_send");
+}
+
+#[test]
+fn a_fault_while_taking_gmails_copy_leaves_the_mail_gone_once() {
+    broken_at("arrived");
 }
 
 #[test]
@@ -904,6 +942,8 @@ fn a_send_taken_back_after_a_restart_keeps_the_mail_and_its_text() {
     assert!(world.google().sent.is_empty());
 
     let held = world.conversation("t1")["messages"][1]["id"].clone();
+    world.pace.send = Duration::from_millis(300);
+    world.start();
     world.act("send_again", json!({ "id": held }));
     wait_sent(&world, "t1");
     world.act("discard_unsent", json!({ "id": id }));
@@ -1185,6 +1225,7 @@ fn entries(world: &World) -> Vec<(String, bool, bool)> {
         .activity()
         .iter()
         .filter(|e| e["title"] != "Not sent" && e["title"] != "Connected")
+        .filter(|e| e["kind"] != "module")
         .filter(|e| e["title"] != "Started connecting Google")
         .map(|e| {
             (
@@ -1242,7 +1283,7 @@ fn activity_of_a_failed_or_taken_back_send_is_reworded() {
 }
 
 #[test]
-fn a_send_under_way_offers_no_undo() {
+fn a_send_that_may_have_left_offers_no_undo() {
     let mut world = World::connected(vec![hello()]);
     world.pace.retry = Duration::from_secs(30);
     world.start();
@@ -1253,4 +1294,667 @@ fn a_send_under_way_offers_no_undo() {
     world.act("reply", reply(&world, "t1", "Yes.", false));
     until(|| (delivery(&world, "t1") == "queued").then_some(()));
     assert_eq!(entries(&world)[0], ("Sending a reply".into(), false, false));
+}
+
+/// A reply whose try is under way, every answer taking `delay`.
+fn replying_slowly(pace_retry: Duration) -> (World, Value) {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = pace_retry;
+    world.start();
+    world.google().delay = Duration::from_millis(1500);
+    let outcome = world.act("reply", reply(&world, "t1", "Not for sending.", false));
+    until(|| (delivery(&world, "t1") == "sending").then_some(()));
+    thread::sleep(Duration::from_millis(300));
+    (world, outcome)
+}
+
+/// Nothing went, and nothing will: watched for longer than the try and its retries take.
+fn never_goes(world: &World) {
+    thread::sleep(Duration::from_secs(7));
+    assert!(world.google().sent.is_empty(), "{:#?}", world.google().log);
+    assert_eq!(world.google().drafts_left(), 0, "no draft left behind");
+}
+
+#[test]
+fn undo_during_a_try_means_it_never_goes() {
+    let (world, outcome) = replying_slowly(Duration::from_millis(30));
+    world.undo(&outcome).unwrap();
+    assert_eq!(delivery(&world, "t1"), "held");
+    never_goes(&world);
+    assert_eq!(delivery(&world, "t1"), "held");
+    assert_eq!(
+        world.conversation("t1")["messages"][1]["text"],
+        "Not for sending."
+    );
+}
+
+#[test]
+fn undo_and_discard_during_a_try_leave_nothing_that_comes_back() {
+    let (world, outcome) = replying_slowly(Duration::from_millis(30));
+    world.undo(&outcome).unwrap();
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    never_goes(&world);
+    assert_eq!(mails(&world, "t1"), 1);
+}
+
+#[test]
+fn undo_during_a_try_that_fails_is_not_undone_by_the_retry() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_millis(30);
+    world.start();
+    for _ in 0..3 {
+        world
+            .google()
+            .failures
+            .push_back(("drafts".into(), 503, "{}".into()));
+    }
+    world.google().delay = Duration::from_millis(1500);
+    let outcome = world.act("reply", reply(&world, "t1", "Not for sending.", false));
+    until(|| (delivery(&world, "t1") == "sending").then_some(()));
+    thread::sleep(Duration::from_millis(300));
+    world.undo(&outcome).unwrap();
+    never_goes(&world);
+    assert_eq!(delivery(&world, "t1"), "held");
+}
+
+#[test]
+fn undo_after_the_point_of_no_return_is_too_late_and_says_so() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_millis(30);
+    world.start();
+    let outcome = {
+        world.google().slow = Some(("drafts/send".into(), Duration::from_millis(1500)));
+        let outcome = world.act("reply", reply(&world, "t1", "Gone.", false));
+        thread::sleep(Duration::from_millis(1100));
+        outcome
+    };
+    let late = world.undo(&outcome).unwrap_err();
+    assert!(late.message.contains("Too late"), "{}", late.message);
+    wait_sent(&world, "t1");
+}
+
+/// A small generator of the same choices each run.
+struct Choices(u64);
+
+impl Choices {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// How often the mail with subject `M{mail}` left.
+fn went(world: &World, mail: usize) -> usize {
+    let subject = format!("Subject: M{mail}\r\n");
+    let sent = &world.google().sent;
+    sent.iter().filter(|raw| raw.contains(&subject)).count()
+}
+
+/// The held copy of a mail: its id and how it stands.
+fn copy(world: &World, mail: usize) -> Option<(String, String)> {
+    let text = format!("Body {mail}");
+    world.ids("all").iter().find_map(|id| {
+        let query = json!({"module": "mail", "name": "conversation", "input": {"id": id}});
+        let talk = world.try_call("module_query", query).ok()?;
+        talk["messages"].as_array()?.iter().find_map(|m| {
+            let id = m["id"].as_str()?;
+            (id.starts_with("local-") && m["text"] == text.as_str()).then(|| {
+                (
+                    id.into(),
+                    m["delivery"]["state"].as_str().unwrap_or_default().into(),
+                )
+            })
+        })
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Wanted {
+    Sending,
+    TakenBack,
+    Discarded,
+}
+
+#[test]
+fn whatever_is_done_in_whatever_order_a_mail_goes_once_or_not_at_all() {
+    for seed in [3_u64, 71, 2026] {
+        interleave(seed);
+    }
+}
+
+/// Undo, and what it promises when it answers.
+fn take_back(world: &World, mail: &mut (Value, Wanted), n: usize, seed: u64) {
+    if world.undo(&mail.0).is_ok() {
+        assert_eq!(went(world, n), 0, "seed {seed}: M{n} sent, then Not sent");
+        mail.1 = Wanted::TakenBack;
+    }
+}
+
+fn send_new(world: &World, mails: &mut Vec<(Value, Wanted)>) {
+    let n = mails.len();
+    let new =
+        json!({"to": "jo@example.com", "subject": format!("M{n}"), "body": format!("Body {n}")});
+    mails.push((world.act("send", new), Wanted::Sending));
+}
+
+/// One thing done to the mails, or to the world around them.
+fn step(world: &mut World, choices: &mut Choices, mails: &mut Vec<(Value, Wanted)>, seed: u64) {
+    let some = |choices: &mut Choices, mails: &[(Value, Wanted)]| {
+        usize::try_from(choices.below(mails.len().max(1) as u64)).unwrap()
+    };
+    match choices.below(14) {
+        0 | 1 if mails.len() < 6 => send_new(world, mails),
+        2 | 3 if !mails.is_empty() => {
+            let n = some(choices, mails);
+            let held = copy(world, n).is_some_and(|(_, state)| state == "held");
+            if mails[n].1 == Wanted::Sending && !held {
+                take_back(world, &mut mails[n], n, seed);
+            }
+        }
+        4 if !mails.is_empty() => {
+            let n = some(choices, mails);
+            if let Some((id, _)) = copy(world, n)
+                && world.try_act("discard_unsent", json!({ "id": id })).is_ok()
+            {
+                mails[n].1 = Wanted::Discarded;
+            }
+        }
+        5 if !mails.is_empty() => {
+            let n = some(choices, mails);
+            if let Some((id, _)) = copy(world, n)
+                && let Ok(again) = world.try_act("send_again", json!({ "id": id }))
+            {
+                mails[n] = (again, Wanted::Sending);
+                thread::sleep(Duration::from_millis(choices.below(150)));
+                if choices.below(2) == 0 {
+                    take_back(world, &mut mails[n], n, seed);
+                }
+            }
+        }
+        6 => world.start(),
+        // The user tidies, or sends by hand, among the drafts in Gmail.
+        12 => {
+            let nth = usize::try_from(choices.below(3)).unwrap();
+            world.google().delete_by_hand(nth);
+        }
+        13 => {
+            let nth = usize::try_from(choices.below(3)).unwrap();
+            world.google().send_by_hand(nth);
+        }
+        7 => world
+            .google()
+            .lose
+            .push("POST /gmail/v1/users/me/drafts?".into()),
+        8 => world.google().lose.push("drafts/send".into()),
+        // A new mail, taken back while its try is under way.
+        10 | 11 if mails.len() < 14 => {
+            world.google().delay = Duration::from_millis(100 + choices.below(150));
+            send_new(world, mails);
+            thread::sleep(Duration::from_millis(choices.below(700)));
+            let n = mails.len() - 1;
+            take_back(world, &mut mails[n], n, seed);
+        }
+        _ => {
+            world.google().delay = Duration::from_millis(choices.below(200));
+            thread::sleep(Duration::from_millis(choices.below(350)));
+        }
+    }
+}
+
+fn interleave(seed: u64) {
+    let mut choices = Choices(seed);
+    let mut world = World::connected(vec![hello()]);
+    world.pace.send = Duration::from_millis(60);
+    world.pace.retry = Duration::from_millis(20);
+    world.start();
+    let mut mails: Vec<(Value, Wanted)> = Vec::new();
+    for _ in 0..100 {
+        step(&mut world, &mut choices, &mut mails, seed);
+    }
+    world.google().delay = Duration::ZERO;
+    world.google().lose.clear();
+    world.start();
+    let by_hand = |world: &World, mail: usize| {
+        let subject = format!("Subject: M{mail}\r\n");
+        let sent = &world.google().hand_sent;
+        sent.iter().filter(|raw| raw.contains(&subject)).count()
+    };
+    for (n, (_, wanted)) in mails.iter().enumerate() {
+        match wanted {
+            // It ends in Sent and is said so, or it stays and says why.
+            Wanted::Sending => {
+                until(|| match copy(&world, n) {
+                    None => Some(()),
+                    Some((_, state)) => (state == "failed" || state == "held").then_some(()),
+                });
+                if copy(&world, n).is_none() {
+                    assert_eq!(
+                        went(&world, n) + by_hand(&world, n),
+                        1,
+                        "seed {seed}: M{n} said sent"
+                    );
+                }
+            }
+            Wanted::TakenBack => {
+                assert_eq!(went(&world, n), 0, "seed {seed}: M{n} sent after Not sent");
+                if by_hand(&world, n) == 0 {
+                    let held = copy(&world, n).map(|c| c.1);
+                    assert_eq!(held, Some("held".into()), "seed {seed}: M{n} lost");
+                }
+            }
+            Wanted::Discarded => {}
+        }
+    }
+    // Everything that stayed is let go, and no draft of it is left in Gmail.
+    for n in 0..mails.len() {
+        if let Some((id, state)) = copy(&world, n)
+            && (state == "failed" || state == "held")
+        {
+            let _ = world.try_act("discard_unsent", json!({ "id": id }));
+        }
+    }
+    until(|| (world.google().drafts_left() == 0).then_some(()));
+    thread::sleep(Duration::from_millis(500));
+    for n in 0..mails.len() {
+        let (us, hand) = (went(&world, n), by_hand(&world, n));
+        assert!(us + hand <= 1, "seed {seed}: M{n} left {us} + {hand} times");
+    }
+}
+
+#[test]
+fn a_mail_sent_again_waits_like_any_other_and_can_be_taken_back() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.send = Duration::from_secs(3);
+    world.start();
+    let outcome = world.act("reply", reply(&world, "t1", "Once more.", false));
+    world.undo(&outcome).unwrap();
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    let again = world.act("send_again", json!({ "id": mail }));
+    assert_eq!(delivery(&world, "t1"), "waiting");
+    // Also over a restart: the time to take it back is not cut short.
+    world.start();
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(delivery(&world, "t1"), "waiting");
+    assert!(world.google().sent.is_empty());
+    world.undo(&again).unwrap();
+    assert_eq!(delivery(&world, "t1"), "held");
+    world.act("send_again", json!({ "id": mail }));
+    wait_sent(&world, "t1");
+}
+
+#[test]
+fn undo_answers_by_what_has_become_of_the_mail() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    let answer = |world: &World, outcome: &Value| match world.undo(outcome) {
+        Ok(done) => done["message"].as_str().unwrap().to_string(),
+        Err(refused) => refused.message,
+    };
+    let kept = "Not sent. It is kept.";
+    let waiting = world.act("reply", reply(&world, "t1", "One.", false));
+    assert_eq!(answer(&world, &waiting), kept);
+    // Already taken back: nothing changes, and that is success.
+    assert_eq!(answer(&world, &waiting), kept);
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    assert_eq!(answer(&world, &waiting), "That was discarded.");
+
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 400, "{}".into()));
+    let failed = world.act("reply", reply(&world, "t1", "Two.", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    assert_eq!(answer(&world, &failed), kept);
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 503, "{}".into()));
+    let unsure = world.act("reply", reply(&world, "t1", "Three.", false));
+    until(|| (delivery(&world, "t1") == "queued").then_some(()));
+    assert_eq!(
+        answer(&world, &unsure),
+        "Too late: it may already have been sent."
+    );
+    world.start();
+    wait_sent(&world, "t1");
+    assert_eq!(answer(&world, &unsure), "That has already been sent.");
+
+    let wiped = world.act("reply", reply(&world, "t1", "Four.", false));
+    world.act("disconnect", Value::Null);
+    assert_eq!(answer(&world, &wiped), "That can no longer be undone.");
+}
+
+#[test]
+fn a_mail_taken_back_or_failed_and_then_discarded_leaves_one_line() {
+    let world = World::connected(vec![hello()]);
+    let lines = |world: &World| entries(world);
+    let outcome = world.act("reply", reply(&world, "t1", "One.", false));
+    world.undo(&outcome).unwrap();
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    world.act("discard_unsent", json!({ "id": mail }));
+    assert_eq!(lines(&world), [("Taken back".to_string(), false, true)]);
+
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 400, "{}".into()));
+    world.act("reply", reply(&world, "t1", "Two.", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    world.act("discard_unsent", json!({ "id": mail }));
+    assert_eq!(lines(&world)[0], ("Discarded".to_string(), false, false));
+    assert_eq!(lines(&world).len(), 2);
+}
+
+#[test]
+fn an_address_is_never_rewritten_to_make_it_work() {
+    let spaced = hello().header("Reply-To", "priya@fieldnote.example .thief.example");
+    let trailing = Message::new("m2", "t2", "Priya <priya@fieldnote.example>", "Two", "x")
+        .header("Reply-To", "P <priya@fieldnote.example>.thief.example");
+    let unseen = Message::new("m3", "t3", "p\u{200b}riya@fieldnote.example", "Three", "x");
+    let world = World::connected(vec![spaced, trailing, unseen]);
+    for thread in ["t1", "t2", "t3"] {
+        let refused = world
+            .try_act("reply", reply(&world, thread, "No.", false))
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Validation, "{thread}");
+        assert!(
+            refused.message.contains("not an address"),
+            "{}",
+            refused.message
+        );
+        assert!(refused.message.contains("fieldnote"), "{}", refused.message);
+    }
+    for to in [
+        "a\u{200b}@example.com",
+        "a@exa\u{202e}mple.com",
+        "a@example.com\u{7}",
+        "a b@example.com",
+    ] {
+        let new = json!({"to": to, "subject": "x", "body": "y"});
+        let refused = world.try_act("send", new).unwrap_err();
+        assert!(
+            refused.message.contains("not an address"),
+            "{to:?}: {}",
+            refused.message
+        );
+    }
+    thread::sleep(Duration::from_millis(900));
+    assert_eq!(world.google().count("drafts"), 0);
+}
+
+#[test]
+fn a_domain_in_other_letters_is_shown_as_punycode_and_names_are_bounded() {
+    let long = "n".repeat(300);
+    let first = hello()
+        .header("From", "\u{2800}\u{3164} <jo@b\u{fc}cher.example>")
+        .header("Cc", &format!("{long} <mei@fieldnote.example>"));
+    let world = World::connected(vec![first]);
+    let talk = world.conversation("t1");
+    let message = &talk["messages"][0];
+    assert_eq!(
+        message["from"],
+        json!({"name": "", "address": "jo@xn--bcher-kva.example"})
+    );
+    assert_eq!(
+        message["cc"][0]["name"].as_str().unwrap().chars().count(),
+        100
+    );
+    assert_eq!(talk["replyTo"][0]["address"], "jo@xn--bcher-kva.example");
+    let outcome = world.act("reply", reply(&world, "t1", "Yes.", false));
+    wait_sent(&world, "t1");
+    assert!(world.google().sent[0].contains("To: jo@xn--bcher-kva.example\r\n"));
+    assert!(
+        outcome["message"]
+            .as_str()
+            .unwrap()
+            .contains("xn--bcher-kva")
+    );
+}
+
+#[test]
+fn sending_again_names_the_addresses() {
+    let world = World::connected(vec![hello()]);
+    let outcome = world.act("reply", reply(&world, "t1", "Yes.", false));
+    world.undo(&outcome).unwrap();
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    let again = world.act("send_again", json!({ "id": mail }));
+    assert_eq!(
+        again["message"],
+        "Sending to Priya Raman <priya@fieldnote.example>."
+    );
+}
+
+const UNSURE: &str = "This may not have been sent. Check Sent in Gmail.";
+
+/// A reply whose first send got no clear answer, and whose draft then left Gmail's drafts.
+fn lost_then(by_hand: impl FnOnce(&mut Google)) -> (World, Value) {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 503, "{}".into()));
+    let outcome = world.act("reply", reply(&world, "t1", "Precious words.", false));
+    until(|| (delivery(&world, "t1") == "queued").then_some(()));
+    by_hand(&mut world.google());
+    world.pace.retry = Duration::from_millis(10);
+    world.start();
+    (world, outcome)
+}
+
+#[test]
+fn a_draft_the_user_deleted_after_a_lost_answer_is_never_called_sent() {
+    let (world, _) = lost_then(|google| {
+        google.delete_by_hand(0);
+        // Something newer of the user's in the conversation proves nothing.
+        google.add(
+            Message::new("other", "t1", ME, "Re: Interview", "else")
+                .labels(&["SENT"])
+                .ago(0),
+        );
+    });
+    until(|| {
+        let talk = world.conversation("t1");
+        let found = talk["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["text"] == "Precious words.");
+        (found.unwrap()["delivery"]["state"] == "queued").then_some(())
+    });
+    let mail = until(|| {
+        let talk = world.conversation("t1");
+        let messages = talk["messages"].as_array().unwrap().clone();
+        let mine = messages
+            .into_iter()
+            .find(|m| m["text"] == "Precious words.")
+            .unwrap();
+        (mine["delivery"]["state"] == "failed").then_some(mine)
+    });
+    assert_eq!(mail["delivery"]["reason"], UNSURE);
+    assert!(world.google().sent.is_empty());
+    let titles = world.titles();
+    assert!(
+        !titles.iter().any(|t| t == "Replied" || t == "Not sent"),
+        "{titles:?}"
+    );
+    assert_eq!(
+        titles
+            .iter()
+            .filter(|t| *t == "May not have been sent")
+            .count(),
+        2
+    );
+    assert_eq!(waiting(&world)[0]["title"], "May not have been sent");
+    // Trying again looks first, then sends it once.
+    world.act("send_again", json!({ "id": mail["id"] }));
+    until(|| (world.google().sent.len() == 1).then_some(()));
+    until(|| {
+        (waiting(&world).is_empty() && world.titles().contains(&"Replied".to_string()))
+            .then_some(())
+    });
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(world.google().sent.len(), 1);
+}
+
+#[test]
+fn a_draft_the_user_sent_by_hand_is_found_and_not_sent_again() {
+    let (world, _) = lost_then(|google| google.send_by_hand(0));
+    until(|| {
+        world
+            .titles()
+            .contains(&"Replied".to_string())
+            .then_some(())
+    });
+    thread::sleep(Duration::from_millis(200));
+    assert!(world.google().sent.is_empty());
+    assert_eq!(world.google().hand_sent.len(), 1);
+    assert_eq!(mails(&world, "t1"), 2);
+}
+
+#[test]
+fn a_new_mail_sent_by_hand_while_its_draft_answer_was_lost_is_not_made_again() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world
+        .google()
+        .lose
+        .push("POST /gmail/v1/users/me/drafts?".into());
+    world.act(
+        "send",
+        json!({"to": "jo@example.com", "subject": "Hand", "body": "b"}),
+    );
+    until(|| (world.google().drafts_left() == 1).then_some(()));
+    thread::sleep(Duration::from_millis(100));
+    world.google().send_by_hand(0);
+    world.pace.retry = Duration::from_millis(10);
+    world.start();
+    until(|| world.titles().contains(&"Sent".to_string()).then_some(()));
+    thread::sleep(Duration::from_millis(200));
+    assert!(world.google().sent.is_empty());
+    assert_eq!(world.google().count("POST /gmail/v1/users/me/drafts?"), 1);
+}
+
+#[test]
+fn a_refusal_after_a_lost_answer_does_not_say_not_sent() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_millis(10);
+    world.start();
+    {
+        let mut google = world.google();
+        google
+            .failures
+            .push_back(("drafts/send".into(), 503, "{}".into()));
+        google
+            .failures
+            .push_back(("drafts/send".into(), 400, "{}".into()));
+    }
+    world.act("reply", reply(&world, "t1", "Yes.", false));
+    until(|| (delivery(&world, "t1") == "failed").then_some(()));
+    assert_eq!(
+        world.conversation("t1")["messages"][1]["delivery"]["reason"],
+        UNSURE
+    );
+    assert!(!world.titles().contains(&"Not sent".to_string()));
+}
+
+#[test]
+fn no_draft_stays_behind_a_mail_taken_back_even_over_a_restart_while_it_was_made() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_millis(100);
+    world.start();
+    world.google().slow = Some((
+        "POST /gmail/v1/users/me/drafts".into(),
+        Duration::from_millis(1500),
+    ));
+    let outcome = world.act("reply", reply(&world, "t1", "No.", false));
+    thread::sleep(Duration::from_millis(900));
+    world.undo(&outcome).unwrap();
+    world.start();
+    thread::sleep(Duration::from_secs(5));
+    assert_eq!(world.google().drafts_left(), 0, "{:#?}", world.google().log);
+    assert!(world.google().sent.is_empty());
+}
+
+#[test]
+fn old_header_forms_can_be_answered_and_one_bad_recipient_does_not_stop_reply_to_all() {
+    let old = hello()
+        .header("From", "priya@fieldnote.example (Priya Raman)")
+        .header(
+            "To",
+            "undisclosed-recipients:;, broken address, Sam <sam@example.com>",
+        )
+        .header("Cc", "Team: ada@example.com, ben@example.com;");
+    let world = World::connected(vec![old]);
+    let talk = world.conversation("t1");
+    assert_eq!(talk["messages"][0]["from"]["name"], "Priya Raman");
+    assert_eq!(shown(&world, "t1", false), ["priya@fieldnote.example"]);
+    assert_eq!(
+        shown(&world, "t1", true),
+        [
+            "priya@fieldnote.example",
+            "ada@example.com",
+            "ben@example.com"
+        ]
+    );
+    world.act("reply", reply(&world, "t1", "All.", true));
+    wait_sent(&world, "t1");
+}
+
+#[test]
+fn a_domain_too_long_to_be_one_costs_nothing_and_is_refused() {
+    let long = format!("x@{}.example", "\u{e9}".repeat(20_000));
+    let world = World::connected(vec![hello().header("Reply-To", &long)]);
+    let start = Instant::now();
+    for _ in 0..5 {
+        world.conversation("t1");
+    }
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    let refused = world
+        .try_act("reply", reply(&world, "t1", "x", false))
+        .unwrap_err();
+    assert!(refused.message.contains("not an address"));
+    for to in [
+        format!("a@{}.example", "b".repeat(64)),
+        format!("a@{}example", "b.".repeat(130)),
+    ] {
+        let new = json!({"to": to, "subject": "x", "body": "y"});
+        assert!(world.try_act("send", new).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn a_database_of_an_earlier_build_is_set_aside_and_loaded_again() {
+    let mut world = World::connected(vec![hello()]);
+    world.quit();
+    let dir = world.module_dir();
+    {
+        let db = rusqlite::Connection::open(dir.join("mail.db")).unwrap();
+        db.execute_batch(
+            "DROP TABLE image;
+             CREATE TABLE image (mail TEXT NOT NULL, key TEXT NOT NULL, data TEXT, PRIMARY KEY (mail, key));
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    world.start();
+    world.ready();
+    world.conversation("t1");
+    assert!(dir.join("mail.db.damaged").exists());
 }

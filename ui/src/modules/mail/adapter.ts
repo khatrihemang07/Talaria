@@ -1,5 +1,6 @@
 /** The one place that knows Mail's query and action names and the shape of what they return. */
 import type { Query } from '../query';
+import { forget } from './safety';
 import type {
   MailActs,
   Mailbox,
@@ -48,6 +49,8 @@ export async function load(
     page = await ask(query, 'list', { filter, before: page.next });
     rows.push(...page.rows);
   }
+  // Disconnected, or its data removed: nothing about that mail is kept here either.
+  if (page.mailbox.status.state === 'disconnected') forget();
   return { filter, mailbox: page.mailbox, unread: page.unread, rows, next: page.next };
 }
 

@@ -208,7 +208,6 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
                 store::put(&all, letter, load)?;
             }
         }
-        store::settle(&all, id, &letters)?;
         for entry in store::outbox(&all)? {
             match entry.kind {
                 Kind::Archive if entry.target == id => store::label(&all, id, "INBOX", false)?,

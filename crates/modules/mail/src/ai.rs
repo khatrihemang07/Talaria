@@ -341,7 +341,7 @@ pub(crate) fn write(run: &Arc<Run>, input: MailWriteReplyInput) -> Result<Change
     }
     let me = run.known_address().unwrap_or_default();
     let (to, _) = views::recipients(&letters, &me);
-    let name = to.first().map_or("", views::name_of);
+    let name = to.first().map(views::name_of).unwrap_or_default();
     Ok(about(
         &format!("Writing a reply to {name}."),
         "Asked AI for a reply",
