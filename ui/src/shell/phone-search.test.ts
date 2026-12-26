@@ -128,6 +128,26 @@ describe('Settings on a phone', () => {
     }
   });
 
+  it('keeps Tab inside an open pane, past what is hidden under it', async () => {
+    const { user } = await openSettings();
+    await user.click(settings().getByRole('button', { name: 'Mail' }));
+    const last = await settings().findByRole('button', { name: /^Remove/ });
+    last.focus();
+    await user.tab();
+    expect(document.activeElement).toBe(
+      settings().getByRole('button', { name: 'Back to Settings' }),
+    );
+  });
+
+  it('gives focus to the current place when what opened it has gone', async () => {
+    const { user } = await openSettings();
+    window.innerWidth = 844;
+    window.dispatchEvent(new Event('resize'));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await gone();
+    expect(document.activeElement?.getAttribute('aria-current')).toBe('page');
+  });
+
   it('keeps Done on a wider screen', async () => {
     const { user } = await renderApp({}, 900);
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -144,5 +164,7 @@ describe('a form on a phone', () => {
     const to = await screen.findByRole('textbox', { name: 'To' });
     expect([to.getAttribute('type'), to.getAttribute('autocapitalize')]).toEqual(['email', 'off']);
     expect(to.getAttribute('enterkeyhint')).toBe('next');
+    await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Hello{Enter}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
   });
 });

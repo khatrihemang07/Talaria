@@ -26,7 +26,8 @@
     inputmode?: 'decimal';
     first?: boolean;
     autocapitalize?: 'off' | 'words';
-    enterkeyhint?: 'next' | 'done';
+    /** `enter` moves on to a larger field, which Android's own Next does not reach. */
+    enterkeyhint?: 'next' | 'done' | 'enter';
   } = $props();
 
   const value = $derived(host.draft(draft) ?? '');
@@ -35,6 +36,12 @@
     host.setDraft(draft, e.currentTarget.value);
     host.clearProblem();
   }
+  function moveOn(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+    if (e.key !== 'Enter' || enterkeyhint !== 'enter' || host.keyHints || e.isComposing) return;
+    e.preventDefault();
+    const fields = [...(e.currentTarget.closest('.mc')?.querySelectorAll<HTMLElement>('.field') ?? [])];
+    fields[fields.indexOf(e.currentTarget) + 1]?.focus();
+  }
 </script>
 
 <div>
@@ -42,6 +49,6 @@
   {#if rows}
     <textarea class="field" {id} {rows} {value} {autocapitalize} use:grow={value} data-first={first || undefined} aria-invalid={invalid} oninput={typed}></textarea>
   {:else}
-    <input class="field" {id} {type} {placeholder} {inputmode} {value} {autocapitalize} {enterkeyhint} autocomplete="off" data-first={first || undefined} aria-invalid={invalid} oninput={typed} />
+    <input class="field" {id} {type} {placeholder} {inputmode} {value} {autocapitalize} {enterkeyhint} autocomplete="off" data-first={first || undefined} aria-invalid={invalid} oninput={typed} onkeydown={moveOn} />
   {/if}
 </div>
