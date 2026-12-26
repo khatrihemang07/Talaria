@@ -155,6 +155,13 @@ pub(crate) trait Service: Send + Sync {
     /// such draft.
     fn draft_send(&self, draft: &str) -> Result<Option<(String, String)>, Fault>;
     fn draft_delete(&self, draft: &str) -> Result<(), Fault>;
+    /// Our mail among the sent ones, by its `Message-ID`: in `thread`, or among the newest when
+    /// that is not known. Its id and conversation.
+    fn find_sent(
+        &self,
+        message_id: &str,
+        thread: Option<&str>,
+    ) -> Result<Option<(String, String)>, Fault>;
     /// The content of a part.
     fn part(&self, message: &str, part: &Part) -> Result<Vec<u8>, Fault>;
     /// The content of a web image of a local mailbox, which never goes to the web.

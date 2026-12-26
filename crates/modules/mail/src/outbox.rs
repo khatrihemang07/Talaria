@@ -7,12 +7,11 @@ use std::time::Duration;
 use talaria_core::AppError;
 
 use crate::run::{Run, backoff, wall};
-use crate::service::{Fault, Letter};
-use crate::store::{self, Entry, Kind, Payload, Phase};
-use crate::types::MailPerson;
-use crate::{ai, compose, sync};
+use crate::service::Fault;
+use crate::store::{self, Entry, Kind, Phase};
+use crate::{send, sync};
 
-const LONGEST: Duration = Duration::from_mins(10);
+pub(crate) const LONGEST: Duration = Duration::from_mins(10);
 const IDLE: Duration = Duration::from_secs(1);
 
 /// Should a step panic, what it had marked as being done waits its turn again.
@@ -40,12 +39,16 @@ pub(crate) fn step(run: &Arc<Run>) -> Duration {
         return IDLE;
     }
     match next(run) {
+        Ok(Due::Proven(entry, id, thread)) => {
+            send::arrived(run, &entry, &id, &thread);
+            Duration::ZERO
+        }
         Ok(Due::Now(entries)) => {
             if let Some(first) = entries.first() {
                 match first.kind {
-                    Kind::Send if first.state == Phase::Sent => look(run, first),
-                    Kind::Send => send(run, first),
-                    Kind::DropDraft => drop_draft(run, first),
+                    Kind::Send if first.state == Phase::Looking => send::look(run, first),
+                    Kind::Send => send::send(run, first),
+                    Kind::DropDraft => send::clean(run, first),
                     Kind::Read => read(run, &entries),
                     Kind::Archive | Kind::ToInbox => label(run, first),
                 }
@@ -61,6 +64,8 @@ pub(crate) fn step(run: &Arc<Run>) -> Duration {
 enum Due {
     /// Marked as being done; read marks come together.
     Now(Vec<Entry>),
+    /// A mail in doubt has turned up in what is held: its entry, and Gmail's ids for it.
+    Proven(Box<Entry>, String, String),
     In(Duration),
 }
 
@@ -69,15 +74,23 @@ fn next(run: &Run) -> Result<Due, AppError> {
     let now = wall();
     run.db(|db| {
         let entries = store::outbox(db)?;
+        for entry in &entries {
+            if let Some((id, thread)) = store::proof(db, entry)? {
+                return Ok(Due::Proven(Box::new(entry.clone()), id, thread));
+            }
+        }
         let mut held = HashSet::new();
         let mut wait = IDLE;
         let mut found = None;
-        let waiting = |e: &&Entry| matches!(e.state, Phase::Queued | Phase::Sent);
+        let waiting = |e: &&Entry| matches!(e.state, Phase::Queued | Phase::Looking);
         for entry in entries.iter().filter(waiting) {
             if entry.due > now {
                 let left = Duration::from_millis(u64::try_from(entry.due - now).unwrap_or(0));
                 wait = wait.min(left);
-                held.insert(entry.target.clone());
+                // Removing one draft need not wait for the search for another.
+                if entry.kind != Kind::DropDraft {
+                    held.insert(entry.target.clone());
+                }
             } else if !held.contains(&entry.target) {
                 found = Some(entry.clone());
                 break;
@@ -97,8 +110,8 @@ fn next(run: &Run) -> Result<Due, AppError> {
         };
         for entry in &mut picked {
             let mut marked = entry.clone();
-            if marked.state == Phase::Sent {
-                marked.due = after(run, marked.tries, now);
+            if marked.state == Phase::Looking {
+                marked.due = after(run, marked.payload.looks, now);
             } else {
                 marked.state = Phase::Sending;
             }
@@ -110,25 +123,15 @@ fn next(run: &Run) -> Result<Due, AppError> {
     })
 }
 
-/// The draft of a mail the user discarded.
-fn drop_draft(run: &Run, entry: &Entry) {
-    match run.service.draft_delete(&entry.target) {
-        Err(fault) if put_off(run, entry, fault).is_some() => {}
-        _ => {
-            let _ = run.db(|db| store::remove(db, entry.id));
-        }
-    }
-}
-
 /// When to try again, counted from `now`.
-fn after(run: &Run, tries: u32, now: i64) -> i64 {
+pub(crate) fn after(run: &Run, tries: u32, now: i64) -> i64 {
     let pause = backoff(run.setup.pace.retry, tries, LONGEST);
     now + i64::try_from(pause.as_millis()).unwrap_or(0)
 }
 
 /// Puts an entry back, to be tried after a pause that grows. `false` when it is no longer this
 /// try's to put back.
-fn later(run: &Run, entry: &Entry, fault: Fault) -> bool {
+pub(crate) fn later(run: &Run, entry: &Entry, fault: Fault) -> bool {
     let this_try = entry.tries;
     let mut entry = entry.clone();
     entry.payload.reason = match fault {
@@ -146,7 +149,7 @@ fn later(run: &Run, entry: &Entry, fault: Fault) -> bool {
 
 /// What to do when it did not work. `None` when it was refused for good; otherwise whether it is
 /// still this try's and now waits for another.
-fn put_off(run: &Run, entry: &Entry, fault: Fault) -> Option<bool> {
+pub(crate) fn put_off(run: &Run, entry: &Entry, fault: Fault) -> Option<bool> {
     if fault != Fault::SignedOut && !fault.passes() {
         return None;
     }
@@ -236,252 +239,5 @@ fn refused(run: &Run, entries: &[Entry]) {
         (many, _) => (format!("{many} conversations were not marked read"), None),
     };
     run.note("read", "Mail could not be changed", &detail, item, true);
-    run.changed();
-}
-
-/// Keeps how far a send has come, if it is still this try's. `false` when the mail was taken back
-/// or Mail has stopped: nothing may then be asked of Gmail.
-fn keep(run: &Run, entry: &Entry) -> bool {
-    run.db(|db| store::advance(db, entry, entry.tries))
-        .unwrap_or_default()
-}
-
-/// Lines up the removal of a draft that will not be sent.
-fn leftover(run: &Run, draft: &str) {
-    if !draft.is_empty() {
-        let _ = run.db(|db| store::queue(db, Kind::DropDraft, draft, &Payload::default(), wall()));
-    }
-}
-
-/// Keeps the Activity entry of a send true: its title, and whether it still offers Undo.
-fn entry_says(run: &Run, entry: &Entry, title: Option<&str>, undoable: bool) {
-    let token = format!("send:{}", entry.target);
-    // The engine may not have finished recording the action that asked for it.
-    for _ in 0..20 {
-        if run.stopped() || !matches!(run.ctx.amend(&token, title, undoable), Ok(false)) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// What the entry of a mail Gmail has says.
-fn gone(entry: &Entry) -> &'static str {
-    if entry.payload.thread.is_empty() {
-        "Sent"
-    } else {
-        "Replied"
-    }
-}
-
-/// Says what became of the AI reply a mail began as, now that Gmail has the mail.
-fn said(run: &Run, entry: &Entry) {
-    if let Some(record) = entry.payload.record {
-        ai::say_fate(run, record, entry.payload.changed);
-    }
-}
-
-/// The mail cannot be sent: it stays, with why, until it is sent again or discarded.
-fn give_up(run: &Run, mut entry: Entry, thread: &str, reason: &str) {
-    entry.state = Phase::Failed;
-    entry.payload.reason = reason.into();
-    if !keep(run, &entry) {
-        return;
-    }
-    entry_says(run, &entry, Some("Tried to send"), false);
-    run.note("send", "Not sent", &entry.payload.about, Some(thread), true);
-    run.changed();
-}
-
-/// A step towards sending did not work: tried again, or given up when refused. `false` when the
-/// mail had been taken back meanwhile.
-fn stumbled(run: &Run, entry: Entry, thread: &str, fault: Fault) -> bool {
-    if let Some(kept) = put_off(run, &entry, fault) {
-        run.changed();
-        kept
-    } else {
-        give_up(run, entry, thread, fault.reason());
-        true
-    }
-}
-
-/// Gmail has it: the copy held until now takes its place, then makes way for Gmail's.
-fn arrived(run: &Run, entry: &Entry, id: &str, thread: &str) {
-    said(run, entry);
-    entry_says(run, entry, Some(gone(entry)), false);
-    let _ = run.db(|db| {
-        let all = db.unchecked_transaction()?;
-        if store::one(&all, id)?.is_some() {
-            all.execute("DELETE FROM mail WHERE id = ?1", [&entry.target])?;
-        } else {
-            all.execute(
-                "UPDATE mail SET id = ?2, thread = ?3 WHERE id = ?1",
-                [&entry.target, id, thread],
-            )?;
-        }
-        if entry.payload.thread.is_empty() {
-            store::alias(&all, &entry.target, thread)?;
-        }
-        store::set_gone(&all, &entry.target, "sent")?;
-        store::remove(&all, entry.id)?;
-        all.commit()
-    });
-    // Without it the mail is shown as it was written until the next check.
-    let _ = sync::refresh(run, thread, run.load_number());
-    run.changed();
-}
-
-/// Makes sure the mail has a draft at Gmail. `false` when the try is over.
-fn drafted(run: &Run, entry: &mut Entry, letter: &Letter, address: String) -> bool {
-    let ours = letter.head.message_id.clone();
-    let shown = letter.thread.clone();
-    let thread = Some(entry.payload.thread.clone()).filter(|t| !t.is_empty());
-    if entry.payload.draft.is_empty() && entry.payload.drafting {
-        // The answer was lost: the draft may be there.
-        match run.service.draft_find(&ours, thread.as_deref()) {
-            Ok(Some((draft, gmail_thread))) => {
-                entry.payload.draft = draft;
-                entry.payload.gmail_thread = gmail_thread;
-                if !keep(run, entry) {
-                    leftover(run, &entry.payload.draft);
-                    return false;
-                }
-            }
-            Ok(None) => {}
-            Err(fault) => {
-                stumbled(run, entry.clone(), &shown, fault);
-                return false;
-            }
-        }
-    }
-    if entry.payload.draft.is_empty() {
-        entry.payload.drafting = true;
-        if !keep(run, entry) {
-            return false;
-        }
-        let from = MailPerson {
-            name: run.service.name(),
-            address,
-        };
-        let raw = match compose::message(&from, letter, &entry.payload) {
-            Ok(raw) => raw,
-            Err(refused) => {
-                give_up(run, entry.clone(), &shown, &refused.message);
-                return false;
-            }
-        };
-        match run.service.draft_create(&raw, thread.as_deref()) {
-            Ok((draft, gmail_thread)) => {
-                entry.payload.draft = draft;
-                entry.payload.gmail_thread = gmail_thread;
-                if !keep(run, entry) {
-                    leftover(run, &entry.payload.draft);
-                    return false;
-                }
-            }
-            Err(fault) => {
-                // Taken back while a draft may have been made: it is looked for and removed.
-                if !stumbled(run, entry.clone(), &shown, fault)
-                    && let Ok(Some((draft, _))) = run.service.draft_find(&ours, thread.as_deref())
-                {
-                    leftover(run, &draft);
-                }
-                return false;
-            }
-        }
-    }
-    true
-}
-
-/// Sends a mail from a draft, which Gmail deletes as it sends it. So a draft that is still there
-/// has not been sent, and one that is gone after a lost answer has: nobody gets a mail twice.
-fn send(run: &Run, entry: &Entry) {
-    let (Some(address), Ok(Some(letter))) = (
-        run.service.address(),
-        run.db(|db| store::one(db, &entry.target)),
-    ) else {
-        let _ = run.db(|db| store::remove(db, entry.id));
-        return;
-    };
-    run.changed();
-    let mut entry = entry.clone();
-    let shown = letter.thread.clone();
-    if !drafted(run, &mut entry, &letter, address) {
-        return;
-    }
-    let lost = entry.payload.unknown;
-    entry.payload.unknown = true;
-    if entry.payload.since == 0 {
-        entry.payload.since = run.now() * 1000;
-    }
-    // The point of no return, in one write: from here it cannot be taken back, and a quit is
-    // taken as a lost answer. If it was taken back before this, nothing is sent.
-    if !keep(run, &entry) {
-        return leftover(run, &entry.payload.draft);
-    }
-    entry_says(run, &entry, None, false);
-    match run.service.draft_send(&entry.payload.draft) {
-        Ok(Some((id, thread))) => arrived(run, &entry, &id, &thread),
-        Ok(None) if lost => {
-            // Sent at the try whose answer was lost. It is looked for, never written again.
-            let gmail_thread = entry.payload.gmail_thread.clone();
-            entry.state = Phase::Sent;
-            said(run, &entry);
-            entry_says(run, &entry, Some(gone(&entry)), false);
-            entry.payload.record = None;
-            let _ = run.db(|db| {
-                let all = db.unchecked_transaction()?;
-                if store::advance(&all, &entry, entry.tries)? {
-                    store::set_gone(&all, &entry.target, "sent")?;
-                    all.execute(
-                        "UPDATE mail SET thread = ?2 WHERE id = ?1",
-                        [&entry.target, &gmail_thread],
-                    )?;
-                    if entry.payload.thread.is_empty() {
-                        store::alias(&all, &entry.target, &gmail_thread)?;
-                    }
-                }
-                all.commit()
-            });
-            let _ = sync::refresh(run, &gmail_thread, run.load_number());
-            run.changed();
-        }
-        Ok(None) => {
-            // Never asked for before, so it was not sent: somebody removed the draft.
-            entry.payload.draft = String::new();
-            entry.payload.drafting = false;
-            entry.payload.unknown = false;
-            give_up(run, entry, &shown, "Gmail no longer had the draft.");
-        }
-        Err(fault) => {
-            // A clear answer says this try sent nothing.
-            if matches!(fault, Fault::Refused(_) | Fault::SignedOut | Fault::ApiOff) {
-                entry.payload.unknown = lost;
-                // Nothing left, and it waits: it can be taken back again.
-                if !lost && !matches!(fault, Fault::Refused(_)) {
-                    entry_says(run, &entry, None, true);
-                }
-            }
-            stumbled(run, entry, &shown, fault);
-        }
-    }
-}
-
-/// Looks again for a mail Gmail took without saying so.
-fn look(run: &Run, entry: &Entry) {
-    let thread = &entry.payload.gmail_thread;
-    // Only a reading that worked says it is not there.
-    let read = sync::refresh(run, thread, run.load_number()).is_ok();
-    let still = read
-        && run
-            .db(store::outbox)
-            .is_ok_and(|all| all.iter().any(|e| e.id == entry.id));
-    // After so long, what Gmail holds is the truth.
-    if still && entry.tries > 8 {
-        let _ = run.db(|db| {
-            db.execute("DELETE FROM mail WHERE id = ?1", [&entry.target])?;
-            store::remove(db, entry.id)
-        });
-    }
     run.changed();
 }

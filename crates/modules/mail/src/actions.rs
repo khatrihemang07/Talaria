@@ -19,7 +19,7 @@ use crate::types::{
     MailConnectInput, MailFileInput, MailIdInput, MailPerson, MailReplyInput, MailSendInput,
     MailWriteReplyInput,
 };
-use crate::{ai, compose, files, parse, views};
+use crate::{ai, compose, files, parse, send, views};
 
 const TEXT_LIMIT: usize = 100_000;
 
@@ -287,9 +287,6 @@ fn hold(run: &Run, id: &str) -> Result<Change, AppError> {
                 None => Taken::Unknown,
             });
         };
-        if entry.state == Phase::Sent {
-            return Ok(Taken::Sent);
-        }
         if entry.payload.unknown && entry.state != Phase::Held {
             return Ok(Taken::TooLate);
         }
@@ -298,9 +295,10 @@ fn hold(run: &Run, id: &str) -> Result<Change, AppError> {
             entry.payload.reason = String::new();
             // The draft made for it must not be left to be sent by hand.
             let draft = std::mem::take(&mut entry.payload.draft);
-            if !draft.is_empty() {
-                entry.payload.drafting = false;
-                store::queue(&all, Kind::DropDraft, &draft, &Payload::default(), wall())?;
+            if let Some(letter) = store::one(&all, id)? {
+                let payload = &entry.payload;
+                let ours = &letter.head.message_id;
+                send::queue_cleanup(&all, ours, &draft, &payload.gmail_thread, payload.stray)?;
             }
             store::update(&all, &entry)?;
         }
@@ -584,10 +582,14 @@ fn discard(run: &Run, id: &str) -> Result<Change, AppError> {
     run.db(|db| {
         let all = db.unchecked_transaction()?;
         store::remove(&all, entry.id)?;
-        let draft = &entry.payload.draft;
-        if !draft.is_empty() {
-            store::queue(&all, Kind::DropDraft, draft, &Payload::default(), wall())?;
-        }
+        let payload = &entry.payload;
+        send::queue_cleanup(
+            &all,
+            &letter.head.message_id,
+            &payload.draft,
+            &payload.gmail_thread,
+            payload.stray,
+        )?;
         store::set_gone(&all, id, "discarded")?;
         all.execute("DELETE FROM mail WHERE id = ?1", [id])?;
         all.commit()

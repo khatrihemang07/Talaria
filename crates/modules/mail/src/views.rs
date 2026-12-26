@@ -14,7 +14,7 @@ use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, files, html, parse};
+use crate::{ai, files, html, parse, send};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -270,7 +270,9 @@ fn delivery(entry: Option<&Entry>, connected: bool) -> MailDelivery {
     };
     let reason = || entry.payload.reason.clone();
     match entry.state {
-        Phase::Sent => MailDelivery::Sent,
+        Phase::Looking => MailDelivery::Queued {
+            reason: "Checking whether this was sent".into(),
+        },
         Phase::Sending => MailDelivery::Sending,
         Phase::Held => MailDelivery::Held,
         Phase::Failed => MailDelivery::Failed { reason: reason() },
@@ -504,22 +506,33 @@ fn not_sent(
     run: &Run,
     threads: &[(String, Vec<Letter>)],
 ) -> Result<Vec<Timed<WaitingItem>>, AppError> {
-    let failed: HashSet<String> = run
+    let failed: HashMap<String, &str> = run
         .db(store::outbox)?
         .into_iter()
         .filter(|e| e.kind == Kind::Send && e.state == Phase::Failed)
-        .map(|e| e.target)
+        .map(|e| {
+            let unsure = e.payload.reason == send::UNSURE;
+            let title = if unsure {
+                "May not have been sent"
+            } else {
+                "Not sent"
+            };
+            (e.target, title)
+        })
         .collect();
     Ok(threads
         .iter()
         .filter_map(|(id, letters)| {
-            let letter = letters.iter().rev().find(|l| failed.contains(&l.id))?;
+            let (letter, title) = letters
+                .iter()
+                .rev()
+                .find_map(|l| Some((l, *failed.get(&l.id)?)))?;
             let to: Vec<_> = letter.head.to.iter().map(name_of).collect();
             Some(Timed {
                 at: moment(run, letter.at),
                 value: WaitingItem {
                     item: ItemRef::new("mail", id.as_str()),
-                    title: "Not sent".into(),
+                    title: title.into(),
                     subtitle: format!("{}, {}", to.join(", "), letter.head.subject),
                     since: since(run, letter.at),
                     action: "Open".into(),

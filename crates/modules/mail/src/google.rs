@@ -461,6 +461,41 @@ impl Service for Google {
         .map(drop)
     }
 
+    fn find_sent(
+        &self,
+        message_id: &str,
+        thread: Option<&str>,
+    ) -> Result<Option<(String, String)>, Fault> {
+        let ours = |m: &Value| {
+            let sent = m["labelIds"]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|l| l == "SENT"));
+            sent && gmail::marked(m, message_id)
+        };
+        if let Some(thread) = thread {
+            let path = format!("threads/{}?format=metadata", percent(thread));
+            let Some(answer) = found(self.0.get(&path))? else {
+                return Ok(None);
+            };
+            let mut messages = answer["messages"].as_array().into_iter().flatten();
+            return Ok(messages.find(|m| ours(m)).map(pair));
+        }
+        // Gmail's search lags, so the newest sent mails are read instead.
+        let answer = self.0.get("messages?labelIds=SENT&maxResults=25")?;
+        for message in answer["messages"].as_array().into_iter().flatten() {
+            let path = format!(
+                "messages/{}?format=metadata",
+                percent(&text(&message["id"]))
+            );
+            if let Some(whole) = found(self.0.get(&path))?
+                && ours(&whole)
+            {
+                return Ok(Some(pair(&whole)));
+            }
+        }
+        Ok(None)
+    }
+
     fn part(&self, message: &str, part: &Part) -> Result<Vec<u8>, Fault> {
         let attachment = part.attachment.as_deref().ok_or(Fault::Refused(404))?;
         match self.attachment(message, attachment) {
