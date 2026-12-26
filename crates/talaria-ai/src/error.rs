@@ -16,6 +16,10 @@ pub(crate) enum Failure {
     KeyMissing,
     Unreachable,
     UnknownModel,
+    /// The tool's own choice of model was refused; none was chosen here.
+    OwnModel,
+    /// Holds the command that updates the tool.
+    OutOfDate(&'static str),
     NothingThere,
     Redirected,
     Rejected,
@@ -54,6 +58,12 @@ impl Failure {
             Self::UnknownModel => {
                 format!("{who} does not know that model. Choose another model in Settings.")
             }
+            Self::OwnModel => format!(
+                "{who} cannot use the model it is set to. Choose a model for this connection in Settings."
+            ),
+            Self::OutOfDate(update) => format!(
+                "{who} is out of date. Update it with `{update}` in Terminal, then try again."
+            ),
             Self::NothingThere => {
                 "There is nothing at that address. Check it ends with the version path, such as /v1."
                     .into()

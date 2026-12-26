@@ -266,6 +266,27 @@ fn an_unknown_model_a_long_prompt_and_no_network_are_told_apart() {
 }
 
 #[test]
+fn a_tool_that_must_be_updated_says_so() {
+    let stream = r#"{"type":"event","event":{"type":"run_error","error":{"name":"TransportError","message":"403 error: This version of Invented is no longer supported. Upgrade to the latest version."}}}
+{"type":"result","subtype":"error","finalText":"","error":"Error: 403 This version of Invented is no longer supported."}"#;
+    let error = failure(AiTool::CommandCode, "cmd", stream, "exit 4");
+    assert_eq!(
+        error.message,
+        "Command Code is out of date. Update it with `cmd update` in Terminal, then try again."
+    );
+}
+
+#[test]
+fn a_tool_whose_own_model_is_refused_asks_for_one_to_be_chosen() {
+    let stream = r#"{"type":"turn.failed","error":{"message":"The 'invented-large' model is not supported with this account."}}"#;
+    let error = failure(AiTool::Codex, "codex", stream, "exit 1");
+    assert_eq!(
+        error.message,
+        "Codex cannot use the model it is set to. Choose a model for this connection in Settings."
+    );
+}
+
+#[test]
 fn any_other_failure_keeps_only_the_exit_code() {
     let error = failure(AiTool::Codex, "codex", "", "echo zebra >&2; exit 7");
     assert!(

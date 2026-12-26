@@ -74,6 +74,14 @@ const fn login(tool: AiTool) -> &'static str {
     }
 }
 
+const fn update(tool: AiTool) -> &'static str {
+    match tool {
+        AiTool::Claude => "claude update",
+        AiTool::Codex => "codex update",
+        AiTool::CommandCode => "cmd update",
+    }
+}
+
 /// The flags that give a tool full access to this computer. Every request has it for now
 /// (docs/adr/0004); this is the one place to change when that is decided again.
 const fn access(tool: AiTool) -> &'static [&'static str] {
@@ -310,6 +318,7 @@ pub(crate) fn run(
             (Failure::SignedOut, Some(file)) => {
                 fail(Failure::TokenRefused(file.to_owned()), details)
             }
+            (Failure::UnknownModel, _) if call.model.is_none() => fail(Failure::OwnModel, details),
             (failure, _) => fail(failure, details),
         }
     })
@@ -356,6 +365,14 @@ fn cause(tool: AiTool, code: Option<i32>, said: &Transcript, stderr: &str) -> Op
         (AiTool::CommandCode, Some(7)) => Some(Failure::ServiceProblem),
         _ => None,
     };
+    // Before anything else: the same words can look like a refused model or sign-in.
+    let old = |text: &str| {
+        let text = text.to_ascii_lowercase();
+        text.contains("version") && text.contains("no longer supported")
+    };
+    if old(&said.errors) || old(stderr) {
+        return Some(Failure::OutOfDate(update(tool)));
+    }
     said.cause
         .clone()
         .or(by_code)
