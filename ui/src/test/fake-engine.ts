@@ -48,10 +48,13 @@ const module = (id: Id): ModuleInfo => ({
   prerequisites: [],
   status: { state: 'on' },
   settings: [],
+  links: [],
 });
 
 export type FakeOptions = {
   modules?: Id[];
+  /** Why Mail could not give Auto Apply codes now, such as being turned off. */
+  noCodes?: string;
   /** What Auto Apply holds, where it differs from the invented jobs. */
   apply?: FakeApply;
   engine?: Partial<EngineInfo>;
@@ -198,6 +201,21 @@ export function fakeEngine(options: FakeOptions = {}) {
       },
     ];
   }
+  const applyInfo = modules.find((m) => m.id === 'apply');
+  if (applyInfo) {
+    applyInfo.settings = [
+      {
+        key: 'mail_codes',
+        label: 'Get sign-up codes from Mail',
+        help: 'A code or link a job site mails you is used to sign up.',
+        group: null,
+        control: { type: 'toggle', default: false },
+      },
+    ];
+    applyInfo.links = [
+      { from: 'mail', setting: 'mail_codes', unavailable: options.noCodes ?? null },
+    ];
+  }
   const moneyInfo = modules.find((m) => m.id === 'money');
   if (moneyInfo) {
     moneyInfo.settings = [
@@ -284,7 +302,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     const also = next ? ` ${next.name} is now the default.` : '';
     return { message: `${gone_.name} removed.${also}`, undo: null };
   }
-  const stored: Record<string, string> = {};
+  const stored: Record<string, string | boolean> = {};
   /** Calls waiting to be let through, by method. */
   const gates: { method: string; open: Promise<void> }[] = [];
   const mail = fakeMail({ ai: !!options.mailAi, ...options.mail });
@@ -413,7 +431,7 @@ export function fakeEngine(options: FakeOptions = {}) {
         };
       case 'module_settings_get':
       case 'module_setting_set': {
-        const q = p as unknown as { key?: string; value?: string };
+        const q = p as unknown as { key?: string; value?: string | boolean };
         if (q.key === 'limit' && !(Number(q.value) > 0)) {
           throw { code: 'validation', message: 'Enter a limit above zero.', details: null };
         }

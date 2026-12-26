@@ -527,6 +527,33 @@ describe('the settings', () => {
     expect(app.box.getByText('No fact matches.')).toBeTruthy();
   });
 
+  const codes = (app: Awaited<ReturnType<typeof settings>>) =>
+    app.box.getByRole('switch', { name: 'Get sign-up codes from Mail' }) as HTMLButtonElement;
+
+  it('has a switch for codes from Mail, off until it is turned on', async () => {
+    const app = await settings();
+    await waitFor(() => expect(codes(app).disabled).toBe(false));
+    expect(codes(app).getAttribute('aria-checked')).toBe('false');
+    expect(
+      app.box.getByText('A code or link a job site mails you is used to sign up.'),
+    ).toBeTruthy();
+    await app.user.click(codes(app));
+    await waitFor(() => expect(codes(app).getAttribute('aria-checked')).toBe('true'));
+    expect(
+      app.engine.calls.filter((c) => c.method === 'module_setting_set').at(-1)?.params,
+    ).toEqual({
+      id: 'apply',
+      key: 'mail_codes',
+      value: true,
+    });
+  });
+
+  it('cannot be turned on while Mail could give nothing, and says why', async () => {
+    const app = await settings({ noCodes: 'Mail is turned off.' });
+    await waitFor(() => expect(app.box.getByText(/Mail is turned off\./)).toBeTruthy());
+    expect(codes(app).disabled).toBe(true);
+  });
+
   it('has no filter for a few facts', async () => {
     const app = await settings();
     expect(app.box.queryByRole('searchbox', { name: 'Filter facts' })).toBeNull();
