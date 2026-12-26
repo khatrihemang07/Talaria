@@ -17,7 +17,7 @@ export type MailConversation = {
 	gmailUrl: string,
 };
 
-export type MailDelivery = { state: "sent" } | { state: "waiting" } | { state: "sending" } | { state: "failed"; reason: string };
+export type MailDelivery = { state: "sent" } | { state: "waiting" } | { state: "sending" } | { state: "queued"; reason: string } | { state: "held" } | { state: "failed"; reason: string };
 
 export type MailFile = {
 	id: string,
@@ -133,7 +133,7 @@ export type Mailbox = {
 	checkedAt: string | null,
 };
 
-export type MailboxState = { state: "disconnected"; reason: string | null } | { state: "connecting" } | { state: "loading"; have: number } | { state: "ready" } | { state: "behind"; reason: string } | { state: "signed_out"; reason: string };
+export type MailboxState = { state: "disconnected"; reason: string | null } | { state: "connecting" } | { state: "loading"; have: number; reason: string | null } | { state: "ready" } | { state: "behind"; reason: string } | { state: "signed_out"; reason: string };
 
 /** `module_query` names, inputs and results. */
 export type MailQueries = {
@@ -161,4 +161,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "6337f1e940af";
+export const CONTRACT = "835016f11685";

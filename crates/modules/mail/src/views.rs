@@ -129,7 +129,7 @@ pub(crate) fn mailbox(run: &Run) -> Result<Mailbox, AppError> {
     } else if loaded {
         MailboxState::Ready
     } else {
-        MailboxState::Loading { have }
+        MailboxState::Loading { have, reason: None }
     };
     Ok(Mailbox {
         address,
