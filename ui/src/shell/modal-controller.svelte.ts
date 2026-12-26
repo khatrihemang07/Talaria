@@ -192,6 +192,7 @@ export class ModalController {
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
       run: (action) => void this.run(action),
+      confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
         return controller.problem;

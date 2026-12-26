@@ -206,6 +206,40 @@ describe('reading a mail', () => {
   });
 });
 
+describe('a mail that tries something', () => {
+  it('shows its plain words if its design cannot be drawn', async () => {
+    const t = mailThread('h1', 'Ivy Lane', 'Designed');
+    t.messages[0]!.html = '<body>x</body>';
+    t.messages[0]!.text = 'The plain words';
+    const app = await inMail({ mail: { threads: [t] } });
+    vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementation(() => {
+      throw new Error('broken');
+    });
+    await open(app, /Designed/);
+    await pane().findByText('The plain words', { selector: '.plain' });
+  });
+
+  it('asks before a link that goes elsewhere than it says', async () => {
+    const outside = vi.spyOn(window, 'open').mockReturnValue(null);
+    const t = mailThread('h1', 'Ivy Lane', 'Designed');
+    t.messages[0]!.html = '<body><a href="https://evil.example/">bank.example</a></body>';
+    const app = await inMail({ mail: { threads: [t] } });
+    await open(app, /Designed/);
+    const root = () => dialog().querySelector<HTMLElement>('.mailframe')!.shadowRoot!;
+    await waitFor(() => expect(root().querySelector('a')).toBeTruthy());
+    fireEvent.click(root().querySelector('a')!);
+    await screen.findByText('This link goes to evil.example');
+    expect(outside).not.toHaveBeenCalled();
+    await settle();
+    await app.user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(outside).toHaveBeenCalledWith(
+      'https://evil.example/',
+      '_blank',
+      'noopener,noreferrer',
+    );
+  });
+});
+
 describe('the list', () => {
   it('asks the engine for each filter and for the next page', async () => {
     const read = mailThread('m2', 'Ben Orr', 'Draft contract');

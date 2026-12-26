@@ -136,6 +136,8 @@ export type BodyHost = {
   draft(key: string): string | undefined;
   setDraft(key: string, value: string | undefined): void;
   run(action: Action): void;
+  /** Ask before doing something that may not be what it seems. */
+  confirm(title: string, text: string, yes: string, run: () => void): void;
   /** Say what just happened, with Undo if it can be taken back. */
   notify(message: string, undo?: () => void): void;
   problem: Problem | null;

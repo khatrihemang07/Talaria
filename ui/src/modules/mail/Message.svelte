@@ -70,9 +70,9 @@
   </button>
   {#if open}
     {#if message.html !== null}
-      <MailBody html={message.html} dark={host.dark} loading={message.images === 'loading'} />
+      <MailBody html={message.html} text={message.text} view={host} loading={message.images === 'loading'} />
     {:else}
-      <PlainText text={message.text} />
+      <PlainText text={message.text} {host} />
     {/if}
     {#if message.images === 'loading'}<p class="sr" role="status">Loading images</p>
     {:else if message.images === 'partly'}<p class="sub">Some images could not be loaded.</p>{/if}
