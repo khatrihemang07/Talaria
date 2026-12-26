@@ -42,6 +42,8 @@ serve: ## Sandbox dev server on 127.0.0.1:47832 (ARGS="--port N --data-dir D --r
 	$(RUN) cargo run -p talaria-sandbox --features serve --bin serve -- $(ARGS)
 
 check-android: ## Check the Rust crates compile for Android
+	@set -e; $(ANDROID_ENV); ndk="$$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"; \
+	export CC_aarch64_linux_android="$$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$$ndk/llvm-ar"; \
 	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-link -p talaria-sandbox
 
 trim: ## Free disk, keeping compiled dependencies
