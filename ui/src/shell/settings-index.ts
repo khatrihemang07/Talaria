@@ -15,9 +15,10 @@ export function corePanes(app: App): Pane[] {
     ...(full
       ? [
           { id: 'engine', name: 'Engine' },
+          { id: 'devices', name: 'Devices' },
           { id: 'privacy', name: 'Privacy and data' },
         ]
-      : []),
+      : [{ id: 'devices', name: 'Devices' }]),
     ...(touch ? [] : [{ id: 'shortcuts', name: 'Shortcuts' }]),
     { id: 'about', name: 'About' },
   ];
@@ -34,6 +35,10 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
     general: [SETTING.menuBar, SETTING.login],
     appearance: [SETTING.theme, SETTING.light, ...(app.figureIds.length ? [SETTING.figures] : [])],
     engine: [SETTING.engine, SETTING.version, SETTING.dataFolder],
+    devices:
+      app.device.role === 'engine' || app.remote
+        ? [SETTING.addDevice, SETTING.browser]
+        : [SETTING.yourMac],
     privacy: [SETTING.dataFolder],
     about: [SETTING.version],
   };

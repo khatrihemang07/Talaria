@@ -62,6 +62,7 @@ describe('a phone with no engine', () => {
     const panes = within(dialog('Settings'));
     expect(panes.getByRole('button', { name: 'Appearance' })).toBeTruthy();
     expect(panes.getByRole('button', { name: 'About' })).toBeTruthy();
+    expect(panes.getByRole('button', { name: 'Devices' })).toBeTruthy();
     for (const name of ['General', 'Shortcuts', 'Engine', 'Privacy and data', 'All modules']) {
       expect(panes.queryByRole('button', { name })).toBeNull();
     }

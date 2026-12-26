@@ -26,3 +26,67 @@
 .pairform {
   width: min(100%, 360px);
 }
+
+/* Devices and the code for a new one. A QR code stays dark on white in both themes. */
+.set.device .l {
+  overflow-wrap: anywhere;
+}
+body.is-phone .set.device,
+body.is-phone .set:has(> .tile) {
+  flex-wrap: nowrap;
+}
+body.is-phone .set:has(> .tile) .l {
+  min-width: 0;
+}
+.confirm.adddlg {
+  width: min(600px, calc(100vw - 32px));
+}
+.codebox {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: center;
+  min-height: 212px;
+  flex-wrap: wrap;
+}
+.codebox.need {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 20px;
+}
+.codetext {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.qr {
+  width: 208px;
+  height: 208px;
+  background: var(--paper);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  flex: none;
+  padding: 4px;
+}
+.qr svg {
+  width: 100%;
+  height: 100%;
+  fill: var(--on-paper);
+  stroke: none;
+}
+.sel {
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.sel.big {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}

@@ -15,6 +15,7 @@ import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
 import { localNow } from './dates';
+import { DevicesController } from './devices.svelte';
 import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
 import { Toasts } from './toast-store.svelte';
@@ -28,6 +29,7 @@ export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => 
   | { kind: 'menu'; label: string; rows: MenuRow[]; anchor: DOMRect | null }
   | { kind: 'confirm'; title: string; text: string; yes: string; run: () => void }
   | { kind: 'shortcuts' }
+  | { kind: 'adddevice' }
 );
 type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back'> : never) : never;
 
@@ -109,6 +111,7 @@ export class App {
 
   readonly toasts = new Toasts();
   readonly modal: ModalController;
+  readonly devices: DevicesController;
   readonly host: boolean;
   /** Unsent text. It outlives the modal. */
   #drafts = new SvelteMap<string, string>();
@@ -129,6 +132,7 @@ export class App {
   ) {
     this.host = options.host ?? false;
     this.modal = new ModalController(this);
+    this.devices = new DevicesController(this);
   }
 
   get mode(): Mode {
@@ -252,6 +256,7 @@ export class App {
       this.lastRead = this.clock = Date.now();
       this.error = null;
       this.loading = false;
+      if (this.devices.watched) void this.devices.load();
       if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
@@ -283,6 +288,10 @@ export class App {
   }
 
   /* ---------- this device ---------- */
+
+  get offlineReason(): string {
+    return this.remote ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
+  }
 
   /** There is nothing to show modules from: not connected, asking to be, or no engine at all. */
   get noEngine(): boolean {
@@ -421,7 +430,7 @@ export class App {
     handled?: (error: unknown) => boolean,
   ): Promise<boolean> {
     if (this.offline) {
-      this.toasts.show(OFFLINE_REASON);
+      this.toasts.show(this.offlineReason);
       return false;
     }
     try {
@@ -564,6 +573,7 @@ export class App {
     this.layers = this.layers.filter((l) => l.id !== layer.id);
     if (layer.kind === 'item') this.modal.closed();
     if (layer.kind === 'settings') this.settingsMark = null;
+    if (layer.kind === 'adddevice') this.devices.closed();
     this.#closing = layer;
     void tick().then(() => {
       this.#closing = null;

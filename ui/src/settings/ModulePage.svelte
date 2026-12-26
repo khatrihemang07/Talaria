@@ -4,7 +4,7 @@
   import Switch from '../lib/design/Switch.svelte';
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
   import { ApiError } from '../lib/client/client';
-  import { messageOf, OFFLINE_REASON, useApp } from '../shell/store.svelte';
+  import { messageOf, useApp } from '../shell/store.svelte';
   import { moduleRow, removeRow } from '../shell/setting-names';
   import { grow } from '../shell/grow';
   import { blocked, prerequisiteLine } from './modules';
@@ -110,7 +110,7 @@
 
 {#if info}
 <div class="pagebody" bind:this={page}>
-  {#if app.offline}<p class="sub" role="status">{OFFLINE_REASON}</p>{/if}
+  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
   <div class="group">
     <Row name={moduleRow(info.name)} help={info.description}>
       {#snippet control()}

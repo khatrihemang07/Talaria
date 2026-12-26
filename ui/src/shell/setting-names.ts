@@ -8,6 +8,9 @@ export const SETTING = {
   engine: 'Engine',
   version: 'Version',
   dataFolder: 'Data folder',
+  addDevice: 'Add a device',
+  browser: 'Browser access',
+  yourMac: 'Your Mac',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;

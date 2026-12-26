@@ -97,6 +97,17 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     key: '⌘,',
     run: () => app.openSettings(),
   });
+  if (!app.noEngine && (app.device.role === 'engine' || app.remote)) {
+    out.push({
+      sec: 'Devices',
+      label: 'Add a device',
+      icon: 'phone',
+      run: () => {
+        app.openSettings('devices');
+        void app.devices.add();
+      },
+    });
+  }
   for (const n of app.newItems) {
     out.push({
       sec: 'New',

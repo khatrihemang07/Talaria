@@ -1,7 +1,7 @@
-import { type App, OFFLINE_REASON } from './store.svelte';
+import type { App } from './store.svelte';
 
 export function newMenu(app: App, anchor: Element | null) {
-  if (app.offline) return app.toasts.show(OFFLINE_REASON);
+  if (app.offline) return app.toasts.show(app.offlineReason);
   app.open({
     kind: 'menu',
     label: 'New',

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../lib/design/Icon.svelte';
   import Segmented from '../lib/design/Segmented.svelte';
-  import { OFFLINE_REASON, useApp } from './store.svelte';
+  import { useApp } from './store.svelte';
   import { longDate } from './dates';
   import type { Box } from './landscape';
   import Landscape from './Landscape.svelte';
@@ -149,7 +149,7 @@
           {#if app.keyHints}<span class="kbd">⌘K</span>{/if}
         </button>
         {#if app.newItems.length}
-          <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? OFFLINE_REASON : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
+          <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? app.offlineReason : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
             <Icon name="plus" /><span>New</span>
           </button>
         {/if}

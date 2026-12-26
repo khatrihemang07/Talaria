@@ -5,6 +5,7 @@
   import type { UiModule } from '../lib/modules/types';
   import Settings from '../settings/Settings.svelte';
   import { App, provideApp } from './store.svelte';
+  import AddDevice from './AddDevice.svelte';
   import Band from './Band.svelte';
   import CommandMenu from './CommandMenu.svelte';
   import { chromeScale, textZoom } from './fit';
@@ -192,6 +193,8 @@
     <Menu {layer} />
   {:else if layer.kind === 'confirm'}
     <Confirm {layer} />
+  {:else if layer.kind === 'adddevice'}
+    <AddDevice {layer} />
   {:else}
     <Shortcuts {layer} />
   {/if}
