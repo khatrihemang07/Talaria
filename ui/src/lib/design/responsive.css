@@ -430,6 +430,10 @@ body.is-phone #tabs {
   max-width: 100%;
 }
 body.is-phone .field,
+body.is-phone .set > select.field {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
 body.is-phone select.field {
   font-size: 16.5px;
 }
@@ -768,10 +772,14 @@ body.is-phone .pagebody {
 }
 body.is-phone .settings .seg {
   display: flex;
+  /* Large text takes a second line rather than being cut. */
+  flex-wrap: wrap;
   align-self: stretch;
 }
 body.is-phone .settings .seg button {
-  flex: 1;
+  flex: 1 0 auto;
+  max-width: 100%;
+  white-space: normal;
   text-align: center;
 }
 body.is-phone .set {

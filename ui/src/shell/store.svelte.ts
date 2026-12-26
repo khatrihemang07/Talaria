@@ -743,6 +743,12 @@ export class App {
       else if (layer.back?.isConnected) layer.back.focus({ preventScroll: true });
       else if (layer.back?.id)
         document.getElementById(layer.back.id)?.focus({ preventScroll: true });
+      // The layout changed under it, and what opened it is no longer there.
+      const now = document.activeElement;
+      if (!this.top && (now === document.body || now?.closest('.dialog')))
+        document
+          .querySelector<HTMLElement>('[data-places] [aria-current="page"]')
+          ?.focus({ preventScroll: true });
     });
   }
 
