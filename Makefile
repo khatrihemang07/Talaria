@@ -9,7 +9,7 @@ FEATURES := --features talaria-sandbox/serve
 # pnpm runs only once the interface project exists.
 UI = if [ -f ui/package.json ]; then $(RUN) pnpm -C ui $(1); fi
 
-.PHONY: help test test-rust test-ui lint lint-rust lint-ui fmt bindings serve check-android trim
+.PHONY: help test test-rust test-ui test-browser lint lint-rust lint-ui fmt bindings serve check-android trim
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -21,6 +21,11 @@ test-rust: ## Rust tests
 
 test-ui: ## Interface tests
 	$(call UI,test)
+
+# TALARIA_REAL_AI=1 also runs whole sessions with the installed claude, which cost money;
+# TALARIA_TRANSCRIPTS=<folder> keeps what they said. TALARIA_TEST_WINDOW=left,top places the window.
+test-browser: ## Auto Apply against its practice pages, in ego-browser
+	$(RUN) cargo test -p talaria-apply -- --ignored --test-threads=1
 
 lint: lint-rust lint-ui ## clippy, rustfmt and the interface checks
 
