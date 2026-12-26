@@ -5,6 +5,8 @@ import {
   type AiConnection,
   type AiDraft,
   type AiFound,
+  type AiRequestRow,
+  type AiUsageView,
   type AiView,
   type BrowserAccess,
   CONTRACT,
@@ -87,6 +89,15 @@ export type FakeAi = {
   choices?: Record<string, AiChoice>;
   /** What an endpoint answers when asked for its models; absent when it cannot be asked. */
   models?: string[];
+  /** What the requests came to; nothing unless said. */
+  usage?: Partial<Record<'month' | 'all', AiUsageView>>;
+  /** The requests made, newest first, listed two at a time. */
+  requests?: AiRequestRow[];
+};
+
+const NO_USAGE: AiUsageView = {
+  total: { requests: 0, failed: 0, tokensIn: null, tokensOut: null, usd: null, noCost: 0 },
+  rows: [],
 };
 
 export const MAC = 'Sam’s MacBook';
@@ -465,6 +476,14 @@ export function fakeEngine(options: FakeOptions = {}) {
         return devicesView();
       case 'ai_view':
         return aiView();
+      case 'ai_usage':
+        return (
+          options.ai?.usage?.[(p as unknown as { period: 'month' | 'all' }).period] ?? NO_USAGE
+        );
+      case 'ai_requests': {
+        const older = (options.ai?.requests ?? []).filter((r) => r.id < Number(p.before ?? 1e9));
+        return { requests: older.slice(0, 2), next: older.length > 2 ? older[1]!.id : null };
+      }
       case 'ai_found':
         return options.ai?.found ?? [];
       case 'ai_models':

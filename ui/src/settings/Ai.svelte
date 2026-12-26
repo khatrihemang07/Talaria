@@ -7,6 +7,7 @@
   import { useApp } from '../shell/store.svelte';
   import AiConnectionCard from './AiConnectionCard.svelte';
   import AiForm from './AiForm.svelte';
+  import AiUsage from './AiUsage.svelte';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
@@ -143,6 +144,7 @@
         {/each}
       </div>
     {/if}
+    <AiUsage mark={mark(SETTING.usage)} />
   {:else if ai.failed}
     <p class="quiet">{ai.failed}</p>
   {:else}

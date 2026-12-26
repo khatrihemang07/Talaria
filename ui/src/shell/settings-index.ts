@@ -40,6 +40,7 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
       SETTING.connections,
       SETTING.addConnection,
       ...(app.modules.length ? [SETTING.moduleAi] : []),
+      SETTING.usage,
     ],
     devices:
       app.device.role === 'engine' || app.isCompanion
