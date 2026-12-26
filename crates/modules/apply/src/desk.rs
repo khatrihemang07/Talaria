@@ -610,9 +610,19 @@ impl Ending<'_> {
                 run::fault(self.db, self.memory, self.job, why, self.now)?;
                 Ok(Ruling::Over)
             }
-            S::Questions | S::Review | S::Captcha | S::Closed | S::AlreadyApplied => {
+            S::Closed => {
+                // Why it counts as closed, among what was tried.
+                let text = scrubbed(why, &[]);
+                if !text.trim().is_empty() {
+                    let step = Event::Step {
+                        text,
+                        trouble: false,
+                    };
+                    store::add(self.db, self.job.id, self.now, &step)?;
+                }
                 self.stop(kind)
             }
+            S::Questions | S::Review | S::Captcha | S::AlreadyApplied => self.stop(kind),
         }
     }
 }
