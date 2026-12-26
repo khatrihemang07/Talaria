@@ -1,0 +1,528 @@
+//! What the user asks for. Everything is kept and shown at once; the mailbox is told later.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+use ring::rand::{SecureRandom, SystemRandom};
+use serde_json::Value;
+use talaria_core::api::read;
+use talaria_core::{AppError, Change, ErrorCode, ItemRef};
+
+use crate::fetch::{self, Job};
+use crate::run::{Run, wall};
+use crate::service::{Body, Head, Letter, Part, SignIn};
+use crate::store::{self, Entry, Payload};
+use crate::types::{
+    MailConnectInput, MailFileInput, MailIdInput, MailPerson, MailReplyInput, MailSendInput,
+    MailWriteReplyInput,
+};
+use crate::{ai, compose, files, views};
+
+const TEXT_LIMIT: usize = 100_000;
+
+pub(crate) fn change(message: &str, title: &str, detail: String) -> Change {
+    Change {
+        message: message.into(),
+        undo: None,
+        title: title.into(),
+        detail,
+        item: None,
+    }
+}
+
+/// The same, about a conversation.
+pub(crate) fn about(message: &str, title: &str, detail: String, thread: &str) -> Change {
+    Change {
+        item: Some(ItemRef::new("mail", thread)),
+        ..change(message, title, detail)
+    }
+}
+
+pub(crate) fn random() -> Result<String, AppError> {
+    let mut bytes = [0; 16];
+    SystemRandom::new().fill(&mut bytes).map_err(|_| {
+        AppError::new(ErrorCode::Internal, "Mail could not make a random number.")
+    })?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn gone() -> AppError {
+    AppError::not_found("That conversation is not here any more.")
+}
+
+fn thread(run: &Run, id: &str) -> Result<Vec<Letter>, AppError> {
+    let letters = run.db(|db| store::thread(db, id))?;
+    if letters.is_empty() {
+        Err(gone())
+    } else {
+        Ok(letters)
+    }
+}
+
+/// The account, when there is mail to act on.
+fn account(run: &Run) -> Result<String, AppError> {
+    run.known_address().ok_or_else(|| {
+        AppError::new(ErrorCode::Prerequisite, "Connect a Google account first.")
+    })
+}
+
+/// The account, when it can send.
+fn sender(run: &Run) -> Result<String, AppError> {
+    let address = account(run)?;
+    if run.connected() {
+        Ok(address)
+    } else {
+        Err(AppError::new(
+            ErrorCode::Prerequisite,
+            "Connect Google again to send.",
+        ))
+    }
+}
+
+pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
+    let changed = match name {
+        "opened" => opened(run, &read::<MailIdInput>(value)?.id),
+        "archive" => file_away(run, &read::<MailIdInput>(value)?.id, false),
+        "to_inbox" => file_away(run, &read::<MailIdInput>(value)?.id, true),
+        "reply" => reply(run, read(value)?),
+        "send" => send(run, read(value)?),
+        "send_again" => send_again(run, &read::<MailIdInput>(value)?.id),
+        "discard_unsent" => discard(run, &read::<MailIdInput>(value)?.id),
+        "write_reply" => ai::write(run, read::<MailWriteReplyInput>(value)?),
+        "stop_writing" => ai::stop(run, &read::<MailIdInput>(value)?.id),
+        "file_get" => file(run, read(value)?, false),
+        "file_save" => file(run, read(value)?, true),
+        "check_now" => {
+            account(run)?;
+            run.memory(|m| m.check_now = true)?;
+            Ok(change("Checking for mail.", "Check for mail", String::new()))
+        }
+        "connect" => connect(run, &read::<MailConnectInput>(value)?.client),
+        "connect_cancel" => {
+            if let Some(cancel) = run.memory(|m| m.connecting.take())? {
+                cancel.store(true, Ordering::SeqCst);
+            }
+            Ok(change("Stopped connecting.", "Stopped connecting", String::new()))
+        }
+        _ => Err(AppError::not_found(format!("Mail cannot {name}."))),
+    };
+    run.ring();
+    changed
+}
+
+/// Marks a conversation read and begins fetching its images.
+fn opened(run: &Run, id: &str) -> Result<Change, AppError> {
+    let letters = thread(run, id)?;
+    let me = run.known_address().unwrap_or_default();
+    let payload = Payload {
+        about: views::about(&letters, &me),
+        thread: id.into(),
+        ..Payload::default()
+    };
+    let due = wall() + i64::try_from(run.setup.pace.read.as_millis()).unwrap_or(0);
+    run.with(|db, memory| {
+        for letter in &letters {
+            let mut read = letter.clone();
+            if read.has("UNREAD") {
+                read.labels.retain(|l| l != "UNREAD");
+                store::set_labels(db, &read)?;
+                store::queue(db, "read", &letter.id, &payload, due)?;
+            }
+            // Those that failed are tried again.
+            db.execute("DELETE FROM image WHERE mail = ?1 AND data IS NULL", [&letter.id])?;
+            let held: i64 = db.query_row(
+                "SELECT COUNT(*) FROM image WHERE mail = ?1",
+                [&letter.id],
+                |r| r.get(0),
+            )?;
+            if usize::try_from(held).unwrap_or(0) < fetch::wanted(letter).len() {
+                fetch::queue(memory, Job::Images(letter.id.clone()));
+            }
+        }
+        Ok(())
+    })?;
+    Ok(about("", "Opened", payload.about, id))
+}
+
+/// Shows a conversation in or out of the inbox, and lines the same up for the mailbox.
+fn move_thread(run: &Run, id: &str, to_inbox: bool, payload: &Payload) -> Result<(), AppError> {
+    let (kind, opposite) = if to_inbox {
+        ("to_inbox", "archive")
+    } else {
+        ("archive", "to_inbox")
+    };
+    run.db(|db| {
+        store::label(db, id, "INBOX", to_inbox)?;
+        let pending = store::outbox(db)?
+            .into_iter()
+            .find(|e| e.kind == opposite && e.target == id && e.tries == 0 && e.state == "queued");
+        match pending {
+            // Never made there, so there is nothing to take back.
+            Some(entry) => store::remove(db, entry.id),
+            None => store::queue(db, kind, id, payload, wall()),
+        }
+    })
+}
+
+fn file_away(run: &Run, id: &str, to_inbox: bool) -> Result<Change, AppError> {
+    let me = account(run)?;
+    let letters = thread(run, id)?;
+    if id.starts_with("local-") {
+        return Err(AppError::validation("That mail has not been sent yet."));
+    }
+    if letters.iter().any(|l| l.has("INBOX")) == to_inbox {
+        return Err(AppError::validation(if to_inbox {
+            "That is in the inbox already."
+        } else {
+            "That is archived already."
+        }));
+    }
+    let detail = views::about(&letters, &me);
+    let payload = Payload {
+        about: detail.clone(),
+        thread: id.into(),
+        ..Payload::default()
+    };
+    move_thread(run, id, to_inbox, &payload)?;
+    let subject = letters.first().map(|l| l.head.subject.as_str());
+    let subject = subject.unwrap_or_default();
+    let (message, title, token) = if to_inbox {
+        (
+            format!("Moved “{subject}” to the inbox."),
+            "Moved to inbox",
+            format!("inbox:{id}"),
+        )
+    } else {
+        ai::dropped(run, id)?;
+        (
+            format!("Archived “{subject}”."),
+            "Archived",
+            format!("archive:{id}"),
+        )
+    };
+    Ok(Change {
+        undo: Some(token),
+        ..about(&message, title, detail, id)
+    })
+}
+
+pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
+    let late = || AppError::not_found("That can no longer be undone.");
+    let (kind, id) = token.split_once(':').ok_or_else(late)?;
+    let undone = match kind {
+        "archive" | "inbox" => {
+            let letters = thread(run, id)?;
+            let me = run.known_address().unwrap_or_default();
+            let payload = Payload {
+                about: views::about(&letters, &me),
+                thread: id.into(),
+                ..Payload::default()
+            };
+            move_thread(run, id, kind == "archive", &payload)?;
+            about("Undone.", "Undone", payload.about, id)
+        }
+        "send" => {
+            // Taken back only while nothing has been tried: the same lock marks it as going.
+            let taken = run.db(|db| {
+                let entry = store::outbox(db)?.into_iter().find(|e| {
+                    e.kind == "send" && e.target == id && e.state == "queued" && e.tries == 0
+                });
+                let Some(entry) = entry else {
+                    return Ok(false);
+                };
+                store::remove(db, entry.id)?;
+                db.execute("DELETE FROM mail WHERE id = ?1", [id])?;
+                Ok(true)
+            })?;
+            if !taken {
+                return Err(AppError::not_found("That has already been sent."));
+            }
+            change("Not sent.", "Undone", String::new())
+        }
+        _ => return Err(late()),
+    };
+    run.ring();
+    Ok(undone)
+}
+
+/// A new mail of the user's, held until it is sent.
+struct Outgoing {
+    thread: Option<String>,
+    subject: String,
+    text: String,
+    to: Vec<MailPerson>,
+    cc: Vec<MailPerson>,
+    in_reply_to: String,
+    references: String,
+}
+
+/// Keeps a mail and lines it up to be sent once the time to take it back has passed.
+fn queue(run: &Run, address: &str, mail: Outgoing) -> Result<(String, String, String), AppError> {
+    let id = format!("local-{}", random()?);
+    let thread = mail.thread.clone().unwrap_or_else(|| id.clone());
+    let names = mail.to.iter().map(views::name_of).collect::<Vec<_>>().join(", ");
+    let detail = format!("{names}, {}", mail.subject);
+    let letter = Letter {
+        id: id.clone(),
+        thread: thread.clone(),
+        at: run.now() * 1000,
+        labels: vec!["SENT".into()],
+        head: Head {
+            from: MailPerson {
+                name: String::new(),
+                address: address.into(),
+            },
+            to: mail.to.clone(),
+            cc: mail.cc.clone(),
+            subject: mail.subject,
+            snippet: snippet(&mail.text),
+            message_id: format!("<{}@talaria.mail>", random()?),
+            references: mail.references,
+            ..Head::default()
+        },
+        body: Body {
+            text: mail.text,
+            html: None,
+        },
+    };
+    let payload = Payload {
+        about: detail.clone(),
+        thread: mail.thread.unwrap_or_default(),
+        to: mail.to,
+        cc: mail.cc,
+        in_reply_to: mail.in_reply_to,
+        reason: String::new(),
+    };
+    let due = wall() + i64::try_from(run.setup.pace.send.as_millis()).unwrap_or(0);
+    run.db(|db| {
+        let all = db.unchecked_transaction()?;
+        store::put(&all, &letter, 0)?;
+        store::queue(&all, "send", &id, &payload, due)?;
+        all.commit()
+    })?;
+    Ok((id, thread, detail))
+}
+
+pub(crate) fn snippet(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(160)
+        .collect()
+}
+
+fn body(text: &str, empty: &str) -> Result<String, AppError> {
+    if text.trim().is_empty() {
+        return Err(AppError::validation(empty));
+    }
+    if text.chars().count() > TEXT_LIMIT {
+        return Err(AppError::validation("That is too long to send."));
+    }
+    Ok(text.replace("\r\n", "\n"))
+}
+
+fn sending(people: &[MailPerson]) -> String {
+    let names: Vec<_> = people.iter().map(views::name_of).collect();
+    format!("Sending to {}.", names.join(", "))
+}
+
+fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
+    let MailReplyInput {
+        id,
+        text,
+        all,
+        written,
+    } = input;
+    let text = body(&text, "Write a reply before sending.")?;
+    let me = sender(run)?;
+    let letters = thread(run, &id)?;
+    let last = letters.iter().rev().find(|l| !l.id.starts_with("local-"));
+    let Some(last) = last else {
+        return Err(AppError::validation("That mail has not been sent yet."));
+    };
+    let (one, everyone) = views::recipients(&letters, &me);
+    let to = if all { everyone } else { one };
+    if to.is_empty() {
+        return Err(AppError::validation("There is nobody to reply to."));
+    }
+    let first = letters.first().map(|l| l.head.subject.as_str());
+    let first = compose::one_line(first.unwrap_or_default());
+    let answered = first.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:"));
+    let subject = if answered { first } else { format!("Re: {first}") };
+    let references = format!("{} {}", last.head.references, last.head.message_id);
+    // The newest twenty are enough to keep it in its conversation.
+    let mut references: Vec<_> = references.split_whitespace().rev().take(20).collect();
+    references.reverse();
+    let (message, detail_about) = (sending(&to), views::about(&letters, &me));
+    let mail = Outgoing {
+        thread: Some(id.clone()),
+        subject,
+        text: text.clone(),
+        to,
+        cc: Vec::new(),
+        in_reply_to: last.head.message_id.clone(),
+        references: references.join(" "),
+    };
+    let (local, ..) = queue(run, &me, mail)?;
+    ai::sent(run, &id, written, &text)?;
+    Ok(Change {
+        undo: Some(format!("send:{local}")),
+        ..about(&message, "Replied", detail_about, &id)
+    })
+}
+
+fn send(run: &Run, input: MailSendInput) -> Result<Change, AppError> {
+    let MailSendInput {
+        to,
+        subject,
+        body: text,
+    } = input;
+    let to = compose::recipients(&to)?;
+    let text = body(&text, "The message is empty.")?;
+    let me = sender(run)?;
+    let message = sending(&to);
+    let mail = Outgoing {
+        thread: None,
+        subject: compose::one_line(&subject).chars().take(500).collect(),
+        text,
+        to,
+        cc: Vec::new(),
+        in_reply_to: String::new(),
+        references: String::new(),
+    };
+    let (local, thread, detail) = queue(run, &me, mail)?;
+    Ok(Change {
+        undo: Some(format!("send:{local}")),
+        ..about(&message, "Sent", detail, &thread)
+    })
+}
+
+/// The outbox entry of a mail that could not be sent.
+fn unsent(run: &Run, mail: &str) -> Result<(Entry, Letter), AppError> {
+    let entry = run
+        .db(store::outbox)?
+        .into_iter()
+        .find(|e| e.kind == "send" && e.target == mail && e.state == "failed");
+    let letter = run.db(|db| store::one(db, mail))?;
+    entry
+        .zip(letter)
+        .ok_or_else(|| AppError::not_found("That mail is not waiting to be sent."))
+}
+
+fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
+    sender(run)?;
+    let (mut entry, letter) = unsent(run, id)?;
+    entry.state = "queued".into();
+    entry.due = wall();
+    entry.payload.reason = String::new();
+    run.db(|db| store::update(db, &entry))?;
+    let title = if entry.payload.thread.is_empty() {
+        "Sent"
+    } else {
+        "Replied"
+    };
+    Ok(about(
+        &sending(&entry.payload.to),
+        title,
+        entry.payload.about,
+        &letter.thread,
+    ))
+}
+
+fn discard(run: &Run, id: &str) -> Result<Change, AppError> {
+    let (entry, letter) = unsent(run, id)?;
+    run.db(|db| {
+        store::remove(db, entry.id)?;
+        db.execute("DELETE FROM mail WHERE id = ?1", [id])
+    })?;
+    Ok(about(
+        "Discarded.",
+        "Discarded an unsent mail",
+        entry.payload.about,
+        &letter.thread,
+    ))
+}
+
+fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError> {
+    let MailFileInput { message, file } = input;
+    let letter = run.db(|db| store::one(db, &message))?;
+    let part: Option<(Part, String)> = letter.and_then(|l| {
+        let part = l.head.files.into_iter().find(|p| p.id == file)?;
+        Some((part, l.thread))
+    });
+    let (part, thread) = part.ok_or_else(|| AppError::not_found("That file is not here."))?;
+    let name = files::clean_name(&part.name);
+    let held = std::fs::read(files::held(run.ctx.data_dir(), &message, &file)).ok();
+    run.db(|db| {
+        db.execute(
+            "DELETE FROM file WHERE mail = ?1 AND part = ?2 AND failed IS NOT NULL",
+            (&message, &file),
+        )
+    })?;
+    if !save {
+        if held.is_none() && part.data.is_none() {
+            run.memory(|m| fetch::queue(m, Job::Get(message, file)))?;
+        }
+        return Ok(about("", "Fetched a file", name, &thread));
+    }
+    let text = if let Some(bytes) = held {
+        let saved = fetch::keep(run, &message, &part, &bytes)?;
+        format!("Saved {saved} to Documents/Talaria.")
+    } else {
+        run.memory(|m| fetch::queue(m, Job::Save(message, file)))?;
+        format!("Saving {name} to Documents/Talaria.")
+    };
+    Ok(about(&text, "Saved a file", name, &thread))
+}
+
+fn connect(run: &Arc<Run>, client: &str) -> Result<Change, AppError> {
+    let known = run.known_address();
+    let sign_in = run.service.clone().sign_in(client, known)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(old) = run.memory(|m| m.connecting.replace(cancel.clone()))? {
+        old.store(true, Ordering::SeqCst);
+    }
+    let waiting = run.clone();
+    thread::Builder::new()
+        .name("talaria-mail-connect".into())
+        .spawn(move || finish(&waiting, sign_in, &cancel))
+        .map_err(|e| AppError::io("Signing in could not be started.", e))?;
+    Ok(change(
+        "Finish connecting in the browser.",
+        "Connecting",
+        String::new(),
+    ))
+}
+
+/// What becomes of a sign-in, on its own thread.
+fn finish(run: &Run, sign_in: SignIn, cancel: &Arc<AtomicBool>) {
+    let result = sign_in(cancel);
+    let current = run.memory(|m| {
+        let current = m.connecting.as_ref().is_some_and(|c| Arc::ptr_eq(c, cancel));
+        if current {
+            m.connecting = None;
+        }
+        current
+    });
+    if !matches!(current, Ok(true)) {
+        return;
+    }
+    match result {
+        Ok(address) => {
+            let _ = run.set_meta("address", Some(&address));
+            let _ = run.set_meta("signed_out", None);
+            let _ = run.memory(|m| m.check_now = true);
+            run.note("action", "Connected", &address, None, false);
+            run.ring();
+        }
+        Err(Some(reason)) => {
+            if matches!(run.meta("signed_out"), Ok(Some(_))) {
+                let _ = run.set_meta("signed_out", Some(&reason));
+            }
+        }
+        Err(None) => {}
+    }
+    run.changed();
+}
