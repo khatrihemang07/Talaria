@@ -331,13 +331,24 @@ impl Engine {
             return Ok(false);
         }
         let generation = runs.generation(id);
+        // Only to answer, as modules ask of text from others. Command Code cannot be held to that,
+        // and here it is asked nothing but Talaria's own words, in an empty folder of Talaria's.
+        let access = match target {
+            AiTarget::Tool {
+                tool: AiTool::CommandCode,
+                ..
+            } => AiAccess::Full,
+            _ => AiAccess::Answer,
+        };
         let mut request = AiRequest::new(
-            AiAccess::Answer,
+            access,
             "connection_test",
             "You are checking that a connection works.",
             "Reply with the single word: ready",
         );
-        request.folder = Some(Hub::test_folder(self.data_dir()));
+        if access == AiAccess::Full {
+            request.folder = Some(Hub::test_folder(self.data_dir()));
+        }
         request.time_limit = TEST_LIMIT;
         let job = Job {
             module: None,

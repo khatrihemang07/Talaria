@@ -76,7 +76,7 @@ Connections, the default and each module's choice belong to the engine and live 
 
 A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests run at a time, and turning a module off stops its own.
 
-Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Command-line tools run with full access: read ADR 0004 before giving one text written by someone else.
+Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Every request says what the AI may do (`AiAccess`, ADR 0005). `Full` runs a command-line tool with every permission prompt off, in the module's folder. `Answer` gives it no tools and an empty folder of its own, and a tool that cannot be held to that is refused. Use `Answer` for text written by someone else. `access` in `crates/talaria-ai/src/tools.rs` is the one place that says how, and `tests/access.rs` there checks it against the installed tools.
 
 ## Platforms
 

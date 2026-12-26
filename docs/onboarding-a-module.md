@@ -12,7 +12,7 @@ Settle these in a discussion and record the answers in the module's own document
 | What does it need: an account, a file, AI, another device? | These become its prerequisites. |
 | What does it store, where, and for how long? | Mail and money are private. State what never leaves the Mac. |
 | Where do secrets go? | Never in settings, logs or the repository. |
-| Does it use AI? On whose text, and what may the AI do? | Tools run with full access today (ADR 0004). Decide this before any real text reaches one. |
+| Does it use AI? On whose text, and what may the AI do? | Choose `Answer` (no tools) or `Full` (everything you can do on the Mac) for each request (ADR 0005). Text written by someone else gets `Answer`. |
 | What does it do by itself, and how often? | Talaria is meant to be mostly automatic. |
 | When may it stop and wait for the user? | A waiting item is only for something it cannot settle itself. |
 | What reaches other people or moves money? What limits apply? | Mistakes there cannot be undone. |

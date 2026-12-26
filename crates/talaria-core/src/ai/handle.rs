@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::hub::{Hub, Job, Runs};
-use super::runner::{AiAnswer, AiFate, AiRequest, AiStop};
+use super::runner::{AiAccess, AiAnswer, AiFate, AiRequest, AiStop};
 use super::store::{Book, Saved};
 use super::types::AiTarget;
 use crate::AppError;
@@ -54,7 +54,18 @@ impl Ai {
         mut request: AiRequest,
         done: impl FnOnce(Result<AiAnswer, AppError>) + Send + 'static,
     ) -> Result<AiStop, AppError> {
-        request.folder.get_or_insert_with(|| self.folder.clone());
+        match request.access {
+            AiAccess::Full => {
+                request.folder.get_or_insert_with(|| self.folder.clone());
+            }
+            // A module's folder holds mail and secrets: the runner makes an empty one instead.
+            AiAccess::Answer if request.folder.is_some() => {
+                return Err(AppError::validation(
+                    "A request that may only answer cannot name a folder.",
+                ));
+            }
+            AiAccess::Answer => {}
+        }
         let mut runs = self.hub.runs();
         let (connection, target) = self.resolve(&runs)?;
         let generation = runs.generation(&connection);

@@ -1,13 +1,14 @@
 //! The three command-line tools: how each is called, asked whether it is signed in, and read.
 
 use std::ffi::OsString;
+use std::fs::Permissions;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
-use talaria_core::{AiAnswer, AiFound, AiRequest, AiStop, AiTool, AppError};
+use talaria_core::{AiAccess, AiAnswer, AiFound, AiRequest, AiStop, AiTool, AppError};
 
 use crate::Config;
 use crate::error::Failure;
@@ -82,14 +83,91 @@ const fn update(tool: AiTool) -> &'static str {
     }
 }
 
-/// The flags that give a tool full access to this computer. Every request has it for now
-/// (docs/adr/0004); this is the one place to change when that is decided again.
-const fn access(tool: AiTool) -> &'static [&'static str] {
-    match tool {
-        AiTool::Claude => &["--permission-mode", "bypassPermissions"],
-        AiTool::Codex => &["--dangerously-bypass-approvals-and-sandbox"],
-        AiTool::CommandCode => &["--yolo"],
+/// The flags that decide what a tool may do, for each level a module can ask for
+/// (docs/adr/0005). This is the one place to change.
+///
+/// What [`AiAccess::Answer`] gives each tool was checked against the real programs with
+/// `tests/access.rs`: run it again when one of them changes.
+const fn access(tool: AiTool, level: AiAccess) -> &'static [&'static str] {
+    match (tool, level) {
+        (AiTool::Claude, AiAccess::Full) => &["--permission-mode", "bypassPermissions"],
+        // Not `--bare`, which skips the keychain and with it the sign-in.
+        (AiTool::Claude, AiAccess::Answer) => &[
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--safe-mode",
+            "--disable-slash-commands",
+            "--no-chrome",
+            "--permission-mode",
+            "dontAsk",
+        ],
+        (AiTool::Codex, AiAccess::Full) => &["--dangerously-bypass-approvals-and-sandbox"],
+        // The sandbox still lets commands read any file, so there must be no commands either.
+        (AiTool::Codex, AiAccess::Answer) => &[
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "web_search=\"disabled\"",
+            "-c",
+            "features.shell_tool=false",
+            "-c",
+            "features.unified_exec=false",
+            "-c",
+            "features.view_image=false",
+            "-c",
+            "features.apps=false",
+            "-c",
+            "features.plugins=false",
+            "-c",
+            "features.hooks=false",
+            "-c",
+            "features.multi_agent=false",
+            "-c",
+            "features.browser_use=false",
+            "-c",
+            "features.browser_use_external=false",
+            "-c",
+            "features.in_app_browser=false",
+            "-c",
+            "features.computer_use=false",
+            "-c",
+            "features.image_generation=false",
+            "-c",
+            "features.code_mode_host=false",
+        ],
+        (AiTool::CommandCode, AiAccess::Full) => &["--yolo"],
+        (AiTool::CommandCode, AiAccess::Answer) => &["--no-skills", "--safe-mode"],
     }
+}
+
+/// Claude reads a file named as `@path` in what it is given, with no tool taking part. These switch
+/// that off; [`without_mentions`] does not rely on them.
+const NO_MENTIONS: [&str; 2] = [
+    "CLAUDE_CODE_DISABLE_ATTACHMENTS",
+    "CLAUDE_CODE_DISABLE_FILE_MENTIONS",
+];
+
+/// `text` with a word joiner, which cannot be seen, after each `@` that could start a mention: no
+/// file has a name that begins with it. Addresses such as `ada@example.com` are left alone.
+fn without_mentions(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    let mut before = None::<char>;
+    for letter in text.chars() {
+        safe.push(letter);
+        if letter == '@' && !before.is_some_and(char::is_alphanumeric) {
+            safe.push('\u{2060}');
+        }
+        before = Some(letter);
+    }
+    safe
+}
+
+/// Whether a tool can be held to answering. Command Code always lets itself read files.
+const fn can_only_answer(tool: AiTool) -> bool {
+    !matches!(tool, AiTool::CommandCode)
 }
 
 fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
@@ -172,6 +250,14 @@ fn private_file(content: &str) -> std::io::Result<tempfile::NamedTempFile> {
     Ok(file)
 }
 
+/// A folder only the user can open, removed when this is dropped.
+fn empty_folder() -> std::io::Result<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .prefix("talaria-ai-")
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+}
+
 /// How a tool is started for one request.
 struct Invocation {
     args: Vec<OsString>,
@@ -203,7 +289,7 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
     };
     let mut args: Vec<OsString> = flags
         .iter()
-        .chain(access(call.tool))
+        .chain(access(call.tool, request.access))
         .map(Into::into)
         .collect();
     if let Some(model) = &call.model {
@@ -245,11 +331,11 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
     }
     input.push(request.prompt.clone());
     input.retain(|part| !part.is_empty());
-    Ok(Invocation {
-        args,
-        input: input.join("\n\n"),
-        files,
-    })
+    let mut input = input.join("\n\n");
+    if call.tool == AiTool::Claude && request.access == AiAccess::Answer {
+        input = without_mentions(&input);
+    }
+    Ok(Invocation { args, input, files })
 }
 
 pub(crate) fn run(
@@ -261,12 +347,26 @@ pub(crate) fn run(
     let fail = |failure: Failure, details| failure.error(name(tool), login(tool), details);
     let request = call.request;
     let deadline = Instant::now() + request.time_limit;
+    if request.access == AiAccess::Answer && !can_only_answer(tool) {
+        return Err(fail(Failure::CannotOnlyAnswer, None));
+    }
     let program = find(path, tool).ok_or_else(|| fail(Failure::NotInstalled, None))?;
-    let folder = request.folder.clone().unwrap_or_else(std::env::temp_dir);
+    // To only answer, a tool gets an empty folder of its own, never one that holds anything.
+    let empty = match request.access {
+        AiAccess::Answer => Some(empty_folder().map_err(|_| fail(Failure::Folder, None))?),
+        AiAccess::Full => None,
+    };
+    let folder = match &empty {
+        Some(empty) => empty.path().to_owned(),
+        None => request.folder.clone().unwrap_or_else(std::env::temp_dir),
+    };
     if !folder.is_dir() {
         return Err(fail(Failure::Folder, None));
     }
     let mut env = environment(config, path);
+    if tool == AiTool::Claude && request.access == AiAccess::Answer {
+        env.extend(NO_MENTIONS.map(|name| (name.into(), "1".into())));
+    }
     let token_file = call.token_file.filter(|_| tool == AiTool::Claude);
     if let Some(file) = token_file {
         let token = read_token(file, &config.home)

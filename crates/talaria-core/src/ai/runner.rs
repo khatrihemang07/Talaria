@@ -76,7 +76,8 @@ pub struct AiRequest {
     pub prompt: String,
     /// A JSON schema the answer must follow. The answer then has a `value`.
     pub schema: Option<Value>,
-    /// The folder a command-line tool works in; the module's own when absent.
+    /// The folder a command-line tool works in; the module's own when absent. Only with
+    /// [`AiAccess::Full`]: to only answer, a tool gets an empty folder of its own.
     pub folder: Option<PathBuf>,
     /// How long it may take.
     pub time_limit: Duration,
@@ -174,7 +175,8 @@ pub trait AiRunner: Send + Sync {
     fn set_key(&self, connection: &str, key: Option<&str>) -> Result<(), AppError>;
 
     /// Asks and waits for the whole answer. `connection` is the id its key is saved under.
-    /// `request.folder` is always set and exists. Returns soon after `stop` is asked for or the
+    /// With [`AiAccess::Full`], `request.folder` is set and exists; with [`AiAccess::Answer`] it is
+    /// absent, and a tool that cannot be held to answering is refused with `Prerequisite`. Returns soon after `stop` is asked for or the
     /// time limit passes, leaving nothing running.
     fn run(
         &self,

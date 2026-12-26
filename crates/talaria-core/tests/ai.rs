@@ -832,8 +832,8 @@ fn asking_returns_at_once_and_holds_nothing_up() {
     let run = w.started();
     assert_eq!(run.connection, id);
     assert_eq!(run.request.prompt, "A reply.");
-    let folder = w.dir.path().join("modules").join("writer");
-    assert_eq!(run.request.folder.as_deref(), Some(folder.as_path()));
+    // To only answer, the runner gives it an empty folder of its own.
+    assert_eq!(run.request.folder, None);
 
     w.call("home", Value::Null);
     let query = json!({"module": "writer", "name": "any", "input": null});
@@ -854,7 +854,7 @@ fn asking_returns_at_once_and_holds_nothing_up() {
 fn a_named_folder_is_created() {
     let (w, _) = World::writing();
     let folder = w.dir.path().join("made").join("here");
-    let mut request = AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "A reply.");
+    let mut request = AiRequest::new(talaria_core::AiAccess::Full, "test", "Write.", "A reply.");
     request.folder = Some(folder.clone());
     w.ctx().ai().ask(request, drop).unwrap();
     assert_eq!(w.started().request.folder, Some(folder.clone()));
@@ -1044,9 +1044,8 @@ fn a_test_runs_on_its_own_and_only_once() {
     w.nothing_starts();
     assert_eq!(run.request.prompt, "Reply with the single word: ready");
     assert_eq!(run.request.time_limit, Duration::from_mins(1));
-    let folder = w.dir.path().join("ai").join("work");
-    assert_eq!(run.request.folder.as_deref(), Some(folder.as_path()));
-    assert!(folder.is_dir());
+    assert_eq!(run.request.access, talaria_core::AiAccess::Answer);
+    assert_eq!(run.request.folder, None);
     assert!(matches!(run.target, AiTarget::Endpoint { .. }));
 
     w.changes.try_iter().for_each(drop);
@@ -1108,4 +1107,52 @@ fn found_tools_come_from_the_host() {
         w.call("ai_found", Value::Null),
         json!([{"tool": "codex", "signedIn": true}])
     );
+}
+
+#[test]
+fn full_access_works_in_the_modules_folder() {
+    let (w, _) = World::writing();
+    let request = AiRequest::new(talaria_core::AiAccess::Full, "test", "Write.", "A reply.");
+    w.ctx().ai().ask(request, drop).unwrap();
+    let folder = w.dir.path().join("modules").join("writer");
+    assert_eq!(w.started().request.folder, Some(folder));
+}
+
+#[test]
+fn a_request_to_only_answer_cannot_name_a_folder() {
+    let (w, _) = World::writing();
+    let folder = w.dir.path().join("made");
+    let mut request = AiRequest::new(talaria_core::AiAccess::Answer, "test", "Write.", "A reply.");
+    request.folder = Some(folder.clone());
+    let error = w.ctx().ai().ask(request, drop).unwrap_err();
+    assert_eq!(error.code, ErrorCode::Validation);
+    w.nothing_starts();
+    assert!(!folder.exists());
+}
+
+#[test]
+fn a_test_only_answers_where_the_tool_can() {
+    let w = world();
+    for (name, asked, access) in [
+        ("Codex", "codex", talaria_core::AiAccess::Answer),
+        ("Command", "command_code", talaria_core::AiAccess::Full),
+    ] {
+        let view = w.save(tool(name, asked, None));
+        let id = view["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()["id"]
+            .clone();
+        w.call("ai_connection_test", json!({ "id": id }));
+        let run = w.started();
+        assert_eq!(run.request.access, access, "{name}");
+        assert_eq!(
+            run.request.folder.is_some(),
+            access == talaria_core::AiAccess::Full
+        );
+        reply(&run, Reply::Answer("ready"));
+        w.until(run.connection.as_str(), "working");
+    }
 }

@@ -5,6 +5,8 @@ use talaria_core::{AppError, ErrorCode};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Failure {
     NotInstalled,
+    /// The tool cannot be held to answering only, so it is not asked at all.
+    CannotOnlyAnswer,
     SignedOut,
     /// The token of a different account was not accepted; holds the path as typed.
     TokenRefused(String),
@@ -34,8 +36,15 @@ pub(crate) enum Failure {
 impl Failure {
     /// The error for the user. `who` names what was asked, `login` the command that signs in.
     pub(crate) fn error(self, who: &str, login: &str, details: Option<String>) -> AppError {
+        let code = match self {
+            Self::CannotOnlyAnswer => ErrorCode::Prerequisite,
+            _ => ErrorCode::Ai,
+        };
         let message = match self {
             Self::NotInstalled => format!("{who} is not installed here. Install it, then try again."),
+            Self::CannotOnlyAnswer => format!(
+                "{who} cannot be kept from reading files and using tools, so it is not used for this. Choose another connection for it in Settings, AI."
+            ),
             Self::SignedOut => {
                 format!("{who} is signed out. In Terminal, run: {login}")
             }
@@ -89,7 +98,7 @@ impl Failure {
         };
         AppError {
             details,
-            ..AppError::new(ErrorCode::Ai, message)
+            ..AppError::new(code, message)
         }
     }
 

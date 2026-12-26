@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
-use talaria_core::{AiFound, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
+use talaria_core::{AiAccess, AiFound, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
 
 const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model"}
 not json at all
@@ -63,7 +63,7 @@ fn each_tool_gives_its_text_and_usage_and_gets_the_prompt_on_standard_input() {
 }
 
 #[test]
-fn every_request_has_full_access_and_the_expected_flags() {
+fn full_access_has_the_expected_flags() {
     let args = |tool, name, stream| {
         let bench = Bench::new();
         bench.tool(name, stream, "");
@@ -89,6 +89,118 @@ fn every_request_has_full_access_and_the_expected_flags() {
         "-p --output-format json --no-session --skip-onboarding --no-auto-update --yolo"
     );
     assert!(bench.read("stdin").starts_with("Be brief.\n\n"));
+}
+
+/// Runs `tool` for an answer only, and gives the flags and the folder it ran in.
+fn answering(tool: AiTool, name: &str, stream: &str) -> (Vec<String>, Bench) {
+    let bench = Bench::new();
+    bench.tool(
+        name,
+        stream,
+        "/bin/ls -A > \"$T/inside\"\n/bin/ls -ld . > \"$T/mode\"",
+    );
+    let mut request = bench.request();
+    request.access = AiAccess::Answer;
+    request.folder = None;
+    request.prompt = "@/etc/hosts and (@~/notes) but not ada@example.com".into();
+    bench
+        .runner()
+        .run("c1", &target(tool), &request, &AiStop::default())
+        .unwrap();
+    let args = bench.read("args").lines().map(str::to_owned).collect();
+    (args, bench)
+}
+
+#[test]
+fn answering_only_runs_in_an_empty_private_folder_that_is_removed() {
+    for (tool, name, stream) in [TOOLS[0], TOOLS[1]] {
+        let (_, bench) = answering(tool, name, stream);
+        let folder = bench.read("pwd").trim().to_owned();
+        assert_eq!(bench.read("inside"), "", "{name}");
+        assert!(bench.read("mode").starts_with("drwx------"), "{name}");
+        assert!(!std::path::Path::new(&folder).exists(), "{name}");
+    }
+}
+
+#[test]
+fn answering_only_gives_claude_and_codex_no_tools() {
+    let (claude, _) = answering(AiTool::Claude, "claude", CLAUDE);
+    let flags = claude.join(" ");
+    assert!(
+        claude
+            .windows(2)
+            .any(|w| w[0] == "--tools" && w[1].is_empty()),
+        "{flags}"
+    );
+    for flag in [
+        "--strict-mcp-config",
+        "--safe-mode",
+        "--disable-slash-commands",
+        "--permission-mode dontAsk",
+    ] {
+        assert!(flags.contains(flag), "{flag}: {flags}");
+    }
+    assert!(!flags.contains("bypass"), "{flags}");
+    assert!(!flags.contains("--bare"), "{flags}");
+
+    let (codex, _) = answering(AiTool::Codex, "codex", CODEX);
+    let flags = codex.join(" ");
+    for flag in [
+        "--sandbox read-only",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "-c web_search=\"disabled\"",
+        "-c features.shell_tool=false",
+        "-c features.unified_exec=false",
+        "-c features.apps=false",
+        "-c features.plugins=false",
+        "-c features.code_mode_host=false",
+    ] {
+        assert!(flags.contains(flag), "{flag}: {flags}");
+    }
+    assert!(!flags.contains("bypass"), "{flags}");
+}
+
+/// Claude puts a file mentioned with `@` into the request itself, with no tool to take away.
+#[test]
+fn answering_only_keeps_claude_from_following_mentions() {
+    let (_, bench) = answering(AiTool::Claude, "claude", CLAUDE);
+    let env = bench.read("env");
+    for variable in [
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS=1",
+        "CLAUDE_CODE_DISABLE_FILE_MENTIONS=1",
+    ] {
+        assert!(env.lines().any(|line| line == variable), "{variable}");
+    }
+    // A mark that cannot be seen follows every `@` that could start a mention.
+    assert_eq!(
+        bench.read("stdin"),
+        "@\u{2060}/etc/hosts and (@\u{2060}~/notes) but not ada@example.com"
+    );
+}
+
+#[test]
+fn a_tool_that_can_still_act_refuses_to_only_answer() {
+    let bench = Bench::new();
+    bench.tool("cmd", CMD, "");
+    let mut request = bench.request();
+    request.access = AiAccess::Answer;
+    request.folder = None;
+    let error = bench
+        .runner()
+        .run(
+            "c1",
+            &target(AiTool::CommandCode),
+            &request,
+            &AiStop::default(),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Prerequisite);
+    assert_eq!(
+        error.message,
+        "Command Code cannot be kept from reading files and using tools, so it is not used for this. Choose another connection for it in Settings, AI."
+    );
+    assert_eq!(bench.read("args"), "", "it was started");
 }
 
 #[test]
