@@ -107,9 +107,7 @@ fn states(sources: &str, key: &str) -> bool {
     let unit = key[digits.len()..].trim_end_matches('s');
     sources.lines().any(|line| {
         let words = plain(line);
-        let named = words
-            .iter()
-            .any(|w| w.trim_end_matches([':', 's']) == unit);
+        let named = words.iter().any(|w| w.trim_end_matches([':', 's']) == unit);
         words.iter().enumerate().any(|(i, word)| {
             let word = word.trim_start_matches(['$', '€', '£', '₹']);
             let Some(tail) = word.strip_prefix(digits.as_str()) else {
@@ -138,9 +136,7 @@ fn name_word(word: &str) -> bool {
         .filter(|c| c.is_alphabetic())
         .collect();
     // `AI-first` describes; `Hewlett-Packard` names.
-    let described = word
-        .split_once('-')
-        .is_some_and(|(_, tail)| !capital(tail));
+    let described = word.split_once('-').is_some_and(|(_, tail)| !capital(tail));
     !described && !NOT_A_NAME.split_whitespace().any(|w| w == lower)
 }
 

@@ -258,14 +258,30 @@ fn profile() -> Profile {
         ("About you", "Email", "sam@example.com"),
         ("About you", "Phone", "+91 90000 00000"),
         ("About you", "Current city", "Pune"),
-        ("About you", "LinkedIn", "https://linkedin.example/in/sam-rivers"),
-        ("Work", "Experience", "1.5 years, full-time work only. Whole numbers only: 1"),
+        (
+            "About you",
+            "LinkedIn",
+            "https://linkedin.example/in/sam-rivers",
+        ),
+        (
+            "Work",
+            "Experience",
+            "1.5 years, full-time work only. Whole numbers only: 1",
+        ),
         ("Work", "Notice period", "30 days"),
         ("Work", "Current employer", "Lanternfish"),
         ("Pay", "Current pay", "8 LPA"),
         ("Pay", "Expected pay", "12 LPA"),
-        ("Permits", "Work authorisation", "Authorised to work in India; no sponsorship needed"),
-        ("Education", "Degree", "B.Tech, Computer Science, Riverbend Institute, 2025"),
+        (
+            "Permits",
+            "Work authorisation",
+            "Authorised to work in India; no sponsorship needed",
+        ),
+        (
+            "Education",
+            "Degree",
+            "B.Tech, Computer Science, Riverbend Institute, 2025",
+        ),
     ] {
         profile.save(Fact {
             id: String::new(),
@@ -352,13 +368,24 @@ fn samples() -> Vec<Sample> {
         stopped("Tessera", "Product Engineer", S::Code, 6 * HOUR),
         stopped("Umbra Labs", "Full Stack Developer", S::Captcha, 5 * HOUR),
         stopped("Northwind", "Product Engineer", S::Review, 3 * HOUR),
-        stopped("Kettle and Kin", "Frontend Developer", S::Questions, 2 * HOUR),
+        stopped(
+            "Kettle and Kin",
+            "Frontend Developer",
+            S::Questions,
+            2 * HOUR,
+        ),
         stopped("Lumen Harbor", "Software Engineer", S::Questions, 90 * 60),
         stopped("Northbeam", "Frontend Engineer", S::Pick, 50 * 60),
         stopped("Northbeam", "Backend Engineer", S::Pick, 50 * 60),
         stopped("Northbeam", "Platform Engineer", S::Pick, 50 * 60),
         stopped("Northbeam", "Data Engineer", S::Pick, 50 * 60),
-        sample("Juniper Post", "Slow Platform Engineer", Queued, None, 4 * 60),
+        sample(
+            "Juniper Post",
+            "Slow Platform Engineer",
+            Queued,
+            None,
+            4 * 60,
+        ),
         sample("Saltmarsh", "Software Engineer", Queued, None, 3 * 60),
         sample("Copperline", "Product Engineer", Queued, None, 2 * 60),
     ]
@@ -461,21 +488,7 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Fills an empty database with the sample day.
-pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
-    let now = run.now();
-    let empty = run.db(|db| Ok(store::meta(db, "profile")?.is_none()))?;
-    if !empty {
-        return Ok(());
-    }
-    let profile = profile();
-    let resumes = run.ctx.data_dir().join("resumes");
-    let failed = |e| AppError::io("The invented jobs could not be made.", e);
-    fs::create_dir_all(&resumes).map_err(failed)?;
-    for resume in &profile.resumes {
-        let file = format!("%PDF-1.4\n{}", resume.text);
-        write_private(&run.resume_file(&resume.id), file.as_bytes()).map_err(failed)?;
-    }
+fn sign_ins(run: &Run) -> Result<(), AppError> {
     run.vault(|vault| {
         vault.sheet.sign_up = Some(Signup {
             email: "sam@example.com".into(),
@@ -496,7 +509,25 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             });
         }
         Ok(())
-    })?;
+    })
+}
+
+/// Fills an empty database with the sample day.
+pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
+    let now = run.now();
+    let empty = run.db(|db| Ok(store::meta(db, "profile")?.is_none()))?;
+    if !empty {
+        return Ok(());
+    }
+    let profile = profile();
+    let resumes = run.ctx.data_dir().join("resumes");
+    let failed = |e| AppError::io("The invented jobs could not be made.", e);
+    fs::create_dir_all(&resumes).map_err(failed)?;
+    for resume in &profile.resumes {
+        let file = format!("%PDF-1.4\n{}", resume.text);
+        write_private(&run.resume_file(&resume.id), file.as_bytes()).map_err(failed)?;
+    }
+    sign_ins(run)?;
     run.with(|db, _| {
         store::save_profile(db, &profile)?;
         let mut stops = 0;
@@ -551,8 +582,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             );
             store::set_description(db, job.id, &description)?;
             let filled = applied
-                || job.waits()
-                    && !matches!(stop, Some(ApplyStop::Pick | ApplyStop::Trouble));
+                || job.waits() && !matches!(stop, Some(ApplyStop::Pick | ApplyStop::Trouble));
             if filled {
                 history(db, &job, at)?;
             }

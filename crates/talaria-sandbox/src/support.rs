@@ -45,19 +45,6 @@ pub fn setting(key: &str, label: &str, help: Option<&str>, control: SettingContr
     }
 }
 
-pub fn choice(default: &str, options: &[(&str, &str)]) -> SettingControl {
-    SettingControl::Choice {
-        default: default.into(),
-        options: options
-            .iter()
-            .map(|(value, label)| talaria_core::ChoiceOption {
-                value: (*value).into(),
-                label: (*label).into(),
-            })
-            .collect(),
-    }
-}
-
 pub fn line(default: &str, multiline: bool) -> SettingControl {
     SettingControl::Text {
         default: default.into(),

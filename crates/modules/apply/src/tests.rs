@@ -181,7 +181,10 @@ fn fill(desk: &dyn Desk, proposed: Vec<Proposed>) -> (Vec<String>, Gate) {
     let gate = desk.click(form, "Submit application", false).unwrap();
     if gate == Gate::Go {
         page(desk, WORDS);
-        assert_eq!(desk.end(Claim::Applied(WORDS.into())).unwrap(), Ruling::Over);
+        assert_eq!(
+            desk.end(Claim::Applied(WORDS.into())).unwrap(),
+            Ruling::Over
+        );
     } else {
         let claim = Claim::Stopped(ApplyStop::Questions, String::new());
         desk.end(claim).unwrap();
@@ -209,7 +212,13 @@ impl World {
         let dir = tempfile::tempdir().unwrap();
         let engine = open(dir.path(), &fake);
         let params = json!({"id": "apply", "enabled": true});
-        api::dispatch(&engine, &Caller::here(&engine), "module_set_enabled", params).unwrap();
+        api::dispatch(
+            &engine,
+            &Caller::here(&engine),
+            "module_set_enabled",
+            params,
+        )
+        .unwrap();
         Self {
             dir,
             fake,
@@ -272,14 +281,18 @@ impl World {
     }
 
     fn fact(&self, name: &str, value: &str) -> Value {
-        let input = json!({"id": null, "name": name, "value": value, "group": "g", "company": null});
+        let input =
+            json!({"id": null, "name": name, "value": value, "group": "g", "company": null});
         self.act("fact_save", input)
     }
 
     /// Adds a job and returns its id.
     fn add(&self, company: &str, title: &str) -> String {
         let link = format!("https://jobs.{company}.example/roles/{title}");
-        let outcome = self.act("add", json!({"links": link, "review": false, "resume": null}));
+        let outcome = self.act(
+            "add",
+            json!({"links": link, "review": false, "resume": null}),
+        );
         assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
         let rows = self.query("list", Value::Null)["rows"].clone();
         rows.as_array()
@@ -490,7 +503,10 @@ fn a_stopped_job_holds_up_nothing_and_one_answer_frees_all_that_wait_for_it() {
     assert_eq!(world.stop_of(&two), "applied");
     // The same places in the queue as before.
     let ran = world.fake.ran.lock().unwrap();
-    let after: Vec<_> = ran[3..].iter().map(|l| l.rsplit('/').next().unwrap()).collect();
+    let after: Vec<_> = ran[3..]
+        .iter()
+        .map(|l| l.rsplit('/').next().unwrap())
+        .collect();
     assert_eq!(after, ["one", "two", "plain"]);
 }
 
@@ -503,7 +519,11 @@ fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
     let kept = notes.clone();
     world.attempt(move |_, desk, _| {
         let form = page(desk, "The form");
-        let mut consent = ask("I accept the privacy policy", Some("Yes"), ApplyBasis::Default);
+        let mut consent = ask(
+            "I accept the privacy policy",
+            Some("Yes"),
+            ApplyBasis::Default,
+        );
         consent.consent = true;
         let mut marketing = ask("Send me offers", Some("Yes"), ApplyBasis::Default);
         marketing.consent = true;
@@ -514,16 +534,30 @@ fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
             name(),
             ask("Years of experience", Some("1"), ApplyBasis::Stated),
             ask("Favourite language", Some("Go"), ApplyBasis::Supported),
-            ask("How did you hear of us?", Some("Website"), ApplyBasis::Default),
-            ask("What are your salary expectations?", Some("12"), ApplyBasis::Stated),
-            ask("Will you require visa sponsorship?", Some("No"), ApplyBasis::WorkedOut),
+            ask(
+                "How did you hear of us?",
+                Some("Website"),
+                ApplyBasis::Default,
+            ),
+            ask(
+                "What are your salary expectations?",
+                Some("12"),
+                ApplyBasis::Stated,
+            ),
+            ask(
+                "Will you require visa sponsorship?",
+                Some("No"),
+                ApplyBasis::WorkedOut,
+            ),
             ask("Current CTC", Some("9 LPA"), ApplyBasis::Supported),
             ask("PAN number", Some("ABCDE1234F"), ApplyBasis::Default),
             optional,
             consent,
             marketing,
         ];
-        kept.lock().unwrap().extend(desk.answer(form, proposed).unwrap());
+        kept.lock()
+            .unwrap()
+            .extend(desk.answer(form, proposed).unwrap());
         desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
             .unwrap();
     });
@@ -534,7 +568,12 @@ fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|a| (a["question"].as_str().unwrap(), a["basis"].as_str().unwrap()))
+        .map(|a| {
+            (
+                a["question"].as_str().unwrap(),
+                a["basis"].as_str().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
         basis,
@@ -558,7 +597,10 @@ fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
         .collect();
     assert_eq!(open, ["Current CTC", "PAN number"]);
     let notes = notes.lock().unwrap().join(" ");
-    assert!(notes.contains("disability") && notes.contains("unticked"), "{notes}");
+    assert!(
+        notes.contains("disability") && notes.contains("unticked"),
+        "{notes}"
+    );
     let gaps = world.query("profile", Value::Null)["gaps"].clone();
     assert_eq!(gaps, json!(["Current CTC", "PAN number"]));
 }
@@ -585,7 +627,11 @@ fn a_long_answer_claims_only_what_the_profile_resume_and_posting_hold() {
     world.run();
     world.over(&id);
     let notes = notes.lock().unwrap();
-    assert!(notes[0].contains("70%") && notes[0].contains("Initrode"), "{}", notes[0]);
+    assert!(
+        notes[0].contains("70%") && notes[0].contains("Initrode"),
+        "{}",
+        notes[0]
+    );
     assert_eq!(notes[1], "");
 }
 
@@ -599,8 +645,16 @@ fn the_scope_is_suggested_and_saving_replaces_what_was_there() {
         notice.value = None;
         let proposed = vec![
             notice.clone(),
-            ask("Have you worked at Globex before?", None, ApplyBasis::Default),
-            ask("Why are you a fit for this role?", None, ApplyBasis::Default),
+            ask(
+                "Have you worked at Globex before?",
+                None,
+                ApplyBasis::Default,
+            ),
+            ask(
+                "Why are you a fit for this role?",
+                None,
+                ApplyBasis::Default,
+            ),
         ];
         // Told once what the profile says; asked when that does not do.
         desk.answer(form, proposed).unwrap();
@@ -620,7 +674,10 @@ fn the_scope_is_suggested_and_saving_replaces_what_was_there() {
             .clone()
     };
     assert_eq!(of("profile")["now"], "30 days");
-    assert_eq!(of("company")["question"], "Have you worked at Globex before?");
+    assert_eq!(
+        of("company")["question"],
+        "Have you worked at Globex before?"
+    );
     assert_eq!(of("job")["question"], "Why are you a fit for this role?");
     world.act("pause", Value::Null);
     for (scope, value) in [("profile", "2 weeks"), ("company", "No"), ("job", "I am.")] {
@@ -628,7 +685,10 @@ fn the_scope_is_suggested_and_saving_replaces_what_was_there() {
     }
     let facts = world.query("profile", Value::Null)["facts"].clone();
     let facts = facts.as_array().unwrap();
-    let notice: Vec<_> = facts.iter().filter(|f| f["name"] == "Notice period").collect();
+    let notice: Vec<_> = facts
+        .iter()
+        .filter(|f| f["name"] == "Notice period")
+        .collect();
     assert_eq!(notice.len(), 1);
     assert_eq!(notice[0]["value"], "2 weeks");
     let company = facts.iter().find(|f| f["value"] == "No").unwrap();
@@ -674,7 +734,10 @@ fn applied_needs_the_words_on_the_last_page() {
         page(desk, WORDS);
         let ruling = desk.end(Claim::Unclear("no idea".into())).unwrap();
         assert!(matches!(ruling, Ruling::NotYet(_)));
-        assert_eq!(desk.end(Claim::Applied(WORDS.into())).unwrap(), Ruling::Over);
+        assert_eq!(
+            desk.end(Claim::Applied(WORDS.into())).unwrap(),
+            Ruling::Over
+        );
     });
     let id = world.add("globex", "backend");
     world.run();
@@ -721,7 +784,10 @@ fn more_than_three_jobs_at_one_company_wait_for_a_pick() {
         assert_eq!(world.job(id)["row"]["stop"], "pick");
     }
     assert_eq!(world.job(&ids[0])["rivals"].as_array().unwrap().len(), 3);
-    world.act("pick", json!({"company": "globex", "keep": [ids[1], ids[3]]}));
+    world.act(
+        "pick",
+        json!({"company": "globex", "keep": [ids[1], ids[3]]}),
+    );
     world.run();
     assert_eq!(world.stop_of(&ids[1]), "applied");
     assert_eq!(world.stop_of(&ids[3]), "applied");
@@ -801,7 +867,10 @@ fn a_job_to_review_waits_and_is_sent_when_told() {
         }
     });
     let link = "https://jobs.globex.example/roles/a";
-    world.act("add", json!({"links": link, "review": true, "resume": null}));
+    world.act(
+        "add",
+        json!({"links": link, "review": true, "resume": null}),
+    );
     world.run();
     assert_eq!(world.stop_of("j1"), "review");
     world.act("send", json!({"id": "j1"}));
@@ -817,13 +886,17 @@ fn what_the_user_ends_can_be_taken_back_after_a_restart() {
         let outcome = world.act(name, json!({"id": id}));
         assert_ne!(world.query("list", Value::Null), before, "{name}");
         world.restart();
-        world.call("undo", json!({"undo": outcome["undo"]})).unwrap();
+        world
+            .call("undo", json!({"undo": outcome["undo"]}))
+            .unwrap();
         assert_eq!(world.query("list", Value::Null), before, "{name}");
     }
     let facts = world.query("profile", Value::Null)["facts"].clone();
     let outcome = world.fact("Notice period", "90 days");
     world.restart();
-    world.call("undo", json!({"undo": outcome["undo"]})).unwrap();
+    world
+        .call("undo", json!({"undo": outcome["undo"]}))
+        .unwrap();
     assert_eq!(world.query("profile", Value::Null)["facts"], facts);
 }
 
@@ -848,11 +921,16 @@ fn an_import_waits_until_accepted_and_no_password_leaves() {
     let outcome = world.act("import_accept", Value::Null);
     let profile = world.query("profile", Value::Null);
     assert_eq!(profile["importWaiting"], false);
-    assert_eq!(profile["facts"][1]["value"], "1.5 years. Whole numbers only: 1");
+    assert_eq!(
+        profile["facts"][1]["value"],
+        "1.5 years. Whole numbers only: 1"
+    );
     assert_eq!(profile["signUp"], true);
     assert_eq!(profile["logins"][0]["site"], "jobs.globex.example");
     assert!(!profile.to_string().contains(PASSWORD));
-    world.call("undo", json!({"undo": outcome["undo"]})).unwrap();
+    world
+        .call("undo", json!({"undo": outcome["undo"]}))
+        .unwrap();
     let profile = world.query("profile", Value::Null);
     assert_eq!(profile["facts"], json!([]));
     assert_eq!(profile["logins"], json!([]));
@@ -872,8 +950,11 @@ fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
             .unwrap();
         assert_eq!(new.password.as_deref(), Some("ZebraZeb@secret-77"));
         let form = page(desk, "page-text-marker");
-        desk.answer(form, vec![ask("Nickname", Some(SECRET), ApplyBasis::Default)])
-            .unwrap();
+        desk.answer(
+            form,
+            vec![ask("Nickname", Some(SECRET), ApplyBasis::Default)],
+        )
+        .unwrap();
         desk.step(
             &format!("Typed {SECRET} and {}", login.password.unwrap()),
             false,
@@ -885,11 +966,17 @@ fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
     world.run();
     let job = world.over(&id);
     let steps = job["steps"].to_string();
-    assert!(!steps.contains(SECRET) && !steps.contains(PASSWORD), "{steps}");
+    assert!(
+        !steps.contains(SECRET) && !steps.contains(PASSWORD),
+        "{steps}"
+    );
     let list = world.query("list", Value::Null).to_string();
     assert!(!list.contains(SECRET) && !list.contains("page-text-marker"));
     assert!(!list.contains("8 years of experience"));
-    let activity = world.call("activity_page", Value::Null).unwrap().to_string();
+    let activity = world
+        .call("activity_page", Value::Null)
+        .unwrap()
+        .to_string();
     for secret in [SECRET, PASSWORD, "page-text-marker"] {
         assert!(!activity.contains(secret), "{activity}");
     }
@@ -913,7 +1000,10 @@ fn lists_are_paged_and_nothing_runs_until_there_is_what_it_takes() {
     assert_eq!(second["rows"].as_array().unwrap().len(), 10);
     assert_eq!(second["next"], Value::Null);
     assert!(world.fake.ran.lock().unwrap().is_empty());
-    let error = world.try_act("add", json!({"links": "no", "review": false, "resume": null}));
+    let error = world.try_act(
+        "add",
+        json!({"links": "no", "review": false, "resume": null}),
+    );
     assert_eq!(error.unwrap_err().code, ErrorCode::Validation);
     let pdf = json!({"name": "x", "about": "", "data": STANDARD.encode("hello")});
     assert_eq!(
@@ -984,10 +1074,13 @@ fn an_added_invented_link_ends_as_its_words_say() {
     until(|| (world.query("list", Value::Null)["running"] == 0).then_some(()));
     let rows = world.query("list", Value::Null)["rows"].clone();
     let stop = |word: &str| {
-        let row = rows.as_array().unwrap().iter().find(|r| {
-            r["site"] == format!("jobs.newco-{word}.example")
-        });
-        row.map(|r| (r["state"].clone(), r["stop"].clone())).unwrap()
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["site"] == format!("jobs.newco-{word}.example"));
+        row.map(|r| (r["state"].clone(), r["stop"].clone()))
+            .unwrap()
     };
     assert_eq!(stop("backend"), (json!("applied"), Value::Null));
     assert_eq!(stop("question"), (json!("stopped"), json!("questions")));

@@ -84,7 +84,8 @@ const TRACKING: [&str; 8] = [
     "refid",
 ];
 
-const SITE_LANGUAGES: &str = "en de fr es pt nl ja zh ko ru pl sv da fi cs tr el he ar hu ro uk th vi";
+const SITE_LANGUAGES: &str =
+    "en de fr es pt nl ja zh ko ru pl sv da fi cs tr el he ar hu ro uk th vi";
 
 struct Address {
     scheme: String,
@@ -276,9 +277,7 @@ pub(crate) fn same(a: &Id, b: &Id) -> bool {
     }
     !a.address.is_empty()
         && a.address == b.address
-        && (a.title.trim().is_empty()
-            || b.title.trim().is_empty()
-            || same_role(a.title, b.title))
+        && (a.title.trim().is_empty() || b.title.trim().is_empty() || same_role(a.title, b.title))
 }
 
 #[cfg(test)]

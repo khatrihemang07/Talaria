@@ -111,6 +111,8 @@ pub(crate) fn save_profile(db: &Connection, profile: &Profile) -> rusqlite::Resu
 
 /// One application. Moments are seconds since 1970.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+// Separate things that are each so or not; the states are in `state` and `stop`.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Job {
     /// Also its place in the queue: the older goes first.
     #[serde(skip)]

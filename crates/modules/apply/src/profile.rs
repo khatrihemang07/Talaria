@@ -119,11 +119,7 @@ impl Profile {
         let ours = company_key(company);
         self.facts
             .iter()
-            .filter(|f| {
-                f.company
-                    .as_deref()
-                    .is_none_or(|c| company_key(c) == ours)
-            })
+            .filter(|f| f.company.as_deref().is_none_or(|c| company_key(c) == ours))
             .map(|f| format!("{}: {}", f.name, f.value))
             .collect::<Vec<_>>()
             .join("\n")
@@ -213,20 +209,23 @@ pub(crate) fn sensitive(question: &str) -> Option<Sensitive> {
     let whole = |list: &str| list.split(',').any(|w| line.contains(&format!(" {w} ")));
     if whole("ctc,pay,lpa") || has("salar,compensation,remuneration,stipend") {
         Some(Sensitive::Pay)
-    } else if has("aadhaar,aadhar,passport,social security,national id,identity number,tax id,\
-                   driving licen,drivers licen")
-        || whole("ssn,pan number,pan card,pan")
+    } else if has(
+        "aadhaar,aadhar,passport,social security,national id,identity number,tax id,\
+                   driving licen,drivers licen",
+    ) || whole("ssn,pan number,pan card,pan")
     {
         Some(Sensitive::Identity)
     } else if has("disabilit,disabled,health,medical,pregnan,illness,covid,vaccin") {
         Some(Sensitive::Health)
-    } else if has("visa,sponsor,work permit,authorised to,authorized to,work authori,\
-                   right to work,legally,citizen,eligible to work")
-    {
+    } else if has(
+        "visa,sponsor,work permit,authorised to,authorized to,work authori,\
+                   right to work,legally,citizen,eligible to work",
+    ) {
         Some(Sensitive::Permit)
-    } else if has("criminal,convict,felony,arrest,litigation,court,non compete,noncompete,\
-                   terminated,dismissed,background check")
-    {
+    } else if has(
+        "criminal,convict,felony,arrest,litigation,court,non compete,noncompete,\
+                   terminated,dismissed,background check",
+    ) {
         Some(Sensitive::Legal)
     } else {
         None
@@ -236,7 +235,8 @@ pub(crate) fn sensitive(question: &str) -> Option<Sensitive> {
 /// Whether the question says the company's name.
 pub(crate) fn names_company(question: &str, company: &str) -> bool {
     let theirs = words(company).join(" ");
-    !theirs.is_empty() && format!(" {} ", words(question).join(" ")).contains(&format!(" {theirs} "))
+    !theirs.is_empty()
+        && format!(" {} ", words(question).join(" ")).contains(&format!(" {theirs} "))
 }
 
 /// Where an answer to the question would be kept.
@@ -305,8 +305,14 @@ mod tests {
 
     #[test]
     fn the_scope_follows_the_question() {
-        assert_eq!(scope("Have you worked at Globex?", "Globex"), ApplyScope::Company);
-        assert_eq!(scope("Why are you a fit for this role?", "Globex"), ApplyScope::Job);
+        assert_eq!(
+            scope("Have you worked at Globex?", "Globex"),
+            ApplyScope::Company
+        );
+        assert_eq!(
+            scope("Why are you a fit for this role?", "Globex"),
+            ApplyScope::Job
+        );
         assert_eq!(scope("Notice period", "Globex"), ApplyScope::Profile);
     }
 
@@ -325,7 +331,17 @@ mod tests {
         assert_eq!(profile.facts.len(), 1);
         assert_eq!(profile.facts[0].value, rule);
         profile.save(fact("Experience", "2", Some("Globex")));
-        assert_eq!(profile.find("Total experience", "Globex").map(|f| &*f.value), Some("2"));
-        assert_eq!(profile.find("Total experience", "Initech").map(|f| &*f.value), Some(rule));
+        assert_eq!(
+            profile
+                .find("Total experience", "Globex")
+                .map(|f| &*f.value),
+            Some("2")
+        );
+        assert_eq!(
+            profile
+                .find("Total experience", "Initech")
+                .map(|f| &*f.value),
+            Some(rule)
+        );
     }
 }

@@ -211,9 +211,7 @@ pub(crate) fn rivals(
     let waiting: Vec<Job> = store::jobs(db)?
         .into_iter()
         .filter(|j| j.company_key() == company)
-        .filter(|j| {
-            matches!(j.state, ApplyState::Queued | ApplyState::Running) || j.waits()
-        })
+        .filter(|j| matches!(j.state, ApplyState::Queued | ApplyState::Running) || j.waits())
         .collect();
     if waiting.len() <= RIVALS {
         return Ok(false);
@@ -297,8 +295,7 @@ fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<St
         let p = p.trim().to_lowercase();
         !p.is_empty() && (place.contains(&p) || p.contains(&place))
     });
-    if !limits.places.is_empty() && !place.is_empty() && !here && !(posting.remote && limits.remote)
-    {
+    if !(limits.places.is_empty() || place.is_empty() || here || posting.remote && limits.remote) {
         return Some(format!("The job is in {}.", posting.place));
     }
     None
@@ -354,9 +351,7 @@ fn read_posting(
     };
     let twin = store::all_jobs(db)?.into_iter().find(|j| {
         let sent = j.applied.is_some();
-        j.id != job.id
-            && (sent || !j.removed && j.id < job.id && j.read)
-            && id(j, &j.company_key())
+        j.id != job.id && (sent || !j.removed && j.id < job.id && j.read) && id(j, &j.company_key())
     });
     if let Some(twin) = twin {
         let kind = if twin.applied.is_some() {
@@ -406,12 +401,7 @@ fn resume_for<'a>(
         .resumes
         .iter()
         .find(|r| job.resume.as_ref() == Some(&r.id))
-        .or_else(|| {
-            profile
-                .resumes
-                .iter()
-                .max_by_key(|r| (fit(r), r.usual))
-        })
+        .or_else(|| profile.resumes.iter().max_by_key(|r| (fit(r), r.usual)))
 }
 
 /// The job as the work needs it.
@@ -575,9 +565,8 @@ impl Run {
         work: impl FnOnce(&Connection, &mut Memory, &mut Job) -> rusqlite::Result<T>,
     ) -> Result<Option<T>, AppError> {
         let found = self.with(|db, memory| {
-            let job = store::job(db, id)?.filter(|j| {
-                !j.removed && j.state == ApplyState::Running && j.attempt == session
-            });
+            let job = store::job(db, id)?
+                .filter(|j| !j.removed && j.state == ApplyState::Running && j.attempt == session);
             job.map(|mut job| work(db, memory, &mut job)).transpose()
         });
         self.flush();
@@ -612,16 +601,14 @@ impl Run {
         if halt.halted() {
             return;
         }
-        match result {
-            Err(e) => self.trouble(id, session, &e),
-            // The session is over and said nothing.
-            Ok(()) => {
-                let now = self.now();
-                let _ = self.on_job(id, session, |db, memory, job| {
-                    stuck(db, memory, job, "the session ended without a word", now)
-                });
-            }
+        if let Err(e) = result {
+            return self.trouble(id, session, &e);
         }
+        // The session is over and said nothing.
+        let now = self.now();
+        let _ = self.on_job(id, session, |db, memory, job| {
+            stuck(db, memory, job, "the session ended without a word", now)
+        });
     }
 
     fn trouble(&self, id: i64, session: u32, error: &AppError) {
@@ -641,10 +628,10 @@ impl Run {
         let _ = self.with(|db, memory| {
             if let Some((id, halt)) = memory.running.take() {
                 halt.halt();
-                if let Some(mut job) = store::job(db, id)? {
-                    if job.state == ApplyState::Running {
-                        stopped_by_itself(db, memory, &mut job, ApplyStop::Trouble, now)?;
-                    }
+                if let Some(mut job) = store::job(db, id)?
+                    && job.state == ApplyState::Running
+                {
+                    stopped_by_itself(db, memory, &mut job, ApplyStop::Trouble, now)?;
                 }
             }
             Ok(())
@@ -779,7 +766,10 @@ impl Run {
     }
 
     pub fn resume_file(&self, id: &str) -> std::path::PathBuf {
-        self.ctx.data_dir().join("resumes").join(format!("{id}.pdf"))
+        self.ctx
+            .data_dir()
+            .join("resumes")
+            .join(format!("{id}.pdf"))
     }
 
     /// The sign-ins as they are.

@@ -283,9 +283,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             let others: Vec<Job> = store::jobs(db)?
                 .into_iter()
                 .filter(|j| {
-                    j.id != job.id
-                        && j.stop == Some(ApplyStop::Pick)
-                        && j.company_key() == company
+                    j.id != job.id && j.stop == Some(ApplyStop::Pick) && j.company_key() == company
                 })
                 .collect();
             rows(run, db, &others)?
@@ -350,7 +348,8 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
 pub(crate) fn picture(run: &Run, input: ApplyPictureInput) -> Result<ApplyPicture, AppError> {
     let job = one(run, &input.id)?;
     let picture = run.db(|db| store::picture(db, job.id, input.page))?;
-    let picture = picture.ok_or_else(|| AppError::not_found("There is no picture of that page."))?;
+    let picture =
+        picture.ok_or_else(|| AppError::not_found("There is no picture of that page."))?;
     Ok(ApplyPicture {
         data: STANDARD.encode(picture),
     })
@@ -434,7 +433,8 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
             }
         }
         if let Some(at) = asking.iter().map(|j| j.at).min() {
-            let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+            let count =
+                |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
             waiting.push(Timed {
                 at: run.local(at),
                 value: WaitingItem {

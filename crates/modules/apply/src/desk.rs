@@ -95,7 +95,10 @@ fn offered(value: &str, options: &[String], many: bool) -> bool {
     let is = |v: &str| options.iter().any(|o| squash(o) == squash(v));
     options.is_empty()
         || is(value)
-        || many && value.split([',', ';']).all(|v| v.trim().is_empty() || is(v))
+        || many
+            && value
+                .split([',', ';'])
+                .all(|v| v.trim().is_empty() || is(v))
 }
 
 /// A sensitive answer is given only when the profile, or what the user said, settles it.
@@ -124,21 +127,52 @@ fn settles(judged: &Judged, kind: Sensitive, proposed: &Proposed, value: &str) -
     from_profile && (direct || permit) || said
 }
 
+/// What an accepted answer rests on, whatever the agent said, and why.
+fn rests_on(
+    judged: &Judged,
+    proposed: &Proposed,
+    value: &str,
+    fact: Option<&str>,
+) -> (ApplyBasis, Option<String>) {
+    let company = &judged.job.company;
+    let reason = proposed.reason.clone();
+    let from = |name: &str| format!("From \"{name}\" in your profile");
+    let held = |text: &str| squash(text).contains(&squash(value));
+    match (proposed.basis, fact) {
+        (ApplyBasis::Stated | ApplyBasis::You, Some(_)) => (ApplyBasis::Stated, None),
+        (ApplyBasis::Stated, None) if held(&judged.profile.lines(company)) => {
+            (ApplyBasis::Stated, None)
+        }
+        (ApplyBasis::Stated, None) if held(judged.resume) => {
+            (ApplyBasis::Supported, Some("Your resume says so".into()))
+        }
+        (ApplyBasis::You, None) if !judged.job.told.is_empty() => (
+            ApplyBasis::WorkedOut,
+            Some("From what you said about this job".into()),
+        ),
+        (ApplyBasis::WorkedOut, fact) => (ApplyBasis::WorkedOut, reason.or_else(|| fact.map(from))),
+        (_, Some(name)) => (ApplyBasis::WorkedOut, reason.or_else(|| Some(from(name)))),
+        (ApplyBasis::Supported, None) => (
+            ApplyBasis::Supported,
+            reason.or_else(|| Some("Your resume supports it".into())),
+        ),
+        _ => (
+            ApplyBasis::Default,
+            reason.or_else(|| Some("A sensible default".into())),
+        ),
+    }
+}
+
 fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String>) -> Verdict {
     let question = &proposed.question;
     let company = &judged.job.company;
     let meaning = profile::key(question, company);
     let value = proposed.value.as_deref().filter(|v| !v.trim().is_empty());
-    if let Some((_, _, own)) = judged
-        .record
-        .answers
-        .iter()
-        .find(|(_, k, a)| {
-            *k == meaning
-                && a.basis == ApplyBasis::You
-                && offered(&a.value, &proposed.options, proposed.many)
-        })
-    {
+    if let Some((_, _, own)) = judged.record.answers.iter().find(|(_, k, a)| {
+        *k == meaning
+            && a.basis == ApplyBasis::You
+            && offered(&a.value, &proposed.options, proposed.many)
+    }) {
         return match value {
             Some(v) if squash(v) == squash(&own.value) => {
                 Verdict::Keep(own.value.clone(), ApplyBasis::You, None)
@@ -203,38 +237,8 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
             ));
         }
     }
-    let reason = proposed.reason.clone();
-    let from = |name: &str| format!("From \"{name}\" in your profile");
-    let held = |text: &str| squash(text).contains(&squash(value));
-    let (basis, reason) = match (proposed.basis, &fact) {
-        (ApplyBasis::Stated | ApplyBasis::You, Some(_)) => (ApplyBasis::Stated, None),
-        (ApplyBasis::Stated, None) if held(&judged.profile.lines(company)) => {
-            (ApplyBasis::Stated, None)
-        }
-        (ApplyBasis::Stated, None) if held(judged.resume) => {
-            (ApplyBasis::Supported, Some("Your resume says so".into()))
-        }
-        (ApplyBasis::You, None) if !judged.job.told.is_empty() => (
-            ApplyBasis::WorkedOut,
-            Some("From what you said about this job".into()),
-        ),
-        (ApplyBasis::WorkedOut, fact) => (
-            ApplyBasis::WorkedOut,
-            reason.or_else(|| fact.as_ref().map(|(name, _)| from(name))),
-        ),
-        (_, Some((name, _))) => (
-            ApplyBasis::WorkedOut,
-            reason.or_else(|| Some(from(name))),
-        ),
-        (ApplyBasis::Supported, None) => (
-            ApplyBasis::Supported,
-            reason.or_else(|| Some("Your resume supports it".into())),
-        ),
-        _ => (
-            ApplyBasis::Default,
-            reason.or_else(|| Some("A sensible default".into())),
-        ),
-    };
+    let name = fact.map(|(name, _)| name);
+    let (basis, reason) = rests_on(judged, proposed, value, name.as_deref());
     Verdict::Keep(value.into(), basis, reason)
 }
 
@@ -346,8 +350,13 @@ impl Ending<'_> {
                 run::stuck(self.db, self.memory, self.job, &why, self.now)?;
                 Ok(Ruling::Over)
             }
-            S::Questions | S::Review | S::Captcha | S::Code | S::Trouble => self.stop(kind),
-            S::Closed | S::AlreadyApplied => self.stop(kind),
+            S::Questions
+            | S::Review
+            | S::Captcha
+            | S::Code
+            | S::Trouble
+            | S::Closed
+            | S::AlreadyApplied => self.stop(kind),
         }
     }
 }
@@ -464,16 +473,14 @@ impl Desk for SessionDesk {
                 review: job.review,
                 approved: job.approved,
             });
-            match decision {
-                Err(refusal) => Ok(Gate::Refused(refusal.text().into())),
-                Ok(()) => {
-                    // Written down, and on disk, before the click is made.
-                    if last {
-                        store::add(db, job.id, now, &Event::Click(label.into()))?;
-                    }
-                    Ok(Gate::Go)
-                }
+            if let Err(refusal) = decision {
+                return Ok(Gate::Refused(refusal.text().into()));
             }
+            // Written down, and on disk, before the click is made.
+            if last {
+                store::add(db, job.id, now, &Event::Click(label.into()))?;
+            }
+            Ok(Gate::Go)
         })?;
         self.done(2);
         Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
@@ -494,9 +501,7 @@ impl Desk for SessionDesk {
             match &claim {
                 Claim::Applied(words) => ending.applied(words),
                 Claim::Unclear(_) => ending.unclear(),
-                Claim::Stopped(kind, why) => {
-                    ending.claim(*kind, why, &description, &mut session)
-                }
+                Claim::Stopped(kind, why) => ending.claim(*kind, why, &description, &mut session),
             }
         })?;
         drop(session);

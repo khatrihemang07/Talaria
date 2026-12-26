@@ -1,5 +1,6 @@
 //! What the user asks for.
 
+use std::fmt::Write;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
@@ -114,6 +115,39 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
     changed
 }
 
+fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Job {
+    Job {
+        id: 0,
+        link,
+        address,
+        number: None,
+        title: String::new(),
+        company: String::new(),
+        place: String::new(),
+        state: ApplyState::Queued,
+        stop: None,
+        added: now,
+        at: now,
+        applied: None,
+        review: input.review,
+        approved: false,
+        anyway: false,
+        picked: false,
+        removed: false,
+        resume: input.resume.clone(),
+        rule: None,
+        confirmation: None,
+        read: false,
+        fresh: false,
+        attempt: 0,
+        page_open: false,
+        stopped: 0,
+        why: String::new(),
+        told: Vec::new(),
+        before: Vec::new(),
+    }
+}
+
 fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
     let links = posting::links(&input.links);
     if links.is_empty() {
@@ -159,36 +193,7 @@ fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
                 already.push(job.about());
                 continue;
             }
-            let mut job = Job {
-                id: 0,
-                link,
-                address,
-                number: None,
-                title: String::new(),
-                company: String::new(),
-                place: String::new(),
-                state: ApplyState::Queued,
-                stop: None,
-                added: now,
-                at: now,
-                applied: None,
-                review: input.review,
-                approved: false,
-                anyway: false,
-                picked: false,
-                removed: false,
-                resume: input.resume.clone(),
-                rule: None,
-                confirmation: None,
-                read: false,
-                fresh: false,
-                attempt: 0,
-                page_open: false,
-                stopped: 0,
-                why: String::new(),
-                told: Vec::new(),
-                before: Vec::new(),
-            };
+            let mut job = new_job(link, address, &input, now);
             store::insert(db, &mut job)?;
             added.push(job);
         }
@@ -214,7 +219,8 @@ fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
     };
     let mut message = format!("Added {jobs}.");
     if !already.is_empty() {
-        message.push_str(&format!(" Already here: {}.", already.join("; ")));
+        // Writing to a String cannot fail.
+        let _ = write!(message, " Already here: {}.", already.join("; "));
     }
     Ok(Change {
         item: match added.as_slice() {
@@ -244,12 +250,7 @@ fn free(db: &Connection) -> rusqlite::Result<usize> {
 }
 
 /// Closes the open questions this change to the profile answers, and frees their jobs.
-fn settle(
-    db: &Connection,
-    before: &Profile,
-    after: &Profile,
-    now: i64,
-) -> rusqlite::Result<usize> {
+fn settle(db: &Connection, before: &Profile, after: &Profile, now: i64) -> rusqlite::Result<usize> {
     for group in views::groups(db)? {
         for (job, question, _) in group.jobs {
             let value = |p: &Profile| p.find(&question, &job.company).map(|f| f.value.clone());
@@ -377,11 +378,20 @@ fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> 
 fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
     let text = said(&input.text, "Say what should be done differently.")?;
     let now = run.now();
-    let job = queue_again(run, &input.id, |_| None, |db, job| {
-        job.told.push(text);
-        start_over(db, job, now)
-    })?;
-    Ok(about("It tries again with that.", "Told what to change", &job))
+    let job = queue_again(
+        run,
+        &input.id,
+        |_| None,
+        |db, job| {
+            job.told.push(text);
+            start_over(db, job, now)
+        },
+    )?;
+    Ok(about(
+        "It tries again with that.",
+        "Told what to change",
+        &job,
+    ))
 }
 
 fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -571,7 +581,16 @@ fn open_browser(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
                 let now = shown.now();
                 let text = e.message;
                 let _ = shown.db(|db| {
-                    store::add(db, job.id, now, &Event::Step { text, trouble: true }).map(drop)
+                    store::add(
+                        db,
+                        job.id,
+                        now,
+                        &Event::Step {
+                            text,
+                            trouble: true,
+                        },
+                    )
+                    .map(drop)
                 });
                 shown.changed();
             }

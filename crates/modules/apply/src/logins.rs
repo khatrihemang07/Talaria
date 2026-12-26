@@ -162,8 +162,14 @@ mod tests {
     #[test]
     fn a_short_default_password_is_lengthened_and_the_reason_holds_none_of_it() {
         assert_eq!(lengthened("abcX@123456", 11).as_deref(), Ok("abcX@123456"));
-        assert_eq!(lengthened("abcX@123456", 12).as_deref(), Ok("abcXabc@123456"));
-        assert_eq!(lengthened("abcX@123456", 14).as_deref(), Ok("abcXabc@123456"));
+        assert_eq!(
+            lengthened("abcX@123456", 12).as_deref(),
+            Ok("abcXabc@123456")
+        );
+        assert_eq!(
+            lengthened("abcX@123456", 14).as_deref(),
+            Ok("abcXabc@123456")
+        );
         for (password, length) in [("abcX@123456", 15), ("abcX123456", 12)] {
             let reason = lengthened(password, length).err().unwrap_or_default();
             assert!(!reason.is_empty() && !reason.contains("abc"), "{reason}");
@@ -180,8 +186,14 @@ mod tests {
         });
         let first = vault.new_login("jobs.example.com", "Globex", 8);
         let again = vault.new_login("jobs.example.com", "Globex", 13);
-        assert_eq!(first.map(|l| l.id), again.as_ref().map(|l| l.id.clone()).map_err(Clone::clone));
-        assert_eq!(again.ok().and_then(|l| l.password).as_deref(), Some("abcXabc@123456"));
+        assert_eq!(
+            first.map(|l| l.id),
+            again.as_ref().map(|l| l.id.clone()).map_err(Clone::clone)
+        );
+        assert_eq!(
+            again.ok().and_then(|l| l.password).as_deref(),
+            Some("abcXabc@123456")
+        );
         vault.store(dir.path())?;
         #[cfg(unix)]
         {

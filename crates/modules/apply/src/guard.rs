@@ -31,6 +31,8 @@ impl Refusal {
 
 /// What a click is judged on.
 #[derive(Debug, Clone, Copy, Default)]
+// Five facts, each of which is so or is not.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Click {
     /// A required question is open.
     pub open: bool,
@@ -160,9 +162,9 @@ fn confirms(sentence: &str) -> bool {
     let Some(at) = at else {
         return false;
     };
-    let denied = line[..at].split(' ').any(|w| {
-        NOT_YET.contains(&w) || w == "cannot" || w.ends_with("n't") || w.ends_with("n’t")
-    });
+    let denied = line[..at]
+        .split(' ')
+        .any(|w| NOT_YET.contains(&w) || w == "cannot" || w.ends_with("n't") || w.ends_with("n’t"));
     let file_only = words.iter().any(|w| w == "resume" || w == "cv")
         && !words.iter().any(|w| w == "application" || w == "applying");
     !denied && !file_only
@@ -221,7 +223,13 @@ mod tests {
         ] {
             assert!(submit_label(name), "{name}");
         }
-        for name in ["Apply", "Next", "Save and Continue", "Submit resume", "Review"] {
+        for name in [
+            "Apply",
+            "Next",
+            "Save and Continue",
+            "Submit resume",
+            "Review",
+        ] {
             assert!(!submit_label(name), "{name}");
         }
         assert!(apply_label("Apply now »"));
