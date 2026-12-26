@@ -3142,7 +3142,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "objc2",
@@ -3162,7 +3162,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3175,7 +3175,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
