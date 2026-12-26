@@ -127,6 +127,13 @@ describe('another version on the Mac', () => {
     expect(text(item)).toContain('Update Talaria on this phone to change this.');
   });
 
+  it('shows no count or filters for a module it has nothing saved of', async () => {
+    const { user } = await phone({ engine: { version: '0.2.0' }, contracts: { mail: 'other' } });
+    await go(user, 'Mail');
+    expect(screen.queryByText('0 unread')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Show' })).toBeNull();
+  });
+
   it.each([
     ['0.0.9', 'Update Talaria on your Mac to use Mail.'],
     ['0.1.0', 'The two versions of Talaria differ. Update the older one to use Mail.'],

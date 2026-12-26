@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { ActivityEntry } from '../lib/client/bindings';
+  import Tile from '../lib/design/Tile.svelte';
   import { useApp } from '../shell/store.svelte';
   import { entryLine } from './activity';
   import ItemRow from './ItemRow.svelte';
@@ -27,7 +28,7 @@
   {:else}
     <div class="item grow">
       <div class="row still">
-        <span class="lead"></span>
+        <span class="lead">{#if a.module}<Tile {...tile} />{/if}</span>
         <div class="hit" tabindex="-1">
           <span class="txt"><span class="ti">{a.title}</span><span class="sub">{entryLine(a)}</span></span>
           <span class="meta">{when}</span>

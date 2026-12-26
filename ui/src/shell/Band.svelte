@@ -16,7 +16,10 @@
   const home = $derived(!activity && (app.screen === 'home' || !app.places.includes(app.screen)));
   const ui = $derived(home ? undefined : app.ui(app.screen));
   const view = $derived(
-    ui && app.isOn(app.screen) && !app.broken[app.screen]
+    ui &&
+      app.isOn(app.screen) &&
+      !app.broken[app.screen] &&
+      !(app.locked(app.screen) && !app.data[app.screen])
       ? ui.list(app.moduleData(app.screen), app.filters[app.screen] ?? '')
       : null,
   );
@@ -76,6 +79,8 @@
     const padding =
       (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
     h1.style.whiteSpace = 'nowrap';
+    // Already stacked, it fills the line: measure the words, not the line.
+    h1.style.flex = '0 0 auto';
     stacked = stacksHead({
       available: head.clientWidth - padding,
       title: h1.scrollWidth,
@@ -84,6 +89,7 @@
       tools: head.querySelector<HTMLElement>('.tools')?.offsetWidth ?? 0,
     });
     h1.style.whiteSpace = '';
+    h1.style.flex = '';
   });
   let grown = $state(0);
   /** What the hills are drawn to: the header as it came out. */

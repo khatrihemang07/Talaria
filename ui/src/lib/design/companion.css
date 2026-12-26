@@ -120,8 +120,12 @@ body.is-phone .set:has(> .tile) .l {
   width: auto;
   min-width: 0;
 }
+body.is-phone .afilters input.field {
+  flex-basis: 100%;
+}
 body.is-phone .afilters select.field {
   flex: 1 1 140px;
+  min-width: 0;
   max-width: none;
 }
 /* Kept in place by the page itself, in every engine. */
@@ -148,4 +152,25 @@ body.is-phone .afilters select.field {
   margin-left: calc(-1 * var(--edge));
   margin-right: -12px;
   padding: 0;
+}
+
+/* The way out stays in view while the middle scrolls, down to a phone on its side. */
+.adddlg > * {
+  flex: none;
+}
+.adddlg > .actions {
+  position: sticky;
+  bottom: -24px;
+  margin: 0 0 -24px;
+  padding: 8px 0 12px;
+  background: var(--modal);
+}
+@media (max-height: 500px) {
+  .codebox {
+    min-height: 0;
+  }
+  .qr {
+    width: 168px;
+    height: 168px;
+  }
 }
