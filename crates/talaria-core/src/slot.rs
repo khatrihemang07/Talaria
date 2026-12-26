@@ -4,6 +4,7 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use crate::ai::Hub;
 use crate::{AppError, ErrorCode, Manifest, Module, ModuleState};
 
 pub(crate) type Listener = OnceLock<Box<dyn Fn() + Send + Sync>>;
@@ -76,6 +77,8 @@ pub(crate) struct Slot {
     pub(crate) manifest: Manifest,
     pub(crate) running: Mutex<Running>,
     pub(crate) signal: Arc<Signal>,
+    /// Told when the module stops, so that its requests to AI do.
+    pub(crate) ai: Arc<Hub>,
 }
 
 impl Slot {
@@ -115,6 +118,7 @@ impl Slot {
 
     /// Stops the module and records why.
     pub(crate) fn fail(&self, running: &mut Running, reason: String) {
+        self.ai.end_session(self.manifest.id);
         // Best effort: the module is already broken.
         let _ = self.contained(running, |m| m.stop());
         running.state = ModuleState::Failed { reason };
