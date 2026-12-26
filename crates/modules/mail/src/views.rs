@@ -115,7 +115,9 @@ pub(crate) fn mailbox(run: &Run) -> Result<Mailbox, AppError> {
     let status = if connecting {
         MailboxState::Connecting
     } else if address.is_none() {
-        MailboxState::Disconnected
+        MailboxState::Disconnected {
+            reason: run.meta("connect_failed")?,
+        }
     } else if let Some(reason) = signed_out {
         MailboxState::SignedOut { reason }
     } else if run.service.address().is_none() {
@@ -314,6 +316,7 @@ fn document(letter: &Letter, kept: &Kept, budget: &mut usize) -> (Option<String>
 }
 
 pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppError> {
+    let id = &run.resolve(id)?;
     let letters = run.db(|db| store::thread(db, id))?;
     let (Some(first), Some(_)) = (letters.first(), letters.last()) else {
         return Err(AppError::not_found(

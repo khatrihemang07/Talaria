@@ -88,6 +88,9 @@ fn fault(status: u16, body: &str) -> Fault {
     match status {
         429 | 500..=599 => Fault::Busy,
         403 if body.contains("ateLimitExceeded") => Fault::Busy,
+        403 if body.contains("accessNotConfigured") || body.contains("SERVICE_DISABLED") => {
+            Fault::ApiOff
+        }
         other => Fault::Refused(other),
     }
 }
@@ -339,18 +342,11 @@ impl Service for Google {
         }))
     }
 
-    fn sign_out(&self) -> Option<Box<dyn FnOnce() + Send>> {
-        let secrets = lock(&self.0.secrets).take()?;
+    /// The token is deleted here and never revoked: Google's permission is per user and project,
+    /// so revoking ours could end that of the user's other tools.
+    fn sign_out(&self) {
+        *lock(&self.0.secrets) = None;
         *lock(&self.0.access) = None;
-        let shared = self.0.clone();
-        Some(Box::new(move || {
-            // As well as it can: nothing is held here any more.
-            let _ = form(
-                &shared,
-                &shared.endpoints.revoke,
-                &[("token", &secrets.refresh_token)],
-            );
-        }))
     }
 
     fn now(&self) -> Result<String, Fault> {
@@ -514,7 +510,12 @@ impl Shared {
         known: Option<&str>,
         cancel: &AtomicBool,
     ) -> Result<String, Option<String>> {
-        let said = |fault: Fault| Some(fault.reason().to_string());
+        let said = |fault: Fault| {
+            Some(match fault {
+                Fault::ApiOff => format!("{} Then connect again.", fault.reason()),
+                _ => fault.reason().to_string(),
+            })
+        };
         let refused = || Some("Google did not accept the sign-in.".to_string());
         let (status, body) = form(
             self,
@@ -533,11 +534,7 @@ impl Shared {
             .ok()
             .filter(|_| status == 200)
             .ok_or_else(refused)?;
-        let give_back = |token: &str| {
-            let _ = form(self, &self.endpoints.revoke, &[("token", token)]);
-        };
         if !tokens.scope.split_whitespace().any(|s| s == SCOPE) {
-            give_back(&tokens.refresh_token);
             return Err(Some(
                 "Talaria was not allowed to read and send your mail. Connect again and leave \
                  that box ticked."
@@ -575,7 +572,6 @@ impl Shared {
         if let Some(known) = known
             && !known.eq_ignore_ascii_case(&secrets.address)
         {
-            give_back(&tokens.refresh_token);
             return Err(Some(format!(
                 "Mail holds the mail of {known}. Disconnect it before connecting another account."
             )));

@@ -231,10 +231,10 @@ export function fakeMail(options: FakeMail = {}) {
         mailbox.status = { state: 'connecting' };
         return quiet();
       case 'connect_cancel':
-        mailbox.status = { state: 'disconnected' };
+        mailbox.status = { state: 'disconnected', reason: null };
         return quiet();
       case 'disconnect':
-        mailbox.status = { state: 'disconnected' };
+        mailbox.status = { state: 'disconnected', reason: null };
         mailbox.address = null;
         return quiet('Disconnected.');
       default:

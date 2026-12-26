@@ -49,6 +49,9 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
   };
   const connect = { label: 'Connect Google account', settings: true };
 
+  if (box?.status.state === 'disconnected' && box.status.reason) {
+    view.notice = { text: box.status.reason };
+  }
   if (state === 'disconnected') {
     view.empty = onEngine
       ? {

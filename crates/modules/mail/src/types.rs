@@ -72,8 +72,10 @@ pub(crate) struct MailListInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub(crate) enum MailboxState {
-    /// No Google account yet.
-    Disconnected,
+    /// No Google account yet. `reason` says why the last try to connect one did not work.
+    Disconnected {
+        reason: Option<String>,
+    },
     /// Waiting for the user to finish in the browser on the engine.
     Connecting,
     /// The first load.

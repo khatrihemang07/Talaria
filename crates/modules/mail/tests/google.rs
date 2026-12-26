@@ -480,6 +480,13 @@ fn a_sign_in_google_drops_keeps_the_mail_and_the_outbox_until_connected_again() 
         "{said}"
     );
     until(|| (world.status()["state"] == "signed_out").then_some(()));
+    assert!(
+        world.status()["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Disconnect it")
+    );
+    assert_eq!(world.google().count("revoke"), 0);
 
     world.google().address = ME.into();
     world.google().refresh_refused = false;
@@ -542,11 +549,32 @@ fn connecting_uses_pkce_and_state_and_records_it() {
     }
 }
 
+/// Why the last try to connect did not work, once there is a reason.
+fn refused_for(world: &World) -> String {
+    until(|| world.status()["reason"].as_str().map(Into::into))
+}
+
+fn try_connect(world: &World) -> String {
+    let nth = world.opened.lock().unwrap().len();
+    world.act("connect", json!({ "client": CLIENT }));
+    assert_eq!(world.status(), json!({"state": "connecting"}));
+    let page = world.sign_in_page(nth);
+    World::come_back(
+        &page,
+        &format!("code=good&state={}", World::state_of(&page)),
+    )
+    .1
+}
+
 #[test]
 fn a_web_client_a_missing_permission_and_a_slow_user_are_refused() {
     let mut world = World::new(vec![]);
     world.pace.sign_in = Duration::from_millis(400);
     world.start();
+    assert_eq!(
+        world.status(),
+        json!({"state": "disconnected", "reason": null})
+    );
     let web = world.try_act("connect", json!({"client": r#"{"web":{"client_id":"x"}}"#}));
     assert!(web.unwrap_err().message.contains("Desktop app"));
     assert!(
@@ -556,22 +584,155 @@ fn a_web_client_a_missing_permission_and_a_slow_user_are_refused() {
     );
 
     world.google().scope = "openid".into();
-    world.act("connect", json!({ "client": CLIENT }));
-    let page = world.sign_in_page(0);
-    let (_, said) = World::come_back(
-        &page,
-        &format!("code=good&state={}", World::state_of(&page)),
-    );
-    assert!(said.contains("Not connected"), "{said}");
-    until(|| (world.status()["state"] == "disconnected").then_some(()));
+    assert!(try_connect(&world).contains("Not connected"));
+    assert!(refused_for(&world).contains("leave that box ticked"));
     assert!(!world.module_dir().join("google.json").exists());
-    assert_eq!(world.google().count("/revoke"), 1);
+    assert_eq!(world.google().count("revoke"), 0);
 
+    // The next try starts clean, and runs out of time.
     world.act("connect", json!({ "client": CLIENT }));
-    until(|| (world.status()["state"] == "disconnected").then_some(()));
+    assert_eq!(world.status(), json!({"state": "connecting"}));
+    assert_eq!(refused_for(&world), "Signing in took too long.");
+    // Kept over a restart, and cleared by a cancel.
+    world.start();
+    assert_eq!(world.status()["reason"], "Signing in took too long.");
     world.act("connect", json!({ "client": CLIENT }));
     world.act("connect_cancel", Value::Null);
-    assert_eq!(world.status()["state"], "disconnected");
+    assert_eq!(
+        world.status(),
+        json!({"state": "disconnected", "reason": null})
+    );
+}
+
+#[test]
+fn a_network_error_while_connecting_is_said_plainly() {
+    let mut world = World::new(vec![]);
+    world.start();
+    world
+        .google()
+        .failures
+        .push_back(("/token".into(), 503, "GOOGLE-WORDS".into()));
+    try_connect(&world);
+    assert_eq!(refused_for(&world), "Google did not accept the sign-in.");
+    world.google().lose.push("POST /token".into());
+    try_connect(&world);
+    assert_eq!(refused_for(&world), "Google could not be reached.");
+}
+
+const API_OFF: &str =
+    r#"{"error":{"errors":[{"reason":"accessNotConfigured"}],"message":"GOOGLE-WORDS"}}"#;
+const SERVICE_OFF: &str = r#"{"error":{"details":[{"reason":"SERVICE_DISABLED"}]}}"#;
+
+#[test]
+fn an_api_that_is_off_is_said_while_connecting() {
+    let mut world = World::new(vec![hello()]);
+    world.start();
+    for body in [API_OFF, SERVICE_OFF] {
+        world
+            .google()
+            .failures
+            .push_back(("profile".into(), 403, body.into()));
+        try_connect(&world);
+        assert_eq!(
+            refused_for(&world),
+            "The Gmail API is off in your Google project. Turn it on there, wait a minute. \
+             Then connect again."
+        );
+    }
+}
+
+#[test]
+fn an_api_turned_off_later_is_waited_out_and_nothing_is_dropped() {
+    let world = World::connected(vec![hello()]);
+    {
+        let mut google = world.google();
+        for _ in 0..3 {
+            google
+                .failures
+                .push_back(("drafts".into(), 403, API_OFF.into()));
+            google
+                .failures
+                .push_back(("modify".into(), 403, SERVICE_OFF.into()));
+        }
+        google
+            .failures
+            .push_back(("history".into(), 403, API_OFF.into()));
+    }
+    world.act("check_now", Value::Null);
+    until(|| (world.status()["state"] == "behind").then_some(()));
+    assert!(
+        world.status()["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("The Gmail API is off")
+    );
+    world.act("reply", reply("t1", "Yes.", false));
+    world.act("archive", json!({"id": "t1"}));
+    wait_sent(&world, "t1");
+    until(|| (!world.google().labels_of("m1").contains(&"INBOX".into())).then_some(()));
+    assert!(!world.titles().contains(&"Not sent".to_string()));
+    assert!(
+        !world
+            .titles()
+            .contains(&"Mail could not be changed".to_string())
+    );
+}
+
+#[test]
+fn a_new_mails_old_id_still_opens_it_also_after_a_restart() {
+    let mut world = World::connected(vec![hello()]);
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 503, "{}".into()));
+    let outcome = world.act(
+        "send",
+        json!({"to": "jo@example.com", "subject": "New", "body": "Hi"}),
+    );
+    let old = outcome["undo"]["token"]
+        .as_str()
+        .unwrap()
+        .replace("send:", "");
+    let new = until(|| {
+        world
+            .ids("all")
+            .into_iter()
+            .find(|id| id.starts_with("new-"))
+    });
+    for _ in 0..2 {
+        assert_eq!(world.conversation(&old)["id"], new.as_str());
+        world.act("opened", json!({ "id": old }));
+        let late = world.undo(&outcome);
+        assert!(late.is_err(), "it has been sent");
+        world.start();
+    }
+}
+
+#[test]
+fn a_fault_while_sending_leaves_the_mail_to_go_out_once() {
+    let mut world = World::connected(vec![hello()]);
+    let broken = Arc::new(AtomicBool::new(false));
+    let now = world.now.clone();
+    let flag = broken.clone();
+    world.clock = Some(Arc::new(move || {
+        // The time of the first try at sending is asked for last thing before it.
+        let sender = thread::current().name() == Some("talaria-mail-outbox");
+        assert!(!(sender && flag.swap(false, Ordering::SeqCst)), "boom");
+        now.load(Ordering::SeqCst)
+    }));
+    world.start();
+    world.ready();
+    broken.store(true, Ordering::SeqCst);
+    world.act("reply", reply("t1", "Yes.", false));
+    wait_sent(&world, "t1");
+    assert!(!broken.load(Ordering::SeqCst), "it did break");
+    assert!(
+        world
+            .titles()
+            .contains(&"Mail could not be checked".to_string())
+    );
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(world.google().sent.len(), 1);
 }
 
 #[test]
@@ -582,7 +743,6 @@ fn disconnecting_and_removing_data_leave_nothing() {
     assert_eq!(world.status()["state"], "disconnected");
     assert!(world.ids("all").is_empty());
     assert_eq!(world.titles()[0], "Disconnected");
-    until(|| (world.google().count("/revoke") == 1).then_some(()));
     let left = World::bytes_of(&world.module_dir(), "");
     for secret in [
         "SECRET-BODY",
@@ -600,6 +760,11 @@ fn disconnecting_and_removing_data_leave_nothing() {
     assert!(!world.module_dir().exists());
     world.start();
     assert_eq!(world.status()["state"], "disconnected");
+    assert_eq!(
+        world.google().count("revoke"),
+        0,
+        "other tools may share the permission"
+    );
 }
 
 #[test]

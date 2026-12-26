@@ -205,6 +205,10 @@ pub struct AiRequestRow {
     pub usd: Option<f64>,
     /// How long it ran.
     pub seconds: Option<f64>,
+    /// What became of the answer: `used`, `edited` or `dropped`, when the module said.
+    pub fate: Option<String>,
+    /// How much of an edited answer was changed, in percent.
+    pub edited: Option<u8>,
 }
 
 /// What `ai_requests` answers.

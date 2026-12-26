@@ -257,6 +257,7 @@ pub(crate) fn write(run: &Arc<Run>, input: MailWriteReplyInput) -> Result<Change
         tone,
         instruction,
     } = input;
+    let id = run.resolve(&id)?;
     let letters = run.db(|db| store::thread(db, &id))?;
     if letters.is_empty() {
         return Err(AppError::not_found(

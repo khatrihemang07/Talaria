@@ -436,7 +436,7 @@ impl Record {
                 db.prepare(&format!(
                     "SELECT id, asked_local, module, purpose, connection,
                          COALESCE(model, model_asked), COALESCE(outcome, 'running'), {TOKENS_IN},
-                         output, usd, {SECONDS}
+                         output, usd, {SECONDS}, fate, edited
                      FROM request WHERE ?1 IS NULL OR id < ?1 ORDER BY id DESC LIMIT {}",
                     PAGE + 1
                 ))?
@@ -455,6 +455,8 @@ impl Record {
                         tokens_out: row.get(8)?,
                         usd: row.get(9)?,
                         seconds: row.get(10)?,
+                        fate: row.get(11)?,
+                        edited: row.get(12)?,
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()

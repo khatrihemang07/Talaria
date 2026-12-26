@@ -5,7 +5,16 @@
   import Segmented from '../lib/design/Segmented.svelte';
   import { SETTING } from '../shell/setting-names';
   import { useApp } from '../shell/store.svelte';
-  import { duration, money, outcomeSaid, requestCounts, spent, tokens, when } from './ai-usage';
+  import {
+    duration,
+    fateSaid,
+    money,
+    outcomeSaid,
+    requestCounts,
+    spent,
+    tokens,
+    when,
+  } from './ai-usage';
   import Row from './Row.svelte';
 
   let { mark }: { mark: Attachment<HTMLElement> } = $props();
@@ -39,7 +48,7 @@
       .join(', ');
     const how = `${when(r.at, app.now.date)}, ${[r.connection, r.model].filter(Boolean).join(', ')}`;
     // A request still running has nothing to count yet.
-    return [how, outcomeSaid(r.outcome), r.outcome === 'running' ? '' : cost]
+    return [how, outcomeSaid(r.outcome), fateSaid(r.fate), r.outcome === 'running' ? '' : cost]
       .filter(Boolean)
       .map((part) => `${part}.`)
       .join(' ');

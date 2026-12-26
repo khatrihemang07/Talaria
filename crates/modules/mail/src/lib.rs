@@ -71,17 +71,14 @@ impl Mail {
         Ok(())
     }
 
-    /// Deletes held mail, the outbox and the secrets, and gives the sign-in up.
+    /// Deletes held mail, the outbox and the secrets.
     fn disconnect(&mut self) -> Result<Change, AppError> {
         let run = self.running()?.clone();
         let Some(address) = run.known_address() else {
             return Err(AppError::validation("No Google account is connected."));
         };
         run.stop();
-        // Revoking goes over the network, so it happens on a thread of its own.
-        if let Some(revoke) = run.service.sign_out() {
-            std::thread::spawn(revoke);
-        }
+        run.service.sign_out();
         run::erase(run.ctx.data_dir())?;
         self.run = None;
         self.open(run.ctx.clone())?;

@@ -59,3 +59,12 @@ const OUTCOMES: Record<string, string> = {
 };
 
 export const outcomeSaid = (outcome: string) => OUTCOMES[outcome] ?? 'Failed';
+
+const FATES: Record<string, string> = {
+  used: 'Sent as written',
+  edited: 'Sent after changes',
+  dropped: 'Not used',
+};
+
+/** What became of an answer, where the module said. */
+export const fateSaid = (fate: string | null) => (fate && FATES[fate]) || '';
