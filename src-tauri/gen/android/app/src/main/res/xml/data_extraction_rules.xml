@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing of Talaria's leaves the phone, by cloud backup or device-to-device transfer. -->
+<!-- Nothing of Talaria's leaves the phone, by cloud backup or device-to-device transfer: not its
+     settings, nor the companion link's keys and saved copy. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />

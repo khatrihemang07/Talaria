@@ -2,7 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Tauri's library asks for it; nothing here reaches the local network yet. -->
+    <!-- So a change of network is noticed and the Mac looked for again. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Tauri's library asks for it. With targetSdk 36 the Mac is reached over the home network
+         without it; a later target SDK will have to request it. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" tools:node="remove" />
 
     <application
@@ -14,6 +17,10 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <!-- Play services downloads the QR scanner when Talaria is installed. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
