@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use ring::rand::SecureRandom as _;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -186,6 +187,9 @@ pub(crate) struct Job {
     /// Also its place in the queue: the older goes first.
     #[serde(skip)]
     pub id: i64,
+    /// Tells its place in the browser from that of any other Talaria's or earlier job.
+    #[serde(default)]
+    pub mark: String,
     pub link: String,
     /// The posting's own address.
     pub address: String,
@@ -265,7 +269,7 @@ impl Job {
 
     /// The name of its place in the browser.
     pub fn space(&self) -> String {
-        format!("apply-j{}", self.id)
+        format!("apply-j{}{}", self.id, self.mark)
     }
 
     /// The company as it is compared: what the posting said, or else what the link says.
@@ -285,6 +289,15 @@ impl Job {
             (false, true) => self.title.clone(),
             _ => format!("A job on {}", crate::posting::site(&self.link)),
         }
+    }
+}
+
+/// A few random letters, such as `-3fa9c1`. Without chance to be had, none.
+pub(crate) fn mark() -> String {
+    let mut bytes = [0_u8; 3];
+    match ring::rand::SystemRandom::new().fill(&mut bytes) {
+        Ok(()) => format!("-{:02x}{:02x}{:02x}", bytes[0], bytes[1], bytes[2]),
+        Err(_) => String::new(),
     }
 }
 

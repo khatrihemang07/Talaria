@@ -684,7 +684,10 @@ fn a_submit_that_shows_an_error_is_made_again_once_said() {
     // Had the session died here, the page written down would still have said so.
     assert_eq!(
         hand.work.confirmations(),
-        ["Thank you for applying to Foxglove Ledger"]
+        [
+            "Thank you for applying to Foxglove Ledger",
+            "Your application has been received"
+        ]
     );
     hand.applied("Foxglove Ledger");
 }

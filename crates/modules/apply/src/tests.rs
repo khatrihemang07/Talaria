@@ -106,6 +106,8 @@ impl Reach for Fake {
     }
 
     fn close(&self, space: &str) {
+        // Without the letters that are its own.
+        let space = space.rsplit_once('-').map_or(space, |(name, _)| name);
         self.closed.lock().unwrap().push(space.into());
     }
 }

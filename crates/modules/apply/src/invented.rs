@@ -586,6 +586,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             let stop = sample.stop;
             stops += i64::from(stop.is_some());
             let mut job = Job {
+                mark: crate::store::mark(),
                 id: 0,
                 address: posting::address(&link),
                 link,

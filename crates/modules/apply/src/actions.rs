@@ -135,6 +135,7 @@ fn try_at_once(memory: &mut Memory) {
 
 fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Job {
     Job {
+        mark: crate::store::mark(),
         id: 0,
         link,
         address,
