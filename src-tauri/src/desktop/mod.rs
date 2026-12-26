@@ -1,0 +1,200 @@
+//! Mac behaviour: one instance, the app menu, the menu bar icon, login item, and closing that
+//! hides rather than quits.
+
+use std::sync::Arc;
+
+use talaria_core::{CoreSettings, Engine};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, RunEvent, Wry};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+use crate::count;
+
+#[cfg(target_os = "macos")]
+mod lights;
+mod window;
+
+pub use window::window;
+
+const OPEN: &str = "open";
+const SETTINGS: &str = "settings";
+const TRAY: &str = "main";
+
+/// Brings the window back and to the front.
+fn show(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let shown = window
+        .show()
+        .and_then(|()| window.unminimize())
+        .and_then(|()| window.set_focus());
+    if let Err(e) = shown {
+        eprintln!("could not show the window: {e}");
+    }
+}
+
+/// Plugins and menus, before the app is built.
+pub fn configure(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+    builder
+        // First, so a second launch does nothing but raise this one.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .manage(window::Geometry::default())
+        .on_window_event(window::on_event)
+        .menu(app_menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            OPEN => show(app),
+            SETTINGS => {
+                show(app);
+                // The same key press the interface already answers.
+                let press = "document.body.dispatchEvent(new KeyboardEvent('keydown', \
+                             { key: ',', metaKey: true, bubbles: true }))";
+                if let Some(window) = app.get_webview_window("main")
+                    && let Err(e) = window.eval(press)
+                {
+                    eprintln!("could not open Settings: {e}");
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+}
+
+fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let name = app.package_info().name.clone();
+    let about = AboutMetadata {
+        name: Some(name.clone()),
+        version: Some(app.package_info().version.to_string()),
+        ..AboutMetadata::default()
+    };
+    let application = Submenu::with_items(
+        app,
+        name,
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, None)?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&application, &edit, &view, &window])
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let name = app.package_info().name.clone();
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, OPEN, format!("Open {name}"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
+        ],
+    )?;
+    TrayIconBuilder::with_id(TRAY)
+        .icon_templated(tauri::image::Image::from_bytes(include_bytes!(
+            "../../icons/tray.png"
+        ))?)
+        .tooltip(name)
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .build(app)?;
+    Ok(())
+}
+
+fn menu_bar(app: &AppHandle, engine: &Engine, settings: &CoreSettings) -> tauri::Result<()> {
+    if !settings.menu_bar_icon {
+        app.remove_tray_by_id(TRAY);
+        return Ok(());
+    }
+    if app.tray_by_id(TRAY).is_none() {
+        tray(app)?;
+    }
+    if let Some(icon) = app.tray_by_id(TRAY) {
+        // An empty title clears it; `None` leaves the old one in place on macOS.
+        icon.set_title(Some(
+            count::text(engine.home().waiting.len()).unwrap_or_default(),
+        ))?;
+    }
+    Ok(())
+}
+
+/// Registers or removes the login item only when it differs from the setting, which is off
+/// until the user turns it on.
+fn login_item(app: &AppHandle, wanted: bool) {
+    let login = app.autolaunch();
+    let result = login
+        .is_enabled()
+        .and_then(|enabled| match (enabled, wanted) {
+            (false, true) => login.enable(),
+            (true, false) => login.disable(),
+            _ => Ok(()),
+        });
+    if let Err(e) = result {
+        eprintln!("could not change opening at login: {e}");
+    }
+}
+
+/// Matches everything outside the interface to the settings and the engine as they are now.
+pub fn follow(app: &AppHandle) {
+    let engine = Arc::clone(&app.state::<Arc<Engine>>());
+    let settings = engine.settings();
+    if let Err(e) = menu_bar(app, &engine, &settings) {
+        eprintln!("could not update the menu bar icon: {e}");
+    }
+    login_item(app, settings.open_at_login);
+    window::apply(app, &settings);
+}
+
+/// Closing, reopening from the Dock and quitting.
+pub fn on_run_event(app: &AppHandle, event: &RunEvent) {
+    match event {
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show(app),
+        RunEvent::Exit => {
+            window::save(app);
+            if let Some(engine) = app.try_state::<Arc<Engine>>() {
+                engine.shutdown();
+            }
+        }
+        _ => {}
+    }
+}
