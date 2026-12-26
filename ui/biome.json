@@ -12,5 +12,11 @@
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "javascript": { "formatter": { "quoteStyle": "single" } },
-  "linter": { "rules": { "recommended": true, "complexity": { "noImportantStyles": "off" } } }
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "complexity": { "noImportantStyles": "off" },
+      "style": { "noNonNullAssertion": "off", "noDescendingSpecificity": "off" }
+    }
+  }
 }

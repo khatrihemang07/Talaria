@@ -1,8 +1,8 @@
 import { tick } from 'svelte';
 import type { ItemRef, UndoToken } from '../lib/client/bindings';
 import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
-import type { App } from './store.svelte';
 import { complete, type Queue, restore, step } from './queue';
+import type { App } from './store.svelte';
 
 /** A double or held press must never act on the item that has just arrived. */
 export const PRESS_GUARD = 400;
@@ -20,8 +20,7 @@ const rowFor = (key: string, list: string) => {
 };
 const focusRow = (row: Element | undefined) =>
   row?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
-const focusDialog = () =>
-  document.getElementById('modal')?.focus({ preventScroll: true });
+const focusDialog = () => document.getElementById('modal')?.focus({ preventScroll: true });
 
 export class ModalController {
   queue = $state.raw<Queue | null>(null);
@@ -206,11 +205,11 @@ export class ModalController {
       // Leave the queue first, so the finished item is never drawn again.
       if (!action.stays && this.queue && index >= 0) {
         const next = complete(this.queue, key);
-        await this.app.refresh();
-        if (this.queue) {
+        await this.app.refresh(() => {
+          if (!this.queue) return;
           if (next) this.queue = next;
           else this.close();
-        }
+        });
       } else await this.app.refresh();
     });
     this.busy = false;

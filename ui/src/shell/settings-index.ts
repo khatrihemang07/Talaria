@@ -9,7 +9,12 @@ export function corePanes(app: App): Pane[] {
   return [
     ...(app.host && app.mac ? [{ id: 'general', name: 'General' }] : []),
     { id: 'appearance', name: 'Appearance' },
-    ...(full ? [{ id: 'engine', name: 'Engine' }, { id: 'privacy', name: 'Privacy and data' }] : []),
+    ...(full
+      ? [
+          { id: 'engine', name: 'Engine' },
+          { id: 'privacy', name: 'Privacy and data' },
+        ]
+      : []),
     ...(touch ? [] : [{ id: 'shortcuts', name: 'Shortcuts' }]),
     { id: 'about', name: 'About' },
   ];
@@ -29,7 +34,9 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
     privacy: ['Data folder', 'Remove module data'],
     about: ['Version'],
   };
-  const core = corePanes(app).flatMap((p) => (NAMES[p.id] ?? []).map((name) => [p.id, name] as const));
+  const core = corePanes(app).flatMap((p) =>
+    (NAMES[p.id] ?? []).map((name) => [p.id, name] as const),
+  );
   const modules = app.noEngine
     ? []
     : [
@@ -39,5 +46,9 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
           ...m.settings.map((s) => [`module:${m.id}`, s.label] as const),
         ]),
       ];
-  return [...core, ...modules].map(([pane, name]) => ({ pane, name, paneName: paneName(app, pane) }));
+  return [...core, ...modules].map(([pane, name]) => ({
+    pane,
+    name,
+    paneName: paneName(app, pane),
+  }));
 }

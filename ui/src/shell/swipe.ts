@@ -4,7 +4,10 @@ const CLOSE_AFTER = 100;
  * Swipe a sheet down by its handle or header. Only those start it, so scrolling the body never
  * fights it.
  */
-export function swipeDown(node: HTMLElement, options: { enabled: () => boolean; close: () => void }) {
+export function swipeDown(
+  node: HTMLElement,
+  options: { enabled: () => boolean; close: () => void },
+) {
   let startY: number | null = null;
   const sheet = () => node.closest<HTMLElement>('.dialog');
   const reset = () => {
@@ -19,7 +22,8 @@ export function swipeDown(node: HTMLElement, options: { enabled: () => boolean; 
   };
   const move = (e: PointerEvent) => {
     const s = sheet();
-    if (startY !== null && s) s.style.transform = `translateY(${Math.max(0, e.clientY - startY)}px)`;
+    if (startY !== null && s)
+      s.style.transform = `translateY(${Math.max(0, e.clientY - startY)}px)`;
   };
   const up = (e: PointerEvent) => {
     if (startY === null) return;

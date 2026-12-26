@@ -1,4 +1,9 @@
-import { type Action, defineModule, type ItemContext, type ItemView } from '../../lib/modules/types';
+import {
+  type Action,
+  defineModule,
+  type ItemContext,
+  type ItemView,
+} from '../../lib/modules/types';
 import { acts, type MailData, type Message, QUERY } from './adapter';
 import Compose from './Compose.svelte';
 import MessageBody from './MessageBody.svelte';
@@ -64,7 +69,11 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     focus: field,
   };
   const archive: Action = { label: 'Archive', act: () => acts.archive(m.id) };
-  const noReply: Action = { label: 'No reply needed', style: 'plain', act: () => acts.noReply(m.id) };
+  const noReply: Action = {
+    label: 'No reply needed',
+    style: 'plain',
+    act: () => acts.noReply(m.id),
+  };
   const done: Action = { label: 'Done', main: true, close: true };
 
   return {
@@ -80,7 +89,9 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     commands: [
       ...(m.replied ? [] : [{ label: 'Reply', icon: 'reply' as const, action: reply }]),
       { label: 'Archive', icon: 'archive', key: 'E', action: archive },
-      ...(m.needsReply ? [{ label: 'No reply needed', icon: 'check' as const, action: noReply }] : []),
+      ...(m.needsReply
+        ? [{ label: 'No reply needed', icon: 'check' as const, action: noReply }]
+        : []),
     ],
   };
 }

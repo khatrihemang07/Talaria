@@ -1,11 +1,11 @@
 /** What the command menu can do from where the user is. */
 import type { ItemRef } from '../lib/client/bindings';
 import type { IconName } from '../lib/design/icons';
-import type { App } from './store.svelte';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
 import type { Searchable } from './search';
 import { settingsIndex } from './settings-index';
+import type { App } from './store.svelte';
 
 export type Command = Searchable & {
   icon: IconName;
@@ -90,9 +90,20 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.go(p),
     });
   });
-  out.push({ sec: 'Go to', label: 'Settings', icon: 'gear', key: '⌘,', run: () => app.openSettings() });
+  out.push({
+    sec: 'Go to',
+    label: 'Settings',
+    icon: 'gear',
+    key: '⌘,',
+    run: () => app.openSettings(),
+  });
   for (const n of app.newItems) {
-    out.push({ sec: 'New', label: n.label, icon: 'plus', run: () => app.modal.open({ module: n.module, id: n.id }) });
+    out.push({
+      sec: 'New',
+      label: n.label,
+      icon: 'plus',
+      run: () => app.modal.open({ module: n.module, id: n.id }),
+    });
   }
   const { settings } = app;
   out.push({
@@ -101,7 +112,11 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     icon: 'today',
     step: choice(
       'Theme',
-      [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']],
+      [
+        ['system', 'System'],
+        ['light', 'Light'],
+        ['dark', 'Dark'],
+      ],
       settings.theme,
       (v) => void app.set({ theme: v as typeof settings.theme }),
     ),
@@ -135,7 +150,13 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     });
   }
   if (app.engine?.platform !== 'android') {
-    out.push({ sec: 'Appearance', label: 'Keyboard shortcuts', icon: 'keys', key: '?', run: () => app.open({ kind: 'shortcuts' }) });
+    out.push({
+      sec: 'Appearance',
+      label: 'Keyboard shortcuts',
+      icon: 'keys',
+      key: '?',
+      run: () => app.open({ kind: 'shortcuts' }),
+    });
   }
   for (const m of app.modules) {
     const on = m.status.state !== 'off';
@@ -147,7 +168,14 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     });
   }
   for (const s of settingsIndex(app)) {
-    out.push({ sec: 'Settings', label: s.name, hint: s.paneName, icon: 'gear', later: true, run: () => app.openSettings(s.pane, s.name) });
+    out.push({
+      sec: 'Settings',
+      label: s.name,
+      hint: s.paneName,
+      icon: 'gear',
+      later: true,
+      run: () => app.openSettings(s.pane, s.name),
+    });
   }
   for (const m of app.modules) {
     const ui = app.ui(m.id);

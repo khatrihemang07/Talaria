@@ -1,5 +1,6 @@
 import { getContext, setContext, tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
+import { moved, ordered } from '../home/figure-order';
 import type {
   CoreSettings,
   EngineInfo,
@@ -11,7 +12,6 @@ import type {
 import { ApiError, type Client } from '../lib/client/client';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
-import { moved, ordered } from '../home/figure-order';
 import { localNow } from './dates';
 import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
@@ -117,8 +117,8 @@ export class App {
     await this.refresh();
   }
 
-  /** Read everything, then replace what is shown in one step. */
-  async refresh(): Promise<void> {
+  /** Read everything, then replace what is shown in one step. `alongside` changes with it. */
+  async refresh(alongside?: () => void): Promise<void> {
     const turn = ++this.#refreshing;
     const writing = this.#writing;
     try {
@@ -148,7 +148,8 @@ export class App {
             }
           }),
       );
-      if (turn !== this.#refreshing) return;
+      if (turn !== this.#refreshing) return alongside?.();
+      alongside?.();
       this.engine = engine;
       this.modules = modules;
       // A setting being saved right now is newer than what was read.
@@ -161,6 +162,7 @@ export class App {
       this.loading = false;
       if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
     } catch (error) {
+      alongside?.();
       if (turn !== this.#refreshing) return;
       // Keep what was last known, read-only; only a first load has nothing to show.
       if (this.engine) this.offline = true;
@@ -322,7 +324,9 @@ export class App {
     this.editingFigures = false;
     void this.set({ figuresCollapsed: collapsed });
     await tick();
-    document.querySelector<HTMLElement>(`[data-f="${collapsed ? 'showfigs' : 'hidefigs'}"]`)?.focus();
+    document
+      .querySelector<HTMLElement>(`[data-f="${collapsed ? 'showfigs' : 'hidefigs'}"]`)
+      ?.focus();
   }
 
   /* ---------- look ---------- */
@@ -383,7 +387,8 @@ export class App {
     void tick().then(() => {
       if (layer.returnFocus) layer.returnFocus();
       else if (layer.back?.isConnected) layer.back.focus({ preventScroll: true });
-      else if (layer.back?.id) document.getElementById(layer.back.id)?.focus({ preventScroll: true });
+      else if (layer.back?.id)
+        document.getElementById(layer.back.id)?.focus({ preventScroll: true });
     });
   }
 

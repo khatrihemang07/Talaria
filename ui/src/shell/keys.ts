@@ -1,7 +1,8 @@
 /** Every keyboard shortcut, in one place. */
-import type { App } from './store.svelte';
+
 import { refOf } from './modal-controller.svelte';
 import { newMenu } from './new-menu';
+import type { App } from './store.svelte';
 
 const typing = (t: EventTarget | null) =>
   t instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
@@ -132,7 +133,11 @@ function onScreen(app: App, e: KeyboardEvent) {
     const current = within(e.target, '.item')?.querySelector<HTMLElement>('.hit') ?? e.target;
     const at = rows.indexOf(current as HTMLElement);
     const next =
-      at < 0 ? (down ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + (down ? 1 : -1)));
+      at < 0
+        ? down
+          ? 0
+          : rows.length - 1
+        : Math.max(0, Math.min(rows.length - 1, at + (down ? 1 : -1)));
     rows[next]?.focus();
     rows[next]?.scrollIntoView({ block: 'nearest' });
     return;

@@ -74,8 +74,8 @@
 
 <div class="band" class:module={!home} style="height:{height}px" bind:this={band} data-tauri-drag-region>
   <Landscape {width} {height} {low} {high} {from} {phone} />
-  <div class="bin">
-    <header class="head">
+  <div class="bin" data-tauri-drag-region>
+    <header class="head" data-tauri-drag-region>
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
       {#if filters}

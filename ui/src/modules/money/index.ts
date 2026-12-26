@@ -1,7 +1,12 @@
-import { type Action, defineModule, type ItemContext, type ItemView } from '../../lib/modules/types';
+import {
+  type Action,
+  defineModule,
+  type ItemContext,
+  type ItemView,
+} from '../../lib/modules/types';
 import { money as amount } from '../format';
-import { acts, type MoneyData, QUERY, type Transaction } from './adapter';
 import AddPayment from './AddPayment.svelte';
+import { acts, type MoneyData, QUERY, type Transaction } from './adapter';
 import Budget from './Budget.svelte';
 import PaymentBody from './PaymentBody.svelte';
 

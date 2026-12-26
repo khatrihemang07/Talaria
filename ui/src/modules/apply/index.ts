@@ -1,6 +1,11 @@
-import { type Action, defineModule, type ItemContext, type ItemView } from '../../lib/modules/types';
-import { acts, type Application, type ApplyData, QUERY, type Status } from './adapter';
+import {
+  type Action,
+  defineModule,
+  type ItemContext,
+  type ItemView,
+} from '../../lib/modules/types';
 import ApplicationBody from './ApplicationBody.svelte';
+import { type Application, type ApplyData, acts, QUERY, type Status } from './adapter';
 import FindRole from './FindRole.svelte';
 
 const NEW = 'new:role';
@@ -30,7 +35,9 @@ function findRole({ drafts }: ItemContext): ItemView {
         style: 'primary',
         main: true,
         check: () =>
-          drafts.get(key)?.trim() ? null : { field: 'c-role', message: 'Describe the role you want.' },
+          drafts.get(key)?.trim()
+            ? null
+            : { field: 'c-role', message: 'Describe the role you want.' },
         act: () => acts.findRole(drafts.get(key) ?? ''),
       },
       { label: 'Cancel', close: true },
@@ -50,7 +57,12 @@ function application(data: ApplyData, a: Application, { drafts, isOn }: ItemCont
   const skip: Action = { label: 'Skip this role', act: () => acts.skip(a.id) };
   const message: Action | null =
     a.status === 'Interview' && a.messageId && isOn('mail')
-      ? { label: 'Open the message', style: 'primary', main: true, open: { module: 'mail', id: a.messageId } }
+      ? {
+          label: 'Open the message',
+          style: 'primary',
+          main: true,
+          open: { module: 'mail', id: a.messageId },
+        }
       : null;
   return {
     title: `${a.role} at ${a.company}`,
@@ -63,7 +75,11 @@ function application(data: ApplyData, a: Application, { drafts, isOn }: ItemCont
     hints: ask ? ['⌘↵ approve'] : [],
     commands: ask
       ? [
-          { label: 'Review and approve', icon: 'check', action: { label: 'Review', run: () => {} } },
+          {
+            label: 'Review and approve',
+            icon: 'check',
+            action: { label: 'Review', run: () => {} },
+          },
           { label: 'Skip this role', icon: 'close', action: skip },
         ]
       : [],
