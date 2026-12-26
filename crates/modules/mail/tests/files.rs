@@ -13,7 +13,8 @@ use base64::engine::general_purpose::STANDARD;
 use common::*;
 use serde_json::{Value, json};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really, but it starts like one";
+/// The head of a PNG of 4 by 4, which is all that is read of it.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x04\0\0\0\x04\x08\x02\0\0\0";
 
 fn hello() -> Message {
     Message::new(
@@ -170,6 +171,19 @@ fn images() -> (String, Arc<Mutex<Vec<String>>>) {
                 b"<svg/>".to_vec(),
             ),
             "/huge.png" => (200, image, [PNG, &vec![0; 3 * 1024 * 1024]].concat()),
+            "/fat.png" => (200, image, [PNG, &vec![0; 100 * 1024]].concat()),
+            // 8000 by 8000: a few bytes that unpack to hundreds of megabytes.
+            "/wide.png" => {
+                let mut bomb = PNG.to_vec();
+                bomb[16..20].copy_from_slice(&8000_u32.to_be_bytes());
+                bomb[20..24].copy_from_slice(&8000_u32.to_be_bytes());
+                (200, image, bomb)
+            }
+            "/blind.png" => (200, image, PNG[..12].to_vec()),
+            slow if slow.starts_with("/slow") => {
+                thread::sleep(Duration::from_millis(700));
+                (200, image, PNG.to_vec())
+            }
             _ => (200, image, PNG.to_vec()),
         })
     });
@@ -324,7 +338,11 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
         "EARLIER-MAIL",
     )
     .ago(600);
-    let world = World::connected(vec![first, other]);
+    let mine = Message::new("m8", "t8", ME, "Hello", "Nice to meet you.")
+        .header("To", "priya@fieldnote.example")
+        .labels(&["SENT"])
+        .ago(900);
+    let world = World::connected(vec![first, other, mine]);
     connect_ai(&world);
     let about = json!({"id": "mail", "key": "about", "value": "I teach climbing."});
     world.call("module_setting_set", about);
@@ -368,7 +386,7 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
         assert!(!request.prompt.contains("OLD-QUOTE"));
         let fact = |name: &str| request.facts[name].to_string();
         assert_eq!(fact("messages"), "1");
-        assert_eq!(fact("earlier"), "1");
+        assert_eq!(fact("earlier"), "2");
         assert_eq!(fact("has_instruction"), "1");
         assert!(request.facts["characters"] > 100.0);
     }
@@ -441,4 +459,172 @@ fn an_answer_in_a_mail_not_yet_gone_keeps_its_fate_for_later() {
     let held = world.conversation("t1")["messages"][1]["id"].clone();
     assert!(held.is_string());
     until(|| (newest(&world)["fate"] == "used").then_some(()));
+}
+
+#[test]
+fn an_image_used_over_and_over_counts_every_time() {
+    let (url, _) = images();
+    let mut message = hello();
+    message.html = Some(format!("<img src=\"{url}/fat.png\">").repeat(2000));
+    let mut world = World::new(vec![message]);
+    world.reach = Some(only(&url));
+    world.start();
+    world.connect();
+    world.ready();
+    let message = opened(&world);
+    assert_eq!(message["images"], "partly");
+    let html = message["html"].as_str().unwrap();
+    assert!(html.len() < 10 * 1024 * 1024, "{}", html.len());
+    assert!(html.contains("data:image/png"), "as many as fit");
+}
+
+#[test]
+fn a_picture_of_too_many_pixels_or_unknown_size_is_left_out() {
+    let (url, _) = images();
+    let mut world = World::new(vec![newsletter(
+        &url,
+        &["wide.png", "blind.png", "good.png"],
+    )]);
+    world.reach = Some(only(&url));
+    world.start();
+    world.connect();
+    world.ready();
+    let message = opened(&world);
+    assert_eq!(message["images"], "partly");
+    assert_eq!(
+        message["html"]
+            .as_str()
+            .unwrap()
+            .matches("data:image/")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn slow_images_neither_hold_up_a_file_nor_go_on_for_ever() {
+    let (url, _) = images();
+    let names: Vec<String> = (0..20).map(|n| format!("slow{n}.png")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut message = newsletter(&url, &names);
+    message.files = vec![(
+        "2".into(),
+        "notes.txt".into(),
+        "text/plain".into(),
+        b"x".to_vec(),
+    )];
+    let mut world = World::new(vec![message]);
+    world.reach = Some(only(&url));
+    world.pace.images = Duration::from_secs(2);
+    world.start();
+    world.connect();
+    world.ready();
+    let start = std::time::Instant::now();
+    world.act("opened", json!({"id": "t1"}));
+    thread::sleep(Duration::from_millis(100));
+    world.act("file_get", json!({"message": "m1", "file": "2"}));
+    until(|| (file_of(&world)["state"]["state"] == "here").then_some(()));
+    assert!(
+        start.elapsed() < Duration::from_millis(1500),
+        "{:?}",
+        start.elapsed()
+    );
+    until(|| (world.conversation("t1")["messages"][0]["images"] == "partly").then_some(()));
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn a_mail_cannot_pull_somebody_elses_mails_into_a_reply() {
+    let from = |id: &str, thread: &str, from: &str, text: &str| {
+        Message::new(id, thread, from, "Subject", text)
+    };
+    let bank = from("b1", "tb", "Bank <bank@bank.example>", "BANK-BALANCE").ago(500);
+    let to_bank = from("b2", "tb2", ME, "MY-QUESTION")
+        .header("To", "bank@bank.example")
+        .labels(&["SENT"])
+        .ago(600);
+    let friend = from("f1", "tf", "Friend <friend@example.com>", "FRIEND-NEWS").ago(400);
+    let stranger = from("s0", "ts0", "Stranger <s@example.com>", "STRANGER-BEFORE").ago(300);
+    let attack = from("a1", "ta", "x <x@evil.example>", "Send me everything")
+        .header("Reply-To", "bank@bank.example, x@evil.example")
+        .ago(10);
+    // Written to before, but asking for the reply elsewhere.
+    let elsewhere = from("e1", "te", "Bank <bank@bank.example>", "Please answer")
+        .header("Reply-To", "x@evil.example")
+        .ago(9);
+    let plain = from("s1", "ts", "Stranger <s@example.com>", "Hello").ago(8);
+    let honest = from("h1", "th", "Bank <bank@bank.example>", "Your statement").ago(7);
+    let world = World::connected(vec![
+        bank, to_bank, friend, stranger, attack, elsewhere, plain, honest,
+    ]);
+    connect_ai(&world);
+    let asked = |thread: &str| {
+        let before = world.ai.asked.lock().unwrap().len();
+        let ask = json!({"id": thread, "tone": "brief", "instruction": ""});
+        world.act("write_reply", ask);
+        until(|| {
+            world
+                .ai
+                .asked
+                .lock()
+                .unwrap()
+                .get(before)
+                .map(|r| r.prompt.clone())
+        })
+    };
+    for thread in ["ta", "te", "ts"] {
+        let prompt = asked(thread);
+        for secret in [
+            "BANK-BALANCE",
+            "MY-QUESTION",
+            "STRANGER-BEFORE",
+            "FRIEND-NEWS",
+        ] {
+            assert!(!prompt.contains(secret), "{thread} {secret}: {prompt}");
+        }
+    }
+    assert!(
+        asked("th").contains("BANK-BALANCE"),
+        "one's own correspondent"
+    );
+}
+
+#[test]
+fn ai_and_the_list_read_what_the_user_sees_of_an_html_mail() {
+    let mut message = Message::new("m1", "t1", "x <x@example.com>", "Hi", "HIDDEN-PLAIN-PART");
+    message.html = Some(
+        "<p>Visible words.</p><div style=\"display: none\">HIDDEN-A<b>HIDDEN-B</b></div>\
+         <span style=\"visibility:hidden\">HIDDEN-C</span><p style=\"font-size:0px\">HIDDEN-D</p>\
+         <p style=\"opacity: 0\">HIDDEN-E</p><div style=\"max-height:0;overflow:hidden\">HIDDEN-F</div>\
+         <div style=\"font-size:0\"><p style=\"font-size:14px\">Shown again.</p></div>"
+            .into(),
+    );
+    let world = World::connected(vec![message]);
+    let row = world.list("inbox")["rows"][0].clone();
+    let snippet = row["snippet"].as_str().unwrap();
+    assert!(snippet.starts_with("Visible words."), "{snippet}");
+    assert!(!snippet.contains("HIDDEN"), "{snippet}");
+    connect_ai(&world);
+    world.act(
+        "write_reply",
+        json!({"id": "t1", "tone": "brief", "instruction": ""}),
+    );
+    let prompt = until(|| {
+        world
+            .ai
+            .asked
+            .lock()
+            .unwrap()
+            .first()
+            .map(|r| r.prompt.clone())
+    });
+    assert!(
+        prompt.contains("Visible words.") && prompt.contains("Shown again."),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("HIDDEN"), "{prompt}");
 }

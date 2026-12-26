@@ -36,7 +36,10 @@ pub(crate) struct Memory {
     pub checking: bool,
     /// By conversation.
     pub writing: HashMap<String, Asked>,
+    /// Files to fetch or save.
     pub jobs: VecDeque<Job>,
+    /// Mails whose images are to be fetched.
+    pub pictures: VecDeque<Job>,
     /// Waiting or being done.
     pub busy: HashSet<Job>,
 }
@@ -151,7 +154,8 @@ impl Run {
         }
         self.spawn("sync", sync::worker(checked))?;
         self.spawn("outbox", crate::outbox::step)?;
-        self.spawn("fetch", crate::fetch::step)
+        self.spawn("images", crate::fetch::images_step)?;
+        self.spawn("files", crate::fetch::files_step)
     }
 
     /// Runs `step` again and again, after the wait it asks for or when something rings.

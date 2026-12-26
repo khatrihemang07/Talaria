@@ -1,5 +1,6 @@
 //! What is read: the list, one conversation and what Home shows.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use talaria_core::{AppError, Figure, FreshRow, HomeContribution, ItemRef};
@@ -318,34 +319,40 @@ fn file(run: &Run, mail: &str, part: &Part, kept: &Kept, busy: &HashSet<Job>) ->
     }
 }
 
-/// The mail as a document with the images that fit, and where its images stand.
+/// The mail as a document with the images that fit, and where its images stand. Every use of
+/// an image counts: a mail can name one thousands of times.
 fn document(letter: &Letter, kept: &Kept, budget: &mut usize) -> (Option<String>, MailImages) {
     let Some(source) = &letter.body.html else {
         return (None, MailImages::None);
     };
     let wanted = fetch::wanted(letter);
-    let mut shown = HashMap::new();
-    let (mut waiting, mut missing) = (false, false);
-    for key in &wanted {
-        match kept.images.get(key) {
-            None => waiting = true,
-            Some(Some(data)) if data.len() <= *budget => {
-                *budget -= data.len();
-                shown.insert(key.clone(), data.clone());
-            }
-            Some(_) => missing = true,
+    let waiting = wanted.iter().any(|key| !kept.images.contains_key(key));
+    let missing = Cell::new(
+        wanted
+            .iter()
+            .any(|key| matches!(kept.images.get(key), Some(None))),
+    );
+    let left = Cell::new(*budget);
+    let html = html::document(source, &|key| {
+        let data = kept.images.get(key)?.as_ref()?;
+        if let Some(rest) = left.get().checked_sub(data.len()) {
+            left.set(rest);
+            Some(data.clone())
+        } else {
+            missing.set(true);
+            None
         }
-    }
+    });
+    *budget = left.get();
     let state = if wanted.is_empty() {
         MailImages::None
     } else if waiting {
         MailImages::Loading
-    } else if missing {
+    } else if missing.get() {
         MailImages::Partly
     } else {
         MailImages::Loaded
     };
-    let html = html::document(source, &|key| shown.get(key).cloned());
     (Some(html), state)
 }
 

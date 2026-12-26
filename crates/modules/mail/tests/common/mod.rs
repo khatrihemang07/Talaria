@@ -539,6 +539,7 @@ pub fn pace() -> Pace {
     Pace {
         send: Duration::from_millis(600),
         read: Duration::from_millis(250),
+        images: Duration::from_secs(30),
         retry: Duration::from_millis(30),
         sign_in: Duration::from_secs(3),
     }

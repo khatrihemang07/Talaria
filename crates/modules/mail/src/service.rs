@@ -97,6 +97,15 @@ pub(crate) struct Part {
 }
 
 impl Letter {
+    /// The words the user sees: of the HTML when there is one, not of a text part that may say
+    /// something else.
+    pub fn said(&self) -> String {
+        match &self.body.html {
+            Some(source) => crate::html::text_of(source),
+            None => self.body.text.clone(),
+        }
+    }
+
     pub fn has(&self, label: &str) -> bool {
         self.labels.iter().any(|l| l == label)
     }

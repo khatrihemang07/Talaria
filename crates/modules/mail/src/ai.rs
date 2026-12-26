@@ -11,7 +11,7 @@ use talaria_core::{
 use crate::actions::about;
 use crate::run::Run;
 use crate::service::Letter;
-use crate::types::{MailTone, MailWriteReplyInput, MailWriting, MailWritten};
+use crate::types::{MailPerson, MailTone, MailWriteReplyInput, MailWriting, MailWritten};
 use crate::views;
 use crate::{compose, store};
 
@@ -120,25 +120,40 @@ fn marked(text: &str) -> String {
 fn one(run: &Run, letter: &Letter, most: usize) -> String {
     let from = views::name_of(&letter.head.from);
     let at = run.local(letter.at.div_euclid(1000));
-    let text = cut(&own_words(&letter.body.text), most);
+    let text = cut(&own_words(&letter.said()), most);
     marked(&format!(
         "From: {from} ({})\nDate: {at}\nSubject: {}\n\n{text}",
         letter.head.from.address, letter.head.subject
     ))
 }
 
-/// Held mails of other conversations with the same people, newest first.
-fn earlier(run: &Run, thread: &str, people: &[String]) -> Result<Vec<Letter>, AppError> {
-    let mut found: Vec<Letter> = run
-        .db(store::heads)?
+/// Held mails of other conversations with whoever wrote the newest one received, newest first.
+///
+/// Only that sender's address chooses them, only when the user has written to it, and never when
+/// the mail asks for the reply elsewhere: a stranger must not be able to draw somebody else's
+/// mails into a reply that goes to the stranger.
+fn earlier(run: &Run, thread: &str, letters: &[Letter], me: &str) -> Result<Vec<Letter>, AppError> {
+    let Some(last) = letters.iter().rev().find(|l| !l.mine(me)) else {
+        return Ok(Vec::new());
+    };
+    let from = &last.head.from.address;
+    let same = |p: &MailPerson| p.address.eq_ignore_ascii_case(from);
+    if !last.head.reply_to.iter().all(same) {
+        return Ok(Vec::new());
+    }
+    let held = run.db(store::heads)?;
+    // By Gmail's own mark: a sender can write any From.
+    let written = held.iter().any(|l| {
+        l.has("SENT") && !l.id.starts_with("local-") && l.head.to.iter().chain(&l.head.cc).any(same)
+    });
+    if !written {
+        return Ok(Vec::new());
+    }
+    let mut found: Vec<Letter> = held
         .into_iter()
         .rev()
         .filter(|l| l.thread != thread && !l.id.starts_with("local-"))
-        .filter(|l| {
-            std::iter::once(&l.head.from)
-                .chain(&l.head.to)
-                .any(|p| people.iter().any(|a| p.address.eq_ignore_ascii_case(a)))
-        })
+        .filter(|l| same(&l.head.from) || (l.has("SENT") && l.head.to.iter().any(same)))
         .take(EARLIER)
         .collect();
     for letter in &mut found {
@@ -165,17 +180,11 @@ fn request(
     instruction: &str,
 ) -> Result<AiRequest, AppError> {
     let me = run.known_address().unwrap_or_default();
-    let (to, _) = views::recipients(letters, &me);
-    let people: Vec<String> = to
-        .iter()
-        .map(|p| p.address.clone())
-        .filter(|a| !a.eq_ignore_ascii_case(&me))
-        .collect();
     // Newest first until the room is used; the newest always goes in.
     let mut mails = Vec::new();
     let (mut whole, mut used) = (0, 0);
     for letter in letters.iter().rev() {
-        let length = own_words(&letter.body.text).chars().count();
+        let length = own_words(&letter.said()).chars().count();
         let most = if mails.is_empty() || whole + length <= WHOLE {
             WHOLE
         } else {
@@ -191,7 +200,7 @@ fn request(
         mails.push(text);
     }
     mails.reverse();
-    let before = earlier(run, thread, &people)?;
+    let before = earlier(run, thread, letters, &me)?;
     let style = match tone {
         MailTone::Brief => "brief: a sentence or two",
         MailTone::Neutral => "friendly and plain",

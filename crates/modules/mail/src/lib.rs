@@ -164,8 +164,6 @@ impl Module for Mail {
             quiet_acts: &[
                 "opened",
                 "check_now",
-                // Connecting finishes later, and records `Connected` itself.
-                "connect",
                 "connect_cancel",
                 "stop_writing",
                 "file_get",

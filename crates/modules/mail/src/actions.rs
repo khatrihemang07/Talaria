@@ -554,13 +554,16 @@ fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError>
 }
 
 fn connect(run: &Arc<Run>, client: &str) -> Result<Change, AppError> {
+    if run.memory(|m| m.connecting.is_some())? {
+        return Err(AppError::validation(
+            "Already connecting. Finish signing in in the browser, or cancel first.",
+        ));
+    }
     run.set_meta("connect_failed", None)?;
     let known = run.known_address();
     let sign_in = run.service.clone().sign_in(client, known)?;
     let cancel = Arc::new(AtomicBool::new(false));
-    if let Some(old) = run.memory(|m| m.connecting.replace(cancel.clone()))? {
-        old.store(true, Ordering::SeqCst);
-    }
+    run.memory(|m| m.connecting = Some(cancel.clone()))?;
     let waiting = run.clone();
     thread::Builder::new()
         .name("talaria-mail-connect".into())
@@ -568,7 +571,7 @@ fn connect(run: &Arc<Run>, client: &str) -> Result<Change, AppError> {
         .map_err(|_| AppError::validation("Signing in could not be started."))?;
     Ok(change(
         "Finish connecting in the browser.",
-        "Connecting",
+        "Started connecting Google",
         String::new(),
     ))
 }

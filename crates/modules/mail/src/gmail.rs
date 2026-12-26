@@ -5,7 +5,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 
 use crate::service::{Body, Fault, Head, Letter, Part};
-use crate::{compose, html, parse};
+use crate::{actions, compose, html, parse};
 
 /// The most of a text body that is held, in characters.
 const TEXT: usize = 200_000;
@@ -183,7 +183,7 @@ pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, F
         .map(line)
         .find(|v| !v.is_empty())
         .unwrap_or_default();
-    Ok(Some(Letter {
+    let mut letter = Letter {
         id: id.into(),
         thread: thread.into(),
         at: message["internalDate"]
@@ -207,5 +207,9 @@ pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, F
             text,
             html: reading.html,
         },
-    }))
+    };
+    if letter.body.html.is_some() {
+        letter.head.snippet = actions::snippet(&letter.said());
+    }
+    Ok(Some(letter))
 }

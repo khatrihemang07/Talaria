@@ -416,7 +416,205 @@ pub fn references(html: &str) -> Vec<Reference> {
 
 type Swap<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
-fn write_tag(out: &mut String, tag: &Tag, data: &Swap) {
+/// The most CSS of one mail that is kept, in characters: a reader takes a minute over far more.
+const CSS_MAX: usize = 50_000;
+/// The longest selector of a style sheet.
+const SELECTOR_MAX: usize = 2_000;
+/// The most elements one inside another.
+const DEPTH_MAX: usize = 200;
+
+/// A style sheet without its comments; `None` when a selector is too long to keep. Comments are
+/// taken out so that what is measured is what the reader sees. A brace in a string does not end
+/// a selector.
+fn measured(css: &str) -> Option<String> {
+    let mut out = String::with_capacity(css.len());
+    let mut run = 0_usize;
+    let mut quote = None;
+    let mut chars = css.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            out.push(c);
+            out.extend(chars.next());
+            run += 2;
+            continue;
+        }
+        if let Some(open) = quote {
+            if c == open {
+                quote = None;
+            }
+        } else if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            let mut star = false;
+            for c in chars.by_ref() {
+                if star && c == '/' {
+                    break;
+                }
+                star = c == '*';
+            }
+            out.push(' ');
+            run += 1;
+            continue;
+        } else if c == '"' || c == '\'' {
+            quote = Some(c);
+        } else if c == '{' {
+            if run > SELECTOR_MAX {
+                return None;
+            }
+            run = 0;
+            out.push(c);
+            continue;
+        } else if c == '}' || c == ';' {
+            run = 0;
+            out.push(c);
+            continue;
+        }
+        run += 1;
+        out.push(c);
+    }
+    (run <= SELECTOR_MAX).then_some(out)
+}
+
+/// Takes `text` out of the room there is for CSS; `false` when it does not fit.
+fn take(room: &mut usize, text: &str) -> bool {
+    let length = text.chars().count();
+    let fits = length <= *room;
+    if fits {
+        *room -= length;
+    }
+    fits
+}
+
+/// The elements that are open, as a reader of the document would have them.
+struct Open<T> {
+    stack: Vec<(String, T)>,
+    /// How many of each name, so that a stray end costs nothing.
+    names: std::collections::HashMap<String, usize>,
+}
+
+impl<T: Copy> Open<T> {
+    fn new() -> Self {
+        Self {
+            stack: Vec::new(),
+            names: std::collections::HashMap::new(),
+        }
+    }
+
+    fn top(&self) -> Option<T> {
+        self.stack.last().map(|(_, value)| *value)
+    }
+
+    fn pop(&mut self) -> Option<(String, T)> {
+        let gone = self.stack.pop()?;
+        if let Some(count) = self.names.get_mut(&gone.0) {
+            *count -= 1;
+        }
+        Some(gone)
+    }
+
+    /// Closes what a new `name` ends by itself, as the next item of a list does the last.
+    fn implied(&mut self, name: &str, mut gone: impl FnMut(T)) {
+        let ends: &[&str] = match name {
+            "li" => &["li"],
+            "tr" => &["td", "th", "tr"],
+            "td" | "th" => &["td", "th"],
+            "tbody" | "thead" | "tfoot" => &["td", "th", "tr", "tbody", "thead", "tfoot"],
+            "dt" | "dd" => &["dt", "dd"],
+            "option" => &["option"],
+            "p" | "div" | "table" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+            | "blockquote" | "hr" | "pre" => &["p"],
+            _ => return,
+        };
+        while self
+            .stack
+            .last()
+            .is_some_and(|(n, _)| ends.contains(&n.as_str()))
+        {
+            if let Some((_, value)) = self.pop() {
+                gone(value);
+            }
+        }
+    }
+
+    /// Opens an element, unless it cannot hold anything.
+    fn push(&mut self, tag: &Tag, value: T) {
+        const VOID: [&str; 14] = [
+            "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+            "track", "wbr", "param",
+        ];
+        // Only drawings and formulas close an element with a slash.
+        let foreign = ["svg", "math"]
+            .iter()
+            .any(|n| self.names.get(*n).is_some_and(|&c| c > 0));
+        if VOID.contains(&tag.name.as_str()) || (tag.self_closing && foreign) {
+            return;
+        }
+        *self.names.entry(tag.name.clone()).or_default() += 1;
+        self.stack.push((tag.name.clone(), value));
+    }
+
+    /// Closes the nearest `name` and all inside it. `None` when none is open.
+    fn close(&mut self, name: &str, mut gone: impl FnMut(T)) -> Option<T> {
+        if self.names.get(name).is_none_or(|&c| c == 0) {
+            return None;
+        }
+        while let Some((closed, value)) = self.pop() {
+            gone(value);
+            if closed == name {
+                return Some(value);
+            }
+        }
+        None
+    }
+}
+
+fn zero(value: &str) -> bool {
+    let number: String = value
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    number.parse::<f64>().is_ok_and(|n| n <= 0.0)
+}
+
+/// Why what is inside an element is not seen.
+#[derive(Clone, Copy, Default)]
+struct Unseen {
+    /// Not shown at all: nothing inside can bring itself back.
+    gone: bool,
+    invisible: bool,
+    /// Written at no size.
+    tiny: bool,
+}
+
+impl Unseen {
+    fn any(self) -> bool {
+        self.gone || self.invisible || self.tiny
+    }
+
+    /// What an element inside this one is, by its own inline style.
+    fn within(mut self, tag: &Tag) -> Self {
+        self.gone |= tag.attributes.iter().any(|a| a.name == "hidden");
+        let style = decoded(tag.get("style").unwrap_or_default()).to_ascii_lowercase();
+        for declaration in style.split(';') {
+            let Some((name, value)) = declaration.split_once(':') else {
+                continue;
+            };
+            let value = value.replace("!important", "");
+            let value = value.trim();
+            match name.trim() {
+                "display" => self.gone |= value == "none",
+                "opacity" | "width" | "height" | "max-height" | "max-width" => {
+                    self.gone |= zero(value);
+                }
+                "visibility" => self.invisible = value == "hidden" || value == "collapse",
+                "font-size" => self.tiny = zero(value),
+                _ => {}
+            }
+        }
+        self
+    }
+}
+
+fn write_tag(out: &mut String, tag: &Tag, data: &Swap, room: &mut usize) {
     if !safe_name(&tag.name) || DROPPED.contains(&tag.name.as_str()) {
         return;
     }
@@ -432,7 +630,12 @@ fn write_tag(out: &mut String, tag: &Tag, data: &Swap) {
     let src = tag.get("src").and_then(image_key);
     let set = tag.get("srcset").and_then(|s| image_key(first_of(s)));
     // The data of the image this tag shows, from its `src` or else its `srcset`.
-    let shown = src.as_deref().or(set.as_deref()).and_then(data);
+    // Asked only for a tag that will hold it: each use counts.
+    let shown = src
+        .as_deref()
+        .or(set.as_deref())
+        .filter(|_| image)
+        .and_then(data);
     for Attribute { name, value } in &tag.attributes {
         if !safe_name(name) || name.starts_with("on") || name == "srcdoc" || name == "ping" {
             continue;
@@ -463,7 +666,11 @@ fn write_tag(out: &mut String, tag: &Tag, data: &Swap) {
                 None => (name.clone(), quoted(value)),
             },
             "style" => {
-                let css = css_urls(&decoded(value), &mut |key| data(&key));
+                let css = decoded(value);
+                if !take(room, &css) {
+                    continue;
+                }
+                let css = css_urls(&css, &mut |key| data(&key));
                 (name.clone(), quoted(&css.replace('&', "&amp;")))
             }
             "href" | "xlink:href" | "action" | "formaction" if runs(value) => continue,
@@ -491,21 +698,50 @@ fn runs(value: &str) -> bool {
 
 fn content(pieces: &[Piece], data: &Swap) -> String {
     let mut out = String::new();
+    let mut room = CSS_MAX;
+    // Whether each open element was written, and how many of those there are.
+    let mut open: Open<bool> = Open::new();
+    let mut written = 0_usize;
     for piece in pieces {
         match piece {
             Piece::Text(text) => {
                 out.push_str(&text.replace('<', "&lt;").replace('>', "&gt;"));
             }
             Piece::Css(css) => {
-                // `<` means nothing outside a CSS string, and is written so inside one.
-                out.push_str(&css_urls(css, &mut |key| data(&key)).replace('<', "\\3c "));
+                // Its start tag was just written, if it was.
+                if let Some(css) = measured(css).filter(|css| take(&mut room, css)) {
+                    // `<` means nothing outside a CSS string, and is written so inside one.
+                    out.push_str(&css_urls(&css, &mut |key| data(&key)).replace('<', "\\3c "));
+                }
                 out.push_str("</style>");
             }
             Piece::Tag(tag) => {
                 // Its end is written with its text.
                 let ends_style = tag.closing && tag.name == "style";
-                if tag.name != "script" && tag.name != "title" && !ends_style {
-                    write_tag(&mut out, tag, data);
+                if tag.name == "script" || tag.name == "title" || ends_style {
+                    continue;
+                }
+                if tag.name == "style" || DROPPED.contains(&tag.name.as_str()) {
+                    write_tag(&mut out, tag, data, &mut room);
+                } else if tag.closing {
+                    let mut left = written;
+                    let found = open.close(&tag.name, |shown| left -= usize::from(shown));
+                    written = left;
+                    // A stray end is harmless; that of an element left out is not written.
+                    if found.unwrap_or(true) {
+                        write_tag(&mut out, tag, data, &mut room);
+                    }
+                } else {
+                    let mut left = written;
+                    open.implied(&tag.name, |shown| left -= usize::from(shown));
+                    written = left;
+                    let fits = written < DEPTH_MAX;
+                    if fits {
+                        write_tag(&mut out, tag, data, &mut room);
+                    }
+                    let before = open.stack.len();
+                    open.push(tag, fits);
+                    written += usize::from(fits && open.stack.len() > before);
                 }
             }
         }
@@ -818,12 +1054,16 @@ pub fn document(html: &str, data: &Swap) -> String {
     )
 }
 
-/// The words of an HTML mail, for one without a plain text part.
+/// The words of an HTML mail as its reader sees them: not what its inline styles hide.
 pub fn text_of(html: &str) -> String {
     let mut out = String::new();
+    let mut open: Open<Unseen> = Open::new();
     for piece in pieces(cut(html)) {
         match piece {
             Piece::Text(text) => {
+                if open.top().is_some_and(Unseen::any) {
+                    continue;
+                }
                 for c in decoded(text).chars() {
                     let c = if c.is_whitespace() { ' ' } else { c };
                     if c != ' ' || !(out.ends_with([' ', '\n']) || out.is_empty()) {
@@ -832,6 +1072,13 @@ pub fn text_of(html: &str) -> String {
                 }
             }
             Piece::Tag(tag) => {
+                if tag.closing {
+                    open.close(&tag.name, |_| {});
+                } else if tag.name != "style" && !DROPPED.contains(&tag.name.as_str()) {
+                    open.implied(&tag.name, |_| {});
+                    let unseen = open.top().unwrap_or_default().within(&tag);
+                    open.push(&tag, unseen);
+                }
                 let block = matches!(
                     tag.name.as_str(),
                     "p" | "div"

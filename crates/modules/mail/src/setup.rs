@@ -47,6 +47,8 @@ pub struct Pace {
     pub read: Duration,
     /// The first pause before trying again; it doubles.
     pub retry: Duration,
+    /// How long all the images of one mail may take.
+    pub images: Duration,
     /// How long signing in may take.
     pub sign_in: Duration,
 }
@@ -56,6 +58,7 @@ impl Default for Pace {
         Self {
             send: Duration::from_secs(10),
             read: Duration::from_secs(3),
+            images: Duration::from_secs(30),
             retry: Duration::from_secs(2),
             sign_in: Duration::from_mins(5),
         }

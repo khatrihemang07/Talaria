@@ -101,8 +101,8 @@ fn join(from: &str, to: &str) -> Option<String> {
 }
 
 /// The bytes at `url`, without cookies or a referrer. `None` for anything that will not do.
-pub(crate) fn fetch(url: &str, reach: &Reach) -> Option<Vec<u8>> {
-    let end = Instant::now() + PATIENCE;
+pub(crate) fn fetch(url: &str, reach: &Reach, by: Instant) -> Option<Vec<u8>> {
+    let end = by.min(Instant::now() + PATIENCE);
     let mut url = url.to_string();
     for _ in 0..HOPS {
         let lower = url.to_ascii_lowercase();
@@ -137,6 +137,51 @@ pub(crate) fn fetch(url: &str, reach: &Reach) -> Option<Vec<u8>> {
             .ok();
     }
     None
+}
+
+/// How many pixels a picture says it has, from its own head. `None` when that cannot be read.
+pub(crate) fn pixels(bytes: &[u8]) -> Option<u64> {
+    let be = |at: usize, n: usize| {
+        let part = bytes.get(at..at + n)?;
+        Some(part.iter().fold(0_u64, |v, &b| v << 8 | u64::from(b)))
+    };
+    let le = |at: usize, n: usize| {
+        let part = bytes.get(at..at + n)?;
+        Some(part.iter().rev().fold(0_u64, |v, &b| v << 8 | u64::from(b)))
+    };
+    let (width, height) = match kind(bytes)? {
+        "image/png" if bytes.get(12..16) == Some(b"IHDR") => (be(16, 4)?, be(20, 4)?),
+        "image/gif" => (le(6, 2)?, le(8, 2)?),
+        "image/jpeg" => {
+            let mut at = 2;
+            loop {
+                if *bytes.get(at)? != 0xff {
+                    return None;
+                }
+                let marker = *bytes.get(at + 1)?;
+                match marker {
+                    // A frame: its height and width.
+                    0xc0..=0xcf if ![0xc4, 0xc8, 0xcc].contains(&marker) => {
+                        break (be(at + 7, 2)?, be(at + 5, 2)?);
+                    }
+                    0xff => at += 1,
+                    0x01 | 0xd0..=0xd8 => at += 2,
+                    _ => at += 2 + usize::try_from(be(at + 2, 2)?).ok()?,
+                }
+            }
+        }
+        "image/webp" => match bytes.get(12..16)? {
+            b"VP8 " => (le(26, 2)? & 0x3fff, le(28, 2)? & 0x3fff),
+            b"VP8L" if bytes.get(20) == Some(&0x2f) => {
+                let both = le(21, 4)?;
+                ((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1)
+            }
+            b"VP8X" => (le(24, 3)? + 1, le(27, 3)? + 1),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    width.checked_mul(height).filter(|&n| n > 0)
 }
 
 /// The kind of picture, by its first bytes. Never SVG.

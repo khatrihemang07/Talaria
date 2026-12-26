@@ -3,7 +3,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -17,6 +17,9 @@ use crate::{files, html, images, store};
 
 const MOST_IMAGES: usize = 60;
 const MOST_BYTES: usize = 8 * 1024 * 1024;
+/// The most one picture may unpack to, and all those of one mail.
+const MOST_PIXELS: u64 = 40_000_000;
+const ALL_PIXELS: u64 = 100_000_000;
 const PART: u64 = 4 * 1024 * 1024;
 const IDLE: Duration = Duration::from_secs(1);
 
@@ -30,15 +33,32 @@ pub(crate) enum Job {
     Save(String, String),
 }
 
-/// Lines a job up, once. The lock is held by the caller.
+/// Lines a job up, once. The lock is held by the caller. Files have a queue of their own, so
+/// that slow images never hold one up.
 pub(crate) fn queue(memory: &mut crate::run::Memory, job: Job) {
     if memory.busy.insert(job.clone()) {
-        memory.jobs.push_back(job);
+        if matches!(job, Job::Images(_)) {
+            memory.pictures.push_back(job);
+        } else {
+            memory.jobs.push_back(job);
+        }
     }
 }
 
-pub(crate) fn step(run: &Arc<Run>) -> Duration {
-    let Ok(Some(job)) = run.memory(|m| m.jobs.pop_front()) else {
+/// The worker of images.
+pub(crate) fn images_step(run: &Arc<Run>) -> Duration {
+    let job = run.memory(|m| m.pictures.pop_front());
+    step(run, job)
+}
+
+/// The worker of files.
+pub(crate) fn files_step(run: &Arc<Run>) -> Duration {
+    let job = run.memory(|m| m.jobs.pop_front());
+    step(run, job)
+}
+
+fn step(run: &Run, job: Result<Option<Job>, AppError>) -> Duration {
+    let Ok(Some(job)) = job else {
         return IDLE;
     };
     // Also after a fault, so that it can be asked for again.
@@ -93,6 +113,9 @@ fn pictures(run: &Run, mail: &str) {
         .flatten()
         .map(|len| usize::try_from(*len).unwrap_or(0) / 4 * 3)
         .sum();
+    let mut unpacked: u64 = 0;
+    // All of them together, however many and however slow.
+    let end = Instant::now() + run.setup.pace.images;
     for (number, key) in wanted(&letter).into_iter().enumerate() {
         if run.stopped() {
             return;
@@ -100,8 +123,8 @@ fn pictures(run: &Run, mail: &str) {
         if held.contains_key(&key) {
             continue;
         }
-        let bytes = if number < MOST_IMAGES && total < MOST_BYTES {
-            picture(run, &letter, &key)
+        let bytes = if number < MOST_IMAGES && total < MOST_BYTES && Instant::now() < end {
+            picture(run, &letter, &key, end)
         } else {
             None
         };
@@ -109,6 +132,11 @@ fn pictures(run: &Run, mail: &str) {
             .filter(|b| b.len() <= images::MOST && total + b.len() <= MOST_BYTES)
             .and_then(|bytes| {
                 let kind = images::kind(&bytes)?;
+                let pixels = images::pixels(&bytes).filter(|&n| n <= MOST_PIXELS)?;
+                if unpacked + pixels > ALL_PIXELS {
+                    return None;
+                }
+                unpacked += pixels;
                 total += bytes.len();
                 Some(format!("data:{kind};base64,{}", STANDARD.encode(bytes)))
             });
@@ -121,7 +149,7 @@ fn pictures(run: &Run, mail: &str) {
     }
 }
 
-fn picture(run: &Run, letter: &Letter, key: &str) -> Option<Vec<u8>> {
+fn picture(run: &Run, letter: &Letter, key: &str, end: Instant) -> Option<Vec<u8>> {
     if let Some(cid) = key.strip_prefix("cid:") {
         let part = letter
             .head
@@ -133,7 +161,7 @@ fn picture(run: &Run, letter: &Letter, key: &str) -> Option<Vec<u8>> {
     if run.service.local() {
         run.service.image(key)
     } else {
-        images::fetch(key, &run.setup.reach)
+        images::fetch(key, &run.setup.reach, end)
     }
 }
 

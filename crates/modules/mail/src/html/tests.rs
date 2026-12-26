@@ -232,3 +232,74 @@ fn plain_words_come_out_of_html() {
         "<style>p{}</style><h1>Title</h1><p>Hello&nbsp;there,\n   friend.</p><div>One<br>Two</div>";
     assert_eq!(text_of(html), "Title\n\nHello there, friend.\n\nOne\nTwo");
 }
+
+#[test]
+fn css_is_bounded_so_that_a_mail_cannot_freeze_the_reader() {
+    let kept = |css: &str| doc(&format!("<style>{css}</style><p>x</p>")).contains("MARK");
+    assert!(kept(".MARK{color:red}"));
+    let long = ".a".repeat(97_500);
+    assert!(!kept(&format!("{long},.MARK{{color:red}}")));
+    let selector = ".a".repeat(1100);
+    assert!(
+        !kept(&format!(".MARK{{x:y}}{selector}{{color:red}}")),
+        "one long selector"
+    );
+    // Comments and strings do not split a selector.
+    for split in [".a/*{*/".repeat(1100), ".a[x=\"{\"]".repeat(300)] {
+        let css = format!(".MARK{{x:y}}{split}{{color:red}}");
+        let out = doc(&format!("<style>{css}</style>"));
+        assert!(
+            !out.contains("MARK") || !out.contains("/*"),
+            "{}",
+            out.len()
+        );
+    }
+    let url = format!(".MARK{{a:url(/*)}}{}{{x:y}}*/", ".a".repeat(2000));
+    assert!(!doc(&format!("<style>{url}</style>")).contains(&".a".repeat(1500)));
+    // All of a mail's CSS together.
+    let many = "<style>p{color:red}</style>".repeat(10_000);
+    assert_eq!(doc(&many).matches("p{color:red}").count(), 50_000 / 12);
+    let inline = format!("<p style=\"{}\">x</p>", "a:b;".repeat(1000)).repeat(100);
+    assert!(doc(&inline).len() < 100_000);
+}
+
+/// How deep the elements of a document go, as its tags are written.
+fn depth(doc: &str) -> usize {
+    let (mut open, mut most) = (0_usize, 0);
+    for piece in pieces(doc) {
+        if let Piece::Tag(tag) = piece {
+            if tag.closing {
+                open = open.saturating_sub(1);
+            } else if !["meta", "base", "br", "img"].contains(&tag.name.as_str()) {
+                open += 1;
+                most = most.max(open);
+            }
+        }
+    }
+    most
+}
+
+#[test]
+fn elements_are_not_nested_without_end() {
+    for nasty in ["<div>", "<div/>", "<font>", "<table><tr><td>", "<span></x>"] {
+        let deep = doc(&format!("{}DEEP", nasty.repeat(5000)));
+        assert!(depth(&deep) <= 210, "{nasty}: {}", depth(&deep));
+        assert!(deep.contains("DEEP"));
+    }
+    // Siblings that close each other are not nesting.
+    for flat in [
+        "<p>a",
+        "<li>a",
+        "<tr><td>a",
+        "<svg><path/></svg>",
+        "<div></div>",
+    ] {
+        let out = doc(&flat.repeat(600));
+        let first = flat.split_inclusive('>').next().unwrap_or(flat);
+        assert_eq!(
+            out.matches(first.trim_end_matches('a')).count(),
+            600,
+            "{flat}"
+        );
+    }
+}

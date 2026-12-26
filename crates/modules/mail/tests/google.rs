@@ -1091,3 +1091,23 @@ fn a_name_cannot_pass_for_another_address_and_an_elsewhere_reply_names_it() {
         "Priya <priya@fieldnote-jobs.example>, Elsewhere"
     );
 }
+
+#[test]
+fn connecting_leaves_a_trace_and_one_attempt_waits_at_a_time() {
+    let mut world = World::new(vec![]);
+    world.start();
+    world.act("connect", json!({ "client": CLIENT }));
+    let second = world
+        .try_act("connect", json!({ "client": CLIENT }))
+        .unwrap_err();
+    assert_eq!(second.code, ErrorCode::Validation);
+    assert!(second.message.contains("cancel"), "{}", second.message);
+    assert_eq!(world.titles()[0], "Started connecting Google");
+    let entry = world.activity()[0].to_string();
+    assert!(
+        !entry.contains("SECRET") && !entry.contains("id-1"),
+        "{entry}"
+    );
+    world.act("connect_cancel", Value::Null);
+    world.act("connect", json!({ "client": CLIENT }));
+}
