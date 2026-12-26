@@ -34,7 +34,7 @@ impl AiRequest {
             prompt: prompt.into(),
             schema: None,
             folder: None,
-            time_limit: Duration::from_secs(600),
+            time_limit: Duration::from_mins(10),
         }
     }
 }
