@@ -3602,6 +3602,9 @@ dependencies = [
 name = "talaria-ai"
 version = "0.1.0"
 dependencies = [
+ "nix",
+ "rcgen",
+ "rustls",
  "serde_json",
  "talaria-core",
  "tempfile",
