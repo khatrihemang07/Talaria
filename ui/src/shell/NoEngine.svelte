@@ -85,7 +85,10 @@
 {#if !pair || !(app.device.canPair || app.connecting)}
   <div class="empty">
     <h2>This {app.noun} has no engine</h2>
-    <p>Talaria’s engine runs on a Mac, which holds your data and does the work.</p>
+    <p>
+      Talaria’s engine runs on a Mac, which holds your data and does the work. Connecting this {app.noun}
+      to it is not available here.
+    </p>
   </div>
 {:else}
   <div class="empty">

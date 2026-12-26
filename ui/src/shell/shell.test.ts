@@ -50,7 +50,7 @@ describe('a phone with no engine', () => {
     const { engine } = await renderApp(phone, 390);
     expect(screen.getByRole('heading', { name: 'This phone has no engine' })).toBeTruthy();
     expect(screen.getByText(/runs on a Mac/)).toBeTruthy();
-    expect(screen.getByText(/not available yet/)).toBeTruthy();
+    expect(screen.getByText(/not available here/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /connect|set up/i })).toBeNull();
     expect(engine.calls.some((c) => c.method === 'home')).toBe(false);
   });
