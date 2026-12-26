@@ -1,7 +1,9 @@
 /** Settings, AI: connections to AI, shared by every module. */
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
-import { type FakeAi, type FakeOptions, PHONE } from '../test/fake-engine';
+import { describe, expect, it, vi } from 'vitest';
+import { createClient } from '../lib/client/client';
+import { App } from '../shell/store.svelte';
+import { type FakeAi, type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
 import { dialog, renderApp } from '../test/render';
 
 const WORK = {
@@ -86,6 +88,46 @@ describe('the AI page', () => {
   });
 });
 
+describe('a connection reads as one thing', () => {
+  const tool = (id: string, name: string, more: object = {}) => ({
+    id,
+    name,
+    target: {
+      kind: 'tool' as const,
+      tool: 'codex' as const,
+      model: null,
+      token_file: null,
+      ...more,
+    },
+  });
+  const line = (app: Page, name: string) =>
+    app.pane.getByRole('group', { name }).querySelector('.ch .sub:not([aria-live] *)')
+      ?.textContent ?? null;
+
+  it('does not say the tool twice, and says how it did above the buttons', async () => {
+    const app = await withAi({
+      connections: [
+        tool('c1', 'Codex'),
+        tool('c2', 'Codex 2', { model: 'x-1' }),
+        {
+          id: 'c3',
+          name: 'My claude',
+          target: { kind: 'tool', tool: 'claude', model: null, token_file: '~/token' },
+        },
+        tool('c4', 'Writer'),
+      ],
+    });
+    expect(line(app, 'Codex')).toBeNull();
+    expect(line(app, 'Codex 2')).toBe('Model x-1');
+    expect(line(app, 'My claude')).toBe('Different account');
+    expect(line(app, 'Writer')).toBe('Codex');
+    const entry = app.pane.getByRole('group', { name: 'Writer' });
+    const status = entry.querySelector('[aria-live]')!;
+    const test = within(entry).getByRole('button', { name: 'Test Writer' });
+    expect(status.compareDocumentPosition(test) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('tools found on the engine', () => {
   const found = [
     { tool: 'claude' as const, signedIn: true },
@@ -129,7 +171,7 @@ describe('tools found on the engine', () => {
     await waitFor(() => expect(sent(app, 'ai_connection_test')).toEqual([{ id: 'c2' }]));
     expect(app.pane.queryByRole('button', { name: 'Add Claude' })).toBeNull();
     expect(app.pane.getByRole('button', { name: 'Add Codex' })).toBeTruthy();
-    const testing = card(app, 'Claude').getByRole('button', { name: 'Testing' });
+    const testing = card(app, 'Claude').getByRole('button', { name: /^Testing / });
     await waitFor(() => expect(focused()).toBe(testing));
     app.engine.tested('c2');
     await waitFor(() => expect(card(app, 'Claude').getByText('Working')).toBeTruthy());
@@ -205,7 +247,7 @@ describe('adding a connection', () => {
     ]);
     expect(app.pane.queryByLabelText('API key')).toBeNull();
     await waitFor(() =>
-      expect(focused()).toBe(card(app, 'Work server').getByRole('button', { name: 'Testing' })),
+      expect(focused()).toBe(card(app, 'Work server').getByRole('button', { name: /^Testing / })),
     );
     await openForm(app);
     expect(field(app, 'API key').value).toBe('');
@@ -306,6 +348,141 @@ describe('adding a connection', () => {
   });
 });
 
+describe('the form', () => {
+  const local = async (app: Page) => {
+    await openForm(app);
+    await app.user.click(app.pane.getByRole('radio', { name: 'Local command' }));
+  };
+  const asked = () => dialog('Discard what you typed?');
+
+  it('suggests a name that is not taken', async () => {
+    const app = await withAi({ connections: [{ ...LAPTOP, id: 'c1', name: 'claude' }] });
+    await local(app);
+    expect(field(app, 'Name').value).toBe('Claude 2');
+    await app.user.click(app.pane.getByRole('button', { name: 'Add and test' }));
+    await waitFor(() =>
+      expect(sent(app, 'ai_connection_save')[0]).toMatchObject({ draft: { name: 'Claude 2' } }),
+    );
+  });
+
+  it('asks before another form replaces one partly filled', async () => {
+    const app = await withAi({ connections: [WORK] });
+    await openForm(app);
+    await app.user.type(field(app, 'Name'), 'Mine');
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
+    await app.user.click(within(asked()).getByRole('button', { name: 'Cancel' }));
+    expect(field(app, 'Name').value).toBe('Mine');
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
+    await app.user.click(within(asked()).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(focused()).toBe(field(app, 'Name')));
+    expect(field(app, 'Name').value).toBe('Work server');
+
+    await app.user.type(field(app, 'Model'), '-2');
+    await openForm(app);
+    await app.user.click(within(asked()).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(field(app, 'Name').value).toBe(''));
+  });
+
+  it('does not ask when nothing was typed', async () => {
+    const app = await withAi({ connections: [WORK] });
+    await openForm(app);
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard what you typed?' })).toBeNull();
+    expect(field(app, 'Name').value).toBe('Work server');
+  });
+
+  it('is not closed by the save of one that was left', async () => {
+    const app = await withAi({ connections: [WORK] });
+    await local(app);
+    const release = app.engine.hold('ai_connection_save');
+    await app.user.click(app.pane.getByRole('button', { name: 'Add and test' }));
+    await app.user.click(app.pane.getByRole('button', { name: 'Cancel' }));
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
+    await app.user.type(field(app, 'Model'), '-2');
+    release();
+    await waitFor(() => expect(sent(app, 'ai_connection_test')).toHaveLength(1));
+    expect(field(app, 'Model').value).toBe('small-2');
+    expect(focused()).toBe(field(app, 'Model'));
+    expect(
+      app.pane.getByRole('button', { name: 'Save and test' }).hasAttribute('aria-disabled'),
+    ).toBe(false);
+  });
+
+  it('drops the call for the key once the address is put back', async () => {
+    const app = await withAi({ connections: [WORK] });
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
+    await app.user.type(field(app, 'Endpoint address'), '2');
+    await app.user.click(app.pane.getByRole('button', { name: 'Save and test' }));
+    expect(text()).toContain('Enter the key again for the new address.');
+    await app.user.type(field(app, 'Endpoint address'), '{Backspace}');
+    expect(text()).not.toContain('Enter the key again');
+  });
+
+  it('brings the label into view with the field that needs work', async () => {
+    const app = await ai();
+    await openForm(app);
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await app.user.click(app.pane.getByRole('button', { name: 'Add and test' }));
+    await waitFor(() => expect(shown).toHaveBeenCalled());
+    expect(shown.mock.contexts.at(-1)).toBe(field(app, 'Name').parentElement);
+    shown.mockRestore();
+  });
+
+  it.each([
+    [
+      'Take the user name and password out of the address. Put a key in the API key field.',
+      'Endpoint address',
+    ],
+    [
+      'Use https. Plain http is only for this device, your network or Tailscale.',
+      'Endpoint address',
+    ],
+    ['Enter the API key again, because the address changed.', 'API key'],
+    ['That key has characters a key cannot have. Copy it again.', 'API key'],
+    ['A model name cannot start with -. Change the model.', 'Model'],
+    ['Another connection has that name. Enter a different one.', 'Name'],
+  ])('puts "%s" beside %s', async (refusal, beside) => {
+    const app = await ai();
+    await openForm(app);
+    await app.user.type(field(app, 'Name'), 'Mine');
+    await app.user.type(field(app, 'Endpoint address'), 'https://example.com/v1');
+    await app.user.type(field(app, 'Model'), 'small');
+    app.engine.refuse('ai_connection_save', refusal);
+    await app.user.click(app.pane.getByRole('button', { name: 'Add and test' }));
+    await waitFor(() => expect(focused()).toBe(field(app, beside)));
+  });
+
+  it('puts a refused token file beside it', async () => {
+    const app = await ai();
+    await local(app);
+    await app.user.click(app.pane.getByRole('checkbox', { name: 'Use a different account' }));
+    await app.user.type(field(app, 'Token file'), '~/model');
+    app.engine.refuse(
+      'ai_connection_save',
+      '~/model is not a file. Choose the file that holds the token.',
+    );
+    await app.user.click(app.pane.getByRole('button', { name: 'Add and test' }));
+    await waitFor(() => expect(focused()).toBe(field(app, 'Token file')));
+  });
+});
+
+describe('another engine', () => {
+  it('is not filled by answers still on their way from the last one', async () => {
+    const engine = fakeEngine({
+      ai: { connections: [WORK], found: [{ tool: 'codex', signedIn: true }] },
+    });
+    const app = new App(createClient(engine.transport), []);
+    const releases = [engine.hold('ai_view'), engine.hold('ai_found')];
+    const answers = [app.ai.load(), app.ai.look()];
+    app.ai.reset();
+    for (const release of releases) release();
+    await Promise.all(answers);
+    expect(app.ai.view).toBeNull();
+    expect(app.ai.found).toBeNull();
+    expect(app.ai.looking).toBe(false);
+  });
+});
+
 describe('editing a connection', () => {
   const edit = async (app: Page) => {
     await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
@@ -367,30 +544,33 @@ describe('testing, default and removing', () => {
   it('says why a test failed and offers to retry', async () => {
     const app = await withAi({ connections: [WORK] });
     const work = card(app, 'Work server');
-    await app.user.click(work.getByRole('button', { name: 'Test' }));
+    await app.user.click(work.getByRole('button', { name: /^Test / }));
     expect(work.getByText('Testing the connection')).toBeTruthy();
-    expect(work.getByRole('button', { name: 'Testing' }).getAttribute('aria-disabled')).toBe(
+    expect(work.getByRole('button', { name: /^Testing / }).getAttribute('aria-disabled')).toBe(
       'true',
     );
-    await app.user.click(work.getByRole('button', { name: 'Testing' }));
+    await app.user.click(work.getByRole('button', { name: /^Testing / }));
     expect(sent(app, 'ai_connection_test')).toHaveLength(1);
     app.engine.tested('c1', 'The key was refused. Check it and retry.');
     await waitFor(() => expect(work.getByText(/The key was refused/)).toBeTruthy());
     expect(work.getByText(/The key was refused/).closest('[aria-live="polite"]')).toBeTruthy();
-    await app.user.click(work.getByRole('button', { name: 'Retry' }));
+    await app.user.click(work.getByRole('button', { name: 'Retry Work server' }));
     expect(sent(app, 'ai_connection_test')).toHaveLength(2);
   });
 
   it('changes the default, and Undo sets the previous one back', async () => {
     const app = await withAi({ connections: [WORK, LAPTOP] });
-    await app.user.click(card(app, 'Claude').getByRole('button', { name: 'Make default' }));
+    await app.user.click(card(app, 'Claude').getByRole('button', { name: 'Make default: Claude' }));
     await waitFor(() => expect(card(app, 'Claude').getByText('Default')).toBeTruthy());
     expect(screen.getByText('Claude is now the default.')).toBeTruthy();
     await waitFor(() =>
-      expect(focused()).toBe(card(app, 'Claude').getByRole('button', { name: 'Test' })),
+      expect(focused()).toBe(card(app, 'Claude').getByRole('button', { name: /^Test / })),
     );
     await app.user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(card(app, 'Work server').getByText('Default')).toBeTruthy());
+    await waitFor(() =>
+      expect(focused()).toBe(card(app, 'Claude').getByRole('button', { name: /^Test / })),
+    );
     expect(sent(app, 'ai_default_set')).toEqual([{ id: 'c2' }, { id: 'c1' }]);
   });
 
@@ -412,7 +592,7 @@ describe('testing, default and removing', () => {
     expect(app.pane.queryByLabelText('API key')).toBeNull();
     expect(screen.getByText('Work server removed. Claude is now the default.')).toBeTruthy();
     await waitFor(() =>
-      expect(focused()).toBe(card(app, 'Claude').getByRole('button', { name: 'Test' })),
+      expect(focused()).toBe(card(app, 'Claude').getByRole('button', { name: /^Test / })),
     );
   });
 
@@ -493,10 +673,9 @@ describe('offline', () => {
     expect(text()).toContain('https://example.com/v1');
     for (const name of ['Edit Work server', 'Add connection'])
       expect(app.pane.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
-    expect(card(app, 'Claude').getByRole('button', { name: 'Make default' })).toHaveProperty(
-      'disabled',
-      true,
-    );
+    expect(
+      card(app, 'Claude').getByRole('button', { name: 'Make default: Claude' }),
+    ).toHaveProperty('disabled', true);
     expect(app.pane.getByRole('combobox', { name: 'AI for Mail' })).toHaveProperty(
       'disabled',
       true,
