@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::posting::company_key;
+use crate::posting::{self, company_key};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Signup {
@@ -79,7 +79,8 @@ impl Vault {
         write_private(&dir.join(NAME), &serde_json::to_vec_pretty(self)?)
     }
 
-    /// The sign-in for a host: the longest site that holds it, the company's own first.
+    /// The sign-in for a site: the longest one that holds it, the company's own first. On a host
+    /// companies share, only the account of the very same company.
     pub fn find(&self, host: &str, company: &str) -> Option<&Saved> {
         let ours = company_key(company);
         self.sheet
@@ -88,6 +89,9 @@ impl Vault {
             .filter(|l| {
                 let site = l.site.to_lowercase();
                 let site = site.trim_start_matches("www.");
+                if posting::shared(host) {
+                    return host == site;
+                }
                 host == site || host.ends_with(&format!(".{site}"))
             })
             .filter(|l| l.company.as_deref().is_none_or(|c| company_key(c) == ours))
@@ -172,6 +176,44 @@ pub(crate) fn lengthened(password: &str, length: usize) -> Result<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn companies_that_share_a_host_keep_their_own_accounts() {
+        let mut vault = Vault::default();
+        for (site, password) in [
+            ("career4.successfactors.example?company=acmep", "one"),
+            ("career4.successfactors.example?company=globexp", "two"),
+            ("jobs.initech.example", "three"),
+        ] {
+            vault.add(Saved {
+                id: String::new(),
+                site: site.into(),
+                company: None,
+                username: "sam@example.com".into(),
+                password: Some(password.into()),
+                google: false,
+            });
+        }
+        let found = |link: &str| {
+            let site = posting::account_site(link);
+            vault.find(&site, "").and_then(|l| l.password.clone())
+        };
+        let host = "https://career4.successfactors.example";
+        assert_eq!(
+            found(&format!("{host}/careers?company=GlobexP&lang=en")).as_deref(),
+            Some("two")
+        );
+        assert_eq!(
+            found(&format!("{host}/login?lang=en&company=acmeP#top")).as_deref(),
+            Some("one")
+        );
+        assert_eq!(found(&format!("{host}/careers?company=other")), None);
+        assert_eq!(found(&format!("{host}/careers")), None);
+        assert_eq!(
+            found("https://eu.jobs.initech.example/apply?company=x").as_deref(),
+            Some("three")
+        );
+    }
 
     #[test]
     fn a_short_default_password_is_lengthened_and_the_reason_holds_none_of_it() {

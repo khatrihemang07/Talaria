@@ -639,7 +639,7 @@ impl Desk for SessionDesk {
 
     fn login(&self, address: &str) -> Option<Login> {
         let company = self.on(|_, _, job| Ok(job.company.clone())).ok()??;
-        let host = posting::site(address);
+        let host = posting::account_site(address);
         let vault = self.run.sheet().ok()?;
         vault.find(&host, &company).map(|l| Login {
             username: l.username.clone(),
@@ -651,7 +651,7 @@ impl Desk for SessionDesk {
         let company = self
             .on(|_, _, job| Ok(job.company.clone()))?
             .ok_or_else(|| AppError::validation(GONE))?;
-        let host = posting::site(address);
+        let host = posting::account_site(address);
         // Kept before it is used.
         self.run.vault(|vault| {
             let login = vault

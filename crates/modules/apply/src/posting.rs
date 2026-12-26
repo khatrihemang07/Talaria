@@ -128,6 +128,29 @@ pub(crate) fn site(link: &str) -> String {
     parse(link).map(|a| a.host).unwrap_or_default()
 }
 
+/// Where an account belongs: the host, and on a host many companies share (`SuccessFactors`) the
+/// company its address names, as in `career4.successfactors.com?company=acmep`.
+pub(crate) fn account_site(link: &str) -> String {
+    let host = site(link);
+    if !shared(&host) {
+        return host;
+    }
+    let company = link
+        .split(['?', '&', '#'])
+        .skip(1)
+        .find_map(|part| {
+            let (name, value) = part.split_once('=')?;
+            (name.eq_ignore_ascii_case("company") && !value.is_empty()).then_some(value)
+        })
+        .map(str::to_lowercase);
+    company.map_or(host.clone(), |c| format!("{host}?company={c}"))
+}
+
+/// Whether many companies have their accounts on one host.
+pub(crate) fn shared(host: &str) -> bool {
+    host.contains("successfactors.") || host.contains("sapsf.")
+}
+
 /// The links in any text, each once, in the order they stand.
 pub(crate) fn links(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
