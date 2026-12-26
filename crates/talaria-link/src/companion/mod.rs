@@ -1,0 +1,745 @@
+//! The companion side of the link: it alone connects. It dials, calls, follows the change
+//! stream and keeps a read-only saved copy.
+
+mod backoff;
+mod conn;
+mod pairing;
+mod saved;
+mod state;
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use http_body_util::BodyExt;
+use hyper::body::Bytes;
+use hyper::{Method, StatusCode};
+use rustls::ClientConfig;
+use serde::Serialize;
+use serde_json::{Value, json};
+use talaria_core::{AppError, ErrorCode};
+use tokio::runtime::Runtime;
+use tokio::sync::watch;
+
+use crate::engine::{Listeners, caller_back};
+use crate::net::identity::{DeviceIdentity, PublicKey};
+use crate::net::tls::{self, Trust};
+use crate::net::wire::{self, Call, Hello, MOST_IN};
+use crate::net::{hex, random};
+use crate::{Pace, Vault};
+use backoff::Backoff;
+use conn::{Conn, Failed};
+use pairing::{Offer, Paired};
+use saved::Copies;
+use state::Kept;
+
+const KEY_FILE: &str = "companion-key.pk8";
+
+/// Methods that change nothing: they are retried once and need no number.
+const READS: [&str; 8] = [
+    "engine_info",
+    "modules_list",
+    "settings_get",
+    "module_settings_get",
+    "home",
+    "module_query",
+    "activity_page",
+    "devices_list",
+];
+
+/// Where this device stands with its engine.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionStatus {
+    /// Whether it is paired.
+    pub paired: bool,
+    /// The engine's name, kept after removal.
+    pub engine_name: Option<String>,
+    /// Whether the engine answered last time.
+    pub reachable: bool,
+    /// Whether the engine removed this device.
+    pub removed: bool,
+}
+
+/// What was last seen of one answer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Saved {
+    /// The answer.
+    pub value: Value,
+    /// When it was read, in milliseconds since 1970.
+    pub at: u64,
+}
+
+/// Told to the connection tasks: they start afresh when `epoch` moves.
+#[derive(Debug, Clone, Copy)]
+struct Wake {
+    front: bool,
+    epoch: u64,
+}
+
+struct State {
+    kept: Kept,
+    /// TLS for this pairing.
+    tls: Option<Arc<ClientConfig>>,
+    reachable: bool,
+    /// Moves on each pairing, unpairing and removal, so that late answers are dropped.
+    pairing: u64,
+}
+
+struct Inner {
+    dir: PathBuf,
+    sandbox: bool,
+    vault: Arc<dyn Vault>,
+    pace: Pace,
+    state: Mutex<State>,
+    wake: watch::Sender<Wake>,
+    /// Idle connections, each with the epoch and moment it was put back.
+    idle: Mutex<Vec<(Conn, u64, Instant)>>,
+    copies: Copies,
+    notify: mpsc::Sender<()>,
+    listeners: Listeners,
+}
+
+/// A device that relies on an engine.
+pub struct Companion {
+    inner: Arc<Inner>,
+    runtime: Option<Runtime>,
+}
+
+fn not_paired(removed: bool) -> AppError {
+    AppError::new(
+        ErrorCode::NotPaired,
+        if removed {
+            "This device was removed from your Mac."
+        } else {
+            "This device is not connected to a Mac."
+        },
+    )
+}
+
+fn unreachable() -> AppError {
+    AppError::new(ErrorCode::Unreachable, "Your Mac cannot be reached.")
+}
+
+fn unconfirmed() -> AppError {
+    AppError::new(
+        ErrorCode::Unconfirmed,
+        "Your Mac did not confirm this. Check before trying again.",
+    )
+}
+
+fn stopped() -> AppError {
+    AppError::new(ErrorCode::Internal, "Talaria could not reach for your Mac.")
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn client_tls(identity: &DeviceIdentity, engine: PublicKey) -> Option<Arc<ClientConfig>> {
+    let trust = Trust::new();
+    trust.pin(engine);
+    tls::client_config(identity, &trust).ok()
+}
+
+/// A connection ready for one call, and where it came from.
+struct Link {
+    tls: Arc<ClientConfig>,
+    addresses: Vec<String>,
+    port: u16,
+    pairing: u64,
+}
+
+impl Inner {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn idle(&self) -> MutexGuard<'_, Vec<(Conn, u64, Instant)>> {
+        self.idle.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tell(&self) {
+        let _ = self.notify.send(());
+    }
+
+    fn epoch(&self) -> u64 {
+        self.wake.borrow().epoch
+    }
+
+    /// Drops every kept connection and starts the change stream afresh.
+    fn afresh(&self, front: Option<bool>) {
+        self.wake.send_modify(|w| {
+            w.front = front.unwrap_or(w.front);
+            w.epoch += 1;
+        });
+        self.idle().clear();
+    }
+
+    fn status(&self) -> CompanionStatus {
+        let state = self.state();
+        let paired = state.kept.engine_key.is_some();
+        CompanionStatus {
+            paired,
+            engine_name: state.kept.engine_name.clone(),
+            reachable: paired && state.reachable,
+            removed: state.kept.removed,
+        }
+    }
+
+    fn link(&self) -> Result<Link, AppError> {
+        let state = self.state();
+        match &state.tls {
+            Some(tls) if state.kept.engine_key.is_some() => Ok(Link {
+                tls: tls.clone(),
+                addresses: state.kept.addresses.clone(),
+                port: state.kept.port,
+                pairing: state.pairing,
+            }),
+            _ => Err(not_paired(state.kept.removed)),
+        }
+    }
+
+    async fn dial(&self, link: &Link) -> Option<Conn> {
+        let usual = wire::app_port(self.sandbox);
+        let candidates = conn::candidates(&link.addresses, link.port, usual);
+        let found = conn::dial(candidates, &link.tls, self.pace.connect).await;
+        found.map(|(conn, _)| conn)
+    }
+
+    /// A kept connection, or a new one.
+    async fn connection(&self, link: &Link) -> Option<Conn> {
+        let epoch = self.epoch();
+        loop {
+            let kept = self.idle().pop();
+            match kept {
+                Some((conn, at, since))
+                    if at == epoch && since.elapsed() < self.pace.idle && conn.is_open() =>
+                {
+                    return Some(conn);
+                }
+                Some(_) => {}
+                None => return self.dial(link).await,
+            }
+        }
+    }
+
+    fn put_back(&self, conn: Conn, epoch: u64) {
+        let mut idle = self.idle();
+        if epoch == self.epoch() && idle.len() < 4 {
+            idle.push((conn, epoch, Instant::now()));
+        }
+    }
+
+    /// Notes whether the engine answered.
+    fn reached(&self, pairing: u64, reachable: bool) {
+        let changed = {
+            let mut state = self.state();
+            if state.pairing != pairing || state.reachable == reachable {
+                false
+            } else {
+                state.reachable = reachable;
+                true
+            }
+        };
+        if changed {
+            self.tell();
+        }
+    }
+
+    /// Forgets the engine and everything kept from it.
+    fn forget(&self, state: &mut State, kept: Kept) {
+        state.pairing += 1;
+        state.kept = kept;
+        state.tls = None;
+        state.reachable = false;
+        self.copies.erase();
+        let _ = std::fs::remove_file(self.dir.join(KEY_FILE));
+        if state.kept.save(&self.dir).is_err() {
+            // Without the file it still comes back unpaired.
+            let _ = std::fs::remove_file(self.dir.join("companion.json"));
+        }
+    }
+
+    /// The engine said this device was removed.
+    fn removed(&self, pairing: u64) {
+        {
+            let mut state = self.state();
+            if state.pairing != pairing {
+                return;
+            }
+            let kept = Kept {
+                engine_name: state.kept.engine_name.clone(),
+                removed: true,
+                ..Kept::default()
+            };
+            self.forget(&mut state, kept);
+        }
+        self.idle().clear();
+        self.wake.send_modify(|w| w.epoch += 1);
+        self.tell();
+    }
+
+    /// Keeps an answer, and notices which contracts the engine speaks.
+    fn keep(&self, pairing: u64, method: &str, params: &Value, value: &Value) {
+        if !saved::kept(method) {
+            return;
+        }
+        // Under the lock, so nothing is written after a removal has erased the copies.
+        let mut state = self.state();
+        if state.pairing != pairing {
+            return;
+        }
+        if method == "modules_list" {
+            let mut changed = false;
+            for module in value.as_array().into_iter().flatten() {
+                let (Some(id), Some(contract)) =
+                    (module["id"].as_str(), module["contract"].as_str())
+                else {
+                    continue;
+                };
+                let old = state.kept.modules.insert(id.into(), contract.into());
+                if old.as_deref() != Some(contract) {
+                    changed = true;
+                    if old.is_some() {
+                        self.copies.drop_module(id);
+                    }
+                }
+            }
+            if changed {
+                let _ = state.kept.save(&self.dir);
+            }
+        }
+        self.copies.put(method, params, value, now_millis());
+    }
+
+    /// One request and its answer. A new start drops the wait: the connection may be dead.
+    async fn once(&self, link: &Link, body: Bytes) -> Result<(StatusCode, Bytes), Failed> {
+        let mut wake = self.wake.subscribe();
+        let epoch = wake.borrow_and_update().epoch;
+        let Some(mut conn) = self.connection(link).await else {
+            return Err(Failed::NotSent);
+        };
+        let answer = tokio::select! {
+            answer = tokio::time::timeout(
+                self.pace.answer,
+                conn.send(Method::POST, "/call", body),
+            ) => answer.unwrap_or(Err(Failed::Lost)),
+            _ = wake.wait_for(|w| w.epoch != epoch) => Err(Failed::Lost),
+        };
+        if answer.is_ok() {
+            self.put_back(conn, epoch);
+        }
+        answer
+    }
+
+    async fn call(&self, method: String, params: Value) -> Result<Value, AppError> {
+        let first = self.link()?;
+        let changing = !READS.contains(&method.as_str());
+        let request = if changing {
+            Some(hex(&random::<16>().ok_or_else(stopped)?))
+        } else {
+            None
+        };
+        let body = serde_json::to_vec(&Call {
+            request,
+            method: method.clone(),
+            params: params.clone(),
+        })
+        .map_err(|_| stopped())?;
+        if body.len() > MOST_IN {
+            return Err(AppError::validation("That is too large to send."));
+        }
+        let body = Bytes::from(body);
+        let mut link = first;
+        let pairing = link.pairing;
+        let (mut sent, mut failures, mut until) = (false, 0, None);
+        loop {
+            match self.once(&link, body.clone()).await {
+                Ok((status, answer)) => {
+                    return self.answer(pairing, &method, &params, status, &answer);
+                }
+                Err(failed) => sent |= failed == Failed::Lost,
+            }
+            failures += 1;
+            if !changing || !sent {
+                // Nothing happened, or nothing could: one more go, then give up.
+                if failures > 1 {
+                    self.reached(pairing, false);
+                    return Err(unreachable());
+                }
+            } else {
+                let end = *until.get_or_insert_with(|| Instant::now() + self.pace.retry_for);
+                if Instant::now() >= end {
+                    self.reached(pairing, false);
+                    return Err(unconfirmed());
+                }
+                tokio::time::sleep(self.pace.retry_gap).await;
+            }
+            link = self.link()?;
+            if link.pairing != pairing {
+                return Err(not_paired(false));
+            }
+        }
+    }
+
+    fn answer(
+        &self,
+        pairing: u64,
+        method: &str,
+        params: &Value,
+        status: StatusCode,
+        body: &[u8],
+    ) -> Result<Value, AppError> {
+        if status == StatusCode::OK {
+            let value: Value = serde_json::from_slice(body).map_err(|_| stopped())?;
+            self.reached(pairing, true);
+            self.keep(pairing, method, params, &value);
+            return Ok(value);
+        }
+        let error = serde_json::from_slice::<AppError>(body).map_err(|_| stopped())?;
+        if error.code == ErrorCode::NotPaired {
+            self.removed(pairing);
+        } else {
+            self.reached(pairing, true);
+        }
+        Err(error)
+    }
+
+    /// Follows the engine for as long as the app is in front.
+    async fn follow(self: Arc<Self>) {
+        let mut wake = self.wake.subscribe();
+        let mut backoff = Backoff::new(self.pace.backoff.clone(), self.pace.backoff_steady);
+        let mut seen = 0;
+        loop {
+            let now = *wake.borrow_and_update();
+            if now.epoch != seen {
+                seen = now.epoch;
+                backoff.reset();
+            }
+            let link = self.link().ok().filter(|_| now.front);
+            let Some(link) = link else {
+                if wake.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            };
+            let connected = tokio::select! {
+                connected = self.stream(&link) => connected,
+                _ = wake.wait_for(|w| w.epoch != seen) => continue,
+            };
+            // Whatever was kept is as dead as the stream.
+            self.idle().clear();
+            self.reached(link.pairing, false);
+            if connected {
+                backoff.reset();
+            }
+            tokio::select! {
+                () = tokio::time::sleep(backoff.next_delay()) => {}
+                _ = wake.wait_for(|w| w.epoch != seen) => {}
+            }
+        }
+    }
+
+    /// One change stream, until it ends or goes silent. Whether it got as far as connecting.
+    async fn stream(&self, link: &Link) -> bool {
+        let Some(mut conn) = self.dial(link).await else {
+            return false;
+        };
+        let ask = async {
+            self.greet(&mut conn, link).await?;
+            let response = conn
+                .open(Method::GET, "/changes", Bytes::new())
+                .await
+                .ok()?;
+            Some(response)
+        };
+        let Ok(Some(response)) = tokio::time::timeout(self.pace.answer, ask).await else {
+            return false;
+        };
+        if response.status() == StatusCode::UNAUTHORIZED {
+            self.removed(link.pairing);
+            return false;
+        }
+        if response.status() != StatusCode::OK {
+            return false;
+        }
+        self.reached(link.pairing, true);
+        // Anything may have changed while nothing was followed.
+        self.tell();
+        let mut body = response.into_body();
+        let mut text = Vec::new();
+        while let Ok(Some(Ok(frame))) = tokio::time::timeout(self.pace.silence, body.frame()).await
+        {
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+            text.extend_from_slice(&data);
+            while let Some(end) = text.iter().position(|&b| b == b'\n') {
+                match text.drain(..=end).as_slice() {
+                    b"event: changed\n" => self.tell(),
+                    b"event: removed\n" => {
+                        self.removed(link.pairing);
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+            // The engine sends short lines only.
+            if text.len() > 1024 {
+                break;
+            }
+        }
+        true
+    }
+
+    /// On each connect: the engine's name, addresses and contracts.
+    async fn greet(&self, conn: &mut Conn, link: &Link) -> Option<()> {
+        let (status, body) = conn.send(Method::GET, "/hello", Bytes::new()).await.ok()?;
+        if status == StatusCode::UNAUTHORIZED {
+            self.removed(link.pairing);
+            return None;
+        }
+        let hello: Hello = serde_json::from_slice(&body).ok()?;
+        {
+            let mut state = self.state();
+            if state.pairing != link.pairing {
+                return None;
+            }
+            let mut kept = state.kept.clone();
+            kept.engine_name = Some(hello.name);
+            if !hello.addresses.is_empty() {
+                kept.addresses = hello.addresses;
+            }
+            if kept.contract != hello.contract {
+                self.copies.erase();
+                kept.contract = hello.contract;
+                kept.modules.clear();
+            }
+            if kept != state.kept {
+                let _ = kept.save(&self.dir);
+                state.kept = kept;
+            }
+        }
+        let call = json!({ "method": "modules_list" }).to_string();
+        let (status, body) = conn
+            .send(Method::POST, "/call", Bytes::from(call))
+            .await
+            .ok()?;
+        if status == StatusCode::OK {
+            let modules = serde_json::from_slice(&body).ok()?;
+            self.keep(link.pairing, "modules_list", &Value::Null, &modules);
+        }
+        Some(())
+    }
+
+    /// Takes on a new engine.
+    fn paired(&self, identity: &DeviceIdentity, paired: Paired) -> Result<(), AppError> {
+        let tls = client_tls(identity, paired.key).ok_or_else(stopped)?;
+        {
+            let mut state = self.state();
+            let kept = Kept {
+                engine_key: Some(paired.key.to_hex()),
+                engine_name: Some(paired.name),
+                addresses: paired.addresses,
+                port: paired.port,
+                contract: paired.contract,
+                ..Kept::default()
+            };
+            self.copies.erase();
+            kept.save(&self.dir)
+                .map_err(|e| AppError::io("The pairing could not be saved.", e))?;
+            state.pairing += 1;
+            state.kept = kept;
+            state.tls = Some(tls);
+            state.reachable = true;
+        }
+        self.afresh(None);
+        self.tell();
+        Ok(())
+    }
+}
+
+impl Companion {
+    /// Opens what was kept in `data_dir` and, if paired, starts reaching the engine.
+    pub fn open(data_dir: PathBuf, sandbox: bool, vault: Arc<dyn Vault>, pace: Pace) -> Self {
+        let kept = Kept::load(&data_dir);
+        let engine = kept.engine_key.as_deref().and_then(PublicKey::from_hex);
+        let identity = engine.and_then(|_| {
+            let path = data_dir.join(KEY_FILE);
+            // A lost key cannot be replaced without pairing again.
+            path.is_file()
+                .then(|| DeviceIdentity::load_or_create(&path).ok())
+                .flatten()
+        });
+        let tls = identity.zip(engine).and_then(|(i, e)| client_tls(&i, e));
+        let kept = if engine.is_some() && tls.is_none() {
+            Kept::default()
+        } else {
+            kept
+        };
+        let listeners = Arc::default();
+        let inner = Arc::new(Inner {
+            copies: Copies::new(&data_dir, vault.clone()),
+            dir: data_dir,
+            sandbox,
+            vault,
+            pace,
+            state: Mutex::new(State {
+                kept,
+                tls,
+                reachable: false,
+                pairing: 0,
+            }),
+            wake: watch::channel(Wake {
+                front: true,
+                epoch: 1,
+            })
+            .0,
+            idle: Mutex::default(),
+            notify: caller_back(Arc::clone(&listeners)),
+            listeners,
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("talaria-companion")
+            .enable_all()
+            .build()
+            .ok();
+        if let Some(runtime) = &runtime {
+            runtime.spawn(inner.clone().follow());
+        }
+        Self { inner, runtime }
+    }
+
+    /// Runs `work` on the link's own runtime and waits, from whatever thread this is.
+    fn wait<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Result<T, AppError> {
+        let runtime = self.runtime.as_ref().ok_or_else(stopped)?;
+        let (send, done) = mpsc::channel();
+        runtime.spawn(async move {
+            let _ = send.send(work.await);
+        });
+        done.recv().map_err(|_| stopped())
+    }
+
+    /// Where it stands now.
+    pub fn status(&self) -> CompanionStatus {
+        self.inner.status()
+    }
+
+    /// Pairs with what a scanned `talaria://pair` link describes.
+    pub fn pair_link(&self, link: &str) -> Result<CompanionStatus, AppError> {
+        let link = link.to_owned();
+        self.pair(None, link)
+    }
+
+    /// Pairs with a typed address and code.
+    pub fn pair_code(&self, address: &str, code: &str) -> Result<CompanionStatus, AppError> {
+        self.pair(Some(address.to_owned()), code.to_owned())
+    }
+
+    fn pair(&self, address: Option<String>, secret: String) -> Result<CompanionStatus, AppError> {
+        let inner = self.inner.clone();
+        self.wait(async move {
+            let path = inner.dir.join(KEY_FILE);
+            // The key of a current pairing is kept, so the engine replaces that entry.
+            let had_key = path.is_file();
+            let identity = DeviceIdentity::load_or_create(&path)
+                .map_err(|e| AppError::io("This device's key could not be made.", e))?;
+            let offer = Offer {
+                identity: &identity,
+                sandbox: inner.sandbox,
+                name: inner.vault.device_name(),
+                pace: &inner.pace,
+            };
+            let paired = match &address {
+                Some(address) => offer.typed(address, &secret).await,
+                None => offer.link(&secret).await,
+            };
+            match paired {
+                Ok(paired) => inner.paired(&identity, paired)?,
+                Err(e) => {
+                    if !had_key {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    return Err(e);
+                }
+            }
+            Ok(inner.status())
+        })?
+    }
+
+    /// Leaves the engine and erases everything kept from it. The engine is told if it answers.
+    pub fn unpair(&self) {
+        let status = self.status();
+        if status.paired && status.reachable {
+            let devices = self.call("devices_list", Value::Null).ok();
+            let id = devices.and_then(|view| {
+                let all = view["devices"].as_array()?;
+                let me = all.iter().find(|d| d["current"] == true)?;
+                me["id"].as_str().map(str::to_owned)
+            });
+            if let Some(id) = id {
+                let inner = self.inner.clone();
+                let _ = self.wait(async move {
+                    let call = json!({ "method": "device_remove", "params": { "id": id } });
+                    let link = inner.link().ok()?;
+                    inner.once(&link, Bytes::from(call.to_string())).await.ok()
+                });
+            }
+        }
+        {
+            let mut state = self.inner.state();
+            self.inner.forget(&mut state, Kept::default());
+        }
+        self.inner.afresh(None);
+        self.inner.tell();
+    }
+
+    /// Asks the engine. Blocks; call it from a plain thread.
+    pub fn call(&self, method: &str, params: Value) -> Result<Value, AppError> {
+        let (inner, method) = (self.inner.clone(), method.to_owned());
+        self.wait(async move { inner.call(method, params).await })?
+    }
+
+    /// The last answer to the same call, if one was kept.
+    pub fn saved(&self, method: &str, params: Value) -> Option<Saved> {
+        self.status()
+            .paired
+            .then(|| self.inner.copies.get(method, &params))
+            .flatten()
+    }
+
+    /// The app came to the front or left it.
+    pub fn foreground(&self, front: bool) {
+        self.inner.afresh(Some(front));
+    }
+
+    /// The device moved to another network.
+    pub fn network_changed(&self) {
+        self.inner.afresh(None);
+    }
+
+    /// Adds a callback for changes to the status or to what the engine holds.
+    pub fn on_change(&self, listener: impl Fn() + Send + Sync + 'static) {
+        self.inner
+            .listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::new(listener));
+    }
+}
+
+impl Drop for Companion {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
