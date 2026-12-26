@@ -138,7 +138,8 @@ pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, F
     {
         return Ok(None);
     }
-    let (Some(id), Some(thread)) = (message["id"].as_str(), message["threadId"].as_str()) else {
+    let named = |name: &str| message[name].as_str().filter(|id| !id.is_empty());
+    let (Some(id), Some(thread)) = (named("id"), named("threadId")) else {
         return Ok(None);
     };
     // Ids of ours start like this; Gmail's are hexadecimal.

@@ -1958,3 +1958,99 @@ fn a_database_of_an_earlier_build_is_set_aside_and_loaded_again() {
     world.conversation("t1");
     assert!(dir.join("mail.db.damaged").exists());
 }
+
+/// The mail held as not sent, once it is failed.
+fn failed_mail(world: &World) -> Value {
+    until(|| (delivery(world, "t1") == "failed").then_some(()));
+    world.conversation("t1")["messages"][1]["id"].clone()
+}
+
+fn no_draft_stays(world: &World) {
+    until(|| (world.google().drafts_left() == 0).then_some(()));
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(world.google().drafts_left(), 0, "{:#?}", world.google().log);
+}
+
+/// A first try lost, the second refused: the draft may still be there.
+fn unsure_with_its_draft() -> (World, Value) {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_millis(10);
+    world.start();
+    {
+        let mut google = world.google();
+        google
+            .failures
+            .push_back(("drafts/send".into(), 503, "{}".into()));
+        google
+            .failures
+            .push_back(("drafts/send".into(), 403, "{}".into()));
+    }
+    world.act("reply", reply(&world, "t1", "Yes.", false));
+    let mail = failed_mail(&world);
+    assert_eq!(world.google().drafts_left(), 1);
+    (world, mail)
+}
+
+#[test]
+fn discarding_an_unsure_mail_takes_its_draft_with_it() {
+    let (world, mail) = unsure_with_its_draft();
+    world.act("discard_unsent", json!({ "id": mail }));
+    no_draft_stays(&world);
+}
+
+#[test]
+fn an_unsure_mail_sent_again_uses_the_draft_that_is_there() {
+    let (world, mail) = unsure_with_its_draft();
+    world.act("send_again", json!({ "id": mail }));
+    wait_sent(&world, "t1");
+    no_draft_stays(&world);
+    assert_eq!(world.google().count("POST /gmail/v1/users/me/drafts?"), 1);
+}
+
+#[test]
+fn a_draft_still_to_be_removed_is_used_when_the_mail_is_sent_again() {
+    let mut world = World::connected(vec![hello()]);
+    world.pace.retry = Duration::from_secs(30);
+    world.start();
+    world
+        .google()
+        .failures
+        .push_back(("drafts/send".into(), 400, "{}".into()));
+    let outcome = world.act("reply", reply(&world, "t1", "Yes.", false));
+    let mail = failed_mail(&world);
+    // Its removal fails once and then waits.
+    world
+        .google()
+        .failures
+        .push_back(("DELETE".into(), 503, "{}".into()));
+    world.undo(&outcome).unwrap();
+    until(|| (world.google().count("DELETE") == 1).then_some(()));
+    world.act("send_again", json!({ "id": mail }));
+    wait_sent(&world, "t1");
+    no_draft_stays(&world);
+    assert_eq!(world.google().sent.len(), 1);
+}
+
+#[test]
+fn an_answer_that_names_nothing_is_a_lost_answer() {
+    for (piece, body) in [
+        ("drafts/send", ""),
+        ("drafts/send", "{}"),
+        ("drafts/send", r#"{"id":"x"}"#),
+        ("POST /gmail/v1/users/me/drafts?", ""),
+        (
+            "POST /gmail/v1/users/me/drafts?",
+            r#"{"id":"d9","message":{}}"#,
+        ),
+    ] {
+        let world = World::connected(vec![hello()]);
+        world
+            .google()
+            .failures
+            .push_back((piece.into(), 200, body.into()));
+        world.act("reply", reply(&world, "t1", "Yes.", false));
+        wait_sent(&world, "t1");
+        assert_eq!(mails(&world, "t1"), 2, "{piece} {body}");
+        no_draft_stays(&world);
+    }
+}

@@ -134,8 +134,10 @@ fn give_up(run: &Run, mut entry: Entry, thread: &str, reason: &str) {
     entry.state = Phase::Failed;
     entry.payload.reason = reason.into();
     if unsure {
-        // A draft that is gone is made anew if the user tries again.
+        // The draft may still be there, or gone: it is looked for by the mail's own id, to be
+        // used by another try or removed with the mail.
         entry.payload.draft = String::new();
+        entry.payload.stray = true;
     }
     let kept = if was == Phase::Looking {
         run.db(|db| store::update(db, &entry)).is_ok()
@@ -307,13 +309,9 @@ pub(crate) fn send(run: &Run, entry: &Entry) {
     let mut entry = entry.clone();
     let shown = letter.thread.clone();
     let ours = letter.head.message_id.clone();
-    // A try from this one on makes or finds its own draft.
-    let _ = run.db(|db| {
-        db.execute(
-            "DELETE FROM outbox WHERE kind = ?1 AND target = ?2",
-            (Kind::DropDraft, &ours),
-        )
-    });
+    if !take_over(run, &mut entry, &ours) {
+        return;
+    }
     // Anything that ever had a draft may have left: by a lost answer, or by hand in Gmail.
     if entry.payload.made && already_sent(run, &entry, &letter) {
         return;
@@ -352,6 +350,33 @@ pub(crate) fn send(run: &Run, entry: &Entry) {
             stumbled(run, entry, &shown, fault);
         }
     }
+}
+
+/// A try from this one on uses or finds its own draft, so what was waiting to remove this mail's
+/// drafts is taken into it, with what it knew of them. `false` when the try is over.
+fn take_over(run: &Run, entry: &mut Entry, ours: &str) -> bool {
+    run.db(|db| {
+        let all = db.unchecked_transaction()?;
+        for waiting in store::outbox(&all)? {
+            if waiting.kind != Kind::DropDraft || waiting.target != ours {
+                continue;
+            }
+            let known = waiting.payload.draft;
+            if entry.payload.draft.is_empty() {
+                entry.payload.draft = known;
+                entry.payload.gmail_thread = waiting.payload.gmail_thread;
+            } else if !known.is_empty() && known != entry.payload.draft {
+                // A second draft: its removal goes on.
+                continue;
+            }
+            entry.payload.stray |= waiting.payload.stray;
+            store::remove(&all, waiting.id)?;
+        }
+        let kept = store::advance(&all, entry, entry.tries)?;
+        all.commit()?;
+        Ok(kept)
+    })
+    .unwrap_or_default()
 }
 
 /// The draft was not there to send. It may have been sent: at a try whose answer was lost, or by
