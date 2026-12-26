@@ -40,4 +40,11 @@ describe('the sun', () => {
     expect(sun!.x + sun!.r).toBeLessThanOrEqual(input.width);
     expect(sun!.y + sun!.r).toBeLessThanOrEqual(input.height);
   });
+
+  // This edge plus the sun's reach, less the reach again, rounds to a hair under the edge.
+  it('does not stall on words that end at a fraction of a pixel', () => {
+    const words = { left: 300, top: 20, right: 486.04, bottom: 90 };
+    const { sun } = scene({ ...input, width: 700, height: 100, high: 40, avoid: [words] });
+    expect(clear(sun!, words)).toBe(true);
+  });
 });
