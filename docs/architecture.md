@@ -74,7 +74,7 @@ The app targets SDK 36 and reaches the Mac over the home network without asking.
 
 Connections, the default and each module's choice belong to the engine and live in the `[ai]` table of the settings file. Core only knows the `AiRunner` trait; `talaria-ai` implements it and the host passes it in with `Engine::with_ai`.
 
-A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. At most two requests run at a time, and turning a module off stops its own.
+A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` is called once, on another thread, with the answer or a readable reason. Never wait for AI inside `act` or `query`: the module's lock is held there. An `ai` error is kept in Activity as a failure, but does not mark the module as failed. At most two requests run at a time, and turning a module off stops its own.
 
 Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Command-line tools run with full access: read ADR 0004 before giving one text written by someone else.
 

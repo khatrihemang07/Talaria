@@ -160,7 +160,7 @@ impl Slot {
             }
         }
         match self.contained(running, call) {
-            Err(e) if !e.is_callers() => {
+            Err(e) if !e.spares_module() => {
                 self.fail(running, e.message.clone());
                 Err(AppError {
                     code: ErrorCode::ModuleFailed,

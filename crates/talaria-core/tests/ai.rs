@@ -577,7 +577,7 @@ fn changes_are_in_activity_by_name_and_happen_once() {
         entries(&[
             ("Home server", "Removed"),
             ("Home server", "Changed"),
-            ("Writer settings", "AI turned off"),
+            ("Writer settings", "AI changed"),
             ("Home server", "Made the default"),
             ("Home server", "Added"),
             ("Claude", "Added"),

@@ -240,7 +240,7 @@ impl Engine {
         value: SettingValue,
     ) -> Result<(), AppError> {
         if let Err(e) = slot.contained(running, |m| m.check_setting(key, &value)) {
-            if !e.is_callers() {
+            if !e.spares_module() {
                 slot.fail(running, e.message.clone());
             }
             return Err(e);

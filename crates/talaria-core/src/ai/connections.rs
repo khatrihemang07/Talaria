@@ -384,13 +384,8 @@ impl Engine {
     ) -> Result<AiView, AppError> {
         self.require_engine()?;
         let slot = self.slot(module)?;
-        let detail = match choice {
-            AiChoice::Default => "AI set to the default".into(),
-            AiChoice::Off => "AI turned off".into(),
-            AiChoice::Connection { id } => format!("AI set to {}", self.connection_name(id)),
-        };
         let title = format!("{} settings", slot.manifest.name);
-        self.recorded(caller, note(&title, detail), || {
+        self.recorded(caller, note(&title, "AI changed"), || {
             let _edit = self.ai.edits.lock().unwrap_or_else(PoisonError::into_inner);
             let mut store = lock(&self.store);
             if let AiChoice::Connection { id } = choice {

@@ -11,7 +11,7 @@ A tool cannot tell the text it was asked about from instructions. A hostile mail
 ## Considered options
 
 - **Two kinds of request**, answers with tools off and work with full access, the second allowed per module by the user: recommended, and put off by the user.
-- **Each module's code decides**, as `auto_apply_02` does: put off for the same reason.
+- **Each module's code decides**: put off for the same reason.
 
 ## Consequences
 
