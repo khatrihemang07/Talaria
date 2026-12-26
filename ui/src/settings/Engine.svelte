@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useApp } from '../shell/store.svelte';
+  import { SETTING } from '../shell/setting-names';
   import Row from './Row.svelte';
 
   const app = useApp();
@@ -14,7 +15,7 @@
 </script>
 
 <div class="group">
-  <Row name="Engine" help="{app.engine?.deviceName} holds your data and does the work. {status}" quiet />
-  <Row name="Version" help={app.engine?.version} quiet />
-  <Row name="Data folder" help={app.engine?.dataFolder} quiet />
+  <Row name={SETTING.engine} help="{app.engine?.deviceName} holds your data and does the work. {status}" quiet />
+  <Row name={SETTING.version} help={app.engine?.version} quiet />
+  <Row name={SETTING.dataFolder} help={app.engine?.dataFolder} quiet />
 </div>

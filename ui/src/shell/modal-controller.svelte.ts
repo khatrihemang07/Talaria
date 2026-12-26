@@ -1,7 +1,8 @@
 import { tick } from 'svelte';
 import type { ItemRef, UndoToken } from '../lib/client/bindings';
+import { ApiError } from '../lib/client/client';
 import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
-import { complete, type Queue, restore, step } from './queue';
+import { complete, type ListName, type Queue, restore, step } from './queue';
 import type { App } from './store.svelte';
 
 /** A double or held press must never act on the item that has just arrived. */
@@ -14,7 +15,7 @@ export const refOf = (key: string): ItemRef => {
 };
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('#col .item')];
-const rowFor = (key: string, list: string) => {
+const rowFor = (key: string, list: ListName) => {
   const all = rows().filter((r) => r.dataset.key === key);
   return all.find((r) => r.dataset.list === list) ?? all[0];
 };
@@ -57,7 +58,7 @@ export class ModalController {
   /* ---------- opening ---------- */
 
   /** The list an item is being opened from: the rows around it, else the waiting items. */
-  #queueFor(key: string, list?: string): Queue {
+  #queueFor(key: string, list?: ListName): Queue {
     const waiting = (this.app.home?.waiting ?? []).map((w) => keyOf(w.item));
     const asWait = (): Queue => ({ list: 'wait', keys: waiting, at: waiting.indexOf(key) });
     if (list === 'wait' || (!list && this.app.screen === 'home' && waiting.includes(key))) {
@@ -68,7 +69,7 @@ export class ModalController {
       const keys = rows()
         .filter((r) => r.dataset.list === found.dataset.list)
         .map((r) => r.dataset.key!);
-      return { list: found.dataset.list!, keys, at: keys.indexOf(key) };
+      return { list: found.dataset.list as ListName, keys, at: keys.indexOf(key) };
     }
     if (waiting.includes(key)) return asWait();
     const { module } = refOf(key);
@@ -80,10 +81,10 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
-  open(ref: ItemRef, options: { list?: string; main?: boolean } = {}) {
+  open(ref: ItemRef, options: { list?: ListName; main?: boolean } = {}) {
     const key = keyOf(ref);
     const queue: Queue = ref.id.startsWith('new:')
-      ? { list: 'new', keys: [key], at: 0 }
+      ? { list: 'form', keys: [key], at: 0 }
       : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
     if (!this.view(key)) return;
@@ -99,7 +100,7 @@ export class ModalController {
     const from = layer.back;
     layer.returnFocus = () => {
       const now = this.#last;
-      const current = now && now.list !== 'new' ? rowFor(now.key, now.list) : undefined;
+      const current = now && now.list !== 'form' ? rowFor(now.key, now.list) : undefined;
       const all = rows();
       if (current) focusRow(current);
       else if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true });
@@ -113,7 +114,7 @@ export class ModalController {
     };
   }
 
-  #last: { key: string; list: string } | null = null;
+  #last: { key: string; list: ListName } | null = null;
 
   /** Called by the shell when the modal's layer goes. Drafts stay. */
   closed() {
@@ -142,6 +143,14 @@ export class ModalController {
   }
 
   /* ---------- acting ---------- */
+
+  /** A rule the engine applied: say so beside the field, not in passing. */
+  #refused(error: unknown, field: string | undefined): boolean {
+    if (!(error instanceof ApiError) || error.code !== 'validation') return false;
+    this.problem = { field: field ?? null, message: error.message };
+    if (field) document.getElementById(field)?.focus();
+    return true;
+  }
 
   host(): BodyHost {
     const controller = this;
@@ -190,31 +199,39 @@ export class ModalController {
     const inModal = this.key === key;
     const before = this.queue;
     const index = before?.keys.indexOf(key) ?? -1;
-    const list = before?.list ?? rows().find((r) => r.dataset.key === key)?.dataset.list ?? '';
+    const list =
+      before?.list ??
+      (rows().find((r) => r.dataset.key === key)?.dataset.list as ListName | undefined) ??
+      'all';
     const behind = rows().findIndex((r) => r.dataset.key === key && r.dataset.list === list);
     const spent = (view?.drafts ?? []).map((k) => [k, this.app.drafts.get(k)] as const);
     const { name, input } = action.act();
+    const wasWaiting = (this.app.home?.waiting ?? []).some((w) => keyOf(w.item) === key);
 
     this.busy = true;
     let message = '';
     let undo: UndoToken | null = null;
-    const done = await this.app.attempt(async () => {
-      const outcome = await this.app.client.call('module_act', { module, name, input });
-      message = outcome.message;
-      undo = outcome.undo;
-      if (!action.stays) for (const [k] of spent) this.app.drafts.set(k, undefined);
-      // Leave the queue first, so the finished item is never drawn again.
-      if (!action.stays && this.queue && index >= 0) {
-        const next = complete(this.queue, key);
-        await this.app.refresh(() => {
-          if (!this.queue) return;
-          if (next) this.queue = next;
-          else this.close();
-        });
-      } else await this.app.refresh();
-    });
+    const done = await this.app.attempt(
+      async () => {
+        const outcome = await this.app.client.call('module_act', { module, name, input });
+        message = outcome.message;
+        undo = outcome.undo;
+        if (!action.stays) for (const [k] of spent) this.app.drafts.set(k, undefined);
+        // Leave the queue first, so the finished item is never drawn again.
+        if (!action.stays && this.queue && index >= 0) {
+          const next = complete(this.queue, key);
+          await this.app.refresh(() => {
+            if (!this.queue) return;
+            if (next) this.queue = next;
+            else this.close();
+          });
+        } else await this.app.refresh();
+      },
+      inModal ? (error) => this.#refused(error, action.errorField) : undefined,
+    );
     this.busy = false;
     if (!done) return;
+    if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
 
     this.wantsMain = false;
     if (!action.stays) {

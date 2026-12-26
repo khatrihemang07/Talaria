@@ -66,7 +66,7 @@
         <ItemRow
           row={{ id: r.item.id, title: r.title, sub: r.subtitle, meta: r.when, unread: true, dot: true }}
           item={r.item}
-          list="new"
+          list="fresh"
         />
       {:else}
         <p class="quiet">Nothing new.</p>

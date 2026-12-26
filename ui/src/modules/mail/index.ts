@@ -38,9 +38,9 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
         label: 'Send',
         style: 'primary',
         main: true,
+        errorField: 'c-to',
         check: () => {
-          if (!/^\S+@\S+\.\S+$/.test(read(0)))
-            return { field: 'c-to', message: 'Enter a full email address.' };
+          if (!read(0).trim()) return { field: 'c-to', message: 'Say who it is for.' };
           if (!read(2).trim()) return { field: 'c-body', message: 'The message is empty.' };
           return null;
         },
@@ -63,6 +63,7 @@ function message(data: MailData, m: Message, { drafts, wantsMain }: ItemContext)
     style: 'primary',
     main: true,
     check: () => (text().trim() ? null : { field, message: 'Write a reply before sending.' }),
+    errorField: field,
     act: () => acts.reply(m.id, text()),
   };
   const reply: Action = {

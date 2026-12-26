@@ -56,6 +56,8 @@ export type Action = {
   close?: boolean;
   /** Stop an incomplete form before it reaches the engine. */
   check?: () => Problem | null;
+  /** Where the engine's refusal of this action is shown. Rules themselves live in the engine. */
+  errorField?: string;
   /** A correction: the item stays on screen afterwards. */
   stays?: boolean;
   /** Focus this element (by id) after `run`. */

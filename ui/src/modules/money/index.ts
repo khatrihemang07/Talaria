@@ -7,6 +7,7 @@ import {
 import { money as amount } from '../format';
 import AddPayment from './AddPayment.svelte';
 import { acts, load, type MoneyData, type Payment } from './adapter';
+import { parseAmount } from './amount';
 import Budget from './Budget.svelte';
 import PaymentBody from './PaymentBody.svelte';
 
@@ -23,7 +24,7 @@ const row = (t: Payment) => ({
 function add(data: MoneyData, { drafts }: ItemContext): ItemView {
   const keys = ['payee', 'amount', 'category'].map((k) => `money:${NEW}:${k}`);
   const read = (i: number) => drafts.get(keys[i]!) ?? '';
-  const value = () => Number(read(1).replace(',', '.'));
+  const value = parseAmount(read(1));
   return {
     title: 'Add a payment',
     meta: '',
@@ -33,16 +34,20 @@ function add(data: MoneyData, { drafts }: ItemContext): ItemView {
     hints: ['⌘↵ add'],
     actions: [
       {
-        label: 'Add payment',
+        label: value === null ? 'Add payment' : `Add ${amount(value)}`,
         style: 'primary',
         main: true,
+        errorField: 'c-amount',
         check: () => {
           if (!read(0).trim()) return { field: 'c-payee', message: 'Say who you paid.' };
-          if (!(value() > 0)) return { field: 'c-amount', message: 'Enter an amount above zero.' };
+          if (!read(1).trim()) return { field: 'c-amount', message: 'Enter an amount.' };
+          if (value === null) {
+            return { field: 'c-amount', message: 'Write the amount like 1,000.50 or 12,50.' };
+          }
           if (!read(2)) return { field: null, message: 'Choose a category.' };
           return null;
         },
-        act: () => acts.add(read(0).trim(), value(), read(2)),
+        act: () => acts.add(read(0).trim(), value!, read(2)),
       },
       { label: 'Cancel', close: true },
     ],

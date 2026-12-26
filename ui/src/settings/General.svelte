@@ -1,26 +1,23 @@
 <script lang="ts">
   import Switch from '../lib/design/Switch.svelte';
-  import type { CoreSettings } from '../lib/client/bindings';
   import { useApp } from '../shell/store.svelte';
+  import { SETTING } from '../shell/setting-names';
   import Row from './Row.svelte';
-  import { useSaved } from './saved.svelte';
+  import { useSettingSaver } from './saved.svelte';
 
   const app = useApp();
-  const saved = useSaved();
-  async function set(name: string, patch: Partial<CoreSettings>) {
-    if (await app.set(patch)) saved.flash(name);
-  }
+  const set = useSettingSaver();
 </script>
 
 <div class="group">
-  <Row name="Menu bar icon" help="Keep Talaria in the menu bar">
+  <Row name={SETTING.menuBar} help="Keep Talaria in the menu bar">
     {#snippet control()}
-      <Switch label="Menu bar icon" checked={app.settings.menuBarIcon} onchange={(v) => set('Menu bar icon', { menuBarIcon: v })} />
+      <Switch label="Menu bar icon" checked={app.settings.menuBarIcon} onchange={(v) => set(SETTING.menuBar, { menuBarIcon: v })} />
     {/snippet}
   </Row>
-  <Row name="Open at login">
+  <Row name={SETTING.login}>
     {#snippet control()}
-      <Switch label="Open at login" checked={app.settings.openAtLogin} onchange={(v) => set('Open at login', { openAtLogin: v })} />
+      <Switch label="Open at login" checked={app.settings.openAtLogin} onchange={(v) => set(SETTING.login, { openAtLogin: v })} />
     {/snippet}
   </Row>
 </div>

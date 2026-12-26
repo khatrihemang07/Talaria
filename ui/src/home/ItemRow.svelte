@@ -4,6 +4,7 @@
   import type { Row, Tint } from '../lib/modules/types';
   import type { IconName } from '../lib/design/icons';
   import { useApp } from '../shell/store.svelte';
+  import type { ListName } from '../shell/queue';
   import { keyOf } from '../shell/modal-controller.svelte';
 
   let {
@@ -15,7 +16,7 @@
   }: {
     row: Row;
     item: ItemRef;
-    list: string;
+    list: ListName;
     tile?: { icon: IconName; tint: Tint };
     action?: { text: string; label: string; primary: boolean; run: () => void };
   } = $props();

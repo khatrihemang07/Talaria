@@ -19,7 +19,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let mut options = Options {
         port: PORT,
         data_dir: std::env::temp_dir().join("talaria-sandbox"),
-        dist: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist"),
+        dist: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist-sandbox"),
         reset: false,
     };
     while let Some(arg) = args.next() {

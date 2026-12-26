@@ -387,7 +387,7 @@ impl Module for Mail {
                 ),
                 setting(
                     "drafting",
-                    "AI drafting",
+                    "Suggested replies",
                     Some("Suggest replies you can edit"),
                     SettingControl::Toggle { default: true },
                 ),

@@ -31,6 +31,8 @@ type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back
 
 export type MenuRow = { label: string; icon: IconName; run: () => void };
 
+export type Handled = { module: string; message: string; undo: UndoToken | null };
+
 const DEFAULTS: CoreSettings = {
   theme: 'system',
   scene: 'follow',
@@ -87,6 +89,9 @@ export class App {
   /** A layer that has just closed, whose focus has not yet gone back. */
   #closing: Layer | null = null;
   #refreshing = 0;
+  /** The newest read, and the changes waiting to be applied with whichever read lands. */
+  #latest: Promise<void> = Promise.resolve();
+  #alongside: (() => void)[] = [];
   #writing = 0;
 
   constructor(
@@ -119,9 +124,21 @@ export class App {
     await this.refresh();
   }
 
-  /** Read everything, then replace what is shown in one step. `alongside` changes with it. */
-  async refresh(alongside?: () => void): Promise<void> {
-    const turn = ++this.#refreshing;
+  /**
+   * Read everything, then replace what is shown in one step; `alongside` changes with it. Resolves
+   * once data at least as new as this request is in place, even if a later request brought it.
+   */
+  refresh(alongside?: () => void): Promise<void> {
+    if (alongside) this.#alongside.push(alongside);
+    this.#latest = this.#read(++this.#refreshing);
+    return this.#latest;
+  }
+
+  #applyAlongside() {
+    for (const change of this.#alongside.splice(0)) change();
+  }
+
+  async #read(turn: number): Promise<void> {
     const writing = this.#writing;
     try {
       const engine = await this.client.call('engine_info', null);
@@ -150,8 +167,8 @@ export class App {
             }
           }),
       );
-      if (turn !== this.#refreshing) return alongside?.();
-      alongside?.();
+      if (turn !== this.#refreshing) return this.#latest;
+      this.#applyAlongside();
       this.engine = engine;
       this.modules = modules;
       // A setting being saved right now is newer than what was read.
@@ -164,8 +181,8 @@ export class App {
       this.loading = false;
       if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
     } catch (error) {
-      alongside?.();
-      if (turn !== this.#refreshing) return;
+      if (turn !== this.#refreshing) return this.#latest;
+      this.#applyAlongside();
       // Keep what was last known, read-only; only a first load has nothing to show.
       if (this.engine) this.offline = true;
       else this.error = error as ApiError;
@@ -253,8 +270,47 @@ export class App {
 
   /* ---------- changing things ---------- */
 
-  /** Run a change; say why if it does not happen. */
-  async attempt(change: () => Promise<unknown>): Promise<boolean> {
+  /** Waiting items dealt with since the app opened, in the actions' own words. */
+  handled = $state.raw<Handled[]>([]);
+  /** The modules now being started again. */
+  retrying = $state.raw<string[]>([]);
+
+  noteHandled(entry: Handled) {
+    this.handled = [...this.handled, entry];
+  }
+
+  async retryModule(id: string) {
+    if (this.retrying.includes(id)) return;
+    this.retrying = [...this.retrying, id];
+    await this.attempt(async () => {
+      this.modules = await this.client.call('module_set_enabled', { id, enabled: true });
+      await this.refresh();
+    });
+    this.retrying = this.retrying.filter((x) => x !== id);
+  }
+
+  removeData(id: string) {
+    const name = this.nameOf(id);
+    this.confirm(
+      `Remove ${name} data?`,
+      `Everything Talaria holds for ${name} will be deleted from the engine.`,
+      'Remove data',
+      () =>
+        void this.attempt(async () => {
+          const outcome = await this.client.call('module_data_remove', { id });
+          this.handled = this.handled.filter((h) => h.module !== id);
+          await this.refresh();
+          const undo = outcome.undo;
+          this.toasts.show(outcome.message, undo ? () => void this.undoToken(undo) : undefined);
+        }),
+    );
+  }
+
+  /** Run a change; say why if it does not happen, unless `handled` takes the error. */
+  async attempt(
+    change: () => Promise<unknown>,
+    handled?: (error: unknown) => boolean,
+  ): Promise<boolean> {
     if (this.offline) {
       this.toasts.show('Changes are off until the engine answers.');
       return false;
@@ -264,7 +320,7 @@ export class App {
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unreachable') this.offline = true;
-      this.toasts.show(messageOf(error));
+      if (!handled?.(error)) this.toasts.show(messageOf(error));
       return false;
     }
   }
@@ -272,27 +328,22 @@ export class App {
   async undoToken(undo: UndoToken): Promise<boolean> {
     return this.attempt(async () => {
       await this.client.call('undo', { undo });
+      this.handled = this.handled.filter((h) => h.undo?.token !== undo.token);
       await this.refresh();
     });
   }
 
+  /** Shown at once, saved through the engine, and put back if that fails. */
   async set(patch: Partial<CoreSettings>): Promise<boolean> {
-    if (this.offline) {
-      this.toasts.show('Changes are off until the engine answers.');
-      return false;
-    }
     const before = this.settings;
     const writing = ++this.#writing;
-    this.settings = { ...before, ...patch };
-    try {
+    if (!this.offline) this.settings = { ...before, ...patch };
+    const ok = await this.attempt(async () => {
       const saved = await this.client.call('settings_set', { patch });
       if (writing === this.#writing) this.settings = saved;
-      return true;
-    } catch (error) {
-      this.settings = before;
-      this.toasts.show(messageOf(error));
-      return false;
-    }
+    });
+    if (!ok) this.settings = before;
+    return ok;
   }
 
   drafts: Drafts = {

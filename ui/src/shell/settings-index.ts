@@ -1,4 +1,5 @@
 /** The settings pages, and every setting by name so it can be searched for. */
+import { moduleRow, removeRow, SETTING } from './setting-names';
 import type { App } from './store.svelte';
 
 export type Pane = { id: string; name: string };
@@ -28,11 +29,11 @@ export function paneName(app: App, pane: string): string {
 
 export function settingsIndex(app: App): { pane: string; name: string; paneName: string }[] {
   const NAMES: Record<string, string[]> = {
-    general: ['Menu bar icon', 'Open at login'],
-    appearance: ['Theme', 'Landscape light', ...(app.figureIds.length ? ['Home figures'] : [])],
-    engine: ['Engine', 'Version', 'Data folder'],
-    privacy: ['Data folder', 'Remove module data'],
-    about: ['Version'],
+    general: [SETTING.menuBar, SETTING.login],
+    appearance: [SETTING.theme, SETTING.light, ...(app.figureIds.length ? [SETTING.figures] : [])],
+    engine: [SETTING.engine, SETTING.version, SETTING.dataFolder],
+    privacy: [SETTING.dataFolder],
+    about: [SETTING.version],
   };
   const core = corePanes(app).flatMap((p) =>
     (NAMES[p.id] ?? []).map((name) => [p.id, name] as const),
@@ -42,8 +43,12 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
     : [
         ['modules', 'Modules'] as const,
         ...app.modules.flatMap((m) => [
-          [`module:${m.id}`, `${m.name} module`] as const,
-          ...m.settings.map((s) => [`module:${m.id}`, s.label] as const),
+          [`module:${m.id}`, moduleRow(m.name)] as const,
+          // A module that is off shows only its switch and its data.
+          ...(m.status.state === 'off' ? [] : m.settings).map(
+            (s) => [`module:${m.id}`, s.label] as const,
+          ),
+          [`module:${m.id}`, removeRow(m.name)] as const,
         ]),
       ];
   return [...core, ...modules].map(([pane, name]) => ({

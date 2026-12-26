@@ -42,4 +42,6 @@ export function httpTransport(fetcher: Fetcher = (input, init) => fetch(input, i
   };
 }
 
-export const defaultTransport = (): Transport => (isTauri() ? tauriTransport() : httpTransport());
+/** Only the Sandbox can run in a plain browser, against its dev server. */
+export const defaultTransport = (): Transport =>
+  __SANDBOX__ && !isTauri() ? httpTransport() : tauriTransport();

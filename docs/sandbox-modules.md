@@ -13,7 +13,7 @@ Needs a mail account.
 | Query | Input | Result |
 |---|---|---|
 | `list` | `{ filter?: "all" \| "unread" }` or `null` | `MailList`: unread count, account, rows |
-| `read` | `{ id }` | `MailDetail`: body and, when drafting, a draft in each tone plus the preferred `tone`. Does not mark as read |
+| `read` | `{ id }` | `MailDetail`: body and, when suggested replies are on, a draft in each tone plus the preferred `tone`. Does not mark as read |
 
 | Action | Input | Notes |
 |---|---|---|
@@ -26,7 +26,7 @@ Settings: `account`, `frequency`, `drafting`, `tone`, `notify`, `signature`.
 
 ## apply
 
-Needs an AI connection.
+No prerequisite.
 
 | Query | Input | Result |
 |---|---|---|
@@ -59,7 +59,7 @@ Settings: `limit` (text holding a number above zero). Uncategorised payments are
 
 ## resume
 
-Needs an AI connection.
+No prerequisite.
 
 | Query | Input | Result |
 |---|---|---|

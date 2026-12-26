@@ -1,0 +1,14 @@
+/** The names of the settings rows, used by the rows themselves and by search. */
+export const SETTING = {
+  menuBar: 'Menu bar icon',
+  login: 'Open at login',
+  theme: 'Theme',
+  light: 'Landscape light',
+  figures: 'Home figures',
+  engine: 'Engine',
+  version: 'Version',
+  dataFolder: 'Data folder',
+} as const;
+
+export const moduleRow = (module: string) => `${module} module`;
+export const removeRow = (module: string) => `Remove ${module} data`;

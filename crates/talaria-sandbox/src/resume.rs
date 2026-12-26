@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::{Type, Types};
 use talaria_core::{
-    AppError, Change, Figure, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef,
+    AppError, Change, Figure, HomeContribution, Manifest, Module, ModuleContext,
 };
 
 use crate::support::{self, Journal};
@@ -134,10 +134,7 @@ impl Module for Resume {
             id: "resume",
             name: "Resume",
             description: "Keeps tailored versions of your resume",
-            prerequisites: vec![PrerequisiteDef {
-                id: "ai_connection",
-                label: "An AI connection",
-            }],
+            prerequisites: Vec::new(),
             settings: Vec::new(),
         }
     }

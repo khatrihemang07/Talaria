@@ -57,7 +57,8 @@
       {/key}
     </div>
     <footer class="mf">
-      {#each view.actions as action (action.label)}
+      <!-- By position: a label may change as the form is filled in. -->
+      {#each view.actions as action, i (i)}
         <button
           type="button"
           class="btn{style(action)}"

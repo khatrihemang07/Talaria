@@ -10,6 +10,7 @@
     info?.status.state === 'failed' ? info.status.reason : (app.broken[id] ?? null),
   );
   const ui = $derived(app.ui(id));
+  const retrying = $derived(app.retrying.includes(id));
   const view = $derived(
     ui && !failed ? ui.list(app.moduleData(id), app.filters[id] ?? '') : null,
   );
@@ -20,7 +21,9 @@
     <h2>{app.nameOf(id)} is not working</h2>
     <p>{failed}</p>
     <div class="actions">
-      <button type="button" class="btn primary" onclick={() => app.refresh()}>Retry</button>
+      <button type="button" class="btn primary" disabled={retrying || app.offline} onclick={() => app.retryModule(id)}>
+        {#if retrying}<span class="spin" aria-hidden="true"></span>Retrying{:else}Retry{/if}
+      </button>
       <button type="button" class="btn" onclick={() => app.openSettings(`module:${id}`)}>Open its settings</button>
     </div>
   </div>

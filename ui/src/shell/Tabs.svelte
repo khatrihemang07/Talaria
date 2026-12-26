@@ -4,8 +4,6 @@
   import PlaceIcon from './PlaceIcon.svelte';
 
   const app = useApp();
-  // With nothing on, Settings is a tab of its own; otherwise it lives under More.
-  const few = $derived(app.places.length === 1);
   const shown = $derived(app.places.slice(0, 4));
   const rest = $derived(app.places.slice(4));
 
@@ -34,11 +32,7 @@
       <span>{app.nameOf(place)}</span>
     </button>
   {/each}
-  {#if few}
-    <button type="button" onclick={() => app.openSettings()}><Icon name="gear" /><span>Settings</span></button>
-  {:else}
-    <button type="button" aria-current={rest.includes(app.screen) ? 'page' : undefined} onclick={more}>
-      <Icon name="more" /><span>More</span>
-    </button>
-  {/if}
+  <button type="button" aria-current={rest.includes(app.screen) ? 'page' : undefined} onclick={more}>
+    <Icon name="more" /><span>More</span>
+  </button>
 </nav>

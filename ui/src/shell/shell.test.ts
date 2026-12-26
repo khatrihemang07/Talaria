@@ -27,9 +27,15 @@ describe('production with no modules', () => {
     expect(within(dialog('Settings')).queryByRole('button', { name: /AI/ })).toBeNull();
   });
 
-  it('has Home and Settings as its phone tabs', async () => {
-    await renderApp({ modules: [] }, 390);
-    expect(names()).toEqual(['Home', 'Settings']);
+  it('has Home and More as its phone tabs, with the theme switch above Settings', async () => {
+    const { user } = await renderApp({ modules: [] }, 390);
+    expect(names()).toEqual(['Home', 'More']);
+    await user.click(within(places()).getByRole('button', { name: 'More' }));
+    expect(
+      within(dialog('More'))
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent?.trim()),
+    ).toEqual(['Dark mode', 'Settings']);
   });
 });
 
@@ -47,7 +53,8 @@ describe('a phone with no engine', () => {
 
   it('keeps only the settings that make sense', async () => {
     const { user } = await renderApp(phone, 390);
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(within(places()).getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
     const panes = within(dialog('Settings'));
     expect(panes.getByRole('button', { name: 'Appearance' })).toBeTruthy();
     expect(panes.getByRole('button', { name: 'About' })).toBeTruthy();

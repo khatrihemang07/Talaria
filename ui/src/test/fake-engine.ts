@@ -41,6 +41,10 @@ export type FakeOptions = {
   modules?: ('mail' | 'money')[];
   engine?: Partial<EngineInfo>;
   settings?: Partial<CoreSettings>;
+  /** Modules that failed to start, with why; `retry` is what starting them again reports. */
+  failed?: { id: 'mail' | 'money'; reason: string; retry: string };
+  /** Offer the first mail under Home's new mail. */
+  fresh?: boolean;
 };
 
 export function fakeEngine(options: FakeOptions = {}) {
@@ -60,6 +64,24 @@ export function fakeEngine(options: FakeOptions = {}) {
     ...options.settings,
   };
   const modules = ids.map((id) => module(id, names[id]));
+  const { failed } = options;
+  if (failed)
+    modules.find((m) => m.id === failed.id)!.status = { state: 'failed', reason: failed.reason };
+  const mailInfo = modules.find((m) => m.id === 'mail');
+  if (mailInfo) {
+    mailInfo.settings = [
+      {
+        key: 'signature',
+        label: 'Signature',
+        help: null,
+        group: null,
+        control: { type: 'text', default: 'Sam', multiline: false, placeholder: null },
+      },
+    ];
+  }
+  const stored: Record<string, string> = {};
+  /** Calls waiting to be let through, by method. */
+  const gates: { method: string; open: Promise<void> }[] = [];
   const messages = [
     message('m1', 'Ada Vale', 'Lunch on Friday?', null),
     message('m2', 'Ben Orr', 'Draft contract', null),
@@ -90,7 +112,23 @@ export function fakeEngine(options: FakeOptions = {}) {
           module: m.id,
           figure: { value: '3', unit: 'things', detail: null, bar: null, link: null },
         })),
-      fresh: [],
+      fresh:
+        options.fresh && on('mail')
+          ? [
+              {
+                module: 'mail',
+                heading: 'New mail',
+                rows: [
+                  {
+                    item: { module: 'mail', id: 'm2' },
+                    title: 'Ben Orr',
+                    subtitle: 'Draft contract',
+                    when: '09:00',
+                  },
+                ],
+              },
+            ]
+          : [],
       comingUp: [],
       activity: [],
     };
@@ -113,7 +151,10 @@ export function fakeEngine(options: FakeOptions = {}) {
         return modules;
       case 'module_set_enabled': {
         const found = modules.find((m) => m.id === p.id)!;
-        found.status = { state: p.enabled ? 'on' : 'off' };
+        found.status =
+          p.enabled && failed?.id === p.id
+            ? { state: 'failed', reason: failed.retry }
+            : { state: p.enabled ? 'on' : 'off' };
         return structuredClone(modules);
       }
       case 'settings_get':
@@ -130,8 +171,22 @@ export function fakeEngine(options: FakeOptions = {}) {
           return { unread: mails.length, account: 'sam@example.com', mails };
         }
         return { month: 'December', limit: 100, spent: 0, categories: [], payments: [] };
+      case 'module_settings_get':
+      case 'module_setting_set': {
+        const q = p as unknown as { key?: string; value?: string };
+        if (q.key) stored[q.key] = q.value!;
+        return { signature: 'Sam', ...stored };
+      }
+      case 'module_data_remove':
+        return { message: 'Data removed.', undo: null };
       case 'module_act': {
         const { id } = p.input;
+        if (p.name === 'send') {
+          if (!/@/.test(p.input.to!)) {
+            throw { code: 'validation', message: 'Enter a full email address.', details: null };
+          }
+          return { message: `Mail to ${p.input.to} sent.`, undo: null };
+        }
         const found = messages.find((m) => m.id === id)!;
         gone.add(found.id);
         history.push(() => gone.delete(found.id));
@@ -152,7 +207,10 @@ export function fakeEngine(options: FakeOptions = {}) {
     async send(method, params) {
       calls.push({ method, params });
       if (down) throw new TypeError('Failed to fetch');
-      return structuredClone(answer(method, (params ?? {}) as Params));
+      const reply = structuredClone(answer(method, (params ?? {}) as Params));
+      const at = gates.findIndex((g) => g.method === method);
+      if (at >= 0) await gates.splice(at, 1)[0]!.open;
+      return reply;
     },
     subscribe(onChange) {
       changed = onChange;
@@ -165,6 +223,23 @@ export function fakeEngine(options: FakeOptions = {}) {
     calls,
     get settings() {
       return settings;
+    },
+    /** Hold the answer to the next `method` call until the returned function is called. */
+    hold(method: string) {
+      let release = () => {};
+      gates.push({
+        method,
+        open: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      });
+      return () => release();
+    },
+    /** Signal that something changed, as the engine does. */
+    changed: () => changed(),
+    /** Stop answering without saying so. */
+    drop() {
+      down = true;
     },
     /** Make the engine stop answering, then signal a refresh. */
     stop() {

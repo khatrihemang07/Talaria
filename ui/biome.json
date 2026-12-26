@@ -4,6 +4,7 @@
     "includes": [
       "**",
       "!dist",
+      "!dist-sandbox",
       "!node_modules",
       "!src/lib/client/bindings.ts",
       "!src/modules/*/types.ts",

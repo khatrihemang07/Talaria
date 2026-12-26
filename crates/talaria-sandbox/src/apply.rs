@@ -5,7 +5,7 @@ use serde_json::Value;
 use specta::{Type, Types};
 use talaria_core::{
     AppError, Bar, BarSegment, Change, Figure, FigureLink, HomeContribution, ItemRef, Manifest,
-    Module, ModuleContext, PrerequisiteDef, Timed, WaitingItem,
+    Module, ModuleContext, Timed, WaitingItem,
 };
 
 use crate::support::{self, Journal, choice, line, setting};
@@ -309,10 +309,7 @@ impl Module for Apply {
             id: "apply",
             name: "Auto Apply",
             description: "Finds matching roles and prepares applications for your approval",
-            prerequisites: vec![PrerequisiteDef {
-                id: "ai_connection",
-                label: "An AI connection",
-            }],
+            prerequisites: Vec::new(),
             settings: vec![
                 setting(
                     "role",

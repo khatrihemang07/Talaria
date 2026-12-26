@@ -6,30 +6,28 @@
   import FigureEditor from '../home/FigureEditor.svelte';
   import { useApp } from '../shell/store.svelte';
   import { type Light, LIGHTS } from '../shell/landscape';
+  import { SETTING } from '../shell/setting-names';
   import Row from './Row.svelte';
-  import { useSaved } from './saved.svelte';
+  import { useSettingSaver } from './saved.svelte';
 
   const app = useApp();
-  const saved = useSaved();
+  const set = useSettingSaver();
   const THEMES = [
     { value: 'system', label: 'System' },
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ];
   const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-  async function set(name: string, patch: Partial<CoreSettings>) {
-    if (await app.set(patch)) saved.flash(name);
-  }
-  const pick = (light: Light) => set('Landscape light', { scene: light });
+  const pick = (light: Light) => set(SETTING.light, { scene: light });
 </script>
 
 <div class="group">
-  <Row name="Theme" help="System follows your device" column>
+  <Row name={SETTING.theme} help="System follows your device" column>
     {#snippet control()}
-      <Segmented label="Theme" options={THEMES} value={app.settings.theme} onchange={(v) => set('Theme', { theme: v as CoreSettings['theme'] })} />
+      <Segmented label="Theme" options={THEMES} value={app.settings.theme} onchange={(v) => set(SETTING.theme, { theme: v as CoreSettings['theme'] })} />
     {/snippet}
   </Row>
-  <Row name="Landscape light" help="The view across the top of each screen" column>
+  <Row name={SETTING.light} help="The view across the top of each screen" column>
     {#snippet control()}
       <div class="tods" role="radiogroup" aria-label="Landscape light">
         {#each LIGHTS as light, i (light)}
@@ -54,7 +52,7 @@
       </div>
       <div class="set" style="padding:0;min-height:44px">
         <span class="l">Follow the time of day</span>
-        <Switch label="Follow the time of day" checked={app.settings.scene === 'follow'} onchange={(v) => set('Landscape light', { scene: v ? 'follow' : app.light })} />
+        <Switch label="Follow the time of day" checked={app.settings.scene === 'follow'} onchange={(v) => set(SETTING.light, { scene: v ? 'follow' : app.light })} />
       </div>
     {/snippet}
   </Row>
@@ -62,9 +60,9 @@
 {#if app.figureIds.length}
   <div class="group">
     <h3>Home</h3>
-    <Row name="Home figures" help="The panel beside what is waiting">
+    <Row name={SETTING.figures} help="The panel beside what is waiting">
       {#snippet control()}
-        <Switch label="Show figures panel" checked={!app.settings.figuresCollapsed} onchange={(v) => set('Home figures', { figuresCollapsed: !v })} />
+        <Switch label="Show figures panel" checked={!app.settings.figuresCollapsed} onchange={(v) => set(SETTING.figures, { figuresCollapsed: !v })} />
       {/snippet}
     </Row>
     <FigureEditor />

@@ -102,7 +102,7 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 
 | | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 |
 |---|---|---|---|
-| Navigation | Sidebar 200 to 340, or a 64px rail | Sidebar starting at 200 | Bottom tabs, More for the rest |
+| Navigation | Sidebar 200 to 340, or a 64px rail | Sidebar starting at 200 | Bottom tabs, always ending in More |
 | Home | Waiting and lists beside a 300px figures panel | Figures across, under waiting | One column, mini figures |
 | Item | Centred dialog, 760px | Same | Bottom sheet, swipe its header down to close |
 | Settings | Two panes, 900 by 680 | Same | Full screen, panes push |

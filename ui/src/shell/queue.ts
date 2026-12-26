@@ -1,5 +1,11 @@
+/**
+ * Where the items came from: the waiting items, a module's screen (or all of a module), Home's new
+ * mail or activity, or a form for adding something.
+ */
+export type ListName = 'wait' | 'all' | 'fresh' | 'activity' | 'form';
+
 /** The items the modal is working through. */
-export type Queue = { list: string; keys: string[]; at: number };
+export type Queue = { list: ListName; keys: string[]; at: number };
 
 /**
  * An item is finished with: the next takes its place. The waiting list wraps round to what was

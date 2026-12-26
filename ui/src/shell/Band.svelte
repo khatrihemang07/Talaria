@@ -22,6 +22,9 @@
     home && ready && !app.offline && app.home !== null && waiting === 0,
   );
   const installed = $derived(app.modules.length > 0);
+  const done = $derived(
+    app.handled.filter((h) => app.isOn(h.module)).map((h) => h.message).join(' '),
+  );
   const title = $derived(
     app.noEngine ? 'Talaria' : home ? longDate(app.now.date) : app.nameOf(app.screen),
   );
@@ -109,7 +112,7 @@
         {/if}
       </div>
       {#if cleared && installed && app.modules.some((m) => m.status.state === 'on')}
-        <p class="doneline"><b><span>All clear</span></b><span>Nothing needs you today.</span></p>
+        <p class="doneline"><b><span>All clear</span></b><span>{done || 'Nothing needs you today.'}</span></p>
       {/if}
     </header>
   </div>

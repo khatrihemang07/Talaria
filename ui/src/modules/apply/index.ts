@@ -42,6 +42,7 @@ function findRole({ drafts }: ItemContext): ItemView {
           drafts.get(key)?.trim()
             ? null
             : { field: 'c-role', message: 'Describe the role you want.' },
+        errorField: 'c-role',
         act: () => acts.findRole(drafts.get(key) ?? ''),
       },
       { label: 'Cancel', close: true },
