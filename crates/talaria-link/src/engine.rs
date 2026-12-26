@@ -32,7 +32,7 @@ pub struct LinkConfig {
 
 /// The listeners, routes and paired devices of an engine.
 pub struct Link {
-    _engine: Arc<Engine>,
+    engine: Arc<Engine>,
 }
 
 impl Link {
@@ -40,7 +40,7 @@ impl Link {
     pub fn start(engine: Arc<Engine>, config: LinkConfig) -> Result<Arc<Self>, AppError> {
         let _ = config;
         Err(AppError::new(ErrorCode::Internal, "Not built yet."))
-            .map(|()| Arc::new(Self { _engine: engine }))
+            .map(|()| Arc::new(Self { engine }))
     }
 
     /// Everything the host's own window calls: device methods are answered here, the rest by
@@ -51,7 +51,7 @@ impl Link {
         method: &str,
         params: Value,
     ) -> Result<Value, AppError> {
-        talaria_core::api::dispatch(&self._engine, caller, method, params)
+        talaria_core::api::dispatch(&self.engine, caller, method, params)
     }
 
     /// The host calls this from the engine's change listener.
