@@ -20,7 +20,9 @@ fn allowed(url: &str) -> bool {
 
 pub(crate) fn open(app: &AppHandle, url: &str) -> Result<(), AppError> {
     if !allowed(url) {
-        return Err(AppError::validation("Talaria does not open that kind of link."));
+        return Err(AppError::validation(
+            "Talaria does not open that kind of link.",
+        ));
     }
     hand_over(app, url)
 }
@@ -74,6 +76,9 @@ mod tests {
         ] {
             assert!(!allowed(url), "{url}");
         }
-        assert!(!allowed(&format!("https://example.com/{}", "a".repeat(9_000))));
+        assert!(!allowed(&format!(
+            "https://example.com/{}",
+            "a".repeat(9_000)
+        )));
     }
 }
