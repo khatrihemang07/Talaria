@@ -28,11 +28,19 @@
 }
 
 /* Devices and the code for a new one. A QR code stays dark on white in both themes. */
+/* In ems, so large text puts Remove under the words instead of off the side. */
+.set.device {
+  flex-wrap: wrap;
+}
 .set.device .l {
+  flex: 1 1 7em;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-body.is-phone .set.device,
-body.is-phone .set:has(> .tile) {
+.set.device > .btn {
+  margin-left: auto;
+}
+body.is-phone .set:has(> .tile):not(.device) {
   flex-wrap: nowrap;
 }
 body.is-phone .set:has(> .tile) .l {
@@ -147,7 +155,7 @@ body:not(.is-phone) .afilters select.field {
   flex-wrap: wrap;
 }
 .activity .txt {
-  flex: 1 1 9em;
+  flex: 1 1 7em;
   flex-wrap: wrap;
 }
 .activity .meta {

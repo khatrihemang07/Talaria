@@ -81,6 +81,17 @@ describe('a phone that is not connected', () => {
   });
 });
 
+describe('connecting from the keyboard', () => {
+  it('leaves the focus on Home once the code has connected', async () => {
+    const { user } = await renderApp({ device: web }, 800);
+    await user.type(screen.getByRole('textbox', { name: 'Code' }), '48210937{Enter}');
+    expect(await screen.findByText(`Connected to ${MAC}.`)).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(places()).getByRole('button', { name: /Home/ })),
+    );
+  });
+});
+
 describe('a browser that is not connected', () => {
   it('asks for the code only', async () => {
     const { user } = await renderApp({ device: web }, 800);

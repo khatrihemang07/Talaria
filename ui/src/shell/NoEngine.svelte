@@ -38,6 +38,11 @@
       app.connecting = false;
       app.pairFailed = null;
       await app.refresh();
+      await tick();
+      // The screen that was typed in has gone.
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();
+      }
     } catch (error) {
       refuse(messageOf(error), how === 'code' ? 'code' : null);
     }

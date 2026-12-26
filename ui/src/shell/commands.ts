@@ -113,6 +113,8 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     out.push({
       sec: 'Devices',
       label: 'Add a device',
+      // Also found by what someone would call it.
+      hint: 'Pair or connect a phone, iPad or browser',
       icon: 'phone',
       run: () => {
         app.openSettings('devices');

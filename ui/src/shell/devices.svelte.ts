@@ -1,4 +1,5 @@
 /** Settings, Devices: what the engine says about paired devices, and the code being shown. */
+import { tick } from 'svelte';
 import type { DeviceKind, DevicesView, PairedDevice } from '../lib/client/bindings';
 import { type App, type Layer, messageOf } from './store.svelte';
 
@@ -105,10 +106,18 @@ export class DevicesController {
   }
 
   async #remove(id: string) {
+    const at = this.view?.devices.findIndex((d) => d.id === id) ?? 0;
     await this.#change(async () => {
       this.#took(await this.app.client.call('device_remove', { id }));
       await this.app.refresh();
     });
+    await tick();
+    // The row and its button have gone, or the toast that undid it.
+    const active = document.activeElement;
+    if (active && active !== document.body && active.getAttribute('role') !== 'dialog') return;
+    const next = this.view?.devices[at];
+    const target = next ? `[data-f="remove-${next.id}"]` : '[data-f="adddevice"]';
+    document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }
 
   #change(run: () => Promise<void>) {

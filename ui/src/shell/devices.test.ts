@@ -223,7 +223,71 @@ describe('focus in adding a device', () => {
   });
 });
 
+describe('focus after removing', () => {
+  const remove = async (app: Awaited<ReturnType<typeof devices>>, name: string) => {
+    await settle();
+    await app.user.click(app.pane.getByRole('button', { name: `Remove ${name}` }));
+    await app.user.click(within(dialog(`Remove ${name}?`)).getByRole('button', { name: 'Remove' }));
+  };
+
+  it('goes to the next device’s Remove, else to Add a device', async () => {
+    const app = await devices({ paired: [phone, tablet] });
+    await remove(app, 'Sam’s phone');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        app.pane.getByRole('button', { name: 'Remove Sam’s iPad' }),
+      ),
+    );
+    await remove(app, 'Sam’s iPad');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(app.pane.getByRole('button', { name: 'Add a device' })),
+    );
+  });
+
+  it('is not lost when Undo takes a new device back', async () => {
+    const app = await devices();
+    await add(app);
+    app.engine.pairs(phone);
+    await waitFor(() => expect(screen.getByText('Sam’s phone is paired.')).toBeTruthy());
+    await settle();
+    await app.user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(app.pane.getByRole('button', { name: 'Add a device' })),
+    );
+  });
+});
+
+describe('devices while the Mac does not answer', () => {
+  it('shows the Mac as not answering, with everything off', async () => {
+    const app = await renderApp({ device: PHONE });
+    app.engine.stop();
+    await waitFor(() => expect(screen.getByText('Your Mac is not answering.')).toBeTruthy());
+    await app.user.click(screen.getByRole('button', { name: 'Settings' }));
+    await app.user.click(within(dialog('Settings')).getByRole('button', { name: 'Devices' }));
+    const pane = within(dialog('Settings'));
+    await waitFor(() =>
+      expect(dialog('Settings').textContent).toContain('The engine. Not answering.'),
+    );
+    expect(pane.getByText('Changes are off until your Mac answers.')).toBeTruthy();
+    expect(pane.getByRole('button', { name: 'Add a device' }).hasAttribute('disabled')).toBe(true);
+    expect(pane.getByRole('switch', { name: 'Browser access' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    expect(dialog('Settings').textContent).not.toContain('Could not reach your Mac.');
+  });
+});
+
 describe('finding devices', () => {
+  it.each(['pair', 'phone', 'iPad', 'connect'])('finds Add a device by “%s”', async (word) => {
+    const app = await renderApp();
+    await settle();
+    await app.user.keyboard(`/${word}`);
+    const listed = screen
+      .getAllByRole('option')
+      .filter((o) => o.textContent?.includes('Add a device'));
+    expect(listed).toHaveLength(1);
+  });
+
   it('lists Add a device once in the command menu', async () => {
     const app = await renderApp();
     await settle();
