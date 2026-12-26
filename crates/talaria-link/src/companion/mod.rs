@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode};
 use tokio::runtime::Runtime;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::engine::{Listeners, caller_back};
 use crate::net::identity::{DeviceIdentity, PublicKey};
@@ -28,7 +28,7 @@ use crate::net::tls::{self, Trust};
 use crate::net::wire::{self, Call, Hello, MOST_IN};
 use crate::net::{hex, random};
 use crate::{Pace, Vault};
-use backoff::Backoff;
+use backoff::{Backoff, jittered};
 use conn::{Conn, Failed};
 use pairing::{Offer, Paired};
 use saved::Copies;
@@ -71,6 +71,16 @@ pub struct Saved {
     pub at: u64,
 }
 
+/// How a change stream ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    NeverOpened,
+    /// It was open and was lost.
+    Lost,
+    /// The engine said this device was removed.
+    Removed,
+}
+
 /// Told to the connection tasks: they start afresh when `epoch` moves.
 #[derive(Debug, Clone, Copy)]
 struct Wake {
@@ -94,6 +104,8 @@ struct Inner {
     pace: Pace,
     state: Mutex<State>,
     wake: watch::Sender<Wake>,
+    /// A call got an answer, so there is no point waiting to follow again.
+    answered: Notify,
     /// Idle connections, each with the epoch and moment it was put back.
     idle: Mutex<Vec<(Conn, u64, Instant)>>,
     copies: Copies,
@@ -359,6 +371,17 @@ impl Inner {
         let (mut sent, mut failures, mut until) = (false, 0, None);
         loop {
             match self.once(&link, body.clone()).await {
+                // Still running there: ask again for as long as it says so.
+                Ok((StatusCode::ACCEPTED, _)) if changing => {
+                    (sent, until) = (true, None);
+                    self.reached(pairing, true);
+                    tokio::time::sleep(self.pace.retry_gap).await;
+                    link = self.link()?;
+                    if link.pairing != pairing {
+                        return Err(not_paired(false));
+                    }
+                    continue;
+                }
                 Ok((status, answer)) => {
                     return self.answer(pairing, &method, &params, status, &answer);
                 }
@@ -397,6 +420,7 @@ impl Inner {
         if status == StatusCode::OK {
             let value: Value = serde_json::from_slice(body).map_err(|_| stopped())?;
             self.reached(pairing, true);
+            self.answered.notify_waiters();
             self.keep(pairing, method, params, &value);
             return Ok(value);
         }
@@ -428,27 +452,34 @@ impl Inner {
                 }
                 continue;
             };
-            let connected = tokio::select! {
-                connected = self.stream(&link) => connected,
+            let ended = tokio::select! {
+                ended = self.stream(&link) => ended,
                 _ = wake.wait_for(|w| w.epoch != seen) => continue,
             };
             // Whatever was kept is as dead as the stream.
             self.idle().clear();
+            // Removed: asking again at once gets the answer that says so.
+            if ended == Ended::Removed {
+                backoff.reset();
+                continue;
+            }
             self.reached(link.pairing, false);
-            if connected {
+            if ended == Ended::Lost {
                 backoff.reset();
             }
+            let chance = random::<1>().map_or(128, |[byte]| byte);
             tokio::select! {
-                () = tokio::time::sleep(backoff.next_delay()) => {}
+                () = tokio::time::sleep(jittered(backoff.next_delay(), chance)) => {}
+                () = self.answered.notified() => backoff.reset(),
                 _ = wake.wait_for(|w| w.epoch != seen) => {}
             }
         }
     }
 
-    /// One change stream, until it ends or goes silent. Whether it got as far as connecting.
-    async fn stream(&self, link: &Link) -> bool {
+    /// One change stream, until it ends or goes silent.
+    async fn stream(&self, link: &Link) -> Ended {
         let Some(mut conn) = self.dial(link).await else {
-            return false;
+            return Ended::NeverOpened;
         };
         let ask = async {
             self.greet(&mut conn, link).await?;
@@ -459,14 +490,14 @@ impl Inner {
             Some(response)
         };
         let Ok(Some(response)) = tokio::time::timeout(self.pace.answer, ask).await else {
-            return false;
+            return Ended::NeverOpened;
         };
         if response.status() == StatusCode::UNAUTHORIZED {
             self.removed(link.pairing);
-            return false;
+            return Ended::NeverOpened;
         }
         if response.status() != StatusCode::OK {
-            return false;
+            return Ended::NeverOpened;
         }
         self.reached(link.pairing, true);
         // Anything may have changed while nothing was followed.
@@ -482,10 +513,9 @@ impl Inner {
             while let Some(end) = text.iter().position(|&b| b == b'\n') {
                 match text.drain(..=end).as_slice() {
                     b"event: changed\n" => self.tell(),
-                    b"event: removed\n" => {
-                        self.removed(link.pairing);
-                        return true;
-                    }
+                    // Not acted on until the engine has said it to a request of ours,
+                    // which is how it knows this device heard.
+                    b"event: removed\n" => return Ended::Removed,
                     _ => {}
                 }
             }
@@ -494,7 +524,7 @@ impl Inner {
                 break;
             }
         }
-        true
+        Ended::Lost
     }
 
     /// On each connect: the engine's name, addresses and contracts.
@@ -530,6 +560,10 @@ impl Inner {
             .send(Method::POST, "/call", Bytes::from(call))
             .await
             .ok()?;
+        if status == StatusCode::UNAUTHORIZED {
+            self.removed(link.pairing);
+            return None;
+        }
         if status == StatusCode::OK {
             let modules = serde_json::from_slice(&body).ok()?;
             self.keep(link.pairing, "modules_list", &Value::Null, &modules);
@@ -600,6 +634,7 @@ impl Companion {
                 epoch: 1,
             })
             .0,
+            answered: Notify::new(),
             idle: Mutex::default(),
             notify: caller_back(Arc::clone(&listeners)),
             listeners,

@@ -134,7 +134,13 @@ pub(crate) async fn handle(
     end: watch::Receiver<bool>,
     request: Request<Incoming>,
 ) -> Result<Response<Reply>, Infallible> {
-    Ok(route(inner, conn, end, request).await)
+    let key = conn.key;
+    let response = route(inner.clone(), conn, end, request).await;
+    // On this listener only a removed device is told it is not paired.
+    if response.status() == StatusCode::UNAUTHORIZED {
+        inner.told(&key);
+    }
+    Ok(response)
 }
 
 async fn route(
@@ -304,6 +310,38 @@ fn failed(cause: impl std::fmt::Display) -> AppError {
     }
 }
 
+/// A change under way, listed until it has finished.
+struct Running {
+    inner: Arc<Inner>,
+    change: (String, String),
+}
+
+impl Running {
+    /// `None` if the same change is under way already.
+    fn begin(inner: &Arc<Inner>, device: &str, request: &str) -> Option<Self> {
+        let change = (device.to_owned(), request.to_owned());
+        let new = inner
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(change.clone());
+        new.then(|| Self {
+            inner: inner.clone(),
+            change,
+        })
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.inner
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.change);
+    }
+}
+
 /// Runs one call for the paired device `id`.
 pub(crate) async fn call(
     inner: Arc<Inner>,
@@ -327,6 +365,14 @@ pub(crate) async fn call(
         return reply::error(&AppError::validation("The request was not understood."));
     };
     inner.seen(&id);
+    let running = match &call.request {
+        Some(request) => match Running::begin(&inner, &id, request) {
+            Some(running) => Some(running),
+            // Asked again while it runs: say so, and be asked later.
+            None => return reply::json(StatusCode::ACCEPTED, &json!({})),
+        },
+        None => None,
+    };
     let caller = Caller {
         device_id: Some(id.clone()),
         device: name,
@@ -334,8 +380,11 @@ pub(crate) async fn call(
     };
     let run = inner.clone();
     // On a thread of its own, so it finishes even if the connection is lost.
-    let result =
-        tokio::task::spawn_blocking(move || run.dispatch(&caller, &call.method, call.params)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let _running = running;
+        run.dispatch(&caller, &call.method, call.params)
+    })
+    .await;
     if inner.state().store.get(&id).is_none() {
         return reply::removed();
     }

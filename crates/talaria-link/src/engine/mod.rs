@@ -1,16 +1,19 @@
 //! The engine side of the link: listeners, routes, pairing, the device store, browser access.
 
 mod app;
+mod gate;
 mod reply;
 mod serve;
 mod showing;
 mod store;
 mod tail;
+mod unread;
 mod web;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,15 +26,16 @@ use talaria_core::{
     Note, PairedDevice, PairingCode, api,
 };
 use tokio::runtime::{Handle, Runtime};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::watch;
 
-use crate::net::identity::DeviceIdentity;
+use crate::net::identity::{DeviceIdentity, PublicKey};
 use crate::net::tls::{self, Trust};
 use crate::net::wire::{self, Hello};
 use crate::net::{address::Address, hex, random};
 use crate::pair::{code, link, qr};
 use crate::{Addresses, Pace, Tailscale, WebFiles};
-use serve::{Kind, Listening, MOST_CONNECTIONS, MOST_STRANGERS};
+use gate::Gate;
+use serve::{Kind, Listening};
 use showing::{Slot, Try};
 use store::Store;
 
@@ -88,13 +92,25 @@ struct Inner {
     /// Counts removals.
     revoked: watch::Sender<u64>,
     stopping: watch::Sender<bool>,
-    slots: Arc<Semaphore>,
-    strangers: Arc<Semaphore>,
+    gate: Arc<Gate>,
+    /// Connections open now.
+    connections: AtomicUsize,
+    /// Changes under way, by device and request number.
+    running: Mutex<HashSet<(String, String)>>,
     /// Wakes the thread that calls the host back.
     notify: mpsc::Sender<()>,
     listeners: Listeners,
     /// One run of Tailscale at a time.
     tailscale: Mutex<()>,
+}
+
+/// Counts one open connection for as long as it lives.
+struct Connection<'a>(&'a AtomicUsize);
+
+impl Drop for Connection<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// The listeners, routes and paired devices of an engine.
@@ -167,8 +183,9 @@ impl Link {
             signal: watch::channel(0).0,
             revoked: watch::channel(0).0,
             stopping: watch::channel(false).0,
-            slots: Arc::new(Semaphore::new(MOST_CONNECTIONS)),
-            strangers: Arc::new(Semaphore::new(MOST_STRANGERS)),
+            gate: Arc::default(),
+            connections: AtomicUsize::new(0),
+            running: Mutex::default(),
             notify: caller_back(listeners.clone()),
             listeners,
             tailscale: Mutex::new(()),
@@ -231,7 +248,7 @@ impl Link {
         }
         // Wait for the connections to let go, so the engine can be opened again.
         let end = Instant::now() + Duration::from_secs(2);
-        while self.inner.slots.available_permits() < MOST_CONNECTIONS && Instant::now() < end {
+        while self.inner.connections.load(Ordering::SeqCst) > 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -310,6 +327,21 @@ impl Inner {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn connection(&self) -> Connection<'_> {
+        self.connections.fetch_add(1, Ordering::SeqCst);
+        Connection(&self.connections)
+    }
+
+    /// A removed device has had the answer saying so.
+    fn told(self: &Arc<Self>, key: &PublicKey) {
+        let mut state = self.state();
+        if state.store.told(key) {
+            self.reconcile_then(&mut state, false);
+            drop(state);
+            self.tell();
+        }
+    }
+
     /// Tells the change streams and the host.
     fn tell(&self) {
         self.signal.send_modify(|n| *n += 1);
@@ -317,7 +349,8 @@ impl Inner {
     }
 
     /// Makes TLS trust and the app listener match the store and the code. The listener runs
-    /// only while an Android device is paired or an Android code shows.
+    /// only while an Android device is paired, a removed one has yet to hear of it, or an
+    /// Android code shows.
     fn reconcile(self: &Arc<Self>, state: &mut State) {
         self.reconcile_then(state, true);
     }
@@ -328,7 +361,8 @@ impl Inner {
         let showing = state.code.current_for(DeviceKind::Android).is_some();
         self.trust.replace(state.store.keys());
         self.trust.set_open(showing);
-        let wanted = !state.stopped && (showing || state.store.has_android());
+        let waiting = state.store.has_android() || state.store.has_untold();
+        let wanted = !state.stopped && (showing || waiting);
         if !wanted {
             if let Some(listening) = state.app.take() {
                 listening.close(false, wait);

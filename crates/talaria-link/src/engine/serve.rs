@@ -1,7 +1,7 @@
 //! Listeners and their connections, with every limit applied before anything is trusted.
 
 use std::future::Future;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener as StdListener};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -14,14 +14,11 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, oneshot, watch};
 use tokio_rustls::TlsAcceptor;
 
+use super::gate::Handshake;
+use super::unread::Unread;
 use super::{Inner, app, web};
 use crate::net::tls::public_key_of;
 use crate::net::wire::MOST_HEAD;
-
-/// Connections at once.
-pub(crate) const MOST_CONNECTIONS: usize = 64;
-/// Of those, how many may be devices that are not paired.
-pub(crate) const MOST_STRANGERS: usize = 8;
 
 /// A running listener. Dropping it stops accepting; the connections it accepted carry on.
 pub(crate) struct Listening {
@@ -76,19 +73,23 @@ pub(crate) fn listen(inner: &Arc<Inner>, listener: StdListener, kind: Kind) -> O
                 _ = &mut stopped => break,
                 accepted = listener.accept() => accepted,
             };
-            let Ok((tcp, _)) = accepted else {
+            let Ok((tcp, from)) = accepted else {
                 // Out of file handles or the like: do not spin.
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             };
-            // Over the limit, the connection is dropped before a byte is read.
-            let Ok(slot) = inner.slots.clone().try_acquire_owned() else {
-                continue;
-            };
             match kind {
-                Kind::App => tokio::spawn(secured(inner.clone(), tcp, ending.clone(), slot)),
-                Kind::Browser => tokio::spawn(plain(inner.clone(), tcp, ending.clone(), slot)),
-            };
+                Kind::App => {
+                    let turn = inner.gate.handshake(from.ip());
+                    tokio::spawn(secured(inner.clone(), tcp, from.ip(), turn, ending.clone()));
+                }
+                // Over the limit, the connection is dropped before a byte is read.
+                Kind::Browser => {
+                    if let Ok(place) = inner.gate.browsers.clone().try_acquire_owned() {
+                        tokio::spawn(plain(inner.clone(), tcp, ending.clone(), place));
+                    }
+                }
+            }
         }
         drop(listener);
         let _ = finished.send(());
@@ -104,30 +105,42 @@ pub(crate) fn listen(inner: &Arc<Inner>, listener: StdListener, kind: Kind) -> O
 async fn secured(
     inner: Arc<Inner>,
     tcp: TcpStream,
+    from: IpAddr,
+    mut turn: Handshake,
     end: watch::Receiver<bool>,
-    _slot: OwnedSemaphorePermit,
 ) {
+    let _open = inner.connection();
     let acceptor = TlsAcceptor::from(inner.tls.clone());
-    let limit = inner.config.pace.request;
-    let Ok(Ok(tls)) = tokio::time::timeout(limit, acceptor.accept(tcp)).await else {
+    let tcp = Unread::new(tcp, inner.config.pace.unread);
+    let accept = tokio::time::timeout(inner.config.pace.request, acceptor.accept(tcp));
+    let tls = tokio::select! {
+        _ = &mut turn.pushed_out => return,
+        tls = accept => tls,
+    };
+    drop(turn);
+    let Ok(Ok(tls)) = tls else {
         return;
     };
     let certificates = tls.get_ref().1.peer_certificates();
     let Some(key) = certificates.and_then(|c| public_key_of(c.first()?)) else {
         return;
     };
-    let stranger = {
+    let known = {
         let state = inner.state();
-        state.store.by_key(&key).is_none() && !state.store.was_removed(&key)
+        state.store.by_key(&key).is_some() || state.store.was_removed(&key)
     };
-    let _stranger = if stranger {
-        let Ok(permit) = inner.strangers.clone().try_acquire_owned() else {
+    let (mut _paired, mut _stranger) = (None, None);
+    if known {
+        let Ok(place) = inner.gate.paired.clone().try_acquire_owned() else {
             return;
         };
-        Some(permit)
+        _paired = Some(place);
     } else {
-        None
-    };
+        let Some(place) = inner.gate.stranger(from) else {
+            return;
+        };
+        _stranger = Some(place);
+    }
     let conn = Arc::new(app::Conn::new(key));
     let mut revoked = inner.revoked.subscribe();
     let removed = {
@@ -152,8 +165,10 @@ async fn plain(
     inner: Arc<Inner>,
     tcp: TcpStream,
     end: watch::Receiver<bool>,
-    _slot: OwnedSemaphorePermit,
+    _place: OwnedSemaphorePermit,
 ) {
+    let _open = inner.connection();
+    let tcp = Unread::new(tcp, inner.config.pace.unread);
     let service = {
         let (inner, end) = (inner.clone(), end.clone());
         service_fn(move |request| web::handle(inner.clone(), end.clone(), request))

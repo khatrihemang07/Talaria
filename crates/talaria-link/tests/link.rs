@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use common::proxy::Proxy;
 use common::raw::Raw;
-use common::{Mac, Phone, act, list, pace};
+use common::{Mac, MacSetup, Phone, act, list, pace};
 use serde_json::{Value, json};
 use talaria_core::ErrorCode;
 
@@ -349,14 +349,151 @@ fn what_is_too_large_is_refused_in_both_directions() {
 }
 
 #[test]
-fn only_so_many_connections_are_taken() {
+fn unpaired_devices_get_only_a_few_places() {
     let mac = Mac::new();
     let (link, _) = mac.show_code();
     let port = Mac::port(&link);
-    // Eight strangers may be connected at once.
-    let mut held: Vec<Raw> = (0..8).map(|_| Raw::connect(port)).collect();
+    // Four at once from one address.
+    let mut held: Vec<Raw> = (0..4).map(|_| Raw::connect(port)).collect();
     for raw in &mut held {
         assert_eq!(raw.ask("GET", "/hello", "").unwrap().status, 200);
     }
     assert!(Raw::connect(port).ask("GET", "/hello", "").is_none());
+}
+
+#[test]
+fn a_paired_device_gets_through_while_a_hundred_unknown_sockets_sit_open() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let (link, _) = mac.show_code();
+    let port = Mac::port(&link);
+    // Half never start TLS; the others do, with keys nobody knows.
+    let silent: Vec<_> = (0..50).map(|_| common::raw::tcp(port)).collect();
+    let mut strangers: Vec<Raw> = (0..50).map(|_| Raw::connect(port)).collect();
+    for stranger in &mut strangers {
+        let _ = stranger.ask("GET", "/hello", "");
+    }
+    for n in 0..3 {
+        phone.companion.network_changed();
+        phone.add("milk").unwrap();
+        assert_eq!(added(&mac), n + 1);
+    }
+    drop((silent, strangers));
+}
+
+/// Pace that leaves quiet connections open while a test fills the places.
+fn unhurried() -> talaria_link::Pace {
+    let mut unhurried = pace();
+    unhurried.request = Duration::from_secs(20);
+    unhurried
+}
+
+#[test]
+fn paired_devices_have_sixty_four_places() {
+    let mac = Mac::with(MacSetup {
+        pace: unhurried(),
+        ..MacSetup::default()
+    });
+    let (link, _) = mac.show_code();
+    let port = Mac::port(&link);
+    let identity = common::raw::pair(&link);
+    let connect = || {
+        let mut raw = Raw::with(port, identity.clone());
+        let answered = raw.ask("GET", "/hello", "").is_some();
+        answered.then_some(raw)
+    };
+    let mut held: Vec<Raw> = (0..64).filter_map(|_| connect()).collect();
+    assert_eq!(held.len(), 64);
+    assert!(connect().is_none());
+    // A place given up is taken again.
+    held.pop();
+    let end = Instant::now() + Duration::from_secs(5);
+    while connect().is_none() {
+        assert!(Instant::now() < end, "the place never came free");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_body_that_stops_coming_is_given_up() {
+    let mut brief = pace();
+    brief.request = Duration::from_millis(300);
+    let mac = Mac::with(MacSetup {
+        pace: brief,
+        ..MacSetup::default()
+    });
+    let (link, _) = mac.show_code();
+    let identity = common::raw::pair(&link);
+    let mut raw = Raw::with(Mac::port(&link), identity);
+    let started = Instant::now();
+    raw.write("POST /call HTTP/1.1\r\nhost: talaria.local\r\ncontent-length: 100\r\n\r\n{\"me");
+    let answer = common::raw::read_answer(&mut raw.tls).unwrap();
+    assert_eq!(answer.status, 408);
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn a_peer_that_does_not_read_loses_its_connection() {
+    let mut brief = pace();
+    brief.unread = Duration::from_millis(300);
+    let mac = Mac::with(MacSetup {
+        pace: brief,
+        ..MacSetup::default()
+    });
+    let size = 15 * 1024 * 1024;
+    mac.book.big.store(size, Ordering::SeqCst);
+    let (link, _) = mac.show_code();
+    let identity = common::raw::pair(&link);
+    let mut raw = Raw::with(Mac::port(&link), identity);
+    let call = r#"{"method":"module_query","params":{"module":"notes","name":"big"}}"#;
+    let headers = [("host", "talaria.local")];
+    assert!(raw.write(&common::raw::request("POST", "/call", &headers, call)));
+    // Once the answer has begun, not reading it is the thing under test.
+    raw.tls.sock.peek(&mut [0]).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let mut read = 0;
+    let mut buffer = vec![0; 64 * 1024];
+    while let Ok(more @ 1..) = std::io::Read::read(&mut raw.tls, &mut buffer) {
+        read += more;
+    }
+    assert!(read < size, "the whole answer was still sent: {read}");
+}
+
+#[test]
+fn a_change_still_running_is_waited_for_however_long_it_takes() {
+    let mac = Mac::new();
+    let mut brief = pace();
+    brief.answer = Duration::from_millis(200);
+    brief.retry_for = Duration::from_millis(400);
+    let (link, _) = mac.show_code();
+    let phone = Phone::with(false, brief);
+    phone.companion.pair_link(&link).unwrap();
+    let (started, release) = mac.book.hold();
+    let companion = phone.companion.clone();
+    let call = std::thread::spawn(move || companion.call("module_act", act("add_slowly", "milk")));
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Several times what an unanswered change is given.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!call.is_finished());
+    release.send(()).unwrap();
+    assert_eq!(call.join().unwrap().unwrap()["message"], "Note added.");
+    assert_eq!(added(&mac), 1);
+}
+
+#[test]
+fn a_call_does_not_wait_for_the_next_attempt_to_follow() {
+    let mut mac = Mac::new();
+    let (link, _) = mac.show_code();
+    let mut slow = pace();
+    slow.backoff = vec![];
+    slow.backoff_steady = Duration::from_mins(5);
+    let phone = Phone::with(false, slow);
+    phone.companion.pair_link(&link).unwrap();
+    mac.wait(|v| v["devices"][0]["connected"] == true);
+    mac.link.stop();
+    phone.wait("the Mac going", |c| !c.status().reachable);
+    mac.restart();
+    phone.list().unwrap();
+    // Following again did not wait five minutes either.
+    mac.wait(|v| v["devices"][0]["connected"] == true);
 }

@@ -39,6 +39,7 @@ pub fn pace() -> Pace {
         retry_gap: ms(30),
         backoff: vec![ms(50), ms(100)],
         backoff_steady: ms(200),
+        unread: ms(5000),
         idle: ms(5000),
         last_seen_every: ms(0),
         command: ms(1000),
@@ -383,6 +384,15 @@ impl Mac {
         }
     }
 
+    /// Waits until nothing listens on `port`.
+    pub fn wait_closed(&self, port: u16) {
+        let end = Instant::now() + PATIENCE;
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            assert!(Instant::now() < end, "the Mac never stopped listening");
+            let _ = self.changed.recv_timeout(Duration::from_millis(50));
+        }
+    }
+
     /// Shows a code for Android and returns the QR's text and the digits.
     pub fn show_code(&self) -> (String, String) {
         let view = self
@@ -444,6 +454,23 @@ impl Phone {
     pub fn with(sandbox: bool, pace: Pace) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let (companion, changed) = open(dir.path(), sandbox, 7, pace);
+        Self {
+            dir,
+            companion,
+            changed,
+        }
+    }
+
+    /// Closes the app, keeping what it stored.
+    pub fn close(self) -> TempDir {
+        let companion = Arc::into_inner(self.companion).expect("nothing else holds the app");
+        drop(companion);
+        self.dir
+    }
+
+    /// Opens a closed app again.
+    pub fn opened(dir: TempDir) -> Self {
+        let (companion, changed) = open(dir.path(), false, 7, pace());
         Self {
             dir,
             companion,

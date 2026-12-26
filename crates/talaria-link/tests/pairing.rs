@@ -341,7 +341,7 @@ fn nothing_listens_until_a_code_shows_or_a_device_is_paired() {
     let id = mac.device_id("Sam's phone");
     mac.call("device_remove", json!({ "id": id })).unwrap();
     phone.wait("removal", |c| c.status().removed);
-    assert!(!listening());
+    mac.wait_closed(port);
 }
 
 #[test]
@@ -437,4 +437,36 @@ fn the_link_key_and_the_device_list_are_private_files() {
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{file:?}");
     }
+}
+
+#[test]
+fn a_phone_removed_while_closed_is_still_told_after_a_restart() {
+    let mut mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let (link, _) = mac.show_code();
+    let port = Mac::port(&link);
+    mac.call("device_pair_cancel", Value::Null).unwrap();
+    phone.call("home", Value::Null).unwrap();
+    let id = mac.device_id("Sam's phone");
+    let dir = phone.close();
+    mac.wait(|v| v["devices"][0]["connected"] == false);
+    mac.call("device_remove", json!({ "id": id })).unwrap();
+    mac.restart();
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
+
+    let phone = Phone::opened(dir);
+    phone.wait("removal", |c| c.status().removed);
+    assert!(!phone.dir.path().join("saved").exists());
+    assert!(!phone.dir.path().join("companion-key.pk8").exists());
+    mac.wait_closed(port);
+}
+
+#[test]
+fn a_phone_that_leaves_has_been_told_so_nothing_keeps_listening() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    let (link, _) = mac.show_code();
+    mac.call("device_pair_cancel", Value::Null).unwrap();
+    phone.companion.unpair();
+    mac.wait_closed(Mac::port(&link));
 }
