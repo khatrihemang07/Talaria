@@ -1,0 +1,608 @@
+//! The rules of one attempt: what may be answered, clicked and sent, and what is written down.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use rusqlite::Connection;
+use talaria_core::AppError;
+
+use crate::claims;
+use crate::guard::{self, Click};
+use crate::posting;
+use crate::profile::{self, Profile, Sensitive};
+use crate::reach::{Brief, Claim, Desk, Gate, Login, Proposed, Ruling, Seen};
+use crate::run::{self, Memory, Run, squash};
+use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
+use crate::types::{ApplyBasis, ApplyStop};
+
+/// The longest step or reason kept.
+const LINE: usize = 300;
+
+#[derive(Default)]
+struct Session {
+    /// Questions the profile was quoted for once.
+    reminded: HashSet<String>,
+    /// After a first `stuck`: what was done since. Read again, looked, tried another way.
+    stuck: Option<[bool; 3]>,
+}
+
+pub(crate) struct SessionDesk {
+    run: Arc<Run>,
+    job: i64,
+    session: u32,
+    resume: String,
+    state: Mutex<Session>,
+}
+
+const GONE: &str = "This session is over. Stop.";
+
+impl SessionDesk {
+    pub fn new(run: Arc<Run>, job: i64, session: u32, brief: &Brief) -> Self {
+        Self {
+            run,
+            job,
+            session,
+            resume: brief.resume_text.clone(),
+            state: Mutex::default(),
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, Session> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn on<T>(
+        &self,
+        work: impl FnOnce(&Connection, &mut Memory, &mut Job) -> rusqlite::Result<T>,
+    ) -> Result<Option<T>, AppError> {
+        self.run.on_job(self.job, self.session, work)
+    }
+
+    fn done(&self, stuck: usize) {
+        if let Some(done) = &mut self.state().stuck {
+            done[stuck] = true;
+        }
+    }
+}
+
+/// Everything one proposed answer is judged against.
+struct Judged<'a> {
+    job: &'a Job,
+    profile: &'a mut Profile,
+    record: &'a Record,
+    resume: &'a str,
+    description: &'a str,
+}
+
+/// What becomes of one proposed answer.
+enum Verdict {
+    Keep(String, ApplyBasis, Option<String>),
+    /// The user's own answer stands; the agent is told to use it.
+    Theirs(String),
+    /// Not accepted. A required field stays open; the note tells the agent what to do.
+    Not {
+        note: Option<String>,
+        suggested: Option<String>,
+    },
+}
+
+fn refuse(note: impl Into<String>) -> Verdict {
+    Verdict::Not {
+        note: Some(note.into()),
+        suggested: None,
+    }
+}
+
+fn offered(value: &str, options: &[String], many: bool) -> bool {
+    let is = |v: &str| options.iter().any(|o| squash(o) == squash(v));
+    options.is_empty() || is(value) || many && value.lines().all(|v| v.trim().is_empty() || is(v))
+}
+
+/// Several choices are kept one per line, however the agent separated them.
+fn lined(value: &str, options: &[String], many: bool) -> String {
+    let is = |v: &str| options.iter().any(|o| squash(o) == squash(v));
+    let apart: Vec<&str> = value
+        .split(['\n', ';', ','])
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .collect();
+    // An option may itself hold a comma.
+    if many && !value.contains('\n') && !is(value) && apart.iter().all(|v| is(v)) {
+        apart.join("\n")
+    } else {
+        value.into()
+    }
+}
+
+/// A sensitive answer is given only when the profile, or what the user said, settles it.
+fn settles(judged: &Judged, kind: Sensitive, proposed: &Proposed, value: &str) -> bool {
+    let from_profile = matches!(
+        proposed.basis,
+        ApplyBasis::Stated | ApplyBasis::WorkedOut | ApplyBasis::You
+    );
+    let direct = judged
+        .profile
+        .find(&proposed.question, &judged.job.company)
+        .is_some();
+    // What the profile says of permits answers them however a form turns the question.
+    let permit = kind == Sensitive::Permit
+        && judged
+            .profile
+            .facts
+            .iter()
+            .any(|f| profile::sensitive(&f.name) == Some(Sensitive::Permit));
+    let said = value.len() > 1
+        && judged
+            .job
+            .told
+            .iter()
+            .any(|t| squash(t).contains(&squash(value)));
+    from_profile && (direct || permit) || said
+}
+
+/// What an accepted answer rests on, whatever the agent said, and why.
+fn rests_on(
+    judged: &Judged,
+    proposed: &Proposed,
+    value: &str,
+    fact: Option<&str>,
+) -> (ApplyBasis, Option<String>) {
+    let company = &judged.job.company;
+    let reason = proposed.reason.clone();
+    let from = |name: &str| format!("From \"{name}\" in your profile");
+    let held = |text: &str| squash(text).contains(&squash(value));
+    match (proposed.basis, fact) {
+        (ApplyBasis::Stated | ApplyBasis::You, Some(_)) => (ApplyBasis::Stated, None),
+        (ApplyBasis::Stated, None) if held(&judged.profile.lines(company)) => {
+            (ApplyBasis::Stated, None)
+        }
+        (ApplyBasis::Stated, None) if held(judged.resume) => {
+            (ApplyBasis::Supported, Some("Your resume says so".into()))
+        }
+        (ApplyBasis::You, None) if !judged.job.told.is_empty() => (
+            ApplyBasis::WorkedOut,
+            Some("From what you said about this job".into()),
+        ),
+        (ApplyBasis::WorkedOut, fact) => (ApplyBasis::WorkedOut, reason.or_else(|| fact.map(from))),
+        (_, Some(name)) => (ApplyBasis::WorkedOut, reason.or_else(|| Some(from(name)))),
+        (ApplyBasis::Supported, None) => (
+            ApplyBasis::Supported,
+            reason.or_else(|| Some("Your resume supports it".into())),
+        ),
+        _ => (
+            ApplyBasis::Default,
+            reason.or_else(|| Some("A sensible default".into())),
+        ),
+    }
+}
+
+fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String>) -> Verdict {
+    let question = &proposed.question;
+    let company = &judged.job.company;
+    let meaning = profile::key(question, company);
+    let value = proposed
+        .value
+        .as_deref()
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| lined(v, &proposed.options, proposed.many));
+    let value = value.as_deref();
+    if let Some((_, _, own)) = judged.record.answers.iter().find(|(_, k, a)| {
+        *k == meaning
+            && a.basis == ApplyBasis::You
+            && offered(&a.value, &proposed.options, proposed.many)
+    }) {
+        return match value {
+            Some(v) if squash(v) == squash(&own.value) => {
+                Verdict::Keep(own.value.clone(), ApplyBasis::You, None)
+            }
+            _ => Verdict::Theirs(format!(
+                "The user answered \"{question}\": {}. Use exactly that.",
+                own.value
+            )),
+        };
+    }
+    let fact = judged
+        .profile
+        .find(question, company)
+        .map(|f| (f.name.clone(), f.value.clone()));
+    let Some(value) = value else {
+        if let Some((name, said)) = &fact
+            && reminded.insert(meaning)
+        {
+            return refuse(format!(
+                "The profile says {name}: {said}. Answer \"{question}\" from it."
+            ));
+        }
+        return Verdict::Not {
+            note: proposed.required.then(|| {
+                format!("\"{question}\" is asked of the user. Go on with the other fields.")
+            }),
+            suggested: None,
+        };
+    };
+    if let Some(kind) = profile::sensitive(question)
+        && !settles(judged, kind, proposed, value)
+    {
+        return Verdict::Not {
+            note: Some(if proposed.required {
+                format!("\"{question}\" is never guessed: it is asked of the user.")
+            } else {
+                format!("Leave \"{question}\" blank: the profile does not settle it.")
+            }),
+            suggested: Some(value.into()),
+        };
+    }
+    if !offered(value, &proposed.options, proposed.many) {
+        return refuse(format!(
+            "\"{question}\" takes one of: {}.",
+            proposed.options.join(", ")
+        ));
+    }
+    if proposed.options.is_empty() && value.split_whitespace().count() >= claims::ESSAY_WORDS {
+        let sources = format!(
+            "{}\n{}\n{}",
+            judged.profile.lines(company),
+            judged.resume,
+            judged.job.told.join("\n")
+        );
+        let posting = format!("{company}\n{}\n{}", judged.job.title, judged.description);
+        let claims = claims::unsupported(value, &sources, &posting);
+        if !claims.is_empty() {
+            return refuse(format!(
+                "\"{question}\": {} is not in the profile, resume or posting. Write it again \
+                 without.",
+                claims.join(", ")
+            ));
+        }
+    }
+    let name = fact.map(|(name, _)| name);
+    let (basis, reason) = rests_on(judged, proposed, value, name.as_deref());
+    Verdict::Keep(value.into(), basis, reason)
+}
+
+/// Takes what must not be kept out of a line: answers and passwords.
+fn scrubbed(text: &str, secrets: &[String]) -> String {
+    let mut text = text.replace(['\n', '\r'], " ");
+    for secret in secrets.iter().filter(|s| s.chars().count() > 3) {
+        text = text.replace(secret.as_str(), "[hidden]");
+    }
+    text.chars().take(LINE).collect()
+}
+
+/// The end of an attempt, as the desk rules on the claim.
+struct Ending<'a> {
+    db: &'a Connection,
+    memory: &'a mut Memory,
+    job: &'a mut Job,
+    record: Record,
+    now: i64,
+}
+
+impl Ending<'_> {
+    fn stop(&mut self, kind: ApplyStop) -> rusqlite::Result<Ruling> {
+        run::stopped_by_itself(self.db, self.memory, self.job, kind, self.now)?;
+        Ok(Ruling::Over)
+    }
+
+    fn page(&self) -> &str {
+        self.record.pages.last().map_or("", |(_, p)| &p.text)
+    }
+
+    fn applied(&mut self, words: &str) -> rusqlite::Result<Ruling> {
+        let said = squash(words);
+        if said.is_empty() || !squash(self.page()).contains(&said) || !guard::confirmed(words) {
+            return Ok(Ruling::NotYet(
+                "Read the page again and quote, word for word, the sentence on it that says the \
+                 application went through."
+                    .into(),
+            ));
+        }
+        run::applied(self.db, self.memory, self.job, words.trim(), self.now)?;
+        Ok(Ruling::Over)
+    }
+
+    fn unclear(&mut self) -> rusqlite::Result<Ruling> {
+        if guard::confirmed(self.page()) {
+            return Ok(Ruling::NotYet(
+                "The page says it went through: call done applied with those words.".into(),
+            ));
+        }
+        // Whatever sent it, it is not sent again.
+        if !self.record.clicked {
+            let event = Event::Click("unclear".into());
+            store::add(self.db, self.job.id, self.now, &event)?;
+        }
+        self.stop(ApplyStop::Unclear)
+    }
+
+    fn claim(
+        &mut self,
+        kind: ApplyStop,
+        why: &str,
+        description: &str,
+        session: &mut Session,
+    ) -> rusqlite::Result<Ruling> {
+        use ApplyStop as S;
+        let not_yet = |text: &str| Ok(Ruling::NotYet(text.into()));
+        match kind {
+            S::Unclear => self.unclear(),
+            S::Questions if self.record.open.is_empty() => {
+                not_yet("Nothing is open for the user. Go on.")
+            }
+            S::Review if !self.job.review || self.job.approved => {
+                not_yet("The user does not want to see this first. Send it.")
+            }
+            S::Review if !self.record.open.is_empty() => {
+                not_yet("Questions are open: call stop questions.")
+            }
+            S::Review if self.record.answered() == 0 => {
+                not_yet("No question was answered: fill the form first.")
+            }
+            S::Pick | S::NotApplying => not_yet("Only the user decides that. Go on."),
+            S::CompanyLimit => {
+                run::company_limit(self.db, self.memory, self.job, self.now)?;
+                Ok(Ruling::Over)
+            }
+            S::NotEligible => {
+                let said = squash(why);
+                let quoted = !said.is_empty()
+                    && (squash(self.page()).contains(&said) || squash(description).contains(&said));
+                if self.job.anyway {
+                    not_yet("The user wants to apply anyway. Go on.")
+                } else if quoted {
+                    self.job.rule = Some(why.trim().into());
+                    self.stop(kind)
+                } else {
+                    not_yet("Quote, word for word, the sentence on the page that rules it out.")
+                }
+            }
+            S::Stuck => {
+                if session.stuck != Some([true; 3]) {
+                    session.stuck.get_or_insert([false; 3]);
+                    return not_yet(
+                        "Not yet. Read the page again, look at a picture of it, and try another \
+                         way. Then call stop stuck.",
+                    );
+                }
+                let why = why.chars().take(LINE).collect::<String>();
+                run::stuck(self.db, self.memory, self.job, &why, self.now)?;
+                Ok(Ruling::Over)
+            }
+            S::Questions
+            | S::Review
+            | S::Captcha
+            | S::Code
+            | S::Trouble
+            | S::Closed
+            | S::AlreadyApplied => self.stop(kind),
+        }
+    }
+}
+
+impl Desk for SessionDesk {
+    fn seen(&self, page: Seen) -> Result<u32, AppError> {
+        let now = self.run.now();
+        let number = self.on(|db, _, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            let number = record.pages.last().map_or(0, |(_, p)| p.number) + 1;
+            let picture = !page.picture.is_empty();
+            if picture {
+                store::save_picture(db, job.id, number, &page.picture)?;
+            }
+            let event = Event::Page(Page {
+                number,
+                title: page.title,
+                address: page.address,
+                text: page.text,
+                picture,
+            });
+            store::add(db, job.id, now, &event)?;
+            Ok(number)
+        })?;
+        self.done(0);
+        self.run.changed();
+        number.ok_or_else(|| AppError::validation(GONE))
+    }
+
+    fn answer(&self, page: u32, proposed: Vec<Proposed>) -> Result<Vec<String>, AppError> {
+        let now = self.run.now();
+        let mut session = self.state();
+        let reminded = &mut session.reminded;
+        let notes = self.on(|db, _, job| {
+            let mut profile = store::profile(db)?;
+            let description = store::description(db, job.id)?;
+            let mut notes = Vec::new();
+            for one in &proposed {
+                let record = store::record(db, job.id, &job.company)?;
+                if one.consent {
+                    if one.required {
+                        let answer = Answer {
+                            page,
+                            question: one.question.clone(),
+                            value: "Ticked".into(),
+                            basis: ApplyBasis::Default,
+                            reason: Some("The form requires it".into()),
+                            consent: true,
+                        };
+                        store::add(db, job.id, now, &Event::Answer(answer))?;
+                    } else {
+                        notes.push(format!("Leave \"{}\" unticked.", one.question));
+                    }
+                    continue;
+                }
+                let mut judged = Judged {
+                    job,
+                    profile: &mut profile,
+                    record: &record,
+                    resume: &self.resume,
+                    description: &description,
+                };
+                match judge(&mut judged, one, reminded) {
+                    Verdict::Keep(value, basis, reason) => {
+                        let answer = Answer {
+                            page,
+                            question: one.question.clone(),
+                            value,
+                            basis,
+                            reason,
+                            consent: false,
+                        };
+                        store::add(db, job.id, now, &Event::Answer(answer))?;
+                    }
+                    Verdict::Theirs(note) => notes.push(note),
+                    Verdict::Not { note, suggested } => {
+                        notes.extend(note);
+                        if one.required {
+                            let asked = Asked {
+                                page,
+                                question: one.question.clone(),
+                                options: one.options.clone(),
+                                many: one.many,
+                                suggested,
+                            };
+                            store::add(db, job.id, now, &Event::Asked(asked))?;
+                            gap(&mut profile, &one.question, &job.company);
+                        }
+                    }
+                }
+            }
+            store::save_profile(db, &profile)?;
+            Ok(notes)
+        })?;
+        drop(session);
+        self.done(2);
+        self.run.changed();
+        notes.ok_or_else(|| AppError::validation(GONE))
+    }
+
+    fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError> {
+        let now = self.run.now();
+        let gate = self.on(|db, _, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            let filled = record
+                .answers
+                .iter()
+                .any(|(_, _, a)| a.page == page && !a.consent);
+            let last = last || guard::submit_label(label) || filled && guard::apply_label(label);
+            let decision = guard::decide(Click {
+                open: !record.open.is_empty(),
+                last,
+                clicked: record.clicked,
+                answered: record.answered(),
+                review: job.review,
+                approved: job.approved,
+            });
+            if let Err(refusal) = decision {
+                return Ok(Gate::Refused(refusal.text().into()));
+            }
+            // Written down, and on disk, before the click is made.
+            if last {
+                store::add(db, job.id, now, &Event::Click(label.into()))?;
+            }
+            Ok(Gate::Go)
+        })?;
+        self.done(2);
+        Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
+    }
+
+    fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
+        let now = self.run.now();
+        let mut session = self.state();
+        let ruling = self.on(|db, memory, job| {
+            let description = store::description(db, job.id)?;
+            let mut ending = Ending {
+                record: store::record(db, job.id, &job.company)?,
+                db,
+                memory,
+                job,
+                now,
+            };
+            match &claim {
+                Claim::Applied(words) => ending.applied(words),
+                Claim::Unclear(_) => ending.unclear(),
+                Claim::Stopped(kind, why) => ending.claim(*kind, why, &description, &mut session),
+            }
+        })?;
+        drop(session);
+        self.run.changed();
+        Ok(ruling.unwrap_or(Ruling::Over))
+    }
+
+    fn looked(&self) {
+        self.done(1);
+    }
+
+    fn step(&self, text: &str, trouble: bool) {
+        let now = self.run.now();
+        let passwords: Vec<String> = self
+            .run
+            .sheet()
+            .map(|vault| {
+                let sheet = vault.sheet;
+                sheet
+                    .logins
+                    .into_iter()
+                    .filter_map(|l| l.password)
+                    .chain(sheet.sign_up.map(|s| s.password))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let _ = self.on(|db, _, job| {
+            let mut secrets = passwords.clone();
+            let record = store::record(db, job.id, &job.company)?;
+            secrets.extend(
+                record
+                    .answers
+                    .into_iter()
+                    .filter(|(_, _, a)| !a.consent)
+                    .flat_map(|(_, _, a)| {
+                        let lines = a.value.lines().map(str::to_string);
+                        lines.collect::<Vec<_>>()
+                    }),
+            );
+            let text = scrubbed(text, &secrets);
+            store::add(db, job.id, now, &Event::Step { text, trouble }).map(drop)
+        });
+        self.run.changed();
+    }
+
+    fn login(&self, address: &str) -> Option<Login> {
+        let company = self.on(|_, _, job| Ok(job.company.clone())).ok()??;
+        let host = posting::site(address);
+        let vault = self.run.sheet().ok()?;
+        vault.find(&host, &company).map(|l| Login {
+            username: l.username.clone(),
+            password: (!l.google).then(|| l.password.clone()).flatten(),
+        })
+    }
+
+    fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError> {
+        let company = self
+            .on(|_, _, job| Ok(job.company.clone()))?
+            .ok_or_else(|| AppError::validation(GONE))?;
+        let host = posting::site(address);
+        // Kept before it is used.
+        self.run.vault(|vault| {
+            let login = vault
+                .new_login(&host, &company, length)
+                .map_err(AppError::validation)?;
+            Ok(Login {
+                username: login.username,
+                password: login.password,
+            })
+        })
+    }
+}
+
+/// Notes what a real form asks for and the profile does not say.
+fn gap(profile: &mut Profile, question: &str, company: &str) {
+    let meaning = profile::key(question, company);
+    let known = profile.find(question, company).is_some()
+        || profile
+            .gaps
+            .iter()
+            .any(|g| profile::key(g, company) == meaning);
+    if !known && profile::scope(question, company) == crate::types::ApplyScope::Profile {
+        profile.gaps.push(question.into());
+    }
+}

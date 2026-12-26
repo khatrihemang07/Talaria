@@ -3624,6 +3624,7 @@ dependencies = [
  "serde",
  "serde_json",
  "talaria-ai",
+ "talaria-apply",
  "talaria-core",
  "talaria-link",
  "talaria-mail",

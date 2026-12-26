@@ -257,4 +257,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "32d8921cdc0f";
+export const CONTRACT = "a431a8683406";
