@@ -16,6 +16,20 @@
   let input = $state<HTMLInputElement>();
   let box = $state<HTMLElement>();
 
+  const button = () =>
+    app.mode === 'phone'
+      ? null
+      : (document.getElementById('searchbtn')?.getBoundingClientRect() ?? null);
+  let from = $state.raw(button());
+  $effect(() => {
+    void app.width;
+    from = button();
+  });
+  const place = $derived(
+    from &&
+      `left:auto;transform:none;top:${from.top}px;right:${window.innerWidth - from.right}px;max-height:calc(100vh - ${from.top + 16}px - var(--safe-bottom) - var(--keyboard))`,
+  );
+
   const shown = $derived(
     filterCommands(step ? step.items() : rootCommands(app, layer.target), query, !!step),
   );
@@ -54,7 +68,7 @@
   }
 </script>
 
-<Dialog {layer} kind="find" label="Command menu" initial="input">
+<Dialog {layer} kind="find" label="Command menu" initial="input" {from} style={place ?? undefined}>
   <div class="cin">
     {#if step}
       <button type="button" class="crumb" aria-label="Back one step" onclick={() => setStep(null)}>{step.title}</button>

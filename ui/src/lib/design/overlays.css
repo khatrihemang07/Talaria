@@ -228,6 +228,10 @@
   flex-direction: column;
   height: min(540px, 76vh);
 }
+/* Search opens out of its button instead of fading in: see unfold.ts. */
+.dialog.unfolds {
+  animation: none;
+}
 .cin {
   display: flex;
   align-items: center;

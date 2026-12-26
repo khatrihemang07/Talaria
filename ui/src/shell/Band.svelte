@@ -117,11 +117,11 @@
   );
 </script>
 
-<div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region>
+<div class="band" class:module={!home} style="min-height:{base}px" bind:this={band} bind:clientHeight={grown} data-tauri-drag-region="deep">
   <Landscape {width} {height} {low} {high} {from} {phone} avoid={covered} />
-  <div class="gutter" data-tauri-drag-region>
-  <div class="bin" data-tauri-drag-region>
-    <header class="head" class:stacked data-tauri-drag-region>
+  <div class="gutter">
+  <div class="bin">
+    <header class="head" class:stacked>
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
       {#if filters}
@@ -144,7 +144,7 @@
             <Icon name="panel" />
           </button>
         {/if}
-        <button type="button" class="ibtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
+        <button type="button" class="ibtn" id="searchbtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
           <Icon name="search" />
           {#if app.keyHints}<span class="kbd">⌘K</span>{/if}
         </button>

@@ -25,17 +25,25 @@ body,
 * {
   -webkit-tap-highlight-color: transparent;
 }
-button,
-[role="button"],
-.row,
-.nav,
-.head,
-.mh,
-.sh,
-#tabs {
+/*
+ * Only what is worth copying can be selected: what an item says, and messages. A drag that starts
+ * anywhere else, as when moving the window, selects nothing.
+ */
+body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+input,
+textarea,
+.mc :is(h2, p, dd, li span),
+.paper,
+.banner span,
+.empty p,
+.example,
+.err {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .stop {
   padding-top: var(--safe-top);
