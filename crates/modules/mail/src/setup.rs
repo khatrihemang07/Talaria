@@ -24,8 +24,6 @@ pub struct Endpoints {
     pub auth: String,
     /// Where codes and refresh tokens are exchanged.
     pub token: String,
-    /// Where a token is given up.
-    pub revoke: String,
     /// The Gmail API.
     pub api: String,
 }
@@ -35,7 +33,6 @@ impl Default for Endpoints {
         Self {
             auth: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             token: "https://oauth2.googleapis.com/token".into(),
-            revoke: "https://oauth2.googleapis.com/revoke".into(),
             api: "https://gmail.googleapis.com".into(),
         }
     }

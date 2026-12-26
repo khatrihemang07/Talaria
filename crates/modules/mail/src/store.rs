@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL,
     payload TEXT NOT NULL, due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
     state TEXT NOT NULL DEFAULT 'queued');
+CREATE TABLE IF NOT EXISTS alias (old TEXT PRIMARY KEY, thread TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS image (mail TEXT NOT NULL, key TEXT NOT NULL, data TEXT, PRIMARY KEY (mail, key));
 CREATE TABLE IF NOT EXISTS file (
     mail TEXT NOT NULL, part TEXT NOT NULL, saved TEXT, failed TEXT, PRIMARY KEY (mail, part));
@@ -297,10 +298,30 @@ pub(crate) fn settle(db: &Connection, id: &str, letters: &[Letter]) -> rusqlite:
     Ok(())
 }
 
+/// Keeps the id a new conversation had before Gmail gave it one.
+pub(crate) fn alias(db: &Connection, old: &str, thread: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO alias VALUES (?1, ?2)",
+        [old, thread],
+    )?;
+    Ok(())
+}
+
+/// The conversation an id stands for now.
+pub(crate) fn resolve(db: &Connection, id: &str) -> rusqlite::Result<String> {
+    let now = db
+        .query_row("SELECT thread FROM alias WHERE old = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(now.unwrap_or_else(|| id.into()))
+}
+
 /// Drops the images and file marks of mails that are no longer held.
 pub(crate) fn sweep(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch(
         "DELETE FROM image WHERE mail NOT IN (SELECT id FROM mail);
-         DELETE FROM file WHERE mail NOT IN (SELECT id FROM mail);",
+         DELETE FROM file WHERE mail NOT IN (SELECT id FROM mail);
+         DELETE FROM alias WHERE thread NOT IN (SELECT thread FROM mail);",
     )
 }

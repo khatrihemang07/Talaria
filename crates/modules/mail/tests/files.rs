@@ -237,6 +237,41 @@ fn what_is_no_image_too_large_or_led_elsewhere_is_left_out() {
 }
 
 #[test]
+fn a_fault_while_fetching_is_reported_and_fetching_goes_on() {
+    let (url, _) = images();
+    let mut message = newsletter(&url, &["good.png"]);
+    message.files = vec![(
+        "2".into(),
+        "notes.txt".into(),
+        "text/plain".into(),
+        b"x".to_vec(),
+    )];
+    let mut world = World::new(vec![message]);
+    let once = std::sync::atomic::AtomicBool::new(true);
+    let port = only(&url);
+    world.reach = Some(Arc::new(move |address| {
+        assert!(
+            !once.swap(false, std::sync::atomic::Ordering::SeqCst),
+            "boom"
+        );
+        port(address)
+    }));
+    world.start();
+    world.connect();
+    world.ready();
+    world.act("opened", json!({"id": "t1"}));
+    until(|| {
+        world
+            .titles()
+            .contains(&"Mail could not be checked".to_string())
+            .then_some(())
+    });
+    world.act("file_get", json!({"message": "m1", "file": "2"}));
+    until(|| (file_of(&world)["state"]["state"] == "here").then_some(()));
+    assert_eq!(opened(&world)["images"], "loaded");
+}
+
+#[test]
 fn private_addresses_are_never_fetched() {
     let (url, asked) = images();
     let mail = newsletter(&url, &["good.png"]);
@@ -252,16 +287,9 @@ fn connect_ai(world: &World) {
     world.call("ai_connection_save", json!({ "draft": draft }));
 }
 
-/// What Mail said became of the newest answer. `ai_requests` lists the request but not this, so
-/// the record behind it is read.
-fn fate(world: &World) -> (Option<String>, Option<i64>) {
-    let db = rusqlite::Connection::open(world.dir.path().join("data/ai.db")).unwrap();
-    db.query_row(
-        "SELECT fate, edited FROM request ORDER BY id DESC LIMIT 1",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
-    .unwrap()
+/// The newest request as `ai_requests` lists it.
+fn newest(world: &World) -> Value {
+    world.call("ai_requests", json!({}))["requests"][0].clone()
 }
 
 #[test]
@@ -334,16 +362,19 @@ fn a_reply_by_ai_is_asked_for_with_the_conversation_as_material_and_its_fate_is_
     let reply =
         json!({"id": "t1", "text": "Tuesday at three suits me.", "all": false, "written": number});
     world.act("reply", reply);
-    let listed = world.call("ai_requests", json!({}))["requests"][0].clone();
+    let listed = newest(&world);
     assert_eq!(
         (&listed["name"], &listed["label"], &listed["outcome"]),
         (&json!("Mail"), &json!("Replies"), &json!("done")),
         "{listed}"
     );
-    assert_eq!(fate(&world), (Some("edited".into()), Some(20)));
+    assert_eq!(
+        (&listed["fate"], &listed["edited"]),
+        (&json!("edited"), &json!(20))
+    );
 
     world.act("write_reply", ask);
     until(|| (world.conversation("t1")["written"]["number"] != number).then_some(()));
     world.act("archive", json!({"id": "t1"}));
-    assert_eq!(fate(&world).0.as_deref(), Some("dropped"));
+    assert_eq!(newest(&world)["fate"], "dropped");
 }

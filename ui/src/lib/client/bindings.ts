@@ -68,6 +68,8 @@ export type AiRequestRow = {
 	tokensOut: number | null,
 	usd: number | null,
 	seconds: number | null,
+	fate: string | null,
+	edited: number | null,
 };
 
 export type AiStatus = { state: "untested" } | { state: "testing" } | { state: "working" } | { state: "failed"; reason: string };
@@ -310,4 +312,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "0ad4086e7e5a";
+export const CONTRACT = "aabfcc173563";

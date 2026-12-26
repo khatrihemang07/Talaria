@@ -38,7 +38,10 @@ A reply goes to Reply-To, else the sender, of the last mail that is not the user
 - `connect` takes the client file's text. A `web` client is refused, saying to create a Desktop app client in the same project. Then: a listener on 127.0.0.1 with a free port, PKCE (S256) and `state`, and the engine's own browser is opened. It gives up after 5 minutes. The page shown at the end says whether it worked and to return to Talaria.
 - An answer with a missing `gmail.modify` permission (the user can untick it) is refused with the reason.
 - `invalid_grant` later means `signed_out`: held mail stays readable, nothing is sent, the outbox is kept, and connecting again to the **same** address carries on. Another address is refused until the user disconnects.
-- `disconnect` stops work, revokes the token at Google as well as it can, and deletes held mail, outbox and secrets. Removing the module's data deletes the same.
+- `disconnect` stops work, and deletes held mail, outbox and secrets, the token with them. Removing the module's data deletes the same.
+- **The token is never revoked at Google**, on disconnect or after a refused sign-in. Google grants permission per user and project, and the user's project may serve other tools of theirs, whose access revoking ours could end. To end it themselves, the user removes it at myaccount.google.com/permissions.
+- A 403 saying the Gmail API is off in the project (`accessNotConfigured`, `SERVICE_DISABLED`) is said so while connecting. Later it is waited out like a network error: `behind` with that reason, the outbox kept.
+- A connection that fails says why: `disconnected` carries the reason until the next try or a cancel.
 - First load: threads of the last 30 days, showing how many so far. Later: `history.list` from the last `historyId`; a 404 means a full load again.
 
 ## Showing a mail

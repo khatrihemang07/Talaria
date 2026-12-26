@@ -58,6 +58,8 @@
   {:else if kind === 'disconnected' || kind === 'signed_out'}
     {#if box.status.state === 'signed_out'}
       <p><b>Signed out</b>{#if box.address} of {box.address}{/if}. {box.status.reason}</p>
+    {:else if box.status.state === 'disconnected' && box.status.reason}
+      <p class="err" role="alert">{box.status.reason}</p>
     {/if}
     {#if onMac}
       <p class="sub">Talaria reads your mail through a Google project of your own. You make it once.</p>

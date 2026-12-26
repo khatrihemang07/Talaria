@@ -15,8 +15,27 @@ use crate::{compose, sync};
 const LONGEST: Duration = Duration::from_mins(10);
 const IDLE: Duration = Duration::from_secs(1);
 
+/// Should a step panic, what it had marked as being done waits its turn again.
+struct Unstick<'a>(&'a Run);
+
+impl Drop for Unstick<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        let pause = i64::try_from(self.0.setup.pace.retry.as_millis()).unwrap_or(0);
+        let _ = self.0.db(|db| {
+            db.execute(
+                "UPDATE outbox SET state = 'queued', due = ?1 WHERE state = 'sending'",
+                [wall() + pause],
+            )
+        });
+    }
+}
+
 /// Does the next thing that is due, and says how long to wait for the one after.
 pub(crate) fn step(run: &Arc<Run>) -> Duration {
+    let _unstick = Unstick(run);
     if !run.connected() {
         return IDLE;
     }
@@ -242,6 +261,9 @@ fn arrived(run: &Run, entry: &Entry, id: &str, thread: &str) {
                 [&entry.target, id, thread],
             )?;
         }
+        if entry.payload.thread.is_empty() {
+            store::alias(&all, &entry.target, thread)?;
+        }
         store::remove(&all, entry.id)?;
         all.commit()
     });
@@ -312,6 +334,9 @@ fn send(run: &Run, entry: &Entry) {
                     "UPDATE mail SET thread = ?2 WHERE id = ?1",
                     [&entry.target, &gmail_thread],
                 )?;
+                if entry.payload.thread.is_empty() {
+                    store::alias(db, &entry.target, &gmail_thread)?;
+                }
                 store::update(db, &entry)
             });
             let _ = sync::refresh(run, &gmail_thread, load_number(run));
@@ -326,7 +351,7 @@ fn send(run: &Run, entry: &Entry) {
         }
         Err(fault) => {
             // A clear answer says this try sent nothing.
-            if matches!(fault, Fault::Refused(_) | Fault::SignedOut) {
+            if matches!(fault, Fault::Refused(_) | Fault::SignedOut | Fault::ApiOff) {
                 entry.payload.unknown = lost;
             }
             stumbled(run, entry, &shown, fault);
@@ -337,10 +362,12 @@ fn send(run: &Run, entry: &Entry) {
 /// Looks again for a mail Gmail took without saying so.
 fn look(run: &Run, entry: &Entry) {
     let thread = &entry.payload.gmail_thread;
-    let _ = sync::refresh(run, thread, load_number(run));
-    let still = run
-        .db(store::outbox)
-        .is_ok_and(|all| all.iter().any(|e| e.id == entry.id));
+    // Only a reading that worked says it is not there.
+    let read = sync::refresh(run, thread, load_number(run)).is_ok();
+    let still = read
+        && run
+            .db(store::outbox)
+            .is_ok_and(|all| all.iter().any(|e| e.id == entry.id));
     // After so long, what Gmail holds is the truth.
     if still && entry.tries > 8 {
         let _ = run.db(|db| {

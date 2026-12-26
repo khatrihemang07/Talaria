@@ -15,6 +15,8 @@ pub(crate) enum Fault {
     Offline,
     /// It asks to be tried later: 429 or 5xx.
     Busy,
+    /// The Gmail API is not turned on in the user's project: to be waited out.
+    ApiOff,
     /// It said no.
     Refused(u16),
     /// The sign-in is no longer accepted.
@@ -24,7 +26,7 @@ pub(crate) enum Fault {
 impl Fault {
     /// Whether trying again later may work.
     pub fn passes(self) -> bool {
-        matches!(self, Self::Offline | Self::Busy)
+        matches!(self, Self::Offline | Self::Busy | Self::ApiOff)
     }
 
     /// For the user.
@@ -32,6 +34,9 @@ impl Fault {
         match self {
             Self::Offline => "Google could not be reached.",
             Self::Busy => "Google is busy.",
+            Self::ApiOff => {
+                "The Gmail API is off in your Google project. Turn it on there, wait a minute."
+            }
             Self::Refused(_) => "Google did not accept the request.",
             Self::SignedOut => "Google no longer accepts the sign-in. Connect again.",
         }
@@ -115,8 +120,8 @@ pub(crate) trait Service: Send + Sync {
     fn address(&self) -> Option<String>;
     /// Checks what was typed and starts signing in. `known` is the address already held.
     fn sign_in(self: Arc<Self>, client: &str, known: Option<String>) -> Result<SignIn, AppError>;
-    /// Forgets the sign-in here, and returns the work of taking it back over there.
-    fn sign_out(&self) -> Option<Box<dyn FnOnce() + Send>>;
+    /// Forgets the sign-in here. Nothing is revoked at Google.
+    fn sign_out(&self);
     /// Where the history stands.
     fn now(&self) -> Result<String, Fault>;
     /// A page of the conversations of the last 30 days, and the next page.

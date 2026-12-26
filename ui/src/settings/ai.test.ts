@@ -755,6 +755,8 @@ const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow =>
   tokensOut: 3,
   usd: 0.004,
   seconds: 2,
+  fate: null,
+  edited: null,
   ...patch,
 });
 const spoken = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ') ?? '';
@@ -816,6 +818,20 @@ describe('what AI has been used for', () => {
       expect(group(app, 'Recent requests')).toContain('Talaria: Connection tests'),
     );
     expect(app.pane.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('says what became of an answer', async () => {
+    const app = await used({
+      requests: [
+        request(3, { fate: 'used' }),
+        request(2, { fate: 'edited', edited: 20 }),
+        request(1, { fate: 'dropped' }),
+      ],
+    });
+    await waitFor(() => expect(group(app, 'Recent requests')).toContain('Sent as written.'));
+    expect(group(app, 'Recent requests')).toContain('Answered. Sent after changes. 115 tokens in');
+    await app.user.click(app.pane.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(group(app, 'Recent requests')).toContain('Not used.'));
   });
 
   it('says so when nothing has been asked', async () => {

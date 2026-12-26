@@ -1598,7 +1598,8 @@ fn requests_are_listed_newest_first_a_page_at_a_time() {
         row,
         json!({"id": 1, "at": "2026-12-26T10:20", "name": "Writer", "label": "Tests",
                "connection": "Home server", "model": "large-2", "outcome": "done",
-               "tokensIn": 115.0, "tokensOut": 3.0, "usd": 0.25, "seconds": null})
+               "tokensIn": 115.0, "tokensOut": 3.0, "usd": 0.25, "seconds": null,
+               "fate": null, "edited": null})
     );
     assert_eq!(w.activity().len(), 2, "reading records nothing");
 }

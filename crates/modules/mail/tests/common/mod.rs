@@ -634,7 +634,6 @@ impl World {
         let endpoints = Endpoints {
             auth: format!("{}/auth", self.url),
             token: format!("{}/token", self.url),
-            revoke: format!("{}/revoke", self.url),
             api: self.url.clone(),
         };
         let mut setup = Setup::google(

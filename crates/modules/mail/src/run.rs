@@ -268,6 +268,11 @@ impl Run {
         self.db(|db| store::set_meta(db, key, value))
     }
 
+    /// The conversation an id stands for: a new mail's changes once Gmail has it.
+    pub fn resolve(&self, id: &str) -> Result<String, AppError> {
+        self.db(|db| store::resolve(db, id))
+    }
+
     /// The account whose mail is held or signed in.
     pub fn known_address(&self) -> Option<String> {
         self.service

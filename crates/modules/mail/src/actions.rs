@@ -115,6 +115,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
             if let Some(cancel) = run.memory(|m| m.connecting.take())? {
                 cancel.store(true, Ordering::SeqCst);
             }
+            run.set_meta("connect_failed", None)?;
             Ok(change(
                 "Stopped connecting.",
                 "Stopped connecting",
@@ -129,6 +130,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
 
 /// Marks a conversation read and begins fetching its images.
 fn opened(run: &Run, id: &str) -> Result<Change, AppError> {
+    let id = &run.resolve(id)?;
     let letters = thread(run, id)?;
     let me = run.known_address().unwrap_or_default();
     let payload = Payload {
@@ -185,6 +187,7 @@ fn move_thread(run: &Run, id: &str, to_inbox: bool, payload: &Payload) -> Result
 }
 
 fn file_away(run: &Run, id: &str, to_inbox: bool) -> Result<Change, AppError> {
+    let id = &run.resolve(id)?;
     let me = account(run)?;
     let letters = thread(run, id)?;
     if id.starts_with("local-") {
@@ -231,6 +234,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     let (kind, id) = token.split_once(':').ok_or_else(late)?;
     let change_back = match kind {
         "archive" | "inbox" => {
+            let id = &run.resolve(id)?;
             let letters = thread(run, id)?;
             let me = run.known_address().unwrap_or_default();
             let payload = Payload {
@@ -359,6 +363,7 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
         all,
         written,
     } = input;
+    let id = run.resolve(&id)?;
     let text = body(&text, "Write a reply before sending.")?;
     let me = sender(run)?;
     let letters = thread(run, &id)?;
@@ -508,6 +513,7 @@ fn file(run: &Run, input: MailFileInput, save: bool) -> Result<Change, AppError>
 }
 
 fn connect(run: &Arc<Run>, client: &str) -> Result<Change, AppError> {
+    run.set_meta("connect_failed", None)?;
     let known = run.known_address();
     let sign_in = run.service.clone().sign_in(client, known)?;
     let cancel = Arc::new(AtomicBool::new(false));
@@ -551,9 +557,12 @@ fn finish(run: &Run, sign_in: SignIn, cancel: &Arc<AtomicBool>) {
             run.ring();
         }
         Err(Some(reason)) => {
-            if matches!(run.meta("signed_out"), Ok(Some(_))) {
-                let _ = run.set_meta("signed_out", Some(&reason));
-            }
+            let key = if matches!(run.meta("signed_out"), Ok(Some(_))) {
+                "signed_out"
+            } else {
+                "connect_failed"
+            };
+            let _ = run.set_meta(key, Some(&reason));
         }
         Err(None) => {}
     }

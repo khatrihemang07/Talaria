@@ -109,9 +109,8 @@ impl Service for Invented {
         }))
     }
 
-    fn sign_out(&self) -> Option<Box<dyn FnOnce() + Send>> {
+    fn sign_out(&self) {
         self.state().connected = false;
-        None
     }
 
     fn now(&self) -> Result<String, Fault> {
