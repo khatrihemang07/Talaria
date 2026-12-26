@@ -70,6 +70,17 @@
     min-height: 44px;
   }
 }
+/* What an endpoint offers, one press each. */
+.offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.offers .chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* Removing is not one of the form's two answers, so it stands apart from them. */
 .form .apart {
   margin-left: auto;

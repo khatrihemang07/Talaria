@@ -207,6 +207,20 @@ describe('tools found on the engine', () => {
 });
 
 describe('adding a connection', () => {
+  it('moves on with Enter on a phone and sends the form only from the last field', async () => {
+    const app = await ai({ device: PHONE }, 390);
+    await openForm(app);
+    await app.user.type(field(app, 'Name'), 'Work server{Enter}');
+    expect(focused()).toBe(field(app, 'Endpoint address'));
+    await app.user.keyboard('https://example.com/v1{Enter}');
+    expect(focused()).toBe(field(app, 'API key'));
+    await app.user.keyboard('{Enter}');
+    expect(focused()).toBe(field(app, 'Model'));
+    expect(sent(app, 'ai_connection_save')).toEqual([]);
+    await app.user.keyboard('small{Enter}');
+    await waitFor(() => expect(sent(app, 'ai_connection_save')).toHaveLength(1));
+  });
+
   it('adds an endpoint, tests it and forgets the key', async () => {
     const app = await withAi({ models: ['small', 'large'] });
     await openForm(app);
@@ -226,13 +240,18 @@ describe('adding a connection', () => {
         id: null,
       }),
     );
-    await waitFor(() =>
-      expect(
-        [...dialog('Settings').querySelectorAll('datalist option')].map((o) =>
-          o.getAttribute('value'),
-        ),
-      ).toEqual(['small', 'large']),
-    );
+    const offers = () =>
+      app.pane
+        .queryAllByRole('group', { name: 'Models this endpoint offers' })
+        .flatMap((g) => [...g.querySelectorAll('button')].map((b) => b.textContent));
+    await waitFor(() => expect(offers()).toEqual(['small', 'large']));
+    await app.user.type(field(app, 'Model'), 'la');
+    expect(offers()).toEqual(['large']);
+    await app.user.click(app.pane.getByRole('button', { name: 'large' }));
+    expect(field(app, 'Model').value).toBe('large');
+    expect(focused()).toBe(field(app, 'Model'));
+    expect(offers()).toEqual([]);
+    await app.user.clear(field(app, 'Model'));
     await app.user.type(field(app, 'Model'), 'large{Enter}');
     await waitFor(() => expect(sent(app, 'ai_connection_test')).toEqual([{ id: 'c1' }]));
     expect(sent(app, 'ai_connection_save')).toEqual([

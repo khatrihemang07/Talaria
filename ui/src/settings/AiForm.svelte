@@ -37,6 +37,29 @@
     form.kind = value as 'endpoint' | 'tool';
     form.errors = {};
   }
+  // Buttons, because a phone's browser never opens a field's own list of suggestions.
+  const MOST_OFFERED = 8;
+  const offered = $derived.by(() => {
+    const typed = form.endpointModel.trim().toLowerCase();
+    if (ai.models.some((m) => m.toLowerCase() === typed)) return [];
+    return ai.models.filter((m) => m.toLowerCase().includes(typed)).slice(0, MOST_OFFERED);
+  });
+  function pick(model: string) {
+    form.endpointModel = model;
+    clear('model');
+    // The button pressed goes away; its field takes the focus, without the keyboard on a phone.
+    if (app.keyHints) element?.querySelector<HTMLElement>('#ai-model')?.focus();
+    else element?.querySelector<HTMLElement>('[type="submit"]')?.focus({ preventScroll: true });
+  }
+  /** On a touch keyboard Enter says Next, so it moves on. With a real one it sends the form. */
+  function moveOn(event: KeyboardEvent) {
+    const from = event.target as HTMLElement;
+    if (event.key !== 'Enter' || event.isComposing || app.keyHints) return;
+    if (from.getAttribute('enterkeyhint') !== 'next') return;
+    event.preventDefault();
+    const fields = [...(element?.querySelectorAll<HTMLInputElement>('input.field') ?? [])];
+    fields.slice(fields.indexOf(from as HTMLInputElement) + 1).find((x) => !x.disabled)?.focus();
+  }
   const clear = (field: AiField) => delete form.errors[field];
 
   async function submit(event: SubmitEvent) {
@@ -55,7 +78,8 @@
   {#if form.errors[field]}<div class="err" id="ai-{field}-err" role="alert">{form.errors[field]}</div>{/if}
 {/snippet}
 
-<form class="form" novalidate bind:this={element} onsubmit={submit}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Enter in its fields, which are interactive) -->
+<form class="form" novalidate bind:this={element} onsubmit={submit} onkeydown={moveOn}>
   {#if view.tools}
     <Segmented label="Kind" options={KINDS} value={form.kind} onchange={kind} />
   {/if}
@@ -67,7 +91,7 @@
   {/if}
   <div>
     <label class="label" for="ai-name">Name</label>
-    <input class="field" id="ai-name" autocomplete="off" enterkeyhint="next" aria-invalid={form.errors.name ? true : undefined} aria-describedby={form.errors.name ? 'ai-name-err' : undefined} value={ai.nameIn(form)} oninput={(e) => { form.name = e.currentTarget.value; form.named = true; clear('name'); }} />
+    <input class="field" id="ai-name" maxlength="60" autocomplete="off" enterkeyhint="next" aria-invalid={form.errors.name ? true : undefined} aria-describedby={form.errors.name ? 'ai-name-err' : undefined} value={ai.nameIn(form)} oninput={(e) => { form.name = e.currentTarget.value; form.named = true; clear('name'); }} />
     {@render error('name')}
   </div>
   {#if form.kind === 'endpoint'}
@@ -90,11 +114,15 @@
     </div>
     <div>
       <label class="label" for="ai-model">Model</label>
-      <input class="field" id="ai-model" list="ai-models" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-invalid={form.errors.model ? true : undefined} aria-describedby={form.errors.model ? 'ai-model-err' : undefined} value={form.endpointModel} oninput={(e) => { form.endpointModel = e.currentTarget.value; clear('model'); }} />
-      <datalist id="ai-models">
-        {#each ai.models as model (model)}<option value={model}></option>{/each}
-      </datalist>
+      <input class="field" id="ai-model" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-invalid={form.errors.model ? true : undefined} aria-describedby={form.errors.model ? 'ai-model-err' : undefined} value={form.endpointModel} oninput={(e) => { form.endpointModel = e.currentTarget.value; clear('model'); }} />
       {@render error('model')}
+      {#if offered.length}
+        <div class="offers" role="group" aria-label="Models this endpoint offers">
+          {#each offered as model (model)}
+            <button type="button" class="chip" onclick={() => pick(model)}>{model}</button>
+          {/each}
+        </div>
+      {/if}
     </div>
   {:else}
     <div>
