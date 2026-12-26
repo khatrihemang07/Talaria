@@ -77,7 +77,9 @@ fn shell_path() -> Option<String> {
         let _ = done.send(said);
     });
     let said = finished.recv_timeout(Duration::from_secs(4));
-    end_group(child.id());
+    if said.is_err() {
+        end_group(child.id());
+    }
     let _ = child.wait();
     said.ok()?
         .lines()
@@ -161,11 +163,11 @@ impl Ego {
                 // The script runs in the browser, so it is told first and given time to leave.
                 let _ = std::fs::write(&stop, "");
                 thread::sleep(Duration::from_millis(400));
+                end_group(child.id());
                 break late;
             }
             thread::sleep(Duration::from_millis(30));
         };
-        end_group(child.id());
         let _ = child.wait();
         let mut said = String::new();
         for _ in 0..2 {

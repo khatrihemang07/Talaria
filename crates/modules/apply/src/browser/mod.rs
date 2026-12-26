@@ -231,7 +231,8 @@ impl Browser {
             text.push('\n');
             text.push_str(&framed);
         }
-        if text.split_whitespace().count() < 15 {
+        // A blank or half-drawn page has next to nothing.
+        if text.split_whitespace().count() < 6 {
             return Err(AppError::new(
                 ErrorCode::Io,
                 "The posting's page stayed blank. Open the link to see whether it works.",

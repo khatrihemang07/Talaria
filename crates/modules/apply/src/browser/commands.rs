@@ -382,6 +382,8 @@ impl Work {
                 self.show(&out, None)
             ));
         };
+        // An open required question stops the click at the desk; asking twice would add nothing.
+        let open = given.iter().any(|g| g.required && g.answer.is_none());
         let answered = given.iter().any(|g| g.answer.is_some());
         if !given.is_empty() {
             let proposed = given.into_iter().map(Proposed::from).collect();
@@ -390,7 +392,7 @@ impl Work {
                 Err(error) => return self.trouble(&error),
             };
             // Once with the same answers back is enough: then the desk decides about the click.
-            if !problems.is_empty() && answered && problems != self.problems {
+            if !problems.is_empty() && answered && !open && problems != self.problems {
                 self.problems.clone_from(&problems);
                 return no(format!(
                     "Nothing was clicked yet:\n- {}\nPut right in the form what you can, then run the same command again with the corrected answers. To go on as it is, run it again unchanged.",

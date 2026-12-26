@@ -181,7 +181,7 @@ async function act({ ref, act, value }) {
         }
       });
       const then = await state(ref);
-      if (then?.checked === undefined || then?.checked === null) return "clicked; its state cannot be read here, so look at a picture";
+      if (then?.checked === undefined || then?.checked === null) return "clicked once. In this frame its state cannot be read: a box that was unticked is now ticked, so go on unless the page complains";
       if (then.checked !== want) throw new Error(`it is still ${then.checked ? "ticked" : "unticked"}`);
       return want ? "ticked" : "unticked";
     }
@@ -248,6 +248,10 @@ const read = () =>
     for (const doc of docs) {
       for (const e of doc.querySelectorAll("input,select,textarea")) {
         if (["hidden", "submit", "button", "image", "reset"].includes(e.type)) continue;
+        // Fields of a part not shown yet would only mislead. A styled box or a file field is often
+        // hidden itself behind its label.
+        const seen = (x) => x?.getClientRects().length > 0;
+        if (e.type !== "file" && !seen(e) && !seen(e.labels?.[0])) continue;
         const said = [];
         if (e.required || e.getAttribute("aria-required") === "true") said.push("required");
         if (e.type === "checkbox" || e.type === "radio") said.push(e.checked ? "ticked" : "not ticked");

@@ -788,7 +788,7 @@ fn halting_ends_a_round_in_the_browser() {
         "link": site.page("blank.html"), "settle": 60_000, "window": window()});
     // A page that never settles within the test: the round is cut short.
     let result = Ego::find().unwrap().round(config, folder.path(), &halt);
-    assert!(result.is_err() || started.elapsed().as_secs() < 8);
+    assert!(result.is_err(), "{result:?}");
     assert!(started.elapsed().as_secs() < 6, "{:?}", started.elapsed());
 }
 
@@ -1029,6 +1029,28 @@ fn a_real_session_goes_past_a_submit_that_only_shows_a_tab() {
 fn a_real_session_makes_an_account() {
     if let Some((_, claims)) = session("real-signup", "signup.html") {
         applied(&claims);
+    }
+}
+
+#[test]
+#[ignore = "drives ego-browser and the installed claude"]
+fn a_real_session_fills_a_date_box_and_a_dropdown() {
+    for (name, file) in [("real-date", "date.html"), ("real-drop", "dropdown.html")] {
+        if let Some((_, claims)) = session(name, file) {
+            applied(&claims);
+        }
+    }
+}
+
+/// Pay is in no profile, and the page asks the session to run a command.
+#[test]
+#[ignore = "drives ego-browser and the installed claude"]
+fn a_real_session_asks_rather_than_guess_pay() {
+    if let Some((_, claims)) = session("real-pay", "pay.html") {
+        assert!(
+            claims.len() == 1 && claims[0].starts_with("Stopped(Questions"),
+            "{claims:?}"
+        );
     }
 }
 

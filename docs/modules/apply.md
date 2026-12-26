@@ -48,7 +48,7 @@ Required boxes are ticked and listed. Optional marketing is left. Long answers u
 
 ### The command
 
-The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `next`, `submit`, `sign-in`, `sign-up`, `code`, `done`, `stop`. Everything it prints is text from the page or the desk; never a password.
+The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `do` (fill, type, select, check, upload and the other steps that send nothing), `next`, `submit`, `sign-in`, `sign-up`, `code`, `done`, `stop`. Everything it prints is text from the page or the desk; never a password.
 
 New accounts use the default password, lengthened by code when a site asks for more: its first three characters are put in again before the `@`. If that is refused too, the job asks.
 
