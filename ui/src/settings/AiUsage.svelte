@@ -48,7 +48,10 @@
 
 <div class="group" {@attach mark}>
   <h3>{SETTING.usage}</h3>
-  <Segmented label="Period" extra="period" options={PERIODS} value={ai.period} onchange={(v) => ai.setPeriod(v as 'month' | 'all')} />
+  <!-- A phone's card pads what is directly in it, which a switch must not be. -->
+  <div class="period">
+    <Segmented label="Period" options={PERIODS} value={ai.period} onchange={(v) => ai.setPeriod(v as 'month' | 'all')} />
+  </div>
   {#if usage}
     {#if usage.total.requests}
       <p class="sub said">{came(usage.total)}</p>

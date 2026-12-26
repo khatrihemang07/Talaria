@@ -99,8 +99,11 @@
 .add {
   padding: 8px 0;
 }
-.group > .seg.period {
-  align-self: flex-start;
+.period {
+  display: flex;
+}
+body.is-phone .period > .seg {
+  flex: 1;
 }
 .said {
   padding: 4px 0;
