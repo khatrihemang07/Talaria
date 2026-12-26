@@ -156,6 +156,26 @@ export function browserTransport(
     listen();
   }
 
+  let ready: Promise<void> | null = null;
+
+  /**
+   * Who is answering, and then the pairing the address asked for. Nothing else is asked before
+   * both are settled: a call without the cookie would answer 401 and undo the pairing.
+   */
+  async function settled(): Promise<void> {
+    await hello();
+    ready ??= (async () => {
+      if (dev || !secret) return;
+      const once = secret;
+      secret = null;
+      await pair({ secret: once }).catch((error) => {
+        authorised = false;
+        failure = (error as { message: string }).message;
+      });
+    })();
+    await ready;
+  }
+
   const info = (): DeviceInfo => ({
     platform: 'web',
     name: 'This browser',
@@ -199,7 +219,7 @@ export function browserTransport(
   };
 
   async function send(method: string, params: unknown): Promise<unknown> {
-    await hello();
+    await settled();
     if (dev) return dev.send(method, params);
     if (method === 'settings_get') {
       return withOwnTheme(authorised ? await read(method, params) : settings);
@@ -289,17 +309,8 @@ export function browserTransport(
 
   return {
     async device() {
-      await hello();
-      if (dev) return dev.device();
-      if (secret) {
-        const once = secret;
-        secret = null;
-        await pair({ secret: once }).catch((error) => {
-          authorised = false;
-          failure = (error as { message: string }).message;
-        });
-      }
-      return info();
+      await settled();
+      return dev ? dev.device() : info();
     },
     send,
     pair: {
@@ -334,7 +345,7 @@ export function browserTransport(
       changed = onChange;
       // The dev server has no stream: it is asked again when the window is focused.
       window.addEventListener('focus', onChange);
-      void hello().then(listen, () => {});
+      void settled().then(listen, () => {});
       return () => {
         window.removeEventListener('focus', onChange);
         changed = null;

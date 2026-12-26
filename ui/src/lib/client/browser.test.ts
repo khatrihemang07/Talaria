@@ -71,6 +71,28 @@ describe('the browser client', () => {
     ]);
   });
 
+  it('stays paired when it listens while the secret is still being used', async () => {
+    vi.useFakeTimers();
+    window.history.replaceState(null, '', '/pair#sesame');
+    const mac = server();
+    mac.state.paired = false;
+    const transport = browserTransport(mac.fetcher);
+    const changed = vi.fn();
+    // As the app does: it asks what it is and listens for changes at once.
+    const asked = transport.device();
+    const stop = transport.subscribe(changed);
+    await expect(asked).resolves.toMatchObject({ role: 'companion', removed: false });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(transport.device()).resolves.toMatchObject({ role: 'companion' });
+    const urls = mac.calls.map((c) => c.url);
+    expect(urls.filter((u) => u === '/changes')).toHaveLength(1);
+    expect(urls.indexOf('/changes')).toBeGreaterThan(urls.indexOf('/pair'));
+    mac.say('event: changed\ndata: {}\n\n');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(changed).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
   it('is not connected once the Mac says 401, and connects again with a code', async () => {
     const mac = server();
     const transport = browserTransport(mac.fetcher);
