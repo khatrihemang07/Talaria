@@ -279,6 +279,8 @@ pub(crate) struct MailReplyInput {
     pub text: String,
     /// Reply to everyone in the conversation.
     pub all: bool,
+    /// The addresses the user was shown. The reply is refused if it would go to others.
+    pub to: Vec<String>,
     /// The number of the AI reply this text began as.
     pub written: Option<u32>,
 }

@@ -219,8 +219,8 @@ fn mail_is_listed_a_page_at_a_time_and_a_conversation_is_read() {
 fn a_reply_waits_can_be_taken_back_and_one_address_fails() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    let reply =
-        json!({"id": "t-interview", "text": "Tuesday at 14:00.", "all": true, "written": null});
+    let reply = json!({"id": "t-interview", "text": "Tuesday at 14:00.", "all": true, "written": null,
+        "to": ["priya@fieldnote.example", "daniel@fieldnote.example", "mei@fieldnote.example"]});
     let outcome = act(&engine, "mail", "reply", reply);
     assert_eq!(
         outcome["message"],
@@ -305,7 +305,8 @@ fn every_other_action_takes_effect_and_can_be_undone() {
         (
             "mail",
             "reply",
-            json!({"id": "t-contract", "text": "Yes.", "all": false, "written": null}),
+            json!({"id": "t-contract", "text": "Yes.", "all": false, "written": null,
+                "to": ["jonas@weld.example"]}),
         ),
         (
             "mail",
@@ -484,7 +485,7 @@ fn bad_input_is_refused_without_failing_the_module() {
         (
             "mail",
             "reply",
-            json!({"id": "t-interview", "text": "  ", "all": false, "written": null}),
+            json!({"id": "t-interview", "text": "  ", "all": false, "written": null, "to": []}),
         ),
         (
             "mail",
@@ -610,7 +611,8 @@ fn a_reply_is_recorded_without_its_text() {
         device: "Test Phone".into(),
         request: Some("r1".into()),
     };
-    let input = json!({"id": "t-interview", "text": "Tuesday at 14:00 suits the zebra.", "all": false, "written": null});
+    let input = json!({"id": "t-interview", "text": "Tuesday at 14:00 suits the zebra.", "all": false, "written": null,
+        "to": ["priya@fieldnote.example"]});
     let params = json!({"module": "mail", "name": "reply", "input": input});
     api::dispatch(&engine, &caller, "module_act", params).unwrap();
     let signature = json!({"id": "mail", "key": "about", "value": "Sam the giraffe"});
@@ -761,7 +763,7 @@ fn mail_stays_usable_while_a_reply_is_written_and_writing_can_be_stopped() {
         &engine,
         "mail",
         "reply",
-        json!({"id": "t-interview", "text": "On my way.", "all": false, "written": null}),
+        json!({"id": "t-interview", "text": "On my way.", "all": false, "written": null, "to": ["priya@fieldnote.example"]}),
     );
     assert_eq!(
         writing(&engine)["state"],

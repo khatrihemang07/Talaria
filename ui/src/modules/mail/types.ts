@@ -89,6 +89,7 @@ export type MailReplyInput = {
 	id: string,
 	text: string,
 	all: boolean,
+	to: string[],
 	written: number | null,
 };
 
@@ -161,4 +162,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "835016f11685";
+export const CONTRACT = "6d77f291afcd";

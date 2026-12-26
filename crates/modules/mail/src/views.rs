@@ -65,6 +65,19 @@ pub(crate) fn recipients(letters: &[Letter], me: &str) -> (Vec<MailPerson>, Vec<
     (reply, all)
 }
 
+/// The addresses a reply goes to that the mail it answers did not come from.
+pub(crate) fn elsewhere(letters: &[Letter], me: &str) -> Vec<String> {
+    let Some(last) = letters.iter().rev().find(|l| !l.mine(me)) else {
+        return Vec::new();
+    };
+    last.head
+        .reply_to
+        .iter()
+        .filter(|p| !p.address.eq_ignore_ascii_case(&last.head.from.address))
+        .map(|p| p.address.clone())
+        .collect()
+}
+
 /// The names of who takes part, without the user unless nobody else does.
 pub(crate) fn who(letters: &[Letter], me: &str) -> String {
     let mut people = Vec::new();

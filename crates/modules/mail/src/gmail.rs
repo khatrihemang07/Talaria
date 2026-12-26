@@ -172,7 +172,8 @@ pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, F
     let people = |name| {
         let mut people = compose::people(header(payload, name));
         for person in &mut people {
-            person.name = compose::one_line(&parse::words(&person.name));
+            let name = compose::one_line(&parse::words(&person.name));
+            person.name = parse::display_name(&name, &person.address);
         }
         people
     };

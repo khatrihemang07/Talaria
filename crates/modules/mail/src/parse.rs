@@ -33,6 +33,29 @@ pub(crate) fn text(bytes: &[u8], charset: &str) -> String {
     }
 }
 
+/// Whether a character has no place in a name shown or saved: controls, and those that turn the
+/// writing around or are not seen.
+pub(crate) fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+            | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// A display name as it may be shown beside `address`: without what is not seen, and not at all
+/// when it reads like another address, so that it can never stand for one.
+pub(crate) fn display_name(name: &str, address: &str) -> String {
+    let name: String = name.chars().filter(|c| !hidden(*c)).collect();
+    let name = name.trim();
+    if name.contains(['@', '\u{ff20}', '\u{fe6b}']) && !name.eq_ignore_ascii_case(address) {
+        String::new()
+    } else {
+        name.into()
+    }
+}
+
 /// Text as it goes into an address: everything but the unreserved characters as `%XX`.
 pub(crate) fn percent(text: &str) -> String {
     text.bytes()
