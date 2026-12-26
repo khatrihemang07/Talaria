@@ -19,6 +19,8 @@ mod engine_host;
 mod host;
 mod host_api;
 mod identity;
+#[cfg(all(desktop, feature = "sandbox"))]
+mod pair_file;
 #[cfg(any(mobile, test))]
 mod phone;
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -144,9 +146,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         let link = host.link().map(Arc::clone);
         if let Some(link) = &link {
             let wake = wake.clone();
+            // A code shown, cancelled or run out is said here and nowhere else.
             link.on_change(move || {
                 let _ = wake.send(());
             });
+            #[cfg(feature = "sandbox")]
+            offer_pairing_file(link, engine.data_dir());
             app.manage(Arc::clone(link));
         }
         app.manage::<Arc<dyn Host>>(Arc::new(host));
@@ -177,6 +182,24 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         }
     });
     Ok(())
+}
+
+/// For testing a phone without its camera; see `pair_file`.
+#[cfg(all(desktop, feature = "sandbox"))]
+fn offer_pairing_file(link: &Arc<talaria_link::Link>, data_dir: &std::path::Path) {
+    let Some(path) = pair_file::wanted(data_dir) else {
+        return;
+    };
+    let weak = Arc::downgrade(link);
+    let write = move || {
+        let text = weak.upgrade().and_then(|link| link.pairing_link());
+        if let Err(e) = pair_file::keep(&path, text.as_deref()) {
+            eprintln!("could not write the pairing file: {e}");
+        }
+    };
+    // Removes what an earlier run may have left.
+    write();
+    link.on_change(write);
 }
 
 /// App entry point (desktop `main` and the Android library entry).
