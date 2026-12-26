@@ -163,6 +163,23 @@ describe('reading a mail', () => {
     expect(pane().getByText('First words', { selector: '.plain' })).toBeTruthy();
   });
 
+  it('keeps the newest mail that has gone open above one that has not', async () => {
+    const t = interview();
+    t.messages.push(
+      mailMessage({
+        id: 'd',
+        from: person('Sam Quill', ME),
+        mine: true,
+        text: 'On its way',
+        delivery: { state: 'waiting' },
+      }),
+    );
+    const app = await inMail({ mail: { threads: [t] } });
+    await open(app, /Interview on Tuesday/);
+    await pane().findByText(/Newest words/, { selector: '.plain' });
+    expect(pane().getByText('On its way', { selector: '.plain' })).toBeTruthy();
+  });
+
   it('opens links outside, and Return on a link does not act', async () => {
     const outside = vi.spyOn(window, 'open').mockReturnValue(null);
     const app = await inMail({ mail: { threads: [interview()] } });
