@@ -20,9 +20,9 @@ import { CONTRACT, type MailRow } from './types';
 import { mailWhen, nameOf } from './words';
 
 const EXAMPLES: Record<string, string> = {
-  brief: 'Hi Priya,\n\nTuesday at 14:00 works.',
-  neutral: 'Hi Priya,\n\nThank you, I would be glad to talk. Tuesday at 14:00 works well for me.',
-  warm: 'Hi Priya,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.',
+  brief: 'Hi Alex,\n\nTuesday at 14:00 works.',
+  neutral: 'Hi Alex,\n\nThank you, I would be glad to talk. Tuesday at 14:00 works well for me.',
+  warm: 'Hi Alex,\n\nThank you so much, that is lovely to hear. I would be very glad to talk, and Tuesday at 14:00 works well for me.',
 };
 
 const row = (m: MailRow) => ({

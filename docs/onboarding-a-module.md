@@ -34,7 +34,7 @@ Add the module to the Sandbox with invented data and agree on its list, its item
    - `quiet_acts`: actions Activity does not record, because they change nothing worth reading later or the module records their result itself, such as a file saved in the background. A quiet action keeps no request number, so it must be safe to run twice.
 3. `start` and `stop`: background work begins and ends here. `start` must cope with being called again after a failure. Call `ctx.changed()` when something new should appear.
 4. `home`, `query`, `act`, `undo`: test-first, through `talaria_core::api::dispatch`. What they owe Activity and companions is below.
-5. Register it once in the app's module list, and once in `ui/src/modules/index.ts`.
+5. Register it once in the app's module list, and once in `ui/src/modules/real.ts`, with a phrase of its screens in `ui/scripts/check-production.mjs`: the Sandbox shows it either way, the real app only then.
 6. `ui/src/modules/<id>/`: its rows, what the modal shows, and its actions. The shell owns everything else.
 7. `make bindings`, then `make test` and `make lint`.
 

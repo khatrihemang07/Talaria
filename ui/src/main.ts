@@ -3,14 +3,15 @@ import './lib/design/index.css';
 import { mount } from 'svelte';
 import { createClient } from './lib/client/client';
 import { defaultTransport } from './lib/client/default';
+import { real } from './modules/real';
 import App from './shell/App.svelte';
 import { paintRememberedTheme } from './shell/theme';
 
 paintRememberedTheme();
 
 async function start() {
-  // Production has no module screens: the sample ones are not even built into it.
-  const registry = __SANDBOX__ ? (await import('./modules')).registry : [];
+  // The samples' screens are not even built into production.
+  const registry = __SANDBOX__ ? (await import('./modules')).registry : real;
   const transport = defaultTransport();
   mount(App, {
     target: document.getElementById('root')!,
