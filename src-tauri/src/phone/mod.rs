@@ -68,6 +68,16 @@ impl Remote for Arc<Companion> {
     }
 }
 
+/// Why pairing from the test hook failed, for logcat: the kind and the user's sentence, never the
+/// details, which may name an address.
+#[cfg(any(test, all(target_os = "android", feature = "sandbox")))]
+fn failure_line(error: &AppError) -> String {
+    format!(
+        "Pairing from the test hook failed ({:?}): {}",
+        error.code, error.message
+    )
+}
+
 /// Opens the scanner and waits for a pairing link.
 pub type Scanner = Box<dyn Fn() -> Result<String, AppError> + Send + Sync>;
 

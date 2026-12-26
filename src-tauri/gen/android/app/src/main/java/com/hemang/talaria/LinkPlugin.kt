@@ -3,6 +3,7 @@ package com.hemang.talaria
 import android.app.Activity
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
@@ -27,6 +28,13 @@ class LinkPlugin(private val activity: Activity) : Plugin(activity) {
   fun deviceName(invoke: Invoke) {
     val chosen = Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)
     invoke.resolve(JSObject().put("name", chosen?.takeIf { it.isNotBlank() } ?: Build.MODEL))
+  }
+
+  /** One line in logcat, which Rust cannot write to itself. Only the Sandbox asks. */
+  @Command
+  fun warn(invoke: Invoke) {
+    Log.w("Talaria", invoke.getArgs().getString("message"))
+    invoke.resolve()
   }
 
   @Command

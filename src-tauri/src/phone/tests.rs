@@ -218,3 +218,15 @@ fn the_interface_is_told_when_a_change_is_slow_to_be_answered() {
     phone.call("undo", Value::Null).unwrap();
     assert_eq!(told.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn a_failed_test_pairing_is_logged_without_its_details() {
+    let error = AppError {
+        details: Some("connect 192.0.2.7:47421".into()),
+        ..AppError::new(ErrorCode::Unreachable, "Your Mac cannot be reached.")
+    };
+    assert_eq!(
+        failure_line(&error),
+        "Pairing from the test hook failed (Unreachable): Your Mac cannot be reached."
+    );
+}

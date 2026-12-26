@@ -179,9 +179,14 @@ fn watch(app: &AppHandle, companion: &Arc<Companion>) {
 /// Pairs off the main thread with a link Android handed over. Only the Sandbox is handed any.
 fn pair(app: AppHandle, host: Arc<dyn Host>, link: String) {
     std::thread::spawn(move || {
-        if let Err(e) = host.pair_link(&link) {
-            eprintln!("could not pair: {e}");
+        let paired = host.pair_link(&link);
+        #[cfg(feature = "sandbox")]
+        if let Err(e) = &paired {
+            let note = serde_json::json!({ "message": super::failure_line(e) });
+            // Nothing to do if even the log cannot be written.
+            let _ = ask::<Value>(&app.state::<Kotlin>().0, "warn", note);
         }
+        let _ = paired;
         if let Err(e) = app.emit("device-changed", ()) {
             eprintln!("could not tell the interface about a change: {e}");
         }
