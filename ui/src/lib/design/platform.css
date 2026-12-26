@@ -72,6 +72,9 @@ body.is-phone #app {
   padding-left: var(--safe-left);
   padding-right: var(--safe-right);
 }
+body.is-phone #main {
+  padding: 0;
+}
 body:not(.is-phone) #scroll {
   padding-bottom: var(--safe-bottom);
 }
