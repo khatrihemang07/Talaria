@@ -364,3 +364,25 @@ body.is-phone .menu {
     padding-bottom: 4px;
   }
 }
+
+/* Figures are dragged with a mouse; a finger has the up and down buttons. */
+@media (pointer: coarse) {
+  .erow .grip {
+    display: none;
+  }
+  .erow .ibtn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+/* On a narrow phone a long name takes its own line, and the controls stay together at the right. */
+body.is-phone .erow {
+  flex-wrap: wrap;
+}
+body.is-phone .erow .nm {
+  flex-basis: 7em;
+  white-space: normal;
+}
+body.is-phone .erow .nm + .ibtn {
+  margin-left: auto;
+}
