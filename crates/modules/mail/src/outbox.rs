@@ -363,7 +363,13 @@ fn drafted(run: &Run, entry: &mut Entry, letter: &Letter, address: String) -> bo
             name: run.service.name(),
             address,
         };
-        let raw = compose::message(&from, letter, &entry.payload);
+        let raw = match compose::message(&from, letter, &entry.payload) {
+            Ok(raw) => raw,
+            Err(refused) => {
+                give_up(run, entry.clone(), &shown, &refused.message);
+                return false;
+            }
+        };
         match run.service.draft_create(&raw, thread.as_deref()) {
             Ok((draft, gmail_thread)) => {
                 entry.payload.draft = draft;

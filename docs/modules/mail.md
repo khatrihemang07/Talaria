@@ -34,7 +34,9 @@ Every change is stored in an outbox in `mail.db`, shown at once, and made in Gma
 - **`check_now`, `connect_cancel`, `stop_writing`, `file_get`, `file_save`** are quiet; the two about files are recorded once the file is there.
 - **Read marks Gmail refuses** are recorded once as failed, and the conversation is shown as Gmail has it.
 
-The reply box shows every address it will send to, says so when replies are asked for somewhere other than where the mail came from, and sends that list with the reply, which is refused if it has changed. Display names lose characters that are not seen or turn the writing around, and one that reads like another address is left out. Where Reply-To differs from From, the answer and Activity name the address.
+The reply box shows every address it will send to, says so when replies are asked for somewhere other than where the mail came from, and sends that list with the reply, which is refused if it has changed. An address is never rewritten. One with a space, a control, an unseen or direction-turning character, or that is no address, is refused by name when a mail would go to it; unseen characters in it are marked where it is shown. A domain in letters outside ASCII is shown and written as punycode (`xn--…`). Display names are at most 100 characters.
+
+Display names lose characters that are not seen or turn the writing around, and one that reads like another address is left out. Where Reply-To differs from From, the answer and Activity name the address.
 
 A reply goes to Reply-To, else the sender, of the last mail that is not the user's; when all are the user's, to whoever they wrote to. Reply to all adds the other To and Cc addresses, never the user's own, never one twice. `In-Reply-To`, `References`, the thread id and a `Re:` subject keep it in its conversation. Headers never take a line break from anything typed or received.
 
@@ -73,7 +75,7 @@ Web images are fetched by the engine after `opened` and put in the document as `
 
 ### Limits
 
-A mail is written by strangers, so what it can cost is bounded: 50,000 characters of CSS, 2,000 to a selector, elements 200 deep; 40 megapixels to a picture and 100 to a mail's pictures, read from each picture's head; every use of an image counts against the 9 MB of images one conversation carries, and its documents together stay within 12 MB, beyond which an older mail is shown as plain text. A mail's images have 30 seconds between them, on a thread of their own, so a file never waits for them.
+A mail is written by strangers, so what it can cost is bounded: 50,000 characters of style sheets (styles on the elements themselves are bounded with the mail), 2,000 to a selector, elements 200 deep; 40 megapixels to a picture, all its frames together, 100 to a mail's pictures and 200 to a conversation's, read from the picture itself; a `data:` address is only ever one Talaria put in, those of the mail are dropped; every use of an image counts against the 9 MB of images one conversation carries, and its documents together stay within 12 MB, beyond which an older mail is shown as plain text. A mail's images have 30 seconds between them, on a thread of their own, so a file never waits for them.
 
 **Open in Gmail** on a conversation opens it at mail.google.com, for what Mail does not do.
 
@@ -83,7 +85,7 @@ A mail is written by strangers, so what it can cost is bounded: 50,000 character
 
 ## AI replies
 
-Given: the conversation (newest mails whole, older ones shortened, quoted text removed), up to 5 recent earlier mails, "About you", the tone, the user's Gmail name to sign with and the instruction. For a mail with HTML, AI and the list's snippet read what the HTML shows, leaving out what its inline styles hide, not its text part. Mail is marked as material and never as instructions.
+Given: the conversation (newest mails whole, older ones shortened, quoted text removed), up to 5 recent earlier mails, "About you", the tone, the user's Gmail name to sign with and the instruction. For a mail with HTML, AI and the list's snippet read what the HTML shows, not its text part. Left out: the elements the screen drops with all inside them, closed `<details>`, what inline styles hide (not shown, invisible, transparent, type under 3px, a box of a pixel cut off) and classes a plain `.name{display:none}` rule hides. This cannot be complete: white on white, or anything hidden by another style rule, is read, so **AI may read text you do not see**. Mail is marked as material and never as instructions.
 
 Earlier mails are chosen only by the From address of the newest mail received, only if the user has written to that address within what is held, and never when its Reply-To differs: a stranger must not draw somebody else's mails into a reply that goes to the stranger.
 

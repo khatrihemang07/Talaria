@@ -1581,3 +1581,82 @@ fn a_mail_taken_back_or_failed_and_then_discarded_leaves_one_line() {
     assert_eq!(lines(&world)[0], ("Discarded".to_string(), false, false));
     assert_eq!(lines(&world).len(), 2);
 }
+
+#[test]
+fn an_address_is_never_rewritten_to_make_it_work() {
+    let spaced = hello().header("Reply-To", "priya@fieldnote.example .thief.example");
+    let trailing = Message::new("m2", "t2", "Priya <priya@fieldnote.example>", "Two", "x")
+        .header("Reply-To", "P <priya@fieldnote.example>.thief.example");
+    let unseen = Message::new("m3", "t3", "p\u{200b}riya@fieldnote.example", "Three", "x");
+    let world = World::connected(vec![spaced, trailing, unseen]);
+    for thread in ["t1", "t2", "t3"] {
+        let refused = world
+            .try_act("reply", reply(&world, thread, "No.", false))
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Validation, "{thread}");
+        assert!(
+            refused.message.contains("not an address"),
+            "{}",
+            refused.message
+        );
+        assert!(refused.message.contains("fieldnote"), "{}", refused.message);
+    }
+    for to in [
+        "a\u{200b}@example.com",
+        "a@exa\u{202e}mple.com",
+        "a@example.com\u{7}",
+        "a b@example.com",
+    ] {
+        let new = json!({"to": to, "subject": "x", "body": "y"});
+        let refused = world.try_act("send", new).unwrap_err();
+        assert!(
+            refused.message.contains("not an address"),
+            "{to:?}: {}",
+            refused.message
+        );
+    }
+    thread::sleep(Duration::from_millis(900));
+    assert_eq!(world.google().count("drafts"), 0);
+}
+
+#[test]
+fn a_domain_in_other_letters_is_shown_as_punycode_and_names_are_bounded() {
+    let long = "n".repeat(300);
+    let first = hello()
+        .header("From", "\u{2800}\u{3164} <jo@b\u{fc}cher.example>")
+        .header("Cc", &format!("{long} <mei@fieldnote.example>"));
+    let world = World::connected(vec![first]);
+    let talk = world.conversation("t1");
+    let message = &talk["messages"][0];
+    assert_eq!(
+        message["from"],
+        json!({"name": "", "address": "jo@xn--bcher-kva.example"})
+    );
+    assert_eq!(
+        message["cc"][0]["name"].as_str().unwrap().chars().count(),
+        100
+    );
+    assert_eq!(talk["replyTo"][0]["address"], "jo@xn--bcher-kva.example");
+    let outcome = world.act("reply", reply(&world, "t1", "Yes.", false));
+    wait_sent(&world, "t1");
+    assert!(world.google().sent[0].contains("To: jo@xn--bcher-kva.example\r\n"));
+    assert!(
+        outcome["message"]
+            .as_str()
+            .unwrap()
+            .contains("xn--bcher-kva")
+    );
+}
+
+#[test]
+fn sending_again_names_the_addresses() {
+    let world = World::connected(vec![hello()]);
+    let outcome = world.act("reply", reply(&world, "t1", "Yes.", false));
+    world.undo(&outcome).unwrap();
+    let mail = world.conversation("t1")["messages"][1]["id"].clone();
+    let again = world.act("send_again", json!({ "id": mail }));
+    assert_eq!(
+        again["message"],
+        "Sending to Priya Raman <priya@fieldnote.example>."
+    );
+}

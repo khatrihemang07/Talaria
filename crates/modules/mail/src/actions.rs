@@ -19,7 +19,7 @@ use crate::types::{
     MailConnectInput, MailFileInput, MailIdInput, MailPerson, MailReplyInput, MailSendInput,
     MailWriteReplyInput,
 };
-use crate::{ai, compose, files, views};
+use crate::{ai, compose, files, parse, views};
 
 const TEXT_LIMIT: usize = 100_000;
 
@@ -424,9 +424,9 @@ fn named(people: &[MailPerson], elsewhere: &[String]) -> String {
         .map(|p| {
             let spelled = elsewhere.iter().any(|a| a.eq_ignore_ascii_case(&p.address));
             if spelled && !p.name.is_empty() {
-                format!("{} <{}>", p.name, p.address)
+                format!("{} <{}>", p.name, parse::shown(&p.address))
             } else {
-                views::name_of(p).to_string()
+                views::name_of(p).into_owned()
             }
         })
         .collect();
@@ -458,10 +458,14 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
     if to.is_empty() {
         return Err(AppError::validation("There is nobody to reply to."));
     }
-    let set = |addresses: &mut dyn Iterator<Item = &String>| -> BTreeSet<String> {
-        addresses.map(|a| a.to_ascii_lowercase()).collect()
-    };
-    if set(&mut shown.iter()) != set(&mut to.iter().map(|p| &p.address)) {
+    compose::sendable(&to)?;
+    // Compared as the interface was given them.
+    let seen: BTreeSet<String> = shown.iter().map(|a| a.to_ascii_lowercase()).collect();
+    let now: BTreeSet<String> = to
+        .iter()
+        .map(|p| parse::shown(&p.address).to_ascii_lowercase())
+        .collect();
+    if seen != now {
         return Err(AppError::validation(
             "This conversation has changed. Check who the reply goes to, then send again.",
         ));
@@ -548,12 +552,16 @@ fn unsent(run: &Run, mail: &str) -> Result<(Entry, Letter), AppError> {
 fn send_again(run: &Run, id: &str) -> Result<Change, AppError> {
     sender(run)?;
     let (mut entry, letter) = unsent(run, id)?;
+    compose::sendable(&entry.payload.to)?;
+    compose::sendable(&entry.payload.cc)?;
     entry.state = Phase::Queued;
     entry.tries = 0;
     entry.due = wall() + i64::try_from(run.setup.pace.send.as_millis()).unwrap_or(0);
     entry.payload.reason = String::new();
     run.db(|db| store::update(db, &entry))?;
-    let message = sending(&entry.payload.to, &[]);
+    // The addresses are named: it may be long since they were seen.
+    let all: Vec<_> = entry.payload.to.iter().map(|p| p.address.clone()).collect();
+    let message = sending(&entry.payload.to, &all);
     Ok(Change {
         // Not where an earlier try may have reached Gmail.
         undo: (!entry.payload.unknown).then(|| format!("send:{id}")),
