@@ -39,6 +39,11 @@
     app.mode === 'tablet',
   ));
   const ready = $derived(!app.loading && !app.error);
+  const sample = $derived.by(() => {
+    if (app.device.role === 'samples') return 'Sample data on this phone';
+    if (!app.engine?.sandbox) return null;
+    return app.remote ? 'Sample data from your Mac’s Sandbox' : 'Sample data';
+  });
   const active = $derived(app.screen !== 'home' && app.places.includes(app.screen));
 
   $effect(() => {
@@ -50,7 +55,7 @@
   });
   $effect(() => {
     // Until the settings arrive, keep what was painted first.
-    if (!app.engine) return;
+    if (app.loading || app.error) return;
     const root = document.documentElement;
     root.setAttribute('data-theme', app.theme);
     root.setAttribute('data-tod', app.light);
@@ -169,7 +174,7 @@
         {:else}
           <States />
         {/if}
-        {#if app.mode === 'phone' && app.engine?.sandbox}<div class="sample">Sample data</div>{/if}
+        {#if app.mode === 'phone' && sample}<div class="sample">{sample}</div>{/if}
       </div>
     </div>
   </main>

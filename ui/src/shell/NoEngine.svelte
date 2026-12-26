@@ -2,7 +2,7 @@
   import { useApp } from './store.svelte';
 
   const app = useApp();
-  const device = $derived(app.engine?.platform === 'android' ? 'phone' : 'device');
+  const device = $derived(app.noun);
 </script>
 
 <div class="empty">

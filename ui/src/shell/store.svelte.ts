@@ -1,16 +1,10 @@
 import { getContext, setContext, tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { moved, ordered } from '../home/figure-order';
-import type {
-  CoreSettings,
-  EngineInfo,
-  HomeView,
-  ItemRef,
-  ModuleInfo,
-  SettingValue,
-  UndoToken,
-} from '../lib/client/bindings';
+import type { CoreSettings, ItemRef, SettingValue, UndoToken } from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
+import type { EngineInfo, HomeView, ModuleInfo } from '../lib/client/pending';
+import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
 import { localNow } from './dates';
@@ -38,6 +32,16 @@ const RECHECK = 5000;
 
 export type Handled = { module: string; message: string; undo: UndoToken | null };
 
+/** Until the device has said what it is: the Mac that is its own engine, with nothing shown yet. */
+const UNKNOWN: DeviceInfo = {
+  platform: 'web',
+  name: '',
+  role: 'engine',
+  engineName: null,
+  removed: false,
+  canPair: false,
+};
+
 const DEFAULTS: CoreSettings = {
   theme: 'system',
   scene: 'follow',
@@ -61,6 +65,7 @@ export function modeFor(width: number): Mode {
 
 /** Everything the interface knows. The engine owns the data; this holds what it last said. */
 export class App {
+  device = $state.raw<DeviceInfo>(UNKNOWN);
   engine = $state.raw<EngineInfo | null>(null);
   modules = $state.raw<ModuleInfo[]>([]);
   settings = $state.raw<CoreSettings>(DEFAULTS);
@@ -90,6 +95,8 @@ export class App {
   settingsPane = $state('general');
   settingsMark = $state<string | null>(null);
   editingFigures = $state(false);
+  /** A phone with its own samples is being asked to connect to a Mac. */
+  connecting = $state(false);
 
   readonly toasts = new Toasts();
   readonly modal: ModalController;
@@ -172,9 +179,30 @@ export class App {
     for (const change of this.#alongside.splice(0)) change();
   }
 
-  async #read(turn: number): Promise<void> {
+  /** Take in what the device now is: leaving or joining a Mac changes everything on screen. */
+  #became(device: DeviceInfo) {
+    const before = this.loading ? null : this.device.role;
+    this.device = device;
+    if (before === null || before === device.role) return;
+    const joined = device.role === 'companion';
+    if (!joined && device.role !== 'none') return;
+    // Nothing read from where it was before belongs to where it is now.
+    this.closeAll();
+    this.screen = 'home';
+    this.engine = null;
+    this.home = null;
+    this.data = {};
+    this.modules = [];
+    if (joined) this.toasts.show(`Connected to ${this.engineName}.`);
+  }
+
+  async #read(turn: number, again = false): Promise<void> {
     const writing = this.#writing;
     try {
+      const device = await this.client.device();
+      if (turn !== this.#refreshing) return this.#latest;
+      this.#became(device);
+      if (device.role === 'none') return await this.#unconnected(turn);
       const engine = await this.client.call('engine_info', null);
       // With no engine there are no modules to ask: only this device's own settings.
       const none = engine.status.state === 'no_engine';
@@ -217,6 +245,8 @@ export class App {
       if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
+      // The device has just learnt it is not paired: ask it what it is now.
+      if (!again && (error as ApiError).code === 'not_paired') return this.#read(turn, true);
       this.#applyAlongside();
       // Keep what was last known, read-only; only a first load has nothing to show.
       this.clock = Date.now();
@@ -226,14 +256,44 @@ export class App {
     }
   }
 
+  /** Connected to nothing: only what belongs to this device can be read. */
+  async #unconnected(turn: number): Promise<void> {
+    const settings = await this.client.call('settings_get', null).catch(() => this.settings);
+    if (turn !== this.#refreshing) return this.#latest;
+    this.#applyAlongside();
+    this.settings = settings;
+    this.engine = null;
+    this.modules = [];
+    this.home = null;
+    this.data = {};
+    this.broken = {};
+    this.offline = false;
+    this.error = null;
+    this.loading = false;
+  }
+
   /* ---------- this device ---------- */
 
+  /** There is nothing to show modules from: not connected, asking to be, or no engine at all. */
   get noEngine(): boolean {
-    return this.engine?.status.state === 'no_engine';
+    return (
+      this.device.role === 'none' || this.connecting || this.engine?.status.state === 'no_engine'
+    );
   }
   /** Keyboard hints, the sidebar shortcut, traffic lights and menu bar options are for the Mac. */
   get mac(): boolean {
-    return this.engine?.platform === 'macos';
+    return this.device.platform === 'macos';
+  }
+  /** What to call this device in a sentence. */
+  get noun(): string {
+    return this.device.platform === 'android' ? 'phone' : 'device';
+  }
+  get remote(): boolean {
+    return this.device.role === 'companion';
+  }
+  /** The Mac's name, as far as it is known. */
+  get engineName(): string {
+    return this.device.engineName ?? this.engine?.deviceName ?? 'your Mac';
   }
   get keyHints(): boolean {
     return this.mac && this.mode === 'desk';
@@ -242,7 +302,9 @@ export class App {
   /* ---------- back ---------- */
 
   get canGoBack(): boolean {
-    return this.layers.length > 0 || this.editingFigures || this.screen !== 'home';
+    return (
+      this.layers.length > 0 || this.editingFigures || this.connecting || this.screen !== 'home'
+    );
   }
 
   /**
@@ -256,6 +318,7 @@ export class App {
         this.settingsPane = '';
       } else this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
+    else if (this.connecting) this.connecting = false;
     else if (this.screen !== 'home') void this.go('home');
     else return false;
     return true;
@@ -280,7 +343,7 @@ export class App {
     return this.modules.filter((m) => m.status.state !== 'off');
   }
   get places(): string[] {
-    return ['home', ...this.active.map((m) => m.id)];
+    return this.noEngine ? ['home'] : ['home', ...this.active.map((m) => m.id)];
   }
   get newItems(): { module: string; id: string; label: string }[] {
     return this.active.flatMap((m) =>

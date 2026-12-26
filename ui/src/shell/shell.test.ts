@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
+import type { FakeOptions } from '../test/fake-engine';
 import { dialog, places, renderApp, settle } from '../test/render';
 
 const names = () =>
@@ -40,7 +41,10 @@ describe('production with no modules', () => {
 });
 
 describe('a phone with no engine', () => {
-  const phone = { engine: { platform: 'android', status: { state: 'no_engine' } } } as const;
+  const phone = {
+    modules: [],
+    device: { platform: 'android', role: 'none', canPair: false },
+  } satisfies FakeOptions;
 
   it('explains what is missing without offering what does not work', async () => {
     const { engine } = await renderApp(phone, 390);

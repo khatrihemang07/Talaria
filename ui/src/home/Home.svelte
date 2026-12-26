@@ -103,14 +103,14 @@
         {#each home.activity as a, i (i)}
           <div class="activity">
             {#if a.item}
-              <ItemRow row={{ id: a.item.id, title: a.title, sub: a.detail, meta: a.when }} item={a.item} list="activity" tile={tileFor(a.item.module)} />
+              <ItemRow row={{ id: a.item.id, title: a.title, sub: a.detail, meta: a.at.slice(11) }} item={a.item} list="activity" tile={tileFor(a.item.module)} />
             {:else}
               <div class="item grow">
                 <div class="row">
                   <span class="lead"></span>
                   <div class="hit">
                     <span class="txt"><span class="ti">{a.title}</span><span class="sub">{a.detail}</span></span>
-                    <span class="meta">{a.when}</span>
+                    <span class="meta">{a.at.slice(11)}</span>
                   </div>
                 </div>
               </div>

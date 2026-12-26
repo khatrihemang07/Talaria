@@ -3,11 +3,12 @@ import { ApiError, createClient } from './client';
 import { httpTransport } from './transport';
 
 const idle = () => () => {};
+const device = () => Promise.reject(new Error('not asked'));
 
 describe('call', () => {
   it('sends the method and parameters and returns the result', async () => {
     const send = vi.fn(async () => ({ version: '1' }));
-    const client = createClient({ send, subscribe: idle });
+    const client = createClient({ send, subscribe: idle, device });
 
     await expect(client.call('engine_info', null)).resolves.toEqual({ version: '1' });
     expect(send).toHaveBeenCalledWith('engine_info', null);
@@ -19,6 +20,7 @@ describe('call', () => {
         throw { code: 'validation', message: 'Enter a limit above zero.', details: null };
       },
       subscribe: idle,
+      device,
     });
 
     const error = await client.call('home', null).catch((e: unknown) => e);
@@ -32,6 +34,7 @@ describe('call', () => {
         throw new TypeError('Failed to fetch');
       },
       subscribe: idle,
+      device,
     });
 
     await expect(client.call('home', null)).rejects.toMatchObject({

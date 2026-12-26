@@ -5,10 +5,12 @@ import type { App } from './store.svelte';
 export type Pane = { id: string; name: string };
 
 export function corePanes(app: App): Pane[] {
-  const touch = app.engine?.platform === 'android';
+  const touch = app.device.platform === 'android';
   const full = !app.noEngine;
+  // The Mac's own options: in its own window, and on whatever is connected to it.
+  const general = (app.host && app.mac) || (app.remote && full);
   return [
-    ...(app.host && app.mac ? [{ id: 'general', name: 'General' }] : []),
+    ...(general ? [{ id: 'general', name: 'General' }] : []),
     { id: 'appearance', name: 'Appearance' },
     ...(full
       ? [
