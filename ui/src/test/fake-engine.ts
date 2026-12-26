@@ -409,7 +409,8 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_act': {
         const done = mail.act(p.name, p.input);
         if (done.undo) history.push(done.undo);
-        const undo = done.undo ? { module: 'mail', token: done.token } : null;
+        const can = done.undo || done.token.startsWith('send:');
+        const undo = can ? { module: 'mail', token: done.token } : null;
         return { message: done.message, undo };
       }
       case 'undo':
@@ -421,7 +422,9 @@ export function fakeEngine(options: FakeOptions = {}) {
             done.undo = null;
           }
         }
-        history.pop()?.();
+        if ((p.undo as { token: string }).token.startsWith('send:'))
+          mail.takeBack((p.undo as { token: string }).token);
+        else history.pop()?.();
         return { message: 'Undone.', undo: null };
       case 'activity_page': {
         const q = (params(p) ?? {}) as {

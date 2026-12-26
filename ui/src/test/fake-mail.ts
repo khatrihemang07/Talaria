@@ -128,7 +128,7 @@ export function fakeMail(options: FakeMail = {}) {
       inInbox: t.inInbox,
       count: t.messages.length,
       files: t.messages.some((m) => m.files.length > 0),
-      unsent: t.messages.some((m) => m.delivery.state === 'failed'),
+      unsent: t.messages.some((m) => ['failed', 'held'].includes(m.delivery.state)),
     };
   };
 
@@ -177,29 +177,34 @@ export function fakeMail(options: FakeMail = {}) {
         return move(find(input.id!), true, 'Moved to the inbox.');
       case 'reply': {
         const t = find(input.id!);
-        const waited = done.has(t.id);
         const sent = mailMessage({
-          id: `${t.id}-r${++count}`,
+          id: `local-${++count}`,
           from: person('Sam Quill', ME),
-          to: t.replyTo,
+          to: input.all ? t.replyAll : t.replyTo,
           mine: true,
           text: input.text!,
           delivery: { state: 'waiting' },
         });
         t.messages.push(sent);
         done.add(t.id);
-        return {
-          message: `Sending to ${nameIn(t)}.`,
-          token: sent.id,
-          undo: () => {
-            t.messages = t.messages.filter((m) => m !== sent);
-            if (!waited) done.delete(t.id);
-          },
-        };
+        return { message: `Sending to ${nameIn(t)}.`, token: `send:${sent.id}`, undo: null };
       }
       case 'send': {
         if (!/@/.test(input.to!)) throw invalid('Enter a full email address.');
-        return { message: `Sending to ${input.to}.`, token: `s${++count}`, undo: () => {} };
+        const id = `local-${++count}`;
+        const to = input.to!.split(',').map((a) => person('', a.trim()));
+        const sent = mailMessage({
+          id,
+          from: person('Sam Quill', ME),
+          to,
+          mine: true,
+          text: input.body!,
+          delivery: { state: 'waiting' },
+        });
+        const thread = { ...mailThread(id, 'Sam Quill', input.subject!), messages: [sent] };
+        threads.unshift({ ...thread, unread: false, inInbox: false, replyTo: to, replyAll: to });
+        done.add(id);
+        return { message: `Sending to ${input.to}.`, token: `send:${id}`, undo: null };
       }
       case 'send_again':
         holding(input.id!).message.delivery = { state: 'sending' };
@@ -207,6 +212,7 @@ export function fakeMail(options: FakeMail = {}) {
       case 'discard_unsent': {
         const { thread } = holding(input.id!);
         thread.messages = thread.messages.filter((m) => m.id !== input.id);
+        if (!thread.messages.length) threads.splice(threads.indexOf(thread), 1);
         return quiet('Discarded.');
       }
       case 'write_reply':
@@ -247,6 +253,14 @@ export function fakeMail(options: FakeMail = {}) {
     threads,
     thread: find,
     act,
+    /** Undo of a send keeps the mail, held. */
+    takeBack(token: string) {
+      const { thread, message } = holding(token.slice('send:'.length));
+      if (message.delivery.state !== 'waiting')
+        throw { code: 'not_found', message: 'That has already been sent.', details: null };
+      message.delivery = { state: 'held' };
+      done.delete(thread.id);
+    },
     query(name: string, input: Record<string, string>): unknown {
       if (name === 'conversation') return find(input.id!);
       if (name === 'file_part') {

@@ -33,6 +33,10 @@ export const FILTERS: Record<string, MailFilter> = {
 const ask = <K extends keyof MailQueries>(query: Query, name: K, input: MailQueries[K]['input']) =>
   query(name, input) as Promise<MailQueries[K]['result']>;
 
+/** The Undo of sending a mail, whoever sent it and whenever. The engine names it by the mail. */
+export const undoOf = (message: string) => ({ module: 'mail', token: `send:${message}` });
+export const sentBy = (token: string) => token.slice(token.indexOf(':') + 1);
+
 export async function load(
   query: Query,
   view: { filter: string; pages: number } = { filter: '', pages: 1 },
@@ -55,8 +59,11 @@ export const acts = {
   opened: (id: string) => act('opened', { id }),
   archive: (id: string) => act('archive', { id }),
   toInbox: (id: string) => act('to_inbox', { id }),
-  reply: (id: string, text: string, all: boolean, written: number | null) =>
-    act('reply', { id, text, all, written }),
+  /** `to` is what the user was shown: the engine refuses if the mail would now go elsewhere. */
+  reply: (id: string, text: string, all: boolean, written: number | null, to: string[]) => {
+    const input = { id, text, all, written, to };
+    return act('reply', input);
+  },
   send: (to: string, subject: string, body: string) => act('send', { to, subject, body }),
   sendAgain: (message: string) => act('send_again', { id: message }),
   discard: (message: string) => act('discard_unsent', { id: message }),

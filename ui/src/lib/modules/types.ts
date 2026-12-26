@@ -3,7 +3,7 @@
  * The shell owns everything else.
  */
 import type { Component } from 'svelte';
-import type { Figure } from '../client/bindings';
+import type { Figure, UndoToken } from '../client/bindings';
 import type { IconName } from '../design/icons';
 
 export type Tint = 'mail' | 'apply' | 'money' | 'resume' | 'grey';
@@ -49,7 +49,8 @@ export type ListView = {
   sections: Section[];
   empty: { title: string; text: string; action?: ListAction };
   /** Something about the whole list, said above it. */
-  notice?: { text: string; action?: ListAction };
+  /** `alert`: something just went wrong, so it is announced at once. */
+  notice?: { text: string; action?: ListAction; alert?: boolean };
   /** The rows asked for have not arrived. */
   loading?: string;
   /** There is another page. */
@@ -101,10 +102,24 @@ export type Action = {
   quiet?: boolean;
   /** The drafts are used up although the item stays; Undo gives them back. */
   spends?: boolean;
-  /** Keep this action's Undo under this name, for the body to offer too. */
-  undoAs?: string;
+  /**
+   * Run after Undo, in place of simply putting the spent drafts back. True if what was written is
+   * in the drafts again.
+   */
+  undone?: (after: Undone) => Promise<boolean>;
   /** Focus this element (by id) after `run`. */
   focus?: string;
+};
+
+/** What a module is given once an action of its own has been taken back. */
+export type Undone = {
+  /** The token the change was undone with. */
+  token: string;
+  drafts: Drafts;
+  /** Put the drafts the action spent back as they were. */
+  restore(): void;
+  query(name: string, input: unknown): Promise<unknown>;
+  act(name: string, input: unknown): Promise<void>;
 };
 
 /** An entry in the command menu for one item. */
@@ -121,6 +136,8 @@ export type BodyHost = {
   draft(key: string): string | undefined;
   setDraft(key: string, value: string | undefined): void;
   run(action: Action): void;
+  /** Ask before doing something that may not be what it seems. */
+  confirm(title: string, text: string, yes: string, run: () => void): void;
   /** Say what just happened, with Undo if it can be taken back. */
   notify(message: string, undo?: () => void): void;
   problem: Problem | null;
@@ -133,8 +150,8 @@ export type BodyHost = {
   dark: boolean;
   /** This device is the engine. */
   onEngine: boolean;
-  /** Take back what an action with `undoAs` did, while it can be. */
-  undo(name: string): (() => void) | null;
+  /** Take back a change by its token, which may have been made before this screen was. */
+  undo(token: UndoToken): Promise<boolean>;
   /**
    * This item's module, to go on asking while something takes its time, such as fetching a file,
    * even once another item is shown. `act` is for changes that say nothing.
@@ -209,6 +226,8 @@ export type UiModule<Data = unknown> = {
   arriving?(value: unknown): boolean;
   /** Shown on the module's settings page, above its other settings. */
   settings?: Component;
+  /** The names of the rows `settings` draws, so that settings search finds them. */
+  settingsRows?: string[];
   /** Ids beginning `new:` are the module's forms for adding something. */
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */

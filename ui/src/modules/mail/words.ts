@@ -1,5 +1,5 @@
 import { dayBefore, localNow, shortDate } from '../../shell/dates';
-import type { MailboxState, MailPerson } from './types';
+import type { MailPerson } from './types';
 
 /** A mail's time, on this device's clock: "09:42", "Yesterday", "Tue 22 Dec". */
 export function mailWhen(at: string, now = new Date()): string {
@@ -19,7 +19,3 @@ export function fileSize(bytes: number): string {
   if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
-
-/** Why the last try to connect failed, if the engine says. */
-export const connectFailure = (status: MailboxState | undefined): string =>
-  (status?.state === 'disconnected' && (status as { reason?: string | null }).reason) || '';

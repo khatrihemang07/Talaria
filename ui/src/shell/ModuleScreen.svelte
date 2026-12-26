@@ -60,7 +60,7 @@
   {/if}
   {#if view.notice}
     {@const action = view.notice.action}
-    <div class="banner" role="status">
+    <div class="banner" role={view.notice.alert ? 'alert' : 'status'}>
       <span class="grow">{view.notice.text}</span>
       {#if action}<button type="button" class="btn" disabled={!action.settings && (app.offline || locked)} onclick={() => run(action)}>{action.label}</button>{/if}
     </div>

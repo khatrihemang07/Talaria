@@ -2,11 +2,26 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { openLink } from '../../lib/client/open-link';
+  import type { BodyHost } from '../../lib/modules/types';
+  import { followLink } from './links';
+  import PlainText from './PlainText.svelte';
   import { BASE, DARK } from './mail-styles';
   import { safeMail } from './safe-html';
 
-  let { html, dark, loading = false }: { html: string; dark: boolean; loading?: boolean } = $props();
+  let {
+    html,
+    text,
+    view,
+    loading = false,
+  }: {
+    html: string;
+    /** The mail's plain words, shown if its design cannot be drawn. */
+    text: string;
+    view: BodyHost;
+    loading?: boolean;
+  } = $props();
 
+  let failed = $state(false);
   let host = $state<HTMLElement>();
   let page = $state.raw<HTMLElement | null>(null);
 
@@ -23,7 +38,8 @@
       .find((x): x is HTMLAnchorElement => x instanceof HTMLAnchorElement);
     if (!link) return;
     event.preventDefault();
-    if (link.hasAttribute('href') && (event as MouseEvent).button !== 2) openLink(link.href);
+    if (link.hasAttribute('href') && (event as MouseEvent).button !== 2)
+      followLink(link.href, link.textContent ?? '', view.confirm, openLink);
   }
 
   /** An image that cannot be drawn leaves its words, not a broken picture. */
@@ -47,7 +63,14 @@
   $effect(() => {
     if (!host) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-    const mail = safeMail(html, loading);
+    let mail: ReturnType<typeof safeMail>;
+    try {
+      mail = safeMail(html, loading);
+    } catch {
+      failed = true;
+      return;
+    }
+    failed = false;
     root.replaceChildren(style(BASE), style(mail.css), style(DARK), mail.page);
     page = mail.page;
     // `fit` reads the page just set, which must not make this run again.
@@ -73,14 +96,21 @@
   });
 
   $effect(() => {
-    page?.toggleAttribute('data-dark', dark);
+    page?.toggleAttribute('data-dark', view.dark);
   });
 </script>
 
-<!-- `all: initial` so nothing of ours is inherited; contained so nothing of the mail gets out. -->
-<div
-  class="mailframe"
-  data-shadow
-  bind:this={host}
-  style="all: initial; display: block; position: relative; overflow: hidden; contain: layout paint style; isolation: isolate"
-></div>
+{#if failed}<PlainText {text} host={view} />{/if}
+<!--
+  The wall is Talaria's own element: nothing inside the shadow root can reach it, so whatever the
+  mail's styles say, even of its host, nothing is painted or pressed outside this box. The host
+  starts from nothing of ours.
+-->
+<div class="mailwall" hidden={failed}>
+  <div
+    class="mailframe"
+    data-shadow
+    bind:this={host}
+    style="all: initial; display: block; position: relative; overflow: hidden; contain: layout paint style; isolation: isolate"
+  ></div>
+</div>

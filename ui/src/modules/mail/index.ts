@@ -9,15 +9,16 @@ import {
   type ListView,
 } from '../../lib/modules/types';
 import { whenSeen } from '../../shell/dates';
+import { SETTING } from '../../shell/setting-names';
 import { acts, type Conversation, conversation, FILTERS, load, type MailData } from './adapter';
 import Compose from './Compose.svelte';
 import ConversationBody from './Conversation.svelte';
+import { NEW, undone } from './edit';
 import MailSettings from './MailSettings.svelte';
 import { replyTo } from './reply';
 import { CONTRACT, type MailRow } from './types';
-import { connectFailure, mailWhen, nameOf } from './words';
+import { mailWhen, nameOf } from './words';
 
-const NEW = 'new:mail';
 const EXAMPLES: Record<string, string> = {
   brief: 'Hi Priya,\n\nTuesday at 14:00 works.',
   neutral: 'Hi Priya,\n\nThank you, I would be glad to talk. Tuesday at 14:00 works well for me.',
@@ -50,7 +51,7 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
   const connect = { label: 'Connect Google account', settings: true };
 
   if (box?.status.state === 'disconnected' && box.status.reason) {
-    view.notice = { text: box.status.reason };
+    view.notice = { text: box.status.reason, alert: true };
   }
   if (state === 'disconnected') {
     view.empty = onEngine
@@ -60,8 +61,6 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
           action: connect,
         }
       : { title: 'No Google account', text: 'Connect it on your Mac to read mail here.' };
-    const failed = connectFailure(box?.status);
-    if (failed) view.notice = { text: failed };
     return view;
   }
   if (!box || data.filter !== (FILTERS[chosen] ?? 'inbox')) {
@@ -81,26 +80,36 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
     };
   } else if (status.state === 'loading') {
     const have = `${status.have} ${status.have === 1 ? 'conversation' : 'conversations'} so far.`;
-    view.notice = { text: `Getting the last 30 days of mail. ${have}` };
-    view.empty = { title: 'Getting your mail', text: have };
+    const again = { label: 'Try again', act: acts.checkNow() };
+    if (status.reason) {
+      view.notice = { text: `${status.reason} ${have}`, action: again, alert: true };
+      view.empty = { title: 'Your mail could not be fetched yet', text: status.reason };
+    } else {
+      view.notice = { text: `Getting the last 30 days of mail. ${have}` };
+      view.empty = { title: 'Getting your mail', text: have };
+    }
   } else if (status.state === 'behind') {
     const since = box.checkedAt ? ` Last checked ${whenSeen(box.checkedAt)}.` : '';
+    // Never fetched: there is no telling whether the inbox is empty.
+    const never = !box.checkedAt && !data.rows.length;
     view.notice = {
       text: `${status.reason}${since}`,
-      action: { label: 'Check now', act: acts.checkNow() },
+      action: { label: never ? 'Try again' : 'Check now', act: acts.checkNow() },
     };
+    if (never) view.empty = { title: 'Your mail could not be fetched yet', text: status.reason };
   } else if (status.state === 'signed_out') {
     view.notice = onEngine
       ? { text: status.reason, action: { label: 'Sign in again', settings: true } }
       : { text: `${status.reason} Sign in again on your Mac.` };
   }
-  if (!data.rows.length && data.filter === 'unread') {
+  const unfetched = status.state === 'loading' || (status.state === 'behind' && !box.checkedAt);
+  if (!unfetched && !data.rows.length && data.filter === 'unread') {
     view.empty = {
       title: 'Nothing unread',
       text: 'You have read everything in your inbox.',
       action: { label: 'Show the inbox', filter: 'Inbox' },
     };
-  } else if (!data.rows.length && data.filter === 'all') {
+  } else if (!unfetched && !data.rows.length && data.filter === 'all') {
     view.empty = { title: 'No mail', text: 'Nothing has arrived or been sent in 30 days.' };
   }
   return view;
@@ -122,6 +131,7 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
     style: 'primary',
     main: true,
     errorField: 'c-to',
+    undone: (after) => undone(after),
     check: () => {
       if (!read(0).trim()) return { field: 'c-to', message: 'Say who it is for.' };
       if (!read(2).trim()) return { field: 'c-body', message: 'The message is empty.' };
@@ -165,7 +175,9 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
 
   const address = data.mailbox?.address ?? '';
   const signedOut = data.mailbox?.status.state === 'signed_out';
-  const can = !!c && !signedOut && c.replyTo.length > 0;
+  // A mail of one's own that has not gone yet has nothing to be answered.
+  const gone = !!c?.messages.some((m) => m.delivery.state === 'sent');
+  const can = !!c && gone && !signedOut && c.replyTo.length > 0;
   const replying = `mail:replying:${id}`;
   const usual = context.setting('tone');
   const show =
@@ -180,12 +192,13 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     main: true,
     stays: true,
     spends: true,
-    undoAs: `reply:${id}`,
+    undone: (after) => undone(after, id),
     check: () => (state().text.trim() ? null : { field, message: 'Write a reply before sending.' }),
     errorField: field,
     act: () => {
-      const { text, all, byAi } = state();
-      return acts.reply(id, text, all, byAi ? c!.written!.number : null);
+      const { text, all, byAi, to } = state();
+      const shown = to.map((p) => p.address);
+      return acts.reply(id, text, all, byAi ? c!.written!.number : null, shown);
     },
   };
   const reply: Action = {
@@ -242,6 +255,7 @@ export const mail = defineModule<MailData>({
   emptyData: { filter: 'inbox', mailbox: null, unread: 0, rows: [], next: null },
   queried: true,
   settings: MailSettings,
+  settingsRows: [SETTING.google],
   load,
   open: conversation,
   shown: acts.opened,

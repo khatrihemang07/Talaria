@@ -174,12 +174,25 @@ export class ModalController {
     return true;
   }
 
+  /** A module's own questions and silent changes, for work that outlasts the item on screen. */
+  #asking(module: string) {
+    return {
+      query: (name: string, input: unknown) =>
+        this.app.client.call('module_query', { module, name, input }),
+      act: async (name: string, input: unknown) => {
+        await this.app.quietly(module, name, input);
+        await this.app.refresh();
+      },
+    };
+  }
+
   host(): BodyHost {
     const controller = this;
     return {
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
       run: (action) => void this.run(action),
+      confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
         return controller.problem;
@@ -200,17 +213,15 @@ export class ModalController {
       get onEngine() {
         return controller.app.device.role === 'engine';
       },
-      undo: (name) => (this.app.offline ? null : (this.app.undos.get(name) ?? null)),
+      undo: (token) => {
+        // What the message offers to take back has been.
+        this.app.toasts.dismiss();
+        return this.app.undoToken(token);
+      },
       get android() {
         return controller.app.device.platform === 'android';
       },
-      module: () => {
-        const { module } = refOf(this.key ?? '');
-        return {
-          query: (name, input) => this.app.client.call('module_query', { module, name, input }),
-          act: (name, input) => this.app.quietly(module, name, input),
-        };
-      },
+      module: () => this.#asking(refOf(this.key ?? '').module),
     };
   }
 
@@ -305,9 +316,18 @@ export class ModalController {
     const token = undo as UndoToken | null;
     const reverse = async () => {
       if (!token || !(await this.app.undoToken(token))) return;
-      if (action.undoAs) this.app.undos.delete(action.undoAs);
       if (action.stays && !action.spends) return;
-      for (const [k, v] of spent) this.app.drafts.set(k, v);
+      const putDrafts = () => {
+        for (const [k, v] of spent) this.app.drafts.set(k, v);
+      };
+      if (action.undone) {
+        let back = false;
+        const after = { token: token.token, drafts: this.app.drafts, restore: putDrafts };
+        await this.app.attempt(async () => {
+          back = await action.undone!({ ...after, ...this.#asking(module) });
+        });
+        if (!back) return;
+      } else putDrafts();
       if (action.stays) return;
       // A form that was sent comes back with what was in it.
       if (before?.list === 'form' && !this.queue) return this.open(refOf(key));
@@ -320,7 +340,6 @@ export class ModalController {
         focusRow(rowFor(key, list));
       }
     };
-    if (action.undoAs && token) this.app.undos.set(action.undoAs, () => void reverse());
     if (!action.quiet) this.app.toasts.show(message, token ? () => void reverse() : undefined);
   }
 }

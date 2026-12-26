@@ -114,8 +114,18 @@ body:not(.is-phone) .modal:has(.mailitem) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.msg .mailframe {
+/*
+ * What a mail can never reach: it is outside the shadow root. Paint and layout are held here, so
+ * not even a style on the host can draw over Talaria.
+ */
+.mailwall {
+  position: relative;
+  contain: layout paint style;
+  overflow: hidden;
+  isolation: isolate;
   border-radius: 8px;
+  /* Never squeezed by the column it is in. */
+  flex: none;
 }
 .mc .plain {
   white-space: pre-wrap;
@@ -162,6 +172,16 @@ body:not(.is-phone) .modal:has(.mailitem) {
 }
 .draft .dh .to {
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.draft .to .addr {
+  font-weight: 450;
+  color: var(--text2);
+}
+.elsewhere {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
   overflow-wrap: anywhere;
 }
 .replyall {

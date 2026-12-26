@@ -6,7 +6,6 @@
   import { grow } from '../../shell/grow';
   import { acts, type Conversation } from './adapter';
   import { KEEP_OWN, replyTo } from './reply';
-  import { namesOf } from './words';
 
   let { conversation, host, usual }: {
     conversation: Conversation;
@@ -51,7 +50,7 @@
   const stop = () =>
     host.run({ label: 'Stop', stays: true, quiet: true, act: () => acts.stopWriting(conversation.id) });
   let box = $state<HTMLElement>();
-  let field_ = $state<HTMLTextAreaElement>();
+  let textbox = $state<HTMLTextAreaElement>();
   /** The line for AI, its button and the field are brought above the footer while typing. */
   function reveal() {
     const scroller = box?.closest('.mbody');
@@ -65,7 +64,7 @@
     const scroller = box?.closest('.mbody');
     if (!box || !scroller) return;
     const resized = new ResizeObserver(() => {
-      if (document.activeElement === field_) reveal();
+      if (document.activeElement === textbox) reveal();
     });
     resized.observe(box);
     resized.observe(scroller);
@@ -77,7 +76,8 @@
 
 <div class="draft" bind:this={box}>
   <div class="dh">
-    <span class="to">To {namesOf(reply.to)}</span>
+    <!-- Every address, so a name cannot stand for one the user did not expect. -->
+    <span class="to">To {#each reply.to as person, i (i)}{i ? ', ' : ''}{person.name}{#if person.name}<span class="addr">{` <${person.address}>`}</span>{:else}{person.address}{/if}{/each}</span>
     {#if reply.canAll}
       <span class="replyall">
         <span aria-hidden="true">Reply to all</span>
@@ -85,6 +85,9 @@
       </span>
     {/if}
   </div>
+  {#if reply.elsewhere.length}
+    <p class="elsewhere" role="status">Replies go to a different address: <b>{reply.elsewhere.join(', ')}</b></p>
+  {/if}
   {#if writing.state !== 'off'}
     <div class="dh">
       <Segmented label="Reply tone" options={TONES} value={reply.tone} disabled={busy} onchange={(tone) => host.setDraft(reply.toneKey, tone)} />
@@ -122,7 +125,7 @@
     class="field"
     rows="3"
     id={field}
-    bind:this={field_}
+    bind:this={textbox}
     onfocus={() => requestAnimationFrame(reveal)}
     value={reply.text}
     use:grow={reply.text}

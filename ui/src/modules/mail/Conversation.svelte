@@ -29,10 +29,13 @@
   $effect.pre(() => {
     const messages = conversation?.messages ?? [];
     untrack(() => {
+      // With a reply still on its way, the mail it answers stays open above it.
+      const newest = messages.filter((m) => m.delivery.state === 'sent').at(-1);
       messages.forEach((m, i) => {
         if (seen.has(m.id)) return;
         seen.add(m.id);
-        if (i === messages.length - 1 || m.delivery.state !== 'sent') open[m.id] = true;
+        const unsent = m.delivery.state !== 'sent';
+        if (i === messages.length - 1 || unsent || m === newest) open[m.id] = true;
       });
     });
   });
@@ -41,7 +44,7 @@
 {#if conversation}
   <div class="thread mailitem">
     {#each conversation.messages as message (message.id)}
-      <Message {message} conversation={conversation.id} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
+      <Message {message} thread={conversation} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
     {/each}
   </div>
   {#if conversation.gmailUrl}

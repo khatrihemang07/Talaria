@@ -115,8 +115,6 @@ export class App {
   knownSettings = $state<Record<string, Record<string, SettingValue>>>({});
   /** How many pages of each module's list have been asked for. */
   pages = $state<Record<string, number>>({});
-  /** The Undo of actions that asked for it to be kept. */
-  readonly undos = new SvelteMap<string, () => void>();
 
   screen = $state('home');
   /** The system's text zoom. */

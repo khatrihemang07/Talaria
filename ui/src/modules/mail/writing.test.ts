@@ -53,7 +53,13 @@ describe('a reply written by AI', () => {
     await waitFor(() =>
       expect(app.acts()[1]).toMatchObject({
         name: 'reply',
-        input: { id: 'm1', text: 'Friday is lovely. Ada', all: false, written: 1 },
+        input: {
+          id: 'm1',
+          text: 'Friday is lovely. Ada',
+          all: false,
+          written: 1,
+          to: ['ada@example.com'],
+        },
       }),
     );
   });
