@@ -190,7 +190,7 @@ function actionsFor(
       return canOpen ? only(main(openPage), again) : only(main(again));
     case 'unclear':
       return only(
-        main({ label: 'It did', act: () => acts.markApplied(id) }),
+        main({ label: 'It went through', act: () => acts.markApplied(id) }),
         again,
         ...(canOpen ? [openPage] : []),
       );

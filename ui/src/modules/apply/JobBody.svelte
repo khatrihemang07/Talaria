@@ -119,6 +119,9 @@
     </div>
   {/if}
 
+  {#if job.resume}
+    <div><span class="label">Resume</span><p>{job.resume}</p></div>
+  {/if}
   <Answers answers={job.answers} consents={job.consents} open={review} />
   {#if job.pages.some((p) => p.picture)}
     <Pictures id={row.id} pages={job.pages} {host} open={review} />

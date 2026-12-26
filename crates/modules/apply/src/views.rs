@@ -427,6 +427,10 @@ pub(crate) fn profile(run: &Run) -> Result<ApplyProfile, AppError> {
     })
 }
 
+fn counted(jobs: u32) -> String {
+    format!("{jobs} job{}", if jobs == 1 { "" } else { "s" })
+}
+
 /// How long something has waited, in a few characters.
 fn since(run: &Run, at: i64) -> String {
     let passed = (run.now() - at).max(0);
@@ -474,10 +478,34 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
                 },
             });
         }
+        let mut picking: Vec<String> = Vec::new();
         for job in jobs.iter().filter(|j| j.waits()) {
             let Some(stop) = job.stop.filter(|s| *s != ApplyStop::Questions) else {
                 continue;
             };
+            // One decision for all the jobs at a company.
+            if stop == ApplyStop::Pick {
+                let company = job.company_key();
+                if picking.contains(&company) {
+                    continue;
+                }
+                let there = |j: &Job| {
+                    j.waits() && j.stop == Some(ApplyStop::Pick) && j.company_key() == company
+                };
+                waiting.push(Timed {
+                    at: run.local(job.at),
+                    value: WaitingItem {
+                        item: ItemRef::new("apply", &job.key()),
+                        title: format!("Pick jobs at {}", job.company),
+                        subtitle: format!("{} there", counted(count(&jobs, there))),
+                        since: since(run, job.at),
+                        action: action(stop).into(),
+                        quick_act: None,
+                    },
+                });
+                picking.push(company);
+                continue;
+            }
             waiting.push(Timed {
                 at: run.local(job.at),
                 value: WaitingItem {

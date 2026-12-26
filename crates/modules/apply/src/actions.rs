@@ -327,21 +327,36 @@ fn answer(run: &Run, input: ApplyAnswerInput) -> Result<Change, AppError> {
             if *scope == ApplyScope::Job {
                 continue;
             }
-            let company = (*scope == ApplyScope::Company).then(|| group.company.clone());
+            // Kept for every company that asks, when it is a company's own.
+            let mut companies: Vec<Option<String>> = Vec::new();
+            for (job, _, _) in &group.jobs {
+                let company = (*scope == ApplyScope::Company).then(|| job.company.clone());
+                if !companies.contains(&company) {
+                    companies.push(company);
+                }
+            }
             let name = group.question.trim().trim_end_matches(['?', ':', '*']);
-            profile.save(Fact {
-                id: String::new(),
-                name: name.into(),
-                value: value.clone(),
-                group: "Answers".into(),
-                company,
-                wordings: group.jobs.iter().map(|(_, q, _)| q.clone()).collect(),
-            });
+            for company in companies {
+                profile.save(Fact {
+                    id: String::new(),
+                    name: name.into(),
+                    value: value.clone(),
+                    group: "Answers".into(),
+                    company,
+                    wordings: group.jobs.iter().map(|(_, q, _)| q.clone()).collect(),
+                });
+            }
         }
         store::save_profile(db, &profile)?;
         next_change(db)?;
         settle(db, &before, &profile, now)
     })?;
+    let earlier = run.db(|db| {
+        let earlier = store::meta(db, "undoable")?;
+        store::set_meta(db, "undoable", None)?;
+        Ok(earlier)
+    })?;
+    withdraw(run, earlier.as_deref());
     let detail = counted(given.len(), "question");
     let message = match freed {
         0 => "Saved.".to_string(),
@@ -499,7 +514,7 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
     })?;
     let (message, title) = match ending {
         Ending::Applied => ("Marked as applied.", "Marked applied"),
-        Ending::NotApplying => ("Not applying to it.", "Not applying"),
+        Ending::NotApplying => ("You are not applying to this job.", "Not applying"),
         Ending::Removed => ("Removed.", "Removed"),
     };
     Ok(Change {
@@ -671,9 +686,11 @@ fn change_profile(
     run: &Run,
     sign_ins: Option<Sheets>,
     message: &str,
+    what: &str,
     work: impl FnOnce(&mut Profile) -> Result<(), AppError>,
 ) -> Result<Change, AppError> {
     let now = run.now();
+    let earlier = run.db(|db| store::meta(db, "undoable"))?;
     let sheet = sign_ins.is_some();
     // Read and written under one lock: a session notes gaps in it too.
     let token = run.with(|db, _| {
@@ -703,16 +720,27 @@ fn change_profile(
             Ok(())
         })?;
     }
+    let undo = format!("u{token}");
+    run.db(|db| store::set_meta(db, "undoable", Some(&undo)))?;
+    // Only the latest change can be taken back, so Undo is offered nowhere else.
+    withdraw(run, earlier.as_deref());
     Ok(Change {
-        undo: Some(format!("u{token}")),
-        ..change(message, "Profile changed", "")
+        undo: Some(undo),
+        ..change(message, "Profile changed", what)
     })
+}
+
+/// Takes the offer of Undo from an earlier change. Without Activity there is none to take.
+fn withdraw(run: &Run, token: Option<&str>) {
+    if let Some(token) = token {
+        let _ = run.ctx.amend(token, None, false);
+    }
 }
 
 fn fact_save(run: &Run, input: ApplyFactInput) -> Result<Change, AppError> {
     let name = said(&input.name, "Say what it is.")?;
     let value = said(&input.value, "Write its value.")?;
-    change_profile(run, None, "Saved.", |profile| {
+    change_profile(run, None, "Saved.", &name.clone(), |profile| {
         if let Some(id) = &input.id
             && !profile.facts.iter().any(|f| f.id == *id)
         {
@@ -742,13 +770,32 @@ fn remove<T>(list: &mut Vec<T>, found: impl Fn(&T) -> bool) -> Result<(), AppErr
 }
 
 fn fact_remove(run: &Run, id: &str) -> Result<Change, AppError> {
-    change_profile(run, None, "Removed.", |p| {
+    let name = run
+        .db(store::profile)?
+        .facts
+        .into_iter()
+        .find(|f| f.id == id);
+    let name = name.map(|f| f.name).unwrap_or_default();
+    change_profile(run, None, "Removed.", &name, |p| {
         remove(&mut p.facts, |f| f.id == id)
     })
 }
 
 fn limits_save(run: &Run, limits: ApplyLimits) -> Result<Change, AppError> {
-    change_profile(run, None, "Saved.", |p| {
+    if limits.max_years.is_some_and(|y| y > 60) {
+        return Err(AppError::validation(
+            "Years of experience can be 60 at most.",
+        ));
+    }
+    if limits
+        .graduation_year
+        .is_some_and(|y| !(1950..=2100).contains(&y))
+    {
+        return Err(AppError::validation(
+            "Write the graduation year in full, such as 2025.",
+        ));
+    }
+    change_profile(run, None, "Saved.", "Limits", |p| {
         p.limits = limits;
         Ok(())
     })
@@ -791,7 +838,7 @@ fn resume_add(run: &Run, input: ApplyResumeAddInput) -> Result<Change, AppError>
             return Err(AppError::validation(reason));
         }
     };
-    change_profile(run, None, "Resume added.", |profile| {
+    change_profile(run, None, "Resume added.", "Resumes", |profile| {
         let usual = !profile.resumes.iter().any(|r| r.usual);
         profile.resumes.push(Resume {
             id,
@@ -806,7 +853,7 @@ fn resume_add(run: &Run, input: ApplyResumeAddInput) -> Result<Change, AppError>
 
 fn resume_save(run: &Run, input: ApplyResumeInput) -> Result<Change, AppError> {
     let name = said(&input.name, "Name the resume.")?;
-    change_profile(run, None, "Saved.", |profile| {
+    change_profile(run, None, "Saved.", "Resumes", |profile| {
         if !profile.resumes.iter().any(|r| r.id == input.id) {
             return Err(AppError::not_found("That resume is not here."));
         }
@@ -825,7 +872,7 @@ fn resume_save(run: &Run, input: ApplyResumeInput) -> Result<Change, AppError> {
 
 fn resume_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     // The file stays, so this can be taken back.
-    change_profile(run, None, "Removed.", |p| {
+    change_profile(run, None, "Removed.", "Resumes", |p| {
         remove(&mut p.resumes, |r| r.id == id)?;
         if !p.resumes.iter().any(|r| r.usual)
             && let Some(first) = p.resumes.first_mut()
@@ -842,7 +889,7 @@ fn login_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     }
     let id = id.to_string();
     let forget: Sheets = Box::new(move |vault| vault.sheet.logins.retain(|l| l.id != id));
-    change_profile(run, Some(forget), "Removed.", |_| Ok(()))
+    change_profile(run, Some(forget), "Removed.", "Sign-ins", |_| Ok(()))
 }
 
 /// The shape of an import file; see `docs/modules/apply.md`. It holds passwords.
@@ -913,6 +960,7 @@ fn import_accept(run: &Run) -> Result<Change, AppError> {
         run,
         Some(sign_ins),
         "The imported profile is in use now.",
+        "Imported",
         |profile| {
             profile.facts.clear();
             // Kept as written, one for one: no value is merged, cut or reworded.

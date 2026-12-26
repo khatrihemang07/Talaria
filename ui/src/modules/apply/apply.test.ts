@@ -425,9 +425,9 @@ describe('a job', () => {
   it('that may have gone through asks', async () => {
     const app = await at(/Support Engineer at Bluestem/);
     expect(pane().getByRole('heading', { name: 'Did it go through?' })).toBeTruthy();
-    expect(main()!.textContent?.trim()).toBe('It did');
+    expect(main()!.textContent?.trim()).toBe('It went through');
     expect(footer()).toContain('Try again');
-    await done(app, 'mark_applied', { id: 'unclear' }, 'It did');
+    await done(app, 'mark_applied', { id: 'unclear' }, 'It went through');
     await screen.findByRole('button', { name: 'Undo' });
   });
 

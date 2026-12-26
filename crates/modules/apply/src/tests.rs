@@ -1113,6 +1113,32 @@ fn an_import_waits_until_accepted_and_no_password_leaves() {
 }
 
 #[test]
+fn undo_is_offered_for_the_latest_profile_change_only_and_names_what_changed() {
+    let world = World::ready();
+    world.act(
+        "limits_save",
+        json!({"maxYears": 3, "places": [], "remote": true, "graduationYear": 2025}),
+    );
+    world.fact("Notice period", "30 days");
+    let entries = world.call("activity_page", Value::Null).unwrap()["entries"].clone();
+    let changed: Vec<(bool, String)> = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["title"] == "Profile changed")
+        .map(|e| {
+            (
+                !e["undo"].is_null(),
+                e["detail"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(changed[0], (true, "Notice period".into()));
+    assert_eq!(changed[1], (false, "Limits".into()));
+    assert!(changed[1..].iter().all(|(offered, _)| !offered));
+}
+
+#[test]
 fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
     let world = World::ready();
     world.act("import", json!({"text": IMPORT}));
