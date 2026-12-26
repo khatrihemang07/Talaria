@@ -150,7 +150,8 @@ export function browserTransport(
   }
 
   async function pair(body: { secret: string } | { code: string }) {
-    await request('/pair', body, READ_WAIT);
+    // An iPad's browser calls itself a Mac's: the touch screen tells them apart.
+    await request('/pair', { ...body, touch: navigator.maxTouchPoints > 1 }, READ_WAIT);
     authorised = true;
     removed = false;
     listen();

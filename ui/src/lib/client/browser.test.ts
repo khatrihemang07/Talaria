@@ -6,7 +6,7 @@ type Call = { url: string; body: { request?: string; method?: string; params?: u
 
 function server() {
   const calls: Call[] = [];
-  const state = { paired: true, lose: 0 };
+  const state = { paired: true, lose: 0, pairTakes: 0 };
   let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
   const settings = { theme: 'light', scene: 'follow', sidebarWidth: 232 };
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
@@ -18,6 +18,8 @@ function server() {
       if (body.secret !== 'sesame' && body.code !== '48210937') {
         return json({ code: 'validation', message: 'That is not the code on your Mac.' }, 400);
       }
+      // Over a network the cookie takes a moment to come back.
+      await new Promise((resolve) => setTimeout(resolve, state.pairTakes));
       state.paired = true;
       return json({});
     }
@@ -67,8 +69,20 @@ describe('the browser client', () => {
     });
     await transport.device();
     expect(mac.calls.filter((c) => c.url === '/pair').map((c) => c.body)).toEqual([
-      { secret: 'sesame' },
+      { secret: 'sesame', touch: false },
     ]);
+  });
+
+  it('says when its screen is touched, so an iPad is not named a Mac', async () => {
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    const mac = server();
+    mac.state.paired = false;
+    await browserTransport(mac.fetcher).pair!.code(null, '48210937');
+    expect(mac.calls.find((c) => c.url === '/pair')!.body).toEqual({
+      code: '48210937',
+      touch: true,
+    });
+    Reflect.deleteProperty(navigator, 'maxTouchPoints');
   });
 
   it('stays paired when it listens while the secret is still being used', async () => {
@@ -76,11 +90,13 @@ describe('the browser client', () => {
     window.history.replaceState(null, '', '/pair#sesame');
     const mac = server();
     mac.state.paired = false;
+    mac.state.pairTakes = 200;
     const transport = browserTransport(mac.fetcher);
     const changed = vi.fn();
     // As the app does: it asks what it is and listens for changes at once.
     const asked = transport.device();
     const stop = transport.subscribe(changed);
+    await vi.advanceTimersByTimeAsync(200);
     await expect(asked).resolves.toMatchObject({ role: 'companion', removed: false });
     await vi.advanceTimersByTimeAsync(0);
     await expect(transport.device()).resolves.toMatchObject({ role: 'companion' });
