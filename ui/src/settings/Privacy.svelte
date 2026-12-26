@@ -15,7 +15,7 @@
   {#each app.modules as m (m.id)}
     <Row name={removeRow(m.name)} help="Deletes what this module holds on the engine" quiet>
       {#snippet control()}
-        <button type="button" class="btn danger" aria-label="Remove {m.name} data" disabled={app.offline} onclick={() => app.removeData(m.id)}>Remove</button>
+        <button type="button" class="btn danger" aria-label="Remove {m.name} data" disabled={app.offline || app.locked(m.id)} onclick={() => app.removeData(m.id)}>Remove</button>
       {/snippet}
     </Row>
   {:else}

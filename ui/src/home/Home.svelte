@@ -14,6 +14,7 @@
   const anyOn = $derived(app.modules.some((m) => m.status.state !== 'off'));
   const waiting = $derived(home?.waiting ?? []);
   const clear = $derived(waiting.length === 0);
+  const locked = $derived(app.modules.filter((m) => app.isOn(m.id) && app.locked(m.id)));
   const failed = $derived(app.modules.filter((m) => m.status.state === 'failed'));
   const figures = $derived(!app.settings.figuresCollapsed && app.figureIds.length > 0);
 
@@ -117,7 +118,7 @@
             {/if}
             {#if a.undo}
               {@const undo = a.undo}
-              <button type="button" class="btn plain" disabled={app.offline} aria-label="Undo: {a.title}, {a.detail}" onclick={() => app.undoToken(undo)}>Undo</button>
+              <button type="button" class="btn plain" disabled={app.offline || (!!a.module && app.locked(a.module))} aria-label="Undo: {a.title}, {a.detail}" onclick={() => app.undoToken(undo)}>Undo</button>
             {/if}
           </div>
         {/each}
@@ -125,6 +126,10 @@
     </section>
   {/if}
 {/snippet}
+
+{#each locked as m (m.id)}
+  <div class="banner" role="status"><span class="grow"><b>{app.updateLine(m.name)}</b></span></div>
+{/each}
 
 {#each failed as m (m.id)}
   <div class="banner bad" role="alert">

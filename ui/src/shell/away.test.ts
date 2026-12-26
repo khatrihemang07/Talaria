@@ -1,0 +1,154 @@
+/** When the Mac does not answer, loses an answer or runs another version. */
+import { cleanup, screen, waitFor, within } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
+import { dialog, places, renderApp, settle, waitingList } from '../test/render';
+
+afterEach(() => vi.useRealTimers());
+
+const banner = () => screen.getByText('Your Mac is not answering.').closest('.banner')!;
+const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ').trim();
+const disabled = (name: RegExp | string) =>
+  screen.getByRole('button', { name }).hasAttribute('disabled');
+const phone = (options: FakeOptions = {}) => renderApp({ device: PHONE, ...options }, 390);
+const go = (user: Awaited<ReturnType<typeof renderApp>>['user'], place: string) =>
+  user.click(within(places()).getByRole('button', { name: new RegExp(`^${place}`) }));
+
+describe('a Mac that stops answering', () => {
+  it('says so, with Try again and Why, and turns changes off', async () => {
+    const { user, engine } = await phone();
+    engine.stop();
+    await waitFor(() => expect(banner()).toBeTruthy());
+    expect(text(banner())).toContain(
+      'Your Mac is not answering. Showing what was here less than a minute ago. Changes are off.',
+    );
+    expect(disabled('Reply: Lunch on Friday?')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Why?' }));
+    const why = dialog('Your Mac is not answering');
+    expect(text(why)).toContain('This device tried Wi-Fi and Tailscale.');
+    expect(text(why)).toContain('Talaria is not open on the Mac.');
+    await user.click(within(why).getByRole('button', { name: 'Close' }));
+
+    engine.recover();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Trying your Mac.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Your Mac is not answering.')).toBeNull());
+  });
+
+  it('still changes this device’s theme, and nothing else', async () => {
+    const { user, engine } = await phone();
+    engine.stop();
+    await waitFor(() => expect(banner()).toBeTruthy());
+    await user.click(within(places()).getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Dark mode' }));
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
+    await user.click(within(places()).getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    const panes = within(dialog('Settings'));
+    await user.click(panes.getByRole('button', { name: 'Appearance' }));
+    expect(panes.getByRole('radio', { name: 'Light' }).hasAttribute('disabled')).toBe(false);
+    expect(panes.getByRole('radio', { name: 'Dusk' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('is heard as soon as the stream goes quiet', async () => {
+    const { engine } = await phone();
+    engine.silence();
+    await waitFor(() => expect(banner()).toBeTruthy());
+  });
+
+  it('shows the saved copy on a cold start, with its age, and opens items from it', async () => {
+    const engine = fakeEngine({ device: PHONE });
+    await renderApp({}, 390, engine);
+    cleanup();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 12 * 60_000);
+    engine.drop();
+    const { user } = await renderApp({}, 390, engine);
+    expect(text(banner())).toContain('Showing what was here 12 min ago.');
+    expect(waitingList().getAllByRole('button', { name: /^Reply to/ })).toHaveLength(3);
+    await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+    const item = dialog('Lunch on Friday?');
+    expect(text(item)).toContain('Hello, this is Ada Vale.');
+    expect(within(item).getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    expect(text(item)).toContain('Changes are off until your Mac answers.');
+  });
+
+  it('has nothing to show where nothing was saved', async () => {
+    const engine = fakeEngine({ device: PHONE });
+    engine.drop();
+    await renderApp({}, 390, engine);
+    expect(screen.getByRole('heading', { name: 'Your Mac is not answering' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+});
+
+describe('a lost answer', () => {
+  it('is checked, and an unconfirmed change leaves the item where it is', async () => {
+    const { user, engine } = await phone();
+    engine.lose({
+      code: 'unconfirmed',
+      message: 'Your Mac did not confirm this. Check before trying again.',
+    });
+    await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+    await user.click(within(dialog('Lunch on Friday?')).getByRole('button', { name: 'Archive' }));
+    expect(screen.getByText('The connection dropped. Checking with your Mac.')).toBeTruthy();
+    await screen.findByText('Your Mac did not confirm this. Check before trying again.');
+    expect(screen.queryByText('Your Mac is not answering.')).toBeNull();
+    await settle();
+    await user.keyboard('{Escape}');
+    expect(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ })).toBeTruthy();
+  });
+});
+
+describe('another version on the Mac', () => {
+  const newer = { engine: { version: '0.2.0' } };
+
+  it('shows a module’s saved copy read only, on its screen and on Home', async () => {
+    const { user, engine } = await phone(newer);
+    engine.modules.find((m) => m.id === 'mail')!.contract = 'other';
+    engine.changed();
+    await screen.findByText('Update Talaria on this phone to use Mail.');
+    expect(disabled('Reply: Lunch on Friday?')).toBe(true);
+
+    await go(user, 'Mail');
+    expect(screen.getByText('Update Talaria on this phone to use Mail.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'New' }));
+    expect(screen.getByRole('menuitem', { name: 'Add a payment' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Write a mail' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /Ada Vale/ }));
+    const item = dialog('Lunch on Friday?');
+    expect(within(item).getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    expect(text(item)).toContain('Update Talaria on this phone to change this.');
+  });
+
+  it.each([
+    ['0.0.9', 'Update Talaria on your Mac to use Mail.'],
+    ['0.1.0', 'The two versions of Talaria differ. Update the older one to use Mail.'],
+  ])('says who to update when the Mac has %s', async (version, line) => {
+    await phone({ engine: { version }, contracts: { mail: 'other' } });
+    expect(screen.getByText(line)).toBeTruthy();
+  });
+
+  it('shows only the update message when the core differs', async () => {
+    await phone({ engine: { version: '0.2.0', contract: 'other' } });
+    expect(
+      screen.getByRole('heading', {
+        name: 'Update Talaria on this phone to use it with your Mac.',
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull();
+    expect(within(places()).queryByRole('button', { name: /Mail/ })).toBeNull();
+  });
+
+  it('is not checked on the engine itself', async () => {
+    await renderApp({ contracts: { mail: 'other' }, engine: { contract: 'other' } });
+    expect(screen.queryByText(/Update Talaria/)).toBeNull();
+    expect(waitingList().getAllByRole('button', { name: /^Reply to/ })).toHaveLength(3);
+  });
+});

@@ -6,14 +6,17 @@
 
 {#if app.error}
   <div class="empty" role="alert">
-    {#if app.error.code === 'unreachable'}
+    {#if app.error.code === 'unreachable' && app.remote}
+      <h2>Your Mac is not answering</h2>
+      <p>Nothing has been saved on this device yet, so there is nothing to show until it answers.</p>
+    {:else if app.error.code === 'unreachable'}
       <h2>Could not reach the engine</h2>
       <p>Your data stays on the engine, so there is nothing to show until it answers. Check that it is awake and on this network.</p>
     {:else}
       <h2>Something went wrong</h2>
       <p>{app.error.message}</p>
     {/if}
-    <button type="button" class="btn primary" onclick={() => app.retry()}>Retry</button>
+    <button type="button" class="btn primary" onclick={() => app.retry()}>{app.remote ? 'Try again' : 'Retry'}</button>
   </div>
 {:else if app.slow}
   <div role="status" aria-label="Loading">

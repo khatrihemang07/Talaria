@@ -90,3 +90,20 @@ body.is-phone .set:has(> .tile) .l {
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
+
+/* Not answering. */
+.facts.reasons li::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ctl);
+  flex: none;
+  margin-top: 9px;
+}
+.banner .grow {
+  flex-basis: 200px;
+}
+.banner .actions .btn.plain {
+  color: var(--text);
+}

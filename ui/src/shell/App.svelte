@@ -24,6 +24,7 @@
   import States from './States.svelte';
   import Tabs from './Tabs.svelte';
   import Toasts from './Toasts.svelte';
+  import Why from './Why.svelte';
 
   let { client, registry, host = false }: { client: Client; registry: UiModule[]; host?: boolean } =
     $props();
@@ -156,7 +157,15 @@
     >
       <div id="col">
         {#if ready}
-          {#if app.offline}
+          {#if app.offline && app.remote}
+            <div class="banner" role="status">
+              <span class="grow"><b>Your Mac is not answering.</b> Showing what was here {app.age}. Changes are off.</span>
+              <div class="actions">
+                <button type="button" class="btn" onclick={() => app.tryAgain()}>Try again</button>
+                <button type="button" class="btn plain" onclick={() => app.open({ kind: 'why' })}>Why?</button>
+              </div>
+            </div>
+          {:else if app.offline}
             <div class="banner" role="status">
               <span class="grow"><b>Could not reach the engine.</b> Showing what was last known, from {app.age}. Changes are off.</span>
               <button type="button" class="btn" onclick={() => app.refresh()}>Retry</button>
@@ -167,6 +176,11 @@
           {/if}
           {#if app.noEngine}
             <NoEngine />
+          {:else if app.outdated}
+            <div class="empty">
+              <h2>{app.updateLine('it with your Mac')}</h2>
+              <p>The two no longer speak the same way, so nothing can be shown until then.</p>
+            </div>
           {:else if active}
             <ModuleScreen id={app.screen} />
           {:else}
@@ -193,6 +207,8 @@
     <Menu {layer} />
   {:else if layer.kind === 'confirm'}
     <Confirm {layer} />
+  {:else if layer.kind === 'why'}
+    <Why {layer} />
   {:else if layer.kind === 'adddevice'}
     <AddDevice {layer} />
   {:else}

@@ -87,7 +87,13 @@ export class ModalController {
       ? { list: 'form', keys: [key], at: 0 }
       : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
-    if (!this.view(key)) return;
+    if (!this.view(key)) {
+      // Said only where the item could not be read: the screen may still list it.
+      if (this.app.locked(ref.module)) {
+        this.app.toasts.show(this.app.updateLine(this.app.nameOf(ref.module)));
+      } else if (this.app.offline) this.app.toasts.show('That is not in the saved copy.');
+      return;
+    }
     this.queue = queue;
     this.problem = null;
     const row = rowFor(key, queue.list);
@@ -197,6 +203,10 @@ export class ModalController {
     }
 
     const { module } = refOf(key);
+    if (this.app.locked(module)) {
+      this.app.toasts.show(this.app.updateLine(this.app.nameOf(module)));
+      return;
+    }
     const inModal = this.key === key;
     const before = this.queue;
     const index = before?.keys.indexOf(key) ?? -1;

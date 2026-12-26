@@ -2,6 +2,7 @@ import { getContext, setContext, tick } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { moved, ordered } from '../home/figure-order';
 import type {
+  Api,
   CoreSettings,
   EngineInfo,
   HomeView,
@@ -10,6 +11,7 @@ import type {
   SettingValue,
   UndoToken,
 } from '../lib/client/bindings';
+import { CONTRACT } from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
 import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
@@ -18,6 +20,7 @@ import { localNow } from './dates';
 import { DevicesController } from './devices.svelte';
 import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
+import { updateLine } from './outdated';
 import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
@@ -30,6 +33,7 @@ export type Layer = { id: number; back: HTMLElement | null; returnFocus?: () => 
   | { kind: 'confirm'; title: string; text: string; yes: string; run: () => void }
   | { kind: 'shortcuts' }
   | { kind: 'adddevice' }
+  | { kind: 'why' }
 );
 type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back'> : never) : never;
 
@@ -50,6 +54,21 @@ const UNKNOWN: DeviceInfo = {
   removed: false,
   canPair: false,
 };
+
+/** Reads one answer, from the engine or from the saved copy. */
+type Read = <M extends keyof Api>(method: M, params: Api[M]['params']) => Promise<Api[M]['result']>;
+
+/** Everything one reading brings back. */
+type Reading = {
+  engine: EngineInfo;
+  modules: ModuleInfo[];
+  settings: CoreSettings;
+  home: HomeView | null;
+  data: Record<string, unknown>;
+  broken: Record<string, string>;
+};
+
+const CHECKING = 'The connection dropped. Checking with your Mac.';
 
 const DEFAULTS: CoreSettings = {
   theme: 'system',
@@ -168,7 +187,23 @@ export class App {
       this.slow = true;
     }, SKELETON_AFTER);
     void this.refresh().finally(() => clearTimeout(timer));
-    return this.client.subscribe(() => void this.refresh());
+    const stops = [
+      this.client.subscribe(() => void this.refresh()),
+      this.client.onChecking(() => {
+        this.toasts.show(CHECKING);
+        // Asking again takes up to half a minute.
+        this.toasts.hold(35_000);
+      }),
+      // Silence means not answering, until a read says otherwise.
+      this.client.onSilence(() => {
+        this.clock = Date.now();
+        if (this.engine) this.offline = true;
+        void this.refresh();
+      }),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
   }
 
   async retry() {
@@ -217,58 +252,108 @@ export class App {
       this.pairFailed = this.client.pairError() ?? this.pairFailed;
       this.#became(device);
       if (device.role === 'none') return await this.#unconnected(turn);
-      const engine = await this.client.call('engine_info', null);
-      // With no engine there are no modules to ask: only this device's own settings.
-      const none = engine.status.state === 'no_engine';
-      const [modules, settings, home] = await Promise.all([
-        none ? [] : this.client.call('modules_list', null),
-        this.client.call('settings_get', null),
-        none ? null : this.client.call('home', null),
-      ]);
-      const data: Record<string, unknown> = {};
-      const broken: Record<string, string> = {};
-      await Promise.all(
-        modules
-          .filter((m) => m.status.state === 'on')
-          .map(async (m) => {
-            const ui = this.ui(m.id);
-            if (!ui) return;
-            try {
-              data[m.id] = await ui.load((name, input = null) =>
-                this.client.call('module_query', { module: m.id, name, input }),
-              );
-            } catch (error) {
-              if (error instanceof ApiError && error.code === 'unreachable') throw error;
-              broken[m.id] = messageOf(error);
-            }
-          }),
-      );
+      const live: Read = (method, params) => this.client.call(method, params);
+      const got = await this.#gather(device, live);
       if (turn !== this.#refreshing) return this.#latest;
       this.#applyAlongside();
-      this.engine = engine;
-      this.modules = modules;
       // A setting being saved right now is newer than what was read.
-      if (writing === this.#writing) this.settings = settings;
-      this.home = home;
-      this.data = data;
-      this.broken = broken;
+      this.#show(got, writing === this.#writing);
       this.offline = false;
       this.lastRead = this.clock = Date.now();
-      this.error = null;
-      this.loading = false;
       if (this.devices.watched) void this.devices.load();
-      if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
       // The device has just learnt it is not paired: ask it what it is now.
       if (!again && (error as ApiError).code === 'not_paired') return this.#read(turn, true);
       this.#applyAlongside();
-      // Keep what was last known, read-only; only a first load has nothing to show.
+      // Keep what was last known, read-only; a first load may still have the saved copy.
       this.clock = Date.now();
       if (this.engine) this.offline = true;
-      else this.error = error as ApiError;
+      else if (!(await this.#showSaved(turn, error))) this.error = error as ApiError;
       this.loading = false;
     }
+  }
+
+  #show(got: Reading, settings: boolean) {
+    this.engine = got.engine;
+    this.modules = got.modules;
+    if (settings) this.settings = got.settings;
+    this.home = got.home;
+    this.data = got.data;
+    this.broken = got.broken;
+    this.error = null;
+    this.loading = false;
+    if (this.screen !== 'home' && !this.places.includes(this.screen)) this.screen = 'home';
+  }
+
+  /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
+  async #showSaved(turn: number, error: unknown): Promise<boolean> {
+    if (!this.remote || (error as ApiError).code !== 'unreachable') return false;
+    let oldest = Date.now();
+    const read: Read = async (method, params) => {
+      const found = await this.client.saved(method, params);
+      if (!found) throw new ApiError('unreachable', 'Could not reach your Mac.');
+      oldest = Math.min(oldest, found.at);
+      return found.value;
+    };
+    try {
+      const got = await this.#gather(this.device, read, true);
+      if (turn !== this.#refreshing) return true;
+      this.#show(got, true);
+      this.offline = true;
+      this.lastRead = oldest;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Read the engine and its modules. A module this device does not understand is read from the
+   * saved copy, and another core contract stops at the first answer.
+   */
+  async #gather(device: DeviceInfo, read: Read, fromSaved = false): Promise<Reading> {
+    const engine = await read('engine_info', null);
+    const remote = device.role === 'companion';
+    if (remote && engine.contract !== CONTRACT) {
+      const settings = await read('settings_get', null).catch(() => this.settings);
+      return { engine, modules: [], settings, home: null, data: {}, broken: {} };
+    }
+    // With no engine there are no modules to ask: only this device's own settings.
+    const none = engine.status.state === 'no_engine';
+    const [modules, settings, home] = await Promise.all([
+      none ? [] : read('modules_list', null),
+      read('settings_get', null),
+      none ? null : read('home', null),
+    ]);
+    const data: Record<string, unknown> = {};
+    const broken: Record<string, string> = {};
+    const saved: Read = async (method, params) => {
+      const found = await this.client.saved(method, params);
+      if (!found) throw new ApiError('unreachable', 'Could not reach your Mac.');
+      return found.value;
+    };
+    await Promise.all(
+      modules
+        .filter((m) => m.status.state === 'on')
+        .map(async (m) => {
+          const ui = this.ui(m.id);
+          if (!ui) return;
+          const differs = remote && m.contract !== ui.contract;
+          const from = differs ? saved : read;
+          try {
+            data[m.id] = await ui.load((name, input = null) =>
+              from('module_query', { module: m.id, name, input }),
+            );
+          } catch (error) {
+            const missing = error instanceof ApiError && error.code === 'unreachable';
+            if (missing && !differs && !fromSaved) throw error;
+            // Nothing saved for it: its screen says so by being empty.
+            if (!missing && !differs) broken[m.id] = messageOf(error);
+          }
+        }),
+    );
+    return { engine, modules, settings, home, data, broken };
   }
 
   /** Connected to nothing: only what belongs to this device can be read. */
@@ -288,6 +373,23 @@ export class App {
   }
 
   /* ---------- this device ---------- */
+
+  /** The Mac speaks another core contract, so only the update message can be shown. */
+  get outdated(): boolean {
+    return this.remote && !!this.engine && this.engine.contract !== CONTRACT;
+  }
+  /** A module this device does not understand: its saved copy is read only. */
+  locked(id: string): boolean {
+    const info = this.info(id);
+    return this.remote && !!info && info.contract !== this.ui(id)?.contract;
+  }
+  updateLine(what: string): string {
+    return updateLine(this.engine?.version ?? __VERSION__, __VERSION__, this.noun, what);
+  }
+  tryAgain() {
+    this.toasts.show('Trying your Mac.');
+    void this.refresh();
+  }
 
   get offlineReason(): string {
     return this.remote ? 'Changes are off until your Mac answers.' : OFFLINE_REASON;
@@ -366,7 +468,9 @@ export class App {
   }
   get newItems(): { module: string; id: string; label: string }[] {
     return this.active.flatMap((m) =>
-      this.isOn(m.id) ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n })) : [],
+      this.isOn(m.id) && !this.locked(m.id)
+        ? (this.ui(m.id)?.newItems ?? []).map((n) => ({ module: m.id, ...n }))
+        : [],
     );
   }
   moduleData(id: string): unknown {
@@ -435,9 +539,12 @@ export class App {
     }
     try {
       await change();
+      if (this.toasts.current?.message === CHECKING) this.toasts.dismiss();
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unreachable') this.offline = true;
+      // It may or may not have happened: read what is there now.
+      if (error instanceof ApiError && error.code === 'unconfirmed') void this.refresh();
       if (!handled?.(error)) this.toasts.show(messageOf(error));
       return false;
     }
@@ -455,6 +562,12 @@ export class App {
   async set(patch: Partial<CoreSettings>): Promise<boolean> {
     const before = this.settings;
     const writing = ++this.#writing;
+    // The theme of a device that is not the engine is its own, whether or not the Mac answers.
+    if (this.device.role !== 'engine' && Object.keys(patch).join() === 'theme') {
+      this.settings = { ...before, ...patch };
+      await this.client.call('settings_set', { patch }).catch(() => {});
+      return true;
+    }
     if (!this.offline) this.settings = { ...before, ...patch };
     const ok = await this.attempt(async () => {
       const saved = await this.client.call('settings_set', { patch });

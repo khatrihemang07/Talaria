@@ -44,7 +44,7 @@
         class="btn act"
         class:primary={action.primary}
         aria-label={action.label}
-        disabled={app.offline}
+        disabled={app.offline || app.locked(item.module)}
         onclick={(e) => {
           e.stopPropagation();
           action.run();

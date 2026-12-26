@@ -11,12 +11,20 @@
   );
   const ui = $derived(app.ui(id));
   const retrying = $derived(app.retrying.includes(id));
+  const locked = $derived(app.locked(id));
   const view = $derived(
     ui && !failed ? ui.list(app.moduleData(id), app.filters[id] ?? '') : null,
   );
 </script>
 
-{#if failed}
+{#if locked}
+  <div class="banner" role="status">
+    <span class="grow"><b>{app.updateLine(app.nameOf(id))}</b> {app.data[id] ? 'This is what was here before the update; changes are off.' : `${app.nameOf(id)} keeps working on your Mac, and everything else works here.`}</span>
+  </div>
+{/if}
+{#if locked && !(ui && app.data[id])}
+  <!-- Nothing saved to show beneath the message. -->
+{:else if failed}
   <div class="empty" role="alert">
     <h2>{app.nameOf(id)} is not working</h2>
     <p>{failed}</p>
