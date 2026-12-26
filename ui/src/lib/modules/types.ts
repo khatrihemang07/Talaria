@@ -135,10 +135,16 @@ export type BodyHost = {
   onEngine: boolean;
   /** Take back what an action with `undoAs` did, while it can be. */
   undo(name: string): (() => void) | null;
-  /** Ask this item's module something. */
-  query(name: string, input: unknown): Promise<unknown>;
-  /** A change that says nothing, such as fetching a file. */
-  act(name: string, input: unknown): Promise<void>;
+  /**
+   * This item's module, to go on asking while something takes its time, such as fetching a file,
+   * even once another item is shown. `act` is for changes that say nothing.
+   */
+  module(): {
+    query(name: string, input: unknown): Promise<unknown>;
+    act(name: string, input: unknown): Promise<void>;
+  };
+  /** This device is a phone's app. */
+  android: boolean;
 };
 
 export type ItemView = {

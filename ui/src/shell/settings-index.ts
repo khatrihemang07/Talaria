@@ -57,6 +57,9 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
         ['modules', 'Modules'] as const,
         ...app.modules.flatMap((m) => [
           [`module:${m.id}`, moduleRow(m.name)] as const,
+          ...(m.id === 'mail' && m.status.state !== 'off'
+            ? [[`module:${m.id}`, SETTING.google] as const]
+            : []),
           // A module that is off shows only its switch and its data.
           ...(m.status.state === 'off' ? [] : m.settings).map(
             (s) => [`module:${m.id}`, s.label] as const,

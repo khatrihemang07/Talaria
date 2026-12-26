@@ -148,3 +148,26 @@
     min-height: 44px;
   }
 }
+.google {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.google .steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 20px;
+}
+.google .steps a {
+  color: var(--at);
+  text-decoration: underline;
+}
+@media (hover: none), (pointer: coarse) {
+  .google .btn,
+  .files .btn,
+  .delivery .btn,
+  .draft .ask .btn {
+    min-height: 44px;
+  }
+}
