@@ -1,4 +1,4 @@
-// Builds production and fails if anything of the Sandbox is in it.
+// Builds production and fails if anything of the Sandbox is in it, or a real module's screens are not.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,10 @@ const MARKERS = [
   'Why it matches',
   'Use for new applications',
 ];
+
+// Words only a real module's own screens hold. Without them the engine would offer a module that
+// shows nothing. Each module in src/modules/real.ts has one here.
+const REAL = { mail: 'What should it say?' };
 
 execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: ui, stdio: 'inherit' });
 
@@ -32,4 +36,20 @@ if (found.length) {
   console.error(`Sandbox content in the production build:\n${found.join('\n')}`);
   process.exit(1);
 }
-console.log('check-production: ok');
+const scripts = files(join(ui, 'dist'))
+  .filter((path) => path.endsWith('.js'))
+  .map((path) => readFileSync(path, 'utf8'))
+  .join('\n');
+const listed = readFileSync(join(ui, 'src/modules/real.ts'), 'utf8').match(
+  /real: UiModule\[\] = \[([^\]]*)\]/,
+)[1];
+const modules = listed
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean);
+const missing = modules.filter((id) => !REAL[id] || !scripts.includes(REAL[id]));
+if (missing.length) {
+  console.error(`No screens in the production build for: ${missing.join(', ')}`);
+  process.exit(1);
+}
+console.log(`check-production: ok, with ${modules.join(', ')}`);
