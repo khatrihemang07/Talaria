@@ -55,7 +55,7 @@ APKS := src-tauri/gen/android/app/build/outputs/apk
 MAC_SIGN := set -e; env="$$(./scripts/signing-env.sh mac)"; eval "$$env"
 ANDROID_ENV := set -a; . ./.env.local; set +a
 
-.PHONY: dev sandbox build build-sandbox android android-sandbox android-install-sandbox setup-signing icons
+.PHONY: dev sandbox build build-sandbox android android-sandbox test-android android-install-sandbox setup-signing icons
 
 dev: ## Run the Mac app with hot reload (real data)
 	$(RUN) cargo tauri dev
@@ -72,6 +72,7 @@ build-sandbox: ## Signed Mac release Sandbox .app and .dmg
 android: ## Signed arm64 release APK (build only)
 	@set -e; $(ANDROID_ENV); unset TALARIA_ANDROID_SANDBOX; env="$$(./scripts/signing-env.sh android)"; eval "$$env"; \
 	$(RUN) cargo tauri android build --target aarch64 --apk; \
+	./scripts/check-no-test-hook.sh $(APKS)/universal/release/app-universal-release.apk; \
 	mkdir -p $(APK_OUT); cp $(APKS)/universal/release/app-universal-release.apk $(APK_OUT)/Talaria-android-arm64.apk; \
 	echo "Built $(APK_OUT)/Talaria-android-arm64.apk"
 
@@ -81,6 +82,10 @@ android-sandbox: ## Debug Sandbox APK (build only)
 		--config src-tauri/tauri.sandbox-android.conf.json; \
 	mkdir -p $(APK_OUT); cp $(APKS)/universal/debug/app-universal-debug.apk $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk; \
 	echo "Built $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk"
+
+test-android: ## Kotlin unit tests (needs one Android build first, for the generated Gradle files)
+	@set -e; $(ANDROID_ENV); export TALARIA_ANDROID_SANDBOX=1; \
+	$(RUN) ./src-tauri/gen/android/gradlew -p src-tauri/gen/android :app:testUniversalDebugUnitTest
 
 android-install-sandbox: ## Install the Sandbox APK on the connected phone (updates only the Sandbox)
 	$(RUN) adb install -r $(APK_OUT)/Talaria-Sandbox-android-arm64-debug.apk
