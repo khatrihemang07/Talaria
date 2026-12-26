@@ -8,7 +8,10 @@
 .group > .conn + .conn {
   border-top: 1px solid var(--line);
 }
-/* The buttons go under the words where the two cannot share a line. */
+/*
+ * The buttons go under the words where the two cannot share a line. The words' width is in ems, so
+ * large text moves the buttons down instead of squeezing an address.
+ */
 .ch {
   display: flex;
   flex-wrap: wrap;
@@ -16,13 +19,13 @@
   gap: 8px 12px;
 }
 .ch > .l {
-  flex: 1 1 200px;
+  flex: 1 1 22em;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ch > .actions {
-  justify-content: flex-end;
-  margin-left: auto;
+/* A disabled quiet button stays quiet. */
+.ch .btn.plain:disabled {
+  background: none;
 }
 .mark-default {
   font-size: 13px;
@@ -117,10 +120,6 @@ body.is-phone .pm .set:not(.col):not(.mrow) .l {
 }
 body.is-phone .pm select.field {
   flex-basis: 100%;
-}
-body.is-phone .ch > .actions {
-  justify-content: flex-start;
-  margin-left: 0;
 }
 /* A module waiting for AI: the way there, on its own line under the words. */
 .mrow:has(> .need) {

@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import type { AiTool } from '../lib/client/bindings';
   import Segmented from '../lib/design/Segmented.svelte';
-  import { type AiField, nameIn, TOOL_NAMES } from '../shell/ai.svelte';
+  import { type AiField, TOOL_NAMES } from '../shell/ai.svelte';
   import { useApp } from '../shell/store.svelte';
 
   let {
@@ -44,7 +44,10 @@
     const id = await ai.save();
     if (id) return onsaved(id);
     await tick();
-    element?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const wrong = element?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    wrong?.focus({ preventScroll: true });
+    // With its label, which focusing alone can leave under the header.
+    wrong?.parentElement?.scrollIntoView({ block: 'nearest' });
   }
 </script>
 
@@ -64,13 +67,13 @@
   {/if}
   <div>
     <label class="label" for="ai-name">Name</label>
-    <input class="field" id="ai-name" autocomplete="off" enterkeyhint="next" aria-invalid={form.errors.name ? true : undefined} aria-describedby={form.errors.name ? 'ai-name-err' : undefined} value={nameIn(form)} oninput={(e) => { form.name = e.currentTarget.value; form.named = true; clear('name'); }} />
+    <input class="field" id="ai-name" autocomplete="off" enterkeyhint="next" aria-invalid={form.errors.name ? true : undefined} aria-describedby={form.errors.name ? 'ai-name-err' : undefined} value={ai.nameIn(form)} oninput={(e) => { form.name = e.currentTarget.value; form.named = true; clear('name'); }} />
     {@render error('name')}
   </div>
   {#if form.kind === 'endpoint'}
     <div>
       <label class="label" for="ai-address">Endpoint address</label>
-      <input class="field" id="ai-address" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="next" placeholder="https://example.com/v1" aria-invalid={form.errors.address ? true : undefined} aria-describedby={form.errors.address ? 'ai-address-err' : undefined} value={form.address} oninput={(e) => { form.address = e.currentTarget.value; clear('address'); }} onchange={() => ai.askModels()} />
+      <input class="field" id="ai-address" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="next" placeholder="https://example.com/v1" aria-invalid={form.errors.address ? true : undefined} aria-describedby={form.errors.address ? 'ai-address-err' : undefined} value={form.address} oninput={(e) => { form.address = e.currentTarget.value; clear('address'); clear('key'); }} onchange={() => ai.askModels()} />
       {@render error('address')}
     </div>
     <div>
@@ -115,8 +118,8 @@
     {/if}
   {/if}
   <div class="actions">
-    <button type="submit" class="btn primary" disabled={app.offline} aria-disabled={ai.saving || undefined}>
-      {#if ai.saving}<span class="spin" aria-hidden="true"></span>{/if}
+    <button type="submit" class="btn primary" disabled={app.offline} aria-disabled={form.saving || undefined}>
+      {#if form.saving}<span class="spin" aria-hidden="true"></span>{/if}
       {form.id ? 'Save and test' : 'Add and test'}
     </button>
     <button type="button" class="btn" onclick={oncancel}>Cancel</button>

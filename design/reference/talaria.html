@@ -366,10 +366,17 @@ select.field{width:auto;max-width:220px;flex:none}
 .tods button[aria-checked="true"]{background:var(--sel);box-shadow:inset 0 0 0 2px var(--accent)}
 .tods svg{display:block;width:100%;height:56px;fill:none;stroke:none;border-radius:8px;margin-bottom:4px}
 .conn{padding:12px 0;display:flex;flex-direction:column;gap:8px}
-.ch{display:flex;align-items:center;gap:12px}
-.ch>.l{flex:1;min-width:0}
-.ch>.actions{flex:none;justify-content:flex-end;flex-wrap:nowrap}
-.set.pm select.field{width:190px}
+.ch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ch>.l{flex:1 1 22em;min-width:0;overflow-wrap:anywhere}
+.set.pm{flex-wrap:wrap;row-gap:6px}
+.set.pm .l{flex:999 1 8em}
+.set.pm .saved{order:1}
+.set.pm select.field{order:2;flex:1 1 13em;min-width:0;max-width:100%}
+.check{display:flex;align-items:center;gap:10px;min-height:32px}
+.check input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.form small{display:block;font-size:13px;color:var(--text2);margin-top:6px}
+.form .seg{flex-wrap:wrap}
+.form .apart{margin-left:auto}
 .mark-default{font-size:13px;font-weight:650;color:var(--at);margin-left:8px}
 .keys{display:flex;justify-content:space-between;gap:16px;min-height:36px;align-items:center}
 #tabs{display:none}
@@ -451,11 +458,8 @@ body.is-phone .set{flex-wrap:wrap}
 body.is-phone .set:not(.col):not(.mrow) .l{min-width:140px}
 body.is-phone .mrow{flex-wrap:nowrap;position:relative;gap:8px}
 body.is-phone .mrow .saved{position:absolute;right:0;top:0}
-body.is-phone .set.pm{flex-wrap:nowrap;gap:8px}
-body.is-phone .set.pm:not(.col):not(.mrow) .l{min-width:0}
-body.is-phone .set.pm select.field{width:146px}
-body.is-phone .set.pm .saved{width:38px}
-body.is-phone .ch>.actions{flex-direction:column;align-items:flex-end}
+body.is-phone .set.pm:not(.col):not(.mrow) .l{min-width:120px}
+body.is-phone .set.pm select.field{flex-basis:100%}
 .push{animation:push .24s var(--ease)}
 @keyframes push{from{transform:translateX(100%)}}
 body.is-still *,body.is-still *::before,body.is-still *::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:0s!important}
@@ -555,7 +559,7 @@ var S = {
   side:{w:null, mini:false}, figs:{order:['mail','apply','money','resume'], hidden:{}, collapsed:false, edit:false},
   mail:{account:'sam@example.com', freq:'15 minutes', drafting:true, tone:'Neutral', notify:'People only', signature:'Sam', login:true},
   prefs:{login:true, clock:'24-hour', week:'Monday', companions:true, crash:false, role:'Product engineering, remote or hybrid', limit:D.budget.limit, resume:'Product engineering'},
-  ai:{module:{mail:'default', apply:'default', money:'default', resume:'default'}, adding:false, form:{kind:'Endpoint', name:'', detail:''}, errors:{}}
+  ai:{module:{mail:'default', apply:'default', money:'default', resume:'default'}, found:[['Codex','Signed in'], ['Command Code','Not signed in']], form:null, errors:{}}
 };
 function load(){
   try{
@@ -1652,53 +1656,114 @@ function testConn(c){
     if(layer.settings) drawSettings();
   }, 1200);
 }
+function testName(c){ return c.status === 'Testing' ? 'Testing' : c.status === 'Failed' ? 'Retry' : 'Test'; }
 function connActions(c, busy, conns){
   return h('div.actions', null,
-        h('button.btn', {disabled:busy, 'data-f':'test-' + c.id, onclick:function(){ testConn(c); }}, busy && h('span.spin'), busy ? 'Testing' : c.status === 'Failed' ? 'Retry' : 'Test'),
-        !c.isDefault && h('button.btn', {text:'Make default', 'data-f':'def-' + c.id, onclick:function(){
+        h('button.btn', {disabled:busy, 'data-f':'test-' + c.id, 'aria-label':testName(c) + ' ' + c.name, onclick:function(){ testConn(c); }}, busy && h('span.spin'), testName(c)),
+        !c.isDefault && h('button.btn', {text:'Make default', 'data-f':'def-' + c.id, 'aria-label':'Make default: ' + c.name, onclick:function(){
           var was = conns.filter(function(x){ return x.isDefault; })[0];
           conns.forEach(function(x){ x.isDefault = x === c; }); change();
-          toast(c.name + ' is now the default.', function(){ conns.forEach(function(x){ x.isDefault = x === was; }); if(layer.settings) drawSettings(); });
-        }}));
+          toast(c.name + ' is now the default.', function(){ conns.forEach(function(x){ x.isDefault = x === was; }); if(layer.settings){ drawSettings(); focusF('test-' + c.id); } });
+          focusF('test-' + c.id);
+        }}),
+        h('button.btn.plain', {text:'Edit', 'data-f':'edit-' + c.id, 'aria-label':'Edit ' + c.name, onclick:function(){ openConn(c); }}));
+}
+function focusF(f){ var e = layer.settings && layer.settings.node.querySelector('[data-f="' + f + '"]'); if(e) e.focus(); }
+function isTool(c){ return c.kind === 'Local command'; }
+/* The tool is not said again under a name that already says it. */
+function connLine(c){
+  if(!isTool(c)) return c.kind + ': ' + c.detail;
+  var tool = {claude:'Claude', codex:'Codex', cmd:'Command Code'}[c.detail] || c.detail;
+  var t = [c.name.toLowerCase().indexOf(tool.toLowerCase()) < 0 && tool, c.token && 'different account', c.model && 'model ' + c.model].filter(Boolean).join(', ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function freeName(tool){
+  var names = D.connections.map(function(c){ return c.name.toLowerCase(); }), name = tool;
+  for(var n = 2; names.indexOf(name.toLowerCase()) >= 0; n++) name = tool + ' ' + n;
+  return name;
+}
+function blankForm(c){
+  return {id:c && c.id, kind:c && isTool(c) ? 'Local command' : 'Endpoint', tool:c && isTool(c) ? {claude:'Claude', codex:'Codex', cmd:'Command Code'}[c.detail] : 'Claude',
+    name:c ? c.name : '', address:c && !isTool(c) ? c.detail : '', key:'', model:c && c.model || '', account:!!(c && c.token), token:c && c.token || ''};
+}
+/* A form partly filled is not dropped without asking. */
+function openConn(c){
+  var A = S.ai, go = function(){ A.form = blankForm(c); A.opened = JSON.stringify(A.form); A.errors = {}; drawSettings(); focusF('n-name'); };
+  if(A.form && JSON.stringify(A.form) !== A.opened) confirmBox('Discard what you typed?', A.form.id ? 'Your changes to ' + find(D.connections, A.form.id).name + ' are not saved.' : 'The new connection is not saved yet.', 'Discard', go);
+  else go();
+}
+function removeConn(c){
+  var conns = D.connections, others = conns.filter(function(x){ return x !== c; });
+  confirmBox('Remove ' + c.name + '?', (c.isDefault && others[0] ? others[0].name + ' becomes the default. ' : '') + 'Modules using it go back to the default.', 'Remove', function(){
+    conns.splice(conns.indexOf(c), 1);
+    if(c.isDefault && conns[0]) conns[0].isDefault = true;
+    Object.keys(S.ai.module).forEach(function(m){ if(S.ai.module[m] === c.id) S.ai.module[m] = 'default'; });
+    S.ai.form = null; drawSettings(); toast(c.name + ' removed.' + (c.isDefault && conns[0] ? ' ' + conns[0].name + ' is now the default.' : ''));
+    focusF(conns[0] ? 'test-' + conns[0].id : 'addconn');
+  });
+}
+function connForm(){
+  var A = S.ai, F = A.form, E = A.errors, local = F.kind === 'Local command', old = F.id && find(D.connections, F.id);
+  var inp = function(k, label, ph, help, type){
+    return h('div', null, h('label.label', {for:'n-' + k, text:label}),
+      h('input.field', {id:'n-' + k, 'data-f':'n-' + k, type:type, value:k === 'name' && local && !F.name ? freeName(F.tool) : F[k], placeholder:ph, 'aria-invalid':E[k] ? 'true' : null, oninput:function(e){ F[k] = e.target.value; }}),
+      E[k] && h('div.err', {role:'alert', text:E[k]}), help && h('small', {text:help}));
+  };
+  var account = h('label.check', null, h('input', {type:'checkbox', checked:F.account, onchange:function(e){ F.account = e.target.checked; drawSettings(); }}), 'Use a different account');
+  function save(){
+    var er = A.errors = {}, name = F.name.trim() || (local ? freeName(F.tool) : '');
+    if(!name) er.name = 'Give this connection a name.';
+    if(!local && !/^https?:\/\/[^\s\/]+(\/\S*)?$/.test(F.address.trim())) er.address = 'Enter a full address starting with http:// or https://';
+    if(!local && !F.model.trim()) er.model = 'Enter the model to ask.';
+    if(local && F.tool === 'Claude' && F.account && !F.token.trim()) er.token = 'Enter where the token file is.';
+    var bad = ['name','address','model','token'].filter(function(k){ return er[k]; })[0];
+    if(bad){ drawSettings(); focusF('n-' + bad); var el = layer.settings.node.querySelector('#n-' + bad); if(el) el.parentNode.scrollIntoView({block:'nearest'}); return; }
+    var c = old || {id:'c' + Date.now(), isDefault:!D.connections.length};
+    c.name = name; c.kind = local ? 'Local command' : 'OpenAI-compatible endpoint';
+    c.detail = local ? {Claude:'claude', Codex:'codex', 'Command Code':'cmd'}[F.tool] : F.address.trim();
+    c.model = F.model.trim(); c.token = local && F.tool === 'Claude' && F.account ? F.token.trim() : '';
+    if(!old) D.connections.push(c);
+    A.form = null; testConn(c); focusF((old ? 'edit-' : 'test-') + c.id);
+  }
+  return h('div.form', null,
+    seg('Kind', ['Endpoint','Local command'], F.kind, function(v){ F.kind = v; A.errors = {}; drawSettings(); }, 'Add connection'),
+    local && h('div', null, h('span.label', {text:'Tool', 'aria-hidden':'true'}), seg('Tool', ['Claude','Codex','Command Code'], F.tool, function(v){ F.tool = v; drawSettings(); }, 'Add connection')),
+    inp('name', 'Name'),
+    !local && inp('address', 'Endpoint address', 'https://example.com/v1'),
+    !local && inp('key', 'API key', old ? 'A key is saved' : '', old && 'Leave it empty to keep the saved key.', 'password'),
+    inp('model', 'Model', local ? 'The tool\u2019s own choice' : ''),
+    local && F.tool === 'Claude' && account,
+    local && F.tool === 'Claude' && F.account && inp('token', 'Token file', '~/.config/claude/token', 'Talaria keeps only where the file is, never what is in it.'),
+    h('div.actions', null,
+      h('button.btn.primary', {text:old ? 'Save and test' : 'Add and test', onclick:save}),
+      h('button.btn', {text:'Cancel', onclick:function(){ var f = old ? 'edit-' + old.id : 'addconn'; A.form = null; A.errors = {}; drawSettings(); focusF(f); }}),
+      old && h('button.btn.danger.apart', {text:'Remove', 'aria-label':'Remove ' + old.name, onclick:function(){ removeConn(old); }})));
 }
 function aiPane(){
   var conns = D.connections, A = S.ai;
-  var cards = conns.map(function(c){
-    var busy = c.status === 'Testing';
-    return h('div.conn', null,
-      h('div.ch', null, h('div.l', null, h('h3', null, c.name, c.isDefault && h('span.mark-default', {text:'Default'})), h('div.sub', {text:c.kind + ': ' + c.detail, style:'overflow-wrap:anywhere'})),
-      connActions(c, busy, conns)),
-      h('div', {'aria-live':'polite'},
-        c.status === 'Failed' ? h('div.err', {text:'Could not connect. Nothing is answering at ' + c.detail + '. Check that the server is running, then retry.'})
-        : h('div' + (c.status === 'Working' ? '.okt' : '.sub'), {text:busy ? 'Testing the connection' : c.status})));
+  var found = A.found.map(function(f){
+    return row(f[0], f[1], h('button.btn', {text:'Add', 'aria-label':'Add ' + f[0], onclick:function(){
+      var c = {id:'c' + Date.now(), name:freeName(f[0]), kind:'Local command', detail:{Claude:'claude', Codex:'codex', 'Command Code':'cmd'}[f[0]], isDefault:!conns.length};
+      A.found = A.found.filter(function(x){ return x !== f; }); conns.push(c); testConn(c); focusF('test-' + c.id);
+    }}), false, true);
   });
-  var form = null;
-  if(A.adding){
-    var F = A.form, E = A.errors, local = F.kind === 'Local command';
-    var inp = function(k, label, ph){
-      return h('div', null, h('label.label', {for:'n-' + k, text:label}),
-        h('input.field', {id:'n-' + k, 'data-f':'n-' + k, value:F[k], placeholder:ph, 'aria-invalid':E[k] ? 'true' : null, oninput:function(e){ F[k] = e.target.value; }}),
-        E[k] && h('div.err', {role:'alert', text:E[k]}));
-    };
-    form = h('div.form', null,
-      seg('Kind', ['Endpoint','Local command'], F.kind, function(v){ F.kind = v; A.errors = {}; }, 'Add connection'),
-      inp('name','Name', 'Work laptop'), inp('detail', local ? 'Command' : 'Endpoint address', local ? 'claude' : 'https://example.com/v1'),
-      h('div.actions', null,
-        h('button.btn.primary', {text:'Add and test', onclick:function(){
-          var er = A.errors = {};
-          if(!F.name.trim()) er.name = 'Give this connection a name.';
-          if(local ? !/^[\w.\/~-]+( .*)?$/.test(F.detail.trim()) : !/^https?:\/\/[^\s\/]+(\/\S*)?$/.test(F.detail.trim()))
-            er.detail = local ? 'Enter a command, such as claude.' : 'Enter a full address starting with http:// or https://';
-          if(er.name || er.detail){ drawSettings(); var bad = document.getElementById('n-' + (er.name ? 'name' : 'detail')); if(bad) bad.focus(); return; }
-          var c = {id:'c' + Date.now(), name:F.name.trim(), kind:local ? 'Local command' : 'OpenAI-compatible endpoint', detail:F.detail.trim(), status:'Not tested', isDefault:false};
-          conns.push(c); A.adding = false; A.form = {kind:'Endpoint', name:'', detail:''}; testConn(c);
-        }}),
-        h('button.btn', {text:'Cancel', onclick:function(){ A.adding = false; A.errors = {}; drawSettings(); }})));
-  }
+  var cards = conns.map(function(c){
+    if(A.form && A.form.id === c.id) return h('div.conn', null, connForm());
+    var busy = c.status === 'Testing', line = connLine(c);
+    return h('div.conn', null,
+      h('div.ch', null, h('div.l', null, h('h3', null, c.name, c.isDefault && h('span.mark-default', {text:'Default'})), line && h('div.sub', {text:line}),
+        h('div', {'aria-live':'polite'},
+          c.status === 'Failed' ? h('div.err', {text:'Could not connect. Nothing is answering at ' + c.detail + '. Check that the server is running, then retry.'})
+          : h('div' + (c.status === 'Working' ? '.okt' : '.sub'), {text:busy ? 'Testing the connection' : c.status || 'Not tested'}))),
+      connActions(c, busy, conns)));
+  });
   var choices = [['default','Default']].concat(conns.map(function(c){ return [c.id, c.name]; }), [['off','Off']]);
   return [
-    h('div.group', {'data-set':'Connections'}, h('h3', {text:'Connections'}), cards),
-    h('div.group', {'data-set':'Add connection'}, form || h('div', null, h('button.btn', {'data-f':'addconn', onclick:function(){ A.adding = true; drawSettings(); var f = document.getElementById('n-name'); if(f) f.focus(); }}, icon('plus'), 'Add connection'))),
+    !!found.length && group('Found on this Mac', found),
+    h('div.group', {'data-set':'Connections'}, h('h3', {text:'Connections'}), cards,
+      !conns.length && h('p.sub', {text:'Modules can use AI once you add a connection. Talaria works without one.'}),
+      h('p.sub', {text:'Claude, Codex and Command Code can run commands on this Mac as you.'})),
+    h('div.group', {'data-set':'Add connection'}, A.form && !A.form.id ? h('div.conn', null, connForm()) : h('div', null, h('button.btn', {'data-f':'addconn', onclick:function(){ openConn(); }}, icon('plus'), 'Add connection'))),
     h('div.group', {'data-set':'AI for each module'}, h('h3', {text:'AI for each module'}), D.modules.map(function(m){
       var r = row(m.name, m.on ? null : 'Module is off', select('AI for ' + m.name, choices, A.module[m.id], function(v){ A.module[m.id] = v; }, m.name));
       r.className += ' pm'; r.insertBefore(r.querySelector('.saved'), r.querySelector('select')); return r;

@@ -51,8 +51,15 @@
     if (id) await focus(`test-${id}`);
   }
   async function makeDefault(id: string) {
-    await ai.makeDefault(id);
+    await ai.makeDefault(id, () => void focus(`test-${id}`));
     await focus(`test-${id}`);
+  }
+  function open(connection?: AiConnection) {
+    ai.open(connection, async () => {
+      // The one it replaces may have had the focus, or a question about it.
+      await tick();
+      page?.querySelector<HTMLElement>('#ai-name')?.focus();
+    });
   }
   function remove(connection: AiConnection) {
     ai.remove(connection, () => {
@@ -100,7 +107,7 @@
         {#if ai.form?.id === c.id}
           <div class="conn"><AiForm onsaved={(id) => focus(`edit-${id}`)} oncancel={cancel} onremove={() => remove(c)} /></div>
         {:else}
-          <AiConnectionCard connection={c} ontest={() => ai.test(c.id)} ondefault={() => makeDefault(c.id)} onedit={() => ai.open(c)} />
+          <AiConnectionCard connection={c} ontest={() => ai.test(c.id)} ondefault={() => makeDefault(c.id)} onedit={() => open(c)} />
         {/if}
       {:else}
         <p class="sub said">Modules can use AI once you add a connection. Talaria works without one.</p>
@@ -111,7 +118,7 @@
       {#if ai.form && !ai.form.id}
         <div class="conn"><AiForm onsaved={(id) => focus(`test-${id}`)} oncancel={cancel} /></div>
       {:else}
-        <div class="add"><button type="button" class="btn" data-ai="add" disabled={app.offline} onclick={() => ai.open()}><Icon name="plus" />{SETTING.addConnection}</button></div>
+        <div class="add"><button type="button" class="btn" data-ai="add" disabled={app.offline} onclick={() => open()}><Icon name="plus" />{SETTING.addConnection}</button></div>
       {/if}
     </div>
     {#if view.modules.length}

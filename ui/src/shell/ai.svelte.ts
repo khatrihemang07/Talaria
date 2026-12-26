@@ -34,6 +34,7 @@ export type AiForm = {
   account: boolean;
   tokenFile: string;
   errors: Partial<Record<AiField, string>>;
+  saving: boolean;
 };
 
 const blank = (): AiForm => ({
@@ -50,12 +51,13 @@ const blank = (): AiForm => ({
   account: false,
   tokenFile: '',
   errors: {},
+  saving: false,
 });
 
 const FULL_ADDRESS = /^https?:\/\/[^\s/]+(\/\S*)?$/;
 
-export const nameIn = (form: AiForm) =>
-  form.named || form.kind === 'endpoint' ? form.name : TOOL_NAMES[form.tool];
+/** What would be lost with a form: everything typed or chosen. */
+const written = ({ errors, saving, ...typed }: AiForm) => JSON.stringify(typed);
 
 export class AiController {
   view = $state.raw<AiView | null>(null);
@@ -65,12 +67,15 @@ export class AiController {
   form = $state<AiForm | null>(null);
   /** What the endpoint in the form says it has. */
   models = $state.raw<string[]>([]);
-  saving = $state(false);
   /** The tools being added. */
   adding = $state.raw<AiTool[]>([]);
   #turn = 0;
   #shown = 0;
   #asked = 0;
+  /** Which engine is being read; answers from an earlier one are dropped. */
+  #engine = 0;
+  /** The form as it opened. */
+  #opened = '';
 
   constructor(private app: App) {}
 
@@ -80,6 +85,12 @@ export class AiController {
 
   /** Another engine, or none: nothing held belongs to it. */
   reset() {
+    this.#engine++;
+    this.#shown = this.#turn;
+    this.#asked++;
+    this.looking = false;
+    this.adding = [];
+    this.models = [];
     this.view = null;
     this.found = null;
     this.form = null;
@@ -105,9 +116,11 @@ export class AiController {
   }
 
   async load() {
+    const engine = this.#engine;
     try {
       await this.#take(() => this.app.client.call('ai_view', null));
     } catch (error) {
+      if (engine !== this.#engine) return;
       this.app.noteFailure(error);
       this.failed = messageOf(error);
     }
@@ -117,13 +130,15 @@ export class AiController {
   async look() {
     if (this.looking) return;
     this.looking = true;
+    const engine = this.#engine;
     try {
-      this.found = await this.app.client.call('ai_found', null);
+      const found = await this.app.client.call('ai_found', null);
+      if (engine === this.#engine) this.found = found;
     } catch (error) {
       // The rest of the page works without it.
-      this.app.noteFailure(error);
+      if (engine === this.#engine) this.app.noteFailure(error);
     }
-    this.looking = false;
+    if (engine === this.#engine) this.looking = false;
   }
 
   /** Installed tools with no connection of their own yet. */
@@ -135,10 +150,24 @@ export class AiController {
     return (this.found ?? []).filter((f) => !taken.includes(f.tool));
   }
 
+  /** The tool's name, numbered if a connection already has it. */
+  #freeName(tool: AiTool): string {
+    const taken = new Set(this.view?.connections.map((c) => c.name.toLowerCase()));
+    let name = TOOL_NAMES[tool];
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${TOOL_NAMES[tool]} ${n}`;
+    return name;
+  }
+
+  nameIn(form: AiForm): string {
+    return form.named || form.kind === 'endpoint' ? form.name : this.#freeName(form.tool);
+  }
+
   /** Save, then test what was saved. Returns its id. */
   async #saveAndTest(draft: AiDraft): Promise<string | undefined> {
     const before = new Set(this.view?.connections.map((c) => c.id));
+    const engine = this.#engine;
     const view = await this.#take(() => this.app.client.call('ai_connection_save', { draft }));
+    if (engine !== this.#engine) return;
     const id = draft.id ?? view.connections.find((c) => !before.has(c.id))?.id;
     if (id) void this.test(id);
     void this.app.refresh();
@@ -148,9 +177,7 @@ export class AiController {
   async add(tool: AiTool): Promise<string | undefined> {
     if (this.adding.includes(tool)) return;
     this.adding = [...this.adding, tool];
-    const taken = new Set(this.view?.connections.map((c) => c.name));
-    let name = TOOL_NAMES[tool];
-    for (let n = 2; taken.has(name); n++) name = `${TOOL_NAMES[tool]} ${n}`;
+    const name = this.#freeName(tool);
     let id: string | undefined;
     await this.app.attempt(async () => {
       id = await this.#saveAndTest({
@@ -182,17 +209,21 @@ export class AiController {
     if (!ok) await this.load();
   }
 
-  async makeDefault(id: string, undoable = true) {
+  /** `undone` runs once Undo has put the previous default back. */
+  async makeDefault(id: string, undone?: () => void) {
     const was = this.view?.connections.find((c) => c.isDefault);
     const ok = await this.app.attempt(() =>
       this.#take(() => this.app.client.call('ai_default_set', { id })),
     );
-    if (!ok || !undoable) return;
+    if (!ok) return;
     const name = this.view?.connections.find((c) => c.id === id)?.name;
-    this.app.toasts.show(
-      `${name} is now the default.`,
-      was ? () => void this.makeDefault(was.id, false) : undefined,
-    );
+    const back = async (to: string) => {
+      const done = await this.app.attempt(() =>
+        this.#take(() => this.app.client.call('ai_default_set', { id: to })),
+      );
+      if (done) undone?.();
+    };
+    this.app.toasts.show(`${name} is now the default.`, was ? () => void back(was.id) : undefined);
   }
 
   remove(connection: AiConnection, done: () => void) {
@@ -206,11 +237,7 @@ export class AiController {
         void this.app.attempt(async () => {
           const outcome = await this.app.client.call('ai_connection_remove', { id: connection.id });
           await this.load();
-          const undo = outcome.undo;
-          this.app.toasts.show(
-            outcome.message,
-            undo ? () => void this.app.undoToken(undo) : undefined,
-          );
+          this.app.toasts.show(outcome.message);
           done();
           void this.app.refresh();
         }),
@@ -227,7 +254,27 @@ export class AiController {
 
   /* ---------- the form ---------- */
 
-  open(connection?: AiConnection) {
+  /** Open a form, after asking if another one holds something not saved. */
+  open(connection: AiConnection | undefined, opened: () => void) {
+    const form = this.form;
+    if (!form || written(form) === this.#opened) {
+      this.#start(connection);
+      return opened();
+    }
+    this.app.confirm(
+      'Discard what you typed?',
+      this.editing
+        ? `Your changes to ${this.editing.name} are not saved.`
+        : 'The new connection is not saved yet.',
+      'Discard',
+      () => {
+        this.#start(connection);
+        opened();
+      },
+    );
+  }
+
+  #start(connection?: AiConnection) {
     const form = blank();
     this.models = [];
     if (connection) {
@@ -247,6 +294,7 @@ export class AiController {
       }
     }
     this.form = form;
+    this.#opened = written(form);
     if (connection) void this.askModels();
   }
 
@@ -291,7 +339,7 @@ export class AiController {
 
   #problems(form: AiForm): AiForm['errors'] {
     const errors: AiForm['errors'] = {};
-    if (!nameIn(form).trim()) errors.name = 'Give this connection a name.';
+    if (!this.nameIn(form).trim()) errors.name = 'Give this connection a name.';
     if (form.kind === 'endpoint') {
       if (!FULL_ADDRESS.test(form.address.trim()))
         errors.address = 'Enter a full address starting with http:// or https://';
@@ -305,7 +353,7 @@ export class AiController {
   }
 
   #draft(form: AiForm): AiDraft {
-    const name = nameIn(form).trim();
+    const name = this.nameIn(form).trim();
     if (form.kind === 'endpoint') {
       return {
         id: form.id,
@@ -332,42 +380,60 @@ export class AiController {
     };
   }
 
-  /** Returns the saved connection's id; nothing if it was not saved, with `errors` saying why. */
+  /**
+   * Returns the saved connection's id if its form is still the one open; otherwise nothing, with
+   * `errors` on the form saying why if it was not saved.
+   */
   async save(): Promise<string | undefined> {
     const form = this.form;
-    if (!form || this.saving) return;
+    if (!form || form.saving) return;
     form.errors = this.#problems(form);
     if (Object.keys(form.errors).length) return;
-    this.saving = true;
+    form.saving = true;
     let id: string | undefined;
     await this.app.attempt(
       async () => {
         id = await this.#saveAndTest(this.#draft(form));
         // The key leaves memory with the form.
         form.key = '';
-        this.form = null;
+        // Another form may have taken its place while this one was saving.
+        if (this.form === form) this.form = null;
+        else id = undefined;
       },
       (error) => {
+        // A form that was left has no field to show it beside: the toast says it.
         if (!(error instanceof ApiError) || error.code !== 'validation') return false;
+        if (this.form !== form) return false;
         form.errors = { [fieldFor(error.message, form.kind)]: error.message };
         return true;
       },
     );
-    this.saving = false;
+    form.saving = false;
     return id;
   }
 }
 
-/** The field a refusal is most likely about. */
+/**
+ * The field a refusal is most likely about. The first rule that fits wins, so one that only
+ * mentions another field comes after the field it is really about.
+ */
+const REFUSALS: Record<AiForm['kind'], [RegExp, AiField][]> = {
+  endpoint: [
+    [/enter the (api )?key again/, 'key'],
+    [/address|\bhttps?\b/, 'address'],
+    [/\bkey\b/, 'key'],
+    [/\bmodel\b/, 'model'],
+    [/\bname\b/, 'name'],
+  ],
+  tool: [
+    [/token/, 'token'],
+    [/\bmodel\b/, 'model'],
+    [/\bname\b/, 'name'],
+  ],
+};
+
 function fieldFor(message: string, kind: AiForm['kind']): AiField {
-  const says = (words: RegExp) => words.test(message.toLowerCase());
-  if (kind === 'endpoint') {
-    if (says(/\bkey\b/)) return 'key';
-    if (says(/\bmodel\b/)) return 'model';
-    if (says(/\bname/)) return 'name';
-    return 'address';
-  }
-  if (says(/token|file/)) return 'token';
-  if (says(/\bmodel\b/)) return 'model';
-  return 'name';
+  const said = message.toLowerCase();
+  const rule = REFUSALS[kind].find(([words]) => words.test(said));
+  return rule?.[1] ?? (kind === 'endpoint' ? 'address' : 'name');
 }
