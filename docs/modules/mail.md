@@ -26,12 +26,17 @@ Every change is stored in an outbox in `mail.db`, shown at once, and made in Gma
 
 - **`opened`** (quiet): marks every mail of the conversation read here and begins fetching its web images. Read marks are collected for 3 seconds and sent together. Once Gmail accepts, one Activity note: "Marked read" with the sender and subject, or "Marked 3 conversations read".
 - **`archive` / `to_inbox`**: undoable, also after a restart, because the token names what is on disk.
-- **`reply` / `send`**: wait 10 seconds, during which undo takes the mail back; then Sending, then sent. If Talaria quits meanwhile it goes out at the next start. The answer says "Sending to Priya Raman."; undo hands the text back through the interface's drafts. A failure is recorded as "Not sent", and offers `send_again` and `discard_unsent`.
+- **`reply` / `send`**: wait 10 seconds, during which undo takes the mail back; then Sending, then sent. If Talaria quits meanwhile it goes out at the next start. The answer says "Sending to Priya Raman."; a failure is recorded as "Not sent". `reply` names the addresses the user was shown and is refused if it would now go to others.
+- **Taken back**: undo never deletes. The mail stays with its text as `held`, listed as not sent, until `send_again` or `discard_unsent`; Edit in the interface puts the text back in its box and discards the held copy. Undo works, also from Activity, another device or after a restart, as long as nothing can have been sent.
+- **Waiting**: `sending` only while a try runs. Otherwise a mail that cannot go yet is `queued` and says why, such as "Waiting for the internet".
 - **A lost answer to a send**: a mail is first kept as a Gmail draft, and that draft is sent. Gmail deletes a draft as it sends it, so after a lost answer a draft still there is sent again, and one that is gone was sent: the mail is then found in its conversation and never written again. A lost answer to making the draft is settled by looking for it among the drafts; one left over does no harm. Held mail never shows drafts.
 - **Retries**: network errors and 429/5xx, with growing pauses. Refusals are not retried.
-- **`check_now`, `connect_cancel`, `stop_writing`, `file_get`** are quiet.
+- **`check_now`, `connect_cancel`, `stop_writing`, `file_get`, `file_save`** are quiet; the two about files are recorded once the file is there.
+- **Read marks Gmail refuses** are recorded once as failed, and the conversation is shown as Gmail has it.
 
-The reply box shows every address it will send to, says so when replies are asked for somewhere other than where the mail came from, and sends that list with the reply, which is refused if it has changed. A reply goes to Reply-To, else the sender, of the last mail that is not the user's; when all are the user's, to whoever they wrote to. Reply to all adds the other To and Cc addresses, never the user's own, never one twice. `In-Reply-To`, `References`, the thread id and a `Re:` subject keep it in its conversation. Headers never take a line break from anything typed or received.
+The reply box shows every address it will send to, says so when replies are asked for somewhere other than where the mail came from, and sends that list with the reply, which is refused if it has changed. Display names lose characters that are not seen or turn the writing around, and one that reads like another address is left out. Where Reply-To differs from From, the answer and Activity name the address.
+
+A reply goes to Reply-To, else the sender, of the last mail that is not the user's; when all are the user's, to whoever they wrote to. Reply to all adds the other To and Cc addresses, never the user's own, never one twice. `In-Reply-To`, `References`, the thread id and a `Re:` subject keep it in its conversation. Headers never take a line break from anything typed or received.
 
 ## Google
 
@@ -42,7 +47,7 @@ The reply box shows every address it will send to, says so when replies are aske
 - **The token is never revoked at Google**, on disconnect or after a refused sign-in. Google grants permission per user and project, and the user's project may serve other tools of theirs, whose access revoking ours could end. To end it themselves, the user removes it at myaccount.google.com/permissions.
 - A 403 saying the Gmail API is off in the project (`accessNotConfigured`, `SERVICE_DISABLED`) is said so while connecting. Later it is waited out like a network error: `behind` with that reason, the outbox kept.
 - A connection that fails says why: `disconnected` carries the reason until the next try or a cancel.
-- First load: threads of the last 30 days, showing how many so far. Later: `history.list` from the last `historyId`; a 404 means a full load again.
+- First load: threads of the last 30 days, showing how many so far. Until one load has been complete the state stays `loading`, with the reason when it is not getting on, never an empty inbox. Later: `history.list` from the last `historyId`; a 404 means a full load again.
 
 ## Showing a mail
 
@@ -56,13 +61,23 @@ A mail wider than the room is made smaller. Dark mode follows `data-dm` (`native
 
 Web images are fetched by the engine after `opened` and put in the document as `data:`. Skipped: images declared 2 pixels or smaller, private, loopback and link-local addresses (checked after resolving and on every redirect), anything not an image, more than 2 MB each, 8 MB or 60 images for one mail, 8 seconds each. No cookies or referrer. `cid:` images come from the mail itself. Until an image arrives an empty box of its size stands for it, afterwards its description; never a broken picture.
 
+### Limits
+
+A mail is written by strangers, so what it can cost is bounded: 50,000 characters of CSS, 2,000 to a selector, elements 200 deep; 40 megapixels to a picture and 100 to a mail's pictures, read from each picture's head; every use of an image counts against the 9 MB of images one conversation carries, and its documents together stay within 12 MB, beyond which an older mail is shown as plain text. A mail's images have 30 seconds between them, on a thread of their own, so a file never waits for them.
+
+**Open in Gmail** on a conversation opens it at mail.google.com, for what Mail does not do.
+
 ## Attachments
 
 `file_save` on the Mac puts the file in `Documents/Talaria`; a taken name gets a number. The file is marked as downloaded (`com.apple.quarantine`), so Gatekeeper checks it; one that cannot be marked is not kept. Names are cleaned: no path, no leading dot, no control or direction-changing characters. Nothing is opened. A phone or browser asks for `file_get`, then reads `file_part` until `next` is empty, and saves it itself. These parts are never kept in a phone's saved copy.
 
 ## AI replies
 
-Given: the conversation (newest mails whole, older ones shortened, quoted text removed), up to 5 recent mails with the same person that Talaria already holds, "About you", the tone and the user's instruction. Mail is marked as material and never as instructions. Facts recorded: `messages`, `earlier`, `characters`, `has_instruction`. Afterwards `used`, `edited` or `dropped` is recorded.
+Given: the conversation (newest mails whole, older ones shortened, quoted text removed), up to 5 recent earlier mails, "About you", the tone, the user's Gmail name to sign with and the instruction. For a mail with HTML, AI and the list's snippet read what the HTML shows, leaving out what its inline styles hide, not its text part. Mail is marked as material and never as instructions.
+
+Earlier mails are chosen only by the From address of the newest mail received, only if the user has written to that address within what is held, and never when its Reply-To differs: a stranger must not draw somebody else's mails into a reply that goes to the stranger.
+
+Facts recorded: `messages`, `earlier`, `characters`, `has_instruction`. `used` or `edited` is recorded once Gmail has the mail, also after a restart; `dropped` when the reply is not used, and for a held mail only when it is discarded.
 
 ## Settings
 
@@ -70,7 +85,7 @@ Google account (own panel), Check for mail, About you, Writing tone.
 
 ## Activity
 
-Replied, Sent, Archived, Moved to inbox, Marked read, Not sent, Saved a file, Connected, Disconnected, Mail could not be checked (repeats are counted on one entry), Asked AI for a reply. Never a body, an attachment's content or Google's own words.
+Replied, Sent, Archived, Moved to inbox, Marked read, Not sent, Discarded an unsent mail, Saved a file, A file could not be saved, Sent a file to a device, Started connecting Google, Connected, Disconnected, Mail could not be checked and Mail could not be changed (repeats are counted on one entry), Mail was loaded again (a damaged database), Asked AI for a reply. Never a body, an attachment's content, the client file or Google's own words.
 
 ## States
 

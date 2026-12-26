@@ -30,6 +30,8 @@ Add the module to the Sandbox with invented data and agree on its list, its item
 
 1. `crates/modules/<id>/`: a crate implementing `Module`. It depends on `talaria-core` and nothing else of Talaria's.
 2. `manifest()`: id, name, description, prerequisites, settings. The id is permanent: it names the data folder and the settings section.
+   - `ai_purposes`: everything the module uses AI for, each with a permanent id. A request naming another is refused, and the AI record is kept by these.
+   - `quiet_acts`: actions Activity does not record, because they change nothing worth reading later or the module records their result itself, such as a file saved in the background. A quiet action keeps no request number, so it must be safe to run twice.
 3. `start` and `stop`: background work begins and ends here. `start` must cope with being called again after a failure. Call `ctx.changed()` when something new should appear.
 4. `home`, `query`, `act`, `undo`: test-first, through `talaria_core::api::dispatch`. What they owe Activity and companions is below.
 5. Register it once in the app's module list, and once in `ui/src/modules/index.ts`.
@@ -49,7 +51,7 @@ The engine records every `act` and `undo` itself. The module supplies the words,
 
 ### Lists and items
 
-A phone reads everything over the link and keeps what it read. So a screen's `load` asks only for lists, a page at a time where they can grow, and an item is read when it is opened. A list never carries bodies. The sample Mail reads every mail at once; do not copy that: with a real mailbox it would be slow on a phone and would save mail the user never opened there.
+A phone reads everything over the link and keeps what it read. So a screen's `load` asks only for lists, a page at a time where they can grow, and an item is read when it is opened. A list never carries bodies. Mail is the example: a screen's `open(query, id)` reads one conversation when it is shown, `shown(id)` names the quiet change to make then (marking it read), and `arriving(value)` says that something is still on its way, so it is read again soon.
 
 ### Contracts
 
