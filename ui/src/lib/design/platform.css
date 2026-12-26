@@ -113,8 +113,11 @@ body.is-phone .sbody {
   padding-bottom: calc(32px + var(--safe-bottom));
 }
 body.is-phone .find {
-  top: calc(60px + var(--safe-top));
-  height: min(560px, calc(100dvh - 72px - var(--safe-top) - var(--keyboard)));
+  bottom: var(--keyboard);
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+}
+body.is-phone .results {
+  padding-bottom: calc(16px + var(--safe-bottom));
 }
 
 /* A field smaller than 16px makes a phone zoom in on focus. */

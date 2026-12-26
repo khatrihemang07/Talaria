@@ -9,6 +9,8 @@ import type { App } from './store.svelte';
 
 export type Command = Searchable & {
   icon: IconName;
+  /** Whose tile stands for it on a phone. */
+  module?: string;
   key?: string;
   run?: () => void;
   step?: () => Step;
@@ -84,6 +86,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
   app.places.forEach((p, i) => {
     out.push({
       sec: 'Go to',
+      module: p === 'home' ? undefined : p,
       label: app.nameOf(p),
       icon: p === 'home' ? 'home' : (app.ui(p)?.icon ?? 'gear'),
       key: `⌘${i + 1}`,
@@ -100,6 +103,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
   for (const n of app.newItems) {
     out.push({
       sec: 'New',
+      module: n.module,
       label: n.label,
       icon: 'plus',
       run: () => app.modal.open({ module: n.module, id: n.id }),
@@ -169,6 +173,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     const on = m.status.state !== 'off';
     out.push({
       sec: 'Modules',
+      module: m.id,
       label: `Turn ${m.name} ${on ? 'off' : 'on'}`,
       icon: app.ui(m.id)?.icon ?? 'gear',
       run: () => void app.setEnabled(m.id, !on),
@@ -190,6 +195,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     for (const e of ui.entries(app.moduleData(m.id))) {
       out.push({
         sec: e.section,
+        module: m.id,
         label: e.label,
         hint: e.hint,
         icon: ui.icon,
@@ -200,4 +206,20 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     }
   }
   return out;
+}
+
+/** A phone's list before anything is typed: what is waiting, then New, then the rest. */
+export function phoneOrder(app: App, all: Command[]): Command[] {
+  const waiting = (app.home?.waiting ?? []).map(
+    (w): Command => ({
+      sec: 'Waiting for you',
+      module: w.item.module,
+      label: w.title,
+      hint: w.subtitle,
+      icon: app.ui(w.item.module)?.icon ?? 'gear',
+      run: () => app.modal.open(w.item, { list: 'wait' }),
+    }),
+  );
+  const made = all.filter((c) => c.sec === 'New');
+  return [...waiting, ...made, ...all.filter((c) => c.sec !== 'New')];
 }
