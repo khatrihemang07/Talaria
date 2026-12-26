@@ -1,6 +1,6 @@
 /** Settings, Devices: pairing, removing and browser access. */
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PairedDevice } from '../lib/client/bindings';
 import { type FakeOptions, MAC, PHONE } from '../test/fake-engine';
 import { dialog, renderApp, settle } from '../test/render';
@@ -10,7 +10,7 @@ const tablet: PairedDevice = {
   name: 'Sam’s iPad',
   kind: 'browser',
   connected: false,
-  lastSeen: '2026-12-25T18:05',
+  lastSeen: '2026-12-25T12:35:00Z',
   current: false,
 };
 const phone: PairedDevice = {
@@ -38,8 +38,16 @@ const add = async (app: Awaited<ReturnType<typeof devices>>) => {
   await waitFor(() => expect(dialog('Add a device')).toBeTruthy());
 };
 
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
 describe('the devices list', () => {
   it('shows the Mac and each paired device with when it was seen', async () => {
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime('2026-12-26T04:50:00Z');
     const app = await devices({ paired: [phone, tablet] });
     const text = dialog('Settings').textContent?.replace(/\s+/g, ' ');
     expect(text).toContain('This Mac');
@@ -47,6 +55,18 @@ describe('the devices list', () => {
     expect(text).toContain('Android phone. Connected now');
     expect(text).toContain('Browser. Last seen yesterday at 18:05');
     expect(app.pane.getByRole('button', { name: 'Remove Sam’s iPad' })).toBeTruthy();
+  });
+
+  it.each([
+    ['2026-12-25T20:00:00Z', 'today at 01:30'],
+    ['2026-12-25T12:35:00Z', 'yesterday at 18:05'],
+    ['2026-12-22T09:00:00Z', 'Tue 22 Dec'],
+  ])('shows %s, which is UTC, in this device’s own time', async (lastSeen, words) => {
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime('2026-12-26T04:50:00Z');
+    await devices({ paired: [{ ...tablet, lastSeen }] });
+    expect(dialog('Settings').textContent).toContain(`Browser. Last seen ${words}`);
   });
 
   it('asks before removing, in other words for this device', async () => {

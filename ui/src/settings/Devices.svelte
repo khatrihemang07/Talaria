@@ -18,7 +18,7 @@
   const seen = (d: PairedDevice) => {
     if (d.current) return 'This device';
     if (d.connected) return 'Connected now';
-    return d.lastSeen ? `Last seen ${whenSeen(d.lastSeen, app.now.date)}` : 'Not seen yet';
+    return d.lastSeen ? `Last seen ${whenSeen(d.lastSeen)}` : 'Not seen yet';
   };
   const access = $derived.by(() => {
     const b = view?.browser;
