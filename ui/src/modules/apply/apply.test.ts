@@ -811,6 +811,18 @@ describe('the settings', () => {
     );
   });
 
+  it('sends no resume from a paired device that the link cannot carry', async () => {
+    const app = await settings({ device: PHONE }, 390);
+    const file = new File([new Uint8Array(900_000)], 'Big.pdf', { type: 'application/pdf' });
+    fireEvent.change(app.box.getByLabelText('Resume file'), { target: { files: [file] } });
+    const why = await app.box.findByRole('alert');
+    expect(why.textContent).toBe(
+      'That file is 900 KB. From this device a resume can be 750 KB at most: add it on the Mac.',
+    );
+    expect(app.box.queryByRole('textbox', { name: 'Which jobs it is for' })).toBeNull();
+    expect(named(app.engine, 'resume_add')).toEqual([]);
+  });
+
   it('makes a resume the usual one', async () => {
     const app = await settings();
     await app.user.click(app.box.getByRole('button', { name: /^Frontend/ }));
