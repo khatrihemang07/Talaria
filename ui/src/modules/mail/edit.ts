@@ -35,13 +35,22 @@ export async function putBack(
   return true;
 }
 
+/** Whether these words stand in the box as paragraphs of their own, not inside other words. */
+function stands(words: string, box: string | undefined): boolean {
+  return !!words.trim() && `\n${box ?? ''}\n`.includes(`\n${words}\n`);
+}
+
 function fill(drafts: Drafts, c: Conversation, message: Message, restore?: () => void) {
   const get = (key: string) => drafts.get(key);
   if (isNew(c, message)) {
     const values = [message.to.map((p) => p.address).join(', '), c.subject, message.text];
     if (FORM.some((key) => get(key)?.trim())) {
-      // Already there from an earlier try, perhaps added to since.
-      return !!message.text && !!get(FORM[2]!)?.includes(message.text);
+      // Already there from an earlier try, perhaps added to since. Another mail that happens to
+      // say the same is not this one.
+      const [to, subject] = FORM.map((key) => (get(key) ?? '').trim());
+      return (
+        to === values[0] && subject === c.subject.trim() && stands(message.text, get(FORM[2]!))
+      );
     }
     if (restore) restore();
     else
@@ -56,7 +65,7 @@ function fill(drafts: Drafts, c: Conversation, message: Message, restore?: () =>
   const since = together(edit, now.own);
   if (restore && !since?.trim()) restore();
   else {
-    const there = !!message.text && since?.includes(message.text);
+    const there = stands(message.text, since);
     drafts.set(now.ownKey, there ? since : together(message.text, since));
     drafts.set(now.aiKey, undefined);
     drafts.set(now.choiceKey, KEEP_OWN);

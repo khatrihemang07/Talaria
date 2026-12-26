@@ -82,7 +82,7 @@ const PROPERTY = new RegExp(
     'letter-spacing|line-height|list-style-(?:image|position|type)',
     '(?:margin|padding)(?:-(?:top|right|bottom|left))?',
     'overflow|overflow-wrap|overflow-x|overflow-y|position|table-layout',
-    'text-(?:align|align-last|decoration|decoration-color|decoration-line|decoration-style|decoration-thickness|indent|overflow|transform|wrap|wrap-mode|wrap-style)',
+    'text-(?:align|align-last|decoration|decoration-color|decoration-line|indent|overflow|transform|wrap|wrap-mode|wrap-style)',
     'vertical-align|white-space|white-space-collapse|word-break|word-spacing|word-wrap',
   ].join('|')})$`,
 );
@@ -141,6 +141,28 @@ function withinSize(value: string): boolean {
   return true;
 }
 
+/**
+ * Room inside a box said in shares of the box around it, and heights said so, are worked out again
+ * at every level of nesting, each time for everything within: twenty levels stop the app. Such room
+ * is said in pixels instead, as for a mail 600 wide; such heights are left out.
+ */
+const PADDING_WIDTH = 600;
+const HEIGHT = /^(?:min-|max-)?height$/;
+const SPACING_MAX = 100;
+
+function inPixels(padding: string): string {
+  return padding.replace(
+    /(\d*\.?\d+)%/g,
+    (_, share) => `${Math.min(60, Math.round((Number(share) * PADDING_WIDTH) / 100))}px`,
+  );
+}
+
+function spacedWithin(value: string): boolean {
+  return [...value.matchAll(NUMBER)].every(
+    ([, n, unit]) => Number(n) * (UNITS[unit!.toLowerCase()] ?? Infinity) <= SPACING_MAX,
+  );
+}
+
 /** A value split at the commas that are not inside brackets or quotes. */
 function layers(value: string): string[] {
   const out = [''];
@@ -182,6 +204,10 @@ function allowed(name: string, value: string): boolean {
   }
   if (name === 'list-style-image' && /gradient/i.test(rest)) return false;
   if (name === 'display') return DISPLAY.test(value);
+  if (HEIGHT.test(name) && value.includes('%')) return false;
+  if (name === 'letter-spacing' || name === 'word-spacing') return spacedWithin(value);
+  // Patterned lines are drawn piece by piece, for as long as the words are.
+  if (name === 'text-decoration' && /wavy|dotted|dashed|double|\d/i.test(rest)) return false;
   if (name === 'position') return /^\s*(static|relative)\s*$/i.test(value);
   if (name.startsWith('margin'))
     return value
@@ -210,7 +236,8 @@ function declarations(style: CSSStyleDeclaration): [string, string, string][] {
   for (let i = 0; i < style.length; i++) {
     const name = style[i]!;
     if (!PROPERTY.test(name)) continue;
-    const value = style.getPropertyValue(name);
+    const said = style.getPropertyValue(name);
+    const value = name.startsWith('padding') ? inPixels(said) : said;
     const important = style.getPropertyPriority(name) === 'important' ? 'important' : '';
     if (value && allowed(name, value))
       out.push([name, name === 'font-size' ? bounded(value) : value, important]);
@@ -484,6 +511,7 @@ const attribute = (from: Element, name: string) =>
 
 function dress(from: Element, to: HTMLElement) {
   for (const { name, value } of attributesOf(from)) {
+    if (name === 'height' && value.includes('%')) continue;
     if (ATTRIBUTES.has(name)) {
       const most = name === 'alt' || name === 'title' ? VALUE_MAX : MATCHED_MAX;
       to.setAttribute(name, SIZES.has(name) ? sized(name, value) : value.slice(0, most));

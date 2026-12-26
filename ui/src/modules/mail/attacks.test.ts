@@ -452,3 +452,35 @@ describe('a link that is not what it seems', () => {
     expect(page.querySelector('b')!.hasAttribute('title')).toBe(false);
   });
 });
+
+describe('a box that is worked out again at every level', () => {
+  const styleOf = (style: string) =>
+    safeMail(`<div style="${style}">x</div>`, false)
+      .page.querySelector('div')!
+      .getAttribute('style') ?? '';
+
+  it('says room in shares of the mail in pixels', () => {
+    expect(styleOf('float:left;padding:1%')).toContain('6px');
+    expect(styleOf('float:left;padding:1%')).not.toContain('%');
+    expect(sheetOf('p{padding-left:5%}')).toContain('30px');
+    expect(styleOf('padding:4px 8px')).toContain('4px 8px');
+  });
+
+  it('leaves out heights in shares, in styles and attributes, and keeps widths', () => {
+    expect(styleOf('display:table;height:90%;width:90%')).not.toContain('height');
+    expect(styleOf('display:table;height:90%;width:90%')).toContain('width: 90%');
+    const { page } = safeMail(
+      '<table height="100%" width="100%"><tr><td height="40">x</td></tr></table>',
+      false,
+    );
+    expect(page.querySelector('table')!.hasAttribute('height')).toBe(false);
+    expect(page.querySelector('table')!.getAttribute('width')).toBe('100%');
+    expect(page.querySelector('td')!.getAttribute('height')).toBe('40');
+  });
+
+  it('draws no patterned lines and spreads no letters', () => {
+    expect(styleOf('text-decoration:underline wavy')).not.toMatch(/wavy/);
+    expect(styleOf('letter-spacing:10000px;color:red')).not.toContain('letter-spacing');
+    expect(styleOf('letter-spacing:2px')).toContain('2px');
+  });
+});
