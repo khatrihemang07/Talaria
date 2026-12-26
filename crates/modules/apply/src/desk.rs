@@ -238,6 +238,17 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
         .profile
         .find(question, company)
         .map(|f| (f.name.clone(), f.value.clone()));
+    // Filled again as before: what it rests on, and why, stay as they were.
+    if let Some(value) = value
+        && let Some((_, _, before)) = judged
+            .record
+            .answers
+            .iter()
+            .find(|(_, k, a)| *k == meaning && !a.consent && squash(&a.value) == squash(value))
+        && offered(value, &proposed.options, proposed.many)
+    {
+        return Verdict::Keep(value.into(), before.basis, before.reason.clone());
+    }
     let Some(value) = value else {
         if let Some((name, said)) = &fact
             && reminded.insert(meaning)

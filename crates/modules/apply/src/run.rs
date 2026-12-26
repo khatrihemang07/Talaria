@@ -596,6 +596,10 @@ impl Run {
             brief = next;
             self.changed();
         }
+        let _ = self.on_job(id, session, |db, _, job| {
+            job.sent_with = resume_for(&store::profile(db)?, job).map(|r| r.name.clone());
+            store::save(db, job)
+        });
         let desk = Arc::new(SessionDesk::new(self.clone(), id, session, &brief));
         let result = self.reach.attempt(&brief, desk, halt);
         if halt.halted() {

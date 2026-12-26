@@ -149,6 +149,9 @@ pub(crate) struct Job {
     pub removed: bool,
     #[serde(default)]
     pub resume: Option<String>,
+    /// The name of the resume the latest attempt was given.
+    #[serde(default)]
+    pub sent_with: Option<String>,
     #[serde(default)]
     pub rule: Option<String>,
     #[serde(default)]

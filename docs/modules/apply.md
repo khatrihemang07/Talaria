@@ -10,7 +10,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | States | Queued, Running, Applied, Stopped. A stopped job says why, and waits for the user or is over |
 | Sends by itself | Yes. A job can be added to be reviewed first |
 | Runs | One job at a time, whenever something is queued and nothing is paused. A stopped job never holds up the others |
-| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0006 |
+| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, answers and what they rest on, page text, one WebP picture per page |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection |

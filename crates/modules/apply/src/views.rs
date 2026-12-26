@@ -302,11 +302,12 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             added_at: run.local(job.added),
             applied_at: job.applied.map(|at| run.local(at)),
             review: job.review,
-            resume: job
-                .resume
-                .as_ref()
-                .and_then(|id| profile.resumes.iter().find(|r| r.id == *id))
-                .map(|r| r.name.clone()),
+            // What was sent stays said, also once that resume is gone.
+            resume: job.sent_with.clone().or_else(|| {
+                let id = job.resume.as_ref()?;
+                let resume = profile.resumes.iter().find(|r| r.id == *id)?;
+                Some(resume.name.clone())
+            }),
             rule: job.rule.clone(),
             confirmation: job.confirmation.clone(),
             description: store::description(db, job.id)?,

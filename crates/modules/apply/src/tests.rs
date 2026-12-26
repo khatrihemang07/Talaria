@@ -348,7 +348,7 @@ fn a_job_is_applied_to_and_said_so() {
     assert_eq!(job["row"]["state"], "applied");
     assert_eq!(job["confirmation"], WORDS);
     assert_eq!(job["pages"].as_array().unwrap().len(), 2);
-    assert_eq!(job["resume"], Value::Null);
+    assert_eq!(job["resume"], "Backend");
     let picture = world.query("picture", json!({"id": id, "page": 1}));
     assert_eq!(picture["data"], STANDARD.encode([1, 2, 3]));
     let home = world.call("home", Value::Null).unwrap();
@@ -450,6 +450,55 @@ fn a_click_the_page_shows_sent_nothing_can_be_made_again_and_no_other() {
         .map(|g| *g == Gate::Go)
         .collect();
     assert_eq!(went, [false, true, false, false, true, true, false, false]);
+}
+
+#[test]
+fn a_form_filled_again_keeps_what_its_answers_rest_on_and_says_which_resume_went() {
+    let world = World::ready();
+    world.attempt(|brief, desk, _| {
+        let form = page(desk, "The form");
+        let source = Proposed {
+            question: "How did you hear about us?".into(),
+            value: Some("Job board".into()),
+            basis: ApplyBasis::Default,
+            reason: Some(
+                if brief.approved {
+                    "Given before"
+                } else {
+                    "The link is from one"
+                }
+                .into(),
+            ),
+            ..name()
+        };
+        desk.answer(form, vec![name(), source]).unwrap();
+        if brief.approved {
+            assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+            page(desk, WORDS);
+            desk.end(Claim::Applied(WORDS.into())).unwrap();
+        } else {
+            desk.end(Claim::Stopped(ApplyStop::Review, "Ready".into()))
+                .unwrap();
+        }
+    });
+    let added = json!({"links": "https://jobs.globex.example/roles/backend", "review": true, "resume": null});
+    world.act("add", added);
+    let id = world.query("list", json!({}))["rows"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    world.run();
+    assert_eq!(world.stop_of(&id), "review");
+    world.act("send", json!({"id": id}));
+    until(|| (world.job(&id)["row"]["state"] == "applied").then_some(()));
+    let job = world.job(&id);
+    let answers = job["answers"].as_array().unwrap();
+    let source = answers
+        .iter()
+        .find(|a| a["question"] == "How did you hear about us?")
+        .unwrap();
+    assert_eq!(source["reason"], "The link is from one");
+    assert!(job["resume"].is_string());
 }
 
 #[test]

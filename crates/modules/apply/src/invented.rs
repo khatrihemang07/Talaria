@@ -563,6 +563,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 picked: false,
                 removed: false,
                 resume: None,
+                sent_with: None,
                 rule: (stop == Some(ApplyStop::NotEligible))
                     .then(|| "You have at least 8 years of experience.".into()),
                 confirmation: applied.then(|| "Your application has been received.".into()),

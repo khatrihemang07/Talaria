@@ -145,6 +145,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         picked: false,
         removed: false,
         resume: input.resume.clone(),
+        sent_with: None,
         rule: None,
         confirmation: None,
         read: false,

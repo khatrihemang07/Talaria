@@ -23,7 +23,7 @@ pub enum AiAccess {
 
 /// What a run with [`AiAccess::Full`] is held to. Only a tool that can enforce it is used for
 /// such a request: Claude. It then also leaves the user's own instructions, hooks and plugins
-/// unloaded. The blocked commands stop mistakes, not a determined attacker (docs/adr/0006).
+/// unloaded. The blocked commands stop mistakes, not a determined attacker (docs/adr/0007).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AiBounds {
     /// The only tools it has, by the tool's own names for them, such as `Bash`.
