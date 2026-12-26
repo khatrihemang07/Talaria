@@ -394,9 +394,11 @@ describe('testing, default and removing', () => {
     expect(sent(app, 'ai_default_set')).toEqual([{ id: 'c2' }, { id: 'c1' }]);
   });
 
-  it('asks before removing and says what will happen', async () => {
+  it('removes from the edit form, asking first and saying what will happen', async () => {
     const app = await withAi({ connections: [WORK, LAPTOP] });
     const remove = () => app.pane.getByRole('button', { name: 'Remove Work server' });
+    expect(app.pane.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
     await app.user.click(remove());
     const asked = () => dialog('Remove Work server?');
     expect(asked().textContent).toContain('Modules using it go back to the default.');
@@ -407,10 +409,29 @@ describe('testing, default and removing', () => {
     await app.user.click(remove());
     await app.user.click(within(asked()).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(app.pane.queryByText('Work server')).toBeNull());
+    expect(app.pane.queryByLabelText('API key')).toBeNull();
     expect(screen.getByText('Work server removed. Claude is now the default.')).toBeTruthy();
     await waitFor(() =>
       expect(focused()).toBe(card(app, 'Claude').getByRole('button', { name: 'Test' })),
     );
+  });
+
+  it('goes to Add connection after the last one is removed', async () => {
+    const app = await withAi({ connections: [WORK] });
+    await app.user.click(app.pane.getByRole('button', { name: 'Edit Work server' }));
+    await app.user.click(app.pane.getByRole('button', { name: 'Remove Work server' }));
+    await app.user.click(
+      within(dialog('Remove Work server?')).getByRole('button', { name: 'Remove' }),
+    );
+    await waitFor(() =>
+      expect(focused()).toBe(app.pane.getByRole('button', { name: 'Add connection' })),
+    );
+  });
+
+  it('offers no removing while adding', async () => {
+    const app = await ai();
+    await openForm(app);
+    expect(app.pane.queryByRole('button', { name: /^Remove/ })).toBeNull();
   });
 });
 
@@ -470,7 +491,7 @@ describe('offline', () => {
     app.engine.stop();
     await waitFor(() => expect(text()).toContain('Changes are off until your Mac answers.'));
     expect(text()).toContain('https://example.com/v1');
-    for (const name of ['Edit Work server', 'Remove Work server', 'Add connection'])
+    for (const name of ['Edit Work server', 'Add connection'])
       expect(app.pane.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
     expect(card(app, 'Claude').getByRole('button', { name: 'Make default' })).toHaveProperty(
       'disabled',

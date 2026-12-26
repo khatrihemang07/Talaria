@@ -5,7 +5,16 @@
   import { type AiField, nameIn, TOOL_NAMES } from '../shell/ai.svelte';
   import { useApp } from '../shell/store.svelte';
 
-  let { onsaved, oncancel }: { onsaved: (id: string) => void; oncancel: () => void } = $props();
+  let {
+    onsaved,
+    oncancel,
+    onremove,
+  }: {
+    onsaved: (id: string) => void;
+    oncancel: () => void;
+    /** Only when a connection is being edited. */
+    onremove?: () => void;
+  } = $props();
   const app = useApp();
   const ai = app.ai;
   const form = $derived(ai.form!);
@@ -111,5 +120,8 @@
       {form.id ? 'Save and test' : 'Add and test'}
     </button>
     <button type="button" class="btn" onclick={oncancel}>Cancel</button>
+    {#if onremove && ai.editing}
+      <button type="button" class="btn danger apart" aria-label="Remove {ai.editing.name}" disabled={app.offline} onclick={onremove}>Remove</button>
+    {/if}
   </div>
 </form>

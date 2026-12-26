@@ -8,13 +8,11 @@
     ontest,
     ondefault,
     onedit,
-    onremove,
   }: {
     connection: AiConnection;
     ontest: () => void;
     ondefault: () => void;
     onedit: () => void;
-    onremove: () => void;
   } = $props();
   const app = useApp();
 
@@ -49,7 +47,6 @@
         <button type="button" class="btn" disabled={app.offline} onclick={ondefault}>Make default</button>
       {/if}
       <button type="button" class="btn" data-ai="edit-{connection.id}" aria-label="Edit {connection.name}" disabled={app.offline} onclick={onedit}>Edit</button>
-      <button type="button" class="btn danger" aria-label="Remove {connection.name}" disabled={app.offline} onclick={onremove}>Remove</button>
     </div>
   </div>
   <div aria-live="polite">

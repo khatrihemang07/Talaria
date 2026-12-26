@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import type { AiChoice, AiTool } from '../lib/client/bindings';
+  import type { AiChoice, AiConnection, AiTool } from '../lib/client/bindings';
   import Icon from '../lib/design/Icon.svelte';
   import { TOOL_NAMES } from '../shell/ai.svelte';
   import { SETTING } from '../shell/setting-names';
@@ -54,6 +54,12 @@
     await ai.makeDefault(id);
     await focus(`test-${id}`);
   }
+  function remove(connection: AiConnection) {
+    ai.remove(connection, () => {
+      const next = ai.view?.connections[0];
+      void focus(next ? `test-${next.id}` : 'add');
+    });
+  }
   function cancel() {
     const id = ai.form?.id;
     ai.cancel();
@@ -92,12 +98,9 @@
       <h3>{SETTING.connections}</h3>
       {#each connections as c (c.id)}
         {#if ai.form?.id === c.id}
-          <div class="conn"><AiForm onsaved={(id) => focus(`edit-${id}`)} oncancel={cancel} /></div>
+          <div class="conn"><AiForm onsaved={(id) => focus(`edit-${id}`)} oncancel={cancel} onremove={() => remove(c)} /></div>
         {:else}
-          <AiConnectionCard connection={c} ontest={() => ai.test(c.id)} ondefault={() => makeDefault(c.id)} onedit={() => ai.open(c)} onremove={() => ai.remove(c, () => {
-            const next = ai.view?.connections[0];
-            void focus(next ? `test-${next.id}` : 'add');
-          })} />
+          <AiConnectionCard connection={c} ontest={() => ai.test(c.id)} ondefault={() => makeDefault(c.id)} onedit={() => ai.open(c)} />
         {/if}
       {:else}
         <p class="sub said">Modules can use AI once you add a connection. Talaria works without one.</p>
