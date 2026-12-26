@@ -601,6 +601,16 @@ describe('replying', () => {
     expect(dialog().querySelector('.spin')).toBeNull();
   });
 
+  it('never says that a mail was not sent when nobody can tell', async () => {
+    const t = interview();
+    const reason = 'This may not have been sent. Check Sent in Gmail.';
+    t.messages[1]!.delivery = { state: 'failed', reason };
+    const app = await inMail({ mail: { threads: [t] } });
+    await app.user.click(row(/Interview on Tuesday/));
+    const said = await pane().findByText(reason);
+    expect(said.textContent).toBe(reason);
+  });
+
   it('offers to try again or discard what was not sent', async () => {
     const t = interview();
     t.messages[1]!.delivery = { state: 'failed', reason: 'Google refused the address.' };

@@ -109,7 +109,8 @@
       <div class="delivery"><span class="spin" aria-hidden="true"></span><span>Sending</span></div>
     {:else if delivery.state === 'failed'}
       <div class="delivery">
-        <span class="err said">Not sent. {delivery.reason}</span>
+        <!-- The engine cannot always tell; saying "Not sent" then would invite sending it twice. -->
+        <span class="err said">{delivery.reason.startsWith('This may not') ? '' : 'Not sent. '}{delivery.reason}</span>
         <Addresses people={[...message.to, ...message.cc]} />
         <button type="button" class="btn" disabled={host.off} onclick={() => change('Try again', () => acts.sendAgain(message.id))}>Try again</button>
         <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
