@@ -70,6 +70,10 @@ type Reading = {
   broken: Record<string, string>;
 };
 
+/** Said when a change is known never to have reached the Mac. */
+const NOT_SENT = 'Your Mac did not answer, so nothing was changed.';
+/** A change slower than this shows on the button that asked for it. */
+const BUSY_AFTER = 1000;
 const CHECKING = 'The connection dropped. Checking with your Mac.';
 
 const SKELETON_AFTER = 300;
@@ -504,6 +508,9 @@ export class App {
 
   /* ---------- changing things ---------- */
 
+  /** The button just pressed, if the next change is its doing. */
+  pressed: HTMLButtonElement | null = null;
+
   /** Waiting items dealt with since the app opened, in the actions' own words. */
   handled = $state.raw<Handled[]>([]);
   /** The modules now being started again. */
@@ -549,6 +556,10 @@ export class App {
       this.toasts.show(this.offlineReason);
       return false;
     }
+    const button = this.pressed;
+    this.pressed = null;
+    const waiting =
+      button && setTimeout(() => button.setAttribute('aria-busy', 'true'), BUSY_AFTER);
     try {
       await change();
       if (this.toasts.current?.message === CHECKING) this.toasts.dismiss();
@@ -557,8 +568,12 @@ export class App {
       if (error instanceof ApiError && error.code === 'unreachable') this.offline = true;
       // It may or may not have happened: read what is there now.
       if (error instanceof ApiError && error.code === 'unconfirmed') void this.refresh();
-      if (!handled?.(error)) this.toasts.show(messageOf(error));
+      const unsent = this.isCompanion && error instanceof ApiError && error.code === 'unreachable';
+      if (!handled?.(error)) this.toasts.show(unsent ? NOT_SENT : messageOf(error));
       return false;
+    } finally {
+      if (waiting) clearTimeout(waiting);
+      button?.removeAttribute('aria-busy');
     }
   }
 

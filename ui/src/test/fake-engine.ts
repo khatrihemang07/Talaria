@@ -61,6 +61,8 @@ export type FakeOptions = {
   fresh?: boolean;
   /** One payment with no category yet. */
   payment?: boolean;
+  /** The waiting rows' button archives at once, without opening the item. */
+  quick?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -219,7 +221,7 @@ export function fakeEngine(options: FakeOptions = {}) {
               subtitle: m.subject,
               since: '1 h',
               action: options.action ?? 'Reply',
-              quickAct: null,
+              quickAct: options.quick ? { name: 'archive', input: { id: m.id } } : null,
             }))
         : [],
       figures: modules
@@ -406,6 +408,7 @@ export function fakeEngine(options: FakeOptions = {}) {
 
   let down = false;
   let lost: { code: string; message: string } | null = null;
+  let frozen: Promise<void> | null = null;
   let changed = () => {};
   let checking = () => {};
   let silent = () => {};
@@ -431,6 +434,12 @@ export function fakeEngine(options: FakeOptions = {}) {
         method === 'settings_set' &&
         Object.keys((params as { patch: object }).patch).join() === 'theme';
       if (down && !own) throw new TypeError('Failed to fetch');
+      if (frozen && method === 'module_act') {
+        const thawed = frozen;
+        frozen = null;
+        await thawed;
+        throw { code: 'unreachable', message: 'Could not reach your Mac.' };
+      }
       if (lost && method === 'module_act') {
         checking();
         const error = lost;
@@ -514,6 +523,14 @@ export function fakeEngine(options: FakeOptions = {}) {
     /** A change's answer is lost, and what is heard in the end. */
     lose(error: { code: string; message: string }) {
       lost = error;
+    },
+    /** The next change waits, and ends unsent: the Mac never had it. */
+    freeze() {
+      let release = () => {};
+      frozen = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => release();
     },
     /** Add an entry to Activity, newest first. */
     log(partial: Partial<ActivityEntry>) {

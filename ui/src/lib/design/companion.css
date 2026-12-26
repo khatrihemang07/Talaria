@@ -269,3 +269,32 @@ body:not(.is-phone) .compactrow .activity .row .txt > span + span {
 .tods button:disabled .art {
   filter: grayscale(1);
 }
+
+/* A press still waiting for its answer. */
+button[aria-busy="true"]:not(.switch, :has(.spin))::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.7s linear infinite;
+}
+/* A switch's knob turns instead; `rotate` leaves its position to `transform`. */
+.switch[aria-busy="true"]::after {
+  border: 2px solid var(--ctl);
+  border-right-color: transparent;
+  animation: turn 0.7s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::before,
+  .switch[aria-busy="true"]::after {
+    animation-duration: 0.7s !important;
+  }
+}

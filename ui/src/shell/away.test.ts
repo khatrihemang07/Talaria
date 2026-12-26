@@ -136,6 +136,52 @@ describe('a Mac that stops answering', () => {
   });
 });
 
+describe('a change the Mac never had', () => {
+  const NOTHING = 'Your Mac did not answer, so nothing was changed.';
+  const busy = (el: Element) => el.getAttribute('aria-busy') === 'true';
+  const later = { timeout: 2000 };
+
+  it('keeps the button busy, then says so in the sheet and keeps what was typed', async () => {
+    const { user, engine } = await phone();
+    const release = engine.freeze();
+    await user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
+    const item = () => dialog('Lunch on Friday?');
+    await user.click(within(item()).getByRole('button', { name: 'Reply' }));
+    await user.type(within(item()).getByRole('textbox'), 'Friday suits me');
+    await settle();
+    const send = within(item()).getByRole('button', { name: 'Send reply' });
+    await user.click(send);
+    expect(busy(send)).toBe(false);
+    await waitFor(() => expect(busy(send)).toBe(true), later);
+
+    release();
+    await waitFor(() => expect(within(item()).getByText(NOTHING)).toBeTruthy());
+    expect(busy(send)).toBe(false);
+    expect((within(item()).getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+      'Friday suits me',
+    );
+  });
+
+  it('keeps a row’s own button busy and says so', async () => {
+    const { user, engine } = await phone({ quick: true });
+    const release = engine.freeze();
+    const act = screen.getByRole('button', { name: 'Reply: Lunch on Friday?' });
+    await user.click(act);
+    await waitFor(() => expect(busy(act)).toBe(true), later);
+    release();
+    await screen.findByText(NOTHING);
+    expect(busy(act)).toBe(false);
+  });
+
+  it('marks nothing busy when the answer is quick', async () => {
+    const { user } = await phone({ quick: true });
+    const act = screen.getByRole('button', { name: 'Reply: Lunch on Friday?' });
+    await user.click(act);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+});
+
 describe('a lost answer', () => {
   it('is checked, and an unconfirmed change leaves the item where it is', async () => {
     const { user, engine } = await phone();

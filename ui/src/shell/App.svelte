@@ -129,7 +129,9 @@
     if (event.detail > 0 && app.modal.guarded) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      return;
     }
+    app.pressed = event.target instanceof Element ? event.target.closest('button') : null;
   }
 
   function measureText() {
@@ -145,7 +147,11 @@
   }
 </script>
 
-<svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => onKey(app, e)} />
+<svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => {
+  // A change made by a shortcut is no button's doing.
+  app.pressed = null;
+  onKey(app, e);
+}} />
 
 <div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
   {#if app.mode !== 'phone'}<Sidebar />{/if}
