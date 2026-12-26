@@ -11,6 +11,9 @@ export const SETTING = {
   addDevice: 'Add a device',
   browser: 'Browser access',
   yourMac: 'Your Mac',
+  connections: 'Connections',
+  addConnection: 'Add connection',
+  moduleAi: 'AI for each module',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;

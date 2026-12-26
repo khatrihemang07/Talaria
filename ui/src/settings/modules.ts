@@ -13,3 +13,7 @@ export function prerequisiteLine(module: ModuleInfo): string {
 /** A module whose prerequisites are unmet cannot be turned on. */
 export const blocked = (module: ModuleInfo) =>
   module.status.state === 'off' && module.prerequisites.some((p) => !p.met);
+
+/** The module is waiting for an AI connection, which is set up on the AI page. */
+export const needsAi = (module: ModuleInfo) =>
+  module.prerequisites.some((p) => p.id === 'ai_connection' && !p.met);

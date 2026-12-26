@@ -17,6 +17,7 @@ import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, UiModule } from '../lib/modules/types';
 import { ActivityController } from './activity.svelte';
+import { AiController } from './ai.svelte';
 import { localNow } from './dates';
 import { DevicesController } from './devices.svelte';
 import { type Light, lightAt } from './landscape';
@@ -133,6 +134,7 @@ export class App {
   readonly modal: ModalController;
   readonly devices: DevicesController;
   readonly activity: ActivityController;
+  readonly ai: AiController;
   readonly host: boolean;
   /** Unsent text. It outlives the modal. */
   #drafts = new SvelteMap<string, string>();
@@ -155,6 +157,7 @@ export class App {
     this.modal = new ModalController(this);
     this.devices = new DevicesController(this);
     this.activity = new ActivityController(this);
+    this.ai = new AiController(this);
   }
 
   get mode(): Mode {
@@ -239,6 +242,7 @@ export class App {
     if (!joined && device.role !== 'none') return;
     // Nothing read from where it was before belongs to where it is now.
     this.closeAll();
+    this.ai.reset();
     this.screen = 'home';
     this.engine = null;
     this.home = null;
@@ -264,6 +268,7 @@ export class App {
       this.offline = false;
       this.lastRead = this.clock = Date.now();
       if (this.devices.watched) void this.devices.load();
+      if (this.ai.watched) void this.ai.load();
       if (this.screen === 'activity') void this.activity.load();
     } catch (error) {
       if (turn !== this.#refreshing) return this.#latest;
@@ -706,7 +711,10 @@ export class App {
     if (!layer || !this.layers.some((l) => l.id === layer.id)) return;
     this.layers = this.layers.filter((l) => l.id !== layer.id);
     if (layer.kind === 'item') this.modal.closed();
-    if (layer.kind === 'settings') this.settingsMark = null;
+    if (layer.kind === 'settings') {
+      this.settingsMark = null;
+      this.ai.closed();
+    }
     if (layer.kind === 'adddevice') this.devices.closed();
     this.#closing = layer;
     void tick().then(() => {
