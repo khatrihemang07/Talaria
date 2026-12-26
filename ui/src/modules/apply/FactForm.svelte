@@ -1,6 +1,7 @@
 <!-- One fact being added or changed. -->
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { grow } from '../../shell/grow';
   import { acts } from './adapter';
   import type { Changer } from './change.svelte';
   import type { ApplyFact } from './types';
@@ -41,7 +42,7 @@
 
 <form class="editor" bind:this={form} onsubmit={save}>
   <label><span class="label">What it is</span><input class="field" name="fact" autocomplete="off" required bind:value={name} /></label>
-  <label><span class="label">Value</span><input class="field" name="value" autocomplete="off" required bind:value /></label>
+  <label><span class="label">Value</span><textarea class="field" name="value" rows="1" required bind:value use:grow={value} onkeydown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form?.requestSubmit(); } }}></textarea></label>
   <label><span class="label">Group</span><input class="field" name="group" autocomplete="off" list="apply-groups" bind:value={group} /></label>
   <label><span class="label">Only for this company (optional)</span><input class="field" name="company" autocomplete="off" bind:value={company} /></label>
   <datalist id="apply-groups">{#each groups as g (g)}<option value={g}></option>{/each}</datalist>

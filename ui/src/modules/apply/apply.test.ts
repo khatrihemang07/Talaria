@@ -1,7 +1,7 @@
 /** Auto Apply's screens: the list, adding links, the questions, each reason to stop, the settings. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { applyJob, applyJobs } from '../../test/fake-apply';
+import { applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
 
@@ -511,6 +511,35 @@ describe('the settings', () => {
     return { ...app, box: within(box) };
   }
 
+  const unfold = async (app: Awaited<ReturnType<typeof settings>>, group: string) =>
+    app.user.click(app.box.getByText(group));
+  const shut = (element: HTMLElement) => element.closest('details')!.open === false;
+
+  it('folds each group of facts, and filters many', async () => {
+    const app = await settings({ apply: { profile: { facts: manyFacts() } } });
+    expect(shut(app.box.getByText('Invented value 2'))).toBe(true);
+    await unfold(app, 'Work, 8 facts');
+    expect(shut(app.box.getByText('Invented value 2'))).toBe(false);
+    await app.user.type(app.box.getByRole('searchbox', { name: 'Filter facts' }), 'value 87');
+    expect(shut(app.box.getByText('Invented value 87'))).toBe(false);
+    expect(app.box.queryByText('Invented value 2')).toBeNull();
+    await app.user.type(app.box.getByRole('searchbox', { name: 'Filter facts' }), 'zz');
+    expect(app.box.getByText('No fact matches.')).toBeTruthy();
+  });
+
+  it('has no filter for a few facts', async () => {
+    const app = await settings();
+    expect(app.box.queryByRole('searchbox', { name: 'Filter facts' })).toBeNull();
+    expect(app.box.getByText('About you, 2 facts')).toBeTruthy();
+  });
+
+  it('edits a long value in a box that takes several lines', async () => {
+    const app = await settings();
+    await unfold(app, 'Work, 2 facts');
+    await app.user.click(app.box.getByRole('button', { name: /^Notice period/ }));
+    expect(app.box.getByRole('textbox', { name: 'Value' }).tagName).toBe('TEXTAREA');
+  });
+
   it('adds, edits and removes facts, and fills a gap', async () => {
     const app = await settings();
     await app.user.type(app.box.getByRole('textbox', { name: 'Marital status' }), 'Single{Enter}');
@@ -519,6 +548,7 @@ describe('the settings', () => {
         { id: null, name: 'Marital status', value: 'Single', group: 'Other', company: null },
       ]),
     );
+    await unfold(app, 'Work, 2 facts');
     await app.user.click(app.box.getByRole('button', { name: /^Notice period/ }));
     const value = app.box.getByRole('textbox', { name: 'Value' });
     await app.user.clear(value);
@@ -534,6 +564,7 @@ describe('the settings', () => {
       }),
     );
     await settle();
+    await unfold(app, 'About you, 2 facts');
     await app.user.click(await app.box.findByRole('button', { name: /^Email/ }));
     await app.user.click(app.box.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(named(app.engine, 'fact_remove')).toEqual([{ id: 'f2' }]));
@@ -549,15 +580,63 @@ describe('the settings', () => {
     );
   });
 
-  it('accepts an import that waits, after asking', async () => {
-    const app = await settings({ apply: { profile: { importWaiting: true } } });
-    await app.user.click(app.box.getByRole('button', { name: 'Accept' }));
+  it('shows the value in use, and never saves its mark', async () => {
+    const app = await settings({
+      apply: { profile: { conflicts: [{ name: 'Experience', values: ['1', '1.5 (used)'] }] } },
+    });
+    const used = app.box.getByRole('button', { name: '1.5' });
+    expect(used.getAttribute('aria-pressed')).toBe('true');
+    expect(app.box.getByRole('button', { name: '1' }).getAttribute('aria-pressed')).toBe('false');
+    await app.user.click(used);
+    await waitFor(() =>
+      expect(named(app.engine, 'fact_save')).toEqual([
+        { id: null, name: 'Experience', value: '1.5', group: 'Other', company: null },
+      ]),
+    );
+  });
+
+  const waiting = () => ({ apply: { profile: { waiting: applyWaiting() } } });
+  const imported = (app: Awaited<ReturnType<typeof settings>>) =>
+    within(app.box.getByRole('region', { name: 'Imported profile' }));
+
+  it('shows what a waiting import holds, above the profile', async () => {
+    const app = await settings(waiting());
+    const box = imported(app);
+    expect(
+      box.getByText('90 facts, 3 sign-ins, 2 gaps, 1 conflict. New accounts can be made.'),
+    ).toBeTruthy();
+    expect(box.getByText('Up to 3 years, India, remote, graduated 2025.')).toBeTruthy();
+    expect(box.getByText('Experience: 1 or 1.5')).toBeTruthy();
+    expect(shut(box.getByText('Invented value 2'))).toBe(true);
+    await app.user.click(box.getByText('Work, 8 facts'));
+    expect(shut(box.getByText('Invented value 2'))).toBe(false);
+    const profile = app.box.getByRole('heading', { name: 'Profile' });
+    const region = app.box.getByRole('region', { name: 'Imported profile' });
+    expect(region.compareDocumentPosition(profile)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('accepts a waiting import, after saying it replaces the profile', async () => {
+    const app = await settings(waiting());
+    expect(imported(app).getByText(/Accepting replaces your profile/)).toBeTruthy();
+    await app.user.click(imported(app).getByRole('button', { name: 'Accept' }));
     await app.user.click(
       within(screen.getByRole('dialog', { name: /Use the imported/ })).getByRole('button', {
         name: 'Accept',
       }),
     );
     await waitFor(() => expect(named(app.engine, 'import_accept')).toHaveLength(1));
+    await waitFor(() =>
+      expect(app.box.queryByRole('region', { name: 'Imported profile' })).toBeNull(),
+    );
+  });
+
+  it('discards a waiting import', async () => {
+    const app = await settings(waiting());
+    await app.user.click(imported(app).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(named(app.engine, 'import_drop')).toHaveLength(1));
+    await waitFor(() =>
+      expect(app.box.queryByRole('region', { name: 'Imported profile' })).toBeNull(),
+    );
   });
 
   it('saves limits as they are left', async () => {

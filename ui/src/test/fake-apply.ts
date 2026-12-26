@@ -11,6 +11,7 @@ import type {
   ApplyQuestion,
   ApplyRow,
   ApplyStop,
+  ApplyWaiting,
 } from '../modules/apply/types';
 
 /** A small invented page, as the picture of one. */
@@ -358,6 +359,45 @@ export const applyFact = (partial: Partial<ApplyFact> & Pick<ApplyFact, 'id'>): 
   ...partial,
 });
 
+const GROUPS = [
+  'About you',
+  'Address',
+  'Work',
+  'Education',
+  'Skills',
+  'Languages',
+  'Pay',
+  'Availability',
+  'Links',
+  'Permits',
+  'Preferences',
+  'Other',
+];
+
+/** A full profile's worth of invented facts, some of them a few sentences long. */
+export const manyFacts = (count = 90): ApplyFact[] =>
+  Array.from({ length: count }, (_, i) =>
+    applyFact({
+      id: `m${i}`,
+      name: i % 9 === 4 ? `Why do you want this kind of work? (${i})` : `Detail ${i}`,
+      value:
+        i % 9 === 4
+          ? 'I like building tools that people use every day. I learn fastest when I can talk to them. A small team where I own what I ship suits me.'
+          : `Invented value ${i}`,
+      group: GROUPS[i % GROUPS.length]!,
+    }),
+  );
+
+export const applyWaiting = (partial: Partial<ApplyWaiting> = {}): ApplyWaiting => ({
+  facts: manyFacts(),
+  gaps: ['Marital status', 'Passport number'],
+  conflicts: [{ name: 'Experience', values: ['1', '1.5 (used)'] }],
+  limits: { maxYears: 3, places: ['India'], remote: true, graduationYear: 2025 },
+  logins: 3,
+  signUp: true,
+  ...partial,
+});
+
 export function applyProfile(): ApplyProfile {
   return {
     facts: [
@@ -374,7 +414,7 @@ export function applyProfile(): ApplyProfile {
     ],
     gaps: ['Marital status'],
     conflicts: [{ name: 'Experience', values: ['1 year', '1.5 years'] }],
-    importWaiting: false,
+    waiting: null,
     limits: { maxYears: 3, places: ['India'], remote: true, graduationYear: 2025 },
     resumes: [
       { id: 'r1', name: 'General', about: 'Most engineering jobs', usual: true },
@@ -613,11 +653,16 @@ export function fakeApply(options: FakeApply = {}) {
         return done('Sign-in removed.');
       case 'import':
         if (!i.text.trim().startsWith('{')) throw invalid('That file is not a profile.');
-        profile.importWaiting = true;
+        profile.waiting = applyWaiting();
         return done('Imported. Check it before it is used.');
-      case 'import_accept':
-        profile.importWaiting = false;
+      case 'import_accept': {
+        const { facts, gaps, conflicts, limits, signUp } = profile.waiting!;
+        Object.assign(profile, { facts, gaps, conflicts, limits, signUp, waiting: null });
         return done('Your profile was replaced.');
+      }
+      case 'import_drop':
+        profile.waiting = null;
+        return done('The import was discarded.');
       default:
         throw { code: 'not_found', message: `No action ${name}.`, details: null };
     }

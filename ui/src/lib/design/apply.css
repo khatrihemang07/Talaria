@@ -1,4 +1,8 @@
 /* Auto Apply: the questions, a job, and what its settings add. */
+/* Its rows have no dot: on a phone the words take that room. */
+body.is-phone .item[data-key^="apply:"] .lead:empty {
+  display: none;
+}
 .questions {
   display: flex;
   flex-direction: column;
@@ -168,6 +172,22 @@ section.given {
 }
 
 /* settings */
+.waiting {
+  margin: 0;
+  gap: 6px;
+}
+body:not(.is-phone) .waiting {
+  margin: 8px 0 20px;
+}
+.waiting > .fold dl {
+  padding: 4px 0 8px;
+}
+.profile .fold + .fold {
+  border-top: 1px solid var(--line);
+}
+.editor textarea.field {
+  width: 100%;
+}
 .profile {
   display: flex;
   flex-direction: column;

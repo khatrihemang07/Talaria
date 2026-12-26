@@ -48,3 +48,20 @@ export const listNames = (names: string[]) => {
   if (names.length < 3) return names.join(' and ');
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
 };
+
+/** A conflict's value in use carries a mark, which is no part of the value. */
+const USED = / \(used\)$/;
+export const conflictValue = (value: string) => ({
+  value: value.replace(USED, ''),
+  used: USED.test(value),
+});
+
+export const counted = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** Facts under their headings, in the order the engine gave them. */
+export function byGroup<T extends { group: string }>(facts: T[]): [string, T[]][] {
+  const out = new Map<string, T[]>();
+  for (const fact of facts) out.set(fact.group, [...(out.get(fact.group) ?? []), fact]);
+  return [...out];
+}

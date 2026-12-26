@@ -140,7 +140,7 @@ export type ApplyProfile = {
 	facts: ApplyFact[],
 	gaps: string[],
 	conflicts: ApplyConflict[],
-	importWaiting: boolean,
+	waiting: ApplyWaiting | null,
 	limits: ApplyLimits,
 	resumes: ApplyResume[],
 	logins: ApplyLogin[],
@@ -212,6 +212,15 @@ export type ApplyTellInput = {
 	text: string,
 };
 
+export type ApplyWaiting = {
+	facts: ApplyFact[],
+	gaps: string[],
+	conflicts: ApplyConflict[],
+	limits: ApplyLimits,
+	logins: number,
+	signUp: boolean,
+};
+
 /** `module_query` names, inputs and results. */
 export type ApplyQueries = {
 	list: { input: ApplyListInput; result: ApplyList };
@@ -245,6 +254,7 @@ export type ApplyActs = {
 	login_remove: { input: ApplyIdInput };
 	import: { input: ApplyImportInput };
 	import_accept: { input: null };
+	import_drop: { input: null };
 };
 
 export const CONTRACT = "32d8921cdc0f";

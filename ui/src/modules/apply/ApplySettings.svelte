@@ -9,6 +9,7 @@
   import Limits from './Limits.svelte';
   import Profile from './Profile.svelte';
   import Resumes from './Resumes.svelte';
+  import WaitingImport from './WaitingImport.svelte';
 
   const app = useApp();
   const change = changer(app);
@@ -23,16 +24,6 @@
     const text = file ? await file.text() : null;
     input.value = '';
     if (text !== null) await change.run(acts.import(text));
-  }
-
-  function accept(event: MouseEvent & { currentTarget: HTMLElement }) {
-    event.currentTarget.focus();
-    app.confirm(
-      'Use the imported profile?',
-      'It replaces your profile and limits.',
-      'Accept',
-      () => void change.run(acts.importAccept()),
-    );
   }
 
   function removeLogin(event: MouseEvent & { currentTarget: HTMLElement }, id: string, site: string) {
@@ -57,13 +48,7 @@
     </Row>
   </div>
   {#if change.refused}<p class="err" role="alert">{change.refused}</p>{/if}
-  {#if profile.importWaiting}
-    <div class="group">
-      <h3>An imported profile is waiting</h3>
-      <p class="sub">Nothing uses it until you accept it. Accepting replaces your profile.</p>
-      <div class="actions"><button type="button" class="btn primary" disabled={change.off} onclick={accept}>Accept</button></div>
-    </div>
-  {/if}
+  {#if profile.waiting}<WaitingImport waiting={profile.waiting} {change} />{/if}
 
   <Profile {profile} {change} />
   <div class="actions">

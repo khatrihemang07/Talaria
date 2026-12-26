@@ -88,4 +88,5 @@ export const acts = {
   loginRemove: (id: string) => act('login_remove', { id }),
   import: (text: string) => act('import', { text }),
   importAccept: () => act('import_accept', null),
+  importDrop: () => act('import_drop', null),
 };

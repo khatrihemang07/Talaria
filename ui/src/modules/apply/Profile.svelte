@@ -6,17 +6,29 @@
   import { acts } from './adapter';
   import type { Changer } from './change.svelte';
   import FactForm from './FactForm.svelte';
-  import type { ApplyFact, ApplyProfile } from './types';
+  import type { ApplyProfile } from './types';
+  import { byGroup, conflictValue, counted } from './words';
 
   let { profile, change }: { profile: ApplyProfile; change: Changer } = $props();
 
   /** A gap or a settled conflict has no heading of its own yet. */
   const OTHER = 'Other';
-  const groups = $derived.by(() => {
-    const out = new Map<string, ApplyFact[]>();
-    for (const fact of profile.facts) out.set(fact.group, [...(out.get(fact.group) ?? []), fact]);
-    return [...out];
-  });
+  /** More facts than this are worth filtering. */
+  const MANY = 15;
+  let filter = $state('');
+  const words = $derived(profile.facts.length > MANY ? filter.trim().toLowerCase() : '');
+  const names = $derived(byGroup(profile.facts).map(([group]) => group));
+  const groups = $derived(
+    byGroup(
+      words
+        ? profile.facts.filter((f) =>
+            `${f.name} ${f.value} ${f.group} ${f.company ?? ''}`.toLowerCase().includes(words),
+          )
+        : profile.facts,
+    ),
+  );
+  /** The groups the user has unfolded; a filter unfolds all it finds. */
+  let unfolded = $state<Record<string, boolean>>({});
   /** The fact being edited, or '' for a new one. */
   let editing = $state<string | null>(null);
   let filled = $state<Record<string, string>>({});
@@ -64,8 +76,11 @@
         <div class="set col">
           <b>{conflict.name}</b>
           <div class="chips">
-            {#each conflict.values as value (value)}
-              <button type="button" class="chip" disabled={change.off} onclick={() => settle(conflict.name, value)}>{value}</button>
+            {#each conflict.values as marked (marked)}
+              {@const { value, used } = conflictValue(marked)}
+              <button type="button" class="chip" aria-pressed={used} disabled={change.off} onclick={() => settle(conflict.name, value)}>
+                {#if used}<Icon name="check" />{/if}{value}
+              </button>
             {/each}
           </div>
         </div>
@@ -86,28 +101,36 @@
     </div>
   {/if}
 
-  {#each groups as [group, facts] (group)}
+  {#if profile.facts.length > MANY}
+    <input class="field" type="search" autocomplete="off" enterkeyhint="search" placeholder="Filter facts" aria-label="Filter facts" bind:value={filter} />
+  {/if}
+  {#if words && !groups.length}<p class="sub" role="status">No fact matches.</p>{/if}
+  {#if groups.length}
     <div class="group">
-      <h4 class="label">{group}</h4>
-      {#each facts as fact (fact.id)}
-        {#if editing === fact.id}
-          <FactForm {fact} {change} groups={groups.map((g) => g[0])} done={() => done(fact.id)} />
-        {:else}
-          <button type="button" class="set fact" data-fact={fact.id} onclick={() => (editing = fact.id)}>
-            <span class="l">
-              <b>{fact.name}</b>
-              <small>{fact.value}{fact.company ? ` (for ${fact.company} only)` : ''}</small>
-            </span>
-            <span class="chev"><Icon name="chevron" /></span>
-          </button>
-        {/if}
+      {#each groups as [group, facts] (group)}
+        <details class="fold" open={!!words || unfolded[group]} ontoggle={(e) => { if (!words) unfolded[group] = e.currentTarget.open; }}>
+          <summary>{group}, {counted(facts.length, 'fact')}</summary>
+          {#each facts as fact (fact.id)}
+            {#if editing === fact.id}
+              <FactForm {fact} {change} groups={names} done={() => done(fact.id)} />
+            {:else}
+              <button type="button" class="set fact" data-fact={fact.id} onclick={() => (editing = fact.id)}>
+                <span class="l">
+                  <b>{fact.name}</b>
+                  <small>{fact.value}{fact.company ? ` (for ${fact.company} only)` : ''}</small>
+                </span>
+                <span class="chev"><Icon name="chevron" /></span>
+              </button>
+            {/if}
+          {/each}
+        </details>
       {/each}
     </div>
-  {/each}
+  {/if}
 
   {#if editing === ''}
     <div class="group">
-      <FactForm fact={null} {change} groups={groups.map((g) => g[0])} done={() => (editing = null)} />
+      <FactForm fact={null} {change} groups={names} done={() => (editing = null)} />
     </div>
   {:else}
     <div class="actions"><button type="button" class="btn" disabled={change.off} onclick={() => (editing = '')}>Add a fact</button></div>
