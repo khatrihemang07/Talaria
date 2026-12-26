@@ -846,7 +846,7 @@ mod tests {
 
     /// Every method that changes something. A method is here or in `READS`, so that a new one
     /// cannot be sent as the wrong kind without anyone deciding.
-    const CHANGES: [&str; 10] = [
+    const CHANGES: [&str; 15] = [
         "module_set_enabled",
         "settings_set",
         "module_setting_set",
@@ -857,6 +857,11 @@ mod tests {
         "device_pair_cancel",
         "device_remove",
         "browser_access_set",
+        "ai_connection_save",
+        "ai_connection_remove",
+        "ai_connection_test",
+        "ai_default_set",
+        "ai_module_set",
     ];
 
     #[test]

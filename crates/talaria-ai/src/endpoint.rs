@@ -28,7 +28,8 @@ const WHO: &str = "The endpoint";
 /// The largest reply read.
 const REPLY_LIMIT: u64 = 16 * 1024 * 1024;
 const CONNECT_LIMIT: Duration = Duration::from_secs(10);
-const MODELS_LIMIT: Duration = Duration::from_secs(20);
+/// Within the ten seconds a paired device waits for an answer.
+const MODELS_LIMIT: Duration = Duration::from_secs(8);
 /// How often a waiting request looks whether it was told to stop.
 const TICK: Duration = Duration::from_millis(50);
 

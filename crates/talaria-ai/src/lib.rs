@@ -58,7 +58,9 @@ impl Runner {
                 login_shell: None,
                 // Less than the engine waits at quit, so nothing outlives Talaria.
                 kill_grace: Duration::from_secs(3),
-                probe_timeout: Duration::from_secs(5),
+                // Once for the shell and once for the tools, within the ten seconds a paired device
+                // waits for an answer.
+                probe_timeout: Duration::from_secs(4),
                 trust: None,
             },
             path: OnceLock::new(),

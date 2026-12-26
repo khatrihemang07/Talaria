@@ -14,7 +14,7 @@
   const ai = app.ai;
   const saved = useSaved();
   const view = $derived(ai.view);
-  const engine = $derived(app.remote ? app.engineName : 'this Mac');
+  const engine = $derived(app.isCompanion ? app.engineName : 'this Mac');
   const connections = $derived(view?.connections ?? []);
   const byDefault = $derived(connections.find((c) => c.isDefault));
   const MARKED_FOR = 2200;
