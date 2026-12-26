@@ -118,7 +118,8 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Images | Until one arrives, a calm box of its size; afterwards its description. Never a broken picture. |
 | Files | Name, size, state and Save. Where it went is said under the name. |
 | Reply | Who it goes to; "Reply to all" only when that changes anyone; tone, "What should it say?" and "Write with AI" only with AI. The user's words and AI's are kept apart. The field stays above the footer. |
-| Sending | The mail stays in its conversation: Waiting with Undo, Sending, or Not sent with Try again and Discard. Undo gives the words back. |
+| Sending | The mail stays in its conversation: Waiting with Undo (also after a reload and on another device), Sending, a still line saying why it is queued, or Not sent with Try again and Discard. A mail taken back reads "Not sent. You took it back." with Edit, Send and Discard. Undo and Edit put the words back in the box, once, and never over what is being written. |
+| Could not fetch | A first load that failed says so, with Try again. Never an empty inbox. |
 | Google account | A panel above Mail's other settings: the steps, a file button whose file is never shown, connecting, connected with the last check, signed out, and disconnect with a confirmation. Connecting is done on the Mac. |
 
 ## Layouts

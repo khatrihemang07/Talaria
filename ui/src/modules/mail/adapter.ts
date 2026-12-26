@@ -33,6 +33,10 @@ export const FILTERS: Record<string, MailFilter> = {
 const ask = <K extends keyof MailQueries>(query: Query, name: K, input: MailQueries[K]['input']) =>
   query(name, input) as Promise<MailQueries[K]['result']>;
 
+/** The Undo of sending a mail, whoever sent it and whenever. The engine names it by the mail. */
+export const undoOf = (message: string) => ({ module: 'mail', token: `send:${message}` });
+export const sentBy = (token: string) => token.slice(token.indexOf(':') + 1);
+
 export async function load(
   query: Query,
   view: { filter: string; pages: number } = { filter: '', pages: 1 },

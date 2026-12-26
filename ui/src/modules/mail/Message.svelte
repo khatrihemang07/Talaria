@@ -2,7 +2,8 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { BodyHost } from '../../lib/modules/types';
-  import { acts, type Message } from './adapter';
+  import { acts, type Conversation, type Message, undoOf } from './adapter';
+  import { isNew, NEW, putBack } from './edit';
   import Files from './Files.svelte';
   import MailBody from './MailBody.svelte';
   import PlainText from './PlainText.svelte';
@@ -10,14 +11,14 @@
 
   let {
     message,
-    conversation,
+    thread,
     own,
     open,
     toggle,
     host,
   }: {
     message: Message;
-    conversation: string;
+    thread: Conversation;
     /** The mailbox's address. */
     own: string;
     open: boolean;
@@ -29,7 +30,28 @@
   const people = (list: Message['to']) =>
     list.map((p) => (p.address === own ? 'you' : nameOf(p))).join(', ');
   const delivery = $derived(message.delivery);
-  const undo = $derived(delivery.state === 'waiting' ? host.undo(`reply:${conversation}`) : null);
+  /** One at a time: taking back and putting back both ask the Mac something. */
+  let working = $state(false);
+  async function edit(takeBack = false) {
+    if (working) return;
+    working = true;
+    // Held while the mail is still here to read, whatever the screen does meanwhile.
+    const [c, m] = [thread, message];
+    const ask = host.module();
+    const drafts = { get: host.draft, set: host.setDraft };
+    try {
+      if (takeBack && !(await host.undo(undoOf(m.id)))) return;
+      if (!(await putBack(drafts, ask.act, c, m))) {
+        host.notify('Finish or clear the mail you are writing first.');
+      } else if (isNew(c, m)) {
+        host.run({ label: 'Edit', open: { module: 'mail', id: NEW } });
+      } else host.run({ label: 'Edit', run: () => {}, focus: `reply-${c.id}` });
+    } catch (error) {
+      host.notify(error instanceof Error ? error.message : 'That could not be done.');
+    } finally {
+      working = false;
+    }
+  }
   const change = (label: string, act: () => { name: string; input: unknown }) =>
     host.run({ label, stays: true, act });
 </script>
@@ -54,13 +76,22 @@
     {/if}
     {#if message.images === 'loading'}<p class="sr" role="status">Loading images</p>
     {:else if message.images === 'partly'}<p class="sub">Some images could not be loaded.</p>{/if}
-    {#if message.files.length}<Files {message} {conversation} {host} />{/if}
+    {#if message.files.length}<Files {message} conversation={thread.id} {host} />{/if}
   {/if}
   <div aria-live="polite">
     {#if delivery.state === 'waiting'}
       <div class="delivery">
         <span>Waiting to send.</span>
-        {#if undo}<button type="button" class="btn" onclick={undo}>Undo</button>{/if}
+        <button type="button" class="btn" disabled={host.off || working} onclick={() => edit(true)}>Undo</button>
+      </div>
+    {:else if delivery.state === 'queued'}
+      <div class="delivery"><span>{delivery.reason}</span></div>
+    {:else if delivery.state === 'held'}
+      <div class="delivery">
+        <span>Not sent. You took it back.</span>
+        <button type="button" class="btn" disabled={host.off || working} onclick={() => edit()}>Edit</button>
+        <button type="button" class="btn" disabled={host.off} onclick={() => change('Send', () => acts.sendAgain(message.id))}>Send</button>
+        <button type="button" class="btn danger" disabled={host.off} onclick={() => change('Discard', () => acts.discard(message.id))}>Discard</button>
       </div>
     {:else if delivery.state === 'sending'}
       <div class="delivery"><span class="spin" aria-hidden="true"></span><span>Sending</span></div>

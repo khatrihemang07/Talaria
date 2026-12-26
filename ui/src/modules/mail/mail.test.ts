@@ -238,13 +238,24 @@ describe('the list', () => {
   });
 
   it.each([
-    [{ state: 'loading', have: 12 } as const, /12 conversations so far/],
+    [{ state: 'loading', have: 12, reason: null } as const, /12 conversations so far/],
     [{ state: 'behind', reason: 'No connection.' } as const, /No connection\. Last checked/],
     [{ state: 'signed_out', reason: 'Google signed you out.' } as const, /signed you out/],
   ])('says how the mailbox is: %o', async (status, said) => {
     await inMail({ mail: { mailbox: { status } } });
     expect(screen.getByText(said)).toBeTruthy();
     expect(row(/Lunch on Friday/)).toBeTruthy();
+  });
+
+  it.each([
+    { state: 'loading', have: 0, reason: 'Google did not answer.' } as const,
+    { state: 'behind', reason: 'Google did not answer.' } as const,
+  ])('never calls an inbox empty that could not be fetched: $state', async (status) => {
+    const app = await inMail({ mail: { threads: [], mailbox: { status, checkedAt: null } } });
+    expect(screen.queryByText('Your inbox is empty')).toBeNull();
+    expect(screen.getByText('Your mail could not be fetched yet')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(named(app.engine, 'check_now')).toHaveLength(1));
   });
 
   it('checks again on request while behind', async () => {
@@ -314,6 +325,144 @@ describe('replying', () => {
     await app.user.click(from === 'the mail' ? inside : toast);
     await waitFor(() => expect(field().value).toBe('Tuesday works'));
     expect(pane().queryByText('Waiting to send.')).toBeNull();
+  });
+
+  async function send(app: App, words = 'Tuesday works') {
+    const field = await writing(app);
+    await app.user.type(field(), words);
+    await settle();
+    await app.user.click(pane().getByRole('button', { name: 'Send reply' }));
+    await pane().findByText('Waiting to send.');
+    await settle();
+    return field;
+  }
+  const times = (words: string) =>
+    [...dialog().querySelectorAll('.plain, textarea')].filter((e) =>
+      ((e as HTMLTextAreaElement).value ?? e.textContent ?? '').includes(words),
+    ).length;
+
+  it('shows the words once after Undo, and discards the held copy', async () => {
+    const app = await inMail({ mail: { threads: [interview()] } });
+    const field = await send(app);
+    await app.user.click(
+      screen.getAllByRole('button', { name: 'Undo' }).find((b) => b.closest('.toast'))!,
+    );
+    await waitFor(() => expect(field().value).toBe('Tuesday works'));
+    await waitFor(() => expect(named(app.engine, 'discard_unsent')).toHaveLength(1));
+    expect(times('Tuesday works')).toBe(1);
+  });
+
+  it('offers Undo on a waiting mail after a reload, and gives the words back', async () => {
+    const engine = fakeEngine({ modules: ['mail'], mail: { threads: [interview()] } });
+    await send(await inMail({}, 1440, engine));
+    document.body.innerHTML = '';
+    const app = await inMail({}, 1440, engine);
+    await open(app, /Interview on Tuesday/);
+    await app.user.click(await pane().findByRole('button', { name: 'Undo' }));
+    const field = await pane().findByRole('textbox', { name: 'Your reply' });
+    await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe('Tuesday works'));
+    expect(times('Tuesday works')).toBe(1);
+  });
+
+  const held = () => {
+    const t = interview();
+    t.messages[1]!.delivery = { state: 'held' };
+    t.messages[1]!.text = 'Held words';
+    return t;
+  };
+
+  it('keeps a mail taken back elsewhere, to edit, send or discard', async () => {
+    const app = await inMail({ mail: { threads: [held()] } });
+    expect(row(/Interview on Tuesday/).textContent).toContain('Not sent');
+    await open(app, /Interview on Tuesday/);
+    await pane().findByText('Not sent. You took it back.');
+    await app.user.click(pane().getByRole('button', { name: 'Send' }));
+    await pane().findByText('Sending');
+    expect(named(app.engine, 'send_again')).toEqual([{ id: 'b' }]);
+  });
+
+  it('puts a held mail back in the box without writing over what is there', async () => {
+    const app = await inMail({ mail: { threads: [held()] } });
+    const field = await writing(app);
+    await app.user.type(field(), 'Newer words');
+    await settle();
+    await app.user.click(pane().getByRole('button', { name: 'Edit' }));
+    await waitFor(() => expect(field().value).toBe('Held words\n\nNewer words'));
+    expect(named(app.engine, 'discard_unsent')).toEqual([{ id: 'b' }]);
+    expect(pane().queryByText('Not sent. You took it back.')).toBeNull();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it('keeps the held copy when it cannot be discarded', async () => {
+    const app = await inMail({ mail: { threads: [held()] } });
+    await open(app, /Interview on Tuesday/);
+    await pane().findByText('Not sent. You took it back.');
+    app.engine.refuse('module_act', 'That could not be discarded.');
+    await app.user.click(pane().getByRole('button', { name: 'Edit' }));
+    await screen.findByText('That could not be discarded.');
+    expect(pane().getByText('Not sent. You took it back.')).toBeTruthy();
+    expect(pane().queryByRole('textbox')).toBeNull();
+  });
+
+  async function write(app: App, to: string, subject: string, body: string) {
+    await app.user.click(screen.getByRole('button', { name: 'New' }));
+    await app.user.click(screen.getByRole('menuitem', { name: 'Write a mail' }));
+    await app.user.type(pane().getByRole('textbox', { name: 'To' }), to);
+    await app.user.type(pane().getByRole('textbox', { name: 'Subject' }), subject);
+    await app.user.type(pane().getByRole('textbox', { name: 'Message' }), body);
+    await settle();
+    await app.user.click(pane().getByRole('button', { name: 'Send' }));
+    await screen.findByText(`Sending to ${to}.`);
+    await settle();
+  }
+  const form = () =>
+    ['To', 'Subject', 'Message'].map(
+      (name) => (pane().getByRole('textbox', { name }) as HTMLInputElement).value,
+    );
+  const TO = 'a@example.com, b@example.com';
+
+  it('brings a new mail back whole on Undo from the toast', async () => {
+    const app = await inMail();
+    await write(app, TO, 'Plans', 'See you');
+    await app.user.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(form()).toEqual([TO, 'Plans', 'See you']));
+    expect(app.engine.mail.threads.map((t) => t.subject)).not.toContain('Plans');
+  });
+
+  it('gives a new mail back even where the engine kept no copy', async () => {
+    const app = await inMail();
+    await write(app, TO, 'Plans', 'See you');
+    app.engine.mail.threads.splice(
+      app.engine.mail.threads.findIndex((t) => t.subject === 'Plans'),
+      1,
+    );
+    // The engine took it back by deleting it.
+    app.engine.mail.takeBack = () => {};
+    await app.user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(form()).toEqual([TO, 'Plans', 'See you']));
+  });
+
+  it('brings a new mail back from its conversation after a reload', async () => {
+    const engine = fakeEngine({ modules: ['mail'] });
+    await write(await inMail({}, 1440, engine), TO, 'Plans', 'See you');
+    document.body.innerHTML = '';
+    const app = await inMail({}, 1440, engine);
+    await app.user.click(screen.getByRole('radio', { name: 'All mail' }));
+    await open(app, /Plans/);
+    expect(pane().queryByRole('button', { name: 'Reply' })).toBeNull();
+    await app.user.click(await pane().findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(form()).toEqual([TO, 'Plans', 'See you']));
+    expect(app.engine.mail.threads.map((t) => t.subject)).not.toContain('Plans');
+  });
+
+  it('says why a mail is queued, without a spinner', async () => {
+    const t = interview();
+    t.messages[1]!.delivery = { state: 'queued', reason: 'Waiting for the internet.' };
+    const app = await inMail({ mail: { threads: [t] } });
+    await open(app, /Interview on Tuesday/);
+    await pane().findByText('Waiting for the internet.');
+    expect(dialog().querySelector('.spin')).toBeNull();
   });
 
   it('offers to try again or discard what was not sent', async () => {

@@ -41,7 +41,7 @@
 {#if conversation}
   <div class="thread mailitem">
     {#each conversation.messages as message (message.id)}
-      <Message {message} conversation={conversation.id} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
+      <Message {message} thread={conversation} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
     {/each}
   </div>
   {#if conversation.gmailUrl}

@@ -51,7 +51,7 @@
   const stop = () =>
     host.run({ label: 'Stop', stays: true, quiet: true, act: () => acts.stopWriting(conversation.id) });
   let box = $state<HTMLElement>();
-  let field_ = $state<HTMLTextAreaElement>();
+  let textbox = $state<HTMLTextAreaElement>();
   /** The line for AI, its button and the field are brought above the footer while typing. */
   function reveal() {
     const scroller = box?.closest('.mbody');
@@ -65,7 +65,7 @@
     const scroller = box?.closest('.mbody');
     if (!box || !scroller) return;
     const resized = new ResizeObserver(() => {
-      if (document.activeElement === field_) reveal();
+      if (document.activeElement === textbox) reveal();
     });
     resized.observe(box);
     resized.observe(scroller);
@@ -122,7 +122,7 @@
     class="field"
     rows="3"
     id={field}
-    bind:this={field_}
+    bind:this={textbox}
     onfocus={() => requestAnimationFrame(reveal)}
     value={reply.text}
     use:grow={reply.text}
