@@ -35,7 +35,10 @@ Add the module to the Sandbox with invented data and agree on its list, its item
 3. `start` and `stop`: background work begins and ends here. `start` must cope with being called again after a failure. Call `ctx.changed()` when something new should appear.
 4. `home`, `query`, `act`, `undo`: test-first, through `talaria_core::api::dispatch`. What they owe Activity and companions is below.
 5. Register it once in the app's module list, and once in `ui/src/modules/real.ts`, with a phrase of its screens in `ui/scripts/check-production.mjs`: the Sandbox shows it either way, the real app only then.
-6. `ui/src/modules/<id>/`: its rows, what the modal shows, and its actions. The shell owns everything else.
+6. `ui/src/modules/<id>/`: its rows, what the modal shows, and its actions. The shell owns everything else. The settings the manifest declares are drawn by the shell, grouped by `SettingDef.group`. For settings of its own the module gives:
+   - `settings`: a component drawn on its settings page. It receives `subpage` (null on the page itself) and `rest`, which draws the manifest's settings; the page renders `rest` where they belong, and a subpage does not.
+   - `subpages`: the name of each subpage by id. A subpage is reached by a `LinkRow` whose line says what is inside and what needs attention, at `modulePane(id, subpage)`. Its own heading is for screen readers only (`sr`): the header already shows the name.
+   - `settingsRows`: the name of each row the component draws, with the `subpage` that holds it, so settings search opens the right place. A list's button opens a subpage with `settings: '<subpage>'`.
 7. `make bindings`, then `make test` and `make lint`.
 
 ### Activity

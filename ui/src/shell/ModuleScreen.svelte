@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modulePane } from './settings-index';
   import ItemRow from '../home/ItemRow.svelte';
   import type { ListAction } from '../lib/modules/types';
   import { useApp } from './store.svelte';
@@ -21,7 +22,9 @@
   function run(action: ListAction) {
     const { act } = action;
     if (action.filter !== undefined) app.setFilter(id, action.filter);
-    else if (action.settings) app.openSettings(`module:${id}`);
+    else if (action.settings) {
+      app.openSettings(modulePane(id, action.settings === true ? undefined : action.settings));
+    }
     else if (action.open) app.modal.open({ module: id, id: action.open });
     else if (act)
       void app.attempt(async () => {
@@ -51,7 +54,7 @@
       <button type="button" class="btn primary" disabled={retrying || app.offline} onclick={() => app.retryModule(id)}>
         {#if retrying}<span class="spin" aria-hidden="true"></span>Retrying{:else}Retry{/if}
       </button>
-      <button type="button" class="btn" onclick={() => app.openSettings(`module:${id}`)}>Open its settings</button>
+      <button type="button" class="btn" onclick={() => app.openSettings(modulePane(id))}>Open its settings</button>
     </div>
   </div>
 {:else if view}

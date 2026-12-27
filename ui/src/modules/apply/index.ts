@@ -43,10 +43,14 @@ const questionsRow = (count: number): Row => ({
   sub: 'Answer once, and every job that waits goes on',
 });
 
-const MISSING: Record<ApplyMissing, { text: string; label?: string }> = {
+const MISSING: Record<ApplyMissing, { text: string; label?: string; subpage?: string }> = {
   import: { text: 'A profile you brought over waits to be checked.', label: 'Check it' },
-  profile: { text: 'Add your profile before the first job.', label: 'Set up profile' },
-  resume: { text: 'Add a resume before the first job.', label: 'Add a resume' },
+  profile: {
+    text: 'Add your profile before the first job.',
+    label: 'Set up profile',
+    subpage: 'profile',
+  },
+  resume: { text: 'Add a resume before the first job.', label: 'Add a resume', subpage: 'resumes' },
   browser: { text: 'ego-browser is not ready on your Mac. Jobs wait until it is.' },
   ai: { text: 'Add a Claude connection in Settings, AI. Jobs wait until then.' },
 };
@@ -75,8 +79,8 @@ function list(data: ApplyData, name: string, _context?: ListContext): ListView {
 
   const missing = ORDER.find((m) => l?.missing.includes(m));
   if (missing) {
-    const { text, label } = MISSING[missing];
-    view.notice = { text, ...(label ? { action: { label, settings: true } } : {}) };
+    const { text, label, subpage } = MISSING[missing];
+    view.notice = { text, ...(label ? { action: { label, settings: subpage ?? true } } : {}) };
   } else if (l?.paused) {
     view.notice = {
       text: 'Paused. Nothing is applied until you resume.',
@@ -298,12 +302,18 @@ export const apply = defineModule<ApplyData>({
   emptyData: { filter: 'all', list: null, profile: null },
   queried: true,
   settings: ApplySettings,
+  subpages: {
+    profile: SETTING.applyProfile,
+    limits: SETTING.applyLimits,
+    resumes: SETTING.applyResumes,
+    logins: SETTING.applyLogins,
+  },
   settingsRows: [
-    SETTING.applyPause,
-    SETTING.applyProfile,
-    SETTING.applyLimits,
-    SETTING.applyResumes,
-    SETTING.applyLogins,
+    { name: SETTING.applyPause },
+    { name: SETTING.applyProfile, subpage: 'profile' },
+    { name: SETTING.applyLimits, subpage: 'limits' },
+    { name: SETTING.applyResumes, subpage: 'resumes' },
+    { name: SETTING.applyLogins, subpage: 'logins' },
   ],
   load,
   open,

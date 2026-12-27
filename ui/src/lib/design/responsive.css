@@ -62,8 +62,8 @@
 
 /* phone */
 body.is-phone {
-  --fs: 16.5px;
-  --fs2: 14.5px;
+  --fs: max(12px, calc(16.5px / 1.1 * var(--ts)));
+  --fs2: max(12px, calc(14.5px / 1.1 * var(--ts)));
   --edge: 44px;
 }
 body.is-phone #side {
@@ -92,7 +92,7 @@ body.is-phone .head {
 }
 body.is-phone .head h1 {
   flex-basis: 100%;
-  font-size: 27px;
+  font-size: max(12px, calc(27px / 1.1 * var(--ts)));
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
@@ -145,7 +145,7 @@ body.is-phone .doneline {
   position: relative;
   flex: 1;
   min-width: 0;
-  font-size: 18px;
+  font-size: max(12px, calc(18px / 1.1 * var(--ts)));
   font-weight: 650;
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -189,7 +189,7 @@ body.is-phone .doneline {
   padding: 0 16px;
   border-radius: 12px;
   background: var(--chip);
-  font-size: 15px;
+  font-size: max(12px, calc(15px / 1.1 * var(--ts)));
   white-space: nowrap;
 }
 .chiprow .seg button[aria-checked="true"] {
@@ -355,7 +355,7 @@ body.is-phone .budget {
   border-radius: 18px;
 }
 body.is-phone .budget b.big {
-  font-size: 28px;
+  font-size: max(12px, calc(28px / 1.1 * var(--ts)));
 }
 body.is-phone .meter {
   margin-top: 10px;
@@ -375,7 +375,7 @@ body.is-phone #tabs {
   gap: 3px;
   min-height: 54px;
   justify-content: center;
-  font-size: 12px;
+  font-size: max(12px, calc(12px * var(--ts)));
   font-weight: 550;
   color: var(--text2);
   border-radius: 12px;
@@ -413,7 +413,7 @@ body.is-phone #tabs {
   border-radius: 9px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: calc(12px * var(--chrome-scale, 1));
+  font-size: max(var(--chrome-min, 12px), calc(12px * var(--chrome-scale, 1)));
   font-weight: 700;
   /* Not in pixels: Android scales those with its text size a second time. */
   line-height: 1.4;
@@ -435,7 +435,7 @@ body.is-phone .set > select.field {
   max-width: 100%;
 }
 body.is-phone select.field {
-  font-size: 16.5px;
+  font-size: max(var(--field-min, 16px), calc(16.5px / 1.1 * var(--ts)));
 }
 body.is-phone .kbd,
 body.is-phone .hints {
@@ -469,13 +469,13 @@ body.is-phone .cin .ibtn {
   height: 48px;
 }
 body.is-phone .find input {
-  font-size: 18px;
+  font-size: max(var(--field-min, 16px), calc(18px / 1.1 * var(--ts)));
 }
 body.is-phone .results {
   padding: 0 0 16px;
 }
 body.is-phone .csec {
-  font-size: 15px;
+  font-size: max(12px, calc(15px / 1.1 * var(--ts)));
   color: var(--text);
   padding: 18px 16px 6px;
 }
@@ -564,7 +564,7 @@ body.is-phone .mc {
   padding: 6px 16px 20px;
 }
 body.is-phone .mc h2 {
-  font-size: 22px;
+  font-size: max(12px, calc(22px / 1.1 * var(--ts)));
   line-height: 1.25;
 }
 body.is-phone .mf {
@@ -591,7 +591,7 @@ body.is-phone :is(.mc, .snav, .sbody) .field:focus-visible:not([aria-invalid="tr
 body.is-phone .chip {
   padding: 0 16px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: max(12px, calc(15px / 1.1 * var(--ts)));
 }
 body.is-phone .chip[aria-pressed="true"],
 body.is-phone .chip[aria-checked="true"] {
@@ -641,7 +641,7 @@ body.is-phone .toast {
   border-radius: 14px;
   min-height: 52px;
   padding-left: 16px;
-  font-size: 15px;
+  font-size: max(12px, calc(15px / 1.1 * var(--ts)));
 }
 body.is-phone .toast button {
   min-height: 48px;
@@ -690,6 +690,10 @@ body.is-phone.is-behind #app {
 }
 .sstack > .spane {
   z-index: 1;
+  transition: transform 0.24s var(--ease);
+}
+.sstack > .spane.under {
+  transform: translateX(-25%);
 }
 body.is-phone .shead {
   min-height: 60px;
@@ -705,7 +709,7 @@ body.is-phone .shead .ibtn {
 body.is-phone .shead :is(h1, h2) {
   flex: 1;
   min-width: 0;
-  font-size: 19px;
+  font-size: max(12px, calc(19px / 1.1 * var(--ts)));
 }
 body.is-phone .snav {
   width: auto;
@@ -718,7 +722,7 @@ body.is-phone .snav > .field {
   min-height: 48px;
 }
 body.is-phone .snav h4 {
-  font-size: 15px;
+  font-size: max(12px, calc(15px / 1.1 * var(--ts)));
   font-weight: 650;
   color: var(--text);
   padding: 18px 4px 6px;
@@ -754,7 +758,8 @@ body.is-phone .sbody .group > h3 {
 body.is-phone .sbody .group > p:last-child {
   padding-bottom: 12px;
 }
-body.is-phone .sbody .group > h4 {
+body.is-phone .sbody .group > h4,
+body.is-phone .sbody .group > h3.sr + * {
   padding-top: 12px;
 }
 body.is-phone .sbody .group > .actions.spaced {
@@ -789,6 +794,19 @@ body.is-phone .settings .seg button {
   white-space: normal;
   text-align: center;
 }
+/*
+ * Four choices that one row cannot hold go two by two, never three and one. The width is measured
+ * in em, so it counts for more as the words grow.
+ */
+body.is-phone .set.col:has(> .seg.pairs) {
+  container-type: inline-size;
+}
+@container (max-width: 20em) {
+  body.is-phone .settings .seg.pairs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 body.is-phone .set {
   position: relative;
   min-height: 58px;
@@ -800,18 +818,8 @@ body.is-phone .set.col {
 body.is-phone .set:not(.col) > .seg {
   flex: 1 0 100%;
 }
-body.is-phone .set:not(.col):not(.mrow) .l {
+body.is-phone .set:not(.col) .l {
   min-width: 140px;
-}
-body.is-phone .mrow {
-  flex-wrap: nowrap;
-  position: relative;
-  gap: 8px;
-}
-body.is-phone .mrow .saved {
-  position: absolute;
-  right: 0;
-  top: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

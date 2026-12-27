@@ -241,9 +241,6 @@ body:not(.is-phone) .modal:has(.mailitem) {
   }
 }
 
-body:not(.is-phone) .google {
-  margin-top: 16px;
-}
 @media (hover: none), (pointer: coarse) {
   .google .permission {
     display: inline-flex;

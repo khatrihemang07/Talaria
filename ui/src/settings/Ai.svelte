@@ -5,12 +5,16 @@
   import { TOOL_NAMES } from '../shell/ai.svelte';
   import { SETTING } from '../shell/setting-names';
   import { useApp } from '../shell/store.svelte';
+  import { counted } from '../shell/words';
   import AiConnectionCard from './AiConnectionCard.svelte';
   import AiForm from './AiForm.svelte';
   import AiUsage from './AiUsage.svelte';
+  import LinkRow from './LinkRow.svelte';
+  import { found } from './mark';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
+  let { sub }: { sub: string | null } = $props();
   const app = useApp();
   const ai = app.ai;
   const saved = useSaved();
@@ -18,17 +22,23 @@
   const engine = $derived(app.isCompanion ? app.engineName : 'this Mac');
   const connections = $derived(view?.connections ?? []);
   const byDefault = $derived(connections.find((c) => c.isDefault));
-  const MARKED_FOR = 2200;
+  const usage = $derived.by(() => {
+    if (!ai.usage) return ai.usageFailed || 'Reading usage';
+    const count = ai.usage.total.requests;
+    if (ai.period === 'all') return count ? `${counted(count, 'request')} in all` : 'No requests yet';
+    return count ? `${counted(count, 'request')} this month` : 'No requests this month';
+  });
   let page = $state<HTMLElement>();
 
   onMount(() => {
     void ai.load().then(async () => {
-      // A form left half filled is where the user was.
-      if (ai.form && !app.settingsMark) {
+      // A form left half filled is where the user was, unless they are on their way back from a
+      // subpage, whose row they left.
+      if (ai.form && !app.settingsMark && !app.settingsReturned) {
         await tick();
         page?.querySelector('[data-ai="form"]')?.scrollIntoView?.({ block: 'start' });
       }
-      if (ai.view?.tools && !app.offline) void ai.look();
+      if (ai.view?.tools && !app.offline && !sub) void ai.look();
     });
   });
 
@@ -37,20 +47,7 @@
     page?.querySelector<HTMLElement>(`[data-ai="${which}"]`)?.focus();
   }
 
-  /** Arriving from search or from a module: show where the setting is. */
-  const mark = (name: string) => (group: HTMLElement) => {
-    if (app.settingsMark !== name) return;
-    group.classList.add('marked');
-    group.scrollIntoView({ block: 'center' });
-    group.querySelector<HTMLElement>('button, select')?.focus({ preventScroll: true });
-    const timer = setTimeout(() => {
-      app.settingsMark = null;
-    }, MARKED_FOR);
-    return () => {
-      clearTimeout(timer);
-      group.classList.remove('marked');
-    };
-  };
+  const mark = (name: string) => found(app, name);
 
   async function add(tool: AiTool) {
     const id = await ai.add(tool);
@@ -91,7 +88,9 @@
 <!-- No box of its own, so the groups are spaced as on every other page. -->
 <div style="display:contents" bind:this={page}>
   {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
-  {#if view}
+  {#if sub === 'usage'}
+    <AiUsage mark={mark(SETTING.usage)} />
+  {:else if view}
     {#if ai.offered.length}
       <div class="group">
         <h3>Found on {engine}</h3>
@@ -144,7 +143,9 @@
         {/each}
       </div>
     {/if}
-    <AiUsage mark={mark(SETTING.usage)} />
+    <div class="group">
+      <LinkRow to="ai/usage" name={SETTING.usage} summary={usage} />
+    </div>
   {:else if ai.failed}
     <p class="quiet">{ai.failed}</p>
   {:else}

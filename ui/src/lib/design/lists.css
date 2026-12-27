@@ -195,7 +195,7 @@ body:not(.is-phone) .compactrow .tile {
   }
 }
 .up .d {
-  width: 86px;
+  width: calc(86px * var(--ts, 1));
   flex: none;
   font-size: var(--fs2);
   font-weight: 650;
@@ -283,7 +283,7 @@ body:not(.is-phone) .compactrow .tile {
   padding: 0 8px;
   min-height: 32px;
   border-radius: 8px;
-  font-size: 15px;
+  font-size: max(12px, calc(15px * var(--ts)));
   font-weight: 650;
   transition: background-color 0.1s;
   align-self: flex-start;
@@ -302,7 +302,7 @@ body:not(.is-phone) .compactrow .tile {
   font-size: var(--fs2);
 }
 .fig b {
-  font-size: 26px;
+  font-size: max(12px, calc(26px * var(--ts)));
   line-height: 1.1;
   font-weight: 700;
   color: var(--text);
@@ -321,16 +321,18 @@ body:not(.is-phone) .compactrow .tile {
   display: block;
   height: 100%;
 }
+/* Two columns while each holds its words and figure, else one: the least width grows with them. */
 .legend {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9.4em, calc(50% - 6px))), 1fr));
   gap: 4px 12px;
+  font-size: max(12px, calc(13px * var(--ts)));
 }
 .legend div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  column-gap: 6px;
   color: var(--text2);
   white-space: nowrap;
 }
@@ -356,7 +358,7 @@ body:not(.is-phone) .compactrow .tile {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   color: var(--text2);
 }
 .stagel b {
@@ -434,7 +436,7 @@ body:not(.is-phone) .compactrow .tile {
   }
 }
 .minis span {
-  font-size: 13.5px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
   color: var(--text2);
   white-space: nowrap;
   overflow: hidden;
@@ -442,7 +444,7 @@ body:not(.is-phone) .compactrow .tile {
 }
 .minis b {
   white-space: nowrap;
-  font-size: 22px;
+  font-size: max(12px, calc(22px * var(--ts)));
   line-height: 1.2;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -460,7 +462,7 @@ body:not(.is-phone) .compactrow .tile {
   margin-bottom: 8px;
 }
 .budget b.big {
-  font-size: 26px;
+  font-size: max(12px, calc(26px * var(--ts)));
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   margin-right: 6px;
@@ -496,7 +498,7 @@ body:not(.is-phone) .compactrow .tile {
   align-items: flex-start;
 }
 .empty h2 {
-  font-size: 17px;
+  font-size: max(12px, calc(17px * var(--ts)));
 }
 .empty p {
   color: var(--text2);

@@ -3,11 +3,12 @@
   import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import { SETTING } from '../../shell/setting-names';
+  import { counted } from '../../shell/words';
   import { acts } from './adapter';
   import type { Changer } from './change.svelte';
   import FactForm from './FactForm.svelte';
   import type { ApplyProfile } from './types';
-  import { byGroup, conflictValue, counted } from './words';
+  import { byGroup, conflictValue } from './words';
 
   let { profile, change }: { profile: ApplyProfile; change: Changer } = $props();
 
@@ -66,7 +67,8 @@
 
 <div class="profile" data-set={SETTING.applyProfile} bind:this={root}>
   <div>
-    <h3>Profile</h3>
+    <!-- The subpage's header already shows the title. -->
+    <h3 class="sr">Profile</h3>
     <p class="sub">What forms are answered from. Each fact is kept once.</p>
   </div>
 

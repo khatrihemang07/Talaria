@@ -127,6 +127,7 @@ export type ComingUp = {
 
 export type CoreSettings = {
 	theme: "system" | "light" | "dark",
+	textSize: "small" | "standard" | "large" | "extra_large",
 	scene: "follow" | "dawn" | "day" | "dusk" | "night",
 	sidebarWidth: number,
 	sidebarCollapsed: boolean,
@@ -319,4 +320,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "38efe828684e";
+export const CONTRACT = "be8cd426fd52";

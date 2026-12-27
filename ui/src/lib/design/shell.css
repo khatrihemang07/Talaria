@@ -83,7 +83,7 @@ body.is-drag {
   font-weight: 650;
 }
 .nav .n {
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   color: var(--text2);
   font-weight: 550;
 }
@@ -120,7 +120,7 @@ body.is-drag {
   background: var(--t-resume);
 }
 .sample {
-  font-size: 12.5px;
+  font-size: max(12px, calc(12.5px * var(--ts)));
   font-weight: 500;
   color: var(--text2);
   padding: 8px 8px 0;
@@ -186,13 +186,13 @@ body.is-mini .nav .n {
   border-radius: 8px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: max(12px, calc(12px * var(--ts)));
   line-height: 1.34;
   text-align: center;
   padding: 0 3px;
 }
 body.is-mini .foot .sample {
-  font-size: 12px;
+  font-size: max(12px, calc(12px * var(--ts)));
   white-space: normal;
   text-align: center;
   padding: 8px 0 0;
@@ -203,7 +203,7 @@ body.is-mini .foot .sample {
   z-index: 30;
   background: var(--toast);
   color: var(--on-toast);
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 550;
   border-radius: 6px;
   padding: 4px 9px;
@@ -320,13 +320,13 @@ body.is-narrow #col {
 .doneline {
   flex: 0 0 100%;
   color: var(--text2);
-  font-size: 16px;
+  font-size: max(12px, calc(16px * var(--ts)));
   margin-top: 6px;
 }
 .doneline b {
   display: block;
   color: var(--text);
-  font-size: 20px;
+  font-size: max(12px, calc(20px * var(--ts)));
   font-weight: 650;
 }
 .ibtn {
@@ -368,7 +368,7 @@ body.is-narrow #col {
   font-weight: 600;
 }
 .kbd {
-  font-size: 12px;
+  font-size: max(12px, calc(12px * var(--ts)));
   font-weight: 550;
   line-height: 1;
   border: 1px solid var(--line);

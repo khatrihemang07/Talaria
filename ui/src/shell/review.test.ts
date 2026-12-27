@@ -76,17 +76,6 @@ describe('All clear', () => {
 });
 
 describe("a module's settings page", () => {
-  it('ends with removing its data, after confirmation', async () => {
-    const { user, engine } = await renderApp();
-    await mailSettings(user);
-    await user.click(await screen.findByRole('button', { name: 'Remove Mail data' }));
-    expect(engine.calls.some((c) => c.method === 'module_data_remove')).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Remove data' }));
-    await waitFor(() =>
-      expect(engine.calls).toContainEqual({ method: 'module_data_remove', params: { id: 'mail' } }),
-    );
-  });
-
   it('never replaces what is being typed with what was saved earlier', async () => {
     const { user, engine } = await renderApp();
     await mailSettings(user);
@@ -106,6 +95,20 @@ describe("a module's settings page", () => {
       }),
     );
     expect(field.value).toBe('Sam Quill');
+  });
+});
+
+describe("a module's data", () => {
+  it('is removed on the Data page, after confirmation', async () => {
+    const { user, engine } = await renderApp();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Data' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Mail data' }));
+    expect(engine.calls.some((c) => c.method === 'module_data_remove')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Remove data' }));
+    await waitFor(() =>
+      expect(engine.calls).toContainEqual({ method: 'module_data_remove', params: { id: 'mail' } }),
+    );
   });
 });
 

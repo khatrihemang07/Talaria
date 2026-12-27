@@ -78,7 +78,7 @@
   .meet,
   .link,
   .fg .fh,
-  .mrow,
+  button.set,
   .set:has(> .switch) {
     transition:
       background-color 0.3s,
@@ -91,7 +91,7 @@
   .meet:active,
   .link:active,
   .fg .fh:active,
-  .mrow:active:not(:has(.switch:active)),
+  button.set:active,
   .set:has(> .switch):active:not(:has(button:active)) {
     background-color: var(--hover);
     transition:
@@ -99,7 +99,6 @@
       box-shadow 0.06s 0.05s;
   }
   /* A settings row has no padding of its own beside the sidebar of its pane. */
-  body:not(.is-phone) .mrow:active:not(:has(.switch:active)),
   body:not(.is-phone) .set:has(> .switch):active:not(:has(button:active)) {
     box-shadow: 0 0 0 8px var(--hover);
   }
@@ -182,7 +181,7 @@
 }
 .label {
   display: block;
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 600;
   color: var(--text2);
   margin-bottom: 6px;
@@ -219,7 +218,7 @@ select.field {
 }
 .err {
   color: var(--danger);
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 550;
 }
 .okt {
