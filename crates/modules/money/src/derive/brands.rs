@@ -107,6 +107,11 @@ pub(super) fn find(text: &str, upi: bool) -> Option<&'static Brand> {
     list.iter().find(fits).map(|alias| alias.brand)
 }
 
+/// The brand a UPI ID begins with, or names behind its gateway.
+pub(super) fn in_id(id: &str) -> Option<&'static Brand> {
+    find(id, true).or_else(|| super::text::behind_gateway(id)?.find_map(|part| find(part, true)))
+}
+
 /// A lender named anywhere in a row, for its interest and charges.
 pub(super) fn lender_in(text: &str) -> Option<&'static Brand> {
     let text = super::text::spaced(text);

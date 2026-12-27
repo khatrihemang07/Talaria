@@ -29,28 +29,18 @@
     if (tried && !trying) void app.refresh();
     tried = trying;
   });
-  // No longer a stop, as once it opened or was dealt with elsewhere: on to the next.
-  let seen = false;
+  // Gone once its password opened it: the password has done its work. Going through what waits
+  // moves on by itself; one opened on its own closes.
+  let sent = false;
   $effect(() => {
-    if (stop) seen = true;
+    if (trying) sent = true;
   });
   $effect(() => {
-    // One that was never here says so and stays.
-    if (!gone || !seen) return;
-    const shown = `money:stop:${untrack(() => id)}`;
-    // Not from within the effect: a refresh reads and changes what it would then follow.
-    const timer = setTimeout(async () => {
-      // A neighbouring page of the dialog only shows what it has.
-      if (app.modal.key !== shown) return;
+    if (!gone || !sent) return;
+    untrack(() => {
       forget();
-      await app.refresh();
-      const stops = (app.moduleData('money') as MoneyData).overview?.stops ?? [];
-      // Everything else waiting stays, a mail or a job among it.
-      const waits = (k: string) =>
-        !k.startsWith('money:stop:') || stops.some((s) => `money:stop:${s.id}` === k);
-      app.modal.finish(shown, waits);
+      if (!app.modal.walking && app.modal.key === `money:stop:${id}`) app.modal.close();
     });
-    return () => clearTimeout(timer);
   });
 
   let field = $state<HTMLInputElement>();

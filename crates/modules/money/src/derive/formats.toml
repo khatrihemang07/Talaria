@@ -45,6 +45,12 @@ format = [
   { what = "upi", re = '^upi/(?P<handle>[^/]*)/upi/[^/]*/\d{6,}/' },
   { what = "upi", cut = true, re = '^upi/(?:dr|cr)/\d{12}/(?P<name>[^/]*)/[^/]*/(?P<upi>[^/ ]*)/(?P<note>[^/]*)' },
   { what = "upi", re = '^upi lite\b|upi lite upl/' },
+  # ICICI, naming nobody: a number or a handle leads. `new` shapes came after 0.10.0, and what
+  # the older ones made of such a row is kept, so that a choice made then still holds.
+  { new = true, what = "bill", bill = true, re = '^upi/\d+@\w+/paid via cred\b' },
+  { new = true, what = "upi", re = '^upi/\d{6,}/mandate ?request/(?P<handle>[^/]*)' },
+  { new = true, what = "upi", re = '^upi/\d{6,}/upi/(?P<handle>[^/]*)/' },
+  { new = true, what = "upi", re = '^upi/(?P<handle>[^/]*[^/0-9][^/]*)/(?P<note>[^/]*)/[^/]*/\d{9,}/[a-z][a-z0-9]{2}[^/]*$' },
   # ICICI savings: a full name leads, or a shorter one sits after "UPI/".
   { what = "upi", re = '^(?:(?P<name>.+?) )?upi/(?P<short>[^/]*)/(?P<upi>[^/]*)/(?P<note>[^/]*)/(?P<bank>[^/]*)/\d{12}/[a-z][a-z0-9]{2}' },
   { what = "upi", re = '^\d{12} upi/\d{12}/(?P<note>[^/]*)/(?P<upi>[^/]*)/' },

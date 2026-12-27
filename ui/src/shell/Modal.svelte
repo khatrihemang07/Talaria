@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import Tile from '../lib/design/Tile.svelte';
   import type { Action } from '../lib/modules/types';
@@ -89,9 +89,14 @@
       see(why ?? element?.querySelector('.mc > .err'));
     });
   });
-  // The item may go while it is open, as when its data is removed.
+  // The item may go while it is open, as when its data is removed. Going through what waits
+  // moves on from it instead.
   $effect(() => {
-    if (queue && !view && !modal.busy) modal.close();
+    if (queue && !view && !modal.busy && !modal.walking) modal.close();
+  });
+  $effect(() => {
+    void [modal.key, app.home, app.data, modal.busy, modal.key && app.reads.get(modal.key)?.state];
+    untrack(() => modal.sync());
   });
 </script>
 
@@ -158,7 +163,7 @@
           disabled={(off || modal.busy) && !!action.act}
           onclick={() => modal.run(action)}
         >
-          {action.label}
+          {modal.busy && action.main && action.doing ? action.doing : action.label}
         </button>
       {/each}
       {#if view.note || hints.length || why}

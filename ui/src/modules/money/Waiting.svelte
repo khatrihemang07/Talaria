@@ -2,7 +2,7 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
-  import { stopId } from './adapter';
+  import { type MoneyData, stopId } from './adapter';
   import type { MoneyStopKind, MoneyStopRow } from './types';
 
   let { stops, host }: { stops: MoneyStopRow[]; host: ScreenHost } = $props();
@@ -22,8 +22,13 @@
       .map(([kind, n]) => SAID[kind](n))
       .join(', '),
   );
-  const open = () =>
-    host.open(stopId(stops[0]!.id), { keys: () => stops.map((s) => stopId(s.id)) });
+  function open() {
+    // Read from the data, not from this row, which goes once nothing waits.
+    const screen = host;
+    const keys = () =>
+      (screen.data<MoneyData>().overview?.stops ?? []).map((s) => stopId(s.id));
+    screen.open(stopId(stops[0]!.id), { keys, waiting: 'All statements are in.' });
+  }
 </script>
 
 <div class="tx-stops">
