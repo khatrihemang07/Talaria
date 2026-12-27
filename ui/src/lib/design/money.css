@@ -411,6 +411,14 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   border-radius: 0 0 18px 18px;
 }
 
+/* The lighter grey is for swatches and bars: a sign drawn in it would not be seen. */
+.tx-pill[style*="--cat-unsorted"] svg {
+  stroke: var(--text2);
+}
+:is(.tx-face, .tx-tile)[style*="--cat-unsorted"] {
+  color: var(--text2);
+}
+
 /* overview */
 .tx-strip {
   display: flex;

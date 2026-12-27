@@ -343,6 +343,9 @@ body:not(.is-phone) .compactrow .tile {
   border-radius: 2px;
   flex: none;
 }
+.legend.named {
+  grid-template-columns: minmax(0, 1fr);
+}
 .legend b {
   color: var(--text);
   font-weight: 650;

@@ -63,6 +63,7 @@
   --cat-red: #a8443a;
   --cat-indigo: #4a55b5;
   --cat-grey: #85827a;
+  --cat-unsorted: #c2bfb6;
   --money-in: #1f7a4f;
   --money-in-text: #17663f;
   --sw: 232px;
@@ -150,6 +151,7 @@
   --cat-red: #d9695c;
   --cat-indigo: #7d88e0;
   --cat-grey: #98958b;
+  --cat-unsorted: #5c5a53;
   --money-in: #4cbf8b;
   --money-in-text: #4cbf8b;
 }

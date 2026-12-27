@@ -252,6 +252,7 @@ export type MoneyPayee = {
 	paid: number,
 	received: number,
 	payments: number,
+	entries: number,
 	monthly: string | null,
 	columns: MoneyColumn[],
 	latest: MoneyRow[],

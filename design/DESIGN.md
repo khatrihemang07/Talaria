@@ -181,6 +181,7 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Narrow rows | The category chip is its icon alone, and still opens the menu. Where that would only repeat the face's icon, the name goes in the second line instead. |
 | Detail | Beside the list where there is room (660px of content), else in a dialog or sheet. Full value with paise. |
 | Category | A menu under what was pressed, a sheet on a phone. A single payment of someone paid before asks: all payments to them, or only this one. |
+| Two greys | Other and Not sorted share a grey name: Not sorted is drawn lighter, in chart, legend and pills; its signs stay in the text's grey. Home draws a repeated colour lighter and gives amounts named by colour a line each. |
 | Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |
 | Colours | A category's colour and icon are names the engine keeps: `--cat-*` in the tokens, mapped in one file. Words say what colour does. |
 | Settings | The reader's state with Try again, then subpages: Accounts, Statements, Saved passwords, Categories. |

@@ -3,6 +3,7 @@
  * out, so that it stays right after a change and after Undo.
  */
 import type {
+  MoneyAcceptAccount,
   MoneyAccount,
   MoneyCategory,
   MoneyColumn,
@@ -79,10 +80,92 @@ type State = {
   reader: MoneyReader;
   queue: string[];
   /** A password typed, being tried: out of the list until then, its place kept. */
-  trying: { stop: MoneyStop; at: number; password: string; keep: boolean }[];
+  trying: { stop: MoneyStop; at: number; password: string; keep: boolean; token: string }[];
 };
 
 export const TODAY = '2026-12-26';
+
+/** Every fixed title and sentence, as written in crates/modules/money/src: see the test. */
+export const SAID = {
+  filed: 'Filed under {category}.',
+  categoryChanged: 'Category changed',
+  payments: '{n} payments',
+  placed: '{name} is in {category}.',
+  sorted: 'Payee sorted',
+  renamed: 'Renamed.',
+  payeeRenamed: 'Payee renamed',
+  noteSaved: 'Note saved',
+  noteRemoved: 'Note removed',
+  countsNow: 'It counts now.',
+  notTransfer: 'Marked as not a transfer',
+  categoryAdded: 'Category added',
+  nameCategory: 'Give the category a name.',
+  categoryName: 'There is a category of that name.',
+  cannotChange: 'That category cannot be changed.',
+  categoryRemoved: 'Category removed',
+  whereTo: 'Say where its payments go.',
+  choose: 'Choose a category.',
+  accountRenamed: 'Account renamed',
+  nameAccount: 'Give the account a name.',
+  accountName: 'There is an account of that name.',
+  passwordSaved: 'Password saved',
+  nameAndPassword: 'Give a name and the password.',
+  alreadySaved: 'That password is already saved.',
+  passwordRemoved: 'Password removed',
+  reading: 'Reading it.',
+  passwordEntered: 'Password entered',
+  forFile: 'For {}',
+  typePassword: "Type the file's password.",
+  didNotOpen: 'Password did not open it',
+  accountAdded: 'Account added',
+  whichIs: 'Say which each account is.',
+  otherKind: 'That account is of another kind.',
+  counted: 'Counted.',
+  countedAnyway: 'Statement counted anyway',
+  statementCounted: 'Statement counted',
+  dismissed: 'Dismissed.',
+  fileDismissed: 'File dismissed',
+  leftOut: 'Left out.',
+  statementLeftOut: 'Statement left out',
+  notWaiting: 'That statement is not waiting.',
+  statementRemoved: 'Statement removed',
+  notRead: 'A file was not read',
+  settingUp: 'Setting it up.',
+  setUpAgain: 'Reader set up again',
+  noSetUp: 'The reader does not need setting up.',
+  undone: 'Undone.',
+  later: 'This was changed again since. Undo the later change first.',
+  noUndo: 'That can no longer be undone.',
+  noTransaction: 'That transaction is not here any more.',
+  noPayee: 'That payee is not here any more.',
+  noStop: 'That statement no longer waits.',
+  noStatement: 'That statement is not here any more.',
+  noAccount: 'That account is not here any more.',
+  noPassword: 'That password is not here any more.',
+  alreadyAdded: 'That file was already added, on {}.',
+  soFar: 'So far. Not compared until the month is in.',
+  usualAfter: 'A usual month shows after three months.',
+  aboutSame: 'About the same as usual.',
+  figureAfter: 'A usual month shows after three months',
+  figureSame: 'About the same as usual',
+  figureSoFar: 'So far',
+  everythingElse: 'Everything else',
+  needsPassword: 'A statement needs a password',
+  notAddUp: 'A statement does not add up',
+  newAccountEnding: 'A new account: ending {ending}',
+} as const;
+const fill = (words: string, ...with_: string[]) => {
+  let n = 0;
+  return words.replace(/\{[^}]*\}/g, () => with_[n++] ?? '');
+};
+/** One line of Activity, as the engine would write it. */
+export type Written = {
+  title: string;
+  detail: string;
+  item: string | null;
+  token: string | null;
+  failed?: boolean;
+};
 /** The months all the savings accounts are in for, up to the one that is partly in. */
 const NOW = '2026-12';
 const FIRST = '2025-07';
@@ -128,10 +211,10 @@ const CATEGORIES = () => [
 ];
 
 const ACCOUNTS = (): State['accounts'] => [
-  { id: 'bank', name: 'Harbour Bank', kind: 'bank', ending: '4021' },
-  { id: 'card', name: 'Harbour Card', kind: 'card', ending: '5310' },
-  { id: 'north', name: 'Northway Bank', kind: 'bank', ending: '8874' },
-  { id: 'loan', name: 'Northway Loan', kind: 'loan', ending: '2290' },
+  { id: 'abank', name: 'Harbour Bank', kind: 'bank', ending: '4021' },
+  { id: 'acard', name: 'Harbour Card', kind: 'card', ending: '5310' },
+  { id: 'anorth', name: 'Northway Bank', kind: 'bank', ending: '8874' },
+  { id: 'aloan', name: 'Northway Loan', kind: 'loan', ending: '2290' },
 ];
 
 function seed(options: FakeMoneyOptions): State {
@@ -170,7 +253,7 @@ function seed(options: FakeMoneyOptions): State {
       payee: who,
       way,
       amount: Math.round(rupees * 100),
-      account,
+      account: `a${account}`,
       only: null,
       note: '',
       printed: `UPI/${428100000000 + n}/${p?.printed ?? extra.name ?? 'TRANSFER'}`,
@@ -289,36 +372,30 @@ function seed(options: FakeMoneyOptions): State {
     { date: '2026-12-09', text: 'UPI/CAFE JUNIPER', amount: 38500, out: true },
   ];
   const stops = [
-    stop('st-pass', 'password', 'A statement needs a password', 'Harbour-Card-Dec.pdf'),
+    stop('st-pass', 'password', SAID.needsPassword, 'Harbour-Card-Dec.pdf'),
     stop(
       'st-acct',
       'account',
-      'A statement is about a new account',
-      'Quayside-Nov.pdf, 1 to 30 November',
+      fill(SAID.newAccountEnding, '4417'),
+      'Quayside-Nov.pdf, 1 to 30 November 2026',
       {
-        accounts: [{ id: 'quay', name: 'Quayside Card', kind: 'card', ending: '4417' }],
+        accounts: [{ id: 'n0', name: 'Quayside Card', kind: 'card', ending: '4417' }],
         transactions: 14,
         sample,
       },
     ),
-    stop(
-      'st-figs',
-      'figures',
-      'A statement does not add up',
-      'Northway-Nov.pdf, 1 to 30 November',
-      {
-        checks: [
-          {
-            name: 'Money out',
-            printed: 4218000,
-            read: 4093000,
-            text: 'What the statement says left the account is more than its payments come to.',
-          },
-        ],
-        transactions: 31,
-        sample,
-      },
-    ),
+    stop('st-figs', 'figures', SAID.notAddUp, 'Northway-Nov.pdf, 1 to 30 November 2026', {
+      checks: [
+        {
+          name: 'Money out',
+          printed: 4218000,
+          read: 4093000,
+          text: 'What the statement says left the account is more than its payments come to.',
+        },
+      ],
+      transactions: 31,
+      sample,
+    }),
   ].filter((s) => (options.stops ?? ['password', 'account', 'figures']).includes(s.row.kind));
   for (let n = 0; stops.length < (options.held ?? 0); n++) {
     const like = stops[n % 3]!;
@@ -354,7 +431,7 @@ function seed(options: FakeMoneyOptions): State {
     statements: empty ? [] : statements,
     passwords: empty
       ? []
-      : [{ id: 'pw1', name: 'Harbour statements', opened: 'Harbour-Bank-Nov-2026.pdf' }],
+      : [{ id: 'w1', name: 'Harbour statements', opened: 'Harbour-Bank-Nov-2026.pdf' }],
     failed: options.failed ?? [],
     reading: { now: options.reading?.now ?? null, waiting: options.reading?.waiting ?? 0, done: 0 },
     reader: options.reader ?? { state: 'ready', reason: null },
@@ -371,8 +448,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const uploads = new Map<string, { name: string; parts: string[] }>();
 
   const invalid = (message: string) => ({ code: 'validation', message, details: null });
-  const missing = () => ({ code: 'not_found', message: 'That is no longer there.', details: null });
+  const missing = (message: string) => ({ code: 'not_found', message, details: null });
   const payeeOf = (t: Tx) => state.payees.find((p) => p.id === t.payee);
+  /** A payee's id as it crosses the API, and back. */
+  const out = (key: string) => `p${key}`;
+  const keyed = (id: string) => id.slice(1);
   const categoryOf = (t: Tx): string | null =>
     t.way === 'out' || t.way === 'refund' ? (t.only ?? payeeOf(t)?.category ?? 'unsorted') : null;
   const counts = (id: string | null) => state.categories.find((c) => c.id === id)?.counts ?? true;
@@ -380,7 +460,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const faceOf = (t: Tx): MoneyFace => {
     const p = payeeOf(t);
     return p
-      ? { id: p.id, name: p.name, kind: p.kind }
+      ? { id: out(p.id), name: p.name, kind: p.kind }
       : { id: null, name: t.name ?? 'Transfer', kind: 'bank' };
   };
   const small = (t: Tx) =>
@@ -453,17 +533,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       .sort((a, b) => b.amount - a.amount);
     const usual = open ? usualOf(month, spent) : null;
     const change = usual === null ? null : spent(month) - usual;
-    let sentence = 'A usual month shows after three months of statements.';
-    if (!open) sentence = 'So far this month. Not compared until it is all in.';
+    let sentence: string = SAID.usualAfter;
+    if (!open) sentence = SAID.soFar;
     else if (change !== null) {
       const top = [...categories].sort(
         (a, b) => ((b.change ?? 0) - (a.change ?? 0)) * Math.sign(change),
       )[0];
       const name = state.categories.find((c) => c.id === top?.category)?.name;
+      const how = `${inr(Math.round(Math.abs(change) / 100) * 100)} ${change > 0 ? 'more' : 'less'} than usual`;
       sentence =
-        Math.abs(change) < 10000
-          ? 'About the same as a usual month.'
-          : `${inr(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than usual${name ? `, mostly ${name}` : ''}.`;
+        Math.abs(change) < 10000 ? SAID.aboutSame : `${how}${name ? `, mostly ${name}` : ''}.`;
     }
     const monthly = monthlyRows(month);
     return {
@@ -488,12 +567,14 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           face: r.face,
           category: r.category,
           amount: r.amount,
-          seen: inMonth(month).some((t) => t.payee === r.face.id),
+          seen: inMonth(month).some((t) => out(t.payee ?? '') === r.face.id),
         }))
         .sort((a, b) => Number(b.seen) - Number(a.seen) || b.amount - a.amount)
         .slice(0, 5),
       monthlyOf: monthly.length,
-      monthlySeen: monthly.filter((r) => inMonth(month).some((t) => t.payee === r.face.id)).length,
+      monthlySeen: monthly.filter((r) =>
+        inMonth(month).some((t) => out(t.payee ?? '') === r.face.id),
+      ).length,
     };
   }
 
@@ -593,20 +674,39 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     };
   }
 
+  /** `1499`, `1,499`, `₹1,499`, `1499.50`: all are parts of these two, as the engine has it. */
+  const amounts = (paise: number) => {
+    const part = String(paise % 100).padStart(2, '0');
+    const whole = Math.floor(paise / 100);
+    return `${whole}.${part} ₹${whole.toLocaleString('en-IN')}.${part}`;
+  };
+  function hay(t: Tx): string {
+    const cat = state.categories.find((c) => c.id === categoryOf(t))?.name ?? '';
+    const way = t.way === 'in' ? 'money in' : t.way === 'out' ? '' : t.way;
+    return [
+      faceOf(t).name,
+      nameOfAccount(t.account),
+      cat,
+      t.note,
+      way,
+      amounts(t.amount),
+      t.printed,
+    ]
+      .join(' ')
+      .toLowerCase();
+  }
   function transactions(input: MoneyListInput): MoneyList {
-    const words = input.search?.toLowerCase();
+    const words = (input.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
     const found = state.txs
       .filter((t) => {
         if (input.month && monthOf(t.date) !== input.month) return false;
         if (input.category && categoryOf(t) !== input.category) return false;
         if (input.account && t.account !== input.account) return false;
-        if (input.payee && t.payee !== input.payee) return false;
+        if (input.payee && t.payee !== keyed(input.payee)) return false;
         if (input.direction === 'in' && t.way !== 'in') return false;
         if (input.direction === 'out' && t.way !== 'out' && t.way !== 'refund') return false;
-        if (!words) return true;
-        const cat = state.categories.find((c) => c.id === categoryOf(t))?.name ?? '';
-        const text = `${faceOf(t).name} ${t.note} ${nameOfAccount(t.account)} ${cat} ${t.printed} ${t.amount / 100}`;
-        return text.toLowerCase().includes(words);
+        const text = words.length ? hay(t) : '';
+        return words.every((w) => text.includes(w));
       })
       .sort(newest);
     const size = options.page ?? 100;
@@ -633,39 +733,42 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     };
   }
 
-  function payee(id: string): MoneyPayee {
-    const p = state.payees.find((x) => x.id === id);
-    if (!p) throw missing();
-    const list = state.txs.filter((t) => t.payee === id).sort(newest);
-    const out = list.filter((t) => t.way === 'out');
-    const monthly = monthlyRows(latestOpen()).find((r) => r.face.id === id);
+  /** `incoming`: the money in of one transaction is being looked at. */
+  function payee(id: string, incoming?: boolean): MoneyPayee {
+    const p = state.payees.find((x) => x.id === keyed(id));
+    if (!p) throw missing(SAID.noPayee);
+    const list = state.txs.filter((t) => t.payee === p.id).sort(newest);
+    const payments = list.filter((t) => t.way === 'out').length;
+    const came = incoming ?? payments === 0;
+    const monthly = monthlyRows(latestOpen()).find((r) => r.face.id === out(p.id));
+    const first = list.filter((t) => t.way === 'out').at(-1);
     return {
-      face: { id: p.id, name: p.name, kind: p.kind },
+      face: { id: out(p.id), name: p.name, kind: p.kind },
       was:
         p.name.toUpperCase() === p.printed || p.printed.startsWith(p.name.toUpperCase())
           ? null
           : p.printed,
       category: p.category ?? 'unsorted',
       placed: !!p.category,
-      paid: net(list),
-      received: sum(list.filter((t) => t.way === 'in')),
-      payments: list.length,
-      monthly: monthly ? `Every month, ${monthly.day.toLowerCase()}` : null,
-      columns: span(NOW).map((m) =>
-        column(
-          m,
-          out.length
-            ? net(list.filter((t) => monthOf(t.date) === m))
-            : sum(list.filter((t) => monthOf(t.date) === m)),
-        ),
-      ),
+      paid: sum(list.filter((t) => t.way === 'out')),
+      received: sum(list.filter((t) => t.way === 'in' || t.way === 'refund')),
+      payments,
+      entries: list.length,
+      monthly:
+        monthly && first
+          ? `${inr(monthly.amount)} every month, around the ${monthly.day.slice(11)}, since ${NAMES[Number(first.date.slice(5, 7)) - 1]}`
+          : null,
+      columns: span(NOW).map((m) => {
+        const month = list.filter((t) => monthOf(t.date) === m);
+        return column(m, came ? sum(month.filter((t) => t.way !== 'out')) : net(month));
+      }),
       latest: list.slice(0, 30).map(row),
     };
   }
 
   const find = (id: string) => {
     const t = state.txs.find((x) => x.id === id);
-    if (!t) throw missing();
+    if (!t) throw missing(SAID.noTransaction);
     return t;
   };
   function transaction(id: string): MoneyTransaction {
@@ -685,7 +788,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       transfer: t.way === 'transfer' ? 'To Harbour Card' : null,
       canUnlink: t.way === 'transfer',
       onlyThis: !!t.only,
-      payee: t.payee && t.way !== 'loan' ? payee(t.payee) : null,
+      payee: t.payee && t.way !== 'loan' ? payee(out(t.payee), t.way === 'in') : null,
     };
   }
 
@@ -698,7 +801,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     return {
       month,
       total: sum(rows),
-      seen: rows.filter((r) => inMonth(month).some((t) => t.payee === r.face.id)).length,
+      seen: rows.filter((r) => inMonth(month).some((t) => out(t.payee ?? '') === r.face.id)).length,
       of: rows.length,
       months: span(NOW),
       groups: names
@@ -712,7 +815,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   const who = (): MoneyWho => ({
     names: whoNames().map(({ p, list, total }) => ({
-      face: { id: p.id, name: p.name, kind: p.kind },
+      face: { id: out(p.id), name: p.name, kind: p.kind },
       total,
       payments: list.length,
       since: monthOf(list.at(-1)!.date),
@@ -728,54 +831,96 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   function holdings(): MoneyHoldings {
     return {
       reader: state.reader,
-      accounts: state.accounts.map((a) => {
-        const list = state.txs.filter((t) => t.account === a.id).sort(newest);
-        return {
-          ...a,
-          transactions: list.length,
-          from: list.at(-1)?.date ?? null,
-          to: list[0]?.date ?? null,
-          gap: a.id === 'north' ? 'Nothing for March 2026' : null,
-        };
-      }),
+      accounts: state.accounts
+        .map((a) => {
+          const list = state.txs.filter((t) => t.account === a.id).sort(newest);
+          return {
+            ...a,
+            transactions: list.length,
+            from: list.at(-1)?.date ?? null,
+            to: list[0]?.date ?? null,
+            gap: a.id === 'anorth' ? 'Nothing for March 2026' : null,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name)),
       statements: state.statements,
       passwords: state.passwords,
-      categories: state.categories.map((c) => ({
-        category: c,
-        payees: state.payees.filter((p) => p.category === c.id).length,
-        transactions: state.txs.filter((t) => categoryOf(t) === c.id).length,
-      })),
+      categories: state.categories
+        .filter((c) => c.id !== 'unsorted')
+        .map((c) => ({
+          category: c,
+          payees: state.payees.filter((p) => p.category === c.id).length,
+          transactions: state.txs.filter((t) => categoryOf(t) === c.id).length,
+        })),
     };
   }
 
-  type Done = { message: string; token: string; undo?: () => void };
-  /** One change, which Undo takes back whole. */
-  function change(run: () => string): Done {
-    const before = structuredClone(state);
-    const message = run();
-    return {
-      message,
-      token: `money:${++tokens}`,
-      undo: () => {
-        state = before;
-      },
-    };
+  type Done = { message: string; token: string; undo?: boolean };
+  let listen: (written: Written) => void = () => {};
+  let amend: (token: string, title: string) => void = () => {};
+  /** What can be taken back, the newest last. */
+  const undos: { token: string; before: State; detail: string }[] = [];
+  const keep = (detail: string) => {
+    const token = `money:${++tokens}`;
+    undos.push({ token, before: structuredClone(state), detail });
+    return token;
+  };
+  /** One change: said, written in Activity, and taken back whole by Undo. */
+  function change(
+    run: () => { message: string; title: string; detail: string; item?: string },
+  ): Done {
+    const token = keep('');
+    let made: ReturnType<typeof run>;
+    try {
+      made = run();
+    } catch (error) {
+      undos.pop();
+      throw error;
+    }
+    const { message, title, detail, item = null } = made;
+    undos.at(-1)!.detail = detail;
+    listen({ title, detail, item, token });
+    return { message, token, undo: true };
+  }
+  /** `1 to 24 December 2026`, as a statement's period is said. */
+  const period = (from: string, to: string) =>
+    `${Number(from.slice(8))} to ${Number(to.slice(8))} ${NAMES[Number(to.slice(5, 7)) - 1]} ${to.slice(0, 4)}`;
+  /** A file that has opened is counted by itself, which Undo takes out again. */
+  function count(id: string, file: string, about: string) {
+    const to = day(NOW, 24);
+    const detail = `${about}, ${period(day(NOW, 1), to)}`;
+    const token = keep(detail);
+    state.statements.unshift({
+      id,
+      file,
+      about,
+      from: day(NOW, 1),
+      to,
+      transactions: 3,
+      added: 3,
+      on: TODAY,
+    });
+    listen({ title: SAID.statementCounted, detail, item: null, token });
   }
   const quiet = (): Done => ({ message: '', token: '' });
-  const nameOf = (id: string) => state.categories.find((c) => c.id === id)?.name ?? 'Not sorted';
   const taken = (id: string, name: string) =>
     state.categories.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase());
-  const plural = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`;
 
+  const held = (id: string) => {
+    const stop = state.stops.find((s) => s.row.id === id);
+    if (!stop) throw missing(SAID.noStatement);
+    return stop;
+  };
   /** A held statement is counted or dropped. */
-  function solve(id: string, message: string) {
+  function solve(id: string, message: string, title: string) {
     return change(() => {
-      const stop = state.stops.find((s) => s.row.id === id);
-      if (!stop) throw missing();
+      const stop = held(id);
       state.stops = state.stops.filter((s) => s !== stop);
-      return message;
+      return { message, title, detail: stop.row.detail };
     });
   }
+  /** What each added file holds, to know the very same one again. */
+  const contents = new Map<string, string>();
 
   function addFile(input: {
     upload: string;
@@ -785,70 +930,73 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     data: string;
   }): Done {
     if (input.data.length > 700_000) throw invalid('That part is too large.');
-    if (
-      state.statements.some((s) => s.file === input.name) ||
-      state.queue.includes(input.name) ||
-      state.reading.now === input.name
-    ) {
-      const on = state.statements.find((s) => s.file === input.name)?.on ?? TODAY;
-      throw invalid(
-        `You already added this file, on ${Number(on.slice(8))} ${NAMES[Number(on.slice(5, 7)) - 1]}.`,
-      );
+    const sent = uploads.get(input.upload) ?? { name: input.name, parts: [] };
+    sent.parts[input.part] = input.data;
+    uploads.set(input.upload, sent);
+    if (sent.parts.filter((p) => p !== undefined).length < input.parts) return quiet();
+    uploads.delete(input.upload);
+    const holds = sent.parts.join('');
+    if (contents.has(holds)) {
+      const on = contents.get(holds)!;
+      const date = `${Number(on.slice(8))} ${NAMES[Number(on.slice(5, 7)) - 1]}`;
+      throw invalid(fill(SAID.alreadyAdded, date));
     }
-    const held = uploads.get(input.upload) ?? { name: input.name, parts: [] };
-    held.parts[input.part] = input.data;
-    uploads.set(input.upload, held);
-    if (held.parts.filter((p) => p !== undefined).length === input.parts) {
-      uploads.delete(input.upload);
-      if (state.reading.now) {
-        state.queue.push(input.name);
-        state.reading.waiting++;
-      } else state.reading.now = input.name;
-    }
+    contents.set(holds, TODAY);
+    if (state.reading.now) {
+      state.queue.push(input.name);
+      state.reading.waiting++;
+    } else state.reading.now = input.name;
     return quiet();
   }
 
   return {
+    /** Told of every line written in Activity. */
+    onRecord(run: (written: Written) => void) {
+      listen = run;
+    },
+    /** Told of a line that is to say something else, with nothing left to undo. */
+    onAmend(run: (token: string, title: string) => void) {
+      amend = run;
+    },
+    undo(token: string) {
+      const at = undos.findIndex((u) => u.token === token);
+      if (at < 0) throw missing(SAID.noUndo);
+      // The engine refuses where the same thing changed again; here, only the newest goes back.
+      if (at !== undos.length - 1) throw invalid(SAID.later);
+      state = undos.pop()!.before;
+      return { message: SAID.undone, undo: null };
+    },
     /** The file being read is done, and the next starts. A `name` with "not" fails. */
     finishReading() {
       // A locked file being tried answers first.
       const tried = state.trying.shift();
       if (tried) {
-        const { stop, at, password, keep } = tried;
+        const { stop, at, password, keep: kept, token } = tried;
         state.reading.waiting = Math.max(0, state.reading.waiting - 1);
-        if (password !== 'open sesame') state.stops.splice(at, 0, { ...stop, wrong: true });
-        else {
+        if (password !== 'open sesame') {
+          state.stops.splice(at, 0, { ...stop, wrong: true });
+          undos.splice(
+            undos.findIndex((u) => u.token === token),
+            1,
+          );
+          amend(token, SAID.didNotOpen);
+        } else {
           const file = stop.row.detail.split(',')[0]!;
-          state.statements.unshift({
-            id: stop.row.id,
-            file,
-            about: 'Harbour Card',
-            from: day(NOW, 1),
-            to: day(NOW, 24),
-            transactions: 3,
-            added: 3,
-            on: TODAY,
-          });
-          if (keep) state.passwords.push({ id: `pw${++extra}`, name: file, opened: file });
+          if (kept) state.passwords.push({ id: `w${++extra}`, name: `For ${file}`, opened: file });
+          count(stop.row.id, file, 'Harbour Card');
         }
         return;
       }
       const name = state.reading.now;
       if (!name) return;
-      if (/not/i.test(name))
-        state.failed.push({ id: `f${++extra}`, file: name, reason: 'This is not a statement.' });
-      else {
+      if (/not/i.test(name)) {
+        const reason = 'This is not a statement.';
+        state.failed.push({ id: `s${++extra}`, file: name, reason });
+        const detail = `${name}: ${reason}`;
+        listen({ title: SAID.notRead, detail, item: null, token: null, failed: true });
+      } else {
         state.reading.done++;
-        state.statements.unshift({
-          id: `s-new-${++extra}`,
-          file: name,
-          about: 'Harbour Bank',
-          from: day(NOW, 1),
-          to: day(NOW, 24),
-          transactions: 3,
-          added: 3,
-          on: TODAY,
-        });
+        count(`s${++extra}`, name, 'Harbour Bank');
       }
       state.reading.now = state.queue.shift() ?? null;
       state.reading.waiting = state.queue.length;
@@ -872,7 +1020,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           const tried = state.trying.find((t) => t.stop.row.id === p.id);
           if (tried) return { ...tried.stop, wrong: false, trying: true };
           const stop = state.stops.find((s) => s.row.id === p.id);
-          if (!stop) throw missing();
+          if (!stop) throw missing(SAID.noStop);
           return stop;
         },
         holdings,
@@ -883,143 +1031,258 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     act(name: string, input: unknown): Done {
       // biome-ignore lint/suspicious/noExplicitAny: each action reads its own shape.
       const p = input as any;
+      const account = (id: string) => {
+        const found = state.accounts.find((a) => a.id === id);
+        if (!found) throw missing(SAID.noAccount);
+        return found;
+      };
+      const chosen = (id: string) => {
+        const found = state.categories.find((c) => c.id === id && id !== 'unsorted');
+        if (!found) throw invalid(SAID.choose);
+        return found.name;
+      };
+      const person = (id: string) => {
+        const found = state.payees.find((x) => x.id === keyed(id));
+        if (!found) throw missing(SAID.noPayee);
+        return found;
+      };
       switch (name) {
         case 'add_file':
           return addFile(p);
         case 'set_up_again':
+          if (state.reader.state !== 'failed') throw invalid(SAID.noSetUp);
           state.reader = { state: 'setting_up', reason: null };
-          return quiet();
-        case 'password':
+          listen({ title: SAID.setUpAgain, detail: '', item: null, token: null });
+          return { message: SAID.settingUp, token: '' };
+        case 'password': {
+          if (!p.password) throw invalid(SAID.typePassword);
           // As the engine does it: taken at once, and tried by the reader a moment later.
-          return change(() => {
-            const stop = state.stops.find((x) => x.row.id === p.id);
-            if (!stop) throw missing();
+          const done = change(() => {
+            const stop = held(p.id);
             const at = state.stops.indexOf(stop);
             state.stops.splice(at, 1);
-            state.trying.push({ stop, at, password: p.password, keep: p.keep });
+            state.trying.push({ stop, at, password: p.password, keep: p.keep, token: '' });
             state.reading.waiting++;
-            return 'Reading it.';
+            const file = stop.row.detail.split(',')[0]!;
+            return {
+              message: SAID.reading,
+              title: SAID.passwordEntered,
+              detail: fill(SAID.forFile, file),
+            };
           });
+          state.trying.at(-1)!.token = done.token;
+          return done;
+        }
         case 'accept_account':
           return change(() => {
-            for (const a of p.accounts)
-              if (!a.same)
-                state.accounts.push({ id: a.id, name: a.name, kind: a.kind, ending: '4417' });
-            state.stops = state.stops.filter((s) => s.row.id !== p.id);
-            return `${p.accounts[0].name} added.`;
+            const stop = held(p.id);
+            const names: string[] = [];
+            for (const wanted of stop.accounts) {
+              const a = (p.accounts as MoneyAcceptAccount[]).find((x) => x.id === wanted.id);
+              if (!a) throw invalid(SAID.whichIs);
+              if (a.same) {
+                const same = account(a.same);
+                if (same.kind !== a.kind) throw invalid(SAID.otherKind);
+                names.push(same.name);
+                continue;
+              }
+              if (!a.name.trim()) throw invalid(SAID.nameAccount);
+              if (state.accounts.some((x) => x.name.toLowerCase() === a.name.toLowerCase()))
+                throw invalid(SAID.accountName);
+              state.accounts.push({
+                id: `a${++extra}`,
+                name: a.name,
+                kind: a.kind,
+                ending: '4417',
+              });
+              names.push(a.name);
+            }
+            state.stops = state.stops.filter((s) => s !== stop);
+            return {
+              message: `${SAID.accountAdded}.`,
+              title: SAID.accountAdded,
+              detail: names.join(', '),
+            };
           });
         case 'count_anyway':
-          return solve(p.id, 'Statement counted.');
-        case 'leave_out':
-          if (state.failed.some((f) => f.id === p.id))
+          return solve(p.id, SAID.counted, SAID.countedAnyway);
+        case 'leave_out': {
+          const failed = state.failed.find((f) => f.id === p.id);
+          if (failed)
             return change(() => {
-              state.failed = state.failed.filter((f) => f.id !== p.id);
-              return 'Dismissed.';
+              state.failed = state.failed.filter((f) => f !== failed);
+              return { message: SAID.dismissed, title: SAID.fileDismissed, detail: failed.file };
             });
-          return solve(p.id, 'Statement left out.');
+          return solve(p.id, SAID.leftOut, SAID.statementLeftOut);
+        }
         case 'categorise':
           return change(() => {
+            const to = chosen(p.category);
             const list = (p.ids as string[]).map(find);
             for (const t of list) {
+              if (t.way !== 'out' && t.way !== 'refund')
+                throw invalid('Money in and transfers have no category.');
               const who = payeeOf(t);
               if (p.payee && who) {
                 who.category = p.category;
                 for (const other of state.txs) if (other.payee === who.id) other.only = null;
               } else t.only = p.category;
             }
-            const first = payeeOf(list[0]!);
-            if (p.payee && first) return `${first.name} is now in ${nameOf(p.category)}.`;
-            return list.length === 1
-              ? `This payment is now in ${nameOf(p.category)}.`
-              : `${plural(list.length)} moved to ${nameOf(p.category)}.`;
+            const payees = new Set(list.map((t) => t.payee));
+            const who =
+              payees.size === 1 ? faceOf(list[0]!).name : fill(SAID.payments, String(list.length));
+            return {
+              message: fill(SAID.filed, to),
+              title: SAID.categoryChanged,
+              detail: `${who}, ${to}`,
+              item: list.length === 1 ? list[0]!.id : undefined,
+            };
           });
         case 'place':
           return change(() => {
-            const who = state.payees.find((x) => x.id === p.id);
-            if (!who) throw missing();
+            const to = chosen(p.category);
+            const who = person(p.id);
             who.category = p.category;
-            return `${who.name} is now in ${nameOf(p.category)}.`;
+            return {
+              message: fill(SAID.placed, who.name, to),
+              title: SAID.sorted,
+              detail: `${who.name}, ${to}`,
+              item: `payee:${p.id}`,
+            };
           });
         case 'rename_payee':
           return change(() => {
-            const who = state.payees.find((x) => x.id === p.id)!;
+            const who = person(p.id);
             const own = who.printed.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-            who.name = p.name || own;
-            return `Renamed to ${who.name}.`;
+            who.name = p.name.trim() || own;
+            return {
+              message: SAID.renamed,
+              title: SAID.payeeRenamed,
+              detail: who.name,
+              item: `payee:${p.id}`,
+            };
           });
         case 'note':
           return change(() => {
-            find(p.id).note = p.text;
-            return p.text ? 'Note saved.' : 'Note removed.';
+            const t = find(p.id);
+            t.note = p.text.trim();
+            const title = t.note ? SAID.noteSaved : SAID.noteRemoved;
+            return { message: `${title}.`, title, detail: faceOf(t).name, item: t.id };
           });
         case 'not_transfer':
           return change(() => {
-            find(p.id).way = 'out';
-            return 'Now counted as a payment.';
+            const t = find(p.id);
+            const detail = faceOf(t).name;
+            t.way = 'out';
+            return { message: SAID.countsNow, title: SAID.notTransfer, detail, item: t.id };
           });
         case 'category_save':
-          if (!p.name.trim()) throw invalid('Give it a name.');
-          if (taken(p.id, p.name)) throw invalid('That name is taken.');
+          if (!p.name.trim()) throw invalid(SAID.nameCategory);
+          if (p.id === 'unsorted') throw invalid(SAID.cannotChange);
+          if (taken(p.id, p.name)) throw invalid(SAID.categoryName);
           return change(() => {
             const next = category(p.id, p.name, p.colour, p.icon, p.counts);
             if (p.new) state.categories.splice(-1, 0, next);
             else state.categories = state.categories.map((c) => (c.id === p.id ? next : c));
-            return p.new ? `${p.name} added.` : 'Category saved.';
+            const title = p.new ? SAID.categoryAdded : SAID.categoryChanged;
+            return { message: `${title}.`, title, detail: p.name };
           });
         case 'category_remove':
           return change(() => {
-            const gone = nameOf(p.id);
+            const gone = chosen(p.id);
+            if (p.to === p.id || !state.categories.some((c) => c.id === p.to))
+              throw invalid(SAID.whereTo);
             state.categories = state.categories.filter((c) => c.id !== p.id);
             const to = p.to === 'unsorted' ? null : p.to;
             for (const who of state.payees) if (who.category === p.id) who.category = to;
             for (const t of state.txs) if (t.only === p.id) t.only = p.to;
-            return `${gone} removed.`;
+            return {
+              message: `${SAID.categoryRemoved}.`,
+              title: SAID.categoryRemoved,
+              detail: gone,
+            };
           });
         case 'rename_account':
           return change(() => {
-            state.accounts.find((a) => a.id === p.id)!.name = p.name;
-            return `Renamed to ${p.name}.`;
+            const found = account(p.id);
+            if (!p.name.trim()) throw invalid(SAID.nameAccount);
+            if (
+              state.accounts.some(
+                (a) => a !== found && a.name.toLowerCase() === p.name.toLowerCase(),
+              )
+            )
+              throw invalid(SAID.accountName);
+            found.name = p.name;
+            return { message: SAID.renamed, title: SAID.accountRenamed, detail: p.name };
           });
         case 'password_save':
+          if (!p.name.trim() || !p.password) throw invalid(SAID.nameAndPassword);
           return change(() => {
-            state.passwords.push({ id: `pw${++extra}`, name: p.name, opened: null });
-            return 'Password saved.';
+            state.passwords.push({ id: `w${++extra}`, name: p.name, opened: null });
+            return { message: `${SAID.passwordSaved}.`, title: SAID.passwordSaved, detail: p.name };
           });
         case 'password_remove':
           return change(() => {
-            state.passwords = state.passwords.filter((x) => x.id !== p.id);
-            return 'Password removed.';
+            const found = state.passwords.find((x) => x.id === p.id);
+            if (!found) throw missing(SAID.noPassword);
+            state.passwords = state.passwords.filter((x) => x !== found);
+            return {
+              message: `${SAID.passwordRemoved}.`,
+              title: SAID.passwordRemoved,
+              detail: found.name,
+            };
           });
         case 'statement_remove':
           return change(() => {
-            const s = state.statements.find((x) => x.id === p.id)!;
-            state.statements = state.statements.filter((x) => x !== s);
+            const found = state.statements.find((x) => x.id === p.id);
+            if (!found) throw missing(SAID.noStatement);
+            state.statements = state.statements.filter((x) => x !== found);
             state.txs = state.txs.filter((t) => t.statement !== p.id);
-            return `${s.file} removed.`;
+            const detail =
+              found.from && found.to
+                ? `${found.about}, ${period(found.from, found.to)}`
+                : found.about;
+            return { message: `${SAID.statementRemoved}.`, title: SAID.statementRemoved, detail };
           });
         default:
-          throw invalid(`No action ${name}.`);
+          throw missing(`Transactions cannot ${name}.`);
       }
     },
     figure() {
       const month = latestOpen();
-      if (!state.txs.length)
-        return { value: '₹0', unit: 'spent', detail: 'No statements yet', bar: null, link: null };
+      // Nothing on Home while nothing has been counted.
+      if (!state.txs.length) return null;
       const view = monthView(month, NOW);
-      const top = view.categories.slice(0, 4);
+      const rupees = (paise: number) => inr(Math.round(paise / 100) * 100);
+      const parts = view.categories.filter((c) => c.amount > 0);
+      const segment = (label: string, amount: number, colour: string) => ({
+        label,
+        value: amount / 100,
+        display: rupees(amount),
+        colour,
+      });
+      const segments = parts.slice(0, 3).map((s) => {
+        const c = state.categories.find((c) => c.id === s.category)!;
+        return segment(c.name, s.amount, c.colour);
+      });
+      const rest = sum(parts.slice(3));
+      if (rest > 0) segments.push(segment(SAID.everythingElse, rest, 'grey'));
+      const d = view.change;
+      const detail =
+        view.state !== 'open'
+          ? SAID.figureSoFar
+          : d === null
+            ? SAID.figureAfter
+            : Math.abs(d) < 10000
+              ? SAID.figureSame
+              : `${rupees(Math.abs(d))} ${d > 0 ? 'more' : 'less'} than usual`;
       return {
-        value: inr(view.spent).replace(/\.\d+$/, ''),
+        value: rupees(view.spent),
         unit: `spent in ${NAMES[Number(month.slice(5)) - 1]}`,
-        detail: view.sentence,
-        bar: {
-          segments: top.map((s) => ({
-            label: nameOf(s.category),
-            value: s.amount,
-            display: inr(s.amount).replace(/\.\d+$/, ''),
-            colour: state.categories.find((c) => c.id === s.category)!.colour,
-          })),
-          total: view.spent,
-        },
+        detail,
+        bar: segments.length
+          ? { segments, total: segments.reduce((n, s) => n + s.value, 0) }
+          : null,
         link: null,
       };
     },
@@ -1029,7 +1292,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         item: { module: 'money', id: `stop:${s.row.id}` },
         title: s.row.title,
         subtitle: s.row.detail,
-        since: '1 h',
+        since: 'today',
         action: actions[s.row.kind],
         quickAct: null,
       }));
