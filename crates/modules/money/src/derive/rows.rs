@@ -1,7 +1,7 @@
 //! Each transaction with everything its printings say.
 
 use super::brands::{self, Brand};
-use super::printed::{What, parse};
+use super::printed::{Parsed, What, parse};
 use crate::text::days;
 
 use super::{Held, MoneyAccountKind, Own, text, transfers};
@@ -46,6 +46,10 @@ pub(super) struct Row<'a> {
     pub brand: Option<&'static Brand>,
     /// The issuer of the own loan whose number the row prints.
     pub loan: Option<String>,
+    /// Printed as a card bill.
+    billed: bool,
+    /// What the row went by before newer shapes read it.
+    pub former: Vec<String>,
 }
 
 impl Row<'_> {
@@ -85,6 +89,11 @@ impl Row<'_> {
     }
 }
 
+/// The atom of rows that are nothing but what `label` says.
+pub(super) fn row_atom(label: &str) -> String {
+    format!("row:{}", label.to_lowercase().replace(' ', ":"))
+}
+
 pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
     let kind = own
         .iter()
@@ -103,6 +112,8 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         refund: false,
         brand: None,
         loan: None,
+        billed: false,
+        former: Vec::new(),
     };
     // A shared handle joins nothing, but may still say which brand was paid.
     let mut handle = None;
@@ -119,13 +130,19 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         for (name, cut) in &parsed.names {
             row.add(name, *cut, false, parsed.stray);
         }
-        if parsed.handle
-            && let Some(id) = parsed.upi.as_deref().filter(|id| !text::shared_id(id))
-        {
-            row.guess(id, NAMING);
+        if let Some(id) = parsed.upi.as_deref().filter(|_| parsed.handle) {
+            if text::is_qr_name(id) {
+                row.shop = true;
+            } else if !text::shared_id(id) && text::behind_gateway(id).is_none() {
+                row.guess(id, NAMING);
+            }
         }
+        if let Some(before) = &parsed.before {
+            row.remember(before);
+        }
+        row.billed |= parsed.bill;
         match parsed.upi {
-            Some(id) if text::shared_id(&id) => handle = handle.or_else(|| brands::find(&id, true)),
+            Some(id) if text::shared_id(&id) => handle = handle.or_else(|| brands::in_id(&id)),
             Some(id) if !row.ids.contains(&id) => row.ids.push(id),
             _ => {}
         }
@@ -149,7 +166,7 @@ fn brand_of(row: &Row<'_>) -> Option<&'static Brand> {
         brands::find(&name.raw.to_lowercase(), false)
             .or_else(|| brands::find(&name.shown.to_lowercase(), false))
     });
-    let by_id = || row.ids.iter().find_map(|id| brands::find(id, true));
+    let by_id = || row.ids.iter().find_map(|id| brands::in_id(id));
     let lender = || {
         let charged = matches!(row.what, What::Charge | What::Interest) && row.names.is_empty();
         charged
@@ -179,6 +196,22 @@ impl Row<'_> {
                 name.guess = true;
             }
         }
+    }
+
+    /// What the row went by when it read as `before`: its names, its ID, else what it was.
+    fn remember(&mut self, before: &Parsed) {
+        let names = before.names.iter();
+        let mut atoms: Vec<String> = names
+            .filter_map(|(name, _)| text::clean_name(name, before.stray))
+            .map(|name| format!("name:{}", text::norm(&name)))
+            .collect();
+        let id = before.upi.as_deref().filter(|id| !text::shared_id(id));
+        atoms.extend(id.map(|id| format!("upi:{id}")));
+        if atoms.is_empty() {
+            let label = before.what.label(self.card(), self.held.out);
+            atoms.push(row_atom(label));
+        }
+        self.former.extend(atoms);
     }
 
     /// What the row is, when that says more than any name on it.
@@ -232,6 +265,7 @@ impl Row<'_> {
             self.texts().any(text::pays_card_bill)
         };
         worded
+            || self.billed
             || own
                 .iter()
                 .filter(|account| account.kind == MoneyAccountKind::Card)
@@ -247,6 +281,10 @@ impl Row<'_> {
     }
 
     fn add(&mut self, raw: &str, cut: bool, full: bool, stray: bool) {
+        if text::is_qr_name(raw.trim()) {
+            self.shop = true;
+            return;
+        }
         match text::as_id(raw.trim()) {
             _ if text::shared_id(raw) => return,
             Some(text::Id::Qr(id)) => {

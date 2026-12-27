@@ -108,7 +108,7 @@
 "Snapdeal" = ["snapdeal"]
 
 [home]
-"Jio" = ["jio", "reliance jio", "jiofiber"]
+"Jio" = ["jio", "jiomobil", "reliance jio", "jiofiber"]
 "Airtel" = ["airtel", "bharti airtel"]
 "Vi" = ["vodafone", "vi prepaid", "vi postpaid"]
 "BSNL" = ["bsnl"]
@@ -132,7 +132,7 @@
 "Spotify" = ["spotify"]
 "YouTube" = ["youtube"]
 "Google" = ["google", "playstore", "goog-"]
-"Apple" = ["apple services", "apple.com", "apple media", "appleservices", "apple india"]
+"Apple" = ["appl", "apple se", "apple me", "apple in", "apple services", "apple.com", "apple media", "appleservices", "apple india"]
 "JioHotstar" = ["hotstar", "jiohotstar"]
 "SonyLIV" = ["sonyliv"]
 "Zee5" = ["zee5"]

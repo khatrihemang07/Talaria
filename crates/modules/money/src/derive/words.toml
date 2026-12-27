@@ -12,7 +12,7 @@ noise_notes = [
   '^upi$', '^pa(?:y(?:m(?:e(?:n(?:t)?)?)?)?)?$', '^payment (?:fr|to|on)\w*', '^paid$', '^na$', '^n/a$', '^sent\b',
   '^you are paying', '^instant deposit', '^pay via', '^upi intent', '^request(?:ed)? (?:from|fr)',
   '^(?:auto)?mandate', '^execu\w*$', '^india?$', '^oid\w*$', '^upilite', '^no remarks?$', '^self$',
-  '^transfer$', '^money$', '^collect', '^ok$',
+  '^transfer$', '^money$', '^collect', '^ok$', '^applamp', '^veri\w*$',
 ]
 
 # A label printed where a name belongs.
@@ -20,6 +20,12 @@ noise_names = ['^(?:debit|credit|dr|cr)\b[ 0-9]*$', '^web upi$', '^upi$', '^na$'
 
 # UPI IDs many unrelated parties share: a gateway's, a mandate's, a wallet's. Never joined.
 shared_ids = ['^mfautopay', '^cred\.club', '^paytm-', '\.rzp@', '^add-money@', '^cf\.', '@cash\b', 'easebuzz', '^pppl', '^payu', '^bharatpe', '^billdesk', 'razorpay', 'autopay']
+
+# A gateway, the first part of a handle that goes on to say who was paid through it.
+gateways = ['^paytm$', '^billdesk\w*$', '^razorpay\w*$', '^rzp$', '^payu\w*$', '^cf$', '^cashfree\w*$', '^bharatpe\w*$', '^ccavenue\w*$']
+
+# A QR company's own name where the shop's belongs.
+qr_names = ['^bharatpe\b', '^web ?upi$']
 
 # UPI IDs of businesses: merchant codes, gateways and business handles.
 business_ids = ['paytmqr', '\.rzp@', '^paytm-', '^cf\.', '@cash\b', 'easebuzz', '^pppl', 'merchant', '^q\d{6,}', '^bharatpe', '@okbiz', '^gpay-', 'store', 'shop', 'mart@']

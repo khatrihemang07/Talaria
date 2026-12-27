@@ -80,6 +80,10 @@ struct Shape {
     refund: bool,
     stray: bool,
     fixed: Option<String>,
+    /// Came after 0.10.0.
+    new: bool,
+    /// A card bill, whatever its words.
+    bill: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -158,6 +162,9 @@ pub(super) struct Parsed {
     pub shop: bool,
     pub refund: bool,
     pub stray: bool,
+    pub bill: bool,
+    /// What the shapes of 0.10.0 made of the row, when a newer one reads it.
+    pub before: Option<Box<Parsed>>,
 }
 
 /// A bank's cut leaves at least this many characters.
@@ -215,16 +222,24 @@ fn shaped(text: &str, card: bool) -> Parsed {
         }
     }
     let shapes = if card { &formats.card } else { &formats.bank };
-    let Some((re, shape)) = shapes
-        .set
-        .matches(&text)
-        .iter()
-        .next()
-        .and_then(|first| shapes.each.get(first))
-    else {
+    let matched = shapes.set.matches(&text);
+    let mut matched = matched.iter().filter_map(|i| shapes.each.get(i));
+    let Some(first) = matched.next() else {
         return Parsed::default();
     };
-    let Some(found) = re.captures(&text) else {
+    let mut parsed = read(first, &text);
+    if first.1.new {
+        let older = matched.find(|(_, shape)| !shape.new);
+        parsed.before = Some(Box::new(
+            older.map_or_else(Parsed::default, |o| read(o, &text)),
+        ));
+    }
+    parsed
+}
+
+/// What one shape that matches the text says of it.
+fn read((re, shape): &(Regex, &'static Shape), text: &str) -> Parsed {
+    let Some(found) = re.captures(text) else {
         return Parsed::default();
     };
     let group = |name: &str| {
@@ -258,6 +273,8 @@ fn shaped(text: &str, card: bool) -> Parsed {
         shop: shape.shop,
         refund: shape.refund,
         stray: shape.stray,
+        bill: shape.bill,
+        before: None,
     }
 }
 

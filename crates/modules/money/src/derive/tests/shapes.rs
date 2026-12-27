@@ -355,3 +355,113 @@ fn a_upi_id_that_begins_like_a_brand_is_that_brand() {
         assert_eq!(named(&text), "Amazon", "{text}");
     }
 }
+
+fn icici(fields: &str) -> String {
+    format!("UPI/{fields}/000000000000/AXL0000")
+}
+
+#[test]
+fn a_shops_or_gateways_handle_names_the_brand() {
+    for (text, expected) in [
+        (icici("spotify.bdsi@ic/Monthly/Cedar Bank"), "Spotify"),
+        (icici("paytm-jiomobili/Recharge/Cedar Bank"), "Jio"),
+        (icici("billdeskpg.appl/APPLAMP/Cedar Bank"), "Apple"),
+        (icici("billdesk@okx/Order/Cedar Bank"), "UPI payment"),
+        (
+            "UPI/000000000000/MandateRequest/spotify.bdsi@ic/Cedar Bank/AXL0000".into(),
+            "Spotify",
+        ),
+        (
+            "UPI/000000000000/MandateRequest/orlafen@okx/Cedar Bank/AXL0000".into(),
+            "Orlafen",
+        ),
+        (upi("APPLE SE", "", "a"), "Apple"),
+        (upi("APPLE ME", "", "a"), "Apple"),
+        (upi("APPLE IN", "", "a"), "Apple"),
+    ] {
+        assert_eq!(named(&text), expected, "{text}");
+    }
+    let derived = run(&[paid(
+        1,
+        "2026-03-04",
+        500,
+        &icici("billdeskpg.appl/APPLAMP/Cedar"),
+    )]);
+    assert_eq!(derived.lines[&1].message, None);
+}
+
+#[test]
+fn a_persons_handle_names_them_and_the_words_are_the_message() {
+    for text in [
+        icici("tarunvelkar./gloves/State Bank Of India"),
+        icici("tarunvelka/gloves/State Bank Of India"),
+        "UPI/000000000000/UPI/tarunvelkar50@oks/State Bank Of India/AXL0000".into(),
+    ] {
+        let derived = run(&[paid(1, "2026-03-04", 500, &text)]);
+        assert!(name(&derived, 1).starts_with("Tarunvelk"), "{text}");
+        assert_eq!(category(&derived, 1), "friends");
+    }
+    let derived = run(&[paid(
+        1,
+        "2026-03-04",
+        500,
+        &icici("tarunvelkar./gloves/Cedar"),
+    )]);
+    assert_eq!(derived.lines[&1].message.as_deref(), Some("gloves"));
+}
+
+#[test]
+fn a_bill_paid_by_number_through_the_bill_app() {
+    let derived = run(&[paid(
+        1,
+        "2026-03-04",
+        500,
+        &icici("000000000000@axis/Paid via CRED/Axis Bank"),
+    )]);
+    assert_eq!(name(&derived, 1), "Card bill");
+}
+
+#[test]
+fn a_qr_companys_name_is_no_name_but_a_shop() {
+    for text in [
+        upi("BHARATPE", "", "a"),
+        upi("WEB UPI", "", "a"),
+        icici("Bharatpe/Veri/Cedar Bank"),
+        icici("q123456789@ybl/Payment/Yes Bank"),
+    ] {
+        let derived = run(&[paid(1, "2026-03-04", 500, &text)]);
+        let payee = &derived.payees[key(&derived, 1)];
+        assert_eq!(
+            (payee.name.as_str(), payee.kind),
+            ("UPI payment", MoneyKind::Shop),
+            "{text}"
+        );
+        assert_eq!(derived.lines[&1].message, None, "{text}");
+    }
+}
+
+/// A choice made while these rows had no name still holds once they have one.
+#[test]
+fn a_choice_made_before_a_row_was_read_is_kept() {
+    let unread = run(&[paid(1, "2026-03-04", 500, "something nobody has seen")]);
+    let old = key(&unread, 1).to_owned();
+    let mut chosen = choices();
+    chosen.payees.insert(old.clone(), "family".into());
+    let held = [
+        paid(1, "2026-03-04", 500, &icici("tarunvelkar./gloves/Cedar")),
+        paid(2, "2026-03-05", 500, &icici("tarunvelkar./gloves/Cedar")),
+        paid(3, "2026-03-06", 500, &icici("orlafen@okx/a/Cedar")),
+    ];
+    let derived = derive(&held, &own(), &chosen);
+    assert_eq!(
+        derived.joined.get(&old).map(String::as_str),
+        Some(key(&derived, 1))
+    );
+    assert_eq!(category(&derived, 1), "family");
+    // Still the payee of rows that stay unread.
+    let mut held = held.to_vec();
+    held.push(paid(4, "2026-03-07", 500, "something nobody has seen"));
+    let derived = derive(&held, &own(), &chosen);
+    assert_eq!(key(&derived, 4), old);
+    assert_eq!(category(&derived, 4), "family");
+}
