@@ -239,9 +239,9 @@ fn digits(line: &str) -> Vec<String> {
         let previous = start.checked_sub(1).and_then(at);
         let earlier = start.checked_sub(2).and_then(at);
         // Part of an amount, a date, a time, a phone number or a longer word.
-        let joined = previous.is_some_and(|c| c.is_alphabetic() || "₹$+*/.,:".contains(c))
-            && !(previous.is_some_and(|c| ".:,".contains(c))
-                && !earlier.is_some_and(|c| c.is_ascii_digit()));
+        let joined = previous.is_some_and(|c| c.is_alphabetic() || "₹$+*/".contains(c))
+            || previous.is_some_and(|c| ".:,".contains(c))
+                && earlier.is_some_and(|c| c.is_ascii_digit());
         let goes_on = at(end).is_some_and(|c| {
             c.is_alphabetic()
                 || c == '%'
@@ -408,13 +408,13 @@ fn speaks(sentence: &str) -> bool {
 }
 
 /// A link's kind, when a subject or a sentence names one.
-fn kind(text: &str) -> Option<&'static str> {
+fn kind(text: &str) -> &'static str {
     if part(text, &["password", "पासवर्ड"]) {
-        Some("Password reset")
+        "Password reset"
     } else if part(text, &["sign", "log in", "login", "log-in", "magic"]) {
-        Some("Sign-in link")
+        "Sign-in link"
     } else {
-        Some("Identity check")
+        "Identity check"
     }
 }
 
@@ -463,7 +463,7 @@ fn subject_link(subject: &str) -> Option<&'static str> {
         &s,
         &["पासवर्ड रीसेट", "पासवर्ड बदलें", "पहचान सत्यापित", "ईमेल सत्यापित"],
     );
-    linked.then(|| kind(&s)).flatten()
+    linked.then(|| kind(&s))
 }
 
 fn body_link(line: &str, whole: &str) -> Option<&'static str> {
@@ -484,7 +484,7 @@ fn body_link(line: &str, whole: &str) -> Option<&'static str> {
             )
     });
     if let Some(sentence) = asked {
-        return kind(sentence);
+        return Some(kind(sentence));
     }
     // A footer's offer of help is not a request.
     if part(
@@ -524,7 +524,7 @@ fn body_link(line: &str, whole: &str) -> Option<&'static str> {
             );
         verb && (proves || signs)
     });
-    clicks.and_then(kind)
+    clicks.map(kind)
 }
 
 /// Whether a mail is held back from AI, and why. `words` are those its reader sees.

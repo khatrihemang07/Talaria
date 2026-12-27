@@ -18,10 +18,11 @@ const ICO: &[u8] = &[
 ];
 
 type Asked = Arc<Mutex<Vec<String>>>;
+type Answer = Option<(u16, Vec<(String, String)>, Vec<u8>)>;
 
 /// Serves what `page` says for a path, and keeps the paths.
 fn site(
-    page: impl Fn(&str) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> + Send + Sync + 'static,
+    page: impl Fn(&str) -> Answer + Send + Sync + 'static,
 ) -> (String, Asked) {
     let asked: Asked = Arc::default();
     let kept = asked.clone();
@@ -32,7 +33,8 @@ fn site(
     (url, asked)
 }
 
-fn file(kind: &str, bytes: &[u8]) -> Option<(u16, Vec<(String, String)>, Vec<u8>)> {
+#[allow(clippy::unnecessary_wraps)] // As `site` takes it.
+fn file(kind: &str, bytes: &[u8]) -> Answer {
     let kind = vec![("Content-Type".into(), kind.into())];
     Some((200, kind, bytes.to_vec()))
 }
@@ -148,12 +150,12 @@ fn the_start_page_names_an_icon_when_there_is_no_favicon() {
     assert!(shown(&world, "page.example").starts_with("data:image/png;base64,"));
 }
 
-/// Waits until a domain has been asked about, and says whether a picture came of it.
+/// Waits until a domain has been asked about: no picture comes of it.
 fn nothing_for(world: &World, asked: &Asked, domain: &str) {
     let prefix = format!("/{domain}/");
     until(|| {
         let asked = asked.lock().unwrap();
-        asked.iter().any(|p| *p == prefix).then_some(())
+        asked.contains(&prefix).then_some(())
     });
     thread::sleep(Duration::from_millis(600));
     assert!(icon(world, domain).is_null(), "{domain}");

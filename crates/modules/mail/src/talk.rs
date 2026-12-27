@@ -113,13 +113,14 @@ fn question(run: &Run, choice: &Choice, words: &str) -> Result<Option<AiRequest>
     mails.reverse();
     // The words just kept are given apart.
     let before = said.len().saturating_sub(1);
-    let talk: String = said[before.saturating_sub(TALK)..before]
+    let talk: Vec<String> = said[before.saturating_sub(TALK)..before]
         .iter()
         .map(|line| {
             let who = if line.who == "you" { "You" } else { "Talaria" };
             format!("{who}: {}\n", line.text.replace('<', "‹"))
         })
         .collect();
+    let talk = talk.concat();
     let prompt = format!(
         "{}\n\nThe conversation, oldest first:\n{}\n\nTalk so far:\n{talk}\nThey say now:\n{}",
         now_line(run),
@@ -262,6 +263,7 @@ pub(crate) fn ask(
     Ok(true)
 }
 
+#[allow(clippy::too_many_lines)] // Asked once and kept: one after another.
 /// What a new folder would take, by the headlines, details and summaries already kept.
 pub(crate) fn preview(
     run: &Arc<Run>,
@@ -315,7 +317,7 @@ pub(crate) fn preview(
         return ready(Vec::new());
     }
     let line = |text: &str| text.replace('<', "‹");
-    let list: String = records
+    let list: Vec<String> = records
         .iter()
         .enumerate()
         .map(|(n, r)| {
@@ -323,6 +325,7 @@ pub(crate) fn preview(
             format!("{}. {}\n", n + 1, line(&all))
         })
         .collect();
+    let list = list.concat();
     let prompt = format!(
         "Folder: {}\nWhat belongs in it: {}\n\nMails:\n{list}",
         line(&asked.0),

@@ -52,6 +52,7 @@ fn with(n: u32, more: Value) -> Value {
     out
 }
 
+#[allow(clippy::unnecessary_wraps)] // What a script returns.
 fn answer(value: Value) -> Result<AiAnswer, AppError> {
     Ok(AiAnswer {
         text: value.to_string(),

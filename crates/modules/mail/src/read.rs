@@ -381,10 +381,11 @@ fn schema(names: &[&str]) -> Value {
 #[allow(clippy::cast_precision_loss)]
 fn request(run: &Run, asked: &[Asked], folders: &[Folder]) -> AiRequest {
     let places = places(folders);
-    let list: String = places
+    let list: Vec<String> = places
         .iter()
         .map(|(f, about)| format!("{}: {about}\n", f.id))
         .collect();
+    let list = list.concat();
     let mails: Vec<String> = asked
         .iter()
         .enumerate()
@@ -587,6 +588,7 @@ fn steps(kind: &str, state: &str) -> Vec<Step> {
 }
 
 /// What AI said of one mail, with nothing the mail does not hold.
+#[allow(clippy::too_many_lines)] // One field after another.
 fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
     let holds = Holds::new(mail);
     let text = |key: &str, most: usize| clean(said[key].as_str().unwrap_or_default(), most);
@@ -823,6 +825,7 @@ impl Reader {
     }
 
     /// One pass. `true` when there may be more to do at once.
+    #[allow(clippy::too_many_lines)] // One pass, told in order.
     fn step(&mut self, run: &Arc<Run>) -> Result<bool, AppError> {
         let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
             return Ok(false);

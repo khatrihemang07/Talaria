@@ -122,6 +122,7 @@ fn bill_thing(mail: &Mail, four: &str, due: Option<Date>, state: &str) -> ThingK
 }
 
 /// Money, `text` being subject and words with `Rs.` written as `Rs`.
+#[allow(clippy::too_many_lines)] // One format after another.
 fn money(mail: &Mail, text: &str) -> Option<Reading> {
     let lower = text.to_lowercase();
     if part(

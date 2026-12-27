@@ -206,64 +206,64 @@ fn guessed(month: i64, day: i64, near: Date) -> Option<Date> {
     }
 }
 
-/// The date that starts at token `i`, and the token after it.
-fn date_at(t: &[Token], i: usize, near: Date) -> Option<(Date, bool, usize)> {
+/// The date that starts at token `at`, and the token after it.
+fn date_at(tokens: &[Token], at: usize, near: Date) -> Option<(Date, bool, usize)> {
     let dated = |month, day, said: Option<i64>, end| match said {
-        Some(y) => Date::new(y, month, day).map(|d| (d, true, end)),
+        Some(said_year) => Date::new(said_year, month, day).map(|d| (d, true, end)),
         None => guessed(month, day, near).map(|d| (d, false, end)),
     };
-    if let Some(first) = number(t.get(i), 4) {
-        let sep = t.get(i + 1).map(|s| s.text)?;
+    if let Some(first) = number(tokens.get(at), 4) {
+        let sep = tokens.get(at + 1).map(|s| s.text)?;
         if ["-", "/", "."].contains(&sep)
-            && let Some(second) = number(t.get(i + 2), 2)
-            && is(t.get(i + 3), &[sep])
+            && let Some(second) = number(tokens.get(at + 2), 2)
+            && is(tokens.get(at + 3), &[sep])
         {
-            if t[i].text.len() == 4 {
-                let day = number(t.get(i + 4), 2)?;
-                return dated(second, day, Some(first), i + 5);
+            if tokens[at].text.len() == 4 {
+                let day = number(tokens.get(at + 4), 2)?;
+                return dated(second, day, Some(first), at + 5);
             }
-            if t[i].text.len() <= 2 {
-                return dated(second, first, Some(year(t, i + 4)?), i + 5);
+            if tokens[at].text.len() <= 2 {
+                return dated(second, first, Some(year(tokens, at + 4)?), at + 5);
             }
         }
-        if t[i].text.len() > 2 {
+        if tokens[at].text.len() > 2 {
             return None;
         }
         // `5 Jan 2027`, `5th January`, `05-Jan-26`.
-        let mut j = i + 1;
-        if is(t.get(j), &["st", "nd", "rd", "th"]) {
-            j += 1;
+        let mut next = at + 1;
+        if is(tokens.get(next), &["st", "nd", "rd", "th"]) {
+            next += 1;
         }
-        while is(t.get(j), &[" ", "-", "/"]) {
-            j += 1;
+        while is(tokens.get(next), &[" ", "-", "/"]) {
+            next += 1;
         }
-        let month = month(t.get(j)?.text)?;
-        let mut k = j + 1;
-        while is(t.get(k), &[" ", "-", "/", ",", "."]) {
-            k += 1;
+        let month = month(tokens.get(next)?.text)?;
+        let mut after = next + 1;
+        while is(tokens.get(after), &[" ", "-", "/", ",", "."]) {
+            after += 1;
         }
-        return match year(t, k) {
-            Some(y) => dated(month, first, Some(y), k + 1),
-            None => dated(month, first, None, j + 1),
+        return match year(tokens, after) {
+            Some(said_year) => dated(month, first, Some(said_year), after + 1),
+            None => dated(month, first, None, next + 1),
         };
     }
     // `January 05, 2027`, `Jan 5`.
-    let month = month(t.get(i)?.text)?;
-    let mut j = i + 1;
-    while is(t.get(j), &[" ", "."]) {
-        j += 1;
+    let month = month(tokens.get(at)?.text)?;
+    let mut next = at + 1;
+    while is(tokens.get(next), &[" ", "."]) {
+        next += 1;
     }
-    let day = number(t.get(j), 2)?;
-    let mut end = j + 1;
-    if is(t.get(end), &["st", "nd", "rd", "th"]) {
+    let day = number(tokens.get(next), 2)?;
+    let mut end = next + 1;
+    if is(tokens.get(end), &["st", "nd", "rd", "th"]) {
         end += 1;
     }
-    let mut k = end;
-    while is(t.get(k), &[" ", ","]) {
-        k += 1;
+    let mut after = end;
+    while is(tokens.get(after), &[" ", ","]) {
+        after += 1;
     }
-    match year(t, k).filter(|_| t.get(k).is_some_and(|y| y.text.len() == 4)) {
-        Some(y) => dated(month, day, Some(y), k + 1),
+    match year(tokens, after).filter(|_| tokens.get(after).is_some_and(|token| token.text.len() == 4)) {
+        Some(said_year) => dated(month, day, Some(said_year), after + 1),
         None => dated(month, day, None, end),
     }
 }
