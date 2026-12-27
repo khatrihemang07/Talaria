@@ -13,6 +13,9 @@ const MARKERS = [
   'Priya',
   'Why it matches',
   'Use for new applications',
+  // The fake engine's, which only the dev page and the tests have.
+  'Fernlight',
+  'Maple Residency',
 ];
 
 // Words only a real module's own screens hold. Without them the engine would offer a module that
@@ -21,6 +24,7 @@ const REAL = {
   mail: 'What should it say?',
   apply: 'What should it do differently?',
   resume: 'Say what to change',
+  money: 'Placing them covers all their payments',
 };
 
 execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: ui, stdio: 'inherit' });
@@ -35,6 +39,9 @@ const found = files(join(ui, 'dist')).flatMap((path) => {
   const text = readFileSync(path, 'utf8');
   return MARKERS.filter((m) => text.includes(m)).map((m) => `${path}: ${m}`);
 });
+
+// The dev page is served by `vite` and never built.
+for (const path of files(join(ui, 'dist'))) if (path.endsWith('dev.html')) found.push(path);
 
 if (found.length) {
   console.error(`Sandbox content in the production build:\n${found.join('\n')}`);
