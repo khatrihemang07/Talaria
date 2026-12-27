@@ -129,7 +129,7 @@
       </header>
     {/if}
   {/if}
-  {#if unread && !firstRun && !stands.none}
+  {#if unread && !firstRun && !stands.none && !(host.phone && place === 'search')}
     <div class="f-noai" role="status">
       <Icon name="sparkle" />
       <span><b>{unread[0]}</b> {unread[1]}</span>
