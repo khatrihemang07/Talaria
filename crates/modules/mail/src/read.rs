@@ -141,6 +141,7 @@ struct Bill {
     /// When the mail came, in seconds.
     at: i64,
     amount: String,
+    card: Option<String>,
     by: Option<String>,
 }
 
@@ -167,6 +168,7 @@ impl Bill {
             amount: fact_of(&reading.facts, "amount")
                 .map(sum)
                 .unwrap_or_default(),
+            card: fact_of(&reading.facts, "card").and_then(rules::last_four_of),
             by: reading.need.as_ref().and_then(|n| n.by.clone()),
         }
     }
@@ -183,8 +185,8 @@ fn four(key: &str) -> Option<&str> {
 /// it that was read before it.
 fn bill_key(db: &Connection, address: &str, bill: &Bill) -> rusqlite::Result<Option<String>> {
     let mut statement = db.prepare(
-        "SELECT thing.key, thing.state, record.at, record.facts, record.need FROM thing
-         JOIN record ON record.address = thing.address AND record.thing = thing.id
+        "SELECT thing.key, thing.state, record.at, record.facts, record.need, record.domain
+         FROM thing JOIN record ON record.address = thing.address AND record.thing = thing.id
          WHERE thing.address = ?1 AND thing.kind = 'bill' ORDER BY record.at DESC",
     )?;
     let others = statement
@@ -193,22 +195,34 @@ fn bill_key(db: &Connection, address: &str, bill: &Bill) -> rusqlite::Result<Opt
             let facts: Vec<(String, String)> = serde_json::from_str(&facts).unwrap_or_default();
             let need: Option<String> = r.get(4)?;
             let by = need.and_then(|n| serde_json::from_str::<Need>(&n).ok()?.by);
+            let card = fact_of(&facts, "card").and_then(rules::last_four_of);
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)? == "paid",
                 r.get::<_, i64>(2)?,
                 fact_of(&facts, "amount").map(sum).unwrap_or_default(),
                 by,
+                r.get::<_, String>(5)?,
+                card,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let card = four(&bill.key);
+    let card = bill.card.as_deref().or_else(|| four(&bill.key));
     let same_card = |key: &str| card.is_some() && four(key) == card;
     let same_sum = |amount: &str| !bill.amount.is_empty() && amount == bill.amount;
+    // A payment and a bill that name no card in common are one only when one sender, by its
+    // registered name, wrote both: anyone's receipt may be of the same amount.
+    let company = |domain: &str| icons::registrable(domain).unwrap_or_else(|| domain.into());
+    let ours = company(bill.key.split(':').next().unwrap_or_default());
+    let pays = |key: &str, amount: &str, domain: &str, theirs: Option<&str>| {
+        let theirs = theirs.or_else(|| four(key));
+        let apart = card.zip(theirs).is_some_and(|(a, b)| a != b);
+        !apart && (same_card(key) || same_sum(amount) && company(domain) == ours)
+    };
     let found = if bill.state == "paid" {
         let open = || {
             let before = others.iter().filter(|o| !o.1 && o.2 <= bill.at);
-            before.filter(|o| same_card(&o.0) || same_sum(&o.3))
+            before.filter(|o| pays(&o.0, &o.3, &o.5, o.6.as_deref()))
         };
         open().find(|o| same_card(&o.0)).or_else(|| open().next())
     } else {
@@ -220,7 +234,7 @@ fn bill_key(db: &Connection, address: &str, bill: &Bill) -> rusqlite::Result<Opt
                 let after = o.2 >= bill.at && o.2 <= bill.at + SETTLES;
                 // A key without its month is a payment whose bill was not known.
                 let unmatched = o.0.matches(':').count() == 1;
-                o.1 && after && unmatched && (same_card(&o.0) || same_sum(&o.3))
+                o.1 && after && unmatched && pays(&o.0, &o.3, &o.5, o.6.as_deref())
             })
         })
     };
@@ -932,11 +946,12 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
     let owed = section == Some("banking/to-pay");
     let mut facts = facts;
     if owed && fact_of(&facts, "amount").is_none() {
-        let amount = [&headline, &detail, &text("summary", 320)]
+        let said = [&headline, &detail, &text("summary", 320)]
             .into_iter()
             .filter(|said| holds.holds(said))
-            .find_map(|said| rules::amount(said));
-        if let Some((_, amount)) = amount {
+            .cloned()
+            .collect::<Vec<_>>();
+        if let Some(amount) = rules::owed(&said) {
             facts.insert(0, ("Amount".into(), amount));
         }
     }

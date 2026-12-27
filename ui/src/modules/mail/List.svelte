@@ -2,6 +2,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
+  import { SETTING } from '../../shell/setting-names';
   import { modulePane } from '../../shell/settings-index';
   import { useApp } from '../../shell/store.svelte';
   import { acts, folderOf } from './adapter';
@@ -47,6 +48,9 @@
     const title = reading.state === 'no_connection' ? 'AI is off.' : 'AI is not reading new mail.';
     return [title, reading.reason];
   });
+  const noAi = $derived(data.overview?.reading.state === 'no_connection');
+  const setUp = () =>
+    noAi ? app.openSettings('ai', SETTING.addConnection) : app.openSettings(modulePane('mail', 'reading'));
   /** Turned off, the inbox is a plain list; this asks for the first run again. */
   let again = $state(false);
   const firstRun = $derived(
@@ -141,7 +145,7 @@
     <div class="f-noai" role="status">
       <Icon name="sparkle" />
       <span><b>{unread[0]}</b> {unread[1]}</span>
-      {#if host.onEngine}<button type="button" class="f-quiet" onclick={() => app.openSettings(modulePane('mail', 'reading'))}>Settings</button>{/if}
+      {#if host.onEngine}<button type="button" class="f-quiet" onclick={setUp}>{noAi ? 'Set up AI' : 'Settings'}</button>{/if}
     </div>
   {/if}
   {#if turnedOff}

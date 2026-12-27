@@ -169,15 +169,15 @@ body.is-mini .stop {
   gap: 4px;
   padding-top: 12px;
 }
-body.is-mini .nav {
+body.is-mini #side .nav {
   padding: 0 9px;
   gap: 0;
   min-height: 40px;
 }
-body.is-mini .nav .lbl {
+body.is-mini #side .nav .lbl {
   opacity: 0;
 }
-body.is-mini .nav .n {
+body.is-mini #side .nav .n {
   position: absolute;
   top: 2px;
   right: 4px;

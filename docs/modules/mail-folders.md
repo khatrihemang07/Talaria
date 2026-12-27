@@ -6,7 +6,7 @@ What release 1 of the new Mail adds to `mail.md`. Words: `GLOSSARY.md`.
 
 - **Folder**: where a conversation lives. Two levels: a folder and its **sections**. A conversation is in exactly one section or, in a folder without sections, in the folder. One nobody could place is **unsure** and stays in the inbox.
 - **Record**: what Mail keeps beside a conversation: its place, headline, summary, facts, what it needs, the user's words. Gmail does not hold it, and it outlives the mail.
-- **Needs you**: a record with something for the user to do or know, until it is done, dropped, or its time has passed: news 7 days after the mail; a person or a task with no day 21 days after the newest mail; warnings of a sign-in or of credit 7 days; a bill or a failed payment only once settled, or 45 days past its due day. What is paid, delivered or closed asks nothing, whichever mail was read first.
+- **Needs you**: a record with something for the user to do or know, until it is done, dropped, or its time has passed: news 7 days after the mail; a person or a task with no day 21 days after the newest mail; warnings of a sign-in or of credit 7 days; a bill or a failed payment only once settled, or 7 days past its due day (45 only when called overdue). What is paid, delivered or closed asks nothing, whichever mail was read first.
 - **Thing**: an order, an application or a bill that several conversations are about. Shown as one row.
 - **Sort of mail**: the sender's address and the subject's **shape** (lower case, numbers as `#`, quoted names as `*`). What a correction applies to.
 
@@ -43,7 +43,7 @@ Section ids are written `banking/to-pay`. Where a state decides the section (a b
 Asked in this order; the first answer wins.
 
 1. **Moved by the user**: stays until the user moves it.
-2. **Codes and password resets** (`codes.rs`): recognised on the Mac from subject and words, in English and Hindi, however the code is written. Section `accounts/codes`, never sent to AI. In doubt it is held back from AI and left unsure. A sign-in or reset link is held only where that is the mail's purpose: its subject says so, or it says little else. A number is a code where the words say it is one to enter. A subject that speaks of an application, assessment, interview, payment, order, bill or statement, and names no code, is never filed under Codes. Advertisements, safety lines and warnings of a new sign-in that say what they are go on to be read. A parcel's delivery password stays with the parcel in `shopping/arriving`, shown as its code, and is never sent either.
+2. **Codes and password resets** (`codes.rs`): recognised on the Mac from subject and words, in English and Hindi, however the code is written. Section `accounts/codes`, never sent to AI. In doubt it is held back from AI and left unsure; a day later it is read by AI with its numbers masked. A sign-in or reset link is held only where that is the mail's purpose: its subject says so, or it says little else. A number is a code where the words say it is one to enter. A subject that speaks of an application, assessment, interview, payment, order, bill or statement, and names no code, is never filed under Codes. Advertisements, safety lines and warnings of a new sign-in that say what they are go on to be read. A parcel's delivery password stays with the parcel in `shopping/arriving`, shown as its code, and is never sent either.
 3. **Correction** for this sort of mail.
 4. **Rules** (`rules.rs`): fixed formats, only where every such mail means the same, and never for a sender at a free mail service. A rule gives section, headline, facts and state.
 5. **AI**.
@@ -103,7 +103,7 @@ An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, 
 
 `move` without `only` writes a correction and takes along held conversations of the same sort; the answer says how many. Every action but `say`'s question is undoable, also after a restart, and its token names what is on disk.
 
-Until `sorting_on` nothing of the sorting shows outside `sorting`: the inbox is a plain list. Turning it on is the user's, and so is `sorting_off`: the plain list again, with folders, records, notes, corrections, done and dropped all kept for when it is on. Reading by AI follows the setting `reading` either way. One Undo, one line in Activity.
+Until `sorting_on` nothing of the sorting shows outside `sorting`: the inbox is a plain list. Turning it on is the user's, and so is `sorting_off`: the plain list again, with folders, records, notes, corrections, done and dropped all kept for when it is on. Reading by AI needs the setting `reading` and `sorting_start`, either way. One Undo, one line in Activity.
 
 `trash` uses Gmail's trash through the outbox; a trashed conversation leaves what is held, and `restore` is its Undo.
 

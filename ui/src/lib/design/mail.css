@@ -1216,12 +1216,9 @@ body.is-phone .sbody .group.google > .howto {
   box-shadow: none;
   border-left: 1px solid var(--f-hair);
 }
-.fmail .f-panel:focus {
-  outline: none;
-}
+/* Focus goes to the panel as a mail opens, only so that it is read out and scrolls by key. */
 .fmail .f-panel:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
 }
 .fmail .f-bar {
   display: flex;
@@ -2397,10 +2394,6 @@ body.is-phone:has(.fmail .f-panel.reader) #tabs {
   font: inherit;
   font-size: max(12px, calc(12px * var(--ts)));
   color: var(--text2);
-}
-/* The sender stands once, at the head. */
-.fmail .f-read.headless .msg:last-child > .msghead {
-  display: none;
 }
 .fmail .f-advice {
   flex-basis: 100%;

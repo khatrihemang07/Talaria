@@ -311,7 +311,8 @@ impl<'a> Shelf<'a> {
                     ["banking/to-pay", "jobs/applications"].contains(&s)
                         || s.starts_with("shopping/")
                 });
-            if own || r.need.is_none() || r.sender.is_empty() || r.sort.is_empty() {
+            // One in the trash stands for nothing.
+            if own || r.trashed || r.need.is_none() || r.sender.is_empty() || r.sort.is_empty() {
                 continue;
             }
             let sort = (r.sender.as_str(), r.sort.as_str());
