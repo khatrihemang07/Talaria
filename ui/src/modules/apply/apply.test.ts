@@ -87,7 +87,7 @@ describe('the list', () => {
     await inApply();
     const of = (title: string) => screen.getByText(title).closest<HTMLElement>('.item')!;
     expect(of('Data Engineer').textContent).toContain('Stuck');
-    expect(within(of('Data Engineer')).getByRole('button', { name: /^Look: / })).toBeTruthy();
+    expect(within(of('Data Engineer')).getByRole('button', { name: /^Tell it: / })).toBeTruthy();
     expect(of('QA Lead').textContent).toContain('Stopped by you');
     expect(within(of('Frontend Engineer')).queryAllByRole('button')).toHaveLength(1);
   });
@@ -287,7 +287,7 @@ describe('the list', () => {
 
   it('steps through the jobs that wait from a row button', async () => {
     const app = await inApply();
-    await app.user.click(screen.getByRole('button', { name: /^Look: Data Engineer/ }));
+    await app.user.click(screen.getByRole('button', { name: /^Tell it: Data Engineer/ }));
     await screen.findByRole('dialog', { name: 'Data Engineer' });
     expect(dialog().querySelector('.pos')!.textContent).toMatch(/of 10$/);
   });
@@ -313,7 +313,7 @@ describe('the list', () => {
       applyJob({ id, stop: 'stuck', title: `Job ${id}`, company: 'Acme' }),
     );
     const app = await inApply({ apply: { jobs, page: 3 } });
-    await app.user.click(screen.getByRole('button', { name: /^Look: Job a/ }));
+    await app.user.click(screen.getByRole('button', { name: /^Tell it: Job a/ }));
     await screen.findByRole('dialog', { name: 'Job a' });
     const position = () => dialog().querySelector('.pos')!.textContent;
     await app.user.keyboard('j');
