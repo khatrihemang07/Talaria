@@ -5,6 +5,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import { type MoneyData, NEW } from './adapter';
+  import { goBack } from './go';
   import List from './List.svelte';
   import Monthly from './Monthly.svelte';
   import Overview from './Overview.svelte';
@@ -28,7 +29,7 @@
   const from = $derived(view.from);
   $effect(() => {
     const place = from;
-    if (place) return untrack(() => host.wayBack(() => host.setView({ place, from: undefined })));
+    if (place) return untrack(() => host.wayBack(() => void goBack(host, place)));
   });
 
   // Reading and setting up move on by themselves.

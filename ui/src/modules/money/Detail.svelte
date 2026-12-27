@@ -1,5 +1,6 @@
 <!-- One payment in full: in the pane beside the list, and in a dialog where there is no room. -->
 <script lang="ts">
+  import { shrinkToFit } from '../../lib/design/fit';
   import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
@@ -104,7 +105,7 @@
   <header class="tx-dhead">
     <Face face={row.face} {categories} category={row.category} size="l" {incoming} />
     <Name face={payee?.face ?? row.face} was={payee?.was ?? null} {host} />
-    <p class="tx-dfig" class:in={incoming}>{incoming || row.way === 'refund' ? '+' : ''}{rupees(row.amount, true)}</p>
+    <p class="tx-dfig" class:in={incoming}><span {@attach shrinkToFit}>{incoming || row.way === 'refund' ? '+' : ''}{rupees(row.amount, true)}</span></p>
     <Pill way={row.way} category={row.category} {categories} big change={counted ? category : undefined} disabled={host.off} />
     {#if row.way === 'refund'}<p class="sub">A refund: it lowers this category.</p>{/if}
     {#if t.onlyThis}<p class="sub">Chosen for this payment alone.</p>{/if}

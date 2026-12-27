@@ -118,7 +118,7 @@ body.is-phone .tx-cut {
   color: var(--text2);
 }
 .tx-figure {
-  font-size: max(12px, calc(min(12cqi / var(--ts), 36px) * var(--ts)));
+  font-size: max(12px, calc(36px * var(--ts)));
   white-space: nowrap;
   font-weight: 700;
   line-height: 1.15;
@@ -126,7 +126,7 @@ body.is-phone .tx-cut {
   font-variant-numeric: tabular-nums;
 }
 .tx-figure.small {
-  font-size: max(12px, calc(min(10cqi / var(--ts), 26px) * var(--ts)));
+  font-size: max(12px, calc(26px * var(--ts)));
   white-space: normal;
 }
 .tx-tile {
@@ -467,6 +467,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   flex-direction: column;
   padding: 20px 24px 12px;
 }
+.tx-main .figrow > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .tx-main .figrow {
   display: flex;
   flex-wrap: wrap;
@@ -670,9 +674,11 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-chart .m {
   margin-top: 2px;
 }
-/* "partly in" takes two lines where its column is narrow. */
+/* "partly in" takes two lines where its column is narrow; every column keeps the same room. */
+.tx-chart .part-note.none {
+  visibility: hidden;
+}
 .tx-chart .part-note {
-  height: 2.5em;
   font-weight: 450;
   color: var(--text2);
 }
@@ -789,28 +795,25 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 
 .tx-tile3 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 136px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px 10px;
   align-items: center;
+  align-content: center;
   padding: 12px 14px;
 }
 .tx-over .beside .tx-tile3 {
   flex: 1;
 }
-/* A narrow column has no room for the two side by side. */
-@container beside (max-width: 300px) {
-  .tx-tile3 {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: center;
-    gap: 4px;
-    padding: 8px 14px;
-  }
-  .tx-over .beside .tx-minis {
-    height: 34px;
-  }
+.tx-tile3 .tx-minis {
+  flex: 1 1 124px;
+}
+.tx-tile3 .tl > span:last-child {
+  flex: 1;
+  min-width: 0;
 }
 .tx-tile3 .tl {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -827,7 +830,7 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 .tx-tile3 b {
   display: block;
-  font-size: max(12px, calc(min(9cqi / var(--ts), 20px) * var(--ts)));
+  font-size: max(12px, calc(20px * var(--ts)));
   white-space: nowrap;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -843,7 +846,7 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-minis.labels {
   font-size: max(12px, calc(12px * var(--ts)));
   grid-auto-columns: minmax(2em, 1fr);
-  height: calc(94px + 1.5em);
+  height: auto;
   overflow-x: auto;
 }
 .tx-mini {
@@ -860,6 +863,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-mini .col-bar {
   position: relative;
   flex: 1;
+}
+.tx-minis.labels .col-bar {
+  flex: none;
+  height: 94px;
 }
 .tx-mini .col-bar i {
   position: absolute;
@@ -1317,7 +1324,7 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   font-weight: 650;
 }
 .tx-dfig {
-  font-size: max(12px, calc(min(12cqi / var(--ts), 36px) * var(--ts)));
+  font-size: max(12px, calc(36px * var(--ts)));
   white-space: nowrap;
   font-weight: 700;
   line-height: 1.15;
@@ -1556,7 +1563,7 @@ body.is-phone .tx-detail section.tx-sec {
 /* menus: the picker and the choices */
 .dialog.menu:has(.tx-picker),
 .dialog.menu:has(.tx-choices) {
-  padding: 10px;
+  padding: 10px 10px calc(10px + var(--safe-bottom, 0px));
   overflow: auto;
   border-radius: 14px;
 }
@@ -1615,6 +1622,10 @@ body.is-phone .tx-detail section.tx-sec {
 }
 
 /* who is this */
+.dialog:has(.tx-who) .mh,
+.dialog:has(.tx-failedbox) .mh {
+  flex-wrap: wrap;
+}
 .dialog.modal:has(.tx-who) {
   width: min(520px, calc(100% - 32px));
 }
@@ -1986,7 +1997,6 @@ body.is-phone .tx-soon {
   padding: 14px 8px 8px;
 }
 body.is-phone .tx-tile3 {
-  grid-template-columns: minmax(0, 1fr) 124px;
   padding: 10px 14px;
 }
 body.is-phone .tx-strip {
@@ -2140,7 +2150,7 @@ body.is-phone .tx-nodetail {
   display: none;
 }
 body.is-phone .tx-who {
-  padding: 4px 16px calc(20px + env(safe-area-inset-bottom));
+  padding: 4px 16px calc(20px + var(--safe-bottom, 0px));
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2178,100 +2188,88 @@ body.is-phone .tx-who {
 }
 
 /* Words so large that a line holds few of them: things stack, and pictures of faces go. */
-@container tx (max-width: 18em) {
-  .tx-strip {
-    flex-wrap: wrap;
-  }
-  .tx-strip .grow,
-  body.is-phone .tx-strip .grow {
-    flex: 1 0 100%;
-  }
-  .countline {
-    flex-wrap: wrap;
-  }
-  .faces,
-  .tx-row .tx-face,
-  .tx-mrow .tx-face,
-  .tx-line .tx-face {
-    display: none;
-  }
-  .tx-cat {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tx-cat .tx-tile {
-    display: none;
-  }
-  .tx-cat .cn,
-  .tx-cat .ca,
-  .tx-cat .cd {
-    grid-area: auto;
-    grid-column: 1;
-    text-align: left;
-  }
-  .tx-where .total {
-    grid-template-columns: minmax(0, 1fr);
-  }
+:root[data-large] .faces,
+:root[data-large] :is(.tx-row, .tx-mrow, .tx-line) .tx-face,
+:root[data-large] .tx-cat .tx-tile {
+  display: none;
 }
-@container list (max-width: 18em) {
-  body.is-phone .tx-row,
-  body.is-phone .tx-row.same,
-  .tx-row,
-  .tx-row.same {
-    grid-template-columns: minmax(0, 1fr);
-    padding-right: 12px;
-  }
-  body.is-phone .tx-row.boxed,
-  body.is-phone .tx-row.same.boxed,
-  .tx-row.boxed,
-  .tx-row.same.boxed {
-    grid-template-columns: 44px minmax(0, 1fr);
-  }
-  .tx-row .cell,
-  body.is-phone .tx-row .cell {
-    display: none;
-  }
-  .tx-row .catname,
-  body.is-phone .tx-row .catname {
-    display: inline;
-  }
-  .tx-row > .tx-amt {
-    grid-column: -2;
-    text-align: left;
-    padding-bottom: 6px;
-  }
-  .tx-day {
-    flex-wrap: wrap;
-  }
-  .tx-fold {
-    flex-wrap: wrap;
-  }
-  .tx-mrow,
-  body.is-phone .tx-mrow {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
-  }
-  .tx-mrow .ma {
-    text-align: left;
-    max-width: none;
-  }
-  .tx-mrow .tx-dots {
-    max-width: none;
-    height: 16px;
-    flex: none;
-  }
+:root[data-large] :is(.tx-strip, .tx-note, .tx-day, .tx-fold, .countline, .tx-line) {
+  flex-wrap: wrap;
 }
-@container beside (max-width: 18em) {
-  .tx-tile3,
-  body.is-phone .tx-tile3 {
-    grid-template-columns: minmax(0, 1fr);
-  }
+:root[data-large] :is(.tx-strip, .tx-note) .grow {
+  flex: 1 1 100%;
 }
-@container detail (max-width: 18em) {
-  .tx-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
+:root[data-large] .tx-cat,
+:root[data-large] .tx-where .total,
+:root[data-large] .tx-who .chips,
+:root[data-large] .tx-picks,
+:root[data-large] .tx-facts {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-large] .tx-cat :is(.cn, .ca, .cd) {
+  grid-area: auto;
+  grid-column: 1;
+  text-align: left;
+}
+:root[data-large] .tx-who .pay {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:root[data-large] .tx-who .pay .sub {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+:root[data-large] .tx-who :is(.pay, .tx-cchip, h2, .sub) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:root[data-large] body.is-phone .tx-row,
+:root[data-large] body.is-phone .tx-row.same,
+:root[data-large] .tx-row,
+:root[data-large] .tx-row.same {
+  grid-template-columns: minmax(0, 1fr);
+  padding-right: 12px;
+}
+:root[data-large] body.is-phone .tx-row.boxed,
+:root[data-large] body.is-phone .tx-row.same.boxed,
+:root[data-large] .tx-row.boxed,
+:root[data-large] .tx-row.same.boxed {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+:root[data-large] body.is-phone .tx-row .cell,
+:root[data-large] .tx-row .cell {
+  display: none;
+}
+:root[data-large] body.is-phone .tx-row .catname,
+:root[data-large] .tx-row .catname {
+  display: inline;
+}
+:root[data-large] .tx-row > .tx-amt {
+  grid-column: -2;
+  text-align: left;
+  padding-bottom: 6px;
+}
+:root[data-large] body.is-phone .tx-mrow,
+:root[data-large] .tx-mrow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+:root[data-large] .tx-mrow .ma {
+  text-align: left;
+  max-width: none;
+}
+:root[data-large] .tx-mrow .tx-dots {
+  max-width: none;
+  height: 16px;
+  flex: none;
+}
+/* Settings rows: the words, then the button. */
+:root[data-large] .tx-sets .set {
+  flex-wrap: wrap;
+}
+:root[data-large] .tx-sets .set .l {
+  flex: 1 1 100%;
 }
 .tx-pill.big {
   white-space: normal;
@@ -2283,36 +2281,34 @@ body.is-phone .tx-who {
 
 /* A phone on its side: the header and the places in one low line, and a chart that fits. */
 @media (max-height: 500px) {
-  /* One line only where it holds at this text size; else the two of a narrow window. */
-  @container txhead (min-width: 35em) {
-    .head .tools:has(.tx-tools),
-    .head .tx-tools {
-      display: flex;
-      flex: 1;
-      min-width: 0;
-      gap: 4px;
-      justify-content: flex-end;
-    }
-    .head .tx-tools .tx-places.seg {
-      order: 0;
-      flex: 0 0 auto;
-      flex-wrap: nowrap;
-      margin: 0 auto 0 0;
-    }
-    .head .tx-tools .tx-places.seg button {
-      flex: none;
-      padding: 0 6px;
-    }
-    .head .tx-tools .gear {
-      margin-left: 0;
-    }
-    .head .tx-tools .ibtn.new span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
+  /* One line where title, places and buttons fit; else the buttons' line goes under. */
+  body:not(.is-phone) .head .tools:has(.tx-tools),
+  body:not(.is-phone) .head .tx-tools {
+    display: flex;
+    flex: 1 1 max-content;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  body:not(.is-phone) .head .tx-tools .tx-places.seg {
+    order: 0;
+    flex: 0 0 auto;
+    margin: 0 auto 0 0;
+  }
+  body:not(.is-phone) .head .tx-tools .tx-places.seg button {
+    flex: none;
+    padding: 0 6px;
+  }
+  body:not(.is-phone) .head .tx-tools .gear {
+    margin-left: 0;
+  }
+  body:not(.is-phone) .head .tx-tools .ibtn.new span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   body:not(.is-phone) .head:has(.tx-tools) {
     column-gap: 8px;

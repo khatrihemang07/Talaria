@@ -1,5 +1,6 @@
 <!-- What is paid to someone, month by month: beside Every month, or in a dialog. -->
 <script lang="ts">
+  import { shrinkToFit } from '../../lib/design/fit';
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import Face from './Face.svelte';
@@ -53,7 +54,7 @@
   <header class="tx-dhead">
     <Face face={payee.face} {categories} category={payee.category} size="l" />
     <Name face={payee.face} was={payee.was} {host} />
-    <p class="tx-dfig">{rupees(amount, true)}</p>
+    <p class="tx-dfig"><span {@attach shrinkToFit}>{rupees(amount, true)}</span></p>
     <p class="sub">{payee.monthly ?? (incoming ? 'Money in, in all' : `${plural(payee.payments, 'payment')} in all`)}</p>
     <Pill way="out" category={payee.category} {categories} big change={category} disabled={host.off} />
   </header>

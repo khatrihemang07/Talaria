@@ -144,6 +144,7 @@
       unscroll();
       dark?.removeEventListener('change', scheme);
       app.toasts.dismiss();
+      document.documentElement.removeAttribute('data-large');
       delete window.talaria;
       document.body.className = '';
     };
@@ -177,6 +178,9 @@
     style.setProperty('--chrome-scale', String(chromeScale(app.zoom, system)));
     // 12px on the screen, however the system scales it.
     style.setProperty('--chrome-min', `${12 / system}px`);
+    // Where a line holds few words, layouts stack. CSS cannot tell: the system's text size does
+    // not move what it reckons in em.
+    document.documentElement.toggleAttribute('data-large', app.zoom >= 1.5);
   }
 
   function resized() {
