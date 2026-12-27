@@ -2182,3 +2182,15 @@ body.is-phone .sbody .group.google > .howto {
 body.is-phone:has(.fmail .f-panel.reader) .fabslot {
   display: none;
 }
+/* A headline gives way last. */
+.fmail .f-what > .f-head {
+  flex: 0 0 auto;
+  max-width: 62%;
+}
+/* The reply stands on its own card under the mail. */
+.fmail .draft {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+  padding: 12px;
+}
