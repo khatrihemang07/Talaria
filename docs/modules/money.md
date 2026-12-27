@@ -7,18 +7,18 @@ Shows where the user's money goes and keeps every transaction, from statement fi
 | Question | Answer |
 |---|---|
 | Needs | `uv` on the Mac, to set up the statement reader (ADR 0015). The internet once, at set-up |
-| Data in | PDF, XLS, XLSX and CSV statements the user adds, several at once, from any device. PhonePe's export, for names only |
+| Data in | PDF, XLS, XLSX and CSV statements the user adds, several at once, from any device; statements that arrived by mail, once allowed (ADR 0019). PhonePe's export, for names only |
 | Holds | Every statement, unlocked, for good; what they print; the user's choices |
 | Leaves the Mac | Nothing |
 | Secrets | Statement passwords, in one owner-only file in the module's folder. Never shown again, never in an answer, Activity or a log |
-| By itself | Reads what was added, one file at a time |
+| By itself | Reads what was added, one file at a time. Looks for new statements in Mail at start, every six hours and on Check now, once allowed |
 | Waiting items | A statement that needs a password, has a new account, or does not add up. Nothing else |
 | Home | "Spent in November": the latest open month, against usual, and a bar of its categories |
 | AI | None |
 | Undo | Every change, also after a restart |
 | Removing its data | Deletes everything above, and the installed reader |
 
-Later, not now: statements handed over by Mail; bank alert mails; AI suggestions for shops.
+Later, not now: bank alert mails; AI suggestions for shops.
 
 ## A statement
 
@@ -34,6 +34,17 @@ Later, not now: statements handed over by Mail; bank alert mails; AI suggestions
 | `figures` | A check failed, or nothing could be checked | Counts it anyway or leaves it out |
 
 One stop at a time: an unlocked file can still stop for its account. The first statement ever stops for its accounts too. A file that is no statement is a failure, listed until dismissed. One file that stops or fails never holds up the next.
+
+## Statements from Mail
+
+"Get statements from Mail" is off at first. Turned on, Transactions asks Mail for senders that look like they send statements and lists them; nothing is fetched yet. The user turns a sender on and says how far back: only new ones, 3, 6 or 12 months, or everything there is. Then:
+
+- Files of that sender's statement mails are fetched, oldest first, a few at a time, and go the same way as files added by hand: read, counted, or stopped for a password, an account or figures.
+- A file already here, by its content, is passed over in silence. A mail is looked at once; one whose file could not be fetched is tried again at the next look.
+- Turning a sender off, or the link, stops fetching. What was counted stays.
+- A longer time chosen later fetches the older ones too.
+- When Mail cannot give (signed out, off, no internet) the page says why, and it goes on by itself later. No waiting item: the user can always add a file.
+- Activity: "Statements from Mail" with the sender's name and how many, once for each look that brought something; each statement then has its own entry as always. Mail records each file it hands over.
 
 ## What counts
 

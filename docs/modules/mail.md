@@ -119,3 +119,15 @@ Sending a reply, Sending a mail and Sending again (which become Replied, Sent, T
 ## States
 
 Not connected; connecting; first load, with a count; no connection (what is held stays readable, with when it was last checked); signed out; empty inbox; empty filter; phone with the Mac away.
+
+## Statements for Transactions
+
+Mail offers `statements` (ADR 0019), only once the user allowed the link in Transactions. It reads Gmail then and there, at Mail's pace, and only reads: nothing is marked, changed or held. Three asks, as JSON:
+
+- `{"ask":"senders"}` answers `{"senders":[{"address","name","mails","without_file","from","to","subject"}]}`: who sent mails that look like statements, over all of the mailbox. Dates are `2026-12-02`, the subject is the newest one's.
+- `{"ask":"mails","senders":["a@b"],"since":seconds,"skip":["id"]}` answers `{"mails":[{"id","sender","subject","at","files":[{"part","name","size"}]}],"more":bool}`: statement mails of these addresses from that moment on, oldest first, at most 25, without those named in `skip`.
+- `{"ask":"file","id","part","senders":["a@b"]}` answers `{"name","data"}`, base64, or `{"gone":true}`. It is recorded as it is handed over, as "Handed a statement to Transactions", with the sender's address and the subject, numbers masked, never the file's name.
+
+**Looks like a statement**: not in the trash or spam, not sent by the user, and its subject says statement, e-statement, or a card's bill that has been generated, or Mail's sorting put it in `banking/statements`. The words are data. A file is a PDF, XLS, XLSX or CSV of at most 20 MB, told by its name and what Gmail says it is.
+
+**Really from there**: the address is compared whole with those asked for, and Google's own `Authentication-Results` must say that DMARC passed for its domain, or DKIM for the same domain. A mail that does not pass is left out of all three asks.

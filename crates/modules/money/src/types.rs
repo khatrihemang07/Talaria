@@ -16,6 +16,7 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
     ("who", "null", "MoneyWho"),
     ("stop", "MoneyIdInput", "MoneyStop"),
     ("holdings", "null", "MoneyHoldings"),
+    ("mail", "null", "MoneyMail"),
 ];
 
 /// Action names and inputs.
@@ -37,6 +38,9 @@ pub const ACTS: &[(&str, &str)] = &[
     ("password_save", "MoneyPasswordSaveInput"),
     ("password_remove", "MoneyIdInput"),
     ("statement_remove", "MoneyIdInput"),
+    ("mail_find", "null"),
+    ("mail_sender", "MoneySenderInput"),
+    ("mail_check", "null"),
 ];
 
 /// Registers every type.
@@ -53,6 +57,8 @@ pub fn types(types: Types) -> Types {
         .register::<MoneyWho>()
         .register::<MoneyStop>()
         .register::<MoneyHoldings>()
+        .register::<MoneyMail>()
+        .register::<MoneySenderInput>()
         .register::<MoneyFileInput>()
         .register::<MoneyPasswordInput>()
         .register::<MoneyAcceptInput>()
@@ -215,6 +221,10 @@ pub(crate) struct MoneyOverviewInput {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyOverview {
     pub reader: MoneyReader,
+    /// "Get statements from Mail" is on.
+    pub from_mail: bool,
+    /// Senders Mail found that the user has not decided about, while it is on.
+    pub new_senders: u32,
     /// Nothing has been counted yet.
     pub empty: bool,
     /// What is being read now, and what waits.
@@ -709,6 +719,79 @@ pub(crate) struct MoneyCategoryUse {
     pub category: MoneyCategory,
     pub payees: u32,
     pub transactions: u32,
+}
+
+// ---------- statements from Mail ----------
+
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyMail {
+    /// The setting `mail_statements` is on.
+    pub allowed: bool,
+    /// Why Mail could not give now, for the user.
+    pub trouble: Option<String>,
+    /// Looking for senders, or fetching.
+    pub busy: Option<MoneyMailBusy>,
+    /// When it last looked, `2026-12-27T21:00`.
+    pub checked: Option<String>,
+    /// On first, then those to decide about, then those turned off; the most mails first.
+    pub senders: Vec<MoneySender>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MoneyMailBusy {
+    Finding,
+    Fetching,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MoneySenderState {
+    New,
+    On,
+    Off,
+}
+
+/// How far back to fetch, in months where it is a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MoneyBack {
+    New,
+    Three,
+    Six,
+    Twelve,
+    All,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneySender {
+    /// The whole address, lower case. It is also its id.
+    pub address: String,
+    /// The name it writes from.
+    pub name: String,
+    pub state: MoneySenderState,
+    pub back: MoneyBack,
+    /// Statement mails found, and the oldest and newest of them, `2026-12-02`.
+    pub mails: u32,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// The newest one's subject, with long numbers masked.
+    pub subject: String,
+    /// Of the mails, how many have no file, only words or a link.
+    pub without_file: u32,
+    /// Files fetched, and those still to fetch.
+    pub fetched: u32,
+    pub left: u32,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MoneySenderInput {
+    pub address: String,
+    pub on: bool,
+    pub back: MoneyBack,
 }
 
 // ---------- actions ----------
