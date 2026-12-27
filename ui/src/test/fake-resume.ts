@@ -601,7 +601,7 @@ export function fakeResume(options: FakeResume = {}) {
           s.name === input.name ? { ...s, struck: input.struck } : s;
         skills.stretched = skills.stretched.map(strike);
         for (const p of pages.values()) p.stretched = p.stretched.map(strike);
-        message = input.struck ? `${input.name} struck.` : `${input.name} allowed.`;
+        message = input.struck ? 'It is off your pages.' : 'It may be listed again.';
         break;
       }
       case 'kind_save':

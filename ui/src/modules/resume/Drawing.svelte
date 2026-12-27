@@ -109,6 +109,7 @@
           <button
             type="button"
             class="r-hit"
+            data-opener
             class:open={open === b.line}
             style={place(b)}
             data-line={b.line}
@@ -126,7 +127,7 @@
       <ul class="r-spares" aria-label="Lines on the page">
         {#each boxes as b (b.line)}
           <li>
-            <button type="button" data-line={b.line} onclick={() => show(b.line)}>
+            <button type="button" data-opener data-line={b.line} onclick={() => show(b.line)}>
               <span><Rich text={lines.get(b.line)!.text} /><small>{lines.get(b.line)!.under}</small></span>
               <Icon name="chevron" />
             </button>

@@ -622,7 +622,9 @@ describe('focus after what was pressed has gone', () => {
     const gap = (id: string, name: string) => ({ id, name, question: '?', jobs: 2, of: 5 });
     const app = await inResume({ resume: { gaps: [gap('g1', 'Testing'), gap('g2', 'Queues')] } });
     await app.user.click(within(main()).getByRole('button', { name: 'Dismiss Testing' }));
-    await waitFor(() => expect(focused().getAttribute('aria-label')).toBe('Dismiss Queues'));
+    // Its row, not its button that dismisses.
+    await waitFor(() => expect(focused().textContent).toContain('Queues'));
+    expect(harmless()).toBe(true);
   });
 
   it('comes back to the screen when a telling closes and its opener has gone', async () => {
@@ -664,7 +666,7 @@ describe('focus after what was pressed has gone', () => {
     await waitFor(() =>
       expect(pane().queryByRole('button', { name: /^Data Engineer/ })).toBeNull(),
     );
-    await waitFor(() => expect(focused().textContent).toContain('Add a kind of role'));
+    await waitFor(() => expect(focused().textContent).toContain('Software Engineer'));
     await settle();
 
     await app.user.click(button('Back to Resume'));
@@ -767,7 +769,7 @@ describe('more that the browser found', () => {
       await app.user.type(field('Tell it about your work'), 'I wrote the nightly reports');
       await app.user.click(button('Tell it'));
       await pane().findByText('Working out your highlights');
-      await vi.advanceTimersByTimeAsync(120_000);
+      await vi.advanceTimersByTimeAsync(45_000);
       // No change event comes.
       app.engine.resume.answer();
       await vi.advanceTimersByTimeAsync(10_000);
@@ -775,15 +777,6 @@ describe('more that the browser found', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('says a struck skill will go when the page is made again or sent', async () => {
-    const app = await inResume();
-    await openPage(app);
-    await app.user.click(button('Strike Java'));
-    expect(
-      await pane().findByText('Java will be gone when the page is made again or sent.'),
-    ).toBeTruthy();
   });
 });
 
@@ -1022,6 +1015,167 @@ describe('a line’s bold words', () => {
       expect(named(app, 'line_save')).toMatchObject([
         { text: '**Cut** order search from 8 seconds to under 1 for 40 daily users' },
       ]),
+    );
+  });
+});
+
+/* ---------- the retest ---------- */
+
+/** A button that only opens something, so that a Return on it changes nothing. */
+const harmless = () =>
+  !focused().matches('button') || focused().matches('[data-opener], [data-edit]');
+
+describe('focus never lands on a button that changes something', () => {
+  it.each(['Keep', 'Drop'])('goes to the field for changes after %s', async (which) => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.type(field('Say what to change'), 'Lead with payments');
+    await app.user.click(button('Change'));
+    await pane().findByRole('region', { name: 'Change to decide on' });
+    await app.user.click(button(which));
+    await waitFor(() => expect(focused()).toBe(field('Say what to change')));
+  });
+
+  it.each(['press', 'key'])('goes to the change to decide on once asked for, by %s', async (by) => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.type(field('Say what to change'), 'Lead with payments');
+    if (by === 'press') await app.user.click(button('Change'));
+    else await app.user.keyboard('{Meta>}{Enter}{/Meta}');
+    await waitFor(() => expect(focused().ariaLabel).toBe('Change to decide on'));
+  });
+
+  it('goes to the next highlight’s own name after one is removed', async () => {
+    const app = await inResume();
+    await openEntry(app);
+    await app.user.click(card().getByRole('button', { name: /^Edit Result/ }));
+    await app.user.click(button('Remove'));
+    await waitFor(() => expect(focused().textContent).toBe('Faster order search'));
+  });
+
+  it('goes to the heading after a skill is removed', async () => {
+    const app = await inResume();
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await app.user.click(within(dialog()).getByRole('button', { name: /^Resume/ }));
+    await app.user.click(await within(dialog()).findByRole('button', { name: /^Skills/ }));
+    await app.user.click(button('Remove Docker'));
+    await waitFor(() => expect(focused().textContent).toBe('Skills'));
+    expect(focused().matches('h3')).toBe(true);
+  });
+
+  it('goes to the heading when the last gap is dismissed from a list of them', async () => {
+    const app = await inResume();
+    await app.user.click(within(main()).getByRole('button', { name: 'Dismiss Automated tests' }));
+    await waitFor(() => expect(main().contains(focused())).toBe(true));
+    expect(harmless()).toBe(true);
+  });
+
+  it('stays in the highlight after a changed estimate is accepted with Return', async () => {
+    const app = await inResume();
+    await openTelling(app);
+    await app.user.click(card().getByRole('button', { name: 'Change' }));
+    const input = card().getByRole('textbox', { name: 'Your estimate' });
+    await waitFor(() => expect(focused()).toBe(input));
+    await app.user.clear(input);
+    await app.user.type(input, 'about 8 hours a day{Enter}');
+    await card().findByText(/Estimate you accepted/);
+    await waitFor(() => expect(focused().closest('article')?.ariaLabel).toBe('Invoice import'));
+    expect(harmless()).toBe(true);
+  });
+
+  it('keeps the focus in the field of Change whatever is read meanwhile', async () => {
+    const app = await inResume();
+    await openEntry(app);
+    await app.user.click(card().getByRole('button', { name: 'Change' }));
+    app.engine.changed();
+    await settle();
+    expect(focused().getAttribute('aria-label')).toBe('Your estimate');
+  });
+});
+
+describe('what else the retest found', () => {
+  it('offers no taking out of the headline', async () => {
+    const app = await inResume({
+      resume: {
+        general: {
+          sections: [
+            {
+              title: 'Headline',
+              lines: [
+                {
+                  id: 'headline',
+                  text: 'Backend Engineer',
+                  under: 'Headline',
+                  entry: null,
+                  highlight: null,
+                  editable: true,
+                  pinned: false,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    await openPage(app);
+    await app.user.click(button('Edit line: Backend Engineer'));
+    expect(pane().queryByRole('button', { name: 'Take out' })).toBeNull();
+  });
+
+  it('says only that a number was the user’s own', async () => {
+    const own = highlight({
+      id: 'h1',
+      title: 'Invoice import',
+      estimate: { text: 'about 8 hours a day', working: 'Your own number', accepted: true },
+    });
+    const app = await inResume({
+      resume: { entries: [entry({ id: 'e1', name: 'Maplewood', highlights: [own] })] },
+    });
+    await openEntry(app);
+    expect(dialog().textContent).toContain('Your own number: about 8 hours a day');
+    expect(dialog().textContent).not.toContain('from Your own number');
+  });
+
+  it('says so when a change is only to the bold', async () => {
+    const app = await inResume({
+      resume: {
+        general: {
+          change: {
+            asked: 'Do not bold Rust',
+            working: false,
+            failed: null,
+            note: null,
+            lines: [{ was: 'Built it in **Rust**', now: 'Built it in Rust' }],
+          },
+        },
+      },
+    });
+    await openPage(app);
+    const change = within(pane().getByRole('region', { name: 'Change to decide on' }));
+    expect(change.getByText('Only the bold words change.')).toBeTruthy();
+    expect(change.getByText('Rust', { selector: 'del strong' })).toBeTruthy();
+  });
+
+  it('says a struck skill is off the pages', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button('Strike Java'));
+    expect(await pane().findByText('Struck. It is off your pages.')).toBeTruthy();
+  });
+
+  it('types a line with bold words anew as plain', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button(/^Edit line: Built an invoice importer/));
+    const box = field('Line under Maplewood') as unknown as HTMLTextAreaElement;
+    await app.user.type(box, 'Moved billing to one service', {
+      initialSelectionStart: 0,
+      initialSelectionEnd: box.value.length,
+    });
+    await app.user.click(button('Save'));
+    await waitFor(() =>
+      expect(named(app, 'line_save')).toMatchObject([{ text: 'Moved billing to one service' }]),
     );
   });
 });

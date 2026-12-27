@@ -12,7 +12,7 @@
   import Rich from './Rich.svelte';
   import { savePdf } from './save';
   import State from './State.svelte';
-  import { MET, names, plain } from './words';
+  import { MET, plain } from './words';
 
   let { read, host }: { read: ItemRead<PageRead>; host: BodyHost } = $props();
   const app = useApp();
@@ -57,14 +57,6 @@
     });
   });
 
-  const words = $derived(
-    plain(page?.sections.flatMap((s) => s.lines.map((l) => l.text)).join('\n') ?? ''),
-  );
-  const struck = (skill: string) =>
-    names(words, skill)
-      ? `${skill} will be gone when the page is made again or sent.`
-      : 'Struck. Left out from now on.';
-
   // Made again from far down, its progress would be out of sight.
   let root = $state<HTMLElement>();
   const making = $derived(page?.state === 'making');
@@ -73,10 +65,20 @@
   });
   onDestroy(() => host.setDraft(OPEN, undefined));
 
+  /** Where to go once a change is decided: its field, or for a finger the form without keys. */
+  const onward = () =>
+    root?.querySelector<HTMLElement>(
+      document.documentElement.dataset.touched ? '.r-say' : '#resume-say',
+    );
+  const decide = (act: { name: string; input: unknown }) => changing.run(act, onward);
+
   async function tell(event?: SubmitEvent) {
     event?.preventDefault();
     if (!page || !say.trim()) return;
-    if (await changing.run(acts.changeSay(page.id, say.trim()))) host.setDraft(sayKey, undefined);
+    // The field goes while there is a change to decide on, so the focus goes to the change.
+    const asked = () => root?.querySelector<HTMLElement>('.r-change');
+    if (await changing.run(acts.changeSay(page.id, say.trim()), asked))
+      host.setDraft(sayKey, undefined);
   }
   const ICON = { shown: 'check', stretched: 'near', gap: 'alert' } as const;
 </script>
@@ -133,30 +135,31 @@
 
     <div class="r-side">
       {#if change}
-        <section class="r-change" aria-label="Change to decide on">
+        <section class="r-change" tabindex="-1" data-heading aria-label="Change to decide on">
           <p><span class="label">You asked</span>{change.asked}</p>
           {#if change.working}
             <p class="sub" role="status"><span class="spin" aria-hidden="true"></span> Writing the change</p>
           {:else if change.failed}
             <p class="err" role="alert">{change.failed}</p>
-            <div class="actions"><button type="button" class="btn" disabled={changing.off} onclick={() => changing.run(acts.changeDrop(page.id))}>Drop it</button></div>
+            <div class="actions"><button type="button" class="btn" disabled={changing.off} onclick={() => decide(acts.changeDrop(page.id))}>Drop it</button></div>
           {:else}
             {#if change.note}<p class="sub" role="status">{change.note}</p>{/if}
             {#each change.lines as line, i (i)}
               <div class="r-diff">
+                {#if line.was !== line.now && plain(line.was) === plain(line.now)}<p class="sub">Only the bold words change.</p>{/if}
                 {#if line.was}<p class="was"><span class="label">{line.now ? 'Now' : 'Taken out'}</span><del><Rich text={line.was} /></del></p>{/if}
                 {#if line.now}<p><span class="label">{line.was ? 'Would be' : 'Added'}</span><ins><Rich text={line.now} /></ins></p>{/if}
               </div>
             {/each}
             <div class="actions">
-              <button type="button" class="btn primary" disabled={changing.off} onclick={() => changing.run(acts.changeKeep(page.id))}>Keep</button>
-              <button type="button" class="btn" disabled={changing.off} onclick={() => changing.run(acts.changeDrop(page.id))}>Drop</button>
+              <button type="button" class="btn primary" disabled={changing.off} onclick={() => decide(acts.changeKeep(page.id))}>Keep</button>
+              <button type="button" class="btn" disabled={changing.off} onclick={() => decide(acts.changeDrop(page.id))}>Drop</button>
             </div>
           {/if}
           {#if changing.refused}<p class="err" role="alert">{changing.refused}</p>{/if}
         </section>
       {:else if page.state === 'ready'}
-        <form class="r-say r-inline" onsubmit={tell} {@attach inSight}>
+        <form class="r-say r-inline" tabindex="-1" onsubmit={tell} {@attach inSight}>
           <label class="label" for="resume-say">Say what to change</label>
           <textarea class="field" id="resume-say" rows="2" placeholder="Shorter summary, or lead with the payments work" value={say} use:grow={say} oninput={(e) => host.setDraft(sayKey, e.currentTarget.value || undefined)} onkeydown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void tell(); } }}></textarea>
           <div class="actions">
@@ -186,7 +189,7 @@
             <div class="set">
               <div class="l">
                 <b class:struck={skill.struck}>{skill.name}</b>
-                <small>{skill.struck ? struck(skill.name) : skill.why}</small>
+                <small>{skill.struck ? 'Struck. It is off your pages.' : skill.why}</small>
               </div>
               <button type="button" class="btn plain" aria-label="{skill.struck ? 'Allow' : 'Strike'} {skill.name}" disabled={striking.off} onclick={() => striking.run(acts.skillStrike(skill.name, !skill.struck))}>{skill.struck ? 'Allow' : 'Strike'}</button>
             </div>

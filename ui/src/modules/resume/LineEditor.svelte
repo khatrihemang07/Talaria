@@ -42,6 +42,15 @@
     host.setDraft(key, undefined);
     close(removed);
   }
+  /** What was selected as typing began: it says what the typing took the place of. */
+  let selected: [number, number] | undefined;
+  function typing() {
+    selected = box && box.selectionEnd > box.selectionStart ? [box.selectionStart, box.selectionEnd] : undefined;
+  }
+  function typed(value: string) {
+    host.setDraft(key, marked(retype(shown, value, selected)));
+    selected = undefined;
+  }
   function bold() {
     if (!box) return;
     const { selectionStart, selectionEnd } = box;
@@ -69,7 +78,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form class="r-editor r-inline" {@attach inSight} aria-label="Edit line" bind:this={root} onsubmit={save} onkeydown={keys}>
-  <textarea class="field" rows="2" aria-label="Line under {line.under}" bind:this={box} value={shown.text} use:grow={shown.text} oninput={(e) => host.setDraft(key, marked(retype(shown, e.currentTarget.value)))}></textarea>
+  <textarea class="field" rows="2" aria-label="Line under {line.under}" bind:this={box} value={shown.text} use:grow={shown.text} onbeforeinput={typing} oninput={(e) => typed(e.currentTarget.value)}></textarea>
   {#if shown.bold.length}<p class="sub r-preview"><Rich {text} /></p>{/if}
   {#if change.refused}<p class="err" role="alert">{change.refused}</p>{/if}
   <div class="actions">
@@ -81,7 +90,10 @@
     {#if spare.length}
       <button type="button" class="btn plain" aria-expanded={choosing} onclick={() => (choosing = !choosing)}>Use another</button>
     {/if}
-    <button type="button" class="btn plain r-danger" disabled={change.off} onclick={() => done(acts.lineRemove(page.id, line.id), true)}>Take out</button>
+    <!-- The headline always stays. -->
+    {#if line.id !== 'headline'}
+      <button type="button" class="btn plain r-danger" disabled={change.off} onclick={() => done(acts.lineRemove(page.id, line.id), true)}>Take out</button>
+    {/if}
   </div>
   {#if choosing}
     <ul class="r-spares" aria-label="Lines that did not fit">
