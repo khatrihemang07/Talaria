@@ -115,7 +115,14 @@ export type ScreenHost = {
   /** Show an item in the dialog, stepping through `keys` if given. */
   /** `keys` is asked again when stepping nears the end and there are more to load. */
   /** `alone`: it is opened by itself, as an item of no list. */
-  open(id: string, options?: { keys?: () => string[]; main?: boolean; alone?: boolean }): void;
+  /**
+   * `waiting`: `keys` is what waits for the user. It is followed as it changes and gone through
+   * until it is empty, and this is said then.
+   */
+  open(
+    id: string,
+    options?: { keys?: () => string[]; main?: boolean; alone?: boolean; waiting?: string },
+  ): void;
   openPage(id: string): void;
   /** Leave a full page for the list. */
   back(): void;
@@ -156,6 +163,8 @@ export type Action = {
   act?: () => { name: string; input: unknown };
   /** Change only what is on screen. */
   run?: () => void;
+  /** What the main button says while this is under way, such as "Adding…". */
+  doing?: string;
   /** Show another item. */
   open?: { module: string; id: string };
   /** The item opened belongs inside this one: Back returns here. */

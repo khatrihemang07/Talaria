@@ -36,6 +36,12 @@ export class ModalController {
   lastDone = 0;
   /** A finger is turning to another item: nothing may act until it has landed. */
   turning = false;
+  /**
+   * Going through what waits for the user: what waits now, and what to say once nothing does.
+   * The list is followed as it changes, unlike that of rows on a screen.
+   */
+  #walk: { now: () => string[]; done: string } | null = null;
+  #leaving = false;
   /** Where the opened row sat, to find a neighbour if it has gone on closing. */
   #rowIndex = -1;
 
@@ -143,18 +149,32 @@ export class ModalController {
 
   open(
     ref: ItemRef,
-    options: { list?: ListName; main?: boolean; keys?: () => string[]; alone?: boolean } = {},
+    options: {
+      list?: ListName;
+      main?: boolean;
+      keys?: () => string[];
+      alone?: boolean;
+      waiting?: string;
+    } = {},
   ) {
     const key = keyOf(ref);
     const asked = options.keys;
     const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
     const given = source?.();
-    const queue: Queue =
+    let queue: Queue =
       ref.id.startsWith('new:') || options.alone
         ? { list: 'form', keys: [key], at: 0 }
         : given?.includes(key)
           ? { list: 'all', keys: given, at: given.indexOf(key) }
           : this.#queueFor(key, options.list);
+    let walk: typeof this.walking = null;
+    if (options.waiting && source && queue.keys.includes(key)) {
+      queue = { ...queue, list: 'wait' };
+      walk = { now: source, done: options.waiting };
+    } else if (queue.list === 'wait') {
+      const now = () => (this.app.home?.waiting ?? []).map((w) => keyOf(w.item));
+      walk = { now, done: 'Nothing else is waiting.' };
+    }
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -166,6 +186,7 @@ export class ModalController {
       return;
     }
     this.queue = queue;
+    this.#walk = walk;
     this.#inside = [];
     this.#source = given?.includes(key) ? source : null;
     this.problem = null;
@@ -207,6 +228,7 @@ export class ModalController {
     const key = this.key;
     this.#last = key && this.queue ? { key, list: this.queue.list } : null;
     this.queue = null;
+    this.#walk = null;
     this.#inside = [];
     this.problem = null;
     this.turning = false;
@@ -215,6 +237,65 @@ export class ModalController {
 
   close() {
     this.app.close(this.app.find('item'));
+  }
+
+  /** Whether what waits is being gone through. */
+  get walking() {
+    return this.#walk;
+  }
+
+  /** It has nothing left to show: it was settled meanwhile. */
+  #gone(key: string) {
+    return this.app.reads.get(key)?.state === 'missing' || !this.view(key);
+  }
+
+  /** The keys of a walk as they should be now: `keep` stays, whatever the list says. */
+  #current(keys: string[], keep: string | null) {
+    const now = this.#walk!.now();
+    const still = keys.filter((k) => k === keep || now.includes(k));
+    return [...still, ...now.filter((k) => !still.includes(k) && k !== keep)];
+  }
+
+  /**
+   * Keeps a walk up to date: what was settled is passed over, the item on screen too once it has
+   * nothing to show, and what has begun to wait since is taken in.
+   */
+  sync() {
+    const { queue, key } = this;
+    if (!this.#walk || !queue || !key || this.busy || this.turning || this.app.offline) return;
+    if (this.#gone(key)) return void this.#leave(key);
+    const keys = this.#current(queue.keys, key);
+    if (keys.join('\n') !== queue.keys.join('\n'))
+      this.queue = { ...queue, keys, at: keys.indexOf(key) };
+  }
+
+  /** From an item that was settled to the next that waits, or out with a word. */
+  async #leave(key: string) {
+    if (this.#leaving) return;
+    this.#leaving = true;
+    // What waits is asked afresh: the answer that took this away may have brought others.
+    await this.app.refresh();
+    this.#leaving = false;
+    const { queue } = this;
+    if (!this.#walk || !queue || this.key !== key || !this.#gone(key)) return;
+    const before = queue.keys.slice(0, queue.at);
+    const keys = this.#current(queue.keys, null).filter((k) => k !== key);
+    if (!keys.length) return this.#allDone();
+    // The one that stood after it, else round to what was skipped.
+    const at = keys.filter((k) => before.includes(k)).length;
+    this.lastDone = Date.now();
+    this.moved = true;
+    this.problem = null;
+    this.queue = { ...queue, keys, at: at < keys.length ? at : 0 };
+    void tick().then(focusDialog);
+  }
+
+  /** Nothing is left to go through: close, and say so beside what was last said. */
+  #allDone() {
+    const done = this.#walk!.done;
+    const said = this.app.toasts.current;
+    this.close();
+    this.app.toasts.show(said ? `${said.message} ${done}` : done, said?.undo ?? undefined);
   }
 
   step(by: number) {
@@ -430,6 +511,7 @@ export class ModalController {
         };
         // Leave the queue first, so the finished item is never drawn again.
         if (!action.stays && this.queue && index >= 0) {
+          let drained = false;
           const next = complete(this.queue, key);
           await this.app.refresh(() => {
             clear();
@@ -438,8 +520,18 @@ export class ModalController {
             this.lastDone = Date.now();
             this.moved = true;
             if (next) this.queue = next;
+            // A walk ends by what waits once this is in, not by the list it had.
+            else if (this.#walk) drained = true;
             else this.close();
           });
+          if (drained && this.queue) {
+            const keys = this.#current([], null).filter((k) => k !== key);
+            if (keys.length) this.queue = { list: 'wait', keys, at: 0 };
+            else {
+              message = `${message} ${this.#walk!.done}`.trim();
+              this.close();
+            }
+          }
         } else {
           await this.app.refresh();
           if (action.spends && this.key === key) await this.app.reads.again(key);
