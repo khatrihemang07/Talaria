@@ -140,9 +140,7 @@ fn saved(value: &Value) -> Option<Saved> {
         id: text("id").filter(|id| !id.is_empty())?.into(),
         name: text("name").filter(|name| !name.is_empty())?.into(),
         target: AiTarget::deserialize(value.clone()).ok()?,
-        light_model: text(LIGHT_MODEL)
-            .filter(|m| !m.is_empty())
-            .map(Into::into),
+        light_model: text(LIGHT_MODEL).filter(|m| !m.is_empty()).map(Into::into),
     })
 }
 

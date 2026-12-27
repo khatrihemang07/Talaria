@@ -175,6 +175,7 @@ export type ApplyJob = {
 	others: number,
 	open: ApplyQuestion[],
 	rivals: ApplyRow[],
+	same: boolean,
 	pageOpen: boolean,
 	attempts: ApplyAttempt[],
 	messages: ApplyMessage[],
@@ -504,4 +505,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "e7ba800fb80f";
+export const CONTRACT = "1c7c46758e0b";

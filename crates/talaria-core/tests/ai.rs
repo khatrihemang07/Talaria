@@ -185,16 +185,17 @@ impl Module for Writer {
             contract: "",
             undo_survives_restart: false,
             ai_purposes: vec![
-            talaria_core::AiPurpose {
-                id: "test",
-                label: "Tests",
-                light: false,
-            },
-            talaria_core::AiPurpose {
-                id: "sort",
-                label: "Sorting",
-                light: true,
-            }],
+                talaria_core::AiPurpose {
+                    id: "test",
+                    label: "Tests",
+                    light: false,
+                },
+                talaria_core::AiPurpose {
+                    id: "sort",
+                    label: "Sorting",
+                    light: true,
+                },
+            ],
             quiet_acts: &[],
             offers: &[],
             takes: &[],
