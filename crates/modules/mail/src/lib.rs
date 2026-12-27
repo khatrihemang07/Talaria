@@ -307,7 +307,10 @@ impl Module for Mail {
         let run = self.running()?;
         let done = actions::act(run, name, input)?;
         // What the user moved may now be, or no longer be, one to hand over.
-        if matches!(name, "move" | "restore" | "say") {
+        if matches!(
+            name,
+            "move" | "trash" | "restore" | "archive" | "to_inbox" | "say" | "folder_merge"
+        ) {
             about::news(run);
         }
         Ok(done)

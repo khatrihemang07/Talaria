@@ -19,7 +19,14 @@ pub(crate) const ABOUT: &str = "about";
 pub(crate) const PLACED: &str = "placed";
 /// The most records handed over at once.
 const MOST: usize = 100;
+/// The folder whose sections a record is handed over from, and the one of them that is not.
+const JOBS: &str = "jobs/";
 const JUNK: &str = "jobs/junk";
+
+/// Words that are in many addresses, so that a company of that name is not found in one.
+const COMMON: [&str; 8] = [
+    "mail", "com", "info", "team", "jobs", "careers", "hr", "noreply",
+];
 
 /// Services that write for many companies: that one wrote says nothing of which company it was
 /// for, so something else has to.
@@ -163,6 +170,12 @@ fn name(company: &str) -> String {
     }
 }
 
+/// Too short or too common a name to be looked for anywhere but in the record's own company.
+fn weak(name: &str) -> bool {
+    let name = name.trim();
+    name.chars().filter(|c| c.is_alphanumeric()).count() < 4 || COMMON.contains(&name)
+}
+
 struct Wanted {
     companies: Vec<String>,
     domains: HashSet<String>,
@@ -214,10 +227,13 @@ impl Wanted {
             words(&application.company),
             words(&application.sentence),
         ];
-        let company = self
-            .companies
-            .iter()
-            .any(|c| held.iter().any(|h| h.contains(c.as_str())));
+        let company = self.companies.iter().any(|c| {
+            if weak(c) {
+                held[2].contains(c.as_str())
+            } else {
+                held.iter().any(|h| h.contains(c.as_str()))
+            }
+        });
         let number = self.numbers.iter().any(|n| {
             words(&application.number) == *n
                 || subject.contains(n.as_str())
@@ -232,11 +248,19 @@ impl Wanted {
             .and_then(|(_, d)| icons::registrable(d))
             .unwrap_or_default();
         if HIRING.contains(&domain.as_str()) {
+            // One the record says is another company's is not taken by its title.
+            let named = name(&application.company);
+            let another = !named.is_empty()
+                && !self
+                    .companies
+                    .iter()
+                    .any(|c| c.contains(&named) || named.contains(c.as_str()));
             let title = words(&application.title);
-            return self
-                .titles
-                .iter()
-                .any(|t| title == *t || subject.contains(t.as_str()));
+            return !another
+                && self
+                    .titles
+                    .iter()
+                    .any(|t| title == *t || subject.contains(t.as_str()));
         }
         self.domains.contains(&domain)
     }
@@ -265,7 +289,9 @@ fn found(run: &Run, asked: &Asked) -> Result<(Vec<Told>, bool), AppError> {
         let mut told = Vec::new();
         for record in record::all(db, &address)? {
             let section = record.section.as_deref().unwrap_or_default();
-            if record.application.is_none() || record.trashed || section == JUNK {
+            // Where it lies decides, so that the user's move out of Jobs does.
+            let in_jobs = section.starts_with(JOBS) && section != JUNK;
+            if record.application.is_none() || record.trashed || !in_jobs {
                 continue;
             }
             let letters = store::thread(db, &record.thread)?;
@@ -298,9 +324,10 @@ fn found(run: &Run, asked: &Asked) -> Result<(Vec<Told>, bool), AppError> {
                 company: application.company,
                 title: application.title,
                 number: application.number,
-                asks: need.map(|n| n.say.clone()),
+                // Without what could be a code, as Activity keeps a subject.
+                asks: need.map(|n| codes::masked(&n.say)),
                 by: need.and_then(|n| n.by.clone()),
-                sentence: application.sentence,
+                sentence: codes::masked(&application.sentence),
                 address: letter.head.from.address.clone(),
             });
         }
