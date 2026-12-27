@@ -41,7 +41,8 @@ export async function load(
     let next = list.next;
     for (let n = 1; n < view.pages && next; n++) {
       const page = await ask(query, 'list', { ...input, before: next });
-      rows.push(...page.rows);
+      // A later page is a later answer: a job that has moved since is not listed twice.
+      rows.push(...page.rows.filter((r) => !rows.some((have) => have.id === r.id)));
       next = page.next;
     }
     return { ...list, rows, next };

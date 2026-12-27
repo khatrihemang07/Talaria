@@ -11,7 +11,7 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - Fixed bars never slice content: scrolled content fades out under the header (14px mask).
 - Touch targets are at least 44px at iPad and phone sizes. A settings row with a switch is all target, with one control.
 - Large text, the system's or the chosen size, cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
-- The line being typed stays in view above a sheet's footer and the keyboard.
+- The field being typed in, with its button, stays in view above a sheet's footer and the keyboard; while the keyboard is up on a phone the tabs, New and module bars are gone, and its Search key puts it away.
 - After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
 - On a narrow phone: a 56px bar with Search stays on top, gaining a small title once the large one has scrolled away; filters are a sideways row of chips; New is a button above the tabs that hides going down the page; row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most, system text and chosen size together.
 - Dialogs and sheets stay inside all four safe areas and fit a 400px-tall screen with header and footer in view.
@@ -133,7 +133,7 @@ The clickable Table in `design/prototypes/apply/`; its replies belong to a later
 | Table | Job, State, What happened, Added, Updated; a heading's menu sorts and filters; Columns adds more. Headings and the first and last columns stay in view; only the table scrolls sideways. Groups fold; Over starts folded. |
 | Row | What happened is this job's own words, never a stock sentence. A button only where the job needs the user, or Start again. Ready and Queued move by dragging the handle or by the arrows, only while nothing sorts or filters. |
 | Ready and Queued | Ready has ticks and Start, which never takes a job the user stopped. Queued has Pause. Open questions have a button on Needs you. |
-| Phone | One short card a job, and one Sort and filter sheet. |
+| Phone | One short card a job, and one Sort and filter sheet; the same wherever there is no room for Job, State, What happened and a row's button, as with a phone on its side. The week scrolls sideways once seven days no longer fit. A page's picture opens larger in a sheet. |
 | Add links | One large box, each line marked New, Already here or Not a link; then Wait in Ready or Start now. Review before sending, Tailor the resume (only while Resume could give one and none is chosen) and the resume. |
 | Live view | Large picture, the agent's sentence, then actions with their answers; time and page; Stop, which says so once the last button was pressed. How the last job ended, then the next one. A bar with time and Stop on every other screen, above the tabs on a phone. |
 | A job's window | Where it stands, with its action (for questions, only how many), the key facts and the resume, and the message box. Nothing more. Row buttons step through every job that waits. |
@@ -223,7 +223,7 @@ Header band: at least 92px on Home and 60px on a module (on the phone, as tall a
 The Talaria look with the behaviour of a native app. Phone rules hang on the layout (`app.mode === 'phone'`, `body.is-phone`), never on the platform.
 
 - **Cards.** Every group of rows sits in its own card: put the rows in `<div class="list">`, with the heading (`.sh`) outside and above it. Off the phone `.list` has no look of its own, so one markup serves every device. Rows are 66px, 12px from the screen's edge, with hairlines between.
-- **Sheets.** Items and menus come up from the bottom through `Dialog`, which brings the handle and the gestures. Pull down from anywhere to close, from the content only when it is at its top. A flick closes; less than a third springs back.
+- **Sheets.** Items and menus, a module's own among them, come up from the bottom through `Dialog`, which brings the handle and the gestures, and fades content out under the header. Pull down from anywhere to close, from the content only when it is at its top. A flick closes; less than a third springs back.
 - **Pages.** Swipe an item sideways for the next or previous one. The arrows are there for screen readers only.
 - **New** is a button above the tabs. On a module it opens that module's first form.
 - **Search** fills the screen and starts with what is waiting. Settings and its pages slide in from the right, with a back arrow and no Done.

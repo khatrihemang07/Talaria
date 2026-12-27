@@ -1005,10 +1005,11 @@ export function fakeApply(options: FakeApply = {}) {
     const items = sorted().filter((r) => r.waits && r.stop !== 'questions');
     const words: Partial<Record<ApplyStop, string>> = {
       review: 'Review',
-      captcha: 'Open',
-      code: 'Open',
+      pick: 'Choose',
+      captcha: 'Open page',
+      code: 'Get the code',
       unclear: 'Check',
-      pick: 'Pick',
+      stuck: 'Tell it',
     };
     return [
       ...(asked.length

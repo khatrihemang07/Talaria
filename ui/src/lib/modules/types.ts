@@ -114,7 +114,8 @@ export type ScreenHost = {
   showMore(): void;
   /** Show an item in the dialog, stepping through `keys` if given. */
   /** `keys` is asked again when stepping nears the end and there are more to load. */
-  open(id: string, options?: { keys?: () => string[]; main?: boolean }): void;
+  /** `alone`: it is opened by itself, as an item of no list. */
+  open(id: string, options?: { keys?: () => string[]; main?: boolean; alone?: boolean }): void;
   openPage(id: string): void;
   /** Leave a full page for the list. */
   back(): void;

@@ -182,6 +182,17 @@ section.given {
   min-height: 150px;
 }
 
+/* Far wider than the phone, so the page's words can be read; scrolls both ways. */
+body.is-phone .mbody.zoom {
+  overflow: auto;
+  touch-action: pan-x pan-y;
+}
+.zoom img {
+  display: block;
+  width: max(100%, 900px);
+  max-width: none;
+}
+
 /* settings */
 .waiting {
   margin: 0;
@@ -456,6 +467,12 @@ body:not(.is-phone) .head .backbtn.ofpage {
   text-align: center;
 }
 
+/* Measures the room there is against what a table needs; takes none itself. */
+.fitruler {
+  height: 0;
+  overflow: hidden;
+  font-size: max(12px, calc(14px * var(--ts)));
+}
 /* The page goes up and down, the table alone goes sideways. */
 .jobtable {
   font-size: max(12px, calc(14px * var(--ts)));
@@ -919,6 +936,25 @@ body:not(.is-phone) .head .backbtn.ofpage {
   width: 100%;
   max-width: none;
   min-width: 0;
+}
+.over-select {
+  position: relative;
+  display: block;
+}
+.over-select > .field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.over-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.over-select:has(select:focus-visible) > .field {
+  outline: 2px solid var(--accent);
 }
 .modal .clist {
   max-height: none;
@@ -1638,13 +1674,23 @@ body.is-phone .ov-main > .psec {
 /* A module's own header button shares the title's line, so the header is no taller. */
 body.is-phone .head.tooled h1 {
   flex: 1 1 0;
-  min-width: 0;
+  /* Never narrower than its longest word: the button takes a line of its own instead. */
+  min-width: min-content;
 }
 body.is-phone .head.tooled .tools {
   min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+body.is-phone .lpill {
+  white-space: normal;
+  flex-wrap: wrap;
+  padding-block: 4px;
 }
 body.is-phone .lpill b {
-  max-width: 9em;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 body.is-phone .overview {
   border: 0;
@@ -1676,15 +1722,23 @@ body.is-phone .week .ibtn {
   min-width: 36px;
   padding: 0;
 }
+/* Seven across while they fit, else the strip scrolls sideways. */
 body.is-phone .days {
-  gap: 0;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 2px;
 }
 body.is-phone .dcell {
+  flex: 1 0 auto;
   flex-direction: column;
+  padding: 2px 3px;
   line-height: 1.3;
+  white-space: nowrap;
 }
 body.is-phone .searchbox {
-  flex: 1 1 0;
+  /* Room for its own words: what is beside it takes a second line first. */
+  flex: 1 1 9em;
 }
 body.is-phone .toolbar {
   gap: 8px;
@@ -1703,22 +1757,37 @@ body.is-phone .answers > div {
 body.is-phone .answers dd.why {
   grid-column: auto;
 }
-/* Large text: the days scroll sideways and a card says all of its line. */
+/*
+ * The live view fills a phone's sheet, so the box of steps ends where the sheet does and its
+ * newest line is in sight. With large words it keeps a few lines and the sheet scrolls.
+ */
+body.is-phone .modal:has(.watching) {
+  height: calc(100dvh - var(--safe-top) - 36px);
+}
+body.is-phone .mbody:has(.watching) > .mc {
+  height: 100%;
+}
+body.is-phone .watching {
+  flex: 1 1 0;
+  min-height: 0;
+  align-items: stretch;
+  grid-template-rows: auto minmax(8em, 1fr);
+}
+body.is-phone .wright {
+  min-height: 0;
+}
+body.is-phone .livesteps {
+  flex: 1 1 0;
+  min-height: 4em;
+  max-height: none;
+}
+
+/* Large text: a card says all of its line. */
 #col:has(.mlist) {
   container-type: inline-size;
 }
 @container (max-width: 22em) {
   body.is-phone .mrow .say {
     display: block;
-  }
-  body.is-phone .days {
-    display: flex;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 6px;
-  }
-  body.is-phone .dcell {
-    flex: none;
-    padding: 4px 6px;
   }
 }

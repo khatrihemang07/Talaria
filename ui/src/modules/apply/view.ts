@@ -138,6 +138,9 @@ export const COLUMNS: Column[] = [
   col('cost', 'AI cost', 92, AMOUNTS, 'choices'),
 ];
 
+/** Less room than Job, State, What happened and a row's button need, and the table is no use. */
+export const USEFUL = 744;
+
 export const columnOf = (id: ApplyColumn) => COLUMNS.find((c) => c.id === id)!;
 
 export const COLUMNS_KEY = 'apply:columns';

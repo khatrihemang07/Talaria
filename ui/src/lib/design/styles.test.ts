@@ -84,3 +84,41 @@ describe('the style sheets', () => {
     );
   });
 });
+
+// What a phone does with these cannot be laid out here.
+describe('the style sheets on a phone', () => {
+  const platform = sheet('platform');
+  const apply = sheet('apply');
+
+  it('let a module menu take the whole width of its sheet', () => {
+    expect(responsive).toMatch(/body\.is-phone \.menu\.pop \{\s*width: auto;\s*max-width: none;/);
+  });
+
+  it('keep a whole sheet, footer or none, above the navigation buttons', () => {
+    expect(platform).toMatch(/body\.is-phone \.modal \{[^}]*padding-bottom: var\(--safe-bottom\)/);
+  });
+
+  it('give the bars’ room to what is typed while the keyboard is up', () => {
+    expect(platform).toMatch(
+      /\[data-keyboard\][^{]*#tabs, \.fabslot, \.modulebars[^{]*\{\s*display: none/,
+    );
+    expect(platform).toMatch(
+      /\[data-keyboard\][^{]*:has\(\.compose:focus-within[^{]*\)\s+\.mf \{\s*display: none/,
+    );
+  });
+
+  it('break a title between words, however large', () => {
+    expect(apply).toMatch(/\.head\.tooled h1 \{[^}]*min-width: min-content/);
+    expect(responsive).toMatch(/\.head h1 \{[^}]*overflow-wrap: break-word/);
+  });
+
+  it('scroll the week sideways once seven days do not fit', () => {
+    expect(apply).toMatch(/\nbody\.is-phone \.days \{[^}]*overflow-x: auto/);
+  });
+
+  it('draw no ring round a card after a finger', () => {
+    expect(sheet('base')).toMatch(
+      /\[data-touched\] :is\(\.tr, \.mrow\):has\(\.jmain:focus-visible\)/,
+    );
+  });
+});

@@ -126,16 +126,20 @@ export class ModalController {
     if (more.length) this.queue = { ...this.queue, keys: [...this.queue.keys, ...more] };
   }
 
-  open(ref: ItemRef, options: { list?: ListName; main?: boolean; keys?: () => string[] } = {}) {
+  open(
+    ref: ItemRef,
+    options: { list?: ListName; main?: boolean; keys?: () => string[]; alone?: boolean } = {},
+  ) {
     const key = keyOf(ref);
     const asked = options.keys;
     const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
     const given = source?.();
-    const queue: Queue = ref.id.startsWith('new:')
-      ? { list: 'form', keys: [key], at: 0 }
-      : given?.includes(key)
-        ? { list: 'all', keys: given, at: given.indexOf(key) }
-        : this.#queueFor(key, options.list);
+    const queue: Queue =
+      ref.id.startsWith('new:') || options.alone
+        ? { list: 'form', keys: [key], at: 0 }
+        : given?.includes(key)
+          ? { list: 'all', keys: given, at: given.indexOf(key) }
+          : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -372,13 +376,17 @@ export class ModalController {
         const outcome = await this.app.client.call('module_act', { module, name, input });
         message = outcome.message;
         undo = outcome.undo;
-        if (!action.stays || action.spends) {
-          for (const [k] of spent) this.app.drafts.set(k, undefined);
-        }
+        // What was sent is cleared only as it leaves the screen, so the form never blanks.
+        const clear = () => {
+          if (action.stays && !action.spends) return;
+          for (const [k, v] of spent)
+            if (this.app.drafts.get(k) === v) this.app.drafts.set(k, undefined);
+        };
         // Leave the queue first, so the finished item is never drawn again.
         if (!action.stays && this.queue && index >= 0) {
           const next = complete(this.queue, key);
           await this.app.refresh(() => {
+            clear();
             if (!this.queue) return;
             // What is under the pointer changes now.
             this.lastDone = Date.now();
@@ -386,7 +394,11 @@ export class ModalController {
             if (next) this.queue = next;
             else this.close();
           });
-        } else await this.app.refresh();
+        } else {
+          await this.app.refresh();
+          if (action.spends && this.key === key) await this.app.reads.again(key);
+          clear();
+        }
       },
       inModal || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
     );

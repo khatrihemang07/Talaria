@@ -13,6 +13,7 @@
     row,
     columns,
     needs,
+    cards,
     ticked,
     ontick,
     order,
@@ -24,6 +25,7 @@
     columns: Column[];
     /** The jobs that wait, which the window steps through. */
     needs: () => string[];
+    cards: boolean;
     /** Null where a job cannot be ticked. */
     ticked: boolean | null;
     ontick: () => void;
@@ -54,7 +56,7 @@
   <span class="st {mark.tone}"><Icon name={mark.icon} /><span>{mark.label}</span></span>
 {/snippet}
 
-{#if host.phone}
+{#if cards}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="mrow item" class:ticking={ticked !== null} class:dragged class:landing data-row={row.id} data-key="apply:{row.id}" data-list="all" onclick={pressed}>
     {#if ticked !== null}{@render tickBox()}{/if}

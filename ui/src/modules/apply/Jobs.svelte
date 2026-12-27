@@ -11,8 +11,23 @@
   import type { ApplyRow } from './types';
   import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, isFiltered, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
 
-  let { host, data, view, say }: { host: ScreenHost; data: ApplyData; view: ApplyView; say: (words: string) => void } =
-    $props();
+  let {
+    host,
+    data,
+    view,
+    stale,
+    cards,
+    say,
+  }: {
+    host: ScreenHost;
+    data: ApplyData;
+    view: ApplyView;
+    /** The rows are the answer to another question than the view asks now. */
+    stale: boolean;
+    /** One short card a job, where there is no room for the table. */
+    cards: boolean;
+    say: (words: string) => void;
+  } = $props();
 
   const list = $derived(data.list!);
   const columns = $derived(shownColumns(host.draft(COLUMNS_KEY)));
@@ -121,12 +136,12 @@
   });
 
   const clear = () => host.setView({ ...DEFAULT_VIEW, group: view.group, week: view.week });
-  const noMatch = $derived(list.matched === 0);
+  const noMatch = $derived(list.matched === 0 && !stale);
 </script>
 
 {#snippet groupHead(g: (typeof groups)[number])}
   {#if !flat}
-    <GroupHead {host} {data} {view} group={g} rows={g.rows} {picked} open={g.open} onfold={() => fold(g.id, g.open)} />
+    <GroupHead {cards} {host} {data} {view} group={g} rows={g.rows} {picked} open={g.open} onfold={() => fold(g.id, g.open)} />
   {/if}
 {/snippet}
 
@@ -136,6 +151,7 @@
     {row}
     {columns}
     {needs}
+    {cards}
     ticked={tickable(row) ? picked.includes(row.id) : null}
     ontick={() => tick(row.id)}
     order={orderOf(row)}
@@ -144,13 +160,15 @@
   />
 {/snippet}
 
-{#if noMatch}
+{#if stale && list.matched === 0}
+  {#if !host.off}<p class="quiet" role="status">Reading your jobs</p>{/if}
+{:else if noMatch}
   <div class="noresult">
     <h2>No jobs match</h2>
     <p class="sub">Nothing fits the search and filters that are on.</p>
     <button type="button" class="btn" onclick={clear}>Clear filters</button>
   </div>
-{:else if host.phone}
+{:else if cards}
   {#each groups as g (g.id)}
     <section class="pgroup" aria-label={flat ? 'Jobs' : undefined}>
       {@render groupHead(g)}

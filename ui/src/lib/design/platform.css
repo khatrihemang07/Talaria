@@ -78,6 +78,13 @@ body.is-phone #main {
 body:not(.is-phone) #scroll {
   padding-bottom: var(--safe-bottom);
 }
+/* A module's bar at the foot stands clear of what the system draws there. */
+body:not(.is-phone) .modulebars {
+  padding-bottom: var(--safe-bottom);
+}
+body:not(.is-phone) #main:has(.modulebars) #scroll {
+  padding-bottom: 0;
+}
 .toasts {
   bottom: calc(20px + var(--bar, 0px) + var(--safe-bottom) + var(--keyboard));
 }
@@ -107,13 +114,31 @@ body.is-phone #tabs {
 body.is-phone .modal {
   bottom: var(--keyboard);
   max-height: calc(100dvh - var(--safe-top) - 36px - var(--keyboard));
+  /* The sheet, not its footer: one without a footer, and a toast under one, clear them too. */
+  padding-bottom: var(--safe-bottom);
 }
 body.is-phone .menu {
   bottom: var(--keyboard);
   padding-bottom: calc(12px + var(--safe-bottom));
 }
 body.is-phone .mf {
-  padding-bottom: calc(14px + var(--safe-bottom));
+  padding-bottom: 14px;
+}
+/* With the keyboard up, what stands at the foot of the screen gives its room to what is typed. */
+:root[data-keyboard] body.is-phone :is(#tabs, .fabslot, .modulebars) {
+  display: none;
+}
+/* A sheet's content fades out under its header once scrolled, as the page does. */
+body.is-phone .mbody.under {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, var(--mask) 14px);
+  mask-image: linear-gradient(to bottom, transparent, var(--mask) 14px);
+}
+/* A message box and its Send, or a search and what it finds, need the room the footer takes. */
+:root[data-keyboard]
+  body.is-phone
+  .modal:has(.compose:focus-within, .mbody input[type="search"]:focus)
+  .mf {
+  display: none;
 }
 /* Above the tabs, or above the keyboard where that reaches higher. */
 body.is-phone .toasts:not(.inline) {

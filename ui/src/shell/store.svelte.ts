@@ -900,7 +900,8 @@ export class App {
     const top = this.top;
     const kind = top?.kind;
     if (kind === 'menu') return this.mode === 'phone' ? kind : null;
-    if (top?.kind === 'panel') return top.spec.kind === 'menu' ? null : top.kind;
+    if (top?.kind === 'panel')
+      return top.spec.kind === 'menu' && this.mode !== 'phone' ? null : top.kind;
     return kind === 'item' || kind === 'settings' ? kind : null;
   }
 
