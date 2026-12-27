@@ -9,7 +9,6 @@ use talaria_core::{
     ModuleContext, QuickAct, SettingValue, Timed, WaitingItem,
 };
 
-use crate::contracts;
 use crate::support::{self, Journal, line, setting};
 
 pub const QUERIES: &[(&str, &str, &str)] = &[
@@ -252,6 +251,7 @@ impl Money {
                         label: c.into(),
                         value: amount(self.total(c)),
                         display: shown(self.total(c)),
+                        colour: None,
                     })
                     .into(),
                 total: amount(limit.max(spent)),
@@ -308,7 +308,7 @@ impl Money {
 impl Module for Money {
     fn manifest(&self) -> Manifest {
         Manifest {
-            contract: contracts::MONEY,
+            contract: talaria_money::CONTRACT,
             undo_survives_restart: false,
             ai_purposes: Vec::new(),
             quiet_acts: &[],

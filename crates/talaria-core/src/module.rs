@@ -52,13 +52,16 @@ pub struct Manifest {
 pub(crate) type Amend =
     Arc<dyn Fn(&str, Option<&str>, bool) -> Result<bool, AppError> + Send + Sync>;
 
+/// Keeps an entry, with the token of its undo if it has one.
+pub(crate) type Record = Arc<dyn Fn(Note, Option<&str>) -> Result<(), AppError> + Send + Sync>;
+
 /// What the engine gives a running module.
 #[derive(Clone)]
 pub struct ModuleContext {
     pub(crate) data_dir: PathBuf,
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
-    pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
+    pub(crate) record: Record,
     pub(crate) amend: Amend,
     pub(crate) ai: Ai,
     pub(crate) offers: Offers,
@@ -83,7 +86,13 @@ impl ModuleContext {
     /// Keeps in Activity something the module did by itself. What the user asks for is
     /// recorded by the engine and must not be recorded here.
     pub fn record(&self, note: Note) -> Result<(), AppError> {
-        (self.record)(note)
+        (self.record)(note, None)
+    }
+
+    /// As [`Self::record`], for something done by itself that the user can take back: the entry
+    /// offers Undo, which calls [`Module::undo`] with `token`, like that of an action.
+    pub fn record_undoable(&self, note: Note, token: &str) -> Result<(), AppError> {
+        (self.record)(note, Some(token))
     }
 
     /// Rewords the module's own newest entry whose action offered the undo `token`, and offers
