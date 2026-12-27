@@ -178,6 +178,20 @@ describe('finishing a row', () => {
     await waitFor(() => expect(selected()).toBe('bill'));
   });
 
+  it('keeps the focus on the selected row when a key finishes with one', async () => {
+    const app = await inMail();
+    await waitFor(() => expect(selected()).toBe('bill'));
+    const focused = () => (document.activeElement as HTMLElement).dataset.item;
+    await app.user.keyboard('j');
+    expect(focused()).toBe('bill');
+    await app.user.keyboard('e');
+    await waitFor(() => expect(focused()).toBe('emi'));
+    await settle();
+    await app.user.keyboard('z');
+    await waitFor(() => expect(focused()).toBe('bill'));
+    expect(selected()).toBe('bill');
+  });
+
   it('opens the next mail when the open one is finished with', async () => {
     const app = await inMail();
     await app.user.click(mailRow(/A note/));

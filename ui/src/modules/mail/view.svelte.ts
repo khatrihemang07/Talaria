@@ -127,6 +127,8 @@ export class Screen {
       this.selected = back;
       if (this.#back.open) this.open = back;
       this.#back = null;
+      const at = document.activeElement as HTMLElement | null;
+      if (!this.open && (at === document.body || at?.dataset?.item)) this.focus(back);
     } else if (!this.selected || !order.includes(this.selected)) {
       const held = this.open && order.includes(this.open) ? this.open : null;
       this.selected = held ?? order[Math.min(this.#at, order.length - 1)]!;
@@ -216,6 +218,8 @@ export class Screen {
       order.slice(at + 1).find(stays) ?? order.slice(0, Math.max(at, 0)).reverse().find(stays);
     const wasOpen = !!this.open && ids.includes(this.open);
     const after = this.neighbourPast(ids);
+    // Read before the rows change: a focused row that goes takes the focus with it.
+    const onRow = !!(document.activeElement as HTMLElement | null)?.dataset?.item;
     const done = await this.host.act(change.name, change.input, () => {
       this.#back = { ids, open: wasOpen };
       queueMicrotask(() => this.settle());
@@ -224,7 +228,11 @@ export class Screen {
     this.picked = [];
     this.dropping = null;
     if (!leaves) return true;
-    if (ids.includes(this.selected ?? '') && next) this.select(next);
+    if (ids.includes(this.selected ?? '') && next) {
+      this.select(next);
+      // The focus goes with the selection, or the next key is about another row.
+      if (onRow && !wasOpen) queueMicrotask(() => this.focus(next));
+    }
     if (wasOpen) {
       this.open = after;
       if (!after) this.close();
