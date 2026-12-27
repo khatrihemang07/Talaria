@@ -1054,6 +1054,8 @@ body.is-phone .modal.appdialog {
 }
 .screen {
   aspect-ratio: 640 / 400;
+  /* In a low window the meters and Stop stay in sight below it. */
+  max-height: 38vh;
   border-radius: 12px;
   overflow: hidden;
   box-shadow: var(--shadow-s);
@@ -1107,7 +1109,14 @@ body.is-phone .modal.appdialog {
   align-items: flex-start;
   padding: 24px 0;
 }
-@media (max-width: 1100px) {
+/* Side by side for as long as both fit: below the picture, Stop would be out of sight. */
+body.is-phone .watching {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.is-phone .wleft {
+  position: static;
+}
+@media (max-width: 760px) {
   .watching {
     grid-template-columns: minmax(0, 1fr);
   }

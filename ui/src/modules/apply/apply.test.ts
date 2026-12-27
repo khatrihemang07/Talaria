@@ -618,6 +618,24 @@ describe('the full page', () => {
     expect(screen.getByText('Sam Quill', { selector: '.answers .sel' })).toBeTruthy();
   });
 
+  it('counts the pages of a second attempt from one, and still asks for its own pictures', async () => {
+    const first = applyAttempt();
+    const second = applyAttempt({
+      number: 2,
+      pages: first.pages.map((p) => ({ ...p, number: p.number + 2 })),
+    });
+    const jobs = [
+      applyJob({ id: 'a', stop: 'stuck', title: 'UI', company: 'Acme' }, { attempts: [second] }),
+    ];
+    const app = await inApply({ apply: { jobs } });
+    await page(app, /UI at Acme/);
+    await app.user.click(screen.getByRole('tab', { name: 'Attempts' }));
+    await screen.findByRole('button', { name: 'Enlarge the picture of page 2, after filling' });
+    expect(screen.getByText('1. About you')).toBeTruthy();
+    const sent = reads(app.engine, 'picture').map((c) => (c.params as { input: unknown }).input);
+    expect(sent).toContainEqual({ id: 'a', page: 4, after: true });
+  });
+
   const HINT = 'Say what you know or what you want done. Your message is enough.';
   async function messages(app: App, name: RegExp) {
     await page(app, name);
