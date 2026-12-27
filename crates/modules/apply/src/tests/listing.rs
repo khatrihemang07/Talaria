@@ -161,6 +161,6 @@ fn a_quoted_sentence_that_begins_like_our_own_is_still_quoted() {
     world.run();
     assert_eq!(
         world.over(&id)["row"]["line"],
-        "“The job is in a fast team and needs 8 years”"
+        "“The job is in a fast team and needs 8 years”, your limit is 3"
     );
 }

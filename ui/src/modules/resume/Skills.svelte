@@ -15,6 +15,7 @@
   /** More than this are worth filtering. */
   const MANY = 15;
   let filter = $state('');
+  let heading = $state<HTMLElement>();
   let name = $state('');
   const words = $derived(skills.skills.length > MANY ? filter.trim().toLowerCase() : '');
   const shown = $derived(skills.skills.filter((s) => s.name.toLowerCase().includes(words)));
@@ -26,7 +27,7 @@
 </script>
 
 <div class="group" data-set={SETTING.resumeSkills}>
-  <h3 class="sr">Skills</h3>
+  <h3 class="sr" tabindex="-1" data-heading bind:this={heading}>Skills</h3>
   {#if skills.skills.length > MANY}
     <input class="field" type="search" autocomplete="off" placeholder="Filter skills" aria-label="Filter skills" bind:value={filter} />
   {/if}
@@ -38,7 +39,7 @@
           <small>{skill.highlights ? counted(skill.highlights, 'highlight') : 'No highlight shows it'}</small>
         </span>
         {#if skill.told}
-          <button type="button" class="ibtn" aria-label="Remove {skill.name}" title="Remove" disabled={change.off} onclick={() => change.run(acts.skillRemove(skill.name))}><Icon name="close" /></button>
+          <button type="button" class="ibtn" aria-label="Remove {skill.name}" title="Remove" disabled={change.off} onclick={() => change.run(acts.skillRemove(skill.name), () => heading)}><Icon name="close" /></button>
         {/if}
       </li>
     {:else}

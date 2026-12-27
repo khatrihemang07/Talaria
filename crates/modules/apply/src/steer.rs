@@ -4,6 +4,7 @@ use talaria_core::{AppError, Change};
 
 use crate::actions::{self, Undo, about, change, counted, halt, try_at_once};
 use crate::line;
+use crate::proof;
 use crate::run::{self, Run};
 use crate::store::{self, Event, Job};
 use crate::types::{
@@ -223,7 +224,10 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
         let running = job.state == ApplyState::Running;
         halt(memory, job.id);
         job.approved = false;
-        if clicked {
+        let record = store::record(db, job.id, &job.company)?;
+        if let Some(sentence) = proof::after_the_click(&job, &record) {
+            run::applied(db, memory, &mut job, &sentence, now)?;
+        } else if clicked {
             let untold = store::meta(db, "tell")?;
             run::stop(db, memory, &mut job, ApplyStop::Unclear, now)?;
             // They know: they stopped it.

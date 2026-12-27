@@ -33,7 +33,7 @@
       if (!(await change.run(acts.kindRemove(id)))) return;
       await tick();
       const rows = root?.querySelectorAll<HTMLElement>('[data-kind]');
-      (rows?.[at] ?? root?.querySelector<HTMLElement>('[data-add-kind]'))?.focus();
+      (rows?.[at] ?? rows?.[at - 1] ?? root?.querySelector<HTMLElement>('[data-heading]'))?.focus();
     });
   }
 </script>
@@ -53,7 +53,7 @@
 {/snippet}
 
 <div class="group" data-set={SETTING.resumeKinds} bind:this={root}>
-  <h3 class="sr">Kinds of role</h3>
+  <h3 class="sr" tabindex="-1" data-heading>Kinds of role</h3>
   <p class="sub">Each has a general resume of its own.</p>
   {#each kinds as kind (kind.id)}
     {#if editing?.id === kind.id}

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Apply, about you</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>About you</h1>
+<div class="field"><label>Country</label>
+<button type="button" aria-haspopup="listbox" aria-controls="countries" onclick="document.getElementById('countries').hidden=false">Select an option</button>
+<ul id="countries" class="dropdown-menu" hidden><li tabindex="-1" onclick="pick(this)">India</li><li tabindex="-1" onclick="pick(this)">Nepal</li></ul></div>
+<div class="field"><label>Level of language 1</label>
+<select name="level"><option value="">Choose</option><option value="4">Fluent</option></select></div>
+<script>
+  function pick(option) {
+    const list = option.parentElement;
+    list.previousElementSibling.textContent = option.textContent;
+    list.hidden = true;
+  }
+</script>

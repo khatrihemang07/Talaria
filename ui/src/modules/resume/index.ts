@@ -260,7 +260,8 @@ function page(data: ResumeData, id: string, context: ItemContext): ItemView {
   const title = row ? (tailored ? pageTitle(row) : row.name) : 'Resume';
   const meta = row
     ? joined(
-        tailored ? 'Tailored resume' : 'General resume',
+        // With no company or title, the heading has said it.
+        !tailored ? 'General resume' : title === 'Tailored resume' ? '' : 'Tailored resume',
         row.state === 'ready' && row.at ? `Made ${within(when(row.at, context.today))}` : '',
       )
     : '';

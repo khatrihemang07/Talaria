@@ -293,6 +293,9 @@ pub(crate) struct Job {
     /// The rule is in our own words, so it is not quoted.
     #[serde(default)]
     pub rule_ours: bool,
+    /// The user's limit the rule goes past, such as "your limit is 3".
+    #[serde(default)]
+    pub limit: Option<String>,
     #[serde(default)]
     pub confirmation: Option<String>,
     /// Whether the posting was read.
@@ -657,6 +660,9 @@ pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite
 /// What earlier versions wrote for every button but the last: it says nothing.
 pub(crate) const MOVED: &str = "Moved on.";
 
+/// Pages as written down, each with when.
+type Pages<'a> = &'a [(i64, Page)];
+
 /// What a job's events come to.
 #[derive(Debug, Default)]
 pub(crate) struct Record {
@@ -679,6 +685,8 @@ pub(crate) struct Record {
     pub steps: Vec<(i64, String, bool)>,
     /// A last click may have gone through.
     pub clicked: bool,
+    /// The attempt that made it, counted as `attempts`.
+    pub click_attempt: u32,
     /// How many pages were written down before that click.
     before_click: usize,
     /// The last page that got an answer.
@@ -701,9 +709,15 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    /// The sentences of the last page that say the application went through and were not there
-    /// before: not up to the last click, or, with none, not up to the last page that got answers.
-    pub fn new_confirmations(&self) -> Vec<String> {
+    /// The pages before the last click and those since.
+    pub fn at_the_click(&self) -> (Pages<'_>, Pages<'_>) {
+        self.pages.split_at(self.before_click.min(self.pages.len()))
+    }
+
+    /// The sentences that say the application went through and were not there before, as
+    /// written: on any page since the last click, or, with none, on the last page after the
+    /// last that got answers.
+    pub fn new_confirmations_written(&self) -> Vec<&str> {
         let before = if self.clicked {
             self.before_click
         } else if let Some(answered) = self.answered_page {
@@ -714,17 +728,30 @@ impl Record {
         } else {
             return Vec::new();
         };
-        let Some((_, last)) = self.pages.get(before..).and_then(<[_]>::last) else {
-            return Vec::new();
+        let after = self.pages.get(before..).unwrap_or_default();
+        let after = if self.clicked {
+            after
+        } else {
+            &after[after.len().saturating_sub(1)..]
         };
         let earlier: Vec<String> = self.pages[..before]
             .iter()
             .map(|(_, p)| squash(&p.text))
             .collect();
-        guard::confirmations(&last.text)
-            .map(squash)
-            .filter(|s| !earlier.iter().any(|page| page.contains(s)))
+        after
+            .iter()
+            .flat_map(|(_, p)| guard::confirmations(&p.text))
+            .filter(|s| {
+                let said = squash(s);
+                !earlier.iter().any(|page| page.contains(&said))
+            })
             .collect()
+    }
+
+    /// As [`Self::new_confirmations_written`], as they are compared.
+    pub fn new_confirmations(&self) -> Vec<String> {
+        let written = self.new_confirmations_written();
+        written.into_iter().map(squash).collect()
     }
 
     /// No page was written down since the last click.
@@ -822,6 +849,7 @@ impl Record {
                 self.click = Some(label);
                 self.clicked = true;
                 self.before_click = self.pages.len();
+                self.click_attempt = self.attempts;
             }
             Event::NotSent(_) => self.clicked = false,
             Event::Step { text, .. } if text == MOVED => {}

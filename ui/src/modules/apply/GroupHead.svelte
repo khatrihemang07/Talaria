@@ -16,7 +16,9 @@
     picked,
     open,
     onfold,
+    cards,
   }: {
+    cards: boolean;
     host: ScreenHost;
     data: ApplyData;
     view: ApplyView;
@@ -47,8 +49,8 @@
   };
 </script>
 
-<div class="ghead" role={host.phone ? undefined : 'row'}>
-  <div role={host.phone ? undefined : 'cell'}>
+<div class="ghead" role={cards ? undefined : 'row'}>
+  <div role={cards ? undefined : 'cell'}>
     <button type="button" class="gfold" aria-expanded={open} onclick={onfold}>
       <Icon name={open ? 'down' : 'chevron'} /><b>{name}</b><span class="n">{group.count}</span>
     </button>
@@ -57,7 +59,7 @@
     {:else if group.id === 'queued' && !list.paused}
       <button type="button" class="btn plain" disabled={host.off} onclick={pause}>Pause</button>
     {:else if group.id === 'needs_you' && list.questions}
-      <button type="button" class="btn plain" onclick={() => host.open(QUESTIONS)}>{list.questions === 1 ? '1 question' : `${list.questions} questions`}</button>
+      <button type="button" class="btn plain" onclick={() => host.open(QUESTIONS, { alone: true })}>{list.questions === 1 ? '1 question' : `${list.questions} questions`}</button>
     {/if}
   </div>
 </div>

@@ -984,12 +984,9 @@ fn applied_needs_the_words_on_the_last_page() {
             assert!(matches!(ruling, Ruling::NotYet(_)), "{words}");
         }
         page(desk, WORDS);
+        // The page says so, so "unclear" is not what is kept.
         let ruling = desk.end(Claim::Unclear("no idea".into())).unwrap();
-        assert!(matches!(ruling, Ruling::NotYet(_)));
-        assert_eq!(
-            desk.end(Claim::Applied(WORDS.into())).unwrap(),
-            Ruling::Over
-        );
+        assert_eq!(ruling, Ruling::Over);
     });
     let id = world.add("globex", "backend");
     world.run();
@@ -1679,4 +1676,5 @@ fn a_site_signed_in_to_with_google_is_saved_and_offered_again_beside_its_passwor
     assert_eq!(ours.len(), 2, "{logins}");
     assert_eq!(ours.iter().filter(|l| l["google"] == true).count(), 1);
 }
+mod proof;
 mod review;

@@ -205,11 +205,15 @@ fn since(run: &Run, at: i64) -> String {
     }
 }
 
+/// The words on a waiting item's button: the same as in the table (`words.ts`).
 fn action(stop: ApplyStop) -> &'static str {
     match stop {
         ApplyStop::Review => "Review",
-        ApplyStop::Pick => "Pick",
-        ApplyStop::Captcha | ApplyStop::Code => "Open",
+        ApplyStop::Pick => "Choose",
+        ApplyStop::Captcha => "Open page",
+        ApplyStop::Code => "Get the code",
+        ApplyStop::Unclear => "Check",
+        ApplyStop::Stuck => "Tell it",
         _ => "Look",
     }
 }

@@ -64,12 +64,6 @@ export const within = (date: string) => date.replace(/^(Today|Yesterday)/, (d) =
 export const isTailored = (page: { company: string; posting?: string | null }) =>
   !!page.company || !!page.posting;
 
-/** Whether the words of a page name a skill. */
-export const names = (text: string, skill: string) =>
-  new RegExp(`(^|[^\\w+#])${skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w+#])`, 'i').test(
-    text,
-  );
-
 export const MONTHS = [
   'January',
   'February',

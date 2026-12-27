@@ -194,6 +194,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         reached: Vec::new(),
         same_as: None,
         rule_ours: false,
+        limit: None,
         twice: false,
         pay: None,
         experience: None,

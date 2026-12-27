@@ -8,7 +8,7 @@
   import { type ApplyView, DEFAULT_VIEW, filtered } from './view';
   import { GROUPS } from './words';
 
-  let { host, view }: { host: ScreenHost; view: ApplyView } = $props();
+  let { host, view, cards }: { host: ScreenHost; view: ApplyView; cards: boolean } = $props();
 
   /** How long typing rests before the engine is asked. */
   const REST = 250;
@@ -45,7 +45,7 @@
     <Icon name="search" />
     <input class="field" type="search" placeholder="Search jobs" aria-label="Search jobs" value={typed} oninput={(e) => search(e.currentTarget.value)} />
   </label>
-  {#if host.phone}
+  {#if cards}
     <button type="button" class="ibtn sift" aria-label={view.filters.length ? `Sort and filter, ${view.filters.length} on` : 'Sort and filter'} aria-haspopup="dialog" onclick={() => host.panel({ label: 'Sort and filter', kind: 'modal', component: SortSheet })}>
       <Icon name="sift" />{#if view.filters.length}<span class="fn">{view.filters.length}</span>{/if}
     </button>

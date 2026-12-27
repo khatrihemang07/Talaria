@@ -199,6 +199,11 @@ body:not(.is-phone) .modal:has(.r-telling) .mc {
   flex-wrap: wrap;
   gap: 4px 8px;
 }
+.r-acts {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
 .r-came > p {
   flex: 1 1 200px;
   overflow-wrap: anywhere;
@@ -662,6 +667,18 @@ body.is-phone .r-form .r-date .field.short {
 .r-paper.large {
   width: 230%;
 }
+/* Stays in sight over the large page, however far it is moved. */
+.r-unzoom {
+  position: sticky;
+  top: 4px;
+  z-index: 2;
+  align-self: flex-end;
+  margin-bottom: 8px;
+}
+.r-sheet:has(.r-unzoom) {
+  display: flex;
+  flex-direction: column;
+}
 .r-zoom {
   position: absolute;
   inset: 0;
@@ -902,7 +919,7 @@ body.is-phone .modal:has(.r-telling, .r-page, .r-entrybody) .toasts.inline .toas
  * A form with buttons of its own has no use for the sheet's footer while it is typed in, and the
  * keyboard leaves no room for both.
  */
-body.is-phone .modal:has(.r-inline:focus-within) .mf {
+:root[data-keyboard] body.is-phone .modal:has(.r-inline:focus-within) .mf {
   display: none;
 }
 body.is-phone .r-posting.field {
@@ -911,7 +928,7 @@ body.is-phone .r-posting.field {
 }
 /* A phone on its side: with the keyboard up there is room for the field and little else. */
 @media (max-height: 500px) {
-  .modal:has(.r-inline:focus-within) .mf,
+  :root[data-keyboard] .modal:has(.r-inline:focus-within) .mf,
   .modal:has(.r-telling) .mc h2,
   .modal:has(.r-box textarea:focus) .r-adds {
     display: none;

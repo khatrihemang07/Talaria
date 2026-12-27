@@ -4,7 +4,7 @@
   import { acts } from './adapter';
   import OpenResume from './OpenResume.svelte';
   import type { ApplyJob } from './types';
-  import { notedName, when } from './words';
+  import { notedName, notedValue, when } from './words';
 
   let { job, canOpen, host }: { job: ApplyJob; canOpen: boolean; host: BodyHost } = $props();
 
@@ -14,7 +14,7 @@
 </script>
 
 <dl class="dl keyfacts">
-  {#each facts as f (f.name)}<dt>{notedName(f.name)}</dt><dd>{f.value}</dd>{/each}
+  {#each facts as f (f.name)}<dt>{notedName(f.name)}</dt><dd>{notedValue(f.value)}</dd>{/each}
   <dt>Site</dt><dd>{job.row.site}</dd>
   <dt>Added</dt><dd>{when(job.addedAt, host.screen.now.date)}</dd>
   {#if job.resume || job.resumeWhy}

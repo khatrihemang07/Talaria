@@ -220,6 +220,11 @@ pub(crate) trait Desk: Send + Sync {
     fn not_sent(&self, words: &str) -> Result<Gate, AppError>;
     /// The last click this session was allowed was not made: the button was disabled or gone.
     fn unmade(&self) -> Result<(), AppError>;
+    /// The sentence that shows the application went through, once a page since the last click
+    /// has one.
+    fn confirmed(&self) -> Option<String> {
+        None
+    }
     /// Ends the attempt, if the claim holds.
     fn end(&self, claim: Claim) -> Result<Ruling, AppError>;
     /// The agent looked at a picture of the page.

@@ -515,6 +515,8 @@ pub(crate) struct ApplyGave {
     pub value: String,
 }
 
+// Separate things that are or are not so about one job.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApplyJob {

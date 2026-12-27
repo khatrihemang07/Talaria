@@ -263,10 +263,11 @@ fn after_a_last_click_every_stop_is_unclear_unless_the_page_says_why() {
             "closed",
         ),
         (ApplyStop::AlreadyApplied, "Oops", "unclear"),
+        // Said right after this attempt's own click, it is that click's confirmation.
         (
             ApplyStop::AlreadyApplied,
             "You have already applied",
-            "already_applied",
+            "applied",
         ),
     ] {
         let world = World::ready();

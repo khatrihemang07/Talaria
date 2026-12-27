@@ -44,7 +44,8 @@
 
   const words = (value: string) => choiceWords(column, value);
   const shown = $derived(
-    (choices ?? []).filter((x) => words(x.value).toLowerCase().includes(narrow.toLowerCase())),
+    // What is ticked stays in sight, or it could not be taken off.
+    (choices ?? []).filter((x) => filter.values.includes(x.value) || words(x.value).toLowerCase().includes(narrow.toLowerCase())),
   );
   const toggle = (value: string) =>
     set({ values: filter.values.includes(value) ? filter.values.filter((v) => v !== value) : [...filter.values, value] });

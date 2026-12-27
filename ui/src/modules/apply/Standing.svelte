@@ -7,7 +7,7 @@
   import { stopJob } from './live';
   import { picked, pickedDraft, pickKey } from './stops';
   import type { ApplyJob } from './types';
-  import { markOf, STATES, STOPS } from './words';
+  import { markOf, repeats, STATES, STOPS } from './words';
 
   let { job, canOpen, host }: { job: ApplyJob; canOpen: boolean; host: BodyHost } = $props();
 
@@ -81,7 +81,7 @@
   {/if}
 </section>
 
-{#if stop === 'not_eligible' && job.rule}<blockquote>{job.rule}</blockquote>{/if}
+{#if stop === 'not_eligible' && job.rule && !repeats(job.rule, row.line)}<blockquote>{job.rule}</blockquote>{/if}
 
 {#if stop === 'questions' && job.open.length}
   <QuestionList questions={job.open} {host} />

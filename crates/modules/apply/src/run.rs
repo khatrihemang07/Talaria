@@ -21,6 +21,7 @@ use crate::line;
 use crate::live::{self, Live};
 use crate::logins::Vault;
 use crate::posting;
+use crate::proof;
 use crate::reach::{Brief, Halt, Posting, Reach};
 use crate::reading;
 use crate::resumes::{self, Asked, Made};
@@ -197,6 +198,10 @@ pub(crate) fn stopped_by_itself(
     now: i64,
 ) -> rusqlite::Result<()> {
     let record = store::record(db, job.id, &job.company)?;
+    // The site has said it went through: whatever stops the session now stops nothing.
+    if let Some(sentence) = proof::after_the_click(job, &record) {
+        return applied(db, memory, job, &sentence, now);
+    }
     let page = record.pages.last().map_or("", |(_, p)| &p.text);
     let said = match kind {
         ApplyStop::Closed => guard::says_closed(page),
@@ -389,12 +394,15 @@ pub(crate) fn stuck(
 pub(crate) struct Rule {
     pub said: String,
     pub ours: bool,
+    /// The limit it goes past, in words.
+    pub limit: Option<String>,
 }
 
 pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<Rule> {
-    let quoted_as = |said: &String| Rule {
+    let quoted_as = |said: &String, limit: String| Rule {
         said: said.clone(),
         ours: false,
+        limit: Some(limit),
     };
     let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
@@ -403,16 +411,20 @@ pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -
         && *years > max
         && quoted(sentence)
     {
-        return Some(quoted_as(sentence));
+        return Some(quoted_as(sentence, format!("your limit is {max}")));
     }
     if let (Some(year), Some((years, sentence))) = (limits.graduation_year, &posting.graduation)
         && !years.is_empty()
         && !years.contains(&year)
         && quoted(sentence)
     {
-        return Some(quoted_as(sentence));
+        return Some(quoted_as(sentence, format!("you graduated in {year}")));
     }
-    elsewhere(posting, limits).map(|said| Rule { said, ours: true })
+    elsewhere(posting, limits).map(|said| Rule {
+        said,
+        ours: true,
+        limit: None,
+    })
 }
 
 /// One name for a country that goes by several.
@@ -555,6 +567,7 @@ fn read_posting(
     {
         job.rule = Some(rule.said);
         job.rule_ours = rule.ours;
+        job.limit = rule.limit;
         stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
         return Ok(false);
     }

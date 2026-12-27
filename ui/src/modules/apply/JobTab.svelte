@@ -10,7 +10,7 @@
   import Standing from './Standing.svelte';
   import OpenResume from './OpenResume.svelte';
   import type { ApplyJob } from './types';
-  import { notedName, when } from './words';
+  import { notedName, notedValue, quoted, when } from './words';
 
   let { job, host }: { job: ApplyJob; host: BodyHost } = $props();
 
@@ -57,7 +57,7 @@
     {#if job.fit.length}
       <section class="psec" aria-label="How you fit">
         <h2>How you fit</h2>
-        <p class="sub">{met('met')} met, {met('partly')} partly, {met('missing')} missing. For your information: this never stops a job.</p>
+        <p class="sub">{met('met')} met, {met('partly')} partly, {met('missing')} missing. Only your limits stop a job, never this.</p>
         <ul class="fit">
           {#each job.fit as f, i (i)}
             <li class={f.how}><Icon name={HOW[f.how][0]} /><span><b>{HOW[f.how][1]}:</b>{' '}{f.need}{#if f.why}<small>{f.why}</small>{/if}</span></li>
@@ -68,8 +68,8 @@
     {#if job.watch.length}
       <section class="psec" aria-label="Watch out for">
         <h2>Watch out for</h2>
-        {#each job.watch as w, i (i)}
-          <div class="watch"><Icon name="alert" /><div><b>{notedName(w.name)}: {w.value}</b>{#if w.quote && w.quote !== w.value}<blockquote class="sel">{w.quote}</blockquote>{/if}</div></div>
+        {#each quoted(job.watch) as w, i (i)}
+          <div class="watch"><Icon name="alert" /><div><b>{notedName(w.name)}: {w.value}</b>{#if w.quote}<blockquote class="sel">{w.quote}</blockquote>{/if}</div></div>
         {/each}
       </section>
     {/if}
@@ -111,9 +111,9 @@
   <aside class="facts2" aria-label="Facts">
     <dl class="dl">
       <dt>Company</dt><dd><Company {job} {host} /></dd>
-      {#each job.facts as f (f.name)}
+      {#each quoted(job.facts) as f (f.name)}
         <dt>{notedName(f.name)}</dt>
-        <dd>{f.value}{#if f.quote && f.quote !== f.value}<q class="sel">{f.quote}</q>{/if}</dd>
+        <dd>{notedValue(f.value)}{#if f.quote}<q class="sel">{f.quote}</q>{/if}</dd>
       {/each}
       <dt>Site</dt><dd>{row.site}</dd>
       {#if row.number}<dt>Job number</dt><dd class="sel">{row.number}</dd>{/if}

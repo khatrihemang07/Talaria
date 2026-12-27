@@ -45,8 +45,29 @@
     last.scrollIntoView({ block: 'end' });
   }
   const newest = $derived(`${tellings.at(-1)?.id}:${tellings.at(-1)?.state}`);
+  /** The user has scrolled since the newest was last brought, so it is left alone. */
+  let moved = false;
+  // The keyboard takes room after the sheet has opened, and would leave the oldest in sight.
+  $effect(() => {
+    const scroller = app.mode === 'phone' ? log?.closest('.mbody') : log;
+    const resized = () => {
+      if (visible && !moved) setTimeout(reveal);
+    };
+    const scrolled = () => (moved = true);
+    window.addEventListener('resize', resized);
+    window.visualViewport?.addEventListener('resize', resized);
+    scroller?.addEventListener('touchmove', scrolled, { passive: true });
+    scroller?.addEventListener('wheel', scrolled, { passive: true });
+    return () => {
+      window.removeEventListener('resize', resized);
+      window.visualViewport?.removeEventListener('resize', resized);
+      scroller?.removeEventListener('touchmove', scrolled);
+      scroller?.removeEventListener('wheel', scrolled);
+    };
+  });
   $effect(() => {
     void newest;
+    moved = false;
     if (visible) untrack(() => void tick().then(reveal));
   });
 </script>
@@ -70,8 +91,10 @@
             <span class="r-time">{when(t.at, app.now.date)}</span>
           </p>
           {#if t.state === 'failed'}
+            <span class="r-acts">
             <button type="button" class="btn plain" disabled={change.off} onclick={() => change.run(acts.tellingAgain(t.id))}>Try again</button>
             <button type="button" class="btn plain" aria-label="Remove what was not taken in" disabled={change.off} onclick={() => change.run(acts.tellingUndo(t.id))}>Remove</button>
+            </span>
           {:else if t.undoable && t.state === 'done'}
             <button type="button" class="btn plain" aria-label="Undo: {t.answer}" disabled={change.off} onclick={() => change.run(acts.tellingUndo(t.id))}>Undo</button>
           {/if}

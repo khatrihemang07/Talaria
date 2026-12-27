@@ -198,8 +198,11 @@ impl Desk for Fake {
     }
 
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
+        let recorded = self.confirmed().is_some();
         let mut told = self.told();
-        if let Claim::Applied(words) = &claim {
+        if let Claim::Applied(words) = &claim
+            && !recorded
+        {
             let page = told.seen.last().map(|(_, text, _)| plain(text));
             if !page.is_some_and(|page| page.contains(&plain(words))) {
                 return Ok(Ruling::NotYet("Those words are not on the page.".into()));
@@ -223,6 +226,14 @@ impl Desk for Fake {
 
     fn login(&self, _address: &str) -> Option<Login> {
         None
+    }
+
+    /// As the desk does it, from the pages written down since the click.
+    fn confirmed(&self) -> Option<String> {
+        let told = self.told();
+        told.clicks.iter().any(|c| c.2).then_some(())?;
+        let mut pages = told.seen.iter().rev();
+        pages.find_map(|(_, text, _)| crate::guard::confirmations(text).next().map(str::to_owned))
     }
 
     fn signed_in_google(&self, address: &str) -> Result<(), AppError> {
@@ -1813,4 +1824,58 @@ fn see_more_presses_nothing_that_could_lead_away_or_send() {
         assert!(!out.main.contains(pressed), "{pressed}: {}", out.main);
     }
     assert!(out.url.ends_with("/folds.html"), "{}", out.url);
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_thank_you_stays_written_down_through_what_the_site_asks_next() {
+    let mut hand = Hand::open("verify", "verify.html");
+    hand.fill(&[("Full name", "Sam Example"), ("Email", "sam@example.com")]);
+    let send = hand.named("SUBMIT APPLICATION (OPENS IN A NEW TAB)");
+    let reply = hand.must(&["submit", &send], ANSWERED);
+    assert!(
+        reply.contains("Recorded: the page says it went through"),
+        "{reply}"
+    );
+    let verify = hand.named("Verify your email");
+    hand.must(&["next", &verify], "[]");
+    let open = hand.named("Open the link from the mail");
+    hand.must(&["next", &open], "[]");
+    let told = hand.desk.told();
+    let did: Vec<&str> = told.did.iter().map(|d| d.0.as_str()).collect();
+    assert!(!did.iter().any(|d| d.contains("NEW TAB")), "{did:?}");
+    let thanked = told
+        .seen
+        .iter()
+        .any(|(_, text, _)| text.contains("Thank you for applying"));
+    assert!(thanked, "the thank-you page was not written down");
+    drop(told);
+    hand.must(&["done", "applied", "Thank you for applying"], "");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_pick_from_the_pages_own_list_and_from_a_select_is_named() {
+    let mut hand = Hand::open("lists", "lists.html");
+    let open = hand.named("Select an option");
+    hand.must(&["do"], &json!([{"ref": open, "act": "click"}]).to_string());
+    let india = hand.named("India");
+    hand.must(
+        &["do"],
+        &json!([{"ref": india, "act": "click"}]).to_string(),
+    );
+    let level = hand.after("Level of language 1");
+    hand.must(
+        &["do"],
+        &json!([{"ref": level, "act": "select", "value": "4"}]).to_string(),
+    );
+    let told = hand.desk.told();
+    let did: Vec<&str> = told.did.iter().map(|d| d.0.as_str()).collect();
+    for said in [
+        "Chose India for Country",
+        "Chose Fluent for Level of language 1",
+    ] {
+        assert!(did.contains(&said), "{said}: {did:?}");
+    }
+    assert!(!did.iter().any(|d| d.starts_with("Clicked")), "{did:?}");
 }
