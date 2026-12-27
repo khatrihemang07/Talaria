@@ -141,6 +141,9 @@
     if (e.key === 'x' && row && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       check(row, !checked.has(row.id));
+    } else if (e.key === 'c' && row && !host.off && (row.way === 'out' || row.way === 'refund') && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      void change(row, e.target as HTMLElement);
     } else if (e.key === 'Enter' && row && wide && (e.target as HTMLElement).matches('.hit')) {
       e.preventDefault();
       select(row);

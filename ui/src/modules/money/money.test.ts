@@ -252,6 +252,13 @@ describe('Transactions', () => {
     expect(acts(app, 'categorise')[0]!.category).toBe(acts(app, 'category_save')[0]!.id);
   });
 
+  it('opens the category menu with C on a row', async () => {
+    const app = await list();
+    row(/^Cedar Electronics|^Loom and Thread/).focus();
+    await app.user.keyboard('c');
+    await waitFor(() => expect(dialog(/^Category for/)).toBeTruthy());
+  });
+
   it('moves several ticked payments at once', async () => {
     const app = await list();
     const boxes = () =>
