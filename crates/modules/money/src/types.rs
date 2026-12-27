@@ -306,6 +306,8 @@ pub(crate) struct MoneyMonth {
     pub largest: Vec<MoneyRow>,
     /// What repeats, seen in this month first, at most five.
     pub monthly: Vec<MoneyMonthlySeen>,
+    /// Of the `monthly_of`, how many were paid in this month.
+    pub monthly_seen: u32,
     pub monthly_of: u32,
 }
 

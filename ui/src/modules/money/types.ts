@@ -158,6 +158,7 @@ export type MoneyMonth = {
 	transactions: number,
 	largest: MoneyRow[],
 	monthly: MoneyMonthlySeen[],
+	monthlySeen: number,
 	monthlyOf: number,
 };
 
@@ -427,4 +428,4 @@ export type MoneyActs = {
 	statement_remove: { input: MoneyIdInput };
 };
 
-export const CONTRACT = "3cd4cd666e45";
+export const CONTRACT = "4e688cc52e1b";

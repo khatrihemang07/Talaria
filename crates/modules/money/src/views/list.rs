@@ -1,6 +1,6 @@
 //! The list of transactions with its search, one transaction and one payee.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use talaria_core::AppError;
 
@@ -35,8 +35,8 @@ fn amounts(paise: i64) -> String {
     }
 }
 
-/// Whether every word is somewhere in what the row shows or what was printed.
-fn found(book: &Book, data: &Data, item: &Item, words: &[String]) -> bool {
+/// What a row shows and what was printed, to search in.
+fn hay(book: &Book, data: &Data, item: &Item) -> String {
     let category = item.line.category.as_deref().and_then(|c| book.category(c));
     let way = match item.line.way {
         Way::In => "money in",
@@ -53,8 +53,42 @@ fn found(book: &Book, data: &Data, item: &Item, words: &[String]) -> bool {
         amounts(item.amount),
     ];
     hay.extend(printed(item));
-    let hay = hay.join(" ").to_lowercase();
-    words.iter().all(|w| hay.contains(w.as_str()))
+    hay.join(" ").to_lowercase()
+}
+
+/// The receiving sides of transfers, by the side that paid. A payment may have several.
+fn received(book: &Book) -> HashMap<u64, Vec<&Item>> {
+    let mut all: HashMap<u64, Vec<&Item>> = HashMap::new();
+    for item in book.items.iter().filter(|i| i.hidden()) {
+        if let Some(payer) = item.line.other.and_then(|o| u64::try_from(o).ok()) {
+            all.entry(payer).or_default().push(item);
+        }
+    }
+    all
+}
+
+/// Whether every word is somewhere in the row, or in the other side of its transfer, which is
+/// one and the same movement.
+fn found(
+    book: &Book,
+    data: &Data,
+    received: &HashMap<u64, Vec<&Item>>,
+    item: &Item,
+    words: &[String],
+) -> bool {
+    let paid = item
+        .line
+        .other
+        .and_then(|o| book.item(u64::try_from(o).ok()?));
+    let sides = received.get(&item.id).into_iter().flatten().copied();
+    let all: Vec<String> = sides
+        .chain(paid)
+        .chain([item])
+        .map(|side| hay(book, data, side))
+        .collect();
+    words
+        .iter()
+        .all(|w| all.iter().any(|h| h.contains(w.as_str())))
 }
 
 pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppError> {
@@ -76,8 +110,14 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
             .map(str::to_lowercase)
             .collect();
         let noted = noted(data);
+        let received = if words.is_empty() {
+            HashMap::new()
+        } else {
+            received(&book)
+        };
         let matching = book.items.iter().filter(|i| {
-            !i.hidden()
+            // A transfer is one row, the side that paid; an account's own list has its side.
+            (account.is_some() || !i.hidden())
                 && month.is_none_or(|m| i.month == m)
                 && input
                     .category
@@ -89,7 +129,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                     MoneyDirection::Out => matches!(i.line.way, Way::Out | Way::Refund),
                     MoneyDirection::In => i.line.way == Way::In,
                 })
-                && (words.is_empty() || found(&book, data, i, &words))
+                && (words.is_empty() || found(&book, data, &received, i, &words))
         });
         let mut list = MoneyList {
             count: 0,
@@ -170,7 +210,7 @@ fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<
         .iter()
         .filter(|i| i.line.payee.as_deref() == Some(key))
         .collect();
-    let mut by_month = std::collections::HashMap::<i32, i64>::new();
+    let mut by_month = HashMap::<i32, i64>::new();
     let mut paid = 0;
     let mut received = 0;
     for item in &mine {

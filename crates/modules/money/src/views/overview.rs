@@ -143,7 +143,8 @@ fn month(inner: &mut Inner, month: i32, until: i32) -> MoneyMonth {
         })
         .collect();
     monthly.sort_by(|a, b| (b.seen, b.amount, &a.face.name).cmp(&(a.seen, a.amount, &b.face.name)));
-    let monthly_of = u32::try_from(monthly.len()).unwrap_or(u32::MAX);
+    let monthly_of = count(monthly.len());
+    let monthly_seen = count(monthly.iter().filter(|m| m.seen).count());
     monthly.truncate(5);
     let (categories, beside) = shares(&book, month, until);
     let sums = book.months.get(&month);
@@ -167,6 +168,7 @@ fn month(inner: &mut Inner, month: i32, until: i32) -> MoneyMonth {
             .map(|i| book.row(i, &noted))
             .collect(),
         monthly,
+        monthly_seen,
         monthly_of,
     }
 }
