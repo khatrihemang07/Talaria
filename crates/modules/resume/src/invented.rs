@@ -479,7 +479,10 @@ fn page(run: &Run, db: &Db, ids: &[String], sample: &Sample) -> Result<(), AppEr
         .wants
         .iter()
         .enumerate()
-        .map(|(i, w)| json!({"want": i, "met": w.3}))
+        .map(|(i, w)| {
+            let by = (w.3 != "gap").then_some("l1");
+            json!({"want": i, "met": w.3, "by": by})
+        })
         .collect();
     let gaps: Vec<Value> = sample
         .gaps

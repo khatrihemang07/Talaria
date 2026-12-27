@@ -221,7 +221,7 @@ fn write(request: &AiRequest) -> Value {
             } else {
                 "gap"
             };
-            json!({"want": i, "met": met})
+            json!({"want": i, "met": met, "by": null})
         })
         .collect();
     let gaps: Vec<Value> = wants

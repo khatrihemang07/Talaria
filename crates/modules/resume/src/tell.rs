@@ -189,6 +189,21 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32) {
         Ok(Some(entries)) => Ok(entries),
         Err(e) => Err(e),
     };
+    // The entry it was told on is in the detail already.
+    let named = run
+        .db(|db| {
+            let telling = db.get::<Telling>(id)?;
+            Ok(telling
+                .entry
+                .filter(|_| telling.repo.is_none())
+                .map(|e| entry_name(db, &e)))
+        })
+        .ok()
+        .flatten();
+    let outcome = outcome.map(|mut entries| {
+        entries.retain(|e| Some(e) != named.as_ref());
+        entries
+    });
     let title = match &outcome {
         Ok(entries) if entries.is_empty() => "Told about your work".to_string(),
         Ok(entries) => format!("Told about your work: {}", entries.join(", ")),
@@ -807,7 +822,11 @@ fn apply(
         changes.put(&h)?;
     }
     for name in answer.skills {
-        let name = line(&name, 40);
+        let name = line(&name, 100);
+        // Longer than a skill may be: it is no name.
+        if name.chars().count() > 40 {
+            continue;
+        }
         let id = check::norm(&name);
         // Only what was named.
         if !sources.repository

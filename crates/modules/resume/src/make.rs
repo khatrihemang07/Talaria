@@ -343,6 +343,7 @@ fn write(
             "AI wrote no line that your highlights bear out. Try again.",
         ));
     }
+    draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
     if !note(run, id, attempt, "Reading it over")? {
         return Ok(None);
@@ -383,6 +384,7 @@ fn write(
             line.wordings = vec![fallback.clone()];
         }
     }
+    draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
     draft::match_page(&mut content, wants);
     // What code left out, or the reading did, is asked for again.

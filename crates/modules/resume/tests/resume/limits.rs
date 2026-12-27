@@ -90,25 +90,38 @@ fn what_cannot_be_one_page_is_not_made() {
 #[test]
 fn a_change_that_no_longer_fits_is_refused_and_nothing_changes() {
     let world = World::filled();
-    let (id, page) = world.general();
-    let before = lines(&page);
-    let all = line_ids(&page);
-    let long = format!("{LONG}. ").repeat(2);
-    for (at, line) in all.iter().filter(|l| l.starts_with('l')).enumerate() {
-        let text: String = long.chars().take(590).collect();
-        let done = world.try_act("line_save", json!({"id": id, "line": line, "text": text}));
-        if let Err(e) = done {
-            panic!("line {at} already: {}", e.message);
-        }
-    }
-    let kept = lines(&world.page(&id));
-    assert_ne!(kept, before);
-    // More than a page of words asked for at once.
-    let entry = world.overview()["entries"][0]["id"]
+    let job = world.overview()["entries"][0]["id"]
         .as_str()
         .unwrap()
         .to_string();
-    let h = world.highlights(&entry)[0]["id"].clone();
+    for n in 1..=20 {
+        world.add(
+            &job,
+            &format!("Task {n}"),
+            &format!("Ran task number {n} by hand"),
+            &[],
+        );
+    }
+    let (id, page) = world.general();
+    let long: String = format!("{LONG}. ").repeat(2).chars().take(590).collect();
+    let mut refused = None;
+    for line in line_ids(&page).iter().filter(|l| l.starts_with('l')) {
+        let before = lines(&world.page(&id));
+        let saved = world.try_act("line_save", json!({"id": id, "line": line, "text": long}));
+        if let Err(e) = saved {
+            assert_eq!(lines(&world.page(&id)), before);
+            refused = Some(e);
+            break;
+        }
+    }
+    let refused = refused.expect("a page's worth of long lines is refused");
+    assert_eq!(refused.code, ErrorCode::Validation);
+    assert_eq!(
+        refused.message,
+        "That does not fit on one page. Shorten it or take another line out."
+    );
+    // Asked in words, what does not fit is not offered as done.
+    let h = world.highlights(&job)[0]["id"].clone();
     let added: Vec<Value> = (0..30)
         .map(|_| json!({"line": null, "highlight": h, "text": format!("{LONG}."), "names": []}))
         .collect();
@@ -117,14 +130,8 @@ fn a_change_that_no_longer_fits_is_refused_and_nothing_changes() {
         "change_say",
         json!({"id": id, "text": "Say it thirty times"}),
     );
-    world.changed(&id);
-    let refused = world.try_act("change_keep", json!({"id": id})).unwrap_err();
-    assert_eq!(refused.code, ErrorCode::Validation);
-    assert_eq!(
-        refused.message,
-        "That does not fit on one page. Shorten it or take another line out."
-    );
-    assert_eq!(lines(&world.page(&id)), kept);
+    let change = world.changed(&id);
+    assert!(change["lines"].as_array().unwrap().len() < 30, "{change}");
 }
 
 #[test]

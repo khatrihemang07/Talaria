@@ -400,7 +400,7 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
         let mut spare: Vec<&Written> = content
             .lines
             .iter()
-            .filter(|l| l.id != HEADLINE && !shown(&l.id))
+            .filter(|l| l.id != HEADLINE && !shown(&l.id) && !l.removed && !l.wordings.is_empty())
             .collect();
         spare.sort_by_key(|l| l.rank);
         let change = page.change.as_ref().map(|change| {
@@ -411,6 +411,8 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
                     was: edit
                         .line
                         .as_deref()
+                        // One that was not on the page is added, not changed.
+                        .filter(|id| *id == HEADLINE || shown(id))
                         .and_then(|id| sheet::wording(&content, id))
                         .unwrap_or_default()
                         .to_string(),

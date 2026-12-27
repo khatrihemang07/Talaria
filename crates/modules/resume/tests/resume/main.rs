@@ -8,6 +8,7 @@
 #![allow(missing_docs, clippy::new_without_default)]
 
 mod activity;
+mod found;
 mod limits;
 mod offer;
 mod pages;

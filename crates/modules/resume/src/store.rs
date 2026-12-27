@@ -177,6 +177,10 @@ impl Db {
         self.set_raw(T::KIND, record.id(), Some(&value))
     }
 
+    pub fn delete<T: Record>(&self, id: &str) -> Result<(), AppError> {
+        self.set_raw(T::KIND, id, None)
+    }
+
     pub fn about(&self) -> Result<About, AppError> {
         Ok(self.find("about")?.unwrap_or_else(|| About {
             id: "about".into(),

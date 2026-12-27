@@ -235,6 +235,9 @@ pub(crate) struct Content {
     /// The wanted names of tools and the like, which no change may bring in unshown.
     #[serde(default)]
     pub named: Vec<String>,
+    /// While it is made: the line or row said to show each want, by the want's place.
+    #[serde(skip)]
+    pub shown_by: Vec<Option<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -288,6 +291,9 @@ pub(crate) struct Written {
     pub kept: bool,
     /// Taken out: only offered to be put back.
     pub out: bool,
+    /// The user took it out, so it is not offered as one that did not fit.
+    #[serde(default)]
+    pub removed: bool,
     pub bullet: bool,
 }
 
@@ -320,6 +326,19 @@ pub(crate) struct Edit {
     pub highlight: Option<String>,
     /// Absent to take the line out.
     pub text: Option<String>,
+    /// Where a new one goes, should its entry not be on the page.
+    #[serde(default)]
+    pub added: Option<Added>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Added {
+    /// The heading of the section.
+    pub section: String,
+    /// The entry's group, with no line in it yet.
+    pub group: Group,
+    pub under: String,
+    pub title: String,
 }
 
 /// About the user. There is one.

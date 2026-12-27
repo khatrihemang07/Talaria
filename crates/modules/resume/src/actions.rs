@@ -12,6 +12,7 @@ use talaria_core::{AppError, Change, ItemRef};
 use crate::check;
 use crate::edit;
 use crate::make::{self, about};
+use crate::material::skills;
 use crate::model::is_date;
 use crate::model::{
     About, Dismissed, Entry, Highlight, Kind, Page, Preferred, Skill, Strike, Telling,
@@ -226,7 +227,31 @@ fn tell(run: &Arc<Run>, input: ResumeTellInput) -> Result<Change, AppError> {
     working(run, &telling)
 }
 
+/// A telling that was never taken in goes for good, with its file.
+fn remove_telling(run: &Run, id: &str) -> Result<Change, AppError> {
+    let file = run.db(|db| {
+        db.atomic(|| {
+            let telling = db.get::<Telling>(id)?;
+            revert(db, &telling.changes)?;
+            let file = tell::given(run, &telling);
+            db.delete::<Telling>(id)?;
+            Ok(file)
+        })
+    })?;
+    if let Some(file) = file {
+        // Left behind, it is only clutter.
+        let _ = fs::remove_file(file);
+    }
+    run.changed();
+    Ok(change("Removed.", "Telling removed", "", None, None))
+}
+
 fn take_back_telling(run: &Run, id: &str, attempt: Option<u32>) -> Result<Change, AppError> {
+    let telling = run.db(|db| db.find::<Telling>(id))?;
+    let current = |t: &Telling| attempt.is_none_or(|a| a == t.attempt);
+    if telling.is_some_and(|t| t.state == ResumeTellingState::Failed && current(&t)) {
+        return remove_telling(run, id);
+    }
     let left = run.db(|db| {
         db.atomic(|| {
             let mut telling = db.get::<Telling>(id)?;
@@ -302,6 +327,13 @@ fn entry_save(run: &Run, input: ResumeEntryInput) -> Result<Change, AppError> {
     } else {
         month(input.end)?
     };
+    // Where either is only a year, the years are compared.
+    if let (Some(start), Some(end)) = (&start, &end) {
+        let both = start.len().min(end.len());
+        if end.get(..both) < start.get(..both) {
+            return Err(AppError::validation("The end cannot be before the start."));
+        }
+    }
     let repo = folder(run, input.repo.as_deref())?;
     let added = input.id.is_none();
     let (id, token) = changing(run, |changes| {
@@ -378,7 +410,8 @@ fn highlight(
 fn highlight_save(run: &Run, input: ResumeHighlightInput) -> Result<Change, AppError> {
     let mut title = trimmed(&input.title, 100);
     let did = trimmed(&input.did, 600);
-    if title.is_empty() && did.is_empty() {
+    // A page is written from what was done, and never prints a title.
+    if did.is_empty() {
         return Err(AppError::validation("Say what you did."));
     }
     if title.is_empty() {
@@ -541,12 +574,18 @@ fn about_save(run: &Run, input: ResumeAbout) -> Result<Change, AppError> {
 }
 
 fn skill_save(run: &Run, name: &str) -> Result<Change, AppError> {
-    let name = required(name, 40, "Name the skill.")?;
+    let name = required(name, 100, "Name the skill.")?;
+    if name.chars().count() > 40 {
+        return Err(AppError::validation(
+            "A skill can be 40 characters at most.",
+        ));
+    }
     let id = check::norm(&name);
+    // Told or shown by a highlight, it is listed already.
+    if run.db(skills)?.iter().any(|s| check::norm(&s.0) == id) {
+        return Err(AppError::validation("You have that skill listed."));
+    }
     let ((), token) = changing(run, |changes| {
-        if changes.db.find::<Skill>(&id)?.is_some() {
-            return Err(AppError::validation("You have that skill listed."));
-        }
         changes.put(&Skill {
             id: id.clone(),
             name: name.clone(),
@@ -602,6 +641,14 @@ fn kind_save(run: &Run, input: ResumeKindInput) -> Result<Change, AppError> {
     let added = input.id.is_none();
     let (renamed, token) = changing(run, |changes| {
         let mut renamed = None;
+        let there = changes.db.all::<Kind>()?.into_iter().any(|k| {
+            Some(&k.id) != input.id.as_ref() && k.name.to_lowercase() == name.to_lowercase()
+        });
+        if there {
+            return Err(AppError::validation(
+                "There is a kind of role with that name already.",
+            ));
+        }
         let id = match &input.id {
             Some(id) => changes.db.get::<Kind>(id)?.id,
             None => changes.db.new_id('k')?,
@@ -813,6 +860,10 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, input: Value) -> Result<Change, Ap
                     .estimate
                     .as_mut()
                     .ok_or_else(|| AppError::not_found("There is no estimate there."))?;
+                // The working explains the number suggested, and no other.
+                if estimate.text.trim() != text {
+                    estimate.working = "Your own number".into();
+                }
                 estimate.text = text;
                 estimate.accepted = true;
                 Ok(())

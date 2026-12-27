@@ -331,7 +331,7 @@ fn lines_are_changed_taken_out_and_put_back_and_undone_after_a_restart() {
     let removed = world.act("line_remove", json!({"id": id, "line": search}));
     let now = world.page(&id);
     assert!(!lines(&now).join("").contains("9999"));
-    assert_eq!(now["spare"][0]["id"], json!(search));
+    assert_eq!(now["spare"], json!([]));
     world.act(
         "line_use",
         json!({"id": id, "line": search, "instead": null}),

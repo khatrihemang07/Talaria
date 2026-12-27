@@ -12,7 +12,7 @@ use crate::draft::{self, Stretch};
 use crate::make::about;
 use crate::material::{self, Material};
 use crate::model::{
-    Content, Edit, HEADLINE, Highlight, Page, Preferred, Proposal, SUMMARY, Written,
+    Content, Edit, Group, HEADLINE, Highlight, Page, Part, Preferred, Proposal, SUMMARY, Written,
 };
 use crate::run::Run;
 use crate::sheet;
@@ -69,7 +69,8 @@ fn schema() -> Value {
     ])
 }
 
-/// The page's content with the edits made, fitted.
+/// The page's content with the edits made, fitted. The drawing shown while deciding and the page
+/// that is kept both come from here.
 pub(crate) fn applied(mut content: Content, edits: &[Edit]) -> Result<Content, AppError> {
     for edit in edits {
         match (&edit.line, &edit.text) {
@@ -79,42 +80,113 @@ pub(crate) fn applied(mut content: Content, edits: &[Edit]) -> Result<Content, A
                         line.wordings = vec![text.clone()];
                         line.pinned = true;
                         line.out = false;
+                        line.removed = false;
                     } else {
                         line.out = true;
                         line.pinned = false;
+                        line.removed = true;
                     }
                 }
             }
-            (None, Some(text)) => {
-                let number = content.lines.len() + 1;
-                let entry = content
-                    .lines
-                    .iter()
-                    .find(|l| l.highlight == edit.highlight)
-                    .and_then(|l| l.entry.clone());
-                let group = content
-                    .sections
-                    .iter_mut()
-                    .flat_map(|s| &mut s.blocks)
-                    .find(|g| entry.is_some() && g.entry == entry);
-                if let Some(group) = group {
-                    let id = format!("n{number}");
-                    group.lines.push(id.clone());
-                    let like = content.lines.iter().find(|l| l.highlight == edit.highlight);
-                    content.lines.push(Written {
-                        id,
-                        wordings: vec![text.clone()],
-                        pinned: true,
-                        out: false,
-                        ..like.cloned().unwrap_or_default()
-                    });
-                }
-            }
+            (None, Some(text)) => add(&mut content, edit, text),
             (None, None) => {}
         }
     }
     sheet::settle(&mut content)?;
     Ok(content)
+}
+
+/// The id a line added now would get.
+fn next_id(content: &Content) -> String {
+    format!("n{}", content.lines.len() + 1)
+}
+
+/// Puts a new line under its entry, and the entry on the page if it was not.
+fn add(content: &mut Content, edit: &Edit, text: &str) {
+    let Some(added) = &edit.added else {
+        return;
+    };
+    let id = next_id(content);
+    let entry = added.group.entry.clone();
+    let on_page = |g: &Group| g.entry == entry;
+    if !content
+        .sections
+        .iter()
+        .any(|s| s.blocks.iter().any(on_page))
+    {
+        let at = content
+            .sections
+            .iter()
+            .position(|s| s.title == added.section);
+        let at = at.unwrap_or_else(|| {
+            content.sections.push(Part {
+                title: added.section.clone(),
+                blocks: Vec::new(),
+            });
+            content.sections.len() - 1
+        });
+        content.sections[at].blocks.push(added.group.clone());
+    }
+    let groups = content.sections.iter_mut().flat_map(|s| &mut s.blocks);
+    if let Some(group) = groups.into_iter().find(|g| on_page(g)) {
+        group.lines.push(id.clone());
+    }
+    content.lines.push(Written {
+        id,
+        under: added.under.clone(),
+        entry,
+        highlight: edit.highlight.clone(),
+        title: Some(added.title.clone()),
+        wordings: vec![text.to_string()],
+        pinned: true,
+        bullet: true,
+        ..Written::default()
+    });
+}
+
+/// Whether the page holds all of `edits` on one page.
+fn holds(content: &Content, edits: &[Edit]) -> Result<bool, AppError> {
+    let mut trial = content.clone();
+    let mut new = Vec::new();
+    for (n, edit) in edits.iter().enumerate() {
+        if edit.line.is_none() {
+            let before = edits[..n].iter().filter(|e| e.line.is_none()).count();
+            new.push(format!("n{}", trial.lines.len() + before + 1));
+        }
+    }
+    trial = applied(trial, edits)?;
+    let shown = |id: &str| id == HEADLINE || trial.shown.iter().any(|s| s.0 == id);
+    let all = edits
+        .iter()
+        .filter(|e| e.text.is_some())
+        .filter_map(|e| e.line.as_deref())
+        .chain(new.iter().map(String::as_str))
+        .all(shown);
+    Ok(all && sheet::settle(&mut trial)?)
+}
+
+/// The edits that change the page and fit on it, taken in turn.
+fn fitting(content: &Content, edits: Vec<Edit>) -> Result<Vec<Edit>, AppError> {
+    let shown = |id: &str| id == HEADLINE || content.shown.iter().any(|s| s.0 == id);
+    let edits: Vec<Edit> = edits
+        .into_iter()
+        .filter(|e| match (&e.line, &e.text) {
+            (Some(id), Some(text)) => !shown(id) || sheet::wording(content, id) != Some(text),
+            (Some(id), None) => shown(id),
+            (None, text) => text.is_some() && e.added.is_some(),
+        })
+        .collect();
+    if holds(content, &edits)? {
+        return Ok(edits);
+    }
+    let mut kept = Vec::new();
+    for edit in edits {
+        kept.push(edit);
+        if !holds(content, &kept)? {
+            kept.pop();
+        }
+    }
+    Ok(kept)
 }
 
 /// A page that is made and can be changed.
@@ -198,6 +270,7 @@ pub(crate) fn line_save(run: &Run, id: &str, line: &str, text: &str) -> Result<C
     written.wordings = vec![text.clone()];
     written.pinned = true;
     written.out = false;
+    written.removed = false;
     // The user's words, unchecked, and theirs for this highlight from now on.
     let preferred = written.highlight.clone().map(|id| Preferred { id, text });
     one_page(&mut content)?;
@@ -214,6 +287,7 @@ pub(crate) fn line_remove(run: &Run, id: &str, line: &str) -> Result<Change, App
     let written = line_of(&mut content, line)?;
     written.out = true;
     written.pinned = false;
+    written.removed = true;
     one_page(&mut content)?;
     keep(run, page, content, None, "Line taken out")
 }
@@ -230,6 +304,7 @@ pub(crate) fn line_use(
     }
     let written = line_of(&mut content, line)?;
     written.out = false;
+    written.removed = false;
     written.pinned = true;
     if let Some(instead) = instead {
         let other = line_of(&mut content, instead)?;
@@ -289,7 +364,8 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32) {
         change.working = false;
         match written {
             Ok(written) if written.edits.is_empty() => {
-                change.failed = Some(written.note.unwrap_or_else(|| NOTHING.into()));
+                let why = if written.too_long { FULL } else { NOTHING };
+                change.failed = Some(written.note.unwrap_or_else(|| why.into()));
             }
             Ok(written) => {
                 change.edits = written.edits;
@@ -311,6 +387,8 @@ struct Allowed {
     /// One line about what was asked for and could not come in.
     note: Option<String>,
     stretched: Vec<ResumeStretched>,
+    /// Something was left out only for lack of room.
+    too_long: bool,
 }
 
 /// What an edit's text may be, checked as the first writing was.
@@ -465,14 +543,30 @@ fn write(run: &Run, id: &str) -> Result<Allowed, AppError> {
             None if line.is_some_and(|l| l.id != HEADLINE) => None,
             None => return None,
         };
+        let highlight = line.map_or_else(|| edit.highlight.clone(), |l| l.highlight.clone());
+        let added = line
+            .is_none()
+            .then(|| {
+                let h = material
+                    .highlights
+                    .iter()
+                    .find(|h| Some(&h.id) == highlight.as_ref());
+                draft::added(&material, h?)
+            })
+            .flatten();
         Some(Edit {
             line: line.map(|l| l.id.clone()),
-            highlight: line.map_or_else(|| edit.highlight.clone(), |l| l.highlight.clone()),
+            highlight,
             text,
+            added,
         })
     });
+    let edits: Vec<Edit> = edits.take(30).collect();
+    let asked_for = edits.len();
+    let edits = fitting(&content, edits)?;
     Ok(Allowed {
-        edits: edits.take(30).collect(),
+        too_long: edits.len() < asked_for,
+        edits,
         note,
         stretched: brought,
     })

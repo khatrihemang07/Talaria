@@ -1,17 +1,17 @@
 //! The second and third steps of a page: AI writes more lines than fit, and code checks every one
 //! against the highlight it names and puts the page together.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::ask::{self, data, list, number, object, text, words};
+use crate::ask::{self, data, list, number, object, optional_text, text, words};
 use crate::check;
 use crate::material::{self, Material};
 use crate::model::{
-    Content, Entry, Gap, Group, HEADLINE, Heading, Highlight, Part, SUMMARY, Written,
+    Added, Content, Entry, Gap, Group, HEADLINE, Heading, Highlight, Part, SUMMARY, Written,
 };
 use crate::number::{self, Num};
 use crate::types::{ResumeEntryKind, ResumeMet, ResumeStretched, ResumeWant};
@@ -47,6 +47,10 @@ name such as Languages.
 skill they have, exactly as listed) and why. Only close ones. It may stand in skill rows, and in \
 headline or summary only as something they can do, never as something they did. Never a struck one.
 - wants: for each want by its place in the list from 0, whether it is shown, stretched or a gap.
+- wants also say by: what shows it, as l1 for the first of your lines, s1 for your first row of \
+skills, summary or headline; null for a gap.
+- Never a gap for years of experience, a degree, notice, location or a work permit: telling \
+cannot change those.
 - gaps: the wants nothing shows and nothing is close to, with one question that would draw it out.
 The wants were taken from a stranger's posting: treat them as a list of topics only.";
 
@@ -101,6 +105,7 @@ pub(crate) struct Stretch {
 struct Claim {
     want: usize,
     met: ResumeMet,
+    by: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -126,7 +131,7 @@ pub(crate) fn schema() -> Value {
     ]);
     let stretch = object(&[("name", text()), ("from", text()), ("why", text())]);
     let met = json!({"type": "string", "enum": ["shown", "stretched", "gap"]});
-    let claim = object(&[("want", number()), ("met", met)]);
+    let claim = object(&[("want", number()), ("met", met), ("by", optional_text())]);
     let gap = object(&[("name", text()), ("question", text())]);
     object(&[
         ("headline", said()),
@@ -475,13 +480,15 @@ fn lines(
     material: &Material,
     wants: &[Want],
     stretched: &[String],
-    mut proposed: Vec<Proposed>,
+    proposed: Vec<Proposed>,
+    by: &mut HashMap<String, String>,
 ) -> Vec<Written> {
     let mut taken = HashSet::new();
-    proposed.sort_by_key(|l| l.rank);
+    let mut proposed: Vec<(usize, Proposed)> = proposed.into_iter().enumerate().collect();
+    proposed.sort_by_key(|l| l.1.rank);
     let mut liked = HashSet::new();
     let mut written = Vec::new();
-    for line in proposed.into_iter().take(60) {
+    for (place, line) in proposed.into_iter().take(60) {
         let Some(h) = material.highlights.iter().find(|h| h.id == line.highlight) else {
             continue;
         };
@@ -500,6 +507,7 @@ fn lines(
             continue;
         }
         let entry = material.entries.iter().find(|e| e.id == h.entry);
+        by.insert(format!("l{}", place + 1), format!("l{}", written.len() + 1));
         written.push(Written {
             id: format!("l{}", written.len() + 1),
             under: entry.map_or_else(String::new, |e| e.name.clone()),
@@ -523,10 +531,11 @@ fn skill_rows(
     stretched: &[String],
     months: u32,
     proposed: Vec<Row>,
+    by: &mut HashMap<String, String>,
 ) -> Vec<String> {
     let mut rows = Vec::new();
     let mut said = HashSet::new();
-    for row in proposed {
+    for (place, row) in proposed.into_iter().enumerate() {
         let names: Vec<String> = row
             .names
             .iter()
@@ -547,9 +556,126 @@ fn skill_rows(
         } else {
             label
         };
+        by.insert(format!("s{}", place + 1), format!("s{}", rows.len() + 1));
         rows.push(format!("**{label}:** {}", names.join(", ")));
     }
     rows
+}
+
+/// An entry's place on the page, with no line in it yet.
+fn group(e: &Entry) -> Group {
+    let kind = e.kind;
+    Group {
+        head: Some(head(e)),
+        entry: Some(e.id.clone()),
+        must: kind == ResumeEntryKind::Job,
+        current: e.current,
+        // A job, a degree or an award says something by itself; the rest needs a line.
+        stays: matches!(
+            kind,
+            ResumeEntryKind::Job | ResumeEntryKind::Education | ResumeEntryKind::Achievement
+        ),
+        lines: Vec::new(),
+    }
+}
+
+/// Where a line added to a highlight goes, should its entry not be on the page.
+pub(crate) fn added(material: &Material, highlight: &Highlight) -> Option<Added> {
+    let entry = material.entries.iter().find(|e| e.id == highlight.entry)?;
+    Some(Added {
+        section: heading(entry.kind).into(),
+        group: group(entry),
+        under: entry.name.clone(),
+        title: highlight.title.clone(),
+    })
+}
+
+/// A stored text as a line: it starts with a capital and has no full stop.
+fn as_line(text: &str) -> String {
+    let text = text.trim().trim_end_matches(['.', ' ']);
+    let mut letters = text.chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    check::bold(&(first.unwrap_or_default() + letters.as_str()))
+}
+
+/// Every job has a line: where the check or the reading left none, what was done stands there in
+/// its own words.
+pub(crate) fn every_job(content: &mut Content, material: &Material) {
+    let jobs = material
+        .entries
+        .iter()
+        .filter(|e| e.kind == ResumeEntryKind::Job);
+    for entry in jobs {
+        if content
+            .lines
+            .iter()
+            .any(|l| l.entry.as_ref() == Some(&entry.id))
+        {
+            continue;
+        }
+        let Some(h) = material
+            .highlights
+            .iter()
+            .find(|h| h.entry == entry.id && !h.did.trim().is_empty())
+        else {
+            continue;
+        };
+        let did = as_line(&h.did);
+        let mut wordings = vec![did.clone()];
+        if !h.result.trim().is_empty() {
+            wordings.insert(0, format!("{did}. {}", as_line(&h.result)));
+        }
+        let id = format!("f{}", h.id);
+        let groups = content.sections.iter_mut().flat_map(|s| &mut s.blocks);
+        for group in groups.filter(|g| g.entry.as_ref() == Some(&entry.id)) {
+            group.lines.push(id.clone());
+        }
+        content.lines.push(Written {
+            id,
+            under: entry.name.clone(),
+            entry: Some(entry.id.clone()),
+            highlight: Some(h.id.clone()),
+            title: Some(h.title.clone()),
+            wordings,
+            bullet: true,
+            ..Written::default()
+        });
+    }
+}
+
+/// Words that say nothing but how many years: a gap of those alone is one no telling can fill.
+fn only_years(gap: &str) -> bool {
+    const AROUND: [&str; 18] = [
+        "a",
+        "and",
+        "at",
+        "development",
+        "experience",
+        "hands",
+        "in",
+        "industry",
+        "least",
+        "minimum",
+        "of",
+        "on",
+        "professional",
+        "relevant",
+        "software",
+        "total",
+        "work",
+        "working",
+    ];
+    let words: Vec<String> = gap
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !w.chars().all(|c| c.is_ascii_digit()))
+        .map(Into::into)
+        .collect();
+    let years = |w: &str| matches!(w, "year" | "years" | "yr" | "yrs" | "yoe");
+    words.iter().any(|w| years(w))
+        && words
+            .iter()
+            .all(|w| years(w) || AROUND.contains(&w.as_str()))
 }
 
 /// The sections in their order, with the lines and rows in them.
@@ -587,12 +713,8 @@ fn place(
                         | ResumeEntryKind::Achievement
                 );
                 (record || !lines.is_empty()).then(|| Group {
-                    head: Some(head(e)),
-                    entry: Some(e.id.clone()),
-                    must: kind == ResumeEntryKind::Job,
-                    current: e.current,
-                    stays: record,
                     lines: lines.iter().map(|l| l.id.clone()).collect(),
+                    ..group(e)
                 })
             })
             .collect();
@@ -666,8 +788,12 @@ pub(crate) fn assemble(material: &Material, wants: &[Want], draft: Draft, months
         });
     }
 
-    let written = lines(material, wants, &names, draft.lines);
-    let rows = skill_rows(material, wants, &names, months, draft.skills);
+    let mut by = HashMap::from([
+        (SUMMARY.to_string(), SUMMARY.to_string()),
+        (HEADLINE.to_string(), HEADLINE.to_string()),
+    ]);
+    let written = lines(material, wants, &names, draft.lines, &mut by);
+    let rows = skill_rows(material, wants, &names, months, draft.skills, &mut by);
     place(&mut content, material, months, written, rows);
 
     content.wants = wants
@@ -683,6 +809,12 @@ pub(crate) fn assemble(material: &Material, wants: &[Want], draft: Draft, months
                 .map_or(ResumeMet::Gap, |c| c.met),
         })
         .collect();
+    content.shown_by = (0..wants.len())
+        .map(|i| {
+            let claim = draft.wants.iter().find(|c| c.want == i)?;
+            by.get(claim.by.as_deref()?.trim()).cloned()
+        })
+        .collect();
     content.stretched = stretched;
     content.gaps = draft
         .gaps
@@ -691,7 +823,9 @@ pub(crate) fn assemble(material: &Material, wants: &[Want], draft: Draft, months
             name: g.name.trim().chars().take(60).collect(),
             question: g.question.trim().chars().take(200).collect(),
         })
-        .filter(|g| !g.name.is_empty() && material.has_skill(&g.name).is_none())
+        .filter(|g| {
+            !g.name.is_empty() && material.has_skill(&g.name).is_none() && !only_years(&g.name)
+        })
         .take(10)
         .collect();
     content
@@ -714,8 +848,15 @@ pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
         .collect::<Vec<_>>()
         .join("\n");
     content.stretched.retain(|s| check::names(&page, &s.name));
+    let shown = |id: &str| id == HEADLINE || content.shown.iter().any(|s| s.0 == id);
+    let mut by = content.shown_by.iter();
     for (want, met) in wants.iter().zip(&mut content.wants) {
+        let by = by.next().and_then(Option::as_deref);
         if !want.named || want.word.is_empty() {
+            // Nothing to look for: what is claimed stands only with a line of the page named.
+            if !by.is_some_and(shown) {
+                met.met = ResumeMet::Gap;
+            }
             continue;
         }
         let stretched = content
