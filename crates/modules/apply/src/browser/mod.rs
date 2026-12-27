@@ -296,6 +296,19 @@ impl Browser {
 }
 
 impl Reach for Browser {
+    fn open_file(&self, file: &Path) -> Result<(), AppError> {
+        let failed = |e| AppError::io("The resume could not be opened.", e);
+        let done = std::process::Command::new("/usr/bin/open")
+            .arg(file)
+            .status()
+            .map_err(failed)?;
+        if done.success() {
+            Ok(())
+        } else {
+            Err(failed(std::io::Error::other(done.to_string())))
+        }
+    }
+
     fn missing(&self) -> Vec<ApplyMissing> {
         let mut missing = Vec::new();
         if Ego::find().is_none() {

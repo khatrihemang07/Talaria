@@ -22,20 +22,13 @@ Settings: `frequency`, `about`, `tone`.
 
 ## apply
 
-No prerequisite.
+What Auto Apply does is in `docs/modules/apply.md`; its queries and actions are those of the real module. No prerequisite. In the Sandbox:
 
-| Query | Input | Result |
-|---|---|---|
-| `list` | `{ status?: Status }` or `null` | `ApplyList`: counts and applications |
-| `detail` | `{ id }` | `ApplicationDetail`: `match`, `gap` and `note` are filled for the prepared one only |
+- Sam Rivers, with a profile, two added resumes and sign-ins, and jobs in every state. The one up for review goes with a resume tailored for it.
+- Nothing is opened or sent: an invented browser fills an invented form. A link with `question`, `captcha`, `code`, `closed`, `senior` or `slow` in it stops or lingers accordingly.
+- With "Use resumes from Resume" on, new jobs get theirs from the Sandbox's Resume. A general one is there already; tailoring needs a connection, as above.
 
-| Action | Input | Notes |
-|---|---|---|
-| `approve` | `{ id, note?: string }` | `note` is the edited cover note |
-| `skip` | `{ id }` | |
-| `find` | `{ role }` | Saves a search |
-
-Settings: `role`, `resume`.
+Settings: `mail_codes`, `resumes`.
 
 ## money (Transactions)
 

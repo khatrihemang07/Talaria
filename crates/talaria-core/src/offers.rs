@@ -77,6 +77,20 @@ impl Offers {
         self.check(&slots, from, offer).is_ok()
     }
 
+    /// Why the giver of a declared link could not give now, whether or not the user has allowed
+    /// it. It takes the giver's lock, so it is never called while any module's is held: from a
+    /// thread of the asking module's own, not from `act` or `query`.
+    pub fn unavailable(&self, from: &str, offer: &str) -> Option<String> {
+        let slots = self.slots.upgrade()?;
+        let asker = find(&slots, self.asker)?;
+        let take = asker
+            .manifest
+            .takes
+            .iter()
+            .find(|t| t.from == from && t.offer == offer)?;
+        unavailable(&slots, take)
+    }
+
     /// The asker and the giver of a link that is declared and allowed.
     fn check<'a>(
         &self,

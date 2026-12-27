@@ -235,9 +235,17 @@ export function fakeEngine(options: FakeOptions = {}) {
         group: null,
         control: { type: 'toggle', default: false },
       },
+      {
+        key: 'resumes',
+        label: 'Use resumes from Resume',
+        help: 'Resume makes the one each job is sent.',
+        group: null,
+        control: { type: 'toggle', default: false },
+      },
     ];
     applyInfo.links = [
       { from: 'mail', setting: 'mail_codes', unavailable: options.noCodes ?? null },
+      { from: 'resume', setting: 'resumes', unavailable: null },
     ];
   }
   const moneyInfo = modules.find((m) => m.id === 'money');

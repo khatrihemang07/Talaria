@@ -270,6 +270,20 @@ fn only_a_declared_link_can_be_asked() {
 }
 
 #[test]
+fn an_asker_may_see_why_the_giver_could_not_give_allowed_or_not() {
+    let world = World::new();
+    let ctx = world.ctx.lock().unwrap().clone().unwrap();
+    let why = |from| ctx.offers().unavailable(from, "things");
+    assert_eq!(why("giver"), None);
+    *world.giver.unready.lock().unwrap() = Some("Fill it first.");
+    assert_eq!(why("giver"), Some("Fill it first.".into()));
+    world.enable("giver", false);
+    assert_eq!(why("giver"), Some("Giver is turned off.".into()));
+    // Nothing declared, nothing to say.
+    assert_eq!(why("other"), None);
+}
+
+#[test]
 fn a_giver_that_is_off_says_so() {
     let world = World::new();
     world.allow(true);

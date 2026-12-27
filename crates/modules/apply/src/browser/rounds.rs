@@ -106,6 +106,7 @@ impl Stand {
             profile: String::new(),
             resume: None,
             resume_text: String::new(),
+            stretched: Vec::new(),
             told: Vec::new(),
             before: Vec::new(),
             answered: Vec::new(),

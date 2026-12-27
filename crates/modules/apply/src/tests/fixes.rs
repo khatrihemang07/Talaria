@@ -324,7 +324,7 @@ fn an_approved_job_sends_only_what_was_seen() {
     let link = "https://jobs.globex.example/roles/a";
     world.act(
         "add",
-        json!({"links": link, "review": true, "resume": null}),
+        json!({"links": link, "review": true, "tailor": false, "resume": null}),
     );
     world.run();
     assert_eq!(world.stop_of("j1"), "review");
@@ -726,7 +726,7 @@ fn links_that_differ_by_a_route_in_the_fragment_are_two_postings() {
         "add",
         json!({"links": "https://jobs.example.com/#/job/1 https://jobs.example.com/#!/job/2 \
             https://jobs.example.com/careers#apply https://jobs.example.com/careers#top",
-            "review": false, "resume": null}),
+            "review": false, "tailor": false, "resume": null}),
     );
     assert_eq!(added["message"], "Added 3 jobs.");
 }

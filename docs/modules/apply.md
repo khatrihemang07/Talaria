@@ -1,12 +1,12 @@
 # Auto Apply
 
-Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, track replies, or write resumes or cover letters.
+Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, track replies, or write resumes or cover letters. A resume is one the user added, or one Resume makes.
 
 ## Decisions
 
 | Question | Answer |
 |---|---|
-| Needs | Nothing to be turned on. Before the first job: a profile, a resume, ego-browser and a Claude connection. What is missing is said in the list |
+| Needs | Nothing to be turned on. Before the first job: a profile, a resume (added, or Resume's), ego-browser and a Claude connection. What is missing is said in the list |
 | States | Queued, Running, Applied, Stopped. A stopped job says why, and waits for the user or is over |
 | Sends by itself | Yes. A job can be added to be reviewed first |
 | Runs | One job at a time, whenever something is queued and nothing is paused. A stopped job never holds up the others |
@@ -14,6 +14,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, answers and what they rest on, page text, one WebP picture per page |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
+| From Resume | A PDF for a job, its text and its stretched skills, only once "Use resumes from Resume" is on. Resume is given the job's company, title and posting. See below |
 | Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection |
 | Waiting items | One for all open questions together, and one for each job that waits for something else |
 | Home | Jobs applied to this week |
@@ -24,7 +25,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 
 1. **Added.** Links are found in any text. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`; a job the user approved, answered or retried, or that has had an attempt, is left out of that. Two links that differ only by a route in the fragment (`#/`, `#!`) are two postings.
 2. **Read.** Talaria opens the posting and AI without tools notes title, company, place, its country (only when the text or a well-known city says it), years, graduation years and whether it is closed. A sentence it quotes must be on the page, or the rule is ignored. Code compares them with the limits. A place rules a job out only when its country is known and neither the city nor the country is wanted, and never a remote job when remote is wanted. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
-3. **Filled.** One Claude session uses only `talaria-apply` (below).
+3. **Filled.** A job that passes the limits gets its resume (below), and then one Claude session uses only `talaria-apply`.
 4. **Sent, or stopped.**
 
 ### The desk
@@ -82,6 +83,19 @@ Pages of the latest five stopped jobs stay open. Older ones are closed and fille
 A resume is deleted when removed, unless an application was sent with it. A paired device can send one of 750 KB at most; a larger one is added on the Mac.
 
 Only a damaged `apply.db` is set aside, under a name of its own. A newer version, or a passing error, keeps the module from starting and says why.
+
+## Resumes from Resume
+
+With "Use resumes from Resume" on (off at first), Auto Apply asks Resume for each job (ADR 0008; the exchange is in `docs/modules/resume.md`, "For Auto Apply"). Adding links then offers "Tailor the resume", off at first.
+
+- A resume the user chose for the job is sent as it is, and Resume is not asked.
+- It is asked once the posting is read and passes the limits, before the form. The job shows "Making the resume" and waits up to ten minutes. Removing the job, turning the module or the link off, or pausing ends the wait at once; a pause puts the job back in the queue.
+- The PDF is kept in the module's folder (`made/`, owner-only) with the job for good, and its text is what the session gets. Every later attempt, and an approved one, sends the same file. After a crash before it was kept, Resume is asked again for the same job and hands over the same page.
+- The job view says "Tailored for this job" or the general one's name, and why it is not tailored when that was wanted. "Open the resume" opens the file on the Mac.
+- When Resume cannot answer (off, not ready, an error, too long), an added resume goes instead and the job says why. With none added, the job stops as `trouble` and says so. An added resume is not asked for while Resume could give one.
+- What was approved with an added resume is sent with that one; Resume is not asked then.
+
+**Stretched skills** are skills the resume lists that the user has not used (ADR 0011). The session is told which, and the desk holds it to that. Where a question or an answer names one (whole names: Java is not JavaScript, C is not C++), an answer that states years, past use or level is kept only when the profile, or what the user said about the job, states it. Otherwise it is asked once, like any other question. A long answer may speak of the skill but not say it was used. "Are you willing to work with it?" may be answered yes, and it may stand in a plain list of skills.
 
 ## Codes and links by mail
 

@@ -25,6 +25,7 @@ pub const ACTS: &[(&str, &str)] = &[
     ("not_applying", "ApplyIdInput"),
     ("remove", "ApplyIdInput"),
     ("open_browser", "ApplyIdInput"),
+    ("resume_open", "ApplyIdInput"),
     ("pick", "ApplyPickInput"),
     ("pause", "null"),
     ("resume", "null"),
@@ -146,6 +147,8 @@ pub(crate) struct ApplyList {
     pub held: Option<String>,
     /// What must be done before the first job: a profile, a resume.
     pub missing: Vec<ApplyMissing>,
+    /// The link to Resume is on and it could give a resume, tailored or not.
+    pub tailoring: bool,
     /// Running first, then what needs the user, queued, the rest newest first. 50 to a page.
     pub rows: Vec<ApplyRow>,
     pub next: Option<String>,
@@ -190,6 +193,10 @@ pub(crate) struct ApplyJob {
     /// Wait for the user before sending.
     pub review: bool,
     pub resume: Option<String>,
+    /// Why that one, when another was wanted.
+    pub resume_why: Option<String>,
+    /// There is a file to open.
+    pub resume_file: bool,
     /// The sentence of the posting that ruled it out.
     pub rule: Option<String>,
     /// What the page said when it was sent.
@@ -309,7 +316,9 @@ pub(crate) struct ApplyAddInput {
     /// Links, with anything between them.
     pub links: String,
     pub review: bool,
-    /// A resume's id; the best one when absent.
+    /// Have Resume tailor one to the posting.
+    pub tailor: bool,
+    /// A resume's id; when absent, Resume's if the link is on, else the best one.
     pub resume: Option<String>,
 }
 

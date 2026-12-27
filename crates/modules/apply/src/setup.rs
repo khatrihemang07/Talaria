@@ -2,10 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use talaria_core::ModuleContext;
 
 use crate::reach::Reach;
+use crate::resumes;
 
 /// The time, as the host tells it.
 #[derive(Clone)]
@@ -39,6 +41,8 @@ pub struct Setup {
     pub(crate) clock: Clock,
     pub(crate) tell: Teller,
     pub(crate) read_pdf: PdfReader,
+    /// How long a resume from Resume is waited for.
+    pub(crate) resume_wait: Duration,
 }
 
 impl Setup {
@@ -49,6 +53,7 @@ impl Setup {
             clock,
             tell,
             read_pdf,
+            resume_wait: resumes::WAIT,
         }
     }
 
@@ -60,6 +65,7 @@ impl Setup {
             clock,
             tell: Arc::new(|_, _| {}),
             read_pdf: Arc::new(crate::invented::read_pdf),
+            resume_wait: resumes::WAIT,
         }
     }
 
@@ -86,7 +92,15 @@ impl Setup {
             clock,
             tell,
             read_pdf,
+            resume_wait: resumes::WAIT,
         }
+    }
+
+    /// Waits this long for Resume instead.
+    #[cfg(test)]
+    pub(crate) fn resume_wait(mut self, wait: Duration) -> Self {
+        self.resume_wait = wait;
+        self
     }
 
     /// The browser and AI of one start.
