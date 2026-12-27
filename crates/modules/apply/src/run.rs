@@ -181,7 +181,12 @@ pub(crate) fn stop(
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
-    let seen = !store::record(db, job.id, &job.company)?.pages.is_empty();
+    let record = store::record(db, job.id, &job.company)?;
+    // The word for a second application was for one last click, and this one had it.
+    if record.clicked {
+        job.twice = false;
+    }
+    let seen = !record.pages.is_empty();
     job.page_open = seen && job.waits();
     if seen && !job.page_open {
         memory.closing.push(job.space());
@@ -251,6 +256,7 @@ pub(crate) fn applied(
     job.again = false;
     job.at = now;
     job.applied = Some(now);
+    job.twice = false;
     job.confirmation = Some(words.into());
     job.page_open = false;
     memory.closing.push(job.space());

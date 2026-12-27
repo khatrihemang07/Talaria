@@ -559,6 +559,7 @@ pub(crate) fn end_job(
             job.stop = None;
             job.again = false;
             job.applied = Some(now);
+            job.twice = false;
             job.why = String::new();
             job.at = now;
         }

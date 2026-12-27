@@ -124,6 +124,72 @@ fn plain_words_make_one_second_application_and_no_third() {
     assert_eq!(world.runs(), 2);
 }
 
+/// How the second application of [`the_word_ends_with_the_click_it_allowed`] goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Second {
+    Applied,
+    Unclear,
+    /// Talaria closes after its last click.
+    Crashed,
+}
+
+#[test]
+fn the_word_ends_with_the_click_it_allowed() {
+    const MORE: &str = "try again with the other resume";
+    for second in [Second::Applied, Second::Unclear, Second::Crashed] {
+        let mut world = World::ready();
+        let id = applied(&world);
+        let there = match second {
+            Second::Crashed => Some(holding(&world, true)),
+            Second::Applied => None,
+            Second::Unclear => {
+                world.attempt(|_, desk, _| {
+                    let form = page(desk, "The form");
+                    desk.answer(form, vec![name()]).unwrap();
+                    assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+                });
+                None
+            }
+        };
+        world.means(Intent::ApplyAgain, "apply again");
+        world.say(&id, "Please apply again");
+        if let Some(there) = there {
+            until(|| there.load(Ordering::SeqCst).then_some(()));
+            world.restart();
+        }
+        let ends = if second == Second::Applied {
+            "applied"
+        } else {
+            "unclear"
+        };
+        assert_eq!(world.stop_of(&id), ends, "{second:?}");
+        assert_eq!(world.runs(), 2);
+        world.means(Intent::GoOn, "try again");
+        let job = world.say(&id, MORE);
+        assert!(asks(&job), "{second:?}: {job}");
+        assert_eq!(job["row"]["state"], world.job(&id)["row"]["state"]);
+        assert_eq!(world.runs(), 2, "{second:?}");
+        if second == Second::Applied {
+            continue;
+        }
+        // The user's own Try again goes on. The word for the second application does not come
+        // back with it.
+        world.attempt(|_, desk, _| {
+            page(desk, "The form");
+            desk.looked();
+            let claim = Claim::Stopped(ApplyStop::Captcha, String::new());
+            desk.end(claim).unwrap();
+        });
+        world.act("try_again", json!({"id": id}));
+        until(|| (world.runs() == 3).then_some(()));
+        assert_eq!(world.stop_of(&id), "captcha", "{second:?}");
+        let job = world.say(&id, MORE);
+        assert!(asks(&job), "{second:?}: {job}");
+        assert_eq!(job["row"]["stop"], "captcha", "{second:?}");
+        assert_eq!(world.runs(), 3, "{second:?}");
+    }
+}
+
 #[test]
 fn a_yes_counts_only_right_after_the_question_and_only_from_the_list() {
     let world = World::ready();
