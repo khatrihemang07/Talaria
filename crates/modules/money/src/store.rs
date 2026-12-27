@@ -337,13 +337,14 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets what was still to fetch from a sender.
-    pub fn drop_wanted(&mut self, address: &str) -> Result<(), AppError> {
+    /// Forgets what was still to fetch from a sender, of mails before `before`. They are not
+    /// marked as looked at: a longer time lists them again.
+    pub fn drop_wanted(&mut self, address: &str, before: i64) -> Result<(), AppError> {
         let theirs: Vec<String> = self
             .data
             .wanted
             .values()
-            .filter(|w| w.sender == address)
+            .filter(|w| w.sender == address && w.at < before)
             .map(|w| w.id.clone())
             .collect();
         theirs.iter().try_for_each(|id| self.remove_wanted(id))

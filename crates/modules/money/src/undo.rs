@@ -6,12 +6,13 @@ use serde::{Deserialize, Serialize};
 use talaria_core::{AppError, Change};
 
 use crate::count;
+use crate::from_mail::Job;
 use crate::ids::Key;
 use crate::model::{Before, Category, State};
 use crate::passwords::{self, Password};
 use crate::run::{Run, about};
 use crate::store::Store;
-use crate::types::{MoneyBack, MoneySenderState};
+use crate::types::{MoneyBack, MoneyMailBusy, MoneySenderState};
 
 /// One thing the user chose, before and after a change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -260,7 +261,7 @@ fn revert_sender(
     let who = sender.name.clone();
     store.put_sender(sender)?;
     if state != MoneySenderState::On {
-        store.drop_wanted(address)?;
+        store.drop_wanted(address, i64::MAX)?;
     }
     store.set_meta(&name, last.unwrap_or(""))?;
     Ok(if who.is_empty() {
@@ -377,6 +378,10 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
             .store
             .undo_step(token)?
             .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+        let sender = match &step {
+            Step::Sender { address, .. } => Some(address.clone()),
+            _ => None,
+        };
         let statement = match &step {
             Step::Statement { statement, .. } => Some(*statement),
             _ => None,
@@ -389,6 +394,14 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         })?;
         if let Some(words) = words {
             passwords::keep(&run.dir, &words)?;
+        }
+        // One that is on again is looked at: what it wants may be more than before.
+        if let Some(address) = sender {
+            inner.post.now(MoneyMailBusy::Fetching);
+            inner.post.add(Job::Look {
+                address,
+                listed: false,
+            });
         }
         Ok((detail, statement))
     })?;
@@ -403,6 +416,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         let _ = run.ctx.amend(&token, None, false);
     }
     run.wake();
+    run.post_wake();
     run.ctx.changed();
     Ok(Change {
         message: "Undone.".into(),

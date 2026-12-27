@@ -86,8 +86,9 @@ pub(crate) struct Run {
     inner: Mutex<Option<Inner>>,
     bell: Condvar,
     pub stopped: AtomicBool,
-    /// Set to end the Mail thread's sleep.
-    pub posted: AtomicBool,
+    /// Set, and the bell rung, to end the Mail thread's sleep.
+    pub posted: Mutex<bool>,
+    pub post_bell: Condvar,
     pub halves: Halves,
     /// Ends when the queue's thread has.
     gone: Mutex<Option<mpsc::Receiver<()>>>,
@@ -274,7 +275,8 @@ impl Run {
             inner: Mutex::new(Some(inner)),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
-            posted: AtomicBool::new(false),
+            posted: Mutex::new(false),
+            post_bell: Condvar::new(),
             halves: Halves::default(),
             gone: Mutex::new(Some(gone)),
             fetched: Mutex::new(None),
@@ -310,6 +312,7 @@ impl Run {
         self.stopped.store(true, Ordering::Relaxed);
         *lock(&self.inner) = None;
         self.bell.notify_all();
+        self.post_wake();
         // The queue ends what it runs; give it a moment, so that nothing outlives Talaria.
         for gone in [&self.gone, &self.fetched] {
             if let Some(gone) = lock(gone).take() {
@@ -327,7 +330,8 @@ impl Run {
     }
 
     pub fn post_wake(&self) {
-        self.posted.store(true, Ordering::Relaxed);
+        *lock(&self.posted) = true;
+        self.post_bell.notify_all();
     }
 
     /// Wakes the queue.
@@ -559,6 +563,8 @@ impl Run {
             self.record(notices);
         }
         self.ctx.changed();
+        // Room for another file from Mail.
+        self.post_wake();
     }
 
     /// The local date and time, `2026-12-26T10:20`.

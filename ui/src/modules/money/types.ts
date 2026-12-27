@@ -31,6 +31,8 @@ export type MoneyAccountName = {
 	kind: MoneyAccountKind,
 };
 
+export type MoneyBack = "new" | "three" | "six" | "twelve" | "all";
+
 export type MoneyCategoriseInput = {
 	ids: string[],
 	category: string,
@@ -144,6 +146,16 @@ export type MoneyListInput = {
 	search?: string | null,
 	after?: string | null,
 };
+
+export type MoneyMail = {
+	allowed: boolean,
+	trouble: string | null,
+	busy: MoneyMailBusy | null,
+	checked: string | null,
+	senders: MoneySender[],
+};
+
+export type MoneyMailBusy = "finding" | "fetching";
 
 export type MoneyMonth = {
 	month: string,
@@ -308,6 +320,28 @@ export type MoneySavedPassword = {
 	opened: string | null,
 };
 
+export type MoneySender = {
+	address: string,
+	name: string,
+	state: MoneySenderState,
+	back: MoneyBack,
+	mails: number,
+	from: string | null,
+	to: string | null,
+	subject: string,
+	withoutFile: number,
+	fetched: number,
+	left: number,
+};
+
+export type MoneySenderInput = {
+	address: string,
+	on: boolean,
+	back: MoneyBack,
+};
+
+export type MoneySenderState = "new" | "on" | "off";
+
 export type MoneyShare = {
 	category: string,
 	amount: number,
@@ -471,4 +505,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "c64c64f48820";
+export const CONTRACT = "1181ce861f0b";

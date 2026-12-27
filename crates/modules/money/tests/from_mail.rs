@@ -730,3 +730,73 @@ fn it_is_not_busy_once_nothing_can_go_on() {
     w.until("three to wait", || giver.asked("file").len() == 3);
     w.until("not busy", || mail(&w)["busy"].is_null());
 }
+
+#[test]
+fn a_shorter_time_stops_wanting_the_older_ones_and_undo_brings_them_back() {
+    let (w, giver) = world();
+    let contents: Vec<String> = (0..7)
+        .map(|n| statement("2026-10", &n.to_string()))
+        .collect();
+    for (n, id) in ["o1", "o2", "o3", "o4", "o5", "r1", "r2"]
+        .into_iter()
+        .enumerate()
+    {
+        let days = if n < 5 {
+            300 - i64::try_from(n).unwrap()
+        } else {
+            40 - i64::try_from(n).unwrap()
+        };
+        giver.mail(id, days, &[("northway.pdf", &contents[n])]);
+    }
+    found(&w);
+    w.reader.hold.store(true, Ordering::SeqCst);
+    turn(&w, true, "all");
+    w.until("three to wait", || mail(&w)["senders"][0]["fetched"] == 3);
+    let shorter = turn(&w, true, "three");
+    w.reader.hold.store(false, Ordering::SeqCst);
+    w.until("the recent ones", || from_mail(&w) == 5);
+    quiet(&w);
+    let asked: Vec<String> = giver
+        .asked("file")
+        .iter()
+        .map(|f| f["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(asked, ["o1", "o2", "o3", "r1", "r2"]);
+    w.undo(&shorter).unwrap();
+    w.until("the older ones", || from_mail(&w) == 7);
+}
+
+#[test]
+fn what_is_asked_of_it_is_done_at_once_and_it_stops_at_once() {
+    let (w, giver) = world();
+    let soon = |what: &str, done: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        w.until(what, done);
+        assert!(start.elapsed() < Duration::from_millis(1500), "{what}");
+    };
+    thread::sleep(Duration::from_millis(300));
+    allow(&w, true);
+    soon("the search once on", &|| giver.asked("senders").len() == 1);
+    quiet_search(&w);
+    thread::sleep(Duration::from_millis(300));
+    w.act("mail_find", Value::Null);
+    soon("the search asked for", &|| {
+        giver.asked("senders").len() == 2
+    });
+    quiet_search(&w);
+    let start = Instant::now();
+    w.call(
+        "module_set_enabled",
+        json!({"id": "money", "enabled": false}),
+    )
+    .unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+fn quiet_search(w: &World) {
+    w.until("the search over", || mail(w)["busy"].is_null());
+}

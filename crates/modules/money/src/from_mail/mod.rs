@@ -149,8 +149,11 @@ pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppEr
             })?;
             store.set_meta(&name, &n.to_string())?;
             store.put_sender(after.clone())?;
-            if !input.on {
-                store.drop_wanted(&before.address)?;
+            if input.on {
+                // What is older than the new start is wanted no more.
+                store.drop_wanted(&before.address, fetch::since(&after, now))?;
+            } else {
+                store.drop_wanted(&before.address, i64::MAX)?;
             }
             store.token(n)
         })?;
