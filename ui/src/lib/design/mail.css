@@ -2673,9 +2673,24 @@ body.is-phone .fmail .draft .field:focus-visible:not([aria-invalid="true"]) {
 }
 /* Writing is beside the search field: nothing floats over a row. */
 .fmail.phone .f-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 4px;
+  background: var(--page);
+}
+.fmail.phone .f-topbar::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 14px;
+  background: linear-gradient(to bottom, var(--page), transparent);
+  pointer-events: none;
+}
+.fmail.phone .f-list {
+  scroll-padding-top: 68px;
 }
 .fmail.phone .f-pill-search {
   flex: 1;
