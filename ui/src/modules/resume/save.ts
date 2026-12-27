@@ -2,11 +2,8 @@
 import { isTauri } from '@tauri-apps/api/core';
 import type { ResumeFile } from './types';
 
-/**
- * The Mac app's window drops downloads, and Resume has no action that saves on the Mac, so there
- * is no way to save from it yet.
- */
-export const canSave = () => !!window.TalariaAndroid?.saveStart || !isTauri();
+/** The Mac app's window drops downloads, so there the Mac itself saves it to Documents. */
+export const savesOnMac = () => !window.TalariaAndroid?.saveStart && isTauri();
 
 /** How much of the file Android is handed at once; a multiple of four keeps base64 whole. */
 const PIECE = 262_144;

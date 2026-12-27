@@ -132,6 +132,7 @@ export const acts = {
     act('tailor', { company, title, posting }),
   makeAgain: (id: string) => act('make_again', { id }),
   pageRemove: (id: string) => act('page_remove', { id }),
+  pageSave: (id: string) => act('page_save', { id }),
   lineSave: (id: string, line: string, text: string) => act('line_save', { id, line, text }),
   lineRemove: (id: string, line: string) => act('line_remove', { id, line }),
   lineUse: (id: string, line: string, instead: string | null) =>

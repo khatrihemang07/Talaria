@@ -9,7 +9,7 @@
   import { changer } from './change.svelte';
   import Drawing from './Drawing.svelte';
   import Rich from './Rich.svelte';
-  import { canSave, savePdf } from './save';
+  import { savePdf } from './save';
   import State from './State.svelte';
   import { MET } from './words';
 
@@ -150,9 +150,6 @@
       {/if}
       {#if saving === 'busy'}
         <p class="sub" role="status"><span class="spin" aria-hidden="true"></span> Saving the PDF</p>
-      {/if}
-      {#if page.state === 'ready' && !canSave()}
-        <p class="sub">The Mac app cannot save the PDF yet. Open Talaria in a browser to save it.</p>
       {/if}
 
       {#if page.wants.length}

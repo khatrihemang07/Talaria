@@ -342,6 +342,7 @@ export type ResumeActs = {
 	tailor: { input: ResumeTailorInput };
 	make_again: { input: ResumeIdInput };
 	page_remove: { input: ResumeIdInput };
+	page_save: { input: ResumeIdInput };
 	line_save: { input: ResumeLineInput };
 	line_remove: { input: ResumeLineIdInput };
 	line_use: { input: ResumeSwapInput };
@@ -351,4 +352,4 @@ export type ResumeActs = {
 	gap_dismiss: { input: ResumeIdInput };
 };
 
-export const CONTRACT = "63a257082919";
+export const CONTRACT = "d8cab10b4bce";

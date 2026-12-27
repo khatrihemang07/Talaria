@@ -1,7 +1,8 @@
 //! What was made, as the paper draws it.
 
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use talaria_core::{AppError, ErrorCode};
 
@@ -153,4 +154,31 @@ pub(crate) fn keep(run: &Run, id: &str, page: Option<&Page>) -> Result<(), AppEr
     fs::write(&path, pdf(page)?).map_err(failed)?;
     private(&path);
     Ok(())
+}
+
+/// Writes a new PDF named after `title`, never over a file that is there. Gives the name used.
+pub(crate) fn save(folder: &Path, title: &str, bytes: &[u8]) -> io::Result<String> {
+    fs::create_dir_all(folder)?;
+    let title = title.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let title = if title.is_empty() { "Resume" } else { title };
+    for number in 1..1000 {
+        let name = if number == 1 {
+            format!("{title}.pdf")
+        } else {
+            format!("{title} {number}.pdf")
+        };
+        let path = folder.join(&name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(bytes) {
+                    let _ = fs::remove_file(&path);
+                    return Err(e);
+                }
+                return Ok(name);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
 }

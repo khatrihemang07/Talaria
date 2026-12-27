@@ -43,6 +43,7 @@ pub const ACTS: &[(&str, &str)] = &[
     ("tailor", "ResumeTailorInput"),
     ("make_again", "ResumeIdInput"),
     ("page_remove", "ResumeIdInput"),
+    ("page_save", "ResumeIdInput"),
     ("line_save", "ResumeLineInput"),
     ("line_remove", "ResumeLineIdInput"),
     ("line_use", "ResumeSwapInput"),

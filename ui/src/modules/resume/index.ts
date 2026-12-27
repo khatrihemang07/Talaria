@@ -34,7 +34,7 @@ import NewEntry from './NewEntry.svelte';
 import PageBody from './PageBody.svelte';
 import ResumeSettings from './ResumeSettings.svelte';
 import Summary from './Summary.svelte';
-import { canSave } from './save';
+import { savesOnMac } from './save';
 import Tailor from './Tailor.svelte';
 import Telling from './Telling.svelte';
 import {
@@ -223,6 +223,11 @@ const saveAction = (id: string, { drafts }: ItemContext): Action => ({
   label: 'Save PDF',
   style: 'primary',
   main: true,
+  ...(savesOnMac() ? { stays: true, act: () => acts.pageSave(id) } : saveHere(id, drafts)),
+});
+
+/** The page's body fetches the file, as that takes a moment. */
+const saveHere = (id: string, drafts: ItemContext['drafts']): Pick<Action, 'run'> => ({
   run: () => {
     if (drafts.get(saveKey(id)) !== 'busy') drafts.set(saveKey(id), 'asked');
   },
@@ -253,9 +258,7 @@ function page(data: ResumeData, id: string, context: ItemContext): ItemView {
   else if (full?.state === 'failed')
     actions = [again('Try again', true), { label: 'Done', close: true }];
   else if (full) {
-    actions = canSave()
-      ? [saveAction(id, context), again('Make again', false)]
-      : [{ ...again('Make again', false) }, done];
+    actions = [saveAction(id, context), again('Make again', false)];
   }
   return {
     title,
@@ -266,9 +269,7 @@ function page(data: ResumeData, id: string, context: ItemContext): ItemView {
     commands:
       full?.state === 'ready'
         ? [
-            ...(canSave()
-              ? [{ label: 'Save PDF', icon: 'clip' as const, action: saveAction(id, context) }]
-              : []),
+            { label: 'Save PDF', icon: 'clip', action: saveAction(id, context) },
             { label: 'Make again', icon: 'activity', action: again('Make again', false) },
             {
               label: 'Remove resume',

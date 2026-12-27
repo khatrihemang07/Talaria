@@ -748,6 +748,26 @@ fn page_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     ))
 }
 
+/// Puts the PDF into the user's own documents. A taken name gets a number.
+fn page_save(run: &Run, id: &str) -> Result<Change, AppError> {
+    let page = run.db(|db| db.get::<Page>(id))?;
+    let bytes = sheet::pdf(&page)?;
+    let folder = if run.setup.invented {
+        run.ctx.data_dir().join("Documents")
+    } else {
+        run.setup.home.join("Documents").join("Talaria")
+    };
+    let name = sheet::save(&folder, &sheet::title(&page), &bytes)
+        .map_err(|e| AppError::io("The PDF could not be saved.", e))?;
+    Ok(change(
+        format!("Saved to Documents/Talaria as {name}."),
+        "Resume saved",
+        about(&page),
+        None,
+        None,
+    ))
+}
+
 fn gap_dismiss(run: &Run, id: &str) -> Result<Change, AppError> {
     let ((), token) = changing(run, |changes| {
         views::gap(changes.db, id)?
@@ -813,6 +833,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, input: Value) -> Result<Change, Ap
         "tailor" => tailor(run, read(input)?),
         "make_again" => make_again(run, &id(input)?),
         "page_remove" => page_remove(run, &id(input)?),
+        "page_save" => page_save(run, &id(input)?),
         "line_save" => {
             let input: ResumeLineInput = read(input)?;
             edit::line_save(run, &input.id, &input.line, &input.text)

@@ -58,6 +58,14 @@ fn a_general_resume_is_made_and_kept_as_a_pdf() {
         .decode(file["data"].as_str().unwrap())
         .unwrap();
     assert!(data.starts_with(b"%PDF"));
+    // Saved beside the user's own files, and never over one of them.
+    let saved = world.dir.path().join("home/Documents/Talaria");
+    let first = world.id_act("page_save", &id);
+    let name = "Sam Carter - Software Engineer.pdf";
+    assert_eq!(first["message"], format!("Saved to Documents/Talaria as {name}."));
+    world.id_act("page_save", &id);
+    assert_eq!(std::fs::read(saved.join(name)).unwrap(), data);
+    assert!(saved.join("Sam Carter - Software Engineer 2.pdf").exists());
     let kept = find(world.dir.path(), &format!("{id}.pdf")).unwrap();
     assert!(kept.parent().unwrap().ends_with("pages"));
     let made = world.recorded("Resume made");
