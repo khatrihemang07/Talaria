@@ -230,7 +230,8 @@ fn what_the_mail_does_not_hold_is_dropped() {
         shown["facts"],
         json!([["Amount", "₹1,240"], ["Due", "5 Jan 2027"]])
     );
-    assert_eq!(shown["need"]["say"], "Your dues");
+    // Never the subject as what is asked.
+    assert_eq!(shown["need"]["say"], "To pay");
     assert!(shown["need"]["by"].is_null());
 }
 
@@ -376,7 +377,7 @@ fn words_the_reader_cannot_see_are_not_given() {
 
 #[test]
 fn a_code_a_correction_a_rule_and_then_ai() {
-    let debit = "Rs 500.00 was debited from account XX1234 on 26-12-2026.";
+    let debit = "Rs 500.00 was debited from account XX1234 at Riverside Books on 26-12-2026.";
     let world = read(
         vec![
             mail(1, BANK, "Alert 1", debit),
@@ -490,7 +491,7 @@ fn with_reading_off_nothing_is_asked() {
     world.act("sorting_on", Value::Null);
     thread::sleep(Duration::from_millis(200));
     assert!(asked(&world).is_empty());
-    let item = world.query("inbox", Value::Null)["unsure"][0].clone();
+    let item = world.query("inbox", Value::Null)["unreadYet"][0].clone();
     assert_eq!(item["headline"], "One");
     assert_eq!(item["detail"], "First.");
     world.quit();
@@ -584,7 +585,7 @@ fn an_orders_four_mails_are_one_thing() {
         vec![order(
             1,
             400,
-            "Order placed",
+            "Ordered: \"Seed Tray\"",
             "Your order LL-77031 has been placed.",
         )],
         say_of(Vec::new()),
@@ -592,17 +593,22 @@ fn an_orders_four_mails_are_one_thing() {
     settled(&world);
     assert_eq!(record(&world, "t1")["place"], "shopping/arriving");
     for (n, ago, subject, text) in [
-        (2, 300, "Shipped", "Your order #LL-77031 has been shipped."),
+        (
+            2,
+            300,
+            "Shipped: \"Seed Tray\"",
+            "Your order #LL-77031 has been shipped.",
+        ),
         (
             3,
             200,
-            "Out for delivery",
+            "Out for delivery: \"Seed Tray\"",
             "Order LL-77031 is out for delivery today.",
         ),
         (
             4,
             100,
-            "Delivered",
+            "Delivered: \"Seed Tray\"",
             "Your order LL-77031 has been delivered.",
         ),
     ] {

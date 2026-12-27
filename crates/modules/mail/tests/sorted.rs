@@ -78,8 +78,12 @@ fn needs(world: &World) -> Vec<String> {
     ids(&world.query("inbox", Value::Null)["needs"])
 }
 
+/// What lies in no folder: unsure, or not read yet.
 fn unsure(world: &World) -> Vec<String> {
-    ids(&world.query("inbox", Value::Null)["unsure"])
+    let inbox = world.query("inbox", Value::Null);
+    let mut found = ids(&inbox["unreadYet"]);
+    found.extend(ids(&inbox["unsure"]));
+    found
 }
 
 fn record(world: &World, id: &str) -> Value {

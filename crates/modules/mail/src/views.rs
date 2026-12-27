@@ -14,7 +14,7 @@ use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, codes, compose, files, html, marks, parse, send, shelf};
+use crate::{ai, codes, compose, files, html, icons, marks, parse, send, shelf};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -30,6 +30,45 @@ pub(crate) fn name_of(person: &MailPerson) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(&person.name)
     }
+}
+
+/// What a sender with no name is called: by its domain, `Quill Bank` for `quill.bank.in`.
+/// Nothing for an address anyone can have.
+pub(crate) fn company_of(address: &str) -> Option<String> {
+    let domain = address.rsplit_once('@')?.1.to_lowercase();
+    if icons::free(&domain) {
+        return None;
+    }
+    let mut labels: Vec<&str> = domain.split('.').filter(|l| !l.is_empty()).collect();
+    labels.pop();
+    if labels.len() > 1 && ["co", "com", "net", "org", "gov", "ac", "edu"].contains(labels.last()?)
+    {
+        labels.pop();
+    }
+    let last = labels.pop()?;
+    let words = match labels.pop() {
+        Some(before) if last == "bank" => vec![before, last],
+        _ => vec![last],
+    };
+    let titled = words.iter().map(|w| {
+        let mut chars = w.chars();
+        let first = chars.next().map(|c| c.to_ascii_uppercase());
+        format!(
+            "{}{}",
+            first.into_iter().collect::<String>(),
+            chars.as_str()
+        )
+    });
+    Some(titled.collect::<Vec<_>>().join(" "))
+}
+
+/// A sender as a row names them: by name, else by company, never by part of an address.
+pub(crate) fn called(person: &MailPerson) -> String {
+    Some(&person.name)
+        .filter(|n| !n.is_empty())
+        .cloned()
+        .or_else(|| company_of(&person.address))
+        .unwrap_or_else(|| name_of(person).into_owned())
 }
 
 /// People as the interface is given them.
@@ -124,7 +163,7 @@ pub(crate) fn who(letters: &[Letter], me: &str) -> String {
             "",
         );
     }
-    people.iter().map(name_of).collect::<Vec<_>>().join(", ")
+    people.iter().map(called).collect::<Vec<_>>().join(", ")
 }
 
 /// A sender and a subject, as Activity names a conversation.

@@ -187,7 +187,11 @@ fn a_bill_and_its_payment_are_one_thing_however_they_are_read() {
 #[test]
 fn needs_pass_with_time_and_bills_stay_until_long_past() {
     let ago = |days: i64| days * 24 * 60;
-    let at = |n: u32, days: i64| mail(n, BANK, "Note", "Hello.").ago(ago(days));
+    // A sort of its own each, so that none stands for another.
+    let sorts = [
+        "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
+    ];
+    let at = |n: u32, days: i64| mail(n, BANK, sorts[n as usize - 1], "Hello.").ago(ago(days));
     let world = ruled(vec![
         at(1, 6),
         at(2, 8),
@@ -210,7 +214,7 @@ fn needs_pass_with_time_and_bills_stay_until_long_past() {
     place("t5", "accounts/signins", "news", None);
     place("t6", "accounts/signins", "money", None);
     // A bill stays past its day, but not one more than 45 days past.
-    place("t7", "banking/to-pay", "money", Some("2026-12-01"));
+    place("t7", "banking/to-pay", "money", Some("2026-12-20"));
     place("t8", "banking/to-pay", "money", Some("2026-11-01"));
     let mut left: Vec<String> = world.query("inbox", Value::Null)["needs"]
         .as_array()

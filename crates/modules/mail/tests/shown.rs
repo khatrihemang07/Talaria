@@ -185,7 +185,10 @@ fn a_thing_carries_its_facts_and_the_days_its_steps_were_reached() {
         .ago(day),
     ]);
     world.act("sorting_on", Value::Null);
-    until(|| (world.query("overview", Value::Null)["sorting"]["left"] == 0).then_some(()));
+    until(|| {
+        let folder = world.query("folder", json!({"id": "shopping"}));
+        (folder["sections"][0]["items"][0]["count"] == 2).then_some(())
+    });
     let folder = world.query("folder", json!({"id": "shopping"}));
     let shown = folder["sections"][0]["items"][0].clone();
     assert_eq!(shown["steps"][0]["at"], "2026-12-23", "{shown}");

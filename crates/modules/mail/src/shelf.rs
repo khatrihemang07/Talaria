@@ -19,6 +19,8 @@ use crate::service::Letter;
 use crate::store::{Kind, Phase};
 use crate::{icons, place, read, record, store, talk, views};
 
+mod digest;
+
 const SECTION: usize = 100;
 const UNSURE: usize = 200;
 const FOUND: usize = 100;
@@ -31,7 +33,9 @@ const NEWS: i64 = 7;
 /// Days after which a person or a task that named no day no longer does.
 const UNDATED: i64 = 21;
 /// Days past its day after which a bill is no longer chased.
-const OWED: i64 = 45;
+const OWED: i64 = 7;
+/// And one a newer mail calls overdue.
+const OVERDUE: i64 = 45;
 
 #[derive(Debug, Clone)]
 struct Thing {
@@ -59,6 +63,8 @@ struct Shelf<'a> {
     ignored: Vec<String>,
     /// What was asked when a conversation was archived, by conversation.
     seen: HashMap<String, String>,
+    /// Conversations whose need a newer one of the same sort stands for.
+    older: HashSet<String>,
 }
 
 /// One row: a thing and its conversations, or one conversation.
@@ -174,7 +180,7 @@ impl<'a> Shelf<'a> {
                 .into_iter()
                 .map(|r| (r.thread.clone(), r))
                 .collect();
-            Ok(Shelf {
+            let mut shelf = Shelf {
                 run,
                 sorted: record::sorting(db, &address)?,
                 folders: folders::all(db, &address)?,
@@ -186,7 +192,10 @@ impl<'a> Shelf<'a> {
                 failed,
                 today: today.clone(),
                 address: address.clone(),
-            })
+                older: HashSet::new(),
+            };
+            shelf.older = shelf.superseded();
+            Ok(shelf)
         })
     }
 
@@ -273,12 +282,51 @@ impl<'a> Shelf<'a> {
             && !record.dropped
             && !record.trashed
             && !self.passed(record, need)
+            && !self.older.contains(&record.thread)
             && self
                 .seen
                 .get(&record.thread)
                 .is_none_or(|s| *s != record::text(need))
             && !self.is_ignored(record))
         .then_some(need)
+    }
+
+    /// Whether every held mail of a conversation has been read by the user.
+    fn opened(&self, thread: &str) -> bool {
+        self.held
+            .get(thread)
+            .is_some_and(|l| !l.iter().any(|l| l.has("UNREAD")))
+    }
+
+    /// Of several needs of one sort of mail from one sender, all but the newest. Bills, orders
+    /// and applications are each their own.
+    fn superseded(&self) -> HashSet<String> {
+        let mut newest: HashMap<(&str, &str), &Record> = HashMap::new();
+        let mut older = HashSet::new();
+        for r in self.records.values() {
+            // What has a day of its own, such as a bill or a test, stands for itself.
+            let dated = r.need.as_ref().is_some_and(|n| n.by.is_some());
+            let own = dated
+                || r.thing.is_some()
+                || r.section.as_deref().is_some_and(|s| {
+                    ["banking/to-pay", "jobs/applications"].contains(&s)
+                        || s.starts_with("shopping/")
+                });
+            if own || r.need.is_none() || r.sender.is_empty() || r.sort.is_empty() {
+                continue;
+            }
+            let sort = (r.sender.as_str(), r.sort.as_str());
+            let Some(other) = newest.insert(sort, r) else {
+                continue;
+            };
+            if (other.at, &other.thread) > (r.at, &r.thread) {
+                newest.insert(sort, other);
+                older.insert(r.thread.clone());
+            } else {
+                older.insert(other.thread.clone());
+            }
+        }
+        older
     }
 
     /// Whether the time of a need is over.
@@ -297,7 +345,16 @@ impl<'a> Shelf<'a> {
             && !signin
             && (section == Some("banking/to-pay") || by.is_some() || failed);
         if bill {
-            return by.is_some_and(|by| today - by > OWED);
+            let chased = if said.contains("overdue") {
+                OVERDUE
+            } else {
+                OWED
+            };
+            return by.is_some_and(|by| today - by > chased);
+        }
+        // News that was opened, or read in Gmail, is known.
+        if need.why == "news" && !signin && self.opened(&record.thread) {
+            return true;
         }
         if by.is_some_and(|by| by < today) {
             return true;
@@ -358,10 +415,12 @@ impl<'a> Shelf<'a> {
             record.map(|r| &r.headline),
             letters.first().map(|l| &l.head.subject),
         );
-        let detail = said(
-            record.map(|r| &r.detail),
-            letters.last().map(|l| &l.head.snippet),
-        );
+        // Under a line that was recorded stands what was recorded, never the start of the mail.
+        let line = record.filter(|r| !r.headline.is_empty());
+        let detail = match line {
+            Some(r) => said(Some(&r.detail), None),
+            None => said(None, letters.last().map(|l| &l.head.snippet)),
+        };
         let who = record.map(|r| r.who.clone()).filter(|w| !w.is_empty());
         let who = who.unwrap_or_else(|| views::who(letters, &self.address));
         let domain = place::sort_of(letters, &self.address)
@@ -646,10 +705,7 @@ impl<'a> Shelf<'a> {
             hidden: folder.hidden,
             count: count(all.len()),
             fresh: self.fresh(&all),
-            line: all
-                .first()
-                .map(|u| self.item(u).headline)
-                .unwrap_or_default(),
+            line: digest::line(self, &folder.id, &all),
             senders,
             sections,
         }
@@ -784,14 +840,27 @@ pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
     let shelf = Shelf::load(run)?;
     let units = shelf.units(true);
     let needs = shelf.needs(&units);
-    let unsure: Vec<&Unit> = units
+    // Not read yet is not unsure.
+    let read = |u: &Unit| {
+        let record = shelf.record(shelf.lead(u));
+        !shelf.sorted || record.is_some_and(|r| !r.mail.is_empty())
+    };
+    let loose: Vec<&Unit> = units
         .iter()
         .filter(|u| {
             shelf.any(u, "INBOX") && u.section.is_none() && !needs.iter().any(|n| n.id() == u.id())
         })
         .collect();
+    let (unsure, waiting): (Vec<&Unit>, Vec<&Unit>) = loose.into_iter().partition(|u| read(u));
     let (unsure, more) = shelf.items(&unsure, UNSURE);
+    let lately: Vec<&Unit> = waiting
+        .iter()
+        .copied()
+        .filter(|u| run.now() - u.at <= 2 * WEEK / 7)
+        .collect();
     Ok(MailInbox {
+        waiting: count(waiting.len()),
+        unread_yet: shelf.items(&lately, 20).0,
         needs: needs.iter().map(|u| shelf.item(u)).collect(),
         unsure,
         more,

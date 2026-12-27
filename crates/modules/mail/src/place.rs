@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use talaria_core::AppError;
 
+use crate::dates::Date;
 use crate::record::{Application, Need, Record};
 use crate::run::Run;
 use crate::service::Letter;
@@ -67,6 +68,10 @@ pub(crate) struct Reading {
     pub questions: Vec<String>,
     /// Of a payment: `out` or `in`; empty when it cannot be told.
     pub direction: String,
+    /// A rule's, without the whole of the line: AI still has to say it.
+    pub partial: bool,
+    /// Kept as it is, and still to be read.
+    pub unfinished: bool,
     pub source: Source,
     /// Of the instructions it was read with.
     pub version: u32,
@@ -244,7 +249,11 @@ fn keep(
         (named, "ai".into())
     };
     new.at = at;
-    new.mail.clone_from(&read.id);
+    new.mail = if reading.unfinished {
+        String::new()
+    } else {
+        read.id.clone()
+    };
     new.version = reading.version;
     new.headline = reading.headline;
     new.detail = reading.detail;
@@ -261,7 +270,24 @@ fn keep(
         .section
         .as_deref()
         .is_some_and(|s| folders.iter().any(|f| f.id == s && f.form == "offer"));
-    let need = reading.need.filter(|_| !offer);
+    // A parcel is news when it arrives today or tomorrow, and an order that was placed is none.
+    let shop = new
+        .section
+        .as_deref()
+        .is_some_and(|s| s.starts_with("shopping/"));
+    let soon = |day: &str| {
+        let day = day.get(..10).and_then(Date::parse).map(Date::days);
+        let came = Date::parse(&local(at)).map(Date::days);
+        day.zip(came)
+            .is_some_and(|(d, c)| (0..=1).contains(&(d - c)))
+    };
+    let early = |need: &Need| {
+        shop && need.why == "news"
+            && new.state != "out for delivery"
+            && !need.by.as_deref().is_some_and(soon)
+            && !soon(&new.moment)
+    };
+    let need = reading.need.filter(|n| !offer && !early(n));
     // Done or dropped comes back only when a newer mail asks for something else.
     let asks_anew = at > old.at && need.is_some() && need != old.need;
     if asks_anew {

@@ -44,10 +44,96 @@ pub(crate) fn amount(text: &str) -> Option<(usize, String)> {
             .take_while(|&c| c.is_ascii_digit() || c == ',' || c == '.')
             .collect();
         let number = number.trim_end_matches(['.', ',']);
-        number
-            .starts_with(|c: char| c.is_ascii_digit())
-            .then(|| (at, format!("₹{number}")))
+        number.starts_with(|c: char| c.is_ascii_digit()).then(|| {
+            (
+                at,
+                format!("₹{}", number.strip_suffix(".00").unwrap_or(number)),
+            )
+        })
     })
+}
+
+/// A text with its amounts in rupees as they are shown: `₹2,480`, paise only where there are any.
+pub(crate) fn rupees(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((at, shown)) = amount(rest) {
+        // Where the number that was read ends.
+        let digits = &shown['₹'.len_utf8()..];
+        let Some(found) = rest[at..].find(digits) else {
+            break;
+        };
+        let mut end = at + found + digits.len();
+        if rest[end..].starts_with(".00") {
+            end += 3;
+        }
+        out.push_str(&rest[..at]);
+        out.push_str(&shown);
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A name written all in capitals, as a name is.
+fn titled(name: &str) -> String {
+    if name.chars().any(char::is_lowercase) {
+        return name.into();
+    }
+    name.split_whitespace()
+        .map(|w| {
+            let mut chars = w.chars();
+            let first: String = chars.next().into_iter().collect();
+            format!("{first}{}", chars.as_str().to_lowercase())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Who was paid, or who paid: after `Info:`, or after `at`, `to` or `from` in the sentence.
+fn merchant(text: &str, sentence: &str, went: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let info = lower.find("info:").and_then(|at| {
+        let line = text[at + 5..].lines().next()?;
+        let line = line.split(". ").next()?.trim_end_matches('.');
+        line.split(['-', '/', '*'])
+            .map(str::trim)
+            .rfind(|p| {
+                p.chars().filter(|c| c.is_alphabetic()).count() >= 3
+                    && !["UPI", "IMPS", "NEFT", "POS"].contains(p)
+            })
+            .map(String::from)
+    });
+    let marks: &[&str] = match went {
+        "credited" => &[" from "],
+        _ => &[" at ", " to ", " towards "],
+    };
+    let after = || {
+        let lower = sentence.to_ascii_lowercase();
+        marks.iter().find_map(|mark| {
+            lower.match_indices(mark).find_map(|(at, _)| {
+                let rest = &sentence[at + mark.len()..];
+                let words: Vec<&str> = rest
+                    .split_whitespace()
+                    .take_while(|w| {
+                        !["on", "via", "using", "by", "is", "was", "from", "at"]
+                            .contains(&w.to_ascii_lowercase().as_str())
+                    })
+                    .take(5)
+                    .collect();
+                let name = words.join(" ");
+                let name = name.split([',', '.', ';', '(']).next()?.trim();
+                let first = name.split_whitespace().next()?.to_ascii_lowercase();
+                let other = [
+                    "your", "a", "an", "the", "account", "card", "a/c", "you", "our",
+                ];
+                (name.starts_with(char::is_uppercase) && !other.contains(&first.as_str()))
+                    .then(|| name.to_string())
+            })
+        })
+    };
+    info.or_else(after)
+        .map(|name| titled(&name).chars().take(60).collect())
 }
 
 /// The last four digits of a masked account or card: `XX1234`, `**** 1234`, `ending 1234`.
@@ -61,6 +147,12 @@ pub(crate) fn last_four(text: &str) -> Option<String> {
             (digits.len() >= 4).then(|| digits[digits.len() - 4..].to_string())
         })
     })
+}
+
+/// The four digits a `Card` fact names.
+pub(crate) fn last_four_of(value: &str) -> Option<String> {
+    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
+    (digits.len() == 4).then_some(digits)
 }
 
 fn part(text: &str, pieces: &[&str]) -> bool {
@@ -143,12 +235,22 @@ fn date_after(text: &str, labels: &[&str], day: Date) -> Option<(Date, String)> 
     })
 }
 
-fn bill_thing(mail: &Mail, four: &str, due: Option<Date>, state: &str) -> ThingKey {
+fn bill_thing(
+    mail: &Mail,
+    four: Option<&str>,
+    amount: &str,
+    due: Option<Date>,
+    state: &str,
+) -> ThingKey {
     let month = due.map_or_else(String::new, |d| format!(":{}", &d.iso()[..7]));
+    let by = four.map_or_else(|| amount.replace(',', ""), String::from);
     ThingKey {
         kind: "bill".into(),
-        key: format!("{}:{four}{month}", mail.domain),
-        title: format!("Bill ending {four}"),
+        key: format!("{}:{by}{month}", mail.domain),
+        title: four.map_or_else(
+            || format!("Bill of {amount}"),
+            |f| format!("Bill ending {f}"),
+        ),
         steps: ["Due", "Paid"]
             .iter()
             .map(|name| Step {
@@ -195,7 +297,7 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         let mut reading = rule("banking/statements", format!("{amount} bill paid"), facts);
         reading.state = "paid".into();
         reading.direction = "out".into();
-        reading.thing = four.map(|four| bill_thing(mail, &four, None, "paid"));
+        reading.thing = Some(bill_thing(mail, four.as_deref(), &amount, None, "paid"));
         return Some(reading);
     }
     // A bill that is due: the whole of it, and its day.
@@ -246,7 +348,7 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
             say: format!("Due {}", day.short()),
             by: Some(day.iso()),
         });
-        reading.thing = four.map(|four| bill_thing(mail, &four, Some(day), "due"));
+        reading.thing = Some(bill_thing(mail, four.as_deref(), &total, Some(day), "due"));
         return Some(reading);
     }
     // A standing instruction that is to run.
@@ -282,7 +384,9 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         let (day, written) = date_after(text, &labels, mail.day)?;
         let headline = format!("Auto pay {amount} on {}", day.short());
         let facts = vec![("Amount", amount), ("Date", written)];
-        return Some(rule("banking/payments", headline, facts));
+        let mut reading = rule("banking/payments", headline, facts);
+        reading.partial = true;
+        return Some(reading);
     }
     // A charge or a credit of an account or card that is named.
     lines().find_map(|s| {
@@ -311,10 +415,30 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         if let Some(found) = dates::found(s, mail.day).into_iter().next() {
             facts.push(("Date", s[found.at].to_string()));
         }
-        let mut reading = rule("banking/payments", format!("{amount} {went}"), facts);
+        // Who was paid makes the line whole.
+        let who = merchant(text, s, went);
+        let partial = who.is_none();
+        let headline = who.unwrap_or_else(|| format!("{amount} {went}"));
+        let mut reading = rule("banking/payments", headline, facts);
+        reading.partial = partial;
         reading.direction = if went == "credited" { "in" } else { "out" }.into();
         Some(reading)
     })
+}
+
+/// A number without the words a layout ran into it: `…-1237141Track`.
+fn whole_number(number: &str) -> &str {
+    let joined = number.rsplit_once('-').and_then(|(before, last)| {
+        let digits = last.chars().take_while(char::is_ascii_digit).count();
+        (digits > 0 && digits < last.len()).then(|| &number[..before.len() + 1 + digits])
+    });
+    let number = joined.unwrap_or(number);
+    let tracked = number.len() > 5 && number.to_ascii_lowercase().ends_with("track");
+    if tracked {
+        &number[..number.len() - 5]
+    } else {
+        number
+    }
 }
 
 /// The one order a mail is about: a number after `order`.
@@ -336,7 +460,7 @@ fn order_number(text: &str) -> Option<String> {
             .chars()
             .take_while(|&c| c.is_ascii_alphanumeric() || c == '-')
             .collect();
-        let number = number.trim_end_matches('-');
+        let number = whole_number(number.trim_end_matches('-'));
         let digits = number.chars().filter(char::is_ascii_digit).count();
         if number.len() >= 5 && digits >= 4 && !found.iter().any(|f| f == number) {
             found.push(number.into());
@@ -405,15 +529,40 @@ fn event(text: &str) -> Option<Event> {
     }
 }
 
+/// What a shop's subject says happened, and to what: `Delivered: "Glass Jars..."`.
+fn product(subject: &str) -> Option<(Event, String)> {
+    let (first, rest) = subject.split_once(':')?;
+    let what = match first.trim().to_lowercase().as_str() {
+        "ordered" => Event::Placed,
+        "shipped" | "dispatched" => Event::Shipped,
+        "out for delivery" => Event::Out,
+        "delivered" => Event::Delivered,
+        _ => return None,
+    };
+    let rest = rest.trim().strip_prefix(['"', '“', '‘', '\''])?;
+    let name = rest.split(['"', '”']).next()?;
+    let name = name
+        .trim_end_matches(['\'', '’'])
+        .trim_end_matches("...")
+        .trim_end_matches('…')
+        .trim();
+    (!name.is_empty()).then(|| (what, name.chars().take(60).collect()))
+}
+
 fn order(mail: &Mail, text: &str) -> Option<Reading> {
     let number = order_number(text)?;
-    let what = event(mail.subject).or_else(|| {
-        text.lines()
-            .skip(1)
-            .flat_map(sentences)
-            .filter(|s| s.to_lowercase().contains("order"))
-            .find_map(event)
-    })?;
+    let named = product(mail.subject);
+    let what = named
+        .as_ref()
+        .map(|n| n.0)
+        .or_else(|| event(mail.subject))
+        .or_else(|| {
+            text.lines()
+                .skip(1)
+                .flat_map(sentences)
+                .filter(|s| s.to_lowercase().contains("order"))
+                .find_map(event)
+        })?;
     let (section, state, headline, reached) = match what {
         Event::Placed => ("shopping/arriving", "ordered", "Order placed", 1),
         Event::Shipped => ("shopping/arriving", "shipped", "Order shipped", 2),
@@ -425,7 +574,19 @@ fn order(mail: &Mail, text: &str) -> Option<Reading> {
     if let Some((_, amount)) = amount(text) {
         facts.push(("Amount", amount));
     }
-    let mut reading = rule(section, headline.into(), facts);
+    let line = named.as_ref().map(|(_, product)| {
+        let happened = match what {
+            Event::Placed => "ordered",
+            Event::Shipped => "shipped",
+            Event::Out => "arrives today",
+            Event::Delivered => "delivered",
+            Event::Refunded => "refunded",
+        };
+        format!("{product} {happened}")
+    });
+    let partial = line.is_none();
+    let mut reading = rule(section, line.unwrap_or_else(|| headline.into()), facts);
+    reading.partial = partial;
     reading.state = state.into();
     reading.thing = Some(ThingKey {
         kind: "order".into(),
@@ -482,6 +643,7 @@ pub(crate) fn read(mail: &Mail) -> Option<Reading> {
         vec![("Amount", amount)],
     );
     reading.state = "refunded".into();
+    reading.partial = true;
     Some(reading)
 }
 

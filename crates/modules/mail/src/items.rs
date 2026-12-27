@@ -141,7 +141,12 @@ pub(crate) struct MailOverview {
 }
 
 #[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct MailInbox {
+    /// Conversations still to be read.
+    pub waiting: u32,
+    /// The newest 20 of them that came in the last two days.
+    pub unread_yet: Vec<MailItem>,
     /// What was not sent first, then soonest first.
     pub needs: Vec<MailItem>,
     /// What nobody could place, newest first. Before sorting is on: the whole inbox.

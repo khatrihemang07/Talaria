@@ -33,7 +33,8 @@ fn a_full_mailbox_is_read_in_under_a_tenth_of_a_second() {
                 &format!("t{n}"),
                 &format!("Sender {0} <a@s{0}.example>", n % 90),
                 &format!("About {n}"),
-                "Hello from the invented world.",
+                // 45 MB of bodies in all, as a real mailbox holds.
+                &"Hello from the invented world. ".repeat(1_200),
             )
             .ago(i64::try_from(n).unwrap() * 20)
         })

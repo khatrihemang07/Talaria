@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use talaria_core::{
     AiAccess, AiAnswer, AiFate, AiRequest, AiTrigger, AppError, ErrorCode, SettingValue,
@@ -129,43 +129,132 @@ fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
 /// How long after its bill a payment can have been made.
 const SETTLES: i64 = 45 * 24 * HOUR;
 
-/// The key of the bill a mail speaks of: the one still open when it says that it was paid, and
-/// for a bill the payment of it that was read before it.
-fn bill_key(
-    db: &Connection,
-    address: &str,
-    thing: &ThingKey,
-    state: &str,
+/// What tells one bill from another, whoever writes of it.
+struct Bill {
+    key: String,
+    state: String,
+    /// When the mail came, in seconds.
     at: i64,
-) -> rusqlite::Result<Option<String>> {
-    if state == "paid" {
-        let mut statement = db.prepare(
-            "SELECT key FROM thing WHERE address = ?1 AND kind = 'bill' AND state != 'paid'
-             AND substr(key, 1, length(?2) + 1) = ?2 || ':' AND EXISTS (
-                 SELECT 1 FROM record WHERE address = ?1 AND thing = thing.id AND at <= ?3)
-             ORDER BY rowid DESC LIMIT 1",
-        )?;
-        let mut rows =
-            statement.query_map(params![address, thing.key, at], |r| r.get::<_, String>(0))?;
-        return Ok(rows.next().transpose()?.or_else(|| Some(thing.key.clone())));
+    amount: String,
+    by: Option<String>,
+}
+
+/// Rupees as they are compared.
+fn sum(amount: &str) -> String {
+    let plain: String = rules::rupees(amount)
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    plain.trim_matches('.').into()
+}
+
+fn fact_of<'a>(facts: &'a [(String, String)], label: &str) -> Option<&'a str> {
+    let found = facts.iter().find(|(l, _)| l.eq_ignore_ascii_case(label));
+    found.map(|(_, v)| v.as_str())
+}
+
+impl Bill {
+    fn of(thing: &ThingKey, reading: &Reading) -> Self {
+        Self {
+            key: thing.key.clone(),
+            state: reading.state.clone(),
+            at: 0,
+            amount: fact_of(&reading.facts, "amount")
+                .map(sum)
+                .unwrap_or_default(),
+            by: reading.need.as_ref().and_then(|n| n.by.clone()),
+        }
     }
-    // A key without its month is a payment whose bill was not known.
-    let Some((bare, month)) = thing.key.rsplit_once(':') else {
-        return Ok(Some(thing.key.clone()));
-    };
-    let paid: i64 = db.query_row(
-        "SELECT COUNT(*) FROM thing JOIN record
-             ON record.address = thing.address AND record.thing = thing.id
-         WHERE thing.address = ?1 AND thing.kind = 'bill' AND thing.key = ?2
-         AND record.at >= ?3 AND record.at <= ?3 + ?4",
-        params![address, bare, at, SETTLES],
-        |r| r.get(0),
+}
+
+/// The card's last four digits in a key, if it has them.
+fn four(key: &str) -> Option<&str> {
+    let part = key.split(':').nth(1)?;
+    (part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit())).then_some(part)
+}
+
+/// The key of the bill a mail speaks of: an open one with the same day and the same amount or card
+/// when it is the same bill again, the one it pays when it says so, and for a bill the payment of
+/// it that was read before it.
+fn bill_key(db: &Connection, address: &str, bill: &Bill) -> rusqlite::Result<Option<String>> {
+    let mut statement = db.prepare(
+        "SELECT thing.key, thing.state, record.at, record.facts, record.need FROM thing
+         JOIN record ON record.address = thing.address AND record.thing = thing.id
+         WHERE thing.address = ?1 AND thing.kind = 'bill' ORDER BY record.at DESC",
     )?;
-    Ok(Some(if paid > 0 && month.contains('-') {
-        bare.into()
+    let others = statement
+        .query_map([address], |r| {
+            let facts: String = r.get(3)?;
+            let facts: Vec<(String, String)> = serde_json::from_str(&facts).unwrap_or_default();
+            let need: Option<String> = r.get(4)?;
+            let by = need.and_then(|n| serde_json::from_str::<Need>(&n).ok()?.by);
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)? == "paid",
+                r.get::<_, i64>(2)?,
+                fact_of(&facts, "amount").map(sum).unwrap_or_default(),
+                by,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let card = four(&bill.key);
+    let same_card = |key: &str| card.is_some() && four(key) == card;
+    let same_sum = |amount: &str| !bill.amount.is_empty() && amount == bill.amount;
+    let found = if bill.state == "paid" {
+        let open = || {
+            let before = others.iter().filter(|o| !o.1 && o.2 <= bill.at);
+            before.filter(|o| same_card(&o.0) || same_sum(&o.3))
+        };
+        open().find(|o| same_card(&o.0)).or_else(|| open().next())
     } else {
-        thing.key.clone()
-    }))
+        let again = others.iter().find(|o| {
+            !o.1 && bill.by.is_some() && o.4 == bill.by && (same_card(&o.0) || same_sum(&o.3))
+        });
+        again.or_else(|| {
+            others.iter().find(|o| {
+                let after = o.2 >= bill.at && o.2 <= bill.at + SETTLES;
+                // A key without its month is a payment whose bill was not known.
+                let unmatched = o.0.matches(':').count() == 1;
+                o.1 && after && unmatched && (same_card(&o.0) || same_sum(&o.3))
+            })
+        })
+    };
+    Ok(Some(
+        found.map_or_else(|| bill.key.clone(), |o| o.0.clone()),
+    ))
+}
+
+/// The thing of a bill AI read, where its day and amount are known.
+fn bill_read(
+    run: &Run,
+    address: &str,
+    mail: &Asked,
+    reading: &Reading,
+) -> Result<Option<ThingKey>, AppError> {
+    let need = reading.need.as_ref().filter(|n| n.why == "money");
+    let by = need.and_then(|n| n.by.as_deref());
+    let (Some(by), Some(amount)) = (by, fact_of(&reading.facts, "amount").map(sum)) else {
+        return Ok(None);
+    };
+    let domain = mail
+        .address
+        .rsplit_once('@')
+        .map_or("", |(_, d)| d)
+        .to_lowercase();
+    let card = fact_of(&reading.facts, "card").and_then(rules::last_four_of);
+    let by_card = card.unwrap_or_else(|| format!("₹{amount}"));
+    let mut thing = ThingKey {
+        kind: "bill".into(),
+        key: format!("{domain}:{by_card}:{}", by.get(..7).unwrap_or(by)),
+        title: "Bill".into(),
+        steps: steps("bill", "due"),
+    };
+    let mut bill = Bill::of(&thing, reading);
+    bill.at = run.db(|db| Ok(store::one(db, &mail.due.theirs)?.map_or(0, |l| l.at)))? / 1000;
+    if let Some(key) = run.db(|db| bill_key(db, address, &bill))? {
+        thing.key = key;
+    }
+    Ok(Some(thing))
 }
 
 /// The key of the application a mail speaks of. Two at one company are kept apart by their number
@@ -254,7 +343,11 @@ fn on_the_mac(
                 if let Some(thing) = reading.thing.take() {
                     reading.thing = if thing.kind == "bill" {
                         let at = mail.at.div_euclid(1000);
-                        run.db(|db| bill_key(db, address, &thing, &reading.state, at))?
+                        let bill = Bill {
+                            at,
+                            ..Bill::of(&thing, &reading)
+                        };
+                        run.db(|db| bill_key(db, address, &bill))?
                             .map(|key| ThingKey { key, ..thing })
                     } else {
                         Some(thing)
@@ -271,7 +364,14 @@ fn on_the_mac(
         };
         if let Some(mut reading) = reading {
             reading.mail = Some(one.newest.clone());
+            // Its line is not whole: what the rule is sure of stands, and AI still reads it.
+            let unfinished = reading.partial && !quiet;
+            reading.unfinished = unfinished;
             changed |= place::place(run, &one.thread, reading)?;
+            if unfinished {
+                for_ai.insert(key(&one));
+                left.push(one);
+            }
         } else {
             for_ai.insert(key(&one));
             left.push(one);
@@ -286,7 +386,7 @@ fn on_the_mac(
 /// What codes and rules say of a mail.
 fn local(run: &Run, mail: &Letter) -> Option<Reading> {
     let said = mail.said();
-    let who = views::name_of(&mail.head.from).to_string();
+    let who = views::called(&mail.head.from);
     let address = mail.head.from.address.to_lowercase();
     let words = ai::own_words(&said);
     let domain = address.rsplit_once('@').map_or("", |(_, d)| d);
@@ -312,6 +412,8 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
             reading.facts.push(("Code".into(), code.clone()));
             reading.who = who;
             reading.source = Source::Codes;
+            // It holds a password: it is never AI's to finish.
+            reading.partial = false;
             return Some(reading);
         }
         let (section, headline, code) = match held {
@@ -332,6 +434,7 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
     }
     let mut reading = by_rule()?;
     reading.who = who;
+    // A line that is not whole has nothing under it.
     Some(reading)
 }
 
@@ -802,6 +905,7 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
             !name.is_empty() && !value.is_empty() && !name.eq_ignore_ascii_case("code")
         })
         .filter(|(name, value)| holds.holds(name) && holds.holds(value))
+        .map(|(name, value)| (name, rules::rupees(&value)))
         .take(4)
         .collect();
     let why = said["need"]["why"].as_str().unwrap_or_default();
@@ -809,13 +913,25 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         (["job", "money", "person", "news"].contains(&why) && form != Some("offer")).then(|| {
             let of = |key: &str| clean(said["need"][key].as_str().unwrap_or_default(), 40);
             let mut say = of("say");
+            let by = holds.by(&of("by"));
+            // Never the subject, which says nothing of what is asked.
             if say.is_empty() || !holds.holds(&say) {
-                say.clone_from(&headline);
+                say = match by.as_deref().and_then(Date::parse) {
+                    _ if headline != subject => headline.clone(),
+                    Some(day) => format!("Due {}", day.short()),
+                    None => match why {
+                        "money" => "To pay",
+                        "job" => "To do",
+                        "person" => "Reply",
+                        _ => "News",
+                    }
+                    .into(),
+                };
             }
             Need {
                 why: why.into(),
-                say,
-                by: holds.by(&of("by")),
+                say: rules::rupees(&say),
+                by,
             }
         });
     // One word or a few, and no sentence of the mail's choosing.
@@ -878,17 +994,21 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         questions,
         direction: direction.unwrap_or_default().into(),
         section: section.map(Into::into),
-        headline,
-        detail,
+        headline: rules::rupees(&headline),
+        detail: rules::rupees(&detail),
         summary: kept(text("summary", 320)),
         facts,
-        who: kept(who),
+        who: Some(kept(who))
+            .filter(|w| !w.is_empty() && !w.contains('@'))
+            .unwrap_or_else(|| views::company_of(&mail.address).unwrap_or_default()),
         need,
         state,
         thing,
         application,
         day,
         source: Source::Ai,
+        partial: false,
+        unfinished: false,
         version: VERSION,
         mail: Some(mail.due.newest.clone()),
     }
@@ -903,6 +1023,44 @@ fn keep(
     folders: &[Folder],
 ) -> Result<(), AppError> {
     let mut reading = checked(said, mail, folders);
+    // What a rule is sure of is kept over AI's words.
+    let rule = run
+        .db(|db| store::one(db, &mail.due.theirs))?
+        .and_then(|letter| local(run, &letter))
+        .filter(|r| r.partial && r.source == Source::Rule);
+    if let Some(rule) = rule {
+        let mut facts = rule.facts;
+        for fact in std::mem::take(&mut reading.facts) {
+            if !facts.iter().any(|(l, _)| l.eq_ignore_ascii_case(&fact.0)) {
+                facts.push(fact);
+            }
+        }
+        reading.facts = facts;
+        reading.section = rule.section;
+        reading.source = Source::Rule;
+        // A parcel that arrives today stays news.
+        if rule.need.is_some() {
+            reading.need = rule.need;
+        }
+        if !rule.state.is_empty() {
+            reading.state = rule.state;
+        }
+        if !rule.direction.is_empty() {
+            reading.direction = rule.direction;
+        }
+        reading.thing = match rule.thing {
+            Some(thing) if thing.kind == "bill" => {
+                let bill = Bill::of(&thing, &reading);
+                run.db(|db| bill_key(db, address, &bill))?
+                    .map(|key| ThingKey { key, ..thing })
+            }
+            thing => thing.or(reading.thing),
+        };
+    }
+    // A bill that AI alone read is one with what a rule or another sender says of it.
+    if reading.thing.is_none() && reading.section.as_deref() == Some("banking/to-pay") {
+        reading.thing = bill_read(run, address, mail, &reading)?;
+    }
     // The user has answered since.
     if mail.due.newest != mail.due.theirs
         && reading.need.as_ref().is_some_and(|n| n.why == "person")

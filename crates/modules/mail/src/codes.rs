@@ -843,6 +843,12 @@ fn ends_in_one(line: &str) -> bool {
     })
 }
 
+/// Whether a line gives how to join a meeting by telephone.
+fn dialled(line: &str) -> bool {
+    let l = line.to_lowercase();
+    l.contains("join by phone") || l.contains("dial-in") || has(&l, "pin") && l.ends_with('#')
+}
+
 /// Whether a mail is held back from AI, and why. `words` are those its reader sees.
 #[allow(clippy::too_many_lines)] // One question after another.
 pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
@@ -850,7 +856,8 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
     let lines: Vec<String> = plain(words)
         .lines()
         .map(|l| spelled(l.trim()))
-        .filter(|l| !l.is_empty())
+        // The number of a meeting, dialled by telephone, is no code.
+        .filter(|l| !l.is_empty() && !dialled(l))
         .collect();
     let whole = lines.join("\n").to_lowercase();
     let warns = |s: &str| part(&s.to_lowercase(), &WARNING);

@@ -8,7 +8,7 @@ Choose exactly one place from the list, by what the mail SAYS, never by who sent
 - jobs/applications is only for an application this person made: received, viewed, moved on, rejected, closed. jobs/to-do is for one that asks them to do something now: a test, a form to finish, an interview to confirm, a question to answer. A recruiter who wrote to them personally about a role is jobs/to-do.
 - Openings, matches, "jobs for you", invitations to apply sent to many: jobs/alerts, also when they use the person's name or say "apply now".
 - jobs/junk is for mail that pretends to be about an application or an offer of work but sells something or is a fraud.
-- Mail sent to many that dresses up as a person wanting to connect, or as a list of "profiles", is jobs/junk.
+- Mail sent to many that dresses up as a person wanting to connect, or as a list of "profiles", is jobs/junk. Notices of a social network itself (invitations, suggestions, who viewed you) are social, also when sent to many.
 - A company asking someone to come back, finish signing up or try it again: the offers of its subject, shopping/offers when it has none. Surveys and requests for feedback: with the subject they ask about, else accounts/notices.
 - people is only for a person writing to them personally, not for a company that signs with a name.
 - "unsure" is for a mail whose purpose you cannot tell, or that could be a real person or a mass mail. When you know what a mail is, choose the nearest place.

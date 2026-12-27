@@ -123,3 +123,17 @@ Done, Not doing it, Moved, Trashed, Starred, Folder changes, Sorting turned on, 
 - `folder_preview { id, about }` offers what a changed sentence would move, from the kept summaries; nothing moves by itself.
 - While sorting is on, Home counts what needs the user, lists the newest 3 of them, and shows dated needs of the next 14 days under coming up. It adds no waiting items. With sorting off it counts unread mail as before.
 
+## After a trial on a real mailbox
+
+- **Rules** place a mail alone only with a whole line: who was paid or what was bought, and the amount or state (a card or account alert with its merchant, an order whose subject names the product, a bill with its total and day, a bill paid). Otherwise what the rule is sure of (place, amount, state, thing) stands, AI reads the mail and those are kept over its words; without AI the rule's part stands with an empty detail.
+- Amounts are shown as `₹2,480`, paise only when there are any. A sender with no display name is called by its domain.
+- One bill from several senders is one thing: same due day and same amount or card. A payment of it closes it, before or after.
+- A bill stops asking 7 days after its day, 45 when a mail calls it overdue. Of several undated needs of one sort from one sender only the newest asks. News stops once its mail is read. An order placed is no need, a parcel is news only when it arrives today or tomorrow, and what is asked is never the subject.
+- `inbox` also gives `waiting` (how many are still to be read) and `unreadYet` (those of the last two days, newest 20). `unsure` holds only what was read.
+- The telephone PIN of a meeting is no code.
+- A folder's `line` counts and adds what is in it.
+- A wait for Gmail shows as `reading` `waiting_for_gmail`, ends after 10 minutes without an answer, and a mail whose words say how to unsubscribe needs no header. `sorting` gives `checked` of `total` and `minutesLeft`.
+- A reply written by AI is used up once it is queued; Undo gives it back.
+- `archive` takes a conversation's need with it, as seen and not as done. `folder` leaves the archived out of sections of form `mail`, `offer` and `code`, counts them as `archived`, and gives them with input `archived`.
+- There are no reminders yet; `say` says so and keeps the words.
+
