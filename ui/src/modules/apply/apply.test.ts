@@ -61,6 +61,8 @@ const group = (name: string) =>
 const groups = () => [...document.querySelectorAll('.gfold b')].map((b) => b.textContent);
 const asked = (engine: ReturnType<typeof fakeEngine>) =>
   (reads(engine, 'list').at(-1)!.params as { input: Record<string, unknown> }).input;
+/** What a move asks the engine for. */
+const place = (id: string, to: object) => ({ id, before: null, after: null, first: false, ...to });
 const titles = () => [...document.querySelectorAll('#col .item .hit b')].map((b) => b.textContent);
 
 describe('the list', () => {
@@ -171,6 +173,28 @@ describe('the list', () => {
     await waitFor(() => expect(named(app.engine, 'start').at(-1)).toEqual({ ids: ['halted'] }));
   });
 
+  it('offers to start only what is ticked while a search is on', async () => {
+    const app = await inApply();
+    await app.user.type(screen.getByRole('searchbox', { name: 'Search jobs' }), 'alder');
+    await waitFor(() => expect(titles()).toEqual(['careers.alder.example']));
+    expect(screen.queryByRole('button', { name: /^Start \d/ })).toBeNull();
+    await app.user.click(screen.getByRole('checkbox', { name: /^Select careers\.alder/ }));
+    await app.user.click(await screen.findByRole('button', { name: 'Start 1' }));
+    await waitFor(() => expect(named(app.engine, 'start')).toEqual([{ ids: ['ready'] }]));
+  });
+
+  it('never moves the last loaded job to the very end', async () => {
+    const jobs = ['a', 'b', 'c', 'd'].map((id) =>
+      applyJob({ id, title: id.toUpperCase(), company: 'Acme' }),
+    );
+    const app = await inApply({ apply: { jobs, page: 3 } });
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Move down: C at Acme' }).disabled,
+    ).toBe(true);
+    await app.user.click(screen.getByRole('button', { name: 'Move down: B at Acme' }));
+    await waitFor(() => expect(named(app.engine, 'reorder')).toEqual([place('b', { after: 'c' })]));
+  });
+
   it('starts a stopped job again from its row', async () => {
     const app = await inApply();
     await app.user.click(screen.getByRole('button', { name: 'Start again: QA Lead at Bramble' }));
@@ -185,13 +209,13 @@ describe('the list', () => {
     const up = screen.getByRole<HTMLButtonElement>('button', { name: 'Move up: C at Acme' });
     up.focus();
     await app.user.keyboard('{Enter}');
-    await waitFor(() => expect(named(app.engine, 'reorder')).toEqual([{ id: 'c', before: 'b' }]));
+    await waitFor(() => expect(named(app.engine, 'reorder')).toEqual([place('c', { after: 'a' })]));
     await waitFor(() => expect(titles()).toEqual(['A', 'C', 'B']));
     expect(screen.getByText('Moved to position 2 of 3.')).toBeTruthy();
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Move up: C at Acme');
     await app.user.click(screen.getByRole('button', { name: 'Move down: C at Acme' }));
     await waitFor(() =>
-      expect(named(app.engine, 'reorder').at(-1)).toEqual({ id: 'c', before: null }),
+      expect(named(app.engine, 'reorder').at(-1)).toEqual(place('c', { after: 'b' })),
     );
   });
 
@@ -281,6 +305,39 @@ describe('the list', () => {
     if (screen.queryByRole('dialog')) await app.user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  it('steps on into the next page from the job window', async () => {
+    const jobs = ['a', 'b', 'c', 'd', 'e'].map((id) =>
+      applyJob({ id, stop: 'stuck', title: `Job ${id}`, company: 'Acme' }),
+    );
+    const app = await inApply({ apply: { jobs, page: 3 } });
+    await app.user.click(screen.getByRole('button', { name: /^Tell it: Job a/ }));
+    await screen.findByRole('dialog', { name: 'Job a' });
+    const position = () => dialog().querySelector('.pos')!.textContent;
+    await app.user.keyboard('j');
+    await app.user.keyboard('j');
+    await waitFor(() => expect(position()).toBe('3 of 5'));
+    await app.user.keyboard('j');
+    await screen.findByRole('dialog', { name: 'Job d' });
+  });
+
+  it('shows nothing as running while the Mac cannot be reached', async () => {
+    const app = await inApply({ device: PHONE }, 390);
+    app.engine.stop();
+    app.engine.changed();
+    await screen.findByRole('button', { name: 'Was applying when last seen' });
+    expect(document.querySelector('.pulse')).toBeNull();
+    expect(screen.getByText('Was applying')).toBeTruthy();
+    await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
+    expect(screen.queryByRole('button', { name: /^Watch / })).toBeNull();
+  });
+
+  it('words the filter for what the user stopped', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: 'State' }));
+    const menu = await screen.findByRole('dialog', { name: 'State' });
+    expect(await within(menu).findByRole('checkbox', { name: /^Stopped by you/ })).toBeTruthy();
   });
 
   it('reads a job only when it is opened', async () => {
@@ -447,6 +504,14 @@ describe('the full page', () => {
       'noopener,noreferrer',
     );
     opened.mockRestore();
+  });
+
+  it('says whose page leads only where the job board differs', async () => {
+    const app = await inApply();
+    await page(app, /UI Engineer at Harbor Co/);
+    expect(
+      screen.getByText("The company's own page leads. Where the job board differs:"),
+    ).toBeTruthy();
   });
 
   it('corrects the company', async () => {
@@ -950,7 +1015,7 @@ describe('a job', () => {
   it('that is queued can be put first', async () => {
     const jobs = ['a', 'b'].map((id) => applyJob({ id, title: id.toUpperCase(), company: 'Acme' }));
     const app = await at(/B at Acme/, { apply: { jobs } });
-    await done(app, 'reorder', { id: 'b', before: 'a' }, 'Run next');
+    await done(app, 'reorder', place('b', { first: true }), 'Run next');
   });
 
   it('to be reviewed shows its answers on the page', async () => {
@@ -1035,16 +1100,19 @@ describe('a job', () => {
     expect(stands.getByText(line)).toBeTruthy();
   });
 
-  it.each([
-    ['closed', 'The posting is closed'],
-    ['captcha', 'Asks for a check only you can do'],
-    ['unclear', 'Sent, but nothing confirms it'],
-    ['questions', '3 questions for you'],
-  ] as const)('does not say %s twice', async (stop, line) => {
-    const jobs = [applyJob({ id: 'a', stop, title: 'Tester', company: 'Acme', line })];
+  it('does not say the state’s own word again under its heading', async () => {
+    const jobs = [
+      applyJob({
+        id: 'a',
+        stop: 'not_applying',
+        title: 'Tester',
+        company: 'Acme',
+        line: 'Not applying',
+      }),
+    ];
     await at(/Tester at Acme/, { apply: { jobs } });
     const stands = pane().getByRole('region', { name: 'Where it stands' });
-    expect(within(stands).queryByText(line, { selector: 'p:not(.sub)' })).toBeNull();
+    expect(within(stands).queryByText('Not applying')).toBeNull();
   });
 
   it.each([/Design Engineer at Pinecrest/, /API Engineer at Sable/, /Staff Engineer at Granite/])(

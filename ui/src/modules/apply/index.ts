@@ -12,6 +12,7 @@ import ApplySettings from './ApplySettings.svelte';
 import { actionsFor } from './actions';
 import { type ApplyData, acts, load, NEW, open, QUESTIONS } from './adapter';
 import { sendAnswers } from './answering';
+import { copyText } from './copy';
 import HeaderTools from './HeaderTools.svelte';
 import JobBody from './JobBody.svelte';
 import JobPage from './JobPage.svelte';
@@ -21,7 +22,7 @@ import Questions from './Questions.svelte';
 import Screen from './Screen.svelte';
 import { type ApplyJob, type ApplyMissing, type ApplyQuestions, CONTRACT } from './types';
 import { DEFAULT_VIEW, listInput } from './view';
-import { jobName, markOf, STATES, STOPS, underTitle, when } from './words';
+import { isOver, jobName, markOf, STATES, STOPS, underTitle, when } from './words';
 
 const MISSING: Record<ApplyMissing, { text: string; label?: string; subpage?: string }> = {
   import: { text: 'A profile you brought over waits to be checked.', label: 'Check it' },
@@ -44,6 +45,7 @@ function list(data: ApplyData): ListView {
   };
   const l = data.list;
   if (!l) return view;
+  view.more = l.next !== null;
   const missing = ORDER.find((m) => l.missing.includes(m));
   if (missing) {
     const { text, label, subpage } = MISSING[missing];
@@ -123,10 +125,6 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
     ? actionsFor(job, context.drafts.get, context.onEngine, data, set)
     : { actions: [{ label: 'Close', close: true } as Action], drafts: [] };
   const full: Action = { label: 'Open full page', page: { module: 'apply', id } };
-  const over =
-    job &&
-    job.row.stage !== 'ready' &&
-    (job.row.state === 'applied' || (job.row.state === 'stopped' && !job.row.waits));
   const title = summary ? summary.title || summary.site : 'Job';
 
   return {
@@ -146,10 +144,10 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
             icon: 'clip' as const,
             action: {
               label: 'Copy link',
-              run: () => void navigator.clipboard?.writeText(job.link),
+              run: () => void copyText(job.link),
             },
           },
-          ...(over || job.row.state === 'running'
+          ...(isOver(job.row) || job.row.state === 'running'
             ? []
             : [
                 {
@@ -219,7 +217,7 @@ export const apply = defineModule<ApplyData>({
     ...(data.list?.rows ?? []).map((r) => ({
       id: r.id,
       label: jobName(r),
-      hint: r.stop && !r.again ? STOPS[r.stop] : r.again ? markOf(r).label : STATES[r.state],
+      hint: r.stop && !r.again ? STOPS[r.stop].title : r.again ? markOf(r).label : STATES[r.state],
       section: 'Jobs',
     })),
   ],

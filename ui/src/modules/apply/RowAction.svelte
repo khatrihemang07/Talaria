@@ -15,13 +15,13 @@
   import { acts } from './adapter';
   import RowOptions from './RowOptions.svelte';
   import type { ApplyRow } from './types';
-  import { ACT_WORDS, titleOf } from './words';
+  import { STOPS, titleOf } from './words';
 
-  let { host, row, order, needs }: { host: ScreenHost; row: ApplyRow; order: Order | null; needs: string[] } =
+  let { host, row, order, needs }: { host: ScreenHost; row: ApplyRow; order: Order | null; needs: () => string[] } =
     $props();
 
   const label = $derived(`${titleOf(row)}${row.company ? ` at ${row.company}` : ''}`);
-  const word = $derived(row.stage === 'needs_you' && row.stop ? ACT_WORDS[row.stop] : undefined);
+  const word = $derived(row.stage === 'needs_you' && row.stop ? STOPS[row.stop].act : undefined);
   const waits = $derived(row.state === 'ready' || row.state === 'queued');
   const options = (from: HTMLElement) =>
     host.panel({ label: `Options for ${label}`, kind: 'menu', component: RowOptions, props: { id: row.id } }, from);

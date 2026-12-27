@@ -7,7 +7,7 @@
   import { acts, type ApplyData } from './adapter';
   import GroupHead from './GroupHead.svelte';
   import JobRow from './JobRow.svelte';
-  import { beforeFor, movable } from './reorder';
+  import { movable, placeFor } from './reorder';
   import type { ApplyRow } from './types';
   import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, isFiltered, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
 
@@ -29,7 +29,9 @@
       open: flat || !isFolded(view, g.id),
     })),
   );
-  const needs = $derived(list.rows.filter((r) => r.stage === 'needs_you').map((r) => r.id));
+  // Asked again as the window steps on into later pages.
+  const needs = () =>
+    (host.data<ApplyData>().list?.rows ?? []).filter((r) => r.stage === 'needs_you').map((r) => r.id);
 
   /** Arrows and dragging only while a group shows its own whole order. */
   // A chosen stage or day hides none of it: only what changes a group's own order or members.
@@ -42,7 +44,7 @@
     const at = peers.findIndex((r) => r.id === row.id);
     if (to === at || to < 0 || to >= peers.length) return;
     const way = from?.dataset.way;
-    if (!(await host.act(...spread(acts.reorder(row.id, beforeFor(peers, row.id, to)))))) return;
+    if (!(await host.act(...spread(acts.reorder(row.id, placeFor(peers, row.id, to)))))) return;
     say(`Moved to position ${to + 1} of ${peers.length}.`);
     // The button may have moved with its row, or run out of places to go.
     const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-move="${row.id}"][data-way="${name}"]`);
@@ -90,11 +92,10 @@
     if (!ordered || !movable(row)) return null;
     const peers = peersOf(row);
     const at = peers.findIndex((r) => r.id === row.id);
-    // With more rows on a later page, the last one shown is not the last.
-    const more = list.groups.find((g) => g.id === row.group)!.count > list.rows.filter((r) => r.group === row.group).length;
+    // The last one loaded goes no further down until the row after it is there to name.
     return {
       first: at === 0,
-      last: at === peers.length - 1 && !more,
+      last: at === peers.length - 1,
       up: (from: HTMLElement) => void move(row, at - 1, from),
       down: (from: HTMLElement) => void move(row, at + 1, from),
       grab: (e: PointerEvent & { currentTarget: HTMLElement }) => drag(row, e),

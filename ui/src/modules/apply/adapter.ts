@@ -69,7 +69,8 @@ export const acts = {
   add: (links: string, review: boolean, tailor: boolean, resume: string | null, start: boolean) =>
     act('add', { links, review, tailor, resume, start }),
   start: (ids: string[]) => act('start', { ids }),
-  reorder: (id: string, before: string | null) => act('reorder', { id, before }),
+  reorder: (id: string, place: { before?: string; after?: string; first?: boolean }) =>
+    act('reorder', { id, before: null, after: null, first: false, ...place }),
   change: (input: ApplyActs['change']['input']) => act('change', input),
   stop: (id: string) => act('stop', { id }),
   companySave: (id: string, company: string) => act('company_save', { id, company }),

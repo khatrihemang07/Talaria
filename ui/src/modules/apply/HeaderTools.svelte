@@ -12,7 +12,11 @@
   const who = $derived(now ? now.company || now.site : '');
 </script>
 
-{#if now}
+{#if now && host.off}
+  <button type="button" class="lpill" aria-haspopup="dialog" onclick={() => host.panel(livePanel())}>
+    <span>Was applying when last seen</span>
+  </button>
+{:else if now}
   <button type="button" class="lpill" aria-haspopup="dialog" aria-label="Applying to {who}, watch it" onclick={() => host.panel(livePanel())}>
     <span class="pulse" aria-hidden="true"></span><b>{who}</b><Elapsed seconds={now.seconds} readAt={data.readAt} />
   </button>

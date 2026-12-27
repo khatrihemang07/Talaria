@@ -592,7 +592,7 @@ const ORDER: ApplyStage[] = ['needs_you', 'ready', 'queued', 'applied', 'over'];
 
 const fieldOf = (r: ApplyRow, column: ApplyColumn): string => {
   if (column === 'job') return r.company;
-  if (column === 'state') return r.stop ?? r.state;
+  if (column === 'state') return r.again ? 'stopped_by_you' : (r.stop ?? r.state);
   if (column === 'place') return r.place;
   if (column === 'site') return r.site;
   if (column === 'line') return r.line;
@@ -679,6 +679,7 @@ export function fakeApply(options: FakeApply = {}) {
     return {
       today: TODAY,
       stages: {
+        startable: all.filter((r) => r.state === 'ready' && !r.again).length,
         ready: count('ready'),
         queued: count('queued'),
         needsYou: count('needs_you'),
@@ -829,10 +830,16 @@ export function fakeApply(options: FakeApply = {}) {
         return done(chosen.length === 1 ? 'Queued.' : `${chosen.length} jobs queued.`);
       }
       case 'reorder': {
-        const { id, before } = input as { id: string; before: string | null };
+        const { id, before, after, first } = input as {
+          id: string;
+          before: string | null;
+          after: string | null;
+          first: boolean;
+        };
         const moved = find(id);
         jobs = jobs.filter((j) => j !== moved);
-        const at = before ? jobs.findIndex((j) => j.row.id === before) : jobs.length;
+        const found = (other: string) => jobs.findIndex((j) => j.row.id === other);
+        const at = first ? 0 : after ? found(after) + 1 : before ? found(before) : jobs.length;
         jobs.splice(at, 0, moved);
         return done('');
       }

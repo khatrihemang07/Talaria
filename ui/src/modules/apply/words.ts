@@ -39,21 +39,57 @@ export const STATES: Record<ApplyState, string> = {
   stopped: 'Stopped',
 };
 
-export const STOPS: Record<ApplyStop, string> = {
-  questions: 'It needs your answers',
-  review: 'Filled and ready to send',
-  captcha: 'The site wants to check it is you',
-  code: 'The site sent you a code or link by mail',
-  unclear: 'Did it go through?',
-  stuck: 'It could not get through',
-  pick: 'Which of these should it apply to?',
-  trouble: 'Something got in the way',
-  closed: 'The posting is closed',
-  not_eligible: 'The posting rules you out',
-  company_limit: 'The company takes no more applications for now',
-  already_applied: 'The company says you have already applied',
-  not_applying: 'You are not applying',
+type Tone = 'ok' | 'ask' | 'bad' | 'plain';
+
+/** Everything said and drawn about a reason to stop, in one place. */
+type Stop = {
+  /** The heading over a job that stopped for it. */
+  title: string;
+  /** The State column's few words. */
+  short: string;
+  icon: IconName;
+  /** `ask` waits for the user, `bad` went wrong, `plain` is over. */
+  tone: Exclude<Tone, 'ok'>;
+  /** A waiting row's one button. */
+  act?: string;
 };
+
+const stop = (
+  title: string,
+  short: string,
+  icon: IconName,
+  tone: Stop['tone'],
+  act?: string,
+): Stop => ({ title, short, icon, tone, ...(act ? { act } : {}) });
+
+export const STOPS: Record<ApplyStop, Stop> = {
+  questions: stop('It needs your answers', 'Needs answers', 'question', 'ask', 'Answer'),
+  review: stop('Filled and ready to send', 'Review', 'eye', 'ask', 'Review'),
+  captcha: stop('The site wants to check it is you', 'Captcha', 'shield', 'ask', 'Open page'),
+  code: stop('The site sent you a code or link by mail', 'Code', 'mail', 'ask', 'Get the code'),
+  unclear: stop('Did it go through?', 'Not confirmed', 'warn', 'bad', 'Check'),
+  stuck: stop('It could not get through', 'Stuck', 'warn', 'bad', 'Tell it'),
+  pick: stop('Which of these should it apply to?', 'Needs a choice', 'fork', 'ask', 'Choose'),
+  trouble: stop('Something got in the way', 'Trouble', 'warn', 'bad', 'Look'),
+  closed: stop('The posting is closed', 'Closed', 'ban', 'plain'),
+  not_eligible: stop('The posting rules you out', 'Ruled out', 'ban', 'plain'),
+  company_limit: stop(
+    'The company takes no more applications for now',
+    'Company limit',
+    'ban',
+    'plain',
+  ),
+  already_applied: stop(
+    'The company says you have already applied',
+    'Already applied',
+    'copy',
+    'plain',
+  ),
+  not_applying: stop('You are not applying', 'Not applying', 'ban', 'plain'),
+};
+
+/** Applied, or stopped for good: there is nothing left to drop. */
+export const isOver = (row: ApplyRow) => row.stage === 'applied' || row.stage === 'over';
 
 export const STAGES: { id: ApplyStage; short: string; name: string }[] = [
   { id: 'ready', short: 'Ready', name: 'Ready to start' },
@@ -69,42 +105,13 @@ export const GROUPS = [
   { value: 'none', label: 'None' },
 ];
 
-/** The State column's few words for why a job stopped. */
-const SHORT: Record<ApplyStop, string> = {
-  questions: 'Needs answers',
-  review: 'Review',
-  captcha: 'Captcha',
-  code: 'Code',
-  unclear: 'Not confirmed',
-  stuck: 'Stuck',
-  pick: 'Needs a choice',
-  trouble: 'Trouble',
-  closed: 'Closed',
-  not_eligible: 'Ruled out',
-  company_limit: 'Company limit',
-  already_applied: 'Already applied',
-  not_applying: 'Not applying',
-};
-
-export type Mark = { label: string; tone: 'ok' | 'ask' | 'bad' | 'plain'; icon: IconName };
-const ICON_OF: Partial<Record<ApplyStop, IconName>> = {
-  questions: 'question',
-  review: 'eye',
-  code: 'mail',
-  captcha: 'shield',
-  pick: 'fork',
-  already_applied: 'copy',
-};
-const BAD: ApplyStop[] = ['stuck', 'trouble', 'unclear'];
-const NEEDS: ApplyStop[] = ['questions', 'review', 'captcha', 'code', 'pick'];
+export type Mark = { label: string; tone: Tone; icon: IconName };
 
 export function markOf(row: ApplyRow): Mark {
   if (row.again) return { label: 'Stopped by you', tone: 'plain', icon: 'pause' };
   if (row.stop) {
-    const label = SHORT[row.stop];
-    if (BAD.includes(row.stop)) return { label, tone: 'bad', icon: 'warn' };
-    if (NEEDS.includes(row.stop)) return { label, tone: 'ask', icon: ICON_OF[row.stop] ?? 'warn' };
-    return { label, tone: 'plain', icon: ICON_OF[row.stop] ?? 'ban' };
+    const { short, tone, icon } = STOPS[row.stop];
+    return { label: short, tone, icon };
   }
   const icons: Record<ApplyState, IconName> = {
     ready: 'plus',
@@ -116,18 +123,6 @@ export function markOf(row: ApplyRow): Mark {
   const tone = row.state === 'applied' || row.state === 'running' ? 'ok' : 'plain';
   return { label: STATES[row.state], tone, icon: icons[row.state] };
 }
-
-/** A waiting row's one button. */
-export const ACT_WORDS: Partial<Record<ApplyStop, string>> = {
-  questions: 'Answer',
-  review: 'Review',
-  captcha: 'Open page',
-  code: 'Get the code',
-  unclear: 'Check',
-  stuck: 'Tell it',
-  pick: 'Choose',
-  trouble: 'Look',
-};
 
 /** What a column after Updated, or Added, says in a row. */
 export function cellOf(row: ApplyRow, column: ApplyColumn, today: string): string {
@@ -170,7 +165,10 @@ const BANDS: Record<string, string> = {
 
 /** What a column's filter offers comes as a key or the value itself; this is it in words. */
 export function choiceWords(column: ApplyColumn, key: string): string {
-  if (column === 'state') return SHORT[key as ApplyStop] ?? STATES[key as ApplyState] ?? key;
+  if (column === 'state') {
+    if (key === 'stopped_by_you') return 'Stopped by you';
+    return STOPS[key as ApplyStop]?.short ?? STATES[key as ApplyState] ?? key;
+  }
   if (column === 'job') return key || 'Not read yet';
   if (column === 'fit') return key ? key.replace('/', ' of ') : 'Not known';
   return BANDS[`${column}:${key}`] ?? (key || 'Not said');
@@ -216,30 +214,6 @@ export const money = (usd: number) => `$${usd.toFixed(2)}`;
 /** A group by date, or a day of the week strip. */
 export const dayName = (date: string, today: string) =>
   date === today ? 'Today' : date === dayBefore(today) ? 'Yesterday' : shortDate(date);
-
-/**
- * The engine's line for a job when it knows nothing more about it. It repeats what the heading
- * above it says, so only a line with something of its own is shown under one.
- */
-const STOCK = new Set([
-  'Waiting its turn',
-  'Applied',
-  'Has questions for you',
-  'Ready for you to look at',
-  'Asks for a check only you can do',
-  'Asks for a code from your mail',
-  'Sent, but nothing confirms it',
-  'Could not get through the form',
-  'Several jobs at this company: pick',
-  'Something outside the job got in the way',
-  'The posting is closed',
-  'Not for you by its rules',
-  'The company takes no more for now',
-  'You have applied before',
-  'Not applying',
-]);
-export const saysMore = (line: string) =>
-  !!line && !STOCK.has(line) && !/^\d+ questions? for you$/.test(line);
 
 export const listNames = (names: string[]) => {
   if (names.length < 3) return names.join(' and ');

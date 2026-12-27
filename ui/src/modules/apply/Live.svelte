@@ -92,8 +92,10 @@
         <button type="button" class="btn" onclick={() => openEnded(ended.id)}>Open the job</button>
       </div>
     {/if}
-    {#if failed && !live}
-      <p class="sub" role="status">{host.off ? 'Your Mac is not answering.' : 'That could not be read.'}</p>
+    {#if host.off}
+      <p class="sub" role="status">Your Mac is not answering, so nothing can be watched.</p>
+    {:else if failed && !live}
+      <p class="sub" role="status">That could not be read.</p>
     {:else if !live}
       <p class="sub" role="status">Reading</p>
     {:else if !job}
