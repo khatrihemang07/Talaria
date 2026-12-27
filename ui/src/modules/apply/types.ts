@@ -3,6 +3,7 @@
 export type ApplyAddInput = {
 	links: string,
 	review: boolean,
+	tailor: boolean,
 	resume: string | null,
 };
 
@@ -66,6 +67,8 @@ export type ApplyJob = {
 	appliedAt: string | null,
 	review: boolean,
 	resume: string | null,
+	resumeWhy: string | null,
+	resumeFile: boolean,
 	rule: string | null,
 	confirmation: string | null,
 	description: string,
@@ -95,6 +98,7 @@ export type ApplyList = {
 	paused: boolean,
 	held: string | null,
 	missing: ApplyMissing[],
+	tailoring: boolean,
 	rows: ApplyRow[],
 	next: string | null,
 };
@@ -242,6 +246,7 @@ export type ApplyActs = {
 	not_applying: { input: ApplyIdInput };
 	remove: { input: ApplyIdInput };
 	open_browser: { input: ApplyIdInput };
+	resume_open: { input: ApplyIdInput };
 	pick: { input: ApplyPickInput };
 	pause: { input: null };
 	resume: { input: null };
@@ -257,4 +262,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "a431a8683406";
+export const CONTRACT = "b1649d63f25d";

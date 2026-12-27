@@ -19,6 +19,7 @@ use crate::guard;
 use crate::logins::Vault;
 use crate::posting;
 use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
 use crate::types::{ApplyMissing, ApplyState, ApplyStop};
@@ -27,6 +28,8 @@ use crate::types::{ApplyMissing, ApplyState, ApplyStop};
 const RIVALS: usize = 3;
 /// The most stopped pages left open in the browser.
 const OPEN_PAGES: usize = 5;
+/// What `sent_resume` holds for one Resume made, which is no uploaded one's id.
+const MADE: &str = "made";
 /// How often what is missing is looked for again.
 const LOOK: Duration = Duration::from_secs(20);
 
@@ -40,6 +43,8 @@ pub(crate) struct Memory {
     pub closing: Vec<String>,
     /// The queue waits out a fault of the world.
     pub hold: Option<Hold>,
+    /// Whether Resume could give one; `None` while the link is off or before the first look.
+    pub resume_ready: Option<bool>,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -482,11 +487,47 @@ fn read_posting(
     Ok(true)
 }
 
-/// The resume to send: the one asked for, else the one whose "about" fits the title best.
-fn resume_for<'a>(
+/// The resume a job goes with.
+pub(crate) enum Going<'a> {
+    /// One Resume made for it.
+    Made(&'a Made),
+    Uploaded(&'a crate::profile::Resume),
+}
+
+impl Going<'_> {
+    pub fn file(&self, run: &Run) -> std::path::PathBuf {
+        match self {
+            Self::Made(made) => resumes::folder(&run.ctx).join(&made.file),
+            Self::Uploaded(resume) => run.resume_file(&resume.id),
+        }
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Self::Made(made) => &made.text,
+            Self::Uploaded(resume) => &resume.text,
+        }
+    }
+}
+
+/// The uploaded resume the user chose for the job, while it is kept.
+fn chosen<'a>(
     profile: &'a crate::profile::Profile,
     job: &Job,
 ) -> Option<&'a crate::profile::Resume> {
+    let id = job.resume.as_ref()?;
+    profile.resumes.iter().find(|r| r.id == *id)
+}
+
+/// The one the user chose, else the one made for the job, else the uploaded one the user
+/// approved, else the one whose "about" fits the title best.
+pub(crate) fn going<'a>(profile: &'a crate::profile::Profile, job: &'a Job) -> Option<Going<'a>> {
+    if let Some(resume) = chosen(profile, job) {
+        return Some(Going::Uploaded(resume));
+    }
+    if let Some(made) = &job.made {
+        return Some(Going::Made(made));
+    }
     let title = squash(&job.title);
     let fit = |r: &crate::profile::Resume| {
         r.about
@@ -498,15 +539,16 @@ fn resume_for<'a>(
     profile
         .resumes
         .iter()
-        .find(|r| job.resume.as_ref() == Some(&r.id))
+        .find(|r| job.approved && job.sent_resume.as_ref() == Some(&r.id))
         .or_else(|| profile.resumes.iter().max_by_key(|r| (fit(r), r.usual)))
+        .map(Going::Uploaded)
 }
 
 /// The job as the work needs it.
 fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
     let profile = store::profile(db)?;
     let record = store::record(db, job.id, &job.company)?;
-    let resume = resume_for(&profile, job);
+    let resume = going(&profile, job);
     Ok(Brief {
         job: job.key(),
         space: job.space(),
@@ -515,8 +557,12 @@ fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
         company: job.company.clone(),
         description: store::description(db, job.id)?,
         profile: profile.lines(&job.company),
-        resume: resume.map(|r| run.resume_file(&r.id)),
-        resume_text: resume.map(|r| r.text.clone()).unwrap_or_default(),
+        resume: resume.as_ref().map(|r| r.file(run)),
+        resume_text: resume.as_ref().map_or("", Going::text).to_owned(),
+        stretched: match &resume {
+            Some(Going::Made(made)) => made.stretched.clone(),
+            _ => Vec::new(),
+        },
         told: job.told.clone(),
         before: job.before.clone(),
         answered: record
@@ -530,13 +576,18 @@ fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
 }
 
 /// What keeps the queue from running, apart from the user's pause.
-pub(crate) fn missing(db: &Connection, memory: &Memory) -> rusqlite::Result<Vec<ApplyMissing>> {
+pub(crate) fn missing(
+    db: &Connection,
+    memory: &Memory,
+    linked: bool,
+) -> rusqlite::Result<Vec<ApplyMissing>> {
     let profile = store::profile(db)?;
     let mut missing = Vec::new();
     if profile.facts.is_empty() {
         missing.push(ApplyMissing::Profile);
     }
-    if profile.resumes.is_empty() {
+    // Resume gives one where the user allowed it, unless it cannot.
+    if profile.resumes.is_empty() && !(linked && memory.resume_ready != Some(false)) {
         missing.push(ApplyMissing::Resume);
     }
     missing.extend(memory.lacks.clone().unwrap_or_default());
@@ -614,6 +665,7 @@ impl Run {
         if matches!(changed, Ok(true)) {
             self.changed();
         }
+        self.look_for_resume();
         if let Ok(Some((id, session, halt, brief, read))) = self.take() {
             self.changed();
             self.work(id, session, &halt, brief, read);
@@ -626,13 +678,27 @@ impl Run {
         }
     }
 
+    /// Asks whether Resume could give one, with no lock held: it takes Resume's.
+    fn look_for_resume(&self) {
+        let ready = resumes::allowed(&self.ctx).then(|| {
+            let offers = self.ctx.offers();
+            offers.unavailable(resumes::FROM, resumes::OFFER).is_none()
+        });
+        let changed = self.memory(|m| std::mem::replace(&mut m.resume_ready, ready) != ready);
+        if matches!(changed, Ok(true)) {
+            self.changed();
+        }
+    }
+
     /// Takes the next job off the queue, if one may run.
     #[allow(clippy::type_complexity)]
     fn take(&self) -> Result<Option<(i64, u32, Halt, Brief, bool)>, AppError> {
         let now = self.now();
+        let linked = resumes::allowed(&self.ctx);
         self.with(|db, memory| {
             let waits = memory.hold.as_ref().is_some_and(|h| h.until > now);
-            if waits || store::meta(db, "paused")?.is_some() || !missing(db, memory)?.is_empty() {
+            let lacks = !missing(db, memory, linked)?.is_empty();
+            if waits || lacks || store::meta(db, "paused")?.is_some() {
                 return Ok(None);
             }
             let next = store::jobs(db)?
@@ -673,7 +739,7 @@ impl Run {
         found
     }
 
-    fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, mut brief: Brief, read: bool) {
+    fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
         let now = self.now();
         if !read {
             let posting = self.reach.read(&brief, halt);
@@ -685,25 +751,32 @@ impl Run {
                 Err(e) => return self.trouble(id, session, &e),
             };
             let goes_on = self.on_job(id, session, |db, memory, job| {
-                if !read_posting(db, memory, job, &posting, now)? {
-                    return Ok(None);
-                }
-                crate::run::brief(self, db, job).map(Some)
+                read_posting(db, memory, job, &posting, now)
             });
-            let Ok(Some(Some(next))) = goes_on else {
+            if !matches!(goes_on, Ok(Some(true))) {
                 let _ = self.memory(|m| m.hold = None);
                 return;
-            };
-            brief = next;
+            }
             self.changed();
         }
-        let _ = self.on_job(id, session, |db, _, job| {
+        if !self.resume_from_resume(id, session, halt) {
+            return;
+        }
+        let ready = self.on_job(id, session, |db, _, job| {
             let profile = store::profile(db)?;
-            let resume = resume_for(&profile, job);
-            job.sent_with = resume.map(|r| r.name.clone());
-            job.sent_resume = resume.map(|r| r.id.clone());
-            store::save(db, job)
+            let (name, kept) = match going(&profile, job) {
+                Some(Going::Made(made)) => (Some(made.name.clone()), Some(MADE.to_string())),
+                Some(Going::Uploaded(r)) => (Some(r.name.clone()), Some(r.id.clone())),
+                None => (None, None),
+            };
+            job.sent_with = name;
+            job.sent_resume = kept;
+            store::save(db, job)?;
+            crate::run::brief(self, db, job)
         });
+        let Ok(Some(brief)) = ready else {
+            return;
+        };
         let desk = Arc::new(SessionDesk::new(self.clone(), id, session, &brief));
         let result = self.reach.attempt(&brief, desk, halt);
         if halt.halted() {
@@ -719,6 +792,62 @@ impl Run {
         let _ = self.on_job(id, session, |db, memory, job| {
             stuck(db, memory, job, "the session ended without a word", now)
         });
+    }
+
+    /// Has Resume make the job's resume, when it is to and the job has none. `false` when the
+    /// attempt goes no further.
+    fn resume_from_resume(&self, id: i64, session: u32, halt: &Halt) -> bool {
+        if !resumes::allowed(&self.ctx) {
+            return true;
+        }
+        let wanted = self.on_job(id, session, |db, _, job| {
+            let profile = store::profile(db)?;
+            // What was approved goes as it was seen.
+            if job.made.is_some() || job.approved || chosen(&profile, job).is_some() {
+                return Ok(None);
+            }
+            job.unmade = None;
+            store::save(db, job)?;
+            let step = Event::Step {
+                text: "Making the resume".into(),
+                trouble: false,
+            };
+            store::add(db, job.id, self.now(), &step)?;
+            Ok(Some((job.clone(), store::description(db, job.id)?)))
+        });
+        let Ok(Some(wanted)) = wanted else {
+            return false;
+        };
+        let Some((job, posting)) = wanted else {
+            return true;
+        };
+        self.changed();
+        let asked = resumes::ask(self, &job, &posting, halt);
+        let now = self.now();
+        let goes_on = self.on_job(id, session, |db, memory, job| {
+            match asked {
+                Asked::Halted => return Ok(false),
+                Asked::Paused => {
+                    job.state = ApplyState::Queued;
+                    store::save(db, job)?;
+                    return Ok(false);
+                }
+                Asked::Given(made) => job.made = Some(*made),
+                Asked::Failed(why) => {
+                    if store::profile(db)?.resumes.is_empty() {
+                        stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;
+                        job.why = format!("{why} Add a resume in Auto Apply, or try again.");
+                        store::save(db, job)?;
+                        return Ok(false);
+                    }
+                    job.unmade = Some(why);
+                }
+            }
+            store::save(db, job)?;
+            Ok(true)
+        });
+        self.changed();
+        matches!(goes_on, Ok(Some(true))) && !halt.halted()
     }
 
     /// The browser or AI failed. A fault of the world puts the job back and holds the queue; one
@@ -782,12 +911,13 @@ impl Run {
         if matches!(self.memory(|m| m.hold.is_some()), Ok(true)) {
             return;
         }
+        let linked = resumes::allowed(&self.ctx);
         let waiting = self.with(|db, memory| {
             // Before the first look, nothing is known.
             if store::meta(db, "tell")?.is_none() || memory.lacks.is_none() {
                 return Ok(0);
             }
-            let held = store::meta(db, "paused")?.is_some() || !missing(db, memory)?.is_empty();
+            let held = store::meta(db, "paused")?.is_some() || !missing(db, memory, linked)?.is_empty();
             let jobs = store::jobs(db)?;
             if !held && jobs.iter().any(|j| j.state == ApplyState::Queued) {
                 return Ok(0);

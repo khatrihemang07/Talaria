@@ -204,6 +204,124 @@ pub(crate) fn unsupported(draft: &str, sources: &str, posting: &str) -> Vec<Stri
     claims
 }
 
+/// Words that make a question or an answer one about years, past use or level.
+const ABOUT_DONE: &str = "experience experienced year years month months used using worked \
+    built shipped wrote developed level rate rating proficiency proficient expert expertise \
+    familiar familiarity know knowledge strong strongest skilled fluency fluent production \
+    confident comfortable long many hands before";
+
+/// Words that say, in the first person, that something was done: what an essay is held to.
+const SAID_DONE: &str = "experience experienced year years used worked built shipped wrote \
+    developed proficient expert skilled fluent";
+
+/// Words a lower-case "go" stands beside when it is English and not the language.
+const AFTER_GO: &str = "to into through on ahead back live beyond for above and";
+
+/// A word as names of technologies are compared, and as it was written.
+fn term(word: &str) -> String {
+    let lower = word.to_lowercase();
+    let bare = lower.strip_suffix(".js").unwrap_or(&lower);
+    match bare {
+        "golang" => "go",
+        "nodejs" => "node",
+        "reactjs" => "react",
+        "vuejs" => "vue",
+        "k8s" => "kubernetes",
+        "postgres" => "postgresql",
+        "csharp" => "c#",
+        "cpp" => "c++",
+        other => other,
+    }
+    .to_string()
+}
+
+/// The words of a text, keeping what is part of a name: `C++`, `C#`, `.NET`, `Node.js`,
+/// `Objective-C`. `C/C++` and `Java-based` are two words each.
+fn terms(text: &str) -> Vec<(String, &str)> {
+    text.split(|c: char| !(c.is_alphanumeric() || "+#.-".contains(c)))
+        .flat_map(|word| {
+            let word = word.trim_end_matches(['.', '-']).trim_start_matches('-');
+            let apart: Vec<&str> = word.split('-').collect();
+            if apart.iter().all(|part| part.len() > 1) {
+                apart
+            } else {
+                vec![word]
+            }
+        })
+        .filter(|word| !word.is_empty())
+        .map(|word| (term(word), word))
+        .collect()
+}
+
+/// Whether the text names the skill: whole words, so Java is not `JavaScript` and C is not C++.
+pub(crate) fn names(text: &str, skill: &str) -> bool {
+    let wanted: Vec<String> = terms(skill).into_iter().map(|(t, _)| t).collect();
+    if wanted.is_empty() {
+        return false;
+    }
+    let held = terms(text);
+    held.windows(wanted.len()).enumerate().any(|(at, window)| {
+        let same = window.iter().map(|(t, _)| t).eq(wanted.iter());
+        // "Go" is also a word: in lower case, only where it does not read as one.
+        let english = same && wanted == ["go"] && window[0].1 == "go" && {
+            let before = at.checked_sub(1).map(|n| held[n].0.as_str());
+            let after = held.get(at + 1).map_or("", |(t, _)| t.as_str());
+            before == Some("to") || AFTER_GO.split_whitespace().any(|w| w == after)
+        };
+        same && !english
+    })
+}
+
+fn holds(text: &str, list: &str) -> bool {
+    terms(text)
+        .iter()
+        .any(|(t, _)| list.split_whitespace().any(|w| w == t))
+}
+
+/// Whether a question only asks if the user will work with something.
+fn willingness(question: &str) -> bool {
+    let line = format!(" {} ", question.to_lowercase());
+    let asks = |list: &[&str]| list.iter().any(|w| line.contains(&format!(" {w} ")));
+    asks(&["willing", "able", "open", "happy", "ready", "interested"])
+        && asks(&["work", "working", "learn", "learning", "use", "pick"])
+        && !holds(question, ABOUT_DONE)
+}
+
+fn yes_or_no(value: &str) -> bool {
+    let first = terms(value).first().map(|(t, _)| t.clone());
+    matches!(
+        first.as_deref(),
+        Some("yes" | "no" | "sure" | "happy" | "willing" | "absolutely" | "definitely")
+    ) && !holds(value, ABOUT_DONE)
+}
+
+/// The stretched skill an answer states years, past use or level of. Such an answer rests on
+/// nothing but the profile.
+pub(crate) fn claimed<'a>(question: &str, value: &str, stretched: &'a [String]) -> Option<&'a str> {
+    let essay = value.split_whitespace().count() >= ESSAY_WORDS;
+    let asks = holds(question, ABOUT_DONE);
+    stretched
+        .iter()
+        .find(|skill| {
+            let asked = names(question, skill);
+            if essay && !(asked && asks) {
+                // A long answer may speak of the skill, but not say it was used.
+                return value
+                    .split(['.', '!', '?', '\n', ';'])
+                    .any(|s| names(s, skill) && holds(s, SAID_DONE));
+            }
+            if !asked && !names(value, skill) {
+                return false;
+            }
+            if willingness(question) && yes_or_no(value) {
+                return false;
+            }
+            // A list of skills, which the resume lists too, is no claim by itself.
+            asked || asks || holds(value, ABOUT_DONE)
+        })
+        .map(String::as_str)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +344,67 @@ mod tests {
             "I have 4 years of experience and studied at Example Institute of Technology.",
         ] {
             assert_eq!(check(draft), Vec::<String>::new(), "{draft}");
+        }
+    }
+
+    #[test]
+    fn a_skill_is_named_only_by_its_own_words() {
+        for (text, skill) in [
+            ("Years of Java?", "Java"),
+            ("Java-based services", "Java"),
+            ("Do you know C/C++?", "C"),
+            ("Do you know C/C++?", "C++"),
+            ("Have you written Golang?", "Go"),
+            ("Experience with Go", "Go"),
+            ("go experience in years", "Go"),
+            ("Node.js or NodeJS", "Node"),
+            ("Postgres", "PostgreSQL"),
+            ("Rate your Spring Boot.", "Spring Boot"),
+            ("Any C# or .NET work?", ".NET"),
+        ] {
+            assert!(names(text, skill), "{skill} in {text}");
+        }
+        for (text, skill) in [
+            ("Years of JavaScript?", "Java"),
+            ("Do you know C++?", "C"),
+            ("Do you know C#?", "C"),
+            ("Objective-C", "C"),
+            ("Are you willing to go to the office?", "Go"),
+            ("We will go through your answers", "Go"),
+            ("Google Cloud", "Go"),
+            ("Spring and boot", "Spring Boot"),
+        ] {
+            assert!(!names(text, skill), "{skill} in {text}");
+        }
+    }
+
+    #[test]
+    fn years_use_and_level_of_a_stretched_skill_are_claims() {
+        let stretched = ["Java".to_string()];
+        let claim = |q: &str, v: &str| claimed(q, v, &stretched).is_some();
+        for (question, value) in [
+            ("How many years of Java?", "2"),
+            ("Java", "3"),
+            ("Have you used Java?", "Yes"),
+            ("Are you comfortable with Java?", "Yes"),
+            ("Are you willing to share your Java experience?", "Yes"),
+            ("Are you able to work with Java?", "Yes, I have used it for years"),
+            ("Which of these have you worked with?", "C++\nJava"),
+            ("What is your strongest language?", "Java"),
+            ("Anything else?", "I used Java at work"),
+        ] {
+            assert!(claim(question, value), "{question} {value}");
+        }
+        for (question, value) in [
+            ("Are you willing to work with Java?", "Yes"),
+            ("Are you able to learn Java?", "Yes"),
+            ("Skills", "C++, Java"),
+            ("Years of JavaScript", "2"),
+            ("Why this company?", "I like the work your team does on services and I would \
+              be glad to take up Java there, since it is close to the languages that I write \
+              today and enjoy."),
+        ] {
+            assert!(!claim(question, value), "{question} {value}");
         }
     }
 

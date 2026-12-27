@@ -1,0 +1,591 @@
+//! Resumes from Resume, with a module that answers as Resume does.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use talaria_core::{
+    AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered,
+};
+
+use super::{World, ask, fill, name, page, until};
+use crate::reach::{Brief, Claim, Desk, Halt};
+use crate::types::{ApplyBasis, ApplyStop};
+
+const PDF: &[u8] = b"%PDF-1.4\nA page made for the job.";
+const TEXT: &str = "Sam Rivers. Built services in Go. Skills: C++, Go, Java.";
+
+/// What the fake Resume says and hears.
+#[derive(Default)]
+pub(super) struct Shared {
+    /// What it was asked, in order.
+    asked: Mutex<Vec<Value>>,
+    /// Why it cannot answer.
+    fails: Mutex<Option<String>>,
+    /// Why it has nothing to give at all.
+    unready: Mutex<Option<String>>,
+    /// The page it hands over is the general one, for this reason.
+    general: Mutex<Option<String>>,
+    stretched: Mutex<Vec<String>>,
+    /// While set, the work does not end.
+    holds: AtomicBool,
+}
+
+pub(super) struct Giver(pub Arc<Shared>);
+
+impl Module for Giver {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: "resume",
+            name: "Resume",
+            description: "A Resume for tests",
+            prerequisites: Vec::new(),
+            settings: Vec::new(),
+            contract: "",
+            undo_survives_restart: false,
+            ai_purposes: Vec::new(),
+            quiet_acts: &[],
+            offers: &["resume"],
+            takes: &[],
+        }
+    }
+
+    fn start(&mut self, _ctx: ModuleContext) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn offer_ready(&self, _offer: &str) -> Result<(), AppError> {
+        match self.0.unready.lock().unwrap().clone() {
+            Some(why) => Err(AppError::new(ErrorCode::Prerequisite, why)),
+            None => Ok(()),
+        }
+    }
+
+    fn offer(&self, _offer: &str, _to: &str, input: Value) -> Result<OfferWork, AppError> {
+        self.offer_ready("resume")?;
+        let shared = self.0.clone();
+        shared.asked.lock().unwrap().push(input.clone());
+        Ok(Box::new(move || {
+            let until = Instant::now() + Duration::from_secs(15);
+            while shared.holds.load(Ordering::SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if let Some(why) = shared.fails.lock().unwrap().clone() {
+                return Err(AppError::new(ErrorCode::Ai, why));
+            }
+            let why = shared.general.lock().unwrap().clone();
+            let title = input["title"].as_str().unwrap_or_default();
+            let company = input["company"].as_str().unwrap_or_default();
+            let answer = json!({
+                "name": if why.is_some() { "Backend Engineer".into() } else { format!("{title} at {company}") },
+                "file": STANDARD.encode(PDF),
+                "text": TEXT,
+                "stretched": shared.stretched.lock().unwrap().clone(),
+                "general": why.is_some(),
+                "why": why,
+            });
+            Ok(Offered::new(answer, || Ok(())))
+        }))
+    }
+}
+
+/// What a session was given.
+#[derive(Debug, Clone)]
+struct Given {
+    file: Option<PathBuf>,
+    bytes: Vec<u8>,
+    text: String,
+}
+
+type Sessions = Arc<Mutex<Vec<Given>>>;
+
+fn given(brief: &Brief) -> Given {
+    Given {
+        file: brief.resume.clone(),
+        bytes: brief
+            .resume
+            .as_ref()
+            .and_then(|f| std::fs::read(f).ok())
+            .unwrap_or_default(),
+        text: brief.resume_text.clone(),
+    }
+}
+
+/// Sessions that send, noting what they were given.
+fn watching(world: &World) -> Sessions {
+    let sessions = Sessions::default();
+    let seen = sessions.clone();
+    world.attempt(move |brief, desk, _| {
+        seen.lock().unwrap().push(given(brief));
+        if brief.review && !brief.approved {
+            let form = page(desk, "The form");
+            desk.answer(form, vec![name()]).unwrap();
+            desk.end(Claim::Stopped(ApplyStop::Review, "Ready".into()))
+                .unwrap();
+        } else {
+            fill(desk, vec![name()]);
+        }
+    });
+    sessions
+}
+
+impl World {
+    /// Resume is on and Auto Apply may use it.
+    fn linked(self) -> Self {
+        let on = json!({"id": "resume", "enabled": true});
+        self.call("module_set_enabled", on).unwrap();
+        self.allow(true);
+        self
+    }
+
+    fn allow(&self, allowed: bool) {
+        let setting = json!({"id": "apply", "key": "resumes", "value": allowed});
+        self.call("module_setting_set", setting).unwrap();
+    }
+
+    /// Ready, without an uploaded resume.
+    fn without_upload() -> Self {
+        let world = Self::empty();
+        world.act("pause", Value::Null);
+        world.fact("Full name", "Sam Rivers");
+        world
+    }
+
+    fn add_with(&self, link: &str, review: bool, tailor: bool, resume: Option<&str>) -> String {
+        let input = json!({"links": link, "review": review, "tailor": tailor, "resume": resume});
+        self.act("add", input);
+        self.query("list", json!({}))["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .max_by_key(|id| id[1..].parse::<u32>().unwrap())
+            .unwrap()
+            .into()
+    }
+
+    fn tailor(&self) -> String {
+        let link = "https://jobs.globex.example/roles/backend";
+        self.add_with(link, false, true, None)
+    }
+
+    fn giver(&self) -> &Shared {
+        &self.fake.giver
+    }
+
+    fn asked(&self) -> Vec<Value> {
+        self.giver().asked.lock().unwrap().clone()
+    }
+
+    fn missing(&self) -> Value {
+        self.query("list", json!({}))["missing"].clone()
+    }
+}
+
+#[test]
+fn the_link_is_off_at_first_and_nothing_is_asked() {
+    let world = World::ready();
+    let on = json!({"id": "resume", "enabled": true});
+    world.call("module_set_enabled", on).unwrap();
+    let settings = world
+        .call("module_settings_get", json!({"id": "apply"}))
+        .unwrap();
+    assert_eq!(settings["resumes"], false);
+    let sessions = watching(&world);
+    let id = world.tailor();
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    assert!(world.asked().is_empty());
+    assert!(sessions.lock().unwrap()[0].text.contains("Acme"));
+    assert_eq!(world.job(&id)["resume"], "Backend");
+    assert_eq!(world.job(&id)["resumeWhy"], Value::Null);
+    assert_eq!(world.query("list", json!({}))["tailoring"], false);
+}
+
+#[test]
+fn a_resume_is_made_for_the_job_kept_and_sent() {
+    let world = World::ready().linked();
+    let sessions = watching(&world);
+    let id = world.tailor();
+    until(|| world.query("list", json!({}))["tailoring"].as_bool()?.then_some(()));
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+
+    let asked = world.asked();
+    assert_eq!(asked.len(), 1);
+    let key = asked[0]["job"].as_str().unwrap().to_string();
+    assert!(key.starts_with(&id) && key.len() > id.len(), "{key}");
+    assert_eq!(asked[0]["company"], "globex");
+    assert_eq!(asked[0]["title"], "backend");
+    assert_eq!(asked[0]["tailor"], true);
+    assert_eq!(
+        asked[0]["posting"],
+        "globex hires. You need 8 years of experience."
+    );
+    assert_eq!(asked[0].as_object().unwrap().len(), 5);
+
+    let session = sessions.lock().unwrap()[0].clone();
+    assert_eq!(session.bytes, PDF);
+    assert_eq!(session.text, TEXT);
+    let file = session.file.unwrap();
+    assert!(file.starts_with(world.dir.path()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let job = world.job(&id);
+    assert_eq!(job["resume"], "Tailored for this job");
+    assert_eq!(job["resumeWhy"], Value::Null);
+    assert_eq!(job["resumeFile"], true);
+    assert!(job["steps"].to_string().contains("Making the resume"));
+}
+
+#[test]
+fn a_general_one_is_named_and_says_why_only_when_tailoring_was_wanted() {
+    let world = World::ready().linked();
+    *world.giver().general.lock().unwrap() = Some("The page could not be written.".into());
+    let wanted = world.tailor();
+    let link = "https://jobs.initech.example/roles/backend";
+    let unwanted = world.add_with(link, false, false, None);
+    world.run();
+    world.over(&unwanted);
+    let job = world.over(&wanted);
+    assert_eq!(job["resume"], "Backend Engineer");
+    assert_eq!(
+        job["resumeWhy"],
+        "Not tailored. The page could not be written."
+    );
+    let job = world.job(&unwanted);
+    assert_eq!(job["resume"], "Backend Engineer");
+    assert_eq!(job["resumeWhy"], Value::Null);
+    assert_eq!(world.asked()[1]["tailor"], false);
+}
+
+#[test]
+fn a_resume_the_user_chose_is_used_and_resume_is_not_asked() {
+    let world = World::ready().linked();
+    let sessions = watching(&world);
+    let chosen = world.query("profile", Value::Null)["resumes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let link = "https://jobs.globex.example/roles/backend";
+    let id = world.add_with(link, false, true, Some(&chosen));
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    assert!(world.asked().is_empty());
+    assert!(sessions.lock().unwrap()[0].text.contains("Acme"));
+}
+
+#[test]
+fn an_uploaded_resume_is_not_demanded_while_resume_can_give_one() {
+    let world = World::without_upload();
+    assert_eq!(world.missing(), json!(["resume"]));
+    let world = world.linked();
+    until(|| (world.missing() == json!([])).then_some(()));
+    *world.giver().unready.lock().unwrap() = Some("Add your name first.".into());
+    // Looked at again when the queue wakes.
+    world.act("resume", Value::Null);
+    until(|| (world.missing() == json!(["resume"])).then_some(()));
+    *world.giver().unready.lock().unwrap() = None;
+    let id = world.tailor();
+    assert_eq!(world.stop_of(&id), "applied");
+}
+
+#[test]
+fn when_resume_cannot_answer_an_uploaded_one_goes_and_the_job_says_why() {
+    let world = World::ready().linked();
+    *world.giver().fails.lock().unwrap() = Some("Claude is over its limit.".into());
+    let sessions = watching(&world);
+    let id = world.tailor();
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    assert!(sessions.lock().unwrap()[0].text.contains("Acme"));
+    let job = world.job(&id);
+    assert_eq!(job["resume"], "Backend");
+    assert_eq!(
+        job["resumeWhy"],
+        "Resume could not give one. Claude is over its limit."
+    );
+}
+
+#[test]
+fn a_resume_that_is_off_or_too_slow_is_done_without() {
+    let world = World::ready().linked();
+    world
+        .call("module_set_enabled", json!({"id": "resume", "enabled": false}))
+        .unwrap();
+    let id = world.tailor();
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    assert_eq!(
+        world.job(&id)["resumeWhy"],
+        "Resume could not give one. Resume is turned off."
+    );
+
+    let mut world = World::ready().linked();
+    *world.fake.patience.lock().unwrap() = Duration::from_millis(100);
+    world.giver().holds.store(true, Ordering::SeqCst);
+    world.restart();
+    let id = world.tailor();
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+    world.giver().holds.store(false, Ordering::SeqCst);
+    assert_eq!(
+        world.job(&id)["resumeWhy"],
+        "Resume could not give one. Resume took too long to answer."
+    );
+}
+
+#[test]
+fn with_no_resume_at_all_the_job_stops_and_says_what_to_do() {
+    let world = World::without_upload().linked();
+    *world.giver().fails.lock().unwrap() = Some("Claude is over its limit.".into());
+    let sessions = watching(&world);
+    let id = world.tailor();
+    world.run();
+    assert_eq!(world.stop_of(&id), "trouble");
+    assert_eq!(
+        world.job(&id)["row"]["line"],
+        "Claude is over its limit. Add a resume in Auto Apply, or try again."
+    );
+    assert!(sessions.lock().unwrap().is_empty());
+    *world.giver().fails.lock().unwrap() = None;
+    world.act("try_again", json!({"id": id}));
+    assert_eq!(world.stop_of(&id), "applied");
+    assert_eq!(world.job(&id)["resumeWhy"], Value::Null);
+}
+
+#[test]
+fn a_posting_outside_the_limits_asks_for_nothing() {
+    let world = World::ready().linked();
+    let limits = json!({"maxYears": null, "places": ["France"], "remote": true, "graduationYear": null});
+    world.act("limits_save", limits);
+    *world.fake.read.lock().unwrap() = Arc::new(|brief| crate::reach::Posting {
+        country: "India".into(),
+        ..super::posting(brief)
+    });
+    let id = world.tailor();
+    world.run();
+    assert_eq!(world.stop_of(&id), "not_eligible");
+    assert!(world.asked().is_empty());
+}
+
+#[test]
+fn a_later_attempt_and_an_approval_send_the_same_file() {
+    let world = World::ready().linked();
+    let sessions = watching(&world);
+    let link = "https://jobs.globex.example/roles/backend";
+    let id = world.add_with(link, true, true, None);
+    world.run();
+    assert_eq!(world.stop_of(&id), "review");
+    assert_eq!(world.job(&id)["resume"], "Tailored for this job");
+    world.act("send", json!({"id": id}));
+    until(|| (world.job(&id)["row"]["state"] == "applied").then_some(()));
+    assert_eq!(world.asked().len(), 1);
+    let sessions = sessions.lock().unwrap();
+    assert_eq!(sessions[0].file, sessions[1].file);
+    assert_eq!(sessions[1].bytes, PDF);
+}
+
+#[test]
+fn what_was_approved_with_an_uploaded_one_is_sent_with_it() {
+    let world = World::ready().linked();
+    *world.giver().fails.lock().unwrap() = Some("Not now.".into());
+    let sessions = watching(&world);
+    let link = "https://jobs.globex.example/roles/backend";
+    let id = world.add_with(link, true, true, None);
+    world.run();
+    assert_eq!(world.stop_of(&id), "review");
+    *world.giver().fails.lock().unwrap() = None;
+    world.act("send", json!({"id": id}));
+    until(|| (world.job(&id)["row"]["state"] == "applied").then_some(()));
+    assert_eq!(world.asked().len(), 1);
+    let sessions = sessions.lock().unwrap();
+    assert_eq!(sessions[0].file, sessions[1].file);
+}
+
+/// A job whose resume is being made and stays so.
+fn making(world: &World) -> String {
+    world.giver().holds.store(true, Ordering::SeqCst);
+    let id = world.tailor();
+    world.run();
+    until(|| (world.job(&id)["row"]["line"] == "Making the resume").then_some(()));
+    until(|| (!world.asked().is_empty()).then_some(()));
+    id
+}
+
+#[test]
+fn after_a_crash_it_is_asked_again_for_the_same_job() {
+    let mut world = World::ready().linked();
+    let id = making(&world);
+    world.restart();
+    until(|| (world.asked().len() == 2).then_some(()));
+    world.giver().holds.store(false, Ordering::SeqCst);
+    assert_eq!(world.stop_of(&id), "applied");
+    assert_eq!(world.asked()[0], world.asked()[1]);
+}
+
+#[test]
+fn pausing_stops_the_wait_and_the_job_goes_back_in_the_queue() {
+    let world = World::ready().linked();
+    let id = making(&world);
+    world.act("pause", Value::Null);
+    until(|| (world.job(&id)["row"]["state"] == "queued").then_some(()));
+    assert!(world.fake.ran.lock().unwrap().is_empty());
+    world.giver().holds.store(false, Ordering::SeqCst);
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+}
+
+#[test]
+fn turning_the_link_off_stops_the_wait_and_the_uploaded_one_goes() {
+    let world = World::ready().linked();
+    let id = making(&world);
+    world.allow(false);
+    assert_eq!(world.stop_of(&id), "applied");
+    assert_eq!(world.job(&id)["resume"], "Backend");
+    world.giver().holds.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn a_job_given_up_on_stops_waiting_at_once() {
+    let world = World::ready().linked();
+    let id = making(&world);
+    world.act("not_applying", json!({"id": id}));
+    // The next job gets its turn although Resume still has not answered the first.
+    let chosen = world.query("profile", Value::Null)["resumes"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let link = "https://jobs.initech.example/roles/backend";
+    let next = world.add_with(link, false, false, Some(&chosen));
+    assert_eq!(world.stop_of(&next), "applied");
+    assert_eq!(world.fake.ran.lock().unwrap().len(), 1);
+    world.giver().holds.store(false, Ordering::SeqCst);
+}
+
+#[test]
+fn the_resume_that_goes_can_be_opened_without_being_recorded() {
+    let world = World::ready().linked();
+    let id = world.tailor();
+    world.run();
+    world.over(&id);
+    let outcome = world.act("resume_open", json!({"id": id}));
+    assert_eq!(outcome["message"], "Opening the resume.");
+    let home = world.call("home", Value::Null).unwrap();
+    assert!(!home["activity"].to_string().contains("Opened"));
+}
+
+#[test]
+fn a_stretched_skill_is_never_claimed_without_the_profile() {
+    let world = World::ready().linked();
+    world.fact("Java coursework", "One course, no work experience");
+    world.fact("C++ experience", "2 years");
+    *world.giver().stretched.lock().unwrap() = vec!["Rust".into(), "Kotlin".into(), "Scala".into()];
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let kept = notes.clone();
+    world.fact("Kotlin experience", "0 years");
+    world.attempt(move |brief: &Brief, desk: &dyn Desk, _: &Halt| {
+        assert_eq!(brief.stretched, ["Rust", "Kotlin", "Scala"]);
+        let told = crate::session::prompt(brief, None);
+        assert!(told.contains("Stretched skills: Rust, Kotlin, Scala."));
+        let form = page(desk, "The form");
+        let skill = |question: &str, value: &str, basis| ask(question, Some(value), basis);
+        let supported = ApplyBasis::Supported;
+        let default = ApplyBasis::Default;
+        let proposed = vec![
+            name(),
+            // Kept.
+            skill("Are you willing to work with Scala?", "Yes", default),
+            skill("Skills", "C++, Go, Rust", supported),
+            skill("Years of experience with Rustic tooling", "1", supported),
+            skill("Years of Kotlin experience", "0", ApplyBasis::Stated),
+            // Asked.
+            skill("How many years of Rust do you have?", "2", supported),
+            skill("Have you used Rust?", "Yes", default),
+            skill("Rate your Rust", "Advanced", supported),
+            skill("Which languages have you worked with?", "C++\nRust", supported),
+            skill("Your Rust level", "Intermediate", ApplyBasis::Stated),
+        ];
+        kept.lock()
+            .unwrap()
+            .extend(desk.answer(form, proposed).unwrap());
+        let essay = "I have spent a long while on services and I have used Rust in production \
+                     for payment systems, which is why the work your team does appeals to me so \
+                     much and why I want it.";
+        let long = ask("Tell us about yourself", Some(essay), supported);
+        kept.lock()
+            .unwrap()
+            .extend(desk.answer(form, vec![long]).unwrap());
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = world.tailor();
+    world.run();
+    let job = world.over(&id);
+    let kept: Vec<&str> = job["answers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            "Full name",
+            "Are you willing to work with Scala?",
+            "Skills",
+            "Years of experience with Rustic tooling",
+            "Years of Kotlin experience",
+        ]
+    );
+    let open: Vec<&str> = job["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        open,
+        [
+            "How many years of Rust do you have?",
+            "Have you used Rust?",
+            "Rate your Rust",
+            "Which languages have you worked with?",
+            "Your Rust level",
+            "Tell us about yourself",
+        ]
+    );
+    let notes = notes.lock().unwrap().join(" ");
+    assert!(notes.contains("Rust"), "{notes}");
+
+    // Asked once, and remembered for the next job.
+    world.act("pause", Value::Null);
+    let question = world
+        .questions()
+        .into_iter()
+        .find(|q| q["question"] == "Have you used Rust?")
+        .unwrap();
+    world.answer(&question, "No");
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let used = ask("Have you used Rust?", Some("No"), ApplyBasis::Stated);
+        assert!(desk.answer(form, vec![name(), used]).unwrap().is_empty());
+        fill(desk, vec![name()]);
+    });
+    let link = "https://jobs.initech.example/roles/backend";
+    let next = world.add_with(link, false, true, None);
+    world.run();
+    assert_eq!(world.stop_of(&next), "applied");
+}

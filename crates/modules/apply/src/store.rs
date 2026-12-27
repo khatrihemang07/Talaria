@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::guard;
 use crate::profile::{self, Profile};
+use crate::resumes::Made;
 use crate::run::squash;
 use crate::types::{ApplyBasis, ApplyState, ApplyStop};
 
@@ -229,6 +230,15 @@ pub(crate) struct Job {
     /// And its id, while it is kept.
     #[serde(default)]
     pub sent_resume: Option<String>,
+    /// Tailor the resume to the posting, when Resume gives one.
+    #[serde(default)]
+    pub tailor: bool,
+    /// The resume Resume made for it.
+    #[serde(default)]
+    pub made: Option<Made>,
+    /// Why Resume could not give one, so an uploaded one went.
+    #[serde(default)]
+    pub unmade: Option<String>,
     #[serde(default)]
     pub rule: Option<String>,
     #[serde(default)]
@@ -266,6 +276,11 @@ impl Job {
 
     pub fn key(&self) -> String {
         format!("j{}", self.id)
+    }
+
+    /// What it is to Resume: the same for as long as the job is, and no other job's ever.
+    pub fn ask_key(&self) -> String {
+        format!("{}{}", self.key(), self.mark)
     }
 
     /// The name of its place in the browser.
@@ -650,6 +665,14 @@ mod tests {
                 .filter(|e| e.file_name().to_string_lossy().contains(".damaged"))
                 .count()
         })
+    }
+
+    #[test]
+    fn a_job_kept_before_resumes_is_not_tailored() {
+        let held = r#"{"link": "https://a.example/1", "address": "a", "state": "queued",
+            "added": 1, "at": 1}"#;
+        let job: Job = from_json(held).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!job.tailor && job.made.is_none() && job.unmade.is_none());
     }
 
     #[test]

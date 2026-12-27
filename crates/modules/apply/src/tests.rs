@@ -19,6 +19,7 @@ use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
 
 mod fixes;
+mod resumes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.
 const NOW: i64 = 1_798_280_400;
@@ -62,6 +63,10 @@ struct Fake {
     now: Arc<AtomicI64>,
     /// What the next attempts come back with.
     faults: Mutex<VecDeque<AppError>>,
+    /// Resume, as it answers.
+    giver: Arc<resumes::Shared>,
+    /// How long Resume is waited for.
+    patience: Mutex<Duration>,
 }
 
 impl Fake {
@@ -120,6 +125,7 @@ struct World {
 
 fn setup(fake: &Arc<Fake>) -> Setup {
     let tell = fake.clone();
+    let patience = *fake.patience.lock().unwrap();
     Setup::given(
         fake.clone(),
         Clock {
@@ -136,6 +142,7 @@ fn setup(fake: &Arc<Fake>) -> Setup {
             Ok(text.split_once('\n').map_or("", |(_, t)| t).into())
         }),
     )
+    .resume_wait(patience)
 }
 
 fn open(dir: &Path, fake: &Arc<Fake>) -> Engine {
@@ -153,7 +160,8 @@ fn open(dir: &Path, fake: &Arc<Fake>) -> Engine {
         }),
     };
     let apply = Apply::new(setup(fake));
-    Engine::new(dir, vec![Box::new(apply)], device).unwrap()
+    let resume = resumes::Giver(fake.giver.clone());
+    Engine::new(dir, vec![Box::new(apply), Box::new(resume)], device).unwrap()
 }
 
 /// Looks again until there is something to see.
@@ -228,6 +236,8 @@ impl World {
             ran: Mutex::default(),
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
+            giver: Arc::default(),
+            patience: Mutex::new(Duration::from_secs(600)),
         });
         let dir = tempfile::tempdir().unwrap();
         let engine = open(dir.path(), &fake);
@@ -311,7 +321,7 @@ impl World {
         let link = format!("https://jobs.{company}.example/roles/{title}");
         let outcome = self.act(
             "add",
-            json!({"links": link, "review": false, "resume": null}),
+            json!({"links": link, "review": false, "tailor": false, "resume": null}),
         );
         assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
         let rows = self.query("list", Value::Null)["rows"].clone();
@@ -501,7 +511,7 @@ fn a_form_filled_again_keeps_what_its_answers_rest_on_and_says_which_resume_went
                 .unwrap();
         }
     });
-    let added = json!({"links": "https://jobs.globex.example/roles/backend", "review": true, "resume": null});
+    let added = json!({"links": "https://jobs.globex.example/roles/backend", "review": true, "tailor": false, "resume": null});
     world.act("add", added);
     let id = world.query("list", json!({}))["rows"][0]["id"]
         .as_str()
@@ -1002,7 +1012,7 @@ fn a_posting_already_here_is_refused_by_name() {
     world.run();
     world.over(&id);
     let again = json!({"links": "see https://jobs.globex.example/roles/backend/apply?utm_source=x",
-        "review": false, "resume": null});
+        "review": false, "tailor": false, "resume": null});
     let error = world.try_act("add", again.clone()).unwrap_err();
     assert_eq!(
         error.message,
@@ -1031,7 +1041,7 @@ fn a_job_to_review_waits_and_is_sent_when_told() {
     let link = "https://jobs.globex.example/roles/a";
     world.act(
         "add",
-        json!({"links": link, "review": true, "resume": null}),
+        json!({"links": link, "review": true, "tailor": false, "resume": null}),
     );
     world.run();
     assert_eq!(world.stop_of("j1"), "review");
@@ -1210,7 +1220,7 @@ fn lists_are_paged_and_nothing_runs_until_there_is_what_it_takes() {
         .collect();
     world.act(
         "add",
-        json!({"links": links.join("\n"), "review": false, "resume": null}),
+        json!({"links": links.join("\n"), "review": false, "tailor": false, "resume": null}),
     );
     let first = world.query("list", Value::Null);
     assert_eq!(first["rows"].as_array().unwrap().len(), 50);
@@ -1222,7 +1232,7 @@ fn lists_are_paged_and_nothing_runs_until_there_is_what_it_takes() {
     assert!(world.fake.ran.lock().unwrap().is_empty());
     let error = world.try_act(
         "add",
-        json!({"links": "no", "review": false, "resume": null}),
+        json!({"links": "no", "review": false, "tailor": false, "resume": null}),
     );
     assert_eq!(error.unwrap_err().code, ErrorCode::Validation);
     let pdf = json!({"name": "x", "about": "", "data": STANDARD.encode("hello")});
@@ -1288,7 +1298,7 @@ fn an_added_invented_link_ends_as_its_words_say() {
         .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
     world.act(
         "add",
-        json!({"links": links.join(" "), "review": false, "resume": null}),
+        json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null}),
     );
     until(|| (world.query("list", Value::Null)["queued"] == 0).then_some(()));
     until(|| (world.query("list", Value::Null)["running"] == 0).then_some(()));
@@ -1404,7 +1414,7 @@ fn what_is_told_queues_the_job_again_and_rivals_leave_out_the_job_itself() {
                  https://jobs.globex.example/roles/c";
     let added = world.act(
         "add",
-        json!({"links": links, "review": false, "resume": null}),
+        json!({"links": links, "review": false, "tailor": false, "resume": null}),
     );
     assert_eq!(added["message"], "Added 1 job. 2 are already here.");
 }

@@ -39,6 +39,8 @@ pub(crate) struct Brief {
     /// The resume to send, and the text of it.
     pub resume: Option<std::path::PathBuf>,
     pub resume_text: String,
+    /// Skills that resume lists which the user has not used.
+    pub stretched: Vec<String>,
     /// What the user said about this job, oldest first.
     pub told: Vec<String>,
     /// What earlier attempts did and where they ended.
@@ -184,4 +186,9 @@ pub(crate) trait Reach: Send + Sync {
     fn show(&self, space: &str) -> Result<(), AppError>;
     /// Closes the job's page.
     fn close(&self, space: &str);
+    /// Opens a file for the user to read, on the engine.
+    fn open_file(&self, file: &std::path::Path) -> Result<(), AppError> {
+        let _ = file;
+        Ok(())
+    }
 }

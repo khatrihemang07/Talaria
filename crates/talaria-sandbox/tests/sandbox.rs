@@ -983,7 +983,7 @@ fn a_code_is_got_from_the_invented_mail_only_once_that_is_allowed() {
         &engine,
         "apply",
         "add",
-        json!({"links": link, "review": false, "resume": null}),
+        json!({"links": link, "review": false, "tailor": false, "resume": null}),
     );
     let job = || {
         let list = query(&engine, "apply", "list", json!({"filter": "all"}));
@@ -1022,4 +1022,53 @@ fn a_code_is_got_from_the_invented_mail_only_once_that_is_allowed() {
         .collect();
     assert_eq!(handed, ["no-reply@globex.example: Your verification code"]);
     assert!(!page.to_string().contains("482913"));
+}
+
+#[test]
+fn auto_apply_takes_a_tailored_resume_from_resume_once_that_is_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    connect(&engine, None);
+
+    // The one up for review already goes with a tailored one.
+    let list = query(&engine, "apply", "list", json!({"filter": "needs_you"}));
+    let rows = list["rows"].as_array().unwrap();
+    let review = rows.iter().find(|r| r["stop"] == "review").unwrap();
+    let job = query(&engine, "apply", "job", json!({"id": review["id"]}));
+    assert_eq!(job["resume"], "Tailored for this job");
+    assert_eq!(job["resumeFile"], true);
+
+    let ahead = query(&engine, "apply", "list", json!({"filter": "queued"}));
+    for row in ahead["rows"].as_array().unwrap() {
+        act(&engine, "apply", "remove", json!({"id": row["id"]}));
+    }
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "apply", "key": "resumes", "value": true}),
+    );
+    until(|| {
+        let list = query(&engine, "apply", "list", json!({}));
+        list["tailoring"].as_bool().unwrap().then_some(())
+    });
+    let link = "https://jobs.cedarworks.example/roles/backend-engineer";
+    act(
+        &engine,
+        "apply",
+        "add",
+        json!({"links": link, "review": false, "tailor": true, "resume": null}),
+    );
+    let job = until(|| {
+        let list = query(&engine, "apply", "list", json!({"filter": "applied"}));
+        let row = list["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["company"] == "Cedarworks")?
+            .clone();
+        Some(query(&engine, "apply", "job", json!({"id": row["id"]})))
+    });
+    assert_eq!(job["resume"], "Tailored for this job", "{}", job["resumeWhy"]);
+    let pages = query(&engine, "resume", "overview", Value::Null);
+    assert!(pages.to_string().contains("Cedarworks"), "{pages}");
 }

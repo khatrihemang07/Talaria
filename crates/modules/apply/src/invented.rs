@@ -17,6 +17,7 @@ use crate::codes::{self, Mails, Outcome, Patience};
 use crate::logins::{Saved, Signup, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
+use crate::resumes::Made;
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Seen};
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Event, Job, Page};
@@ -54,10 +55,13 @@ pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
             _ => {}
         }
     }
-    match fs::remove_dir_all(dir.join("resumes")) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(failed(e)),
-        _ => Ok(()),
+    for folder in ["resumes", crate::resumes::FOLDER] {
+        match fs::remove_dir_all(dir.join(folder)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(failed(e)),
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 /// The browser and AI of the Sandbox.
@@ -178,7 +182,7 @@ impl Reach for Invented {
             .contains("senior")
             .then(|| (8, "We ask for at least 8 years of experience.".to_string()));
         let description = format!(
-            "{company} is hiring a {title} in Pune. {}",
+            "{company} is hiring a {title} in Pune. You will work with Go and PostgreSQL. {}",
             years.as_ref().map_or("Freshers welcome.", |(_, s)| s)
         );
         Ok(Posting {
@@ -579,6 +583,24 @@ fn sign_ins(run: &Run) -> Result<(), AppError> {
     })
 }
 
+/// Gives the job a tailored resume, as if Resume had handed it over.
+fn tailored(db: &Connection, folder: &Path, job: &mut Job) -> rusqlite::Result<()> {
+    let text = "Sam Rivers. Built web interfaces at Lanternfish with TypeScript and React.";
+    let made = Made {
+        file: format!("{}.pdf", job.ask_key()),
+        name: format!("{} at {}", job.title, job.company),
+        text: text.into(),
+        ..Made::default()
+    };
+    write_private(&folder.join(&made.file), format!("%PDF-1.4\n{text}").as_bytes())
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    job.tailor = true;
+    job.sent_with = Some(made.name.clone());
+    job.sent_resume = Some("made".into());
+    job.made = Some(made);
+    store::save(db, job)
+}
+
 /// Fills an empty database with the sample day.
 pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
     let now = run.now();
@@ -594,6 +616,8 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
         let file = format!("%PDF-1.4\n{}", resume.text);
         write_private(&run.resume_file(&resume.id), file.as_bytes()).map_err(failed)?;
     }
+    let made = crate::resumes::folder(&run.ctx);
+    fs::create_dir_all(&made).map_err(failed)?;
     sign_ins(run)?;
     run.with(|db, _| {
         store::save_profile(db, &profile)?;
@@ -632,6 +656,9 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 resume: None,
                 sent_with: None,
                 sent_resume: None,
+                tailor: false,
+                made: None,
+                unmade: None,
                 rule: (stop == Some(ApplyStop::NotEligible))
                     .then(|| "You have at least 8 years of experience.".into()),
                 confirmation: applied.then(|| "Your application has been received.".into()),
@@ -652,6 +679,10 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 sample.company, sample.title
             );
             store::set_description(db, job.id, &description)?;
+            // The one up for review goes with a resume Resume made for it.
+            if stop == Some(ApplyStop::Review) {
+                tailored(db, &made, &mut job)?;
+            }
             let filled = applied
                 || job.waits() && !matches!(stop, Some(ApplyStop::Pick | ApplyStop::Trouble));
             if filled {

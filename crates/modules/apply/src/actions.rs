@@ -95,11 +95,12 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "not_applying" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::NotApplying),
         "remove" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::Removed),
         "open_browser" => open_browser(run, &read::<ApplyIdInput>(value)?.id),
+        "resume_open" => resume_open(run, &read::<ApplyIdInput>(value)?.id),
         "pick" => pick(run, read(value)?),
         "pause" => {
             run.db(|db| store::set_meta(db, "paused", Some("1")))?;
             Ok(change(
-                "Paused. A job that is running still finishes.",
+                "Paused. A form that is being filled is still finished.",
                 "Paused",
                 "",
             ))
@@ -156,6 +157,10 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         resume: input.resume.clone(),
         sent_with: None,
         sent_resume: None,
+        // A resume the user chose is sent as it is.
+        tailor: input.tailor && input.resume.is_none(),
+        made: None,
+        unmade: None,
         rule: None,
         confirmation: None,
         read: false,
@@ -669,6 +674,31 @@ fn open_browser(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
         })
         .map_err(|e| AppError::io("The browser could not be opened.", e))?;
     Ok(change("Opening the page.", "Opened the browser", ""))
+}
+
+fn resume_open(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
+    let job = views::one(run, id)?;
+    let profile = run.db(store::profile)?;
+    let file = run::going(&profile, &job)
+        .map(|going| going.file(run))
+        .filter(|file| file.exists())
+        .ok_or_else(|| AppError::not_found("That job has no resume yet."))?;
+    let shown = run.clone();
+    // Off the module's lock, as the browser is.
+    thread::Builder::new()
+        .name("talaria-apply-resume".into())
+        .spawn(move || {
+            if let Err(e) = shown.reach.open_file(&file) {
+                let now = shown.now();
+                let text = e.message;
+                let _ = shown.db(|db| {
+                    store::add(db, job.id, now, &Event::Step { text, trouble: true }).map(drop)
+                });
+                shown.changed();
+            }
+        })
+        .map_err(|e| AppError::io("The resume could not be opened.", e))?;
+    Ok(change("Opening the resume.", "Opened the resume", ""))
 }
 
 fn pick(run: &Run, input: ApplyPickInput) -> Result<Change, AppError> {

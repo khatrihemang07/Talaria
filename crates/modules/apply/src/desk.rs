@@ -39,6 +39,7 @@ pub(crate) struct SessionDesk {
     job: i64,
     session: u32,
     resume: String,
+    stretched: Vec<String>,
     state: Mutex<Session>,
 }
 
@@ -52,6 +53,7 @@ impl SessionDesk {
             job,
             session,
             resume: brief.resume_text.clone(),
+            stretched: brief.stretched.clone(),
             state: Mutex::default(),
         }
     }
@@ -80,6 +82,7 @@ struct Judged<'a> {
     profile: &'a mut Profile,
     record: &'a Record,
     resume: &'a str,
+    stretched: &'a [String],
     description: &'a str,
 }
 
@@ -176,6 +179,46 @@ fn settles(judged: &Judged, kind: Sensitive, proposed: &Proposed, value: &str) -
         (Sensitive::Pay | Sensitive::Identity, _) => digits.is_empty() || shown(&digits),
         _ => true,
     }
+}
+
+/// Whether the profile, or what the user said, states an answer about a stretched skill. The
+/// resume does not: it lists skills the user has not used.
+fn states_skill(judged: &Judged, skill: &str, proposed: &Proposed, value: &str) -> bool {
+    let said = judged
+        .job
+        .told
+        .iter()
+        .any(|t| claims::names(t, skill) && squash(t).contains(&squash(value)));
+    let from_profile = matches!(
+        proposed.basis,
+        ApplyBasis::Stated | ApplyBasis::WorkedOut | ApplyBasis::You
+    );
+    if said || !from_profile {
+        return said;
+    }
+    let company = &judged.job.company;
+    let ours = posting::company_key(company);
+    let digits: String = value.chars().filter(char::is_ascii_digit).collect();
+    let about_it = judged
+        .profile
+        .facts
+        .iter()
+        .filter(|f| {
+            f.company
+                .as_deref()
+                .is_none_or(|c| posting::company_key(c) == ours)
+        })
+        .filter(|f| claims::names(&f.name, skill) || claims::names(&f.value, skill));
+    // A figure must be there to read in the fact that is said to state it.
+    judged
+        .profile
+        .find(&proposed.question, company)
+        .into_iter()
+        .chain(about_it)
+        .any(|f| {
+            let held: String = f.value.chars().filter(char::is_ascii_digit).collect();
+            digits.is_empty() || held.contains(&digits)
+        })
 }
 
 /// What an accepted answer rests on, whatever the agent said, and why.
@@ -287,6 +330,21 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
             suggested: Some(value.into()),
         };
     }
+    if let Some(skill) = claims::claimed(question, value, judged.stretched)
+        && !states_skill(judged, skill, proposed, value)
+    {
+        return Verdict::Not {
+            note: Some(if proposed.required {
+                format!(
+                    "\"{question}\": the user has not used {skill}, so only they can answer this; \
+                     it is asked of them. In a long answer, do not say {skill} was used."
+                )
+            } else {
+                format!("Leave \"{question}\" blank: the user has not used {skill}.")
+            }),
+            suggested: None,
+        };
+    }
     if !offered(value, &proposed.options, proposed.many) {
         return refuse(format!(
             "\"{question}\" takes one of: {}.",
@@ -383,6 +441,7 @@ struct Answering<'a> {
     page: u32,
     now: i64,
     resume: &'a str,
+    stretched: &'a [String],
     description: &'a str,
     profile: &'a mut Profile,
     record: &'a mut Record,
@@ -439,6 +498,7 @@ impl Answering<'_> {
             profile: &mut *self.profile,
             record: self.record,
             resume: self.resume,
+            stretched: self.stretched,
             description: self.description,
         };
         let verdict = judge(&mut judged, one, self.reminded);
@@ -684,6 +744,7 @@ impl Desk for SessionDesk {
                 page,
                 now,
                 resume: &self.resume,
+                stretched: &self.stretched,
                 description: &description,
                 profile: &mut profile,
                 record: &mut record,
