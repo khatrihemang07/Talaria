@@ -38,8 +38,8 @@ fn doing(run: &Run, at: i64, began: i64, event: &Event) -> Option<ApplyDoing> {
             (kind, text.clone(), Vec::new())
         }
         // The desk's own word for a click the session only reported is no button.
-        Event::Click(button) if button != "unclear" => {
-            let text = format!("Pressed “{button}”");
+        Event::Click(label) if label != "unclear" => {
+            let text = format!("Pressed “{}”", line::button(label));
             (ApplyDoingKind::Sent, text, Vec::new())
         }
         Event::NotSent(words) => {

@@ -68,6 +68,32 @@ fn picks(job: &Job) -> bool {
     job.state == ApplyState::Stopped && job.stop == Some(ApplyStop::Pick)
 }
 
+/// A button's name as a person would write it: spaces tidied, without the note that it opens a
+/// new tab, and not all in capitals.
+pub(crate) fn button(label: &str) -> String {
+    let mut name = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lower = name.to_ascii_lowercase();
+    if let Some(at) = lower.find("opens in").or_else(|| lower.find("opens a new"))
+        && ["new tab", "new window"]
+            .iter()
+            .any(|n| lower[at..].contains(n))
+    {
+        name.truncate(at);
+        name = name
+            .trim_end_matches([' ', '(', '[', ',', '-', '–', '|'])
+            .to_string();
+    }
+    let shouts = !name.chars().any(char::is_lowercase)
+        && name.chars().filter(|c| c.is_alphabetic()).count() > 2;
+    if shouts {
+        let mut letters = name.chars();
+        name = letters.next().map_or_else(String::new, |first| {
+            format!("{first}{}", letters.as_str().to_lowercase())
+        });
+    }
+    name
+}
+
 fn quoted(text: &str) -> String {
     let text = text.trim().trim_end_matches('.');
     let short: String = text.chars().take(QUOTE).collect();
@@ -163,8 +189,8 @@ fn stopped(job: &Job, stop: ApplyStop, lines: &Lines) -> String {
                 format!("{trouble}. It may have been sent")
             }
             (Some("unclear") | None, None) => "It may have been sent, and no page says".into(),
-            (Some(button), Some(trouble)) => format!("Pressed “{button}”, then: {trouble}"),
-            (Some(button), None) => format!("Pressed “{button}”, and no page confirms it"),
+            (Some(label), Some(trouble)) => format!("Pressed “{}”, then: {trouble}", button(label)),
+            (Some(label), None) => format!("Pressed “{}”, and no page confirms it", button(label)),
         },
         S::Stuck => sum
             .page
@@ -224,5 +250,25 @@ pub(crate) fn ended(job: &Job, hold: Option<&str>) -> String {
             .or_else(|| job.before.last().cloned())
             .unwrap_or_else(|| "Put back in the queue".into()),
         _ => of(job, &Lines::default()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_button_is_named_as_a_person_would_write_it() {
+        for (label, said) in [
+            ("APPLY  (OPENS IN A NEW TAB)", "Apply"),
+            ("Apply now (opens in new window)", "Apply now"),
+            ("  Submit\n application ", "Submit application"),
+            ("SAVE AND CONTINUE", "Save and continue"),
+            ("Continue, opens in a new tab", "Continue"),
+            ("OK", "OK"),
+            ("Apply (2 open roles)", "Apply (2 open roles)"),
+        ] {
+            assert_eq!(button(label), said, "{label}");
+        }
     }
 }

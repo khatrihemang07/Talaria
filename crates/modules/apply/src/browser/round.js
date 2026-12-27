@@ -122,6 +122,7 @@ async function kind(ref) {
     const by = (e.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => e.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
     const choice = e.type === "radio" || e.type === "checkbox";
     return {
+      chosen: tidy(e.selectedOptions?.[0]?.textContent),
       name: tidy(said) || tidy(e.getAttribute("aria-label")) || tidy(by) || tidy(e.placeholder),
       group: choice ? tidy(e.closest("fieldset")?.querySelector("legend")?.textContent) : "",
       otp: e.autocomplete === "one-time-code",
@@ -212,6 +213,44 @@ async function follow(before) {
   }
   notes.push("It opened a new tab, which is the page now.");
 }
+
+// Notes, as the next click lands and before the page reacts, whether it opens a list or picks
+// from one, and what question the list answers.
+const watchClick = () =>
+  page.evaluate(() => {
+    window.talariaClick = null;
+    const tidy = (text) => (text ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+    // What a control is called: never what is shown inside it, which is what was picked.
+    const asked = (e) => {
+      if (!e) return "";
+      const doc = e.ownerDocument;
+      const by = (e.getAttribute("aria-labelledby") ?? "").split(" ").filter((id) => id && id !== e.id).map((id) => doc.getElementById(id)).filter((x) => x && !e.contains(x)).map((x) => x.textContent).join(" ");
+      let label = tidy(by) || tidy(e.getAttribute("aria-label")) || tidy(e.id && doc.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.textContent);
+      for (let at = e, up = 0; !label && at && up < 3; at = at.parentElement, up++) {
+        label = tidy(at.querySelector(":scope > label, :scope > legend")?.textContent);
+      }
+      return label;
+    };
+    document.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target;
+        if (!target?.closest || target.closest("nav,header,footer")) return;
+        const option = target.closest('[role=option],[role=menuitem],[role=menuitemradio],[role=treeitem],[role=listbox] li,[role=menu] li,ul[class*=option i] li,ul[class*=dropdown i] li,ul[class*=select i] li');
+        if (option) {
+          const list = option.closest("[role=listbox],[role=menu],ul");
+          const opener = list?.id ? document.querySelector(`[aria-controls="${CSS.escape(list.id)}"],[aria-owns="${CSS.escape(list.id)}"]`) : null;
+          window.talariaClick = { type: "option", name: tidy(option.innerText), group: asked(opener) };
+          return;
+        }
+        const opener = target.closest("[aria-haspopup],[aria-expanded],[role=combobox]") ?? (/^\s*(select|choose|please select)\b/i.test(target.innerText ?? "") ? target : null);
+        if (opener) window.talariaClick = { type: "opens", name: "", group: asked(opener) };
+      },
+      { capture: true, once: true },
+    );
+  });
+
+const clicked = () => page.evaluate(() => window.talariaClick ?? null);
 
 async function act({ ref, act, value }) {
   switch (act) {
@@ -565,15 +604,18 @@ async function round() {
     for (const [i, action] of CFG.actions.entries()) {
       const was = page.label;
       let failed = false;
-      const about = ["fill", "type", "select", "check", "uncheck"].includes(action.act) ? await state(action.ref) : null;
+      let about = ["fill", "type", "select", "check", "uncheck"].includes(action.act) ? await state(action.ref) : null;
+      if (action.act === "click") await watchClick().catch(() => {});
       try {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: ${await act(action)}`);
+        if (action.act === "click") about = await clicked().catch(() => null);
+        if (action.act === "select") about = { ...about, chosen: (await state(action.ref))?.chosen };
         if (!(await fallBack())) await full();
       } catch (error) {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: failed: ${first(error)}`);
         failed = true;
       }
-      done.push({ ok: !failed, name: about?.name ?? "", group: about?.group ?? "", kind: about?.otp ? "one-time" : (about?.type ?? "") });
+      done.push({ ok: !failed, name: about?.name ?? "", group: about?.group ?? "", kind: about?.otp ? "one-time" : (about?.type ?? ""), chosen: action.act === "select" ? (about?.chosen ?? "") : "" });
       // The refs of the rest are those of the page before.
       if (failed || page.label !== was) {
         const left = CFG.actions.length - i - 1;

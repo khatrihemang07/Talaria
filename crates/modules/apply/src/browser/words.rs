@@ -1,6 +1,7 @@
 //! Plain words for what a session did, made from the page's field labels: "Filled First name,
 //! Email and 4 more". What was put in goes beside them, never into them but for a choice.
 
+use crate::line;
 use crate::types::{ApplyDoingKind, ApplyGave};
 
 /// The most of a label a sentence holds.
@@ -115,7 +116,10 @@ pub(super) fn sentences(deeds: &[Deed]) -> Vec<(ApplyDoingKind, String, Vec<Appl
         let text = "Uploaded your resume".into();
         said.push((ApplyDoingKind::Uploaded, text, Vec::new()));
     }
-    let clicked = labels_of(Act::Clicked);
+    let clicked: Vec<String> = labels_of(Act::Clicked)
+        .iter()
+        .map(|label| line::button(label))
+        .collect();
     if said.is_empty() && !clicked.is_empty() {
         let text = format!("Clicked {}", listed(&clicked));
         said.push((ApplyDoingKind::Clicked, text, Vec::new()));

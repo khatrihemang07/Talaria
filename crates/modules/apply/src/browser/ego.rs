@@ -74,8 +74,11 @@ pub(super) struct Done {
     /// The field's label, and the heading of the boxes it is one of.
     pub name: String,
     pub group: String,
-    /// The type of its box, `one-time` for a code.
+    /// The type of its box, `one-time` for a code; for a press `opens` when it opens a list
+    /// and `option` when it picks from one.
     pub kind: String,
+    /// The shown text of what was picked from a list.
+    pub chosen: String,
 }
 
 #[derive(Debug, Clone)]

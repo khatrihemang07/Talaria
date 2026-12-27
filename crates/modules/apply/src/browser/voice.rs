@@ -70,6 +70,11 @@ fn without(said: &str, code: &str, stands: &str) -> String {
     out
 }
 
+/// Words that name the session's own tools: they mean nothing to the user.
+const TOOLS: [&str; 7] = [
+    "recorder", "talaria", "command", "commands", "json", "ref", "refs",
+];
+
 /// The first sentence of the first line that has words, without the marks of formatting.
 fn first(words: &str) -> String {
     let line = words
@@ -113,7 +118,11 @@ impl Voice {
                 without(&said, secret, stands)
             };
         }
-        let spoken = bare(&said).join(" ");
+        let named = bare(&said);
+        if named.iter().any(|word| TOOLS.contains(&word.as_str())) {
+            return None;
+        }
+        let spoken = named.join(" ");
         for mail in &heard.mails {
             let theirs = bare(mail);
             if theirs
@@ -193,5 +202,21 @@ mod tests {
         ] {
             assert_eq!(voice.sentence(words).as_deref(), Some(said), "{words}");
         }
+    }
+
+    #[test]
+    fn a_sentence_about_the_tools_is_not_shown() {
+        let voice = Voice::default();
+        for words in [
+            "The recorder shows the form is filled.",
+            "Running talaria-apply submit now.",
+            "The next command will send it.",
+            "I will read the JSON again.",
+            "Clicking ref 12 on the page.",
+        ] {
+            assert_eq!(voice.sentence(words), None, "{words}");
+        }
+        let kept = "Referees are asked for on this page.";
+        assert_eq!(voice.sentence(kept).as_deref(), Some(kept));
     }
 }
