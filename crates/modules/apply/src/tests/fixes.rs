@@ -324,7 +324,7 @@ fn an_approved_job_sends_only_what_was_seen() {
     let link = "https://jobs.globex.example/roles/a";
     world.act(
         "add",
-        json!({"links": link, "review": true, "tailor": false, "resume": null}),
+        json!({"links": link, "review": true, "tailor": false, "resume": null, "start": true}),
     );
     world.run();
     assert_eq!(world.stop_of("j1"), "review");
@@ -332,7 +332,7 @@ fn an_approved_job_sends_only_what_was_seen() {
     world.act("send", json!({"id": "j1"}));
     until(|| (world.fake.ran.lock().unwrap().len() == 2).then_some(()));
     assert_eq!(world.stop_of("j1"), "review");
-    assert_eq!(world.job("j1")["answers"][1]["value"], "+91 98888 00000");
+    assert_eq!(answers(&world.job("j1"))[1]["value"], "+91 98888 00000");
     // The same number written another way is what was seen.
     "+919888800000".clone_into(&mut phone.lock().unwrap());
     world.act("send", json!({"id": "j1"}));
@@ -576,7 +576,7 @@ fn only_ones_own_health_is_sensitive_and_declining_is_always_allowed() {
     let id = world.add("globex", "a");
     world.run();
     let job = world.over(&id);
-    assert_eq!(job["answers"].as_array().unwrap().len(), 5);
+    assert_eq!(answers(&job).len(), 5);
     let open: Vec<_> = job["open"]
         .as_array()
         .unwrap()
@@ -631,8 +631,8 @@ fn the_same_page_is_written_down_once_with_its_latest_picture() {
     let id = world.add("globex", "a");
     world.run();
     assert_eq!(world.stop_of(&id), "code");
-    assert_eq!(world.over(&id)["pages"].as_array().unwrap().len(), 2);
-    let picture = world.query("picture", json!({"id": id, "page": 1}));
+    assert_eq!(pages(&world.over(&id)).len(), 2);
+    let picture = world.query("picture", json!({"id": id, "page": 1, "after": false}));
     assert_eq!(picture["data"], STANDARD.encode([2]));
 }
 
@@ -726,7 +726,7 @@ fn links_that_differ_by_a_route_in_the_fragment_are_two_postings() {
         "add",
         json!({"links": "https://jobs.example.com/#/job/1 https://jobs.example.com/#!/job/2 \
             https://jobs.example.com/careers#apply https://jobs.example.com/careers#top",
-            "review": false, "tailor": false, "resume": null}),
+            "review": false, "tailor": false, "resume": null, "start": true}),
     );
     assert_eq!(added["message"], "Added 3 jobs.");
 }
