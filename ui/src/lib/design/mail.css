@@ -260,7 +260,7 @@ body.is-phone .sbody .group.google > .howto {
   border-radius: 50%;
   color: var(--on-tile);
   font-weight: 650;
-  font-size: max(12px, calc(var(--fz, 28px) * 0.38));
+  font-size: max(12px, calc(var(--fz, 28px) * 0.38 * var(--ts)));
   letter-spacing: 0.01em;
   overflow: hidden;
 }
@@ -2070,7 +2070,7 @@ body.is-phone .sbody .group.google > .howto {
 }
 .fmail.phone .f-input {
   height: 42px;
-  font-size: max(16px, calc(15px * var(--ts)));
+  font-size: max(var(--field-min, 16px), calc(15px * var(--ts)));
 }
 .fmail.phone .f-go {
   width: 44px;
