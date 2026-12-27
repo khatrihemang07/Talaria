@@ -95,7 +95,7 @@ describe('the New button on a phone', () => {
     const fab = screen.getByRole('button', { name: 'New' });
     expect(fab.classList.contains('fab')).toBe(true);
     await user.click(fab);
-    expect(screen.getByRole('menuitem', { name: 'Add a payment' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Add statements' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(fab));
   });
