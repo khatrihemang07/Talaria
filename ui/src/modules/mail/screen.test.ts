@@ -209,6 +209,16 @@ describe('finishing a row', () => {
     expect(screen.getByRole('toolbar', { name: 'Picked mails' }).textContent).toContain('3 picked');
   });
 
+  it('lets go of what was picked once it has moved', async () => {
+    const app = await inMail();
+    await app.user.click(screen.getByRole('button', { name: /^Pick .*A note/ }));
+    const bar = screen.getByRole('toolbar', { name: 'Picked mails' });
+    await app.user.click(within(bar).getByRole('button', { name: 'Move' }));
+    const picker = await screen.findByRole('dialog');
+    await app.user.click(await within(picker).findByRole('button', { name: 'People' }));
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Picked mails' })).toBeNull());
+  });
+
   it('acts on all that is picked at once', async () => {
     const app = await inMail();
     await app.user.click(screen.getByRole('button', { name: /^Pick .*A note/ }));

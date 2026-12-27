@@ -283,7 +283,13 @@ export class Screen {
 
   move(ids = this.targets()) {
     if (!ids.length || this.host.off) return;
-    this.host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids } });
+    // Done with what was picked, as after every other change.
+    const moved = () => {
+      if (!ids.some((id) => this.picked.includes(id))) return;
+      this.picked = [];
+      this.selecting = false;
+    };
+    this.host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids, moved } });
   }
   folders() {
     this.host.panel({

@@ -10,7 +10,8 @@
   import { acts } from './adapter';
   import { type Folder, folderIcon, folderTree, guard, send } from './folder-kit.svelte';
 
-  let { host, ids, close }: { host: ScreenHost; ids: string[]; close?: () => void } = $props();
+  let { host, ids, close, moved }: { host: ScreenHost; ids: string[]; close?: () => void; moved?: () => void } =
+    $props();
   const leave = () => (close ?? (host as Partial<PanelHost>).close)?.();
 
   let folders = $state.raw<Folder[] | null>(null);
@@ -47,7 +48,9 @@
 
   const move = (section: string) =>
     once.run(async () => {
-      if (await send(host, acts.move(ids, section))) leave();
+      if (!(await send(host, acts.move(ids, section)))) return;
+      moved?.();
+      leave();
     });
 
   async function start() {
@@ -61,7 +64,9 @@
     if (!name.trim()) return field?.focus();
     void once.run(async () => {
       const input = { name: name.trim(), about: '', ids };
-      if (await send(host, acts.folderSave(input))) leave();
+      if (!(await send(host, acts.folderSave(input)))) return;
+      moved?.();
+      leave();
     });
   }
   /** Return takes the first that matches what was typed. */
