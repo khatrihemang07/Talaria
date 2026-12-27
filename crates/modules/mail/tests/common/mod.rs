@@ -368,15 +368,30 @@ impl Google {
                 self.touch(id);
                 ok(json!({}))
             }
+            ("POST", ["threads", id, way @ ("trash" | "untrash")]) => {
+                for message in self.messages.iter_mut().filter(|m| m.thread == *id) {
+                    message.labels.retain(|l| l != "TRASH");
+                    if *way == "trash" {
+                        message.labels.push("TRASH".into());
+                    }
+                }
+                self.touch(id);
+                ok(json!({}))
+            }
             ("POST", ["messages", "batchModify"]) => {
                 let body: Value = serde_json::from_str(body).unwrap();
                 let ids: Vec<String> = serde_json::from_value(body["ids"].clone()).unwrap();
-                let remove: Vec<String> =
-                    serde_json::from_value(body["removeLabelIds"].clone()).unwrap();
+                let list = |key: &str| -> Vec<String> {
+                    serde_json::from_value(body[key].clone()).unwrap_or_default()
+                };
+                let (add, remove) = (list("addLabelIds"), list("removeLabelIds"));
                 let mut threads = BTreeSet::new();
                 for message in &mut self.messages {
                     if ids.contains(&message.id) {
-                        message.labels.retain(|l| !remove.contains(l));
+                        message
+                            .labels
+                            .retain(|l| !remove.contains(l) && !add.contains(l));
+                        message.labels.extend(add.clone());
                         threads.insert(message.thread.clone());
                     }
                 }
@@ -586,10 +601,14 @@ pub fn serve(
     address
 }
 
+/// What a test answers a request with.
+pub type Script = Box<dyn FnMut(&AiRequest, &AiStop) -> Result<AiAnswer, AppError> + Send>;
+
 /// An AI that keeps what it was asked.
 #[derive(Default)]
 pub struct Recorder {
     pub asked: Mutex<Vec<AiRequest>>,
+    pub script: Mutex<Option<Script>>,
 }
 
 impl AiRunner for Recorder {
@@ -619,9 +638,12 @@ impl AiRunner for Recorder {
         _: &str,
         _: &AiTarget,
         request: &AiRequest,
-        _: &AiStop,
+        stop: &AiStop,
     ) -> Result<AiAnswer, AppError> {
         self.asked.lock().unwrap().push(request.clone());
+        if let Some(script) = self.script.lock().unwrap().as_mut() {
+            return script(request, stop);
+        }
         Ok(AiAnswer {
             text: "Tuesday at two suits me.".into(),
             record: Some(7),
@@ -693,6 +715,7 @@ pub struct World {
     pub ai: Arc<Recorder>,
     pub pace: Pace,
     pub reach: Option<talaria_mail::Reach>,
+    pub site: Option<talaria_mail::Sites>,
     pub mark: Option<talaria_mail::Marker>,
     pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
     pub steps: Option<talaria_mail::Steps>,
@@ -740,6 +763,7 @@ impl World {
             ai: Arc::default(),
             pace: pace(),
             reach: None,
+            site: None,
             mark: None,
             clock: None,
             steps: None,
@@ -802,6 +826,9 @@ impl World {
         .pace(self.pace);
         if let Some(reach) = &self.reach {
             setup = setup.reach(reach.clone());
+        }
+        if let Some(site) = &self.site {
+            setup = setup.sites(site.clone());
         }
         if let Some(steps) = &self.steps {
             setup = setup.steps(steps.clone());

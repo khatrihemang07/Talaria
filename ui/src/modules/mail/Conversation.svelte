@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { openLink } from '../../lib/client/open-link';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
-  import type { Conversation } from './adapter';
+  import { allItems, type Conversation, type MailData } from './adapter';
   import Message from './Message.svelte';
   import ReplyBox from './ReplyBox.svelte';
 
@@ -23,6 +23,8 @@
   } = $props();
 
   const conversation = $derived(read.value);
+  // The row knows whether a person wrote; a conversation read by itself does not say.
+  const person = $derived(!!allItems(host.screen.data<MailData>()).find((i) => i.id === conversation?.id)?.person);
   let open = $state<Record<string, boolean>>({});
   const seen = new Set<string>();
   // The newest mail opens, and what has not gone. What the user opened or closed stays so.
@@ -42,9 +44,9 @@
 </script>
 
 {#if conversation}
-  <div class="thread mailitem">
+  <div class="thread">
     {#each conversation.messages as message (message.id)}
-      <Message {message} thread={conversation} {own} {host} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
+      <Message {message} thread={conversation} {own} {host} {person} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
     {/each}
   </div>
   {#if conversation.gmailUrl && conversation.messages.some((m) => m.delivery.state === 'sent')}
@@ -52,11 +54,11 @@
   {/if}
   {#if reply}<ReplyBox {conversation} {host} {usual} />{/if}
 {:else if read.state === 'missing'}
-  <p class="sub mailitem" role="status">That mail is no longer here.</p>
+  <p class="sub" role="status">That mail is no longer here.</p>
 {:else if read.state === 'offline'}
-  <p class="sub mailitem" role="status">That mail is not in the saved copy.</p>
+  <p class="sub" role="status">That mail is not in the saved copy.</p>
 {:else if read.state === 'failed'}
   <p class="err" role="alert">{read.reason}</p>
 {:else}
-  <p class="sub mailitem" role="status">Reading</p>
+  <p class="sub" role="status">Reading</p>
 {/if}

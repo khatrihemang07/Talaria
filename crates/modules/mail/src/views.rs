@@ -14,7 +14,7 @@ use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, compose, files, html, parse, send};
+use crate::{ai, codes, compose, files, html, icons, marks, parse, send, shelf};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -30,6 +30,66 @@ pub(crate) fn name_of(person: &MailPerson) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(&person.name)
     }
+}
+
+/// What a sender with no name is called: by its domain, `Quill Bank` for `quill.bank.in`.
+/// Nothing for an address anyone can have.
+pub(crate) fn company_of(address: &str) -> Option<String> {
+    let domain = address.rsplit_once('@')?.1.to_lowercase();
+    if icons::free(&domain) {
+        return None;
+    }
+    let mut labels: Vec<&str> = domain.split('.').filter(|l| !l.is_empty()).collect();
+    labels.pop();
+    if labels.len() > 1 && ["co", "com", "net", "org", "gov", "ac", "edu"].contains(labels.last()?)
+    {
+        labels.pop();
+    }
+    let last = labels.pop()?;
+    let words = match labels.pop() {
+        Some(before) if last == "bank" => vec![before, last],
+        _ => vec![last],
+    };
+    let titled = words.iter().map(|w| {
+        let mut chars = w.chars();
+        let first = chars.next().map(|c| c.to_ascii_uppercase());
+        format!(
+            "{}{}",
+            first.into_iter().collect::<String>(),
+            chars.as_str()
+        )
+    });
+    Some(capitals(&titled.collect::<Vec<_>>().join(" "), address))
+}
+
+/// A name with its bank's short word in capitals: `ICICI Bank` for `icici.bank.in`.
+pub(crate) fn capitals(name: &str, address: &str) -> String {
+    let bank = address
+        .rsplit_once('@')
+        .and_then(|(_, d)| d.to_lowercase().strip_suffix(".bank.in").map(String::from));
+    let Some(bank) = bank else {
+        return name.into();
+    };
+    let bank = bank.rsplit('.').next().unwrap_or_default();
+    name.split(' ')
+        .map(|word| {
+            if word.len() <= 5 && word.eq_ignore_ascii_case(bank) {
+                word.to_uppercase()
+            } else {
+                word.into()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A sender as a row names them: by name, else by company, never by part of an address.
+pub(crate) fn called(person: &MailPerson) -> String {
+    Some(&person.name)
+        .filter(|n| !n.is_empty())
+        .map(|n| capitals(n, &person.address))
+        .or_else(|| company_of(&person.address))
+        .unwrap_or_else(|| name_of(person).into_owned())
 }
 
 /// People as the interface is given them.
@@ -124,7 +184,7 @@ pub(crate) fn who(letters: &[Letter], me: &str) -> String {
             "",
         );
     }
-    people.iter().map(name_of).collect::<Vec<_>>().join(", ")
+    people.iter().map(called).collect::<Vec<_>>().join(", ")
 }
 
 /// A sender and a subject, as Activity names a conversation.
@@ -135,7 +195,16 @@ pub(crate) fn about(letters: &[Letter], me: &str) -> String {
         .find(|l| !l.mine(me))
         .map_or_else(|| who(letters, me), |l| name_of(&l.head.from).to_string());
     let subject = letters.first().map(|l| l.head.subject.as_str());
-    format!("{from}, {}", subject.unwrap_or_default())
+    let subject = subject.unwrap_or_default();
+    // Activity keeps this: no code goes with it.
+    let holds = letters
+        .iter()
+        .any(|l| codes::look(&l.head.subject, &l.said()).is_some());
+    if holds {
+        format!("{from}, {}", codes::masked(subject))
+    } else {
+        format!("{from}, {subject}")
+    }
 }
 
 fn moment(run: &Run, at: i64) -> String {
@@ -193,6 +262,7 @@ fn conversations(run: &Run) -> Result<Vec<(String, Vec<Letter>)>, AppError> {
         });
         threads[index].1.push(letter);
     }
+    threads.retain(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)));
     threads.sort_by(|a, b| key(b).cmp(&key(a)));
     Ok(threads)
 }
@@ -232,6 +302,18 @@ fn unread_in_inbox(letters: &[Letter]) -> bool {
 
 pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError> {
     let mailbox = mailbox(run)?;
+    if let Some(place) = input.place {
+        let (items, next) = shelf::list(run, place.word(), input.before.as_deref())?;
+        let unread = conversations(run)?;
+        let unread = unread.iter().filter(|(_, l)| unread_in_inbox(l)).count();
+        return Ok(MailList {
+            mailbox,
+            unread: u32::try_from(unread).unwrap_or(u32::MAX),
+            rows: Vec::new(),
+            items,
+            next,
+        });
+    }
     let me = mailbox.address.clone().unwrap_or_default();
     let failed: HashSet<String> = run
         .db(store::outbox)?
@@ -267,6 +349,7 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
             .map(|(id, letters)| row(run, id, letters, &me, &failed))
             .collect(),
         unread: u32::try_from(unread).unwrap_or(u32::MAX),
+        items: Vec::new(),
         next,
         mailbox,
     })
@@ -406,13 +489,29 @@ struct Room {
     pixels: u64,
 }
 
-pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppError> {
-    let id = &run.resolve(id)?;
-    let letters = run.db(|db| store::thread(db, id))?;
-    let (Some(first), Some(_)) = (letters.first(), letters.last()) else {
-        return Err(AppError::not_found(
-            "That conversation is not here any more.",
-        ));
+/// One conversation, or all of a thing's, oldest first.
+pub(crate) fn conversation(run: &Run, asked: &str) -> Result<MailConversation, AppError> {
+    let thing = asked.starts_with("thing-");
+    let threads = if thing {
+        shelf::of_thing(run, asked)?
+    } else {
+        vec![run.resolve(asked)?]
+    };
+    let gone = || AppError::not_found("That conversation is not here any more.");
+    // What is replied to, written and recorded is the newest of them.
+    let id = threads.last().ok_or_else(gone)?;
+    let mut letters = Vec::new();
+    for thread in &threads {
+        letters.extend(run.db(|db| store::thread(db, thread))?);
+    }
+    letters.retain(|l| !l.has(marks::TRASH));
+    letters.sort_by_key(|l| l.at);
+    let (record, about_thing) = shelf::beside(run, id)?;
+    // A record outlives its mail, and is still read.
+    let subject = match (letters.first(), &record) {
+        (Some(first), _) => first.head.subject.clone(),
+        (None, Some(record)) => record.headline.clone(),
+        (None, None) => return Err(gone()),
     };
     let me = run.known_address().unwrap_or_default();
     let outbox = run.db(store::outbox)?;
@@ -465,8 +564,10 @@ pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppE
         format!("all/{id}")
     };
     Ok(MailConversation {
-        id: id.into(),
-        subject: first.head.subject.clone(),
+        id: if thing { asked.into() } else { id.clone() },
+        record,
+        thing: about_thing,
+        subject,
         unread: any(&letters, "UNREAD"),
         in_inbox: any(&letters, "INBOX"),
         messages,
@@ -552,11 +653,20 @@ fn not_sent(
         .collect())
 }
 
+/// How long a code is given.
+pub(crate) const CODE_GOOD: i64 = 30 * 60;
+/// How long a parcel's password is, while the parcel is not there.
+pub(crate) const PARCEL_GOOD: i64 = 2 * 24 * 60 * 60;
+
 pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
     let Some(me) = run.known_address() else {
         return Ok(HomeContribution::default());
     };
     let threads = conversations(run)?;
+    if let Some(mut sorted) = shelf::home(run)? {
+        sorted.waiting = not_sent(run, &threads)?;
+        return Ok(sorted);
+    }
     let unread: Vec<_> = threads.iter().filter(|(_, l)| unread_in_inbox(l)).collect();
     // One name for each: who wrote last.
     let names: Vec<_> = unread

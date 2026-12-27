@@ -1,0 +1,283 @@
+{
+ "Next step for Backend Engineer: your online assessment": [
+  {
+   "question": "What should I prepare?",
+   "words": [
+    "prepar",
+    "study",
+    "cover",
+    "topics",
+    "practie",
+    "what test"
+   ],
+   "answer": "Three parts: a Python problem on late, out-of-order readings; two SQL questions on meters, sites and readings; and a written note on stopping a nightly job from running twice. Window functions and idempotency keys are worth an hour."
+  },
+  {
+   "question": "Can I get more time?",
+   "words": [
+    "more time",
+    "extend",
+    "later",
+    "move",
+    "postpone",
+    "deadline"
+   ],
+   "answer": "Yes. Reply before you start, and before Tue 18:00. They say you need not explain more than you want to."
+  },
+  {
+   "question": "Can I use AI or docs?",
+   "words": [
+    "docs",
+    "documentation",
+    "allowed",
+    "help",
+    "use"
+   ],
+   "answer": "Official Python and PostgreSQL documentation is allowed. No AI assistant and no help from another person; they go through your answers with you in the next round."
+  }
+ ],
+ "Interview for Platform Engineer: does Wednesday 11:00 work?": [
+  {
+   "question": "What will they ask?",
+   "words": [
+    "ask",
+    "prepare",
+    "format",
+    "expect",
+    "round",
+    "about"
+   ],
+   "answer": "You pick a system you built or looked after, draw it, and say what you would change now. The last 15 minutes are for your questions. No whiteboard puzzles."
+  },
+  {
+   "question": "Is Wednesday free for me?",
+   "words": [
+    "free",
+    "clash",
+    "calendar",
+    "wednesday",
+    "busy",
+    "conflict"
+   ],
+   "answer": "I see nothing in your mail for Wed 30 Dec at 11:00. The Kestrel Grid test is due the day before, and the flight to Goa is on 2 Jan."
+  },
+  {
+   "question": "Who is Dev Menon?",
+   "words": [
+    "dev",
+    "menon",
+    "who"
+   ],
+   "answer": "Dev Menon leads the platform team at Lumenfold, according to Ananya's mail. That is all your mail says about him."
+  }
+ ],
+ "A data platform role in Bengaluru, ₹28 to 34 lakh": [
+  {
+   "question": "Which company is it?",
+   "words": [
+    "which company",
+    "who is  it",
+    "the",
+    "company name",
+    "employer"
+   ],
+   "answer": "She has not said. She will share the name once you say you are open to it."
+  },
+  {
+   "question": "Must I give my pay?",
+   "words": [
+    "current pay",
+    "salary",
+    "ctc",
+    "have to",
+    "must"
+   ],
+   "answer": "She asks for it, but you can answer with the range you expect instead. Her range is ₹28 to 34 lakh."
+  }
+ ],
+ "Your application for Data Engineer": [
+  {
+   "question": "How do I ask for feedback?",
+   "words": [
+    "feedback",
+    "why"
+   ],
+   "answer": "Reply to this mail by 8 January. Kabir, who took your second interview, writes it."
+  }
+ ],
+ "Your December card statement: ₹18,240 due 5 Jan": [
+  {
+   "question": "What if I pay the minimum?",
+   "words": [
+    "minimum",
+    "less",
+    "part",
+    "interest",
+    "late"
+   ],
+   "answer": "Paying ₹912 avoids a late fee, but about 3.5% a month is charged on the rest: roughly ₹606 for the first month on ₹17,328."
+  },
+  {
+   "question": "How does it compare to November?",
+   "words": [
+    "compare",
+    "last month",
+    "november",
+    "more",
+    "less than"
+   ],
+   "answer": "November was ₹12,460, which you paid on 3 Dec. This one is ₹5,780 more."
+  },
+  {
+   "question": "Is auto pay on?",
+   "words": [
+    "auto",
+    "automatic"
+   ],
+   "answer": "No. The statement says auto pay is off, so it is only paid if you pay it."
+  }
+ ],
+ "We could not renew your Driftbox plan": [
+  {
+   "question": "What happens to my files?",
+   "words": [
+    "files",
+    "lose",
+    "delete",
+    "happen"
+   ],
+   "answer": "Nothing is deleted. From 2 Jan the account is read only: you can open and download, not add."
+  },
+  {
+   "question": "Why did it fail?",
+   "words": [
+    "why",
+    "reason",
+    "declin"
+   ],
+   "answer": "Driftbox only says the bank declined it. I see no mail from Saffron Tree about a declined charge; an international or recurring payment setting is a common cause."
+  },
+  {
+   "question": "Will they try again?",
+   "words": [
+    "again",
+    "retry"
+   ],
+   "answer": "The mail does not say they will. Update the payment yourself before 2 Jan."
+  }
+ ],
+ "Arriving tomorrow between 10:00 and 14:00": [
+  {
+   "question": "When does it arrive?",
+   "words": [
+    "when",
+    "arriv",
+    "time",
+    "deliver"
+   ],
+   "answer": "Tomorrow, Sunday 27 December, between 10:00 and 14:00."
+  },
+  {
+   "question": "What if I am out?",
+   "words": [
+    "out",
+    "not home",
+    "away",
+    "miss",
+    "someone else",
+    "reschedul",
+    "change"
+   ],
+   "answer": "Use \"Change the time\" in the courier mail, or give the door code 5521 to whoever is home."
+  },
+  {
+   "question": "Can I still return it?",
+   "words": [
+    "return",
+    "refund",
+    "exchange"
+   ],
+   "answer": "Cobalt Street's mails do not mention a return window. The invoice is saved with the first mail."
+  }
+ ],
+ "New sign-in to your Driftbox from Jaipur": [
+  {
+   "question": "Was this me?",
+   "words": [
+    "was  it",
+    "this  me",
+    "me ?",
+    "legit",
+    "real",
+    "safe",
+    "phish"
+   ],
+   "answer": "I cannot tell. Your recent mail shows no new computer and nothing about being in Jaipur, so treat it as not you unless you remember it."
+  },
+  {
+   "question": "What should I do?",
+   "words": [
+    "what do",
+    "secure",
+    "password",
+    "how"
+   ],
+   "answer": "Open Driftbox yourself, not from the mail's button: change the password, choose \"Sign out everywhere\", and turn on two-step sign-in."
+  }
+ ],
+ "Saturday workshop at the library": [
+  {
+   "question": "What have we agreed so far?",
+   "words": [
+    "agreed",
+    "so far",
+    "recap",
+    "summar",
+    "history",
+    "decided"
+   ],
+   "answer": "Fifteen people in pairs on the library's eight laptops. Start with a list of sales and a total, skip charts, end on who owes you. You offered to bring a projector if you ask work before 8 Jan."
+  },
+  {
+   "question": "What does it cost?",
+   "words": [
+    "cost",
+    "budget",
+    "money",
+    "pay",
+    "price"
+   ],
+   "answer": "Tea and printing come to ₹2,400 and the library pays half, so ₹1,200 is left."
+  },
+  {
+   "question": "What is in the second half?",
+   "words": [
+    "second half",
+    "my part",
+    "what would i",
+    "agenda"
+   ],
+   "answer": "The part on who owes what, which was your idea. The details are in the agenda Priya attached on 24 Dec."
+  }
+ ],
+ "Your offer: Python Developer": [
+  {
+   "question": "When would I start?",
+   "words": [
+    "start",
+    "from when",
+    "join"
+   ],
+   "answer": "From 1 February, working remotely."
+  },
+  {
+   "question": "By when must I answer?",
+   "words": [
+    "answer",
+    "deadline",
+    "by when"
+   ],
+   "answer": "By 8 January. The letter is attached to their mail."
+  }
+ ]
+}

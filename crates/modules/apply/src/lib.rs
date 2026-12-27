@@ -130,10 +130,12 @@ impl Module for Apply {
                 AiPurpose {
                     id: "read",
                     label: "Reading postings",
+                    light: false,
                 },
                 AiPurpose {
                     id: "apply",
                     label: "Filling forms",
+                    light: false,
                 },
             ],
             quiet_acts: &["open_browser", "resume_open"],

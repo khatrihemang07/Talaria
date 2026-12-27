@@ -52,6 +52,8 @@ type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back
 
 export type MenuRow = { label: string; icon: IconName; run: () => void };
 
+/** Where the drafts a module keeps are put away on this device. */
+export const DRAFTS = 'talaria.drafts';
 export const OFFLINE_REASON = 'Changes are off until the engine answers.';
 /** How often a visible page asks again, only while a read has failed. */
 const RECHECK = 5000;
@@ -138,6 +140,8 @@ export class App {
   /** The page of settings shown was come back to from one of its subpages. */
   settingsReturned = false;
   editingFigures = $state(false);
+  /** The sidebar was opened while a screen takes the window. */
+  peek = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
   connecting = $state(false);
   /** Why pairing from the address bar failed. */
@@ -177,6 +181,28 @@ export class App {
     this.activity = new ActivityController(this);
     this.ai = new AiController(this);
     this.reads = new ItemReads(this);
+    this.#takeUp();
+  }
+
+  #keeps(key: string): boolean {
+    return this.registry.some((m) => m.keeps?.(key));
+  }
+  #takeUp() {
+    try {
+      const kept = JSON.parse(localStorage.getItem(DRAFTS) ?? '{}') as Record<string, unknown>;
+      for (const [key, value] of Object.entries(kept))
+        if (typeof value === 'string' && this.#keeps(key)) this.#drafts.set(key, value);
+    } catch {
+      // Nothing kept that can be read.
+    }
+  }
+  #putAway() {
+    const kept = [...this.#drafts].filter(([key]) => this.#keeps(key));
+    try {
+      localStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(kept)));
+    } catch {
+      // No room: it is still held while the app is open.
+    }
   }
 
   get mode(): Mode {
@@ -459,7 +485,12 @@ export class App {
   }
 
   /** A change asked for from a module's own screen, said when done. */
-  async change(module: string, name: string, input: unknown): Promise<boolean> {
+  async change(
+    module: string,
+    name: string,
+    input: unknown,
+    undone?: () => void,
+  ): Promise<boolean> {
     if (this.locked(module)) {
       this.toasts.show(this.updateLine(this.nameOf(module)));
       return false;
@@ -467,7 +498,10 @@ export class App {
     return this.attempt(async () => {
       const { message, undo } = await this.client.call('module_act', { module, name, input });
       await this.refresh();
-      if (message) this.toasts.show(message, undo ? () => void this.undoToken(undo) : undefined);
+      const back = async (token: UndoToken) => {
+        if (await this.undoToken(token)) undone?.();
+      };
+      if (message) this.toasts.show(message, undo ? () => void back(undo) : undefined);
     });
   }
 
@@ -772,6 +806,7 @@ export class App {
     set: (key, value) => {
       if (value === undefined) this.#drafts.delete(key);
       else this.#drafts.set(key, value);
+      if (this.#keeps(key)) this.#putAway();
     },
   };
 
@@ -843,6 +878,7 @@ export class App {
       if (scroller)
         this.#scroll[this.screen] = wasPage ? (this.#under?.top ?? 0) : scroller.scrollTop;
       this.screen = place;
+      this.peek = false;
       this.editingFigures = false;
     }
     void this.refresh();
@@ -907,8 +943,32 @@ export class App {
     document.querySelector<HTMLElement>('[data-f="activity"]')?.focus({ preventScroll: true });
   }
 
+  /** The module shown takes the window, as its screen asks. */
+  get fills(): boolean {
+    return (
+      !this.noEngine &&
+      !this.outdated &&
+      !this.page &&
+      this.isOn(this.screen) &&
+      !!this.ui(this.screen)?.fills
+    );
+  }
+  get sidebarCollapsed(): boolean {
+    return this.fills && this.mode !== 'phone' ? !this.peek : this.settings.sidebarCollapsed;
+  }
   toggleSidebar() {
-    void this.set({ sidebarCollapsed: !this.settings.sidebarCollapsed });
+    // While a screen takes the window the sidebar opens for this visit only.
+    if (this.fills) this.peek = !this.peek;
+    else void this.set({ sidebarCollapsed: !this.settings.sidebarCollapsed });
+  }
+
+  /** An item on its module's own screen. */
+  async showItem(module: string, id: string, main = false) {
+    const show = this.ui(module)?.show;
+    if (!show) return;
+    this.closeAll();
+    this.setView(module, show(id, main), true);
+    await this.go(module);
   }
 
   /* ---------- layers ---------- */

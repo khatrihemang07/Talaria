@@ -5,6 +5,7 @@
   import { acts, type Conversation, type Message, undoOf } from './adapter';
   import { isNew, NEW, putBack } from './edit';
   import Addresses from './Addresses.svelte';
+  import Face from './Face.svelte';
   import Files from './Files.svelte';
   import MailBody from './MailBody.svelte';
   import PlainText from './PlainText.svelte';
@@ -17,6 +18,7 @@
     open,
     toggle,
     host,
+    person = false,
   }: {
     message: Message;
     thread: Conversation;
@@ -25,8 +27,11 @@
     open: boolean;
     toggle: () => void;
     host: BodyHost;
+    /** A person wrote it: their mark is round. */
+    person?: boolean;
   } = $props();
 
+  const when = $derived(mailWhen(message.at, new Date(`${host.screen.now.date}T12:00`)));
   const from = $derived(message.mine ? 'You' : nameOf(message.from));
   const people = (list: Message['to']) =>
     list.map((p) => (p.address === own ? 'you' : nameOf(p))).join(', ');
@@ -67,16 +72,17 @@
     });
 </script>
 
-<article class="msg" class:open aria-label="From {from}, {mailWhen(message.at)}">
+<article class="msg" class:open aria-label="From {from}, {when}">
   <button type="button" class="msghead" aria-expanded={open} onclick={toggle}>
+    <span class="pic"><Face who={from} person={message.mine || person} size={open ? 32 : 24} /></span>
     <span class="who">{from}</span>
     {#if open}
-      <span class="when">{mailWhen(message.at)}</span>
+      <span class="when">{when}</span>
       <span class="to">to {people(message.to)}{#if message.cc.length}, cc {people(message.cc)}{/if}{#if !message.mine && message.from.name}<span class="addr">, from {message.from.address}</span>{/if}</span>
     {:else}
       <span class="snip">{message.snippet}</span>
       {#if message.files.length}<span class="mark"><Icon name="clip" /><span class="sr">Has files.</span></span>{/if}
-      <span class="when">{mailWhen(message.at)}</span>
+      <span class="when">{when}</span>
     {/if}
   </button>
   {#if open}

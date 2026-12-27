@@ -169,15 +169,15 @@ body.is-mini .stop {
   gap: 4px;
   padding-top: 12px;
 }
-body.is-mini .nav {
+body.is-mini #side .nav {
   padding: 0 9px;
   gap: 0;
   min-height: 40px;
 }
-body.is-mini .nav .lbl {
+body.is-mini #side .nav .lbl {
   opacity: 0;
 }
-body.is-mini .nav .n {
+body.is-mini #side .nav .n {
   position: absolute;
   top: 2px;
   right: 4px;
@@ -396,6 +396,27 @@ body.is-narrow #col {
 #col {
   padding-top: 12px;
   padding-bottom: 24px;
+}
+/* A screen that takes the window: as high as it, scrolling in its own panes, banners above. */
+#scroll.fills {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+#scroll.fills > #col {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+#scroll.fills > #col > .banner {
+  flex: none;
+  margin: 8px 12px;
 }
 
 /* The Mac app draws its own traffic lights over the top of the sidebar. */

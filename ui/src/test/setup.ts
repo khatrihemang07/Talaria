@@ -1,3 +1,5 @@
+import { afterEach } from 'vitest';
+
 // jsdom has no layout: give the few layout calls the interface makes harmless answers.
 Element.prototype.scrollIntoView ??= () => {};
 // jsdom has no real pointers to capture.
@@ -24,3 +26,5 @@ if (!('inert' in HTMLElement.prototype)) {
     },
   });
 }
+// What one test leaves behind is not the next one's.
+afterEach(() => localStorage.clear());

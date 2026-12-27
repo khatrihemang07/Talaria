@@ -87,7 +87,11 @@ fn output(value: impl serde::Serialize) -> Result<Value, AppError> {
 
 impl Module for Resume {
     fn manifest(&self) -> Manifest {
-        let purpose = |id, label| AiPurpose { id, label };
+        let purpose = |id, label| AiPurpose {
+            id,
+            label,
+            light: false,
+        };
         Manifest {
             id: "resume",
             name: "Resume",

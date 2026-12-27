@@ -153,24 +153,26 @@ fn home_shows_the_approved_sample_day() {
         titles.contains(&"Product Engineer at Northwind"),
         "{titles:?}"
     );
-    assert_eq!(figure(&home, "mail")["value"], "4");
+    assert_eq!(figure(&home, "mail")["value"], "12");
+    assert_eq!(figure(&home, "mail")["unit"], "need you");
     assert_eq!(
         figure(&home, "mail")["detail"],
-        "From Priya Raman, Jonas Weld, The Weekend Table and 1 more"
+        "From Priya Raman, Saffron Tree Cards, Swiftparcel and 9 more"
     );
     assert_eq!(figure(&home, "apply")["value"], "7");
     assert_eq!(figure(&home, "apply")["unit"], "applied this week");
     let money = figure(&home, "money");
     assert_eq!(money["unit"], "spent in November");
     assert!(money["value"].as_str().unwrap().starts_with('₹'));
-    assert_eq!(home["fresh"][0]["heading"], "New mail");
+    assert_eq!(home["fresh"][0]["heading"], "Needs you");
     assert_eq!(
         each(&home["fresh"][0]["rows"], "title"),
-        [
-            "Priya Raman, Daniel Okoro",
-            "Jonas Weld",
-            "The Weekend Table"
-        ]
+        ["Priya Raman", "Saffron Tree Cards", "Swiftparcel"]
+    );
+    let coming = home["comingUp"].to_string();
+    assert!(
+        coming.contains("Pay ₹18,240 by 5 January"),
+        "a need of the next 14 days: {coming}"
     );
     assert_eq!(
         each(&home["activity"], "at"),
@@ -185,14 +187,17 @@ fn mail_is_listed_a_page_at_a_time_and_a_conversation_is_read() {
     let list = query(&engine, "mail", "list", Value::Null);
     assert_eq!(list["mailbox"]["status"]["state"], "ready");
     assert_eq!(list["mailbox"]["address"], "sam@example.com");
-    assert_eq!(list["unread"], 4);
+    assert_eq!(list["unread"], 26);
     assert_eq!(list["rows"].as_array().unwrap().len(), 50);
     let next = list["next"].as_str().unwrap();
     let second = query(&engine, "mail", "list", json!({"before": next}));
-    assert!(second["rows"].as_array().unwrap().len() > 5);
-    assert_eq!(second["next"], Value::Null);
+    assert_eq!(second["rows"].as_array().unwrap().len(), 50);
+    let next = second["next"].as_str().unwrap();
+    let third = query(&engine, "mail", "list", json!({"before": next}));
+    assert!(third["rows"].as_array().unwrap().len() > 30);
+    assert_eq!(third["next"], Value::Null);
     let unread = query(&engine, "mail", "list", json!({"filter": "unread"}));
-    assert_eq!(unread["rows"].as_array().unwrap().len(), 4);
+    assert_eq!(unread["rows"].as_array().unwrap().len(), 26);
 
     let talk = query(
         &engine,
@@ -219,7 +224,7 @@ fn mail_is_listed_a_page_at_a_time_and_a_conversation_is_read() {
             .unwrap()
             .contains("data:image/png;base64,")
     );
-    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 3);
+    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 25);
 }
 
 #[test]
@@ -298,7 +303,7 @@ fn a_google_account_can_be_disconnected_and_connected_again() {
         json!({"client": "{\"installed\": {}}"}),
     );
     until(|| (state() == "ready").then_some(()));
-    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 4);
+    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 26);
 }
 
 #[test]
@@ -1045,4 +1050,53 @@ fn auto_apply_takes_a_tailored_resume_from_resume_once_that_is_allowed() {
     );
     let pages = query(&engine, "resume", "overview", Value::Null);
     assert!(pages.to_string().contains("Cedarworks"), "{pages}");
+}
+
+/// The invented mail can be sorted again, asked about and tried on a new folder.
+#[test]
+fn mail_is_read_and_asked_about_with_made_up_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let target = json!({"kind": "tool", "tool": "claude", "model": null, "token_file": null});
+    let draft = json!({"id": null, "name": "Sample", "target": target, "key": null});
+    call(&engine, "ai_connection_save", json!({ "draft": draft }));
+    let conversation = |id: &str| query(&engine, "mail", "conversation", json!({ "id": id }));
+    act(&engine, "mail", "sorting_again", Value::Null);
+    until(|| {
+        let shown = conversation("t-sale");
+        (shown["record"]["how"] == "ai").then_some(())
+    });
+    until(|| {
+        let overview = query(&engine, "mail", "overview", Value::Null);
+        (overview["sorting"]["left"] == 0).then_some(())
+    });
+    assert_eq!(conversation("t-sale")["record"]["place"], "shopping/offers");
+    assert_eq!(
+        conversation("t-code-1")["record"]["place"],
+        "accounts/codes"
+    );
+    act(
+        &engine,
+        "mail",
+        "say",
+        json!({"id": "t-kg-test", "text": "Can I get more time?"}),
+    );
+    until(|| {
+        let said = conversation("t-kg-test")["record"]["said"].clone();
+        (said.as_array()?.len() == 2).then_some(())
+    });
+    let said = conversation("t-kg-test")["record"]["said"].clone();
+    assert!(
+        said[1]["text"].as_str().unwrap().starts_with("Yes. Reply"),
+        "{said}"
+    );
+    let folder = json!({"name": "Recipes", "about": "Slow recipes"});
+    let preview = until(|| {
+        Some(query(&engine, "mail", "folder_preview", folder.clone()))
+            .filter(|p| p["ready"] == true)
+    });
+    assert!(
+        !preview["items"].as_array().unwrap().is_empty(),
+        "{preview}"
+    );
 }

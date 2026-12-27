@@ -6,10 +6,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use talaria_core::{AppError, SettingValue};
 
-use crate::run::{Run, backoff};
+use crate::run::{Headers, Run, backoff};
 use crate::service::{Fault, Letter};
 use crate::store::Kind;
-use crate::{fetch, store};
+use crate::{fetch, marks, place, record, store};
 
 /// Conversations quiet for longer than this are dropped.
 pub(crate) const DAYS: i64 = 30;
@@ -258,6 +258,7 @@ fn load(run: &Run) -> Result<(), Trouble> {
             break;
         }
     }
+    gone(run, &seen)?;
     prune(run, Some(&seen))?;
     run.set_meta("load_history", None)?;
     run.set_meta("loaded", Some("1"))?;
@@ -272,8 +273,10 @@ fn cutoff(run: &Run) -> i64 {
 pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
     let letters: Vec<Letter> = run.service.thread(id)?.unwrap_or_default();
     let recent = letters.iter().any(|l| l.at >= cutoff(run));
+    let address = run.known_address().map(|a| a.to_lowercase());
     run.db(|db| {
         let all = db.unchecked_transaction()?;
+        let was_in = store::thread(&all, id)?.iter().any(|l| l.has(marks::INBOX));
         all.execute(
             "DELETE FROM mail WHERE thread = ?1 AND id NOT LIKE 'local-%'",
             [id],
@@ -283,22 +286,140 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
                 store::put(&all, letter, load)?;
             }
         }
+        let mut restoring = false;
         for entry in store::outbox(&all)? {
+            restoring |= entry.kind == Kind::Restore && entry.target == id;
             match entry.kind {
                 Kind::Archive if entry.target == id => store::label(&all, id, "INBOX", false)?,
                 Kind::ToInbox if entry.target == id => store::label(&all, id, "INBOX", true)?,
-                Kind::Read if entry.payload.thread == id => {
-                    if let Some(mut letter) = store::one(&all, &entry.target)? {
-                        letter.labels.retain(|l| l != "UNREAD");
+                Kind::Trash if entry.target == id => store::label(&all, id, marks::TRASH, true)?,
+                Kind::Read | Kind::Star | Kind::Unread | Kind::Inbox
+                    if entry.payload.thread == id =>
+                {
+                    if let Some((label, on)) = marks::label_of(&entry)
+                        && let Some(mut letter) = store::one(&all, &entry.target)?
+                    {
+                        letter.labels.retain(|l| l != label);
+                        if on {
+                            letter.labels.push(label.into());
+                        }
                         store::set_labels(&all, &letter)?;
                     }
                 }
                 _ => {}
             }
         }
+        // Its record follows what is shown now. One that only left the 30 days, or that is on
+        // its way back from the trash, is not gone from sight.
+        if let Some(address) = &address
+            && (recent || letters.is_empty())
+            && !restoring
+        {
+            place::arrived(&all, address, id)?;
+            let now = store::thread(&all, id)?;
+            // Archived in Gmail itself, so it is dealt with.
+            if was_in && !now.is_empty() && !now.iter().any(|l| l.has(marks::INBOX)) {
+                place::dealt_with(&all, address, id)?;
+            }
+        }
         all.commit()
     })?;
     Ok(())
+}
+
+/// Fetches the headers of one mail that is held without knowing whether it was sent to many,
+/// at loading's pace and apart from it. One whose words say how to leave a list needs none.
+pub(crate) fn headers_step(run: &Arc<Run>) -> Duration {
+    let tick = Duration::from_secs(1).min(run.setup.pace.retry);
+    let later = run.setup.pace.retry.saturating_mul(30);
+    let Ok(unmarked) = run.db(store::unmarked) else {
+        return tick;
+    };
+    let now = run.now();
+    let left = u32::try_from(unmarked.len()).unwrap_or(u32::MAX);
+    let Ok(looked) = run.memory(|m| {
+        if left == 0 {
+            m.headers = Headers::default();
+        }
+        m.headers.left = left;
+        m.headers.total = m.headers.total.max(left);
+        if left > 0 {
+            m.headers.heard.get_or_insert(now);
+        }
+        m.headers.looked.clone()
+    }) else {
+        return tick;
+    };
+    for id in unmarked.iter().filter(|id| !looked.contains(*id)) {
+        let Ok(mail) = run.db(|db| store::one(db, id)) else {
+            return tick;
+        };
+        let listed = mail.is_some_and(|m| m.said().to_lowercase().contains("unsubscribe"));
+        let kept = if listed {
+            run.db(|db| store::mark_bulk(db, id, true))
+        } else {
+            run.memory(|m| {
+                m.headers.looked.insert(id.clone());
+            })
+        };
+        if kept.is_err() || run.stopped() {
+            return tick;
+        }
+        if listed {
+            return Duration::from_millis(1);
+        }
+    }
+    let Some(id) = unmarked.first() else {
+        return tick;
+    };
+    let unanswered = |yes| {
+        let _ = run.memory(|m| m.headers.unanswered = yes);
+    };
+    if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
+        unanswered(true);
+        return tick;
+    }
+    let wait = run.service.room();
+    if !wait.is_zero() {
+        return wait;
+    }
+    let Ok(bulk) = run.service.bulk(id) else {
+        unanswered(true);
+        return later;
+    };
+    if run
+        .db(|db| store::mark_bulk(db, id, bulk.unwrap_or(false)))
+        .is_err()
+    {
+        return later;
+    }
+    let _ = run.memory(|m| {
+        m.headers.unanswered = false;
+        m.headers.heard = Some(now);
+    });
+    Duration::from_millis(1)
+}
+
+/// A full load found no trace of these, though they are not old: trashed or deleted in Gmail.
+fn gone(run: &Run, seen: &BTreeSet<String>) -> Result<(), AppError> {
+    let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
+        return Ok(());
+    };
+    let cutoff = cutoff(run) / 1000;
+    run.db(|db| {
+        let waiting: HashSet<String> = store::outbox(db)?
+            .into_iter()
+            .flat_map(|e| [e.target, e.payload.thread, e.payload.gmail_thread])
+            .collect();
+        for mut r in record::all(db, &address)? {
+            let missing = !seen.contains(&r.thread) && !waiting.contains(&r.thread);
+            if missing && !r.trashed && r.at >= cutoff && !r.thread.starts_with("local-") {
+                r.trashed = true;
+                record::put(db, &address, &r)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Drops conversations that left the 30 days, or that a full load did not find.

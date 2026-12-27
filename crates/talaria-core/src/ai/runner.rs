@@ -41,6 +41,9 @@ pub struct AiPurpose {
     pub id: &'static str,
     /// For the user, such as "Replies".
     pub label: &'static str,
+    /// Light work, such as sorting: asked of the connection's model for that, so that much of it
+    /// costs little.
+    pub light: bool,
 }
 
 /// Who wanted the request.

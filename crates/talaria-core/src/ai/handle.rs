@@ -34,7 +34,7 @@ impl Ai {
     /// `Prerequisite`, saying what to do, when AI is off for the module or there is no connection;
     /// `Validation` when the module has stopped.
     pub fn ready(&self) -> Result<(), AppError> {
-        self.resolve(&self.hub.runs()).map(drop)
+        self.resolve(&self.hub.runs(), false).map(drop)
     }
 
     /// Asks, and returns at once. It is safe to call while the module's own lock is held, such as
@@ -75,14 +75,14 @@ impl Ai {
             }
             AiAccess::Answer => {}
         }
-        if !self.purposes.iter().any(|p| p.id == request.purpose) {
+        let Some(purpose) = self.purposes.iter().find(|p| p.id == request.purpose) else {
             return Err(AppError::validation(format!(
                 "{} does not use AI for that.",
                 self.name
             )));
-        }
+        };
         let mut runs = self.hub.runs();
-        let (connection, name, target) = self.resolve(&runs)?;
+        let (connection, name, target) = self.resolve(&runs, purpose.light)?;
         let generation = runs.generation(&connection);
         let (hub, id) = (self.hub.clone(), connection.clone());
         let job = Job {
@@ -104,7 +104,7 @@ impl Ai {
         self.hub.record.fate(self.module, record, fate);
     }
 
-    fn resolve(&self, runs: &Runs) -> Result<(String, String, AiTarget), AppError> {
+    fn resolve(&self, runs: &Runs, light: bool) -> Result<(String, String, AiTarget), AppError> {
         if runs.closed || !runs.runs_module(self.module, self.session) {
             return Err(AppError::validation(format!(
                 "{} is turned off.",
@@ -113,8 +113,13 @@ impl Ai {
         }
         let store = lock(&self.hub.store);
         let book = Book::read(&store);
-        let Saved { id, name, target } = book.resolve(self.module, self.name)?;
+        let saved @ Saved { id, name, .. } = book.resolve(self.module, self.name)?;
         runs.settled(id)?;
-        Ok((id.clone(), name.clone(), target.clone()))
+        let target = if light {
+            saved.light()
+        } else {
+            saved.target.clone()
+        };
+        Ok((id.clone(), name.clone(), target))
     }
 }

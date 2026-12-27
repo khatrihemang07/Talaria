@@ -15,13 +15,36 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
-use talaria_core::{AppError, ItemRef, ModuleContext, Note};
+use talaria_core::{AiStop, AppError, ItemRef, ModuleContext, Note};
 
 use crate::ai::Asked;
 use crate::fetch::Job;
 use crate::service::Service;
 use crate::setup::Setup;
-use crate::{store, sync};
+use crate::talk::{Asking, Preview};
+use crate::{icons, read, record, store, sync};
+
+/// How the fetching of headers for mail held without a bulk mark stands.
+#[derive(Default, Clone)]
+pub(crate) struct Headers {
+    pub total: u32,
+    pub left: u32,
+    /// When Gmail last answered, or since when the wait is.
+    pub heard: Option<i64>,
+    /// The last try had no answer.
+    pub unanswered: bool,
+    /// Mails whose words say nothing of a list: only their headers can.
+    pub looked: HashSet<String>,
+}
+
+impl Headers {
+    /// How long reading waits for Gmail before it goes on without the mark.
+    const PATIENCE: i64 = 10 * 60;
+
+    pub fn overdue(&self, now: i64) -> bool {
+        self.heard.is_some_and(|at| now - at > Self::PATIENCE)
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -42,6 +65,16 @@ pub(crate) struct Memory {
     pub pictures: VecDeque<Job>,
     /// Waiting or being done.
     pub busy: HashSet<Job>,
+    /// The reading request under way.
+    pub reading: Option<AiStop>,
+    /// Why the last reading failed; none once one succeeds.
+    pub failing: Option<String>,
+    pub headers: Headers,
+    /// Requests answered, the mails in them and the seconds they took.
+    pub pace: (u32, u32, f64),
+    /// By conversation.
+    pub asking: HashMap<String, Asking>,
+    pub preview: Option<Preview>,
 }
 
 struct State {
@@ -78,8 +111,9 @@ pub(crate) fn backoff(first: Duration, tries: u32, most: Duration) -> Duration {
         .min(most)
 }
 
-/// Deletes held mail, the outbox, files and secrets from the module's folder.
-pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
+/// Deletes held mail, the outbox, files and secrets from the module's folder; the records too
+/// unless `keep_records`.
+pub(crate) fn erase(dir: &Path, keep_records: bool) -> Result<(), AppError> {
     let failed = |e| AppError::io("Mail could not delete what it holds.", e);
     let entries = match fs::read_dir(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -92,7 +126,12 @@ pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
             if entry.file_name() == "files" {
                 fs::remove_dir_all(entry.path()).map_err(failed)?;
             }
-        } else {
+        } else if !(keep_records
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(record::FILE))
+        {
             fs::remove_file(entry.path()).map_err(failed)?;
         }
     }
@@ -106,6 +145,7 @@ pub(crate) fn unreadable(e: rusqlite::Error) -> AppError {
 impl Run {
     pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
         let (db, damaged) = store::open(ctx.data_dir()).map_err(unreadable)?;
+        let records_damaged = record::attach(&db, ctx.data_dir())?;
         // What was being sent when Talaria quit is looked for before it is sent again.
         db.execute(
             "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
@@ -140,11 +180,20 @@ impl Run {
                 true,
             );
         }
+        if records_damaged {
+            run.note(
+                "sync",
+                "Mail's records could not be read",
+                "They were set aside, and mail is sorted afresh.",
+                None,
+                true,
+            );
+        }
         Ok(run)
     }
 
-    /// Starts the background work.
-    pub fn begin(self: &Arc<Self>) -> Result<(), AppError> {
+    /// Starts the background work; `seed` records the invented mail first.
+    pub fn begin(self: &Arc<Self>, seed: bool) -> Result<(), AppError> {
         // The invented mailbox is at hand, so it is there from the first look. This runs while the
         // module's lock is held, which is only right because a local service uses no network: a
         // remote one is never checked here, only by the worker.
@@ -152,10 +201,20 @@ impl Run {
         if checked {
             sync::check_now(self);
         }
+        #[cfg(feature = "invented")]
+        if seed {
+            // Before any thread reads what is not yet recorded.
+            crate::invented::records::place_all(self)?;
+        }
+        #[cfg(not(feature = "invented"))]
+        let _ = seed;
         self.spawn("sync", sync::worker(checked))?;
         self.spawn("outbox", crate::outbox::step)?;
         self.spawn("images", crate::fetch::images_step)?;
-        self.spawn("files", crate::fetch::files_step)
+        self.spawn("files", crate::fetch::files_step)?;
+        self.spawn("reading", read::worker())?;
+        self.spawn("headers", crate::sync::headers_step)?;
+        self.spawn("icons", icons::step)
     }
 
     /// Runs `step` again and again, after the wait it asks for or when something rings.
@@ -229,6 +288,12 @@ impl Run {
                 cancel.store(true, Ordering::SeqCst);
             }
             state.db = None;
+            let memory = &mut state.memory;
+            let asked = memory.asking.values_mut().filter_map(|a| a.stop.take());
+            let preview = memory.preview.take().and_then(|p| p.stop);
+            for stop in asked.chain(memory.reading.take()).chain(preview) {
+                stop.stop();
+            }
             state.memory = Memory::default();
         }
         self.ring();

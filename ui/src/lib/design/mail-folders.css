@@ -1,0 +1,404 @@
+/* Mail's folders: managing them, moving mail, and the first run. */
+
+/* ---------- move ---------- */
+.mf-move {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mf-picks {
+  display: flex;
+  flex-direction: column;
+}
+.mf-picks [role="group"] {
+  display: flex;
+  flex-direction: column;
+}
+.mf-pick,
+.mf-pickhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-weight: 550;
+  text-align: left;
+  flex: none;
+}
+.mf-pickhead {
+  color: var(--text2);
+}
+.mf-only {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+}
+.mf-only b {
+  display: block;
+  font-weight: 550;
+}
+.mf-only small {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.mf-pick.sub {
+  padding-left: 36px;
+  font-weight: 450;
+  color: inherit;
+  font-size: inherit;
+}
+.mf-pick svg,
+.mf-pickhead svg {
+  color: var(--text2);
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.mf-pick span,
+.mf-pickhead span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mf-pick:disabled {
+  color: var(--text2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mf-pick:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+.mf-newname {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mf-newname .field {
+  flex: 1 1 12em;
+  width: auto;
+  min-width: 0;
+}
+.mf-start {
+  align-self: flex-start;
+}
+.mf-start svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- manage folders ---------- */
+.mf-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.mf-card {
+  background: var(--card);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: none;
+}
+.mf-card.hidden {
+  background: var(--soft);
+}
+.mf-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mf-head > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--at);
+}
+.mf-head > b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.mf-manage .field {
+  border-color: transparent;
+  background: var(--soft);
+  padding: 4px 10px;
+  text-overflow: ellipsis;
+}
+.mf-manage .field:focus,
+.mf-manage .mf-new .field {
+  border-color: var(--ctl);
+  background: var(--field);
+}
+.mf-manage .field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.mf-manage .mf-name {
+  font-weight: 650;
+}
+.mf-about {
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+.mf-sections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mf-sections li {
+  border-top: 1px solid var(--line);
+  padding: 2px 0;
+}
+.mf-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 38px;
+}
+.mf-manage .mf-line > .mf-sname {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 6em;
+  background: none;
+}
+.mf-line small,
+.mf-n,
+.mf-foot > span {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+  white-space: nowrap;
+}
+.mf-small {
+  font-size: max(12px, calc(13px * var(--ts)));
+  min-height: 32px;
+  padding: 0 10px;
+  flex: none;
+}
+.mf-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.mf-foot > span {
+  flex: 1;
+}
+.mf-where {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0 8px;
+}
+.mf-where [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.mf-where b {
+  flex: 1 0 100%;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.mf-where .btn {
+  white-space: normal;
+  text-align: left;
+}
+.mf-new {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 14px;
+  flex: none;
+}
+/* In view above the keyboard while the fields are typed in. */
+.mf-new > .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -14px -14px;
+  padding: 8px 14px 14px;
+  background: var(--soft);
+  border-radius: 0 0 12px 12px;
+}
+.mf-new input {
+  scroll-margin-bottom: 72px;
+}
+.mf-new h3 {
+  margin: 0;
+}
+.mf-preview ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--card);
+  border-radius: 8px;
+}
+.mf-preview li + li {
+  border-top: 1px solid var(--line);
+}
+.mf-preview li label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  min-height: 44px;
+}
+.mf-preview input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.mf-preview label > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+  font-size: var(--fs2);
+  overflow-wrap: anywhere;
+}
+.mf-preview small {
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+/* What a new sentence would move. */
+.mf-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* In Settings the page scrolls, not this. */
+.mf-plain {
+  min-width: 0;
+}
+
+/* ---------- first run ---------- */
+.mf-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 24px 0;
+}
+.mf-first h1 {
+  font-size: max(12px, calc(24px * var(--ts)));
+  font-weight: 650;
+  margin: 0;
+}
+.mf-first header p {
+  color: var(--text2);
+  margin-top: 6px;
+  max-width: 60ch;
+}
+.mf-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  max-width: 60ch;
+}
+.mf-progress progress {
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  accent-color: var(--accent);
+}
+.mf-ai {
+  display: flex;
+  gap: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.mf-ai > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--at);
+}
+.mf-unsure .mf-head > svg {
+  color: var(--ask);
+}
+.mf-rows {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+}
+.mf-firstfoot {
+  position: sticky;
+  /* A toast stands at the foot too: none takes no room. */
+  bottom: min(var(--toast-h, 0px) * 100, var(--toast-h, 0px) + 20px);
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 0 16px;
+  background: linear-gradient(to bottom, transparent, var(--page) 30%);
+}
+
+.mf-first.phone .mf-page {
+  padding: 20px 12px 0;
+}
+.mf-first.phone .mf-firstfoot .btn {
+  flex: 1;
+  min-height: 44px;
+}
+
+@media (max-width: 1100px), (pointer: coarse) {
+  .mf-pick,
+  .mf-pickhead,
+  .mf-small,
+  .mf-line {
+    min-height: 44px;
+  }
+}
+
+/* ---------- settings ---------- */
+.mf-kept {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.mf-kept .l {
+  overflow-wrap: anywhere;
+}
+
+/* Moving needs less room than a dialog's usual width. */
+@media (min-width: 700px) {
+  .dialog.modal:has(.mf-move) {
+    max-width: 560px;
+  }
+  body:not(.is-phone) .dialog.modal:has(.mf-manage) {
+    max-width: 760px;
+  }
+}
+.mbody > .mf-manage {
+  padding: 14px 20px 20px;
+}
+.group > .mf-newname {
+  margin-top: 8px;
+}
+/* Last in its card, the field stays off the card's edge. */
+.group > .mf-newname:last-child {
+  margin-bottom: 12px;
+}

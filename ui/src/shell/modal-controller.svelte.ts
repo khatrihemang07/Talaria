@@ -10,6 +10,9 @@ import type { App } from './store.svelte';
 /** A double or held press must never act on the item that has just arrived. */
 export const PRESS_GUARD = 400;
 
+/** For an item on a screen: asked before it is finished with, and then told once it is. */
+type Leaving = () => () => void;
+
 export const keyOf = (ref: ItemRef) => `${ref.module}:${ref.id}`;
 export const refOf = (key: string): ItemRef => {
   const at = key.indexOf(':');
@@ -98,6 +101,14 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
+  /** An item its module shows on its own screen is gone to there, and no dialog stays. */
+  #elsewhere(key: string, main = false): boolean {
+    const { module, id } = refOf(key);
+    if (!this.app.ui(module)?.show || id.startsWith('new:') || !this.app.isOn(module)) return false;
+    void this.app.showItem(module, id, main);
+    return true;
+  }
+
   /** The items this one was opened inside, for Back. */
   #inside: Queue[] = [];
 
@@ -155,6 +166,7 @@ export class ModalController {
         : given?.includes(key)
           ? { list: 'all', keys: given, at: given.indexOf(key) }
           : this.#queueFor(key, options.list);
+    if (this.#elsewhere(key, options.main)) return;
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -221,6 +233,7 @@ export class ModalController {
     if (!this.queue || this.turning) return;
     const next = step(this.queue, by);
     if (next === this.queue) return;
+    if (this.#elsewhere(next.keys[next.at]!)) return;
     this.queue = next;
     void this.#extend();
     this.moved = true;
@@ -305,7 +318,7 @@ export class ModalController {
   }
 
   /** What a body is given. One not in the dialog, such as a full page, says which item is its. */
-  host(of: () => string | null = () => this.key): BodyHost {
+  host(of: () => string | null = () => this.key, left?: Leaving): BodyHost {
     const controller = this;
     // The module of the item on screen, kept for a save that comes after the item has gone.
     let last = '';
@@ -321,7 +334,7 @@ export class ModalController {
       },
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
-      run: (action) => void this.run(action, of()),
+      run: (action) => void this.run(action, of(), undefined, left),
       confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
@@ -362,7 +375,7 @@ export class ModalController {
    * Run an action on an item: the one in the modal, or a row on the screen behind it.
    * A reversible change lets the next item take its place; Undo puts it back where it was.
    */
-  async run(action: Action, key: string | null = this.key, view = this.view(key)) {
+  async run(action: Action, key: string | null = this.key, view = this.view(key), left?: Leaving) {
     if (action.again ? this.turning : this.busy || this.guarded) return;
     if (action.close) return this.close();
     if (action.open) {
@@ -403,6 +416,8 @@ export class ModalController {
     }
     if (action.again) return this.#send(action, module, view);
     const inModal = this.key === key;
+    /** Shown on the module's own screen, where a refusal can be said beside its field. */
+    const inline = !inModal && !!this.app.ui(module)?.show;
     const before = this.queue;
     const index = before?.keys.indexOf(key) ?? -1;
     const list =
@@ -414,6 +429,8 @@ export class ModalController {
     const { name, input } = action.act();
     const wasWaiting = (this.app.home?.waiting ?? []).some((w) => keyOf(w.item) === key);
 
+    // Asked before anything changes, while what comes next can still be told.
+    const gone = !action.stays ? left?.() : undefined;
     this.busy = true;
     let message = '';
     let undo: UndoToken | null = null;
@@ -437,20 +454,27 @@ export class ModalController {
             // What is under the pointer changes now.
             this.lastDone = Date.now();
             this.moved = true;
-            if (next) this.queue = next;
+            const key = next?.keys[next.at];
+            // After this read is in place: going there asks for another.
+            if (key && this.app.ui(refOf(key).module)?.show) {
+              queueMicrotask(() => this.#elsewhere(key));
+            } else if (next) this.queue = next;
             else this.close();
           });
         } else {
           await this.app.refresh();
-          if (action.spends && this.key === key) await this.app.reads.again(key);
+          if (action.spends && (this.key === key || inline)) await this.app.reads.again(key);
           clear();
         }
       },
-      inModal || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
+      inModal || inline || this.app.page
+        ? (error) => this.#refused(error, action.errorField)
+        : undefined,
     );
     this.busy = false;
     if (!done) return;
     haptic('done');
+    gone?.();
     if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
 
     this.wantsMain = false;
