@@ -1655,6 +1655,11 @@ body.is-phone .pages2 {
   .check2 {
     min-height: 44px;
   }
+  /* Every day has its number below, not each as it happens to fit. */
+  .dcell {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
   .arrows .ibtn {
     height: 44px;
     min-width: 36px;
