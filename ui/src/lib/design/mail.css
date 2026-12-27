@@ -2304,7 +2304,7 @@ body.is-phone #scroll.fills > #col > .banner {
   min-height: 44px;
 }
 .fmail.phone .f-input {
-  height: 42px;
+  height: 44px;
   font-size: max(var(--field-min, 16px), calc(15px * var(--ts)));
 }
 .fmail.phone .f-go {
