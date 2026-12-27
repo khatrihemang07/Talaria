@@ -15,6 +15,7 @@ mod check;
 mod contracts;
 mod draft;
 mod edit;
+mod fill;
 #[cfg(feature = "invented")]
 mod invented;
 mod make;
@@ -105,6 +106,7 @@ impl Module for Resume {
                 purpose("repo", "Reading repositories"),
                 purpose("wants", "Reading what a job wants"),
                 purpose("write", "Writing resumes"),
+                purpose("fill", "Filling out lines"),
                 purpose("judge", "Reading resumes over"),
                 purpose("change", "Changes you asked for"),
             ],

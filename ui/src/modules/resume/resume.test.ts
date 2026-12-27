@@ -440,6 +440,28 @@ describe('a page', () => {
     expect(await pane().findByText('Fitting one page')).toBeTruthy();
   });
 
+  it('keeps the same rows from step to step while it is made', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button('Make again'));
+    await pane().findByText('Making your resume');
+    const rows = () =>
+      within(pane().getByRole('status', { name: 'Progress' })).getAllByRole('listitem');
+    const count = rows().length;
+    expect(count).toBe(3);
+    for (const step of [
+      'Thinking about the role',
+      'Writing',
+      'Filling out lines',
+      'Reading it over',
+    ]) {
+      app.engine.resume.step(step);
+      app.engine.changed();
+      await waitFor(() => expect(rows().some((r) => r.textContent?.includes(step))).toBe(true));
+      expect(rows()).toHaveLength(count);
+    }
+  });
+
   it('says why it could not be made, and tries again', async () => {
     const app = await inResume({
       resume: { general: { state: 'failed', note: 'The AI did not answer.', sections: [] } },

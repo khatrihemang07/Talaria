@@ -27,12 +27,21 @@ fn sheet() -> Sheet {
     let plain = |id: &str, text: &str| Block {
         head: None,
         stays: false,
+        project: false,
+        leads: false,
         lines: vec![line(id, text, false)],
     };
     let entry = |name: &str| Block {
         head: Some(head(name)),
         stays: false,
+        project: false,
+        leads: true,
         lines: vec![],
+    };
+    let project = |name: &str| Block {
+        project: true,
+        leads: false,
+        ..entry(name)
     };
     Sheet {
         name: "Sam Carter".into(),
@@ -58,7 +67,7 @@ fn sheet() -> Sheet {
             },
             Section {
                 title: "Projects".into(),
-                blocks: vec![entry("Lantern"), entry("Kettle")],
+                blocks: vec![project("Lantern"), project("Kettle")],
             },
             Section {
                 title: "Skills".into(),
@@ -68,7 +77,7 @@ fn sheet() -> Sheet {
     }
 }
 
-const LONG: &str = "Rebuilt the order pipeline around an event log, so that a failed step is retried on its own and the whole order is never processed twice by any of the services downstream";
+const LONG: &str = "Rebuilt the order pipeline around an event log, so that a failed step is retried on its own and the whole order is never processed twice by any of the services downstream, or lost on the way there";
 const SHORT: &str = "Rebuilt the order pipeline around an event log with safe retries";
 
 /// `n` choices spread over the four entries, rank in order.
@@ -109,6 +118,8 @@ fn one_line(text: &str) -> Sheet {
             blocks: vec![Block {
                 head: None,
                 stays: false,
+                project: false,
+                leads: false,
                 lines: vec![line("x", text, true)],
             }],
         }],
@@ -227,6 +238,79 @@ fn odd_characters_and_long_words_stay_on_the_page() {
     let drawn = draw(&one_line(&long)).unwrap();
     let p = drawn.lines().iter().find(|p| p.id == "x").unwrap();
     assert!(p.rows > 1 && p.last_row <= 1.0, "{p:?}");
+}
+
+#[test]
+fn an_address_copies_as_it_was_typed() {
+    let address = "example.com/in/sam-carter-example-482190731";
+    assert_eq!(address.len(), 43);
+    let mut sheet = one_line("x");
+    sheet.contacts = vec![Contact {
+        text: address.into(),
+        url: None,
+    }];
+    let pdf = draw(&sheet).unwrap().pdf("t", "a").unwrap();
+    if let Some(text) = extracted(&pdf) {
+        assert!(text.contains(address), "{text:?}");
+    }
+    // One longer than a row still breaks, and stays on the page.
+    sheet.contacts[0].text = "a".repeat(400);
+    assert_eq!(draw(&sheet).unwrap().pages(), 1);
+}
+
+#[test]
+fn a_long_contact_copies_as_typed_and_stays_on_the_page() {
+    // Over a row's worth of the old limit, and one wider than a row at the usual size.
+    let long = "linkedin.com/in/sam-carter-example-with-a-very-long-profile-name-for-testing-48219";
+    let longer = format!("example.com/{}-end", "invented-part-".repeat(8));
+    let endless = format!("example.com/{}", "a".repeat(180));
+    assert!(long.len() > 80 && longer.len() > 120);
+    let mut sheet = one_line("x");
+    sheet.contacts = ["sam@example.com", long, &longer, &endless, "+1 555 0100"]
+        .iter()
+        .map(|text| Contact {
+            text: (*text).to_owned(),
+            url: None,
+        })
+        .collect();
+    let drawn = draw(&sheet).unwrap();
+    assert_eq!(drawn.pages(), 1);
+    let pdf = drawn.pdf("t", "a").unwrap();
+    let Some(text) = extracted(&pdf) else { return };
+    assert!(!text.contains('\u{200b}'), "{text:?}");
+    assert!(text.contains(long), "{text:?}");
+    assert!(text.contains(&longer), "{text:?}");
+    // One too long for any row is cut into rows, with nothing added but the breaks.
+    let joined: String = text.split_whitespace().collect();
+    assert!(joined.contains(&endless), "{text:?}");
+    let right = drawn.width() - 35.0;
+    let boxes = boxes(&pdf);
+    assert!(!boxes.is_empty());
+    for (left, edge) in boxes {
+        assert!(left >= 35.0 && edge <= right, "{left} {edge}");
+    }
+}
+
+/// The left and right edge of every word of the PDF, as `pdftotext` finds them.
+fn boxes(pdf: &[u8]) -> Vec<(f64, f64)> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("p.pdf");
+    std::fs::write(&file, pdf).unwrap();
+    let out = Command::new("pdftotext")
+        .args(["-bbox"])
+        .arg(&file)
+        .arg("-")
+        .output()
+        .unwrap();
+    let edge = |word: &str, name: &str| -> f64 {
+        let from = word.split(name).nth(1).unwrap();
+        from.split('"').next().unwrap().parse().unwrap()
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .split("<word ")
+        .skip(1)
+        .map(|w| (edge(w, "xMin=\""), edge(w, "xMax=\"")))
+        .collect()
 }
 
 #[test]
@@ -387,6 +471,121 @@ fn a_degree_stays_when_its_lines_have_no_room() {
     assert!(alone > 0, "it never stood without a line");
 }
 
+/// A job and three projects: the ids shown once `n` pinned lines take their room in the job.
+/// `lantern` and the others are ranks, one two-row line each.
+fn shown_among_projects(n: u32, lantern: &[u32], kettle: u32, harbour: u32) -> Option<Vec<String>> {
+    let mut sheet = sheet();
+    let mut third = sheet.sections[2].blocks[0].clone();
+    third.head = Some(head("Harbour"));
+    sheet.sections[2].blocks.push(third);
+    let choice = |id: String, place, rank, pinned| Choice {
+        id,
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned,
+        bullet: true,
+    };
+    let mut all = vec![
+        choice("job".into(), (1, 0), 1, false),
+        choice("kettle".into(), (2, 1), kettle, false),
+        choice("harbour".into(), (2, 2), harbour, false),
+    ];
+    all.extend(
+        lantern
+            .iter()
+            .enumerate()
+            .map(|(i, &rank)| choice(format!("lantern{i}"), (2, 0), rank, false)),
+    );
+    all.extend((0..n).map(|i| choice(format!("p{i}"), (1, 0), 100 + i, true)));
+    let fitted = fit(&sheet, &all).unwrap();
+    (fitted.drawn.pages() == 1).then(|| ids(&fitted.drawn))
+}
+
+#[test]
+fn a_third_project_competes_by_rank() {
+    let mut better_line_won = false;
+    for n in 10..26 {
+        let Some(shown) = shown_among_projects(n, &[1, 3], 2, 4) else {
+            break;
+        };
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("harbour") || has("lantern1"), "{n}: {shown:?}");
+        better_line_won |= has("lantern1") && !has("harbour");
+    }
+    assert!(better_line_won);
+}
+
+#[test]
+fn two_projects_show_before_one_gets_a_second_line() {
+    let mut told = false;
+    for n in 10..26 {
+        let Some(shown) = shown_among_projects(n, &[1, 2, 3], 20, 30) else {
+            break;
+        };
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("lantern1") || has("kettle"), "{n}: {shown:?}");
+        told |= has("kettle") && !has("harbour") && has("lantern2");
+    }
+    assert!(told);
+}
+
+#[test]
+fn projects_with_the_best_line_of_the_page_still_compete() {
+    // A project's line ranks above the job's, so projects are what the reader meets as main.
+    let mut better_line_won = false;
+    for n in 10..26 {
+        let Some(shown) = shown_among_projects(n, &[0, 3], 2, 4) else {
+            break;
+        };
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("harbour") || has("lantern1"), "{n}: {shown:?}");
+        better_line_won |= has("kettle") && has("lantern1") && !has("harbour");
+    }
+    assert!(better_line_won);
+}
+
+#[test]
+fn positions_and_the_like_make_no_main_section() {
+    // As a section of positions would be: none of its entries is owed a line.
+    let mut sheet = sheet();
+    for block in &mut sheet.sections[1].blocks {
+        block.leads = false;
+    }
+    let choice = |id: &str, place, rank| Choice {
+        id: id.into(),
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    let all = [
+        choice("first", (1, 0), 0),
+        choice("second", (1, 1), 50),
+        choice("lantern", (2, 0), 1),
+        choice("lantern2", (2, 0), 3),
+    ];
+    let mut told = false;
+    for n in 10..30 {
+        let mut all = all.to_vec();
+        all.extend((0..n).map(|i| {
+            let mut pinned = choice("", (0, 0), 100 + i);
+            (pinned.id, pinned.pinned) = (format!("p{i}"), true);
+            pinned
+        }));
+        let fitted = fit(&sheet, &all).unwrap();
+        if fitted.drawn.pages() > 1 {
+            break;
+        }
+        let shown = ids(&fitted.drawn);
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("second") || has("lantern2"), "{n}: {shown:?}");
+        told |= has("lantern2") && !has("second");
+    }
+    assert!(told);
+}
+
 #[test]
 fn too_much_that_must_stay_gives_more_pages() {
     let mut all = choices(60);
@@ -429,6 +628,63 @@ fn a_wording_that_ends_on_a_few_words_gives_way() {
     };
     let fitted = fit(&sheet(), &[choice]).unwrap();
     assert_eq!(fitted.used, [("w".to_owned(), 1)]);
+}
+
+/// A bullet grown until it takes `rows` rows and its last one uses between `from` and `to`.
+fn filling(rows: usize, from: f64, to: f64) -> String {
+    let mut text = String::from("Rebuilt the order pipeline");
+    loop {
+        text.push_str(" and on");
+        let drawn = draw(&one_line(&text)).unwrap();
+        let p = drawn.lines().iter().find(|p| p.id == "x").unwrap();
+        assert!(p.rows <= rows, "stepped over {from} to {to}");
+        if p.rows == rows && p.last_row >= from && p.last_row <= to {
+            return text;
+        }
+    }
+}
+
+fn used_of(wordings: &[&String], bullet: bool, pinned: u32) -> Vec<(String, usize)> {
+    let mut all = vec![Choice {
+        id: "w".into(),
+        place: (1, 0),
+        wordings: wordings.iter().map(|w| (*w).clone()).collect(),
+        rank: 0,
+        pinned: false,
+        bullet,
+    }];
+    // Pinned lines of one row, so that the room shrinks row by row.
+    all.extend((0..pinned).map(|i| Choice {
+        id: format!("p{i}"),
+        place: (1, 0),
+        wordings: vec![format!("{SHORT}.")],
+        rank: 100 + i,
+        pinned: true,
+        bullet: true,
+    }));
+    let fitted = fit(&sheet(), &all).unwrap();
+    let mut used = fitted.used;
+    used.retain(|u| u.0 == "w" && fitted.drawn.pages() == 1);
+    used
+}
+
+#[test]
+fn a_bullet_fills_three_quarters_of_its_last_row() {
+    let (sixty, eighty) = (filling(1, 0.55, 0.65), filling(1, 0.78, 0.9));
+    let w = |index| [("w".to_owned(), index)];
+    assert_eq!(used_of(&[&sixty, &eighty], true, 0), w(1));
+    // Other lines only keep from ending on a few words.
+    assert_eq!(used_of(&[&sixty, &eighty], false, 0), w(0));
+    // Where none reaches it, the fullest.
+    let forty = filling(1, 0.35, 0.45);
+    assert_eq!(used_of(&[&forty, &sixty], true, 0), w(1));
+}
+
+#[test]
+fn a_shorter_wording_still_serves_where_the_full_one_has_no_room() {
+    let (long, short) = (filling(2, 0.8, 0.95), filling(1, 0.35, 0.45));
+    let squeezed = (20..70).any(|n| used_of(&[&long, &short], true, n) == [("w".to_owned(), 1)]);
+    assert!(squeezed);
 }
 
 #[test]

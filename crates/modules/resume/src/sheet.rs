@@ -7,11 +7,14 @@ use std::path::{Path, PathBuf};
 use talaria_core::{AppError, ErrorCode};
 
 use crate::check;
+use crate::draft;
 use crate::model::{Content, HEADLINE, Page, SUMMARY};
-use crate::paper::{Block, Choice, Contact, Head, PaperError, Section, Sheet, fit};
+use crate::paper::{
+    Block, Choice, Contact, FULL_ROW, Head, PaperError, Section, Sheet, fit, placed,
+};
 use crate::run::Run;
 use crate::store::private;
-use crate::types::ResumeMet;
+use crate::types::{ResumeEntryKind, ResumeMet};
 
 pub(crate) use crate::paper::draw;
 
@@ -60,6 +63,11 @@ fn parts(content: &Content) -> (Sheet, Vec<Choice>) {
                     url: h.url.clone(),
                 }),
                 stays: group.stays,
+                // By the section, as pages stored before say it no other way.
+                project: part.title == draft::heading(ResumeEntryKind::Project),
+                leads: [ResumeEntryKind::Job, ResumeEntryKind::Research]
+                    .iter()
+                    .any(|&k| part.title == draft::heading(k)),
                 lines: Vec::new(),
             });
             // Every job has a line.
@@ -94,6 +102,29 @@ pub(crate) fn settle(content: &mut Content) -> Result<bool, AppError> {
     let fitted = fit(&sheet, &choices).map_err(unfit)?;
     content.shown = fitted.used;
     Ok(fitted.drawn.pages() <= 1)
+}
+
+/// A bullet on the page that fills too little of its last row.
+pub(crate) struct Loose {
+    pub id: String,
+    pub rows: usize,
+    /// The share of its last row that it uses.
+    pub last_row: f64,
+}
+
+pub(crate) fn loose(content: &Content) -> Result<Vec<Loose>, AppError> {
+    let drawn = draw(&sheet(content)?).map_err(unfit)?;
+    let bullet = |id: &str| content.lines.iter().any(|l| l.bullet && l.id == id);
+    Ok(drawn
+        .lines()
+        .iter()
+        .filter(|p| p.last_row < FULL_ROW && bullet(&p.id))
+        .map(|p| Loose {
+            id: p.id.clone(),
+            rows: p.rows,
+            last_row: p.last_row,
+        })
+        .collect())
 }
 
 /// Gives up as little as makes it one page: shorter wordings, then the lines of older jobs, then
@@ -201,24 +232,35 @@ pub(crate) fn strike(content: &mut Content, struck: &[String]) -> bool {
         line.wordings.retain(|w| !w.is_empty());
         line.out |= line.wordings.is_empty();
     }
-    let before = content.stretched.len();
-    content.stretched.retain(|s| {
-        !struck
+    let (out, kept): (Vec<_>, Vec<_>) = content.stretched.drain(..).partition(|s| {
+        struck
             .iter()
             .any(|x| check::norm(x) == check::norm(&s.name))
     });
+    content.stretched = kept;
+    let any_out = !out.is_empty();
+    content.struck.extend(out);
     for want in &mut content.wants {
         if want.met == ResumeMet::Stretched && named(&want.text) {
             want.met = ResumeMet::Gap;
         }
     }
-    gone || content.stretched.len() < before
+    gone || any_out
 }
 
-/// The sheet as it stands, for drawing.
+/// The sheet as it stands, for drawing: the lines and wordings it lists, so that a page does not
+/// change when the rules for choosing do. One that lists none is fitted.
 pub(crate) fn sheet(content: &Content) -> Result<Sheet, AppError> {
     let (sheet, choices) = parts(content);
-    Ok(fit(&sheet, &choices).map_err(unfit)?.sheet)
+    if content.shown.is_empty() {
+        return Ok(fit(&sheet, &choices).map_err(unfit)?.sheet);
+    }
+    let on = content.shown.iter().filter_map(|(id, wording)| {
+        let at = choices.iter().position(|c| &c.id == id)?;
+        let held = choices[at].wordings.len();
+        (held > 0).then_some((at, if *wording < held { *wording } else { 0 }))
+    });
+    Ok(placed(&sheet, &choices, on))
 }
 
 /// The words of a shown line.

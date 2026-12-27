@@ -160,6 +160,20 @@ fn a_skill_stretches_only_from_one_they_have_and_never_into_their_work() {
         (&without["stale"], &without["wants"][0]["met"]),
         (&json!(false), &json!("gap"))
     );
+    // It stays listed on the page, so that it can be allowed again from there.
+    assert_eq!(without["stretched"][0]["name"], "Java", "{without}");
+    assert_eq!(without["stretched"][0]["struck"], true);
+    world.act("skill_strike", json!({"name": "Java", "struck": false}));
+    let allowed = world.page(&id);
+    assert_eq!(allowed["stretched"][0]["struck"], false, "{allowed}");
+    assert_eq!(
+        allowed["stretched"][0]["why"],
+        "Allowed again. It may be listed when this is made again."
+    );
+    let skills = world.query("skills", Value::Null);
+    assert_eq!(skills["stretched"][0]["why"], "Close", "{skills}");
+    world.act("skill_strike", json!({"name": "Java", "struck": true}));
+    assert_eq!(world.page(&id)["stretched"][0]["struck"], true);
     world.undo(&struck);
     assert!(lines(&world.page(&id)).join("\n").contains("C++, Java"));
     world.act("skill_strike", json!({"name": "Java", "struck": true}));
@@ -482,6 +496,182 @@ fn a_line_that_repeats_another_makes_room() {
     assert!(!text.contains("import of invoices"));
     // Leaving a repeat out is no reason to write it all again.
     assert_eq!(world.ai.requests("write").len(), 1);
+}
+
+/// Answers `fill` with `texts`, each for the asked line that starts like it.
+fn filled_with(world: &World, texts: &'static [&'static str]) {
+    world.ai.on("fill", move |request| {
+        let asked = read(request, "lines");
+        let answers: Vec<Value> = asked
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|line| {
+                let start = &line["text"].as_str().unwrap()[..5];
+                let same = texts.iter().filter(move |t| t.starts_with(start));
+                same.map(|t| json!({"id": line["id"], "text": t, "names": []}))
+            })
+            .collect();
+        Ok(json!({ "lines": answers }))
+    });
+}
+
+#[test]
+fn a_line_that_fills_too_little_of_its_row_is_asked_for_once_more() {
+    const FULL: &str =
+        "Rewrote the invoice import in Go and Postgres, cutting each run from 40 minutes to 6";
+    let world = World::filled();
+    filled_with(
+        &world,
+        &[
+            FULL,
+            // Says more than the highlight does.
+            "Built search over 2,000 recipes with C++ that 5,000 cooks have come to use every day",
+        ],
+    );
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains(FULL), "{text}");
+    assert!(!text.contains("5,000"), "{text}");
+    assert!(text.contains("Built search over 2,000 recipes with C++"));
+    let requests = world.ai.requests("fill");
+    assert_eq!(requests.len(), 1);
+    let asked = read(&requests[0], "lines");
+    assert_eq!(asked.as_array().unwrap().len(), 2, "{asked}");
+    assert!(asked[0]["room"].as_u64().unwrap() > 20, "{asked}");
+    assert!(asked[0]["highlight"]["did"].is_string(), "{asked}");
+    // What is read over is what stands on the page.
+    assert!(
+        marked(&world.ai.requests("judge")[0], "lines")
+            .unwrap()
+            .contains(FULL)
+    );
+}
+
+#[test]
+fn a_rewording_the_reading_does_not_bear_out_goes_and_the_line_stays() {
+    const FULL: &str =
+        "Rewrote the invoice import in Go and Postgres, cutting each run from 40 minutes to 6";
+    let world = World::filled();
+    filled_with(&world, &[FULL]);
+    world.ai.on("judge", |request| {
+        let all = read(request, "lines");
+        let filled = all.as_array().unwrap().iter().find(|l| l["text"] == FULL);
+        Ok(
+            json!({"remarks": [], "unsupported": filled.map(|l| l["id"].clone()).into_iter()
+            .collect::<Vec<_>>(), "repeats": [], "rewrite": false}),
+        )
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(!text.contains(FULL), "{text}");
+    assert!(
+        text.contains("Rewrote the invoice import in Go, cutting it from 40 minutes to 6"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_rewording_that_loses_a_number_is_refused() {
+    let world = World::filled();
+    filled_with(
+        &world,
+        &["Rewrote the invoice import in Go and Postgres, so that the team no longer waits on it"],
+    );
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains("from 40 minutes to 6"), "{text}");
+}
+
+#[test]
+fn their_own_words_are_not_filled_and_a_failed_filling_leaves_the_page() {
+    let world = World::filled();
+    world.ai.answer("fill", json!("no"));
+    let (id, page) = world.general();
+    assert_eq!(page["state"], "ready", "{page}");
+    let search = page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .find(|l| l["text"].as_str().unwrap().starts_with("Built search"))
+        .unwrap()["id"]
+        .clone();
+    world.act(
+        "line_save",
+        json!({"id": id, "line": search, "text": "Built recipe search"}),
+    );
+    world.id_act("make_again", &id);
+    assert!(lines(&world.made(&id)).contains(&"Built recipe search".to_string()));
+    let asked = read(world.ai.requests("fill").last().unwrap(), "lines");
+    assert!(
+        !asked.to_string().contains("Built recipe search"),
+        "{asked}"
+    );
+}
+
+/// Rewrites what is stored of a page, as one made by other rules would read.
+fn stored(world: &World, id: &str, change: impl Fn(&mut Value)) {
+    let file = world.dir.path().join("modules/resume/resume.db");
+    let db = rusqlite::Connection::open(file).unwrap();
+    let held = "SELECT data FROM thing WHERE kind = 'page' AND id = ?1";
+    let text: String = db.query_row(held, [id], |r| r.get(0)).unwrap();
+    let mut page: Value = serde_json::from_str(&text).unwrap();
+    change(&mut page["content"]);
+    let put = "UPDATE thing SET data = ?1 WHERE kind = 'page' AND id = ?2";
+    db.execute(put, [page.to_string(), id.to_string()]).unwrap();
+}
+
+fn height(world: &World, id: &str, line: &Value) -> Option<f64> {
+    let drawing = world.query("drawing", json!({"id": id}));
+    let boxes = drawing["boxes"].as_array().unwrap();
+    boxes.iter().find(|b| b["line"] == *line)?["h"].as_f64()
+}
+
+#[test]
+fn a_page_made_before_is_drawn_as_it_lists_it() {
+    let mut world = World::filled();
+    written(&world, |value| {
+        // Two full rows, which fitting would choose over the short wording.
+        value["lines"][0]["long"] = json!(
+            "Rewrote the invoice import in Go and Postgres, so that a failed step is retried on \
+             its own and no order is lost by any service downstream, cutting each run from \
+             40 minutes to 6 for the team that waits on it"
+        );
+    });
+    let (id, page) = world.general();
+    let mut lines_of = page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap());
+    let import = lines_of
+        .find(|l| l["text"].as_str().unwrap().starts_with("Rewrote"))
+        .unwrap()["id"]
+        .clone();
+    let search = lines_of
+        .find(|l| l["text"].as_str().unwrap().starts_with("Built search"))
+        .unwrap()["id"]
+        .clone();
+    let two_rows = height(&world, &id, &import).unwrap();
+    stored(&world, &id, |content| {
+        let shown = content["shown"].as_array_mut().unwrap();
+        shown.retain(|s| s[0] != search);
+        for s in shown.iter_mut().filter(|s| s[0] == import) {
+            s[1] = json!(1);
+        }
+    });
+    world.restart();
+    assert!(height(&world, &id, &import).unwrap() < two_rows);
+    assert_eq!(height(&world, &id, &search), None);
+    assert!(!lines(&world.page(&id)).join("").contains("Built search"));
+    // Changed, its lines are chosen anew.
+    world.act(
+        "line_save",
+        json!({"id": id, "line": "summary", "text": "Builds services that last."}),
+    );
+    assert!(height(&world, &id, &search).is_some());
+    assert_eq!(height(&world, &id, &import), Some(two_rows));
 }
 
 #[test]

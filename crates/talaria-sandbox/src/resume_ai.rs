@@ -58,6 +58,7 @@ pub(crate) fn answer(request: &AiRequest) -> Option<Value> {
         "repo" => repository(request),
         "wants" => wants(request),
         "write" => write(request),
+        "fill" => fill(request),
         "judge" => json!({"remarks": ["Say how many people used what you built."],
             "unsupported": [], "repeats": [], "rewrite": false}),
         "change" => change(request),
@@ -160,12 +161,12 @@ fn wants(request: &AiRequest) -> Value {
     let mut wants: Vec<Value> = KNOWN
         .into_iter()
         .filter(|k| mentions(from, k))
-        .map(|k| json!({"text": k, "must": true, "word": k, "named": true}))
+        .map(|k| json!({"text": k, "must": true, "word": k, "named": true, "terms": [k]}))
         .collect();
     if from.to_lowercase().contains("test") {
         wants.push(
             json!({"text": "Automated tests", "must": true, "word": "tests",
-            "named": false}),
+            "named": false, "terms": ["tests", "testing"]}),
         );
     }
     let company = posting
@@ -178,6 +179,28 @@ fn wants(request: &AiRequest) -> Value {
         title => title,
     };
     json!({"company": company, "title": title, "wants": wants})
+}
+
+/// A line with room gets the first thing its highlight tells that it does not; else nothing.
+fn fill(request: &AiRequest) -> Value {
+    let lines: Vec<Value> = read(request, "lines")
+        .iter()
+        .map(|line| {
+            let said = text(line, "text");
+            let held = &line["highlight"];
+            let more = held["details"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .chain([text(held, "result")])
+                .find(|more| !more.is_empty() && !said.contains(more));
+            let longer = more.map(|more| format!("{}. {more}", said.trim_end_matches('.')));
+            let names = longer.as_deref().map(named).unwrap_or_default();
+            json!({"id": line["id"], "text": longer, "names": names})
+        })
+        .collect();
+    json!({ "lines": lines })
 }
 
 fn write(request: &AiRequest) -> Value {
