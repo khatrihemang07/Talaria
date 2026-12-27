@@ -643,7 +643,12 @@ pub(crate) fn search(run: &Run, text: &str) -> Result<MailSearch, AppError> {
                     hay.push('\n');
                 }
             }
-            for line in said.get(thread).into_iter().flatten() {
+            for line in said
+                .get(thread)
+                .filter(|_| shelf.sorted)
+                .into_iter()
+                .flatten()
+            {
                 hay.push_str(line);
                 hay.push('\n');
             }

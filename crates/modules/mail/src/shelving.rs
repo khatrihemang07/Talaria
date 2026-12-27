@@ -453,6 +453,20 @@ pub(crate) fn sorting_on(run: &Run) -> Result<Change, AppError> {
     })
 }
 
+/// The inbox is the plain list again. All that was sorted stays where it is.
+pub(crate) fn sorting_off(run: &Run) -> Result<Change, AppError> {
+    change(run, |db, address, steps| {
+        if record::sorting(db, address)? {
+            steps.push(Step::Flag {
+                key: "sorting".into(),
+                before: record::flag(db, address, "sorting")?,
+            });
+            record::set_flag(db, address, "sorting", None)?;
+        }
+        Ok(done("Sorting turned off", ""))
+    })
+}
+
 /// Has everything the user did not place read once more; `only` for one conversation.
 pub(crate) fn read_again(run: &Run, only: Option<&str>) -> Result<Change, AppError> {
     let choice = only

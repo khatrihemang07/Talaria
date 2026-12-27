@@ -125,6 +125,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "folder_hide" => shelving::hide(run, read(value)?),
         "folder_remove" => shelving::remove(run, read(value)?),
         "sorting_on" => shelving::sorting_on(run),
+        "sorting_off" => shelving::sorting_off(run),
         "sorting_again" => shelving::read_again(run, None),
         "keep_from_ai" => shelving::keep_from_ai(run, read(value)?),
         "read_again" => shelving::read_again(run, Some(&read::<MailIdInput>(value)?.id)),

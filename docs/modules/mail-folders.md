@@ -96,11 +96,11 @@ An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, 
 
 ## Actions
 
-`done`, `drop { reason }`, `reopen`, `archive`, `to_inbox`, `trash`, `restore`, `star { on }`, `unread { on }`: each takes `ids`, of conversations or things, at most 200, as one change with one Undo. `say { id, text }`. `ignore`, `unignore { company }`. `move { ids, section, only }`. `folder_save { id?, parent?, name, about, form?, icon?, ids? }`, `folder_merge { from, into }`, `folder_order { id, parent, before }`, `folder_hide { id, on }`, `folder_remove { id }` (only an empty one or one merged). `sorting_on`, `sorting_again`. `keep_from_ai { address, on }`. `read_again { id }`.
+`done`, `drop { reason }`, `reopen`, `archive`, `to_inbox`, `trash`, `restore`, `star { on }`, `unread { on }`: each takes `ids`, of conversations or things, at most 200, as one change with one Undo. `say { id, text }`. `ignore`, `unignore { company }`. `move { ids, section, only }`. `folder_save { id?, parent?, name, about, form?, icon?, ids? }`, `folder_merge { from, into }`, `folder_order { id, parent, before }`, `folder_hide { id, on }`, `folder_remove { id }` (only an empty one or one merged). `sorting_on`, `sorting_off`, `sorting_again`. `keep_from_ai { address, on }`. `read_again { id }`.
 
 `move` without `only` writes a correction and takes along held conversations of the same sort; the answer says how many. Every action but `say`'s question is undoable, also after a restart, and its token names what is on disk.
 
-Until `sorting_on` nothing of the sorting shows outside `sorting`: the inbox is a plain list. Turning it on is the user's.
+Until `sorting_on` nothing of the sorting shows outside `sorting`: the inbox is a plain list. Turning it on is the user's, and so is `sorting_off`: the plain list again, with folders, records, notes, corrections, done and dropped all kept for when it is on. Reading by AI follows the setting `reading` either way. One Undo, one line in Activity.
 
 `trash` uses Gmail's trash through the outbox; a trashed conversation leaves what is held, and `restore` is its Undo.
 

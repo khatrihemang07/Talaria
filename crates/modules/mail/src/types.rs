@@ -47,6 +47,7 @@ pub const ACTS: &[(&str, &str)] = &[
     ("folder_hide", "MailFolderHideInput"),
     ("folder_remove", "MailFolderRemoveInput"),
     ("sorting_on", "null"),
+    ("sorting_off", "null"),
     ("sorting_again", "null"),
     ("keep_from_ai", "MailKeepInput"),
     ("read_again", "MailIdInput"),

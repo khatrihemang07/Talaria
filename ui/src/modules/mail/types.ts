@@ -449,6 +449,7 @@ export type MailActs = {
 	folder_hide: { input: MailFolderHideInput };
 	folder_remove: { input: MailFolderRemoveInput };
 	sorting_on: { input: null };
+	sorting_off: { input: null };
 	sorting_again: { input: null };
 	keep_from_ai: { input: MailKeepInput };
 	read_again: { input: MailIdInput };
@@ -466,4 +467,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "1041613ce7e6";
+export const CONTRACT = "cda63f5e1752";

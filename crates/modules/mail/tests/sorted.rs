@@ -938,3 +938,50 @@ fn sorting_shows_what_is_unsure_and_who_is_kept_from_ai() {
         json!(["ada@weld.example", "zed@weld.example"])
     );
 }
+
+#[test]
+fn sorting_is_turned_off_and_on_again_without_losing_anything() {
+    let world = sorted(vec![bill(1), bill(2)]);
+    place(
+        &world,
+        "t1",
+        json!({"section": "banking/to-pay", "need": need("Pay", "2026-12-29")}),
+    );
+    section(&world, "t2", "reading");
+    world.act("say", json!({"id": "t2", "text": "Ask Priya."}));
+    world.act(
+        "move",
+        json!({"ids": ["t2"], "section": "social", "only": false}),
+    );
+    let shown = |world: &World| {
+        (
+            world.query("overview", Value::Null)["folders"].clone(),
+            world.query("inbox", Value::Null),
+            record(world, "t1"),
+            record(world, "t2"),
+        )
+    };
+    let before = shown(&world);
+
+    let off = world.act("sorting_off", Value::Null);
+    assert_eq!(world.titles()[0], "Sorting turned off");
+    assert_eq!(world.query("overview", Value::Null)["folders"], json!([]));
+    assert_eq!(world.query("overview", Value::Null)["needs"], 0);
+    assert_eq!(needs(&world), Vec::<String>::new());
+    assert_eq!(unsure(&world), ["t1", "t2"]);
+    assert_eq!(record(&world, "t2"), Value::Null);
+    let found = world.query("search", json!({"text": "priya"}));
+    assert_eq!(ids(&found["items"]), Vec::<String>::new());
+    assert_eq!(world.query("sorting", Value::Null)["on"], false);
+    let again = world.act("sorting_off", Value::Null);
+    assert!(again["undo"].is_null(), "off twice changes nothing");
+
+    world.act("sorting_on", Value::Null);
+    assert_eq!(shown(&world), before);
+    let twice = world.act("sorting_on", Value::Null);
+    assert!(twice["undo"].is_null(), "on twice changes nothing");
+
+    world.act("sorting_off", Value::Null);
+    world.undo(&off).unwrap();
+    assert_eq!(shown(&world), before);
+}
