@@ -358,7 +358,9 @@ export type ApplyQuestions = {
 
 export type ApplyReorderInput = {
 	id: string,
-	before: string | null,
+	before?: string | null,
+	after?: string | null,
+	first?: boolean,
 };
 
 export type ApplyResume = {
@@ -420,6 +422,7 @@ export type ApplySort = {
 export type ApplyStage = "ready" | "queued" | "needs_you" | "applied" | "over";
 
 export type ApplyStages = {
+	startable: number,
 	ready: number,
 	queued: number,
 	needsYou: number,
@@ -501,4 +504,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "a73bbd0d2ad6";
+export const CONTRACT = "e7ba800fb80f";

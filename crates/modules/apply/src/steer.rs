@@ -80,6 +80,10 @@ pub(crate) fn start(run: &Run, input: &ApplyStartInput) -> Result<Change, AppErr
 }
 
 pub(crate) fn reorder(run: &Run, input: &ApplyReorderInput) -> Result<Change, AppError> {
+    let places = [input.before.is_some(), input.after.is_some(), input.first];
+    if places.iter().filter(|p| **p).count() > 1 {
+        return Err(AppError::validation("Say one place to move it to."));
+    }
     let moved = views::one(run, &input.id)?;
     if !waiting(&moved) {
         return Err(AppError::validation(
@@ -102,12 +106,15 @@ pub(crate) fn reorder(run: &Run, input: &ApplyReorderInput) -> Result<Change, Ap
             return Ok(None);
         };
         let job = stage.remove(from);
-        let to = match &input.before {
-            None => stage.len(),
-            Some(before) => match stage.iter().position(|j| j.key() == *before) {
-                Some(at) => at,
-                None => return Ok(None),
-            },
+        let at = |key: &str| stage.iter().position(|j| j.key() == key);
+        let to = match (&input.before, &input.after) {
+            _ if input.first => Some(0),
+            (Some(before), _) => at(before),
+            (None, Some(after)) => at(after).map(|n| n + 1),
+            (None, None) => Some(stage.len()),
+        };
+        let Some(to) = to else {
+            return Ok(None);
         };
         stage.insert(to, job);
         for (job, place) in stage.iter_mut().zip(places) {
