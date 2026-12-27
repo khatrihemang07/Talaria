@@ -19,6 +19,8 @@ const focusables = (root: ParentNode | null): HTMLElement[] =>
   root
     ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].flatMap((x) => {
         if (x.closest('[hidden], [inert]')) return [];
+        // What a closed group holds cannot take focus: Tab would stay where it is.
+        if (x.matches('details:not([open]) *') && !x.matches('details > summary')) return [];
         if (x.shadowRoot) return focusables(x.shadowRoot);
         return !x.matches(':disabled') && x.tabIndex >= 0 ? [x] : [];
       })

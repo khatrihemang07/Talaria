@@ -948,7 +948,7 @@ function appView(a){
     out.foot = [mainBtn('Send application', function(){ queued('Sending to ' + a.company + '.'); }), btn('Not applying', drop)];
     out.note = 'Sends this to ' + a.company + '.'; out.hints = ['⌘↵ send'];
   } else if(a.kind === 'captcha'){
-    out.body = [said('The site wants a captcha solved'), h('p.sub', {text:'Open the page, solve it, then choose Try again.'})];
+    out.body = [said('The site wants to check it is you'), h('p.sub', {text:'Open the page, do the check, then choose Try again.'})];
     out.foot = [mainBtn('Open the page', function(){ toast('The page is open in your browser.'); }), btn('Try again', function(){ queued(a.company + ' is queued again.'); })];
   } else if(a.kind === 'stuck'){
     out.body = [said('It could not get through'), h('div', null, h('label.label', {for:'tell', text:'What should it do differently?'}), h('textarea.field', {id:'tell', rows:2}))];

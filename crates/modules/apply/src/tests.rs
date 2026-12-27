@@ -1068,7 +1068,7 @@ fn taking_an_import_back_keeps_the_account_made_since() {
     world.act("import", json!({"text": IMPORT}));
     let outcome = world.act("import_accept", Value::Null);
     world.attempt(|_, desk, _| {
-        desk.new_login("https://careers.initech.example/join", 8)
+        desk.new_login("https://careers.initech.example/join", 8, false)
             .unwrap();
         fill(desk, vec![name()]);
     });
@@ -1166,7 +1166,7 @@ fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
     world.attempt(|_, desk, _| {
         let login = desk.login("https://jobs.globex.example/signin").unwrap();
         let new = desk
-            .new_login("https://careers.globex.example/join", 16)
+            .new_login("https://careers.globex.example/join", 16, false)
             .unwrap();
         assert_eq!(new.password.as_deref(), Some("ZebraZeb@secret-77"));
         let form = page(desk, "page-text-marker");
@@ -1456,4 +1456,88 @@ fn a_job_stopped_for_a_code_says_what_to_do_when_mail_could_not_be_asked() {
         world.over(&asked)["row"]["line"],
         "Asks for a code from your mail"
     );
+}
+
+#[test]
+fn an_email_typed_to_sign_in_does_not_make_the_next_apply_a_last_click() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        let sign_in = desk
+            .seen(Seen {
+                address: "https://jobs.globex.example/signin".into(),
+                title: "Sign in".into(),
+                text: "Sign in to go on".into(),
+                sign_in: true,
+                ..Seen::default()
+            })
+            .unwrap();
+        let email = ask("Email", Some("sam@example.com"), ApplyBasis::Stated);
+        desk.answer(sign_in, vec![email]).unwrap();
+        // Nothing of an application is answered yet: there is nothing to send, and Apply only
+        // opens the form.
+        assert!(matches!(
+            desk.click(sign_in, "Submit application", false).unwrap(),
+            Gate::Refused(_)
+        ));
+        assert_eq!(desk.click(sign_in, "Apply", false).unwrap(), Gate::Go);
+        // Had Apply been a last click, no second one would be allowed here.
+        let (_, gate) = fill(desk, vec![name()]);
+        assert_eq!(gate, Gate::Go);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.over(&id)["row"]["state"], "applied");
+}
+
+#[test]
+fn a_site_signed_in_to_with_google_is_saved_and_offered_again_beside_its_password() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    world.attempt(move |_, desk, _| {
+        let at = "https://careers.globex.example/signin";
+        let password = |url: &str| desk.login(url).map(|l| l.password.is_some());
+        let mut kept = kept.lock().unwrap();
+        // An account made with a password earlier.
+        desk.new_login(at, 8, false).unwrap();
+        kept.push(password(at));
+        desk.signed_in_google(at).unwrap();
+        desk.signed_in_google(at).unwrap();
+        kept.push(password(at));
+        // Signing up where the Google button is what works makes no second account.
+        let again = desk.new_login(at, 8, true).unwrap();
+        kept.push(Some(again.password.is_some()));
+        // With no such button on the page the account is made, on a subdomain too.
+        let made = desk.new_login(at, 8, false).unwrap();
+        kept.push(Some(made.password.is_some()));
+        let below = "https://eu.careers.globex.example/join";
+        kept.push(Some(
+            desk.new_login(below, 8, false).unwrap().password.is_some(),
+        ));
+        // And the password of the very host comes before a Google sign-in of its parent.
+        kept.push(password(below));
+        assert!(
+            desk.signed_in_google("https://accounts.google.com/v3")
+                .is_err()
+        );
+        fill(desk, vec![name()]);
+    });
+    world.act("import", json!({"text": IMPORT}));
+    world.act("import_accept", Value::Null);
+    let id = world.add("globex", "backend");
+    world.run();
+    world.over(&id);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [true, false, false, true, true, true].map(Some)
+    );
+    let logins = world.query("profile", Value::Null)["logins"].clone();
+    let ours: Vec<&Value> = logins
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["site"] == "careers.globex.example")
+        .collect();
+    assert_eq!(ours.len(), 2, "{logins}");
+    assert_eq!(ours.iter().filter(|l| l["google"] == true).count(), 1);
 }

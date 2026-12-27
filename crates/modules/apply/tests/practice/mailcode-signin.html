@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Sign in, Shearwater Data</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Sign in to apply</h1>
+<div id="ask"><label>Email * <input id="email" type="email"></label><button type="button" id="send">Send code</button></div>
+<div id="check" style="display:none"><p>We mailed a code to you. Enter it here.</p>
+<label>Code * <input id="code" inputmode="numeric"></label><button type="button" id="verify">Verify</button></div>
+<p id="error" role="alert" style="color:#b00"></p>
+<script>
+const $ = (id) => document.getElementById(id);
+$('send').onclick = () => {
+  if (!$('email').value) { $('error').textContent = 'Please enter your email'; return; }
+  $('error').textContent = ''; $('ask').style.display = 'none'; $('check').style.display = '';
+};
+$('verify').onclick = () => {
+  if ($('code').value === '582014') location.href = 'mailcode-form.html';
+  else $('error').textContent = 'That code is not right';
+};
+</script>

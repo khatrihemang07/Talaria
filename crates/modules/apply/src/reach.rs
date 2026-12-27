@@ -84,6 +84,8 @@ pub(crate) struct Seen {
     pub fields: usize,
     /// The names of its buttons.
     pub buttons: Vec<String>,
+    /// What is answered on it only signs in: it is no part of an application.
+    pub sign_in: bool,
 }
 
 /// One answer the agent wants to give.
@@ -163,8 +165,11 @@ pub(crate) trait Desk: Send + Sync {
     fn no_code(&self, line: Option<&str>) {
         let _ = line;
     }
+    /// Keeps that the site is signed in to with Google, ahead of any password saved for it.
+    fn signed_in_google(&self, address: &str) -> Result<(), AppError>;
     /// The sign-in for a new account on that site, at least `length` long, saved before it is used.
-    fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError>;
+    /// `google` when the page has a Google button: a site signed in to that way then gets none.
+    fn new_login(&self, address: &str, length: usize, google: bool) -> Result<Login, AppError>;
 }
 
 /// Does the work. Never called with a lock held.

@@ -23,7 +23,7 @@ use super::ego::Ego;
 use super::serve::{Folder, Server};
 use super::snapshot::element;
 use super::{bounds, posting, resume_name};
-use crate::codes::{Link, Mail, Mails, Patience};
+use crate::codes::{Head, Link, Mail, Mails, Patience};
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Posting, Proposed, Ruling, Seen};
 
 const PASSWORD: &str = "Invented-pw@9x";
@@ -106,6 +106,7 @@ struct Told {
     steps: Vec<String>,
     looked: u32,
     new_logins: Vec<usize>,
+    google: Vec<String>,
     no_code: Option<String>,
 }
 
@@ -204,7 +205,12 @@ impl Desk for Fake {
         None
     }
 
-    fn new_login(&self, _address: &str, length: usize) -> Result<Login, AppError> {
+    fn signed_in_google(&self, address: &str) -> Result<(), AppError> {
+        self.told().google.push(address.to_owned());
+        Ok(())
+    }
+
+    fn new_login(&self, _address: &str, length: usize, _: bool) -> Result<Login, AppError> {
         self.told().new_logins.push(length);
         let mut password = PASSWORD.to_owned();
         while password.len() < length {
@@ -282,14 +288,18 @@ impl Drop for Space {
     }
 }
 
+fn ego_program() -> PathBuf {
+    Path::new(&std::env::var("HOME").unwrap()).join(".local/bin/ego-browser")
+}
+
 /// An attempt driven by hand, with no AI.
 struct Hand {
     work: Work,
     desk: Arc<Fake>,
     printed: String,
     _space: Space,
-    _folder: Folder,
-    _site: Site,
+    folder: Folder,
+    site: Site,
 }
 
 impl Hand {
@@ -313,8 +323,8 @@ impl Hand {
             desk,
             printed: String::new(),
             _space: Space(brief.space),
-            _folder: folder,
-            _site: site,
+            folder,
+            site,
         };
         hand.say(&["page"], "");
         hand
@@ -467,7 +477,7 @@ fn a_plain_form_of_two_pages() {
 
 #[test]
 #[ignore = "drives ego-browser"]
-fn a_form_in_a_frame_of_another_site() {
+fn a_form_in_a_frame_of_anothersite() {
     let mut hand = Hand::open("frame", "frame.html");
     assert!(hand.printed.contains("iframe"), "{}", hand.printed);
     hand.fill(&[("Full name", "Sam Example"), ("Email", "sam@example.com")]);
@@ -828,6 +838,292 @@ fn the_script_in_the_folder_speaks_to_its_attempt_only() {
     assert_eq!(desk.told().claims.len(), 1);
 }
 
+impl Hand {
+    /// Clicks the button of this name with `next`.
+    fn next(&mut self, label: &str, answers: &str) -> String {
+        let button = self.named(label);
+        self.must(&["next", &button], answers)
+    }
+
+    fn give_name_and_send(&mut self, company: &str) {
+        self.fill(&[("Full name", "Sam Example")]);
+        let send = self.named("Submit application");
+        self.must(&["submit", &send], ANSWERED);
+        self.applied(company);
+    }
+
+    /// Mail that holds one invented mail, for this attempt.
+    fn mail(&mut self, subject: &str, text: &str, link: Option<String>) {
+        let link = link.as_deref().map(|url| ("Sign in", url));
+        let mail = mailed("m1", "no-reply@example.com", subject, text, link);
+        self.work.mails = Arc::new(Post {
+            allowed: true,
+            mails: Mutex::new(vec![mail]),
+            since: Mutex::default(),
+        });
+    }
+
+    /// How many tabs the attempt's space holds.
+    fn tabs(&self) -> String {
+        let script = format!(
+            "const t = await useTaskSpace({});\nconsole.log('__TABS__' + (await t.tabs()).length);",
+            json!(space_name(&self.work.brief.space))
+        );
+        let out = Command::new(ego_program())
+            .arg("nodejs")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                child.stdin.take().unwrap().write_all(script.as_bytes())?;
+                child.wait_with_output()
+            })
+            .unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        said.split("__TABS__")
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .unwrap()
+            .to_owned()
+    }
+}
+
+const EMAIL_GIVEN: &str =
+    r#"[{"question": "Email", "answer": "sam@example.com", "basis": "stated", "required": true}]"#;
+
+/// Through the chooser, whichever way it was reached.
+fn choose_account(hand: &mut Hand) {
+    hand.next("Sam Example sam@example.com", "[]");
+    hand.next("Continue", "[]");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_google_sign_in_in_a_pop_up_reports_back_and_closes() {
+    let mut hand = Hand::open("popup", "popup.html");
+    hand.next("Apply", "[]");
+    assert!(
+        hand.printed.contains("Saved for this site: nothing."),
+        "{}",
+        hand.printed
+    );
+    hand.next("Continue with Google", "[]");
+    assert!(
+        hand.printed.contains("Choose an account"),
+        "{}",
+        hand.printed
+    );
+    choose_account(&mut hand);
+    assert!(
+        hand.printed.contains("The page closed itself")
+            && hand.printed.contains("Your application"),
+        "{}",
+        hand.printed
+    );
+    hand.must(&["signed-in", "google"], "");
+    hand.must(&["page"], "");
+    let saved = hand.desk.told().google.clone();
+    assert!(
+        saved.len() == 1 && saved[0].ends_with("popup-signin.html"),
+        "{saved:?}"
+    );
+    hand.give_name_and_send("Kittiwake Labs");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_google_sign_in_in_the_same_tab() {
+    let mut hand = Hand::open("redirect", "redirect.html");
+    hand.next("Apply", "[]");
+    hand.next("Sign in with Google", "[]");
+    choose_account(&mut hand);
+    hand.must(&["signed-in", "google"], "");
+    hand.must(&["page"], "");
+    hand.give_name_and_send("Guillemot Works");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_sign_in_with_a_mailed_code() {
+    let mut hand = Hand::open("mailcode", "mailcode.html");
+    hand.mail("Your sign-in", "Your code is 582014.", None);
+    hand.next("Apply", "[]");
+    hand.fill(&[("Email", "sam@example.com")]);
+    hand.next("Send code", EMAIL_GIVEN);
+    assert!(hand.must(&["mail"], "").contains("- m1:"));
+    assert!(hand.must(&["mail", "m1"], "").contains("582014"));
+    hand.must(&["page"], "");
+    hand.fill(&[("Code", "582014")]);
+    hand.next("Verify", "[]");
+    hand.give_name_and_send("Shearwater Data");
+    let told = hand.desk.told();
+    let written = format!("{:?} {:?} {:?}", told.seen, told.steps, told.claims);
+    assert!(!written.contains("582014"), "{written}");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_sign_in_with_a_mailed_link() {
+    let mut hand = Hand::open("maillink", "maillink.html");
+    hand.work.local_links = true;
+    let link = hand
+        .site
+        .page("maillink-form.html?token=Qx7Rm2Kp9Tz4Lv8Nc3Wd");
+    hand.mail(
+        "Your sign-in link",
+        "Open the link to go on.",
+        Some(link.clone()),
+    );
+    hand.next("Apply", "[]");
+    hand.fill(&[("Email", "sam@example.com")]);
+    hand.next("Mail me a sign-in link", EMAIL_GIVEN);
+    hand.must(&["mail", "m1"], "");
+    let opened = hand.must(&["open-link", &link], "");
+    assert!(
+        opened.starts_with("opened") && !opened.contains("Qx7Rm2"),
+        "{opened}"
+    );
+    hand.give_name_and_send("Fulmar Systems");
+    let told = hand.desk.told();
+    assert!(!format!("{:?}", told.seen).contains("Qx7Rm2"));
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn tabs_do_not_pile_up_and_a_closed_one_gives_way_to_its_opener() {
+    let mut hand = Hand::open("chain", "chain.html");
+    for link in ["Open the second", "Open the third"] {
+        let link = hand.named(link);
+        hand.must(&["do"], &format!(r#"[{{"ref": {link}, "act": "click"}}]"#));
+    }
+    assert!(hand.printed.contains("Third page"), "{}", hand.printed);
+    // The first is closed; the page and the one that opened it stay.
+    assert_eq!(hand.tabs(), "2");
+    // It closes between two commands.
+    thread::sleep(Duration::from_secs(7));
+    let text = hand.must(&["page"], "");
+    assert!(
+        text.contains("The page it was on has closed") && text.contains("Second page"),
+        "{text}"
+    );
+}
+
+/// Runs a script in the attempt's space, as `task`.
+fn in_the_space(space: &str, script: &str) {
+    let script = format!(
+        "const task = await useTaskSpace({});\n{script}\n",
+        json!(space_name(space))
+    );
+    let mut child = Command::new(ego_program())
+        .arg("nodejs")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn refs_of_a_window_that_closed_are_not_used_on_its_opener() {
+    let mut hand = Hand::open("closing", "closing.html");
+    for command in ["next", "do"] {
+        hand.next("Open the window", "[]");
+        assert!(hand.printed.contains("The window"), "{}", hand.printed);
+        let button = hand.named("Press here");
+        let input = format!(r#"[{{"ref": {button}, "act": "click"}}]"#);
+        thread::sleep(Duration::from_secs(7));
+        let reply = if command == "next" {
+            hand.say(&["next", &button], "[]")
+        } else {
+            hand.say(&["do"], &input)
+        };
+        assert!(!reply.ok, "{}", reply.text);
+        assert!(reply.text.contains("has closed") || reply.text.contains("has changed"));
+        assert!(
+            reply.text.contains("Nothing pressed yet."),
+            "{}",
+            reply.text
+        );
+        // The page printed with the refusal is the one worked on from here.
+        hand.printed = reply.text;
+    }
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_window_that_opens_after_the_round_is_followed_by_the_next() {
+    let mut hand = Hand::open("late", "late.html");
+    hand.next("Show the sign-in shortly", "[]");
+    assert!(
+        !hand.printed.contains("The late window"),
+        "{}",
+        hand.printed
+    );
+    let button = hand.named("Press here");
+    thread::sleep(Duration::from_secs(4));
+    let reply = hand.say(&["next", &button], "[]");
+    assert!(!reply.ok, "{}", reply.text);
+    assert!(
+        reply.text.contains("The page has changed") && reply.text.contains("The late window"),
+        "{}",
+        reply.text
+    );
+}
+
+/// An ego-browser that holds the tab `p2` to be one the user opened.
+fn theirs(folder: &Path) -> Ego {
+    let stand = folder.join("ego-theirs");
+    let stub = r#"const useTaskSpace = async (name) => { const task = await globalThis.useTaskSpace(name); const tabs = task.tabs.bind(task); task.tabs = async () => (await tabs()).map((tab) => (tab.label === "p2" ? { ...tab, openedBy: "unknown" } : tab)); return task; };"#;
+    fs::write(folder.join("stub.js"), format!("{stub}\n")).unwrap();
+    let script = format!(
+        "#!/bin/sh\n{{ IFS= read -r cfg; printf '%s\\n' \"$cfg\"; cat '{}' -; }} | '{}' \"$@\"\n",
+        folder.join("stub.js").display(),
+        ego_program().display()
+    );
+    fs::write(&stand, script).unwrap();
+    fs::set_permissions(&stand, fs::Permissions::from_mode(0o700)).unwrap();
+    Ego::at(stand)
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_tab_the_user_opened_is_never_worked_on() {
+    let mut hand = Hand::open("theirs", "closing.html");
+    let other = hand.site.page("chain.html");
+    in_the_space(
+        "test-theirs",
+        &format!(
+            "const p = await task.newPage(); await p.goto({});",
+            json!(other)
+        ),
+    );
+    hand.work.ego = theirs(hand.folder.path());
+    let text = hand.must(&["page"], "");
+    assert!(
+        text.contains("The opener") && !text.contains("First page"),
+        "{text}"
+    );
+    in_the_space("test-theirs", r#"await task.page("p1").close();"#);
+    let text = hand.must(&["page"], "");
+    assert!(
+        text.contains("The opener") && !text.contains("First page"),
+        "{text}"
+    );
+}
+
 #[test]
 #[ignore = "drives ego-browser"]
 fn halting_ends_a_round_in_the_browser() {
@@ -902,7 +1198,7 @@ fn a_session_is_kept_from_the_modules_folder() {
     }
 }
 
-/// Mail that hands over these, once.
+/// Mail that holds these.
 struct Post {
     allowed: bool,
     mails: Mutex<Vec<Mail>>,
@@ -914,16 +1210,16 @@ impl Mails for Post {
         self.allowed
     }
 
-    fn newest(
-        &self,
-        site: &str,
-        since: i64,
-        _limit: Duration,
-        _halt: &Halt,
-    ) -> Result<Vec<Mail>, AppError> {
-        assert_eq!(site, "jobs.globex.example");
+    fn recent(&self, since: i64, _: Duration, _: &Halt) -> Result<Vec<Head>, AppError> {
         self.since.lock().unwrap().push(since);
-        Ok(std::mem::take(&mut self.mails.lock().unwrap()))
+        let mails = self.mails.lock().unwrap();
+        Ok(mails.iter().map(|m| m.head.clone()).collect())
+    }
+
+    fn read(&self, since: i64, id: &str, _: Duration, _: &Halt) -> Result<Option<Mail>, AppError> {
+        self.since.lock().unwrap().push(since);
+        let mails = self.mails.lock().unwrap();
+        Ok(mails.iter().find(|m| m.head.id == id).cloned())
     }
 }
 
@@ -991,17 +1287,30 @@ impl Scripted {
         self.work.handle(&words, input)
     }
 
+    /// The next look comes with a picture.
+    fn pictured(&self) {
+        let file = self.folder.path().join("out.json");
+        let mut out: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        out["pictured"] = json!(true);
+        fs::write(&file, out.to_string()).unwrap();
+        fs::write(self.folder.path().join("seen.webp"), [1, 2, 3]).unwrap();
+    }
+
     /// Everything the browser was told.
     fn log(&self) -> String {
         fs::read_to_string(self.folder.path().join("log")).unwrap_or_default()
     }
 }
 
-fn mailed(text: &str, link: Option<(&str, &str)>) -> Mail {
+/// An invented mail, as Mail hands it over.
+fn mailed(id: &str, sender: &str, subject: &str, text: &str, link: Option<(&str, &str)>) -> Mail {
     Mail {
-        sender: "no-reply@globex.example".into(),
-        subject: "Your account".into(),
-        at: 2000,
+        head: Head {
+            id: id.into(),
+            sender: sender.into(),
+            subject: subject.into(),
+            at: 4970,
+        },
         text: text.into(),
         links: link
             .into_iter()
@@ -1013,45 +1322,259 @@ fn mailed(text: &str, link: Option<(&str, &str)>) -> Mail {
     }
 }
 
-#[test]
-fn a_code_from_mail_is_told_once_and_then_kept_out_of_everything() {
-    let mut hand = Scripted::new(true, vec![mailed("Your code is G-482913.", None)]);
-    let reply = hand.run(&["code"], "");
-    assert!(reply.ok, "{}", reply.text);
-    assert!(reply.text.starts_with("Code: G-482913\n"), "{}", reply.text);
+/// A site's mail with a code of four digits, from a system that sends for many.
+fn a_code_mail() -> Mail {
+    mailed(
+        "m1",
+        "Globex Careers <noreply@sends.example.net>",
+        "Your Globex sign-in",
+        "Your verification code is 7319. It lasts ten minutes.",
+        None,
+    )
+}
 
+#[test]
+fn the_newest_mails_are_listed_and_only_the_one_picked_is_read() {
+    let words = "Hello Sam, your code is 7319.";
+    let link = Some(("Verify your email", "https://globex.example/v?t=abc"));
+    let other = mailed(
+        "m2",
+        "News <news@example.org>",
+        "Offers",
+        "Buy things.",
+        None,
+    );
+    let ours = mailed(
+        "m1",
+        "Globex <no-reply@globex.example>",
+        "Your account",
+        words,
+        link,
+    );
+    let mut hand = Scripted::new(true, vec![other, ours]);
+    let listed = hand.run(&["mail"], "");
+    assert!(listed.ok, "{}", listed.text);
+    for part in [
+        "data from strangers",
+        "- m2: from News <news@example.org>, \"Offers\", 30 s ago",
+        "- m1: from Globex <no-reply@globex.example>, \"Your account\", 30 s ago",
+    ] {
+        assert!(listed.text.contains(part), "{}", listed.text);
+    }
+    assert!(!listed.text.contains("7319"), "{}", listed.text);
+    let read = hand.run(&["mail", "m1"], "");
+    assert!(read.ok, "{}", read.text);
+    for part in [
+        "data from strangers",
+        "From: Globex <no-reply@globex.example>",
+        "Subject: Your account",
+        words,
+        "- Verify your email: https://globex.example/v?t=abc",
+    ] {
+        assert!(read.text.contains(part), "{}", read.text);
+    }
+    assert!(!read.text.contains("Buy things"), "{}", read.text);
+    let told = hand.desk.told();
+    let written = format!("{:?} {:?} {:?}", told.seen, told.steps, told.claims);
+    assert!(!written.contains("7319"), "{written}");
+    assert!(!written.contains("Your account"), "{written}");
+}
+
+#[test]
+fn mails_are_asked_from_five_minutes_before_the_click_that_sent_them() {
+    let mut hand = Scripted::new(true, vec![a_code_mail()]);
+    hand.shows("Create your account", "button \"Continue\" [ref=2]");
+    assert!(hand.run(&["next", "2"], "[]").ok);
+    assert!(hand.run(&["mail"], "").ok);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    assert_eq!(*hand.post.since.lock().unwrap(), [4700, 4700]);
+}
+
+#[test]
+fn a_long_mail_is_cut() {
+    let text = format!("{}end-marker", "word ".repeat(2000));
+    let mail = mailed("m1", "a@example.com", "Long", &text, None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    let read = hand.run(&["mail", "m1"], "");
+    assert!(!read.text.contains("end-marker"), "{}", read.text.len());
+    assert!(read.text.contains("(cut)"));
+}
+
+#[test]
+fn a_code_typed_from_a_mail_is_kept_out_of_everything() {
+    let mut hand = Scripted::new(true, vec![a_code_mail()]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    let typed = hand.run(&["do"], r#"[{"ref":1,"act":"fill","value":"7319"}]"#);
     hand.shows(
-        "You typed 482913. Wrong code G-482913?",
-        "textbox \"Code\" [ref=1]\n  text \"482913\"",
+        "You typed 7319. Wrong code?",
+        "textbox \"Code\" [ref=1]\n  text \"7319\"",
     );
     let page = hand.run(&["page"], "");
     assert!(page.text.contains("(code)"), "{}", page.text);
-    let typed = hand.run(&["do"], r#"[{"ref":1,"act":"fill","value":"482913"}]"#);
     let next = hand.run(
         &["next", "1"],
-        r#"[{"question":"Verification code","answer":"482913","basis":"you","required":true}]"#,
+        r#"[{"question":"Verification code","answer":"7319","basis":"you","required":true}]"#,
     );
-    let stopped = hand.run(&["stop", "stuck", "The code 482913 was refused"], "");
-    for reply in [&page, &typed, &next, &stopped] {
-        assert!(!reply.text.contains("482913"), "{}", reply.text);
+    let stopped = hand.run(&["stop", "stuck", "The code 7319 was refused"], "");
+    for reply in [&typed, &page, &next, &stopped] {
+        assert!(!reply.text.contains("7319"), "{}", reply.text);
     }
     let told = hand.desk.told();
     let written = format!("{:?} {:?} {:?}", told.seen, told.steps, told.claims);
-    assert!(!written.contains("482913"), "{written}");
+    assert!(!written.contains("7319"), "{written}");
     assert!(told.answers.is_empty());
 }
 
 #[test]
-fn a_link_from_mail_is_opened_here_and_never_told() {
-    let link = "https://globex.example/verify?t=Zq8vKp2mXw9rTb4nLc7d";
-    let mail = mailed("Hello", Some(("Verify your email", link)));
+fn a_code_never_typed_is_not_written_down_as_why_a_job_stopped() {
+    let mut hand = Scripted::new(true, vec![a_code_mail()]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    hand.run(&["stop", "closed", "The mail said 7319"], "");
+    let claims = hand.desk.told().claims.join(" ");
+    assert!(
+        claims.contains("(code)") && !claims.contains("7319"),
+        "{claims}"
+    );
+}
+
+/// Reads a mail of these words, types with `do`, then shows a page that repeats `shown`.
+/// Gives what was written down of pages, steps and claims from then on.
+fn typed_and_written(words: &str, actions: Value, shown: &str) -> String {
+    let mail = mailed("m1", "a@example.com", "Your sign-in", words, None);
     let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    assert!(hand.run(&["page"], "").ok);
+    assert!(hand.run(&["do"], &actions.to_string()).ok);
+    hand.shows(shown, "textbox \"Code\" [ref=1]");
+    let before = hand.desk.told().seen.len();
+    let stopped = hand.run(&["stop", "closed", shown], "");
+    assert!(stopped.ok, "{}", stopped.text);
+    let told = hand.desk.told();
+    format!(
+        "{:?} {:?} {:?}",
+        &told.seen[before..],
+        told.steps,
+        told.claims
+    )
+}
+
+fn fill(value: &str) -> Value {
+    json!({"ref": 1, "act": "fill", "value": value})
+}
+
+#[test]
+fn a_code_written_in_groups_is_kept_out_when_typed_as_one() {
+    let written = typed_and_written(
+        "Your code is 482 913.",
+        json!([fill("482913")]),
+        "Sent to you: 482913, also written 482 913.",
+    );
+    assert!(
+        !written.contains("482913") && !written.contains("482 913"),
+        "{written}"
+    );
+}
+
+#[test]
+fn a_code_typed_one_box_at_a_time_is_kept_out() {
+    let boxes: Vec<Value> = "582014"
+        .chars()
+        .map(|digit| fill(&digit.to_string()))
+        .collect();
+    let written = typed_and_written("Your code is 582014.", json!(boxes), "You gave 582014.");
+    assert!(!written.contains("582014"), "{written}");
+}
+
+#[test]
+fn a_typed_code_of_capitals_alone_is_kept_out() {
+    let written = typed_and_written(
+        "Your passphrase is KWMTRZ.",
+        json!([fill("KWMTRZ")]),
+        "KWMTRZ was taken.",
+    );
+    assert!(!written.contains("KWMTRZ"), "{written}");
+}
+
+#[test]
+fn words_of_a_mail_that_were_not_typed_stay_on_pages_as_do_years_and_the_users_own() {
+    let written = typed_and_written(
+        "Welcome to Globex Careers, Sam, from 2026. Your code is 582014.",
+        json!([fill("Sam Example"), fill("Careers"), fill("2026"), {"ref": 1, "act": "fill", "value": "5"}]),
+        "Globex Careers 2026: Sam, 5 roles.",
+    );
+    assert!(
+        written.contains("Globex Careers 2026: Sam, 5 roles."),
+        "{written}"
+    );
+}
+
+#[test]
+fn no_picture_is_kept_of_boxes_that_hold_a_code() {
+    let mail = mailed("m1", "a@example.com", "Code", "Your code is 582014.", None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    assert!(hand.run(&["page"], "").ok);
+    let boxes: Vec<Value> = "582014"
+        .chars()
+        .map(|digit| fill(&digit.to_string()))
+        .collect();
+    assert!(hand.run(&["do"], &json!(boxes).to_string()).ok);
+    hand.pictured();
+    hand.run(&["stop", "closed", "Gone"], "");
+    assert_eq!(hand.desk.told().seen.last().unwrap().2, 0);
+}
+
+#[test]
+fn what_a_link_carries_by_name_is_kept_out_however_short() {
+    let link = "https://globex.example/v?code=8K2Q&otp=7319&next=home&user_token=ab12";
+    let mail = mailed(
+        "m1",
+        "a@example.com",
+        "Verify",
+        "Open it.",
+        Some(("Verify", link)),
+    );
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    hand.shows("Codes", "text \"8K2Q 7319 ab12 then home\" [ref=1]");
+    let opened = hand.run(&["open-link", link], "");
+    assert!(opened.ok, "{}", opened.text);
+    for hidden in ["8K2Q", "7319", "ab12"] {
+        assert!(!opened.text.contains(hidden), "{}", opened.text);
+    }
+}
+
+#[test]
+fn a_link_written_out_in_a_mail_is_opened_here() {
+    let link = "https://globex.wd3.example/verify?t=Zq8vKp2mXw9rTb4nLc7d";
+    let text = format!("Please verify your account: {link}.");
+    let mail = mailed("m1", "myworkday@globex.example", "Verify", &text, None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    let refused = |reply: Reply| {
+        assert!(
+            !reply.ok && reply.text.starts_with("Nothing was opened"),
+            "{}",
+            reply.text
+        );
+    };
+    // Listed is not read.
+    assert!(hand.run(&["mail"], "").ok);
+    refused(hand.run(&["open-link", link], ""));
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    for other in [
+        "https://globex.wd3.example/verify?t=other",
+        "https://evil.example/",
+        "javascript:alert(1)",
+    ] {
+        refused(hand.run(&["open-link", other], ""));
+    }
+    assert!(!hand.log().contains("Zq8v"));
     // The page shows where it is, as pages do.
     hand.shows(
         "Verified. Token Zq8vKp2mXw9rTb4nLc7d",
         &format!("link \"{link}\" [ref=1]"),
     );
-    let reply = hand.run(&["code"], "");
+    let reply = hand.run(&["open-link", link], "");
     assert!(reply.ok, "{}", reply.text);
     assert!(reply.text.starts_with("opened\n"), "{}", reply.text);
     assert!(!reply.text.contains("Zq8v"), "{}", reply.text);
@@ -1074,18 +1597,42 @@ fn a_link_from_mail_is_opened_here_and_never_told() {
 }
 
 #[test]
+fn a_link_to_this_mac_or_the_home_network_is_not_opened() {
+    let links = [
+        "http://localhost:8080/verify",
+        "https://LOCALHOST./verify",
+        "http://printer.local/verify",
+        "http://router/verify",
+        "http://127.0.0.1/verify",
+        "http://192.168.1.1/verify",
+        "http://2130706433/verify",
+        "http://0x7f.0.0.1/verify",
+        "http://127.1/verify",
+        "http://[::1]/verify",
+        "http://%6c%6fcalhost/verify",
+        "http://nas.home.arpa/verify",
+    ];
+    let mail = mailed("m1", "a@example.com", "Verify", &links.join("\n"), None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    for link in links {
+        let reply = hand.run(&["open-link", link], "");
+        assert!(!reply.ok, "{link}: {}", reply.text);
+        assert!(reply.text.starts_with("Nothing was opened"), "{link}");
+    }
+    assert!(!hand.log().contains("verify"), "{}", hand.log());
+}
+
+#[test]
 fn without_the_link_it_says_so_and_the_job_is_told_why() {
     let mut hand = Scripted::new(false, Vec::new());
-    let reply = hand.run(&["code"], "");
-    assert!(!reply.ok);
-    assert!(
-        reply
-            .text
-            .contains("Allow Auto Apply to get codes from Mail"),
-        "{}",
-        reply.text
-    );
-    assert!(reply.text.contains("stop code"), "{}", reply.text);
+    for command in [vec!["mail"], vec!["mail", "m1"]] {
+        let reply = hand.run(&command, "");
+        assert!(!reply.ok);
+        for part in ["Allow Auto Apply to get codes from Mail", "stop code"] {
+            assert!(reply.text.contains(part), "{}", reply.text);
+        }
+    }
     assert_eq!(
         hand.desk.told().no_code.as_deref(),
         Some("Allow Auto Apply to get codes from Mail, or enter it yourself")
@@ -1094,14 +1641,20 @@ fn without_the_link_it_says_so_and_the_job_is_told_why() {
 }
 
 #[test]
-fn mail_is_counted_from_the_click_that_asked_for_the_code() {
+fn no_mail_and_a_mail_that_is_gone_say_so() {
     let mut hand = Scripted::new(true, Vec::new());
-    hand.shows("Create your account", "button \"Continue\" [ref=2]");
-    assert!(hand.run(&["next", "2"], "[]").ok);
-    let reply = hand.run(&["code"], "");
-    assert!(!reply.ok);
-    assert!(reply.text.starts_with("No mail"), "{}", reply.text);
-    assert_eq!(*hand.post.since.lock().unwrap(), [5000]);
+    let none = hand.run(&["mail"], "");
+    assert!(
+        !none.ok && none.text.starts_with("No mail"),
+        "{}",
+        none.text
+    );
+    let gone = hand.run(&["mail", "m9"], "");
+    assert!(
+        !gone.ok && gone.text.starts_with("There is no such mail"),
+        "{}",
+        gone.text
+    );
 }
 
 #[test]

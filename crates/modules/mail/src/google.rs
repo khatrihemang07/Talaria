@@ -1,6 +1,5 @@
 //! Gmail, over its API, with the user's own Google project.
 
-use std::collections::HashSet;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -280,22 +279,20 @@ impl Service for Google {
     }
 
     /// Gmail's search lags, so the newest mails are listed and read instead.
-    fn arrived(
-        &self,
-        since: i64,
-        _site: &str,
-        skip: &HashSet<String>,
-    ) -> Result<Vec<Arrived>, Fault> {
+    fn recent(&self, since: i64, most: usize) -> Result<Vec<Arrived>, Fault> {
         let answer = self.0.get("messages?maxResults=25&includeSpamTrash=true")?;
         let mut out = Vec::new();
         // Listed newest first, though not to the second: a few older ones end the reading.
         let mut older = 0;
         for listed in answer["messages"].as_array().into_iter().flatten() {
-            let id = named(&listed["id"])?;
-            if skip.contains(&id) {
-                continue;
+            if out.len() == most {
+                break;
             }
-            let path = format!("messages/{}?format=full", percent(&id));
+            let id = named(&listed["id"])?;
+            let path = format!(
+                "messages/{}?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
+                percent(&id)
+            );
             let Some(message) = found(self.0.get(&path))? else {
                 continue;
             };
@@ -307,10 +304,24 @@ impl Service for Google {
                 }
                 continue;
             }
-            let fetch = |mail: &str, attachment: &str| self.attachment(mail, attachment);
-            out.extend(gmail::arrived(&message, &fetch)?);
+            // Without their words there is nothing more to fetch.
+            out.extend(gmail::arrived(&message, &|_, _| Ok(Vec::new()))?);
         }
         Ok(out)
+    }
+
+    fn arrived(&self, id: &str) -> Result<Option<Arrived>, Fault> {
+        let path = format!("messages/{}?format=full", percent(id));
+        let message = match found(self.0.get(&path)) {
+            // What it says of an id that is not one.
+            Err(Fault::Refused(400)) => None,
+            other => other?,
+        };
+        let Some(message) = message else {
+            return Ok(None);
+        };
+        let fetch = |mail: &str, attachment: &str| self.attachment(mail, attachment);
+        gmail::arrived(&message, &fetch)
     }
 
     fn name(&self) -> String {

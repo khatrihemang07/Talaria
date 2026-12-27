@@ -543,7 +543,7 @@ describe('a job', () => {
 
   it.each([
     ['closed', 'The posting is closed'],
-    ['captcha', 'Asks for a captcha'],
+    ['captcha', 'Asks for a check only you can do'],
     ['unclear', 'Sent, but nothing confirms it'],
     ['questions', '3 questions for you'],
   ] as const)('does not say %s twice', async (stop, line) => {
@@ -627,7 +627,9 @@ describe('the settings', () => {
     await waitFor(() => expect(codes(app).disabled).toBe(false));
     expect(codes(app).getAttribute('aria-checked')).toBe('false');
     expect(
-      app.box.getByText('A code or link a job site mails you is used to sign up.'),
+      app.box.getByText(
+        'While signing up, Claude sees your newest mails and opens the one it needs.',
+      ),
     ).toBeTruthy();
     await app.user.click(codes(app));
     await waitFor(() => expect(codes(app).getAttribute('aria-checked')).toBe('true'));
@@ -644,6 +646,22 @@ describe('the settings', () => {
     const app = await settings({ noCodes: 'Mail is turned off.' });
     await waitFor(() => expect(app.box.getByText(/Mail is turned off\./)).toBeTruthy());
     expect(codes(app).disabled).toBe(true);
+  });
+
+  it('lets Tab pass the groups that are folded', async () => {
+    const app = await settings();
+    const seen = new Set<Element>();
+    for (let i = 0; i < 80; i++) {
+      await app.user.tab();
+      const at = document.activeElement as Element;
+      const folded = at.closest('details:not([open])');
+      expect(folded && at !== folded.querySelector('summary'), at.textContent ?? '').toBeFalsy();
+      seen.add(at);
+    }
+    expect([...seen].filter((x) => x.matches('summary')).length).toBeGreaterThan(1);
+    expect(seen.has(app.box.getByText('About you, 2 facts').closest('summary') as Element)).toBe(
+      true,
+    );
   });
 
   it('has no filter for a few facts', async () => {

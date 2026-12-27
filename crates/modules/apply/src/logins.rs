@@ -79,8 +79,9 @@ impl Vault {
         write_private(&dir.join(NAME), &serde_json::to_vec_pretty(self)?)
     }
 
-    /// The sign-in for a site: the longest one that holds it, the company's own first. On a host
-    /// companies share, only the account of the very same company.
+    /// The sign-in for a site: one of the very host first, then the company's own, then the
+    /// longest that holds it, and of equals the one kept last, which is what worked last. On a
+    /// host companies share, only the account of the very same company.
     pub fn find(&self, host: &str, company: &str) -> Option<&Saved> {
         let ours = company_key(company);
         self.sheet
@@ -95,7 +96,11 @@ impl Vault {
                 host == site || host.ends_with(&format!(".{site}"))
             })
             .filter(|l| l.company.as_deref().is_none_or(|c| company_key(c) == ours))
-            .max_by_key(|l| (l.company.is_some(), l.site.len()))
+            .max_by_key(|l| {
+                let site = l.site.to_lowercase();
+                let site = site.trim_start_matches("www.");
+                (site == host, l.company.is_some(), site.len())
+            })
     }
 
     /// Puts an earlier sheet back, keeping the sign-ins made since `last`.
@@ -117,8 +122,43 @@ impl Vault {
         self.sheet.logins.push(login);
     }
 
+    /// Keeps that `host` was signed in to with Google. A password saved for it stays.
+    pub fn google_login(&mut self, host: &str, company: &str) {
+        let company = (!company.is_empty()).then(|| company.to_string());
+        let held = self.sheet.logins.iter().position(|l| {
+            l.google
+                && l.site == host
+                && l.company.as_deref().map(company_key) == company.as_deref().map(company_key)
+        });
+        if let Some(at) = held {
+            let login = self.sheet.logins.remove(at);
+            self.sheet.logins.push(login);
+            return;
+        }
+        let username = self.sheet.sign_up.as_ref().map(|s| s.email.clone());
+        self.add(Saved {
+            id: String::new(),
+            site: host.into(),
+            company,
+            username: username.unwrap_or_default(),
+            password: None,
+            google: true,
+        });
+    }
+
     /// The sign-in for a new account on `host`, with a password of at least `length`, added here.
-    pub fn new_login(&mut self, host: &str, company: &str, length: usize) -> Result<Saved, String> {
+    /// Where the page has a Google button (`google`) and that is how the site is signed in to,
+    /// none is made: that sign-in is given back.
+    pub fn new_login(
+        &mut self,
+        host: &str,
+        company: &str,
+        length: usize,
+        google: bool,
+    ) -> Result<Saved, String> {
+        if let Some(login) = self.find(host, company).filter(|l| google && l.google) {
+            return Ok(login.clone());
+        }
         let Some(signup) = self.sheet.sign_up.clone() else {
             return Err("There is no address and password for new accounts.".into());
         };
@@ -218,6 +258,33 @@ mod tests {
     }
 
     #[test]
+    fn the_very_host_comes_first_then_the_companys_own_then_the_longest_site() {
+        let mut vault = Vault::default();
+        for (site, company, username) in [
+            ("globex.example", Some("Globex"), "parent-companys"),
+            ("eu.jobs.globex.example", None, "exact"),
+            ("jobs.globex.example", None, "parent-longer"),
+        ] {
+            vault.add(Saved {
+                id: String::new(),
+                site: site.into(),
+                company: company.map(Into::into),
+                username: username.into(),
+                password: Some("p".into()),
+                google: false,
+            });
+        }
+        let found =
+            |host: &str, company: &str| vault.find(host, company).map(|l| l.username.clone());
+        let exact = found("eu.jobs.globex.example", "Globex");
+        assert_eq!(exact.as_deref(), Some("exact"));
+        let below = found("us.jobs.globex.example", "Globex");
+        assert_eq!(below.as_deref(), Some("parent-companys"));
+        let other = found("us.jobs.globex.example", "Initech");
+        assert_eq!(other.as_deref(), Some("parent-longer"));
+    }
+
+    #[test]
     fn a_short_default_password_is_lengthened_and_the_reason_holds_none_of_it() {
         assert_eq!(lengthened("abcX@123456", 11).as_deref(), Ok("abcX@123456"));
         assert_eq!(
@@ -247,8 +314,8 @@ mod tests {
             email: "sam@example.com".into(),
             password: "abcX@123456".into(),
         });
-        let first = vault.new_login("jobs.example.com", "Globex", 8);
-        let again = vault.new_login("jobs.example.com", "Globex", 13);
+        let first = vault.new_login("jobs.example.com", "Globex", 8, false);
+        let again = vault.new_login("jobs.example.com", "Globex", 13, false);
         assert_eq!(
             first.map(|l| l.id),
             again.as_ref().map(|l| l.id.clone()).map_err(Clone::clone)

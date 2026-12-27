@@ -39,7 +39,7 @@
         if (mac) return 'This needs your Mac: the page is open there.';
         if (!job.pageOpen) return 'The page was closed. Try again to fill it once more.';
         return stop === 'captcha'
-          ? 'Open the page, solve it, then choose Try again.'
+          ? 'Open the page, do the check, then choose Try again.'
           : 'Find the mail, open the page and enter it, then choose Try again.';
       case 'unclear':
         return 'It pressed send, but nothing on the page confirmed it. It will not send twice unless you say so.';

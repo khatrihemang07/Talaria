@@ -1,6 +1,8 @@
 //! Reading what `page.snapshot` prints: one element to a line, indented under its parent, as
 //! `role "name" [ref=12, loc=..]` with its words on `text ".."` lines below.
 
+use crate::guard;
+
 /// An element of a snapshot.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Element {
@@ -52,6 +54,17 @@ pub(super) fn controls(snapshot: &str) -> (usize, Vec<String>) {
         }
     }
     (fields, buttons)
+}
+
+/// Whether the page has a button, or a link used as one, that signs in with Google.
+pub(super) fn google_button(snapshot: &str) -> bool {
+    snapshot.lines().any(|line| {
+        let role = line.split_whitespace().next().unwrap_or_default();
+        matches!(role, "button" | "link")
+            && number(line)
+                .and_then(|n| element(snapshot, n))
+                .is_some_and(|e| guard::google_label(&e.label))
+    })
 }
 
 /// The element a ref such as `@12` names.

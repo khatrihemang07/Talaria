@@ -486,7 +486,9 @@ impl Google {
                 ok(json!({ "messages": sent }))
             }
             ("GET", ["messages", id]) => {
-                let message = self.messages.iter().find(|m| m.id == *id)?;
+                let Some(message) = self.messages.iter().find(|m| m.id == *id) else {
+                    return Some((404, "{}".into()));
+                };
                 ok(message.json())
             }
             ("GET", ["messages", id, "attachments", attachment]) => {
@@ -664,7 +666,7 @@ impl Module for Asker {
             offers: &[],
             takes: &[Take {
                 from: "mail",
-                offer: "mails_from_site",
+                offer: "recent_mails",
                 setting: "mail_codes",
             }],
         }
@@ -696,6 +698,8 @@ pub struct World {
     pub steps: Option<talaria_mail::Steps>,
     /// A module beside Mail that may ask it, and where its context is left.
     pub asker: Option<Arc<Mutex<Option<ModuleContext>>>>,
+    /// The Sandbox's mailbox instead of the Google of our own.
+    pub invented: bool,
 }
 
 impl World {
@@ -740,6 +744,7 @@ impl World {
             clock: None,
             steps: None,
             asker: None,
+            invented: false,
         }
     }
 
@@ -787,7 +792,7 @@ impl World {
         };
         let mut setup = Setup::google(
             self.documents(),
-            clock,
+            clock.clone(),
             Arc::new(move |url: &str| {
                 opened.lock().unwrap().push(url.into());
                 true
@@ -803,6 +808,10 @@ impl World {
         }
         if let Some(mark) = &self.mark {
             setup = setup.mark(mark.clone());
+        }
+        #[cfg(feature = "invented")]
+        if self.invented {
+            setup = Setup::invented(self.documents(), clock);
         }
         let device = Device {
             version: "0.0.0".into(),

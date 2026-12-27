@@ -13,7 +13,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, answers and what they rest on, page text, one WebP picture per page |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
-| From Mail | Sign-up codes and links, only once "Get sign-up codes from Mail" is on. See below |
+| From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
 | Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection |
 | Waiting items | One for all open questions together, and one for each job that waits for something else |
 | Home | Jobs applied to this week |
@@ -31,6 +31,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 
 `Desk` (`reach.rs`) keeps every rule, whoever does the work:
 
+- What is answered on a sign-in page is no answer of the application: it makes no later Apply or Finish a last click, and counts for no last click or confirmation. A sign-in page has a password box, or a button or link to sign in with Google ("Apply with Google" is not one). It counts as a form all the same when it takes a file, has more than four boxes (two with Google alone), has a button that finishes, sends or begins with Apply (a bare Submit beside a password box may only sign in), or is where the session says `submit` with answers: a last click too many is better than one missed.
 - An open required question blocks every click, not only the last. Proposed again as optional, or answered, it is open no longer.
 - A value that was not accepted, or one other than the user's own answer, blocks every click until it is put right or cleared.
 - A last click is refused when no question was answered, when the user wants to review, and when an earlier last click of this job may have gone through. A button whose name begins with Submit or Send is a last click whatever the agent says, unless it is about a code, OTP, link, email or verification. Apply is one once this attempt has an answer; Finish, Confirm, Complete, Done and Place application once the job has one. `do` clicks nothing with such a name, or one that moves on.
@@ -62,7 +63,15 @@ Required boxes are ticked and listed. Optional marketing is left. Long answers u
 
 ### The command
 
-The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `do` (fill, type, select, check, upload and the other steps that send nothing), `next`, `submit`, `sign-in`, `sign-up`, `code`, `done`, `stop`. Everything it prints is text from the page or the desk; never a password.
+The session gets a folder with the resume, the instructions and one program, `talaria-apply`, which speaks to Talaria over an owner-only socket with a token good for that session. `page [--picture]`, `do` (fill, type, select, check, upload and the other steps that send nothing), `next`, `submit`, `sign-in`, `sign-up`, `signed-in google`, `mail`, `mail <id>`, `open-link`, `done`, `stop`. Everything it prints is text from the page, the desk or a mail; never a password.
+
+### Signing in
+
+In this order: the saved sign-in; Google, if the page offers it; applying without an account, or a new one; a code or link by mail. A sign-in page says in one line what is saved for its site: a password, Google or nothing.
+
+On Google's pages the session picks the user's account and allows name and email. Talaria types no password on a google.com address. If Google asks for a password, phone or passkey, the job stops as `captcha` and waits at the browser. `signed-in google` saves the site whose Google button was clicked, once the page is past Google and past signing in. A password saved for the site stays; the Google sign-in is preferred, being what worked last, and where the page has a Google button `sign-up` points to it instead of making a second account. Without the button the account is made. A sign-in saved for the very host comes before one of a parent domain.
+
+A new tab becomes the page worked on, also one that opened after a command had ended. The one that opened it stays, since a sign-in window reports back to it; other tabs the job opened are closed. A tab the user opened is never closed, followed or worked on. When the page closes, work goes on with its opener, or else the newest tab of the job, or else a new one. A command meant for another page than the one now in front does nothing and prints the new page, since its refs may name other things there.
 
 New accounts use the default password, lengthened by code when a site asks for more: its first three characters are put in again before the `@`, as often as it takes. If that is refused too, the job asks.
 
@@ -76,14 +85,14 @@ Only a damaged `apply.db` is set aside, under a name of its own. A newer version
 
 ## Codes and links by mail
 
-With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply the newest mails of the site that asks (ADR 0008, `docs/modules/mail.md`). Plain code picks from them (`codes.rs`); no AI reads a mail.
+With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply what the session asks for (ADR 0009, `docs/modules/mail.md`). The session reads the mail itself; no code picks anything out of it.
 
-- `code` waits up to 90 seconds, asking every 8, for mail received since the last `next`, `submit` or `sign-up`.
-- A code is 4 to 8 digits, or capitals and digits, also with a dash (`G-123456`, `123-456`), near words such as code, verification, one-time, OTP, passcode or PIN. Never a year, a price, a phone, order or postal number, or simply the first number at hand. Two as likely in one mail are none; in two mails, the newer one's.
-- A link is one whose words or address say verify, confirm, activate, reset or password, on the site's own registered domain or that of the job system that wrote. A code is taken before a link.
-- The session is told the code and types it. A link Talaria opens in the job's page itself, and says only `opened`. Both are kept out of steps, stored pages, errors and answers, as passwords are; a picture of a page that shows one is not kept.
+- `mail` lists up to five mails, newest first, with sender, subject and age, from five minutes before the last click that may have had the site send one. With none there yet, it looks again after 20 seconds.
+- `mail <id>` prints that mail's sender, subject, words (cut at 4000 characters) and first 30 links, headed as data from strangers.
+- `open-link` opens a web link in the job's page only when it stands in a mail read in this attempt, as a link or written out, and leads to a public address: not this Mac, a home network name or a bare IP address. Where the link then redirects is not checked.
+- A mail goes only into the reply. Kept out of steps, stored pages, errors and answers as passwords are: a value typed that is a word of a mail read, four characters or more with a digit or all in capitals, also one written in groups ("482 913") or typed a box at a time, unless the profile or resume holds it or it is a year from 2020 to 2035; a code (4 to 10 letters or digits, one of them a digit) that is quoted; an opened link, and what it names `code`, `token`, `otp`, `key` or `ticket`. A picture of a page that shows one, or whose boxes spell one, is not kept. That the session repeats nothing else of a mail is an instruction, not something code enforces.
 - When Mail cannot be asked (not allowed, off, not connected, offline) the session stops the job for `code`, and its line says what to do, such as "Allow Auto Apply to get codes from Mail, or enter it yourself". No other interruption.
-- A forgotten password can now be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
+- A forgotten password can be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
 
 ## Import
 

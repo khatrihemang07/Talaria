@@ -136,6 +136,13 @@ pub(crate) fn secure(link: &str) -> bool {
     })
 }
 
+/// Whether a link is one of Google's own pages, where Talaria types no password.
+pub(crate) fn google(link: &str) -> bool {
+    let host = site(link);
+    let host = host.split(':').next().unwrap_or_default();
+    host == "google.com" || host.ends_with(".google.com")
+}
+
 /// The host of a link, without `www.`.
 pub(crate) fn site(link: &str) -> String {
     parse(link).map(|a| a.host).unwrap_or_default()

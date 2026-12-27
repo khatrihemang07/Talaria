@@ -31,7 +31,7 @@ export const STATES: Record<ApplyState, string> = {
 export const STOPS: Record<ApplyStop, string> = {
   questions: 'It needs your answers',
   review: 'Filled and ready to send',
-  captcha: 'The site wants a captcha solved',
+  captcha: 'The site wants to check it is you',
   code: 'The site sent you a code or link by mail',
   unclear: 'Did it go through?',
   stuck: 'It could not get through',
@@ -53,7 +53,7 @@ const STOCK = new Set([
   'Applied',
   'Has questions for you',
   'Ready for you to look at',
-  'Asks for a captcha',
+  'Asks for a check only you can do',
   'Asks for a code from your mail',
   'Sent, but nothing confirms it',
   'Could not get through the form',

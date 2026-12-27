@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Choose an account</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<div id="choose"><h1>Choose an account</h1><p>to continue to the site that asked</p>
+<button type="button" id="account">Sam Example sam@example.com</button>
+<button type="button">Use another account</button></div>
+<div id="allow" style="display:none"><h1>Sign in as Sam Example</h1><p>The site gets your name and email address.</p>
+<button type="button" id="continue">Continue</button> <button type="button">Cancel</button></div>
+<script>
+const $ = (id) => document.getElementById(id);
+$('account').onclick = () => { $('choose').style.display = 'none'; $('allow').style.display = ''; };
+$('continue').onclick = () => {
+  const next = new URLSearchParams(location.search).get('next');
+  if (next) { location.href = next; return; }
+  window.opener.postMessage('signed-in', location.origin);
+  // Blank for a moment, as a sign-in window is before it goes.
+  document.body.textContent = '';
+  setTimeout(() => window.close(), 1500);
+};
+</script>
