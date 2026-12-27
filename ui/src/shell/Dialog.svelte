@@ -61,8 +61,8 @@
     pushed = kind === 'drawer' && top && t ? { x: t.clientX, y: t.clientY } : null;
   }
   function letGo(e: TouchEvent) {
-    const t = e.changedTouches[0];
-    if (!pushed || !t) return;
+    if (!pushed) return;
+    const t = e.changedTouches[0]!;
     const dx = t.clientX - pushed.x;
     if (dx < -60 && -dx > Math.abs(t.clientY - pushed.y) * 2) app.close(layer);
     pushed = null;
