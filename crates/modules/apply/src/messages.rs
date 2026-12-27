@@ -618,7 +618,13 @@ fn prompt(
 fn record_words(job: &ApplyJob, question: &str) -> String {
     let mut text = String::from("<record>\n");
     let _ = writeln!(text, "Job: {} at {}", job.row.title, job.row.company);
-    let _ = writeln!(text, "Its line now: {}", job.row.line);
+    // A line that quotes a mail is a stranger's words, and no mail is given to AI from here: only
+    // this code's name of what they answered.
+    if let Some(heard) = job.row.heard {
+        let _ = writeln!(text, "They answered by mail: {heard:?}");
+    } else if !job.row.probable {
+        let _ = writeln!(text, "Its line now: {}", job.row.line);
+    }
     text.push_str("Timeline:\n");
     for moment in &job.timeline {
         let _ = writeln!(text, "- {}: {}", moment.at, moment.text);

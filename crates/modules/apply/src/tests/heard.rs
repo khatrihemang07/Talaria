@@ -148,10 +148,6 @@ impl World {
         self.settled();
     }
 
-    fn row(&self, id: &str) -> Value {
-        self.job(id)["row"].clone()
-    }
-
     fn applied(&self, title: &str) -> String {
         let id = self.add("globex", title);
         self.run();
