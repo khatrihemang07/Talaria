@@ -47,7 +47,7 @@ describe('the list of settings', () => {
   it('keeps the version, data folder and removing data each in one place', async () => {
     const app = await renderApp();
     await open(app);
-    expect(rows()).toEqual(['Version', 'Shortcuts']);
+    expect(rows()).toEqual(['Version']);
     await page(app, 'Data');
     expect(rows()).toEqual(['Data folder', 'Remove Mail data', 'Remove Transactions data']);
     await page(app, 'Mail');

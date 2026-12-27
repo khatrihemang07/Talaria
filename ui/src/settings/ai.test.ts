@@ -762,8 +762,13 @@ const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow =>
 const spoken = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ') ?? '';
 
 describe('what AI has been used for', () => {
+  async function inUsage(options: FakeOptions = {}, width = 1440) {
+    const app = await ai(options, width);
+    await app.user.click(app.pane.getByRole('button', { name: /^Usage, / }));
+    return app;
+  }
   const used = (more: FakeAi = {}, width = 1440) =>
-    ai(
+    inUsage(
       {
         ai: {
           usage: { month: usage(), all: usage({ requests: 9, usd: null, noCost: 9 }) },
@@ -778,7 +783,7 @@ describe('what AI has been used for', () => {
       width,
     );
   const group = (app: Page, name: string) =>
-    spoken(app.pane.getByRole('heading', { name }).parentElement);
+    spoken(app.pane.getByRole('heading', { level: 3, name }).parentElement);
 
   it('shows this month by module and purpose, and says which costs were not reported', async () => {
     const app = await used();
@@ -835,7 +840,7 @@ describe('what AI has been used for', () => {
   });
 
   it('says so when nothing has been asked', async () => {
-    const app = await ai();
+    const app = await inUsage();
     await waitFor(() => expect(group(app, 'Usage')).toContain('No AI requests this month.'));
     expect(app.pane.queryByRole('heading', { name: 'Recent requests' })).toBeNull();
   });
@@ -843,6 +848,6 @@ describe('what AI has been used for', () => {
   it('is found by searching settings', async () => {
     const app = await ai();
     await app.user.type(app.pane.getByRole('searchbox'), 'usage');
-    expect(app.pane.getByRole('button', { name: /Usage/ })).toBeTruthy();
+    expect(app.pane.getByRole('button', { name: /^Usage.*AI/ })).toBeTruthy();
   });
 });

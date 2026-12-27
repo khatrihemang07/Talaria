@@ -10,6 +10,7 @@ describe('connecting a Google account', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(within(dialog('Settings')).getByRole('button', { name: 'Mail' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: /^Google account/ }));
     await waitFor(() =>
       expect(within(dialog('Settings')).getByRole('alert').textContent).toContain(reason),
     );

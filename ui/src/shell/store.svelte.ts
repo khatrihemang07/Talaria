@@ -26,6 +26,7 @@ import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
 import { updateLine } from './outdated';
 import { ItemReads } from './reads.svelte';
+import { parsePane, resolvePane } from './settings-index';
 import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
@@ -520,13 +521,22 @@ export class App {
   handleBack(): boolean {
     const top = this.top;
     if (top) {
-      if (top.kind === 'settings' && this.mode === 'phone' && this.settingsPane) {
-        this.settingsPane = '';
-      } else if (this.mode !== 'phone' || !top.stepBack?.()) this.close(top);
+      const stepped = top.kind === 'settings' && this.#backInSettings();
+      if (!stepped && (this.mode !== 'phone' || !top.stepBack?.())) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
     else if (this.screen !== 'home') void this.go('home');
+    else return false;
+    return true;
+  }
+
+  /** From a subpage to its page, and on a phone from a page to the list. */
+  #backInSettings(): boolean {
+    const pane = resolvePane(this, this.settingsPane);
+    const { page, sub } = parsePane(pane);
+    if (sub) this.settingsPane = page;
+    else if (this.mode === 'phone' && pane) this.settingsPane = '';
     else return false;
     return true;
   }

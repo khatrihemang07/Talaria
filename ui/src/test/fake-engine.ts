@@ -200,11 +200,22 @@ export function fakeEngine(options: FakeOptions = {}) {
         key: 'signature',
         label: 'Signature',
         help: null,
-        group: null,
+        group: 'Writing',
         control: { type: 'text', default: 'Sam', multiline: false, placeholder: null },
       },
     ];
   }
+  mailInfo?.settings.unshift({
+    key: 'frequency',
+    label: 'Check for mail',
+    help: null,
+    group: null,
+    control: {
+      type: 'choice',
+      default: '5',
+      options: ['5', '15', '30', '60'].map((value) => ({ value, label: `Every ${value} minutes` })),
+    },
+  });
   const applyInfo = modules.find((m) => m.id === 'apply');
   if (applyInfo) {
     applyInfo.settings = [
@@ -236,7 +247,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     key: 'tone',
     label: 'Writing tone',
     help: null,
-    group: null,
+    group: 'Writing',
     control: {
       type: 'choice',
       default: 'neutral',

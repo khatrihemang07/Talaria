@@ -1,6 +1,7 @@
 /** What Auto Apply says about a job, in the user's words. */
 import { dayBefore, localNow, shortDate } from '../../shell/dates';
-import type { ApplyRow, ApplyState, ApplyStop } from './types';
+import { counted } from '../../shell/words';
+import type { ApplyLimits, ApplyProfile, ApplyRow, ApplyState, ApplyStop } from './types';
 
 /** A moment of the engine's, such as "2026-12-26T09:42": "09:42", "Yesterday", "Tue 22 Dec". */
 export function when(at: string, now = new Date()): string {
@@ -80,8 +81,39 @@ export const conflictValue = (value: string) => ({
   used: USED.test(value),
 });
 
-export const counted = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
+export { counted };
+
+/** The limits in one line, or nothing when none is set and remote jobs are fine. */
+export function limitsLine({ maxYears, places, remote, graduationYear }: ApplyLimits): string {
+  if (maxYears === null && !places.length && remote && graduationYear === null) return '';
+  const all = [
+    maxYears === null ? '' : `up to ${counted(maxYears, 'year')}`,
+    places.join(', '),
+    remote ? 'remote' : 'no remote',
+    graduationYear === null ? '' : `graduated ${graduationYear}`,
+  ].filter(Boolean);
+  const line = all.join(', ');
+  return `${line[0]!.toUpperCase()}${line.slice(1)}`;
+}
+
+/** What each subpage of the settings holds, and what there needs the user. */
+export function summaries({ facts, conflicts, gaps, limits, resumes, logins }: ApplyProfile) {
+  const usual = resumes.find((r) => r.usual);
+  return {
+    profile: [
+      counted(facts.length, 'fact'),
+      conflicts.length ? `${conflicts.length} to settle` : '',
+      gaps.length ? `${gaps.length} to fill` : '',
+    ]
+      .filter(Boolean)
+      .join(', '),
+    limits: limitsLine({ ...limits, graduationYear: null }) || 'None set',
+    resumes: resumes.length
+      ? [resumes.length, usual ? `usual: ${usual.name}` : ''].filter(Boolean).join(', ')
+      : 'None yet',
+    logins: logins.length ? counted(logins.length, 'site') : 'None yet',
+  };
+}
 
 /** Facts under their headings, in the order the engine gave them. */
 export function byGroup<T extends { group: string }>(facts: T[]): [string, T[]][] {

@@ -11,7 +11,7 @@
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
-  let { id }: { id: string } = $props();
+  let { id, sub = null }: { id: string; sub?: string | null } = $props();
   const app = useApp();
   const saved = useSaved();
 
@@ -28,7 +28,7 @@
   let failed = $state('');
 
   $effect(() => {
-    if (!on) return;
+    if (!on || sub) return;
     untrack(async () => {
       try {
         values = await app.client.call('module_settings_get', { id });
@@ -113,25 +113,9 @@
   });
 </script>
 
-{#if info}
-<div class="pagebody" bind:this={page}>
-  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
-  <div class="group">
-    <Row name={moduleRow(info.name)} help={info.description}>
-      {#snippet control()}
-        <Switch label="{info.name} module" checked={on} disabled={blocked(info) || app.offline} onchange={(v) => app.setEnabled(id, v)} />
-      {/snippet}
-    </Row>
-    <p class="sub">{prerequisiteLine(info)}</p>
-    {#if needsAi(info)}<div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>{/if}
-    {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
-  </div>
-  {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
-  {#if on && app.ui(id)?.settings}
-    {@const Own = app.ui(id)!.settings!}
-    <Own />
-  {/if}
-  {#if on && (values || app.offline)}
+<!-- The settings the engine describes, by group. -->
+{#snippet rest()}
+  {#if info && on && (values || app.offline)}
     {#each groups as [group, defs] (group)}
       <div class="group">
         {#if group}<h3>{group}</h3>{/if}
@@ -162,6 +146,30 @@
         {/each}
       </div>
     {/each}
+  {/if}
+{/snippet}
+
+{#if info}
+<div class="pagebody" bind:this={page}>
+  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
+  {#if !sub}
+    <div class="group">
+      <Row name={moduleRow(info.name)} help={info.description}>
+        {#snippet control()}
+          <Switch label="{info.name} module" checked={on} disabled={blocked(info) || app.offline} onchange={(v) => app.setEnabled(id, v)} />
+        {/snippet}
+      </Row>
+      <p class="sub">{prerequisiteLine(info)}</p>
+      {#if needsAi(info)}<div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>{/if}
+      {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
+    </div>
+  {/if}
+  {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
+  {#if on && app.ui(id)?.settings}
+    {@const Own = app.ui(id)!.settings!}
+    <Own {sub} {rest} />
+  {:else}
+    {@render rest()}
   {/if}
 </div>
 {/if}

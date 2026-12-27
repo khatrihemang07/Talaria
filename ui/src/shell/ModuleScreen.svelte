@@ -21,7 +21,8 @@
   function run(action: ListAction) {
     const { act } = action;
     if (action.filter !== undefined) app.setFilter(id, action.filter);
-    else if (action.settings) app.openSettings(`module:${id}`);
+    else if (action.settings === true) app.openSettings(`module:${id}`);
+    else if (action.settings) app.openSettings(`module:${id}/${action.settings}`);
     else if (action.open) app.modal.open({ module: id, id: action.open });
     else if (act)
       void app.attempt(async () => {

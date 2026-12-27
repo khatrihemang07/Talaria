@@ -4,7 +4,7 @@
   import { acts } from './adapter';
   import type { Changer } from './change.svelte';
   import type { ApplyWaiting } from './types';
-  import { byGroup, conflictValue, counted } from './words';
+  import { byGroup, conflictValue, counted, limitsLine } from './words';
 
   let { waiting, change }: { waiting: ApplyWaiting; change: Changer } = $props();
   const app = useApp();
@@ -17,17 +17,7 @@
       ...(waiting.conflicts.length ? [counted(waiting.conflicts.length, 'conflict')] : []),
     ].join(', '),
   );
-  const limits = $derived.by(() => {
-    const { maxYears, places, remote, graduationYear } = waiting.limits;
-    const all = [
-      maxYears === null ? '' : `up to ${counted(maxYears, 'year')}`,
-      places.join(', '),
-      remote ? 'remote' : 'no remote',
-      graduationYear === null ? '' : `graduated ${graduationYear}`,
-    ].filter(Boolean);
-    const line = all.join(', ');
-    return `${line[0]!.toUpperCase()}${line.slice(1)}.`;
-  });
+  const limits = $derived(limitsLine(waiting.limits));
 
   function accept(event: MouseEvent & { currentTarget: HTMLElement }) {
     event.currentTarget.focus();
@@ -43,7 +33,7 @@
 <section class="group waiting" aria-label="Imported profile">
   <h3>An imported profile is waiting</h3>
   <p>{holds}.{waiting.signUp ? ' New accounts can be made.' : ''}</p>
-  <p class="sub">{limits}</p>
+  {#if limits}<p class="sub">{limits}.</p>{/if}
   {#each byGroup(waiting.facts) as [group, facts] (group)}
     <details class="fold given">
       <summary>{group}, {counted(facts.length, 'fact')}</summary>

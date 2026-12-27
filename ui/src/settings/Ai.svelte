@@ -5,12 +5,15 @@
   import { TOOL_NAMES } from '../shell/ai.svelte';
   import { SETTING } from '../shell/setting-names';
   import { useApp } from '../shell/store.svelte';
+  import { counted } from '../shell/words';
   import AiConnectionCard from './AiConnectionCard.svelte';
   import AiForm from './AiForm.svelte';
   import AiUsage from './AiUsage.svelte';
+  import LinkRow from './LinkRow.svelte';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
+  let { sub }: { sub: string | null } = $props();
   const app = useApp();
   const ai = app.ai;
   const saved = useSaved();
@@ -18,6 +21,12 @@
   const engine = $derived(app.isCompanion ? app.engineName : 'this Mac');
   const connections = $derived(view?.connections ?? []);
   const byDefault = $derived(connections.find((c) => c.isDefault));
+  const usage = $derived.by(() => {
+    if (!ai.usage) return ai.usageFailed || 'Reading usage';
+    const count = ai.usage.total.requests;
+    if (ai.period === 'all') return count ? `${counted(count, 'request')} in all` : 'No requests yet';
+    return count ? `${counted(count, 'request')} this month` : 'No requests this month';
+  });
   const MARKED_FOR = 2200;
   let page = $state<HTMLElement>();
 
@@ -28,7 +37,7 @@
         await tick();
         page?.querySelector('[data-ai="form"]')?.scrollIntoView?.({ block: 'start' });
       }
-      if (ai.view?.tools && !app.offline) void ai.look();
+      if (ai.view?.tools && !app.offline && !sub) void ai.look();
     });
   });
 
@@ -91,7 +100,9 @@
 <!-- No box of its own, so the groups are spaced as on every other page. -->
 <div style="display:contents" bind:this={page}>
   {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
-  {#if view}
+  {#if sub === 'usage'}
+    <AiUsage mark={mark(SETTING.usage)} />
+  {:else if view}
     {#if ai.offered.length}
       <div class="group">
         <h3>Found on {engine}</h3>
@@ -144,7 +155,9 @@
         {/each}
       </div>
     {/if}
-    <AiUsage mark={mark(SETTING.usage)} />
+    <div class="group">
+      <LinkRow to="ai/usage" name={SETTING.usage} summary={usage} />
+    </div>
   {:else if ai.failed}
     <p class="quiet">{ai.failed}</p>
   {:else}

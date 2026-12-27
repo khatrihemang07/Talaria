@@ -21,19 +21,47 @@ export function corePanes(app: App): Pane[] {
   ];
 }
 
+/** A pane is a page, or one of its subpages: `ai`, `module:apply`, `module:apply/limits`. */
+export function parsePane(pane: string): { page: string; sub: string | null } {
+  const [page = '', sub = null] = pane.split('/');
+  return { page, sub };
+}
+
+const pageName = (app: App, page: string) =>
+  page.startsWith('module:')
+    ? app.nameOf(page.slice('module:'.length))
+    : (corePanes(app).find((p) => p.id === page)?.name ?? 'Settings');
+
+/** Nothing when the page has no such subpage here and now. */
+function subpageName(app: App, page: string, sub: string): string | undefined {
+  if (page === 'general')
+    return sub === 'shortcuts' && !touchOnly(app) ? SETTING.shortcuts : undefined;
+  if (page === 'ai') return sub === 'usage' ? SETTING.usage : undefined;
+  const id = page.slice('module:'.length);
+  return app.info(id)?.status.state === 'off' ? undefined : app.ui(id)?.subpages?.[sub];
+}
+
+/**
+ * The pane to show when one is asked for. A page or subpage this device does not have falls back to
+ * what it does; empty is a phone's list.
+ */
+export function resolvePane(app: App, asked: string): string {
+  const first = corePanes(app)[0]!.id;
+  if (!asked) return app.mode === 'phone' ? '' : first;
+  const { page, sub } = parsePane(asked);
+  if (!page.startsWith('module:') && !corePanes(app).some((p) => p.id === page)) return first;
+  return sub && subpageName(app, page, sub) ? asked : page;
+}
+
 export function paneName(app: App, pane: string): string {
-  if (pane.startsWith('module:')) return app.nameOf(pane.slice('module:'.length));
-  return corePanes(app).find((p) => p.id === pane)?.name ?? 'Settings';
+  const { page, sub } = parsePane(pane);
+  return (sub && subpageName(app, page, sub)) || pageName(app, page);
 }
 
 export function settingsIndex(app: App): { pane: string; name: string; paneName: string }[] {
   const paired = app.device.role === 'engine' || app.isCompanion;
   const NAMES: Record<string, string[]> = {
-    general: [
-      ...(macOptions(app) ? [SETTING.menuBar, SETTING.login] : []),
-      SETTING.version,
-      ...(touchOnly(app) ? [] : [SETTING.shortcuts]),
-    ],
+    general: [...(macOptions(app) ? [SETTING.menuBar, SETTING.login] : []), SETTING.version],
     appearance: [
       SETTING.theme,
       SETTING.textSize,
@@ -44,29 +72,36 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
       SETTING.connections,
       SETTING.addConnection,
       ...(app.modules.length ? [SETTING.moduleAi] : []),
-      SETTING.usage,
     ],
     devices: paired ? [SETTING.engine, SETTING.addDevice, SETTING.browser] : [SETTING.yourMac],
     data: [SETTING.dataFolder, ...app.modules.map((m) => removeRow(m.name))],
   };
-  const core = corePanes(app).flatMap((p) =>
-    (NAMES[p.id] ?? []).map((name) => [p.id, name] as const),
-  );
+  const SUBPAGES: Record<string, [sub: string, name: string][]> = {
+    general: touchOnly(app) ? [] : [['shortcuts', SETTING.shortcuts]],
+    ai: [['usage', SETTING.usage]],
+  };
+  const core = corePanes(app).flatMap((p) => [
+    ...(NAMES[p.id] ?? []).map((name) => [p.id, name] as const),
+    ...(SUBPAGES[p.id] ?? []).map(([sub, name]) => [`${p.id}/${sub}`, name] as const),
+  ]);
   const modules = app.noEngine
     ? []
     : app.modules.flatMap((m) => {
         // A module that is off shows only its switch.
         const on = m.status.state !== 'off';
-        const names = [
-          moduleRow(m.name),
+        const rows: { name: string; sub?: string }[] = [
+          { name: moduleRow(m.name) },
           ...(on ? (app.ui(m.id)?.settingsRows ?? []) : []),
-          ...(on ? m.settings.map((s) => s.label) : []),
+          ...(on ? m.settings.map((s) => ({ name: s.label })) : []),
         ];
-        return names.map((name) => [`module:${m.id}`, name] as const);
+        return rows.map(
+          ({ name, sub }) => [`module:${m.id}${sub ? `/${sub}` : ''}`, name] as const,
+        );
       });
   return [...core, ...modules].map(([pane, name]) => ({
     pane,
     name,
-    paneName: paneName(app, pane),
+    // The page's name, also for what is on one of its subpages.
+    paneName: pageName(app, parsePane(pane).page),
   }));
 }

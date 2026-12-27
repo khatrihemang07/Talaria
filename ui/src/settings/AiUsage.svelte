@@ -55,7 +55,7 @@
   }
 </script>
 
-<div class="group" {@attach mark}>
+<div class="group" data-set={SETTING.usage} {@attach mark}>
   <h3>{SETTING.usage}</h3>
   <!-- A phone's card pads what is directly in it, which a switch must not be. -->
   <div class="period">

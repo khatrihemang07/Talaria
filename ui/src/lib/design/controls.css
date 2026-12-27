@@ -78,6 +78,7 @@
   .meet,
   .link,
   .fg .fh,
+  button.set,
   .set:has(> .switch) {
     transition:
       background-color 0.3s,
@@ -90,6 +91,7 @@
   .meet:active,
   .link:active,
   .fg .fh:active,
+  button.set:active,
   .set:has(> .switch):active:not(:has(button:active)) {
     background-color: var(--hover);
     transition:

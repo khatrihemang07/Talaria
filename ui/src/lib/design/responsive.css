@@ -690,6 +690,10 @@ body.is-phone.is-behind #app {
 }
 .sstack > .spane {
   z-index: 1;
+  transition: transform 0.24s var(--ease);
+}
+.sstack > .spane.under {
+  transform: translateX(-25%);
 }
 body.is-phone .shead {
   min-height: 60px;

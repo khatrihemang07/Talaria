@@ -649,6 +649,7 @@ describe('the Google account panel', () => {
       await app.user.click(screen.getByRole('menuitem', { name: 'Settings' }));
     } else await app.user.click(screen.getByRole('button', { name: 'Settings' }));
     await app.user.click(pane().getByRole('button', { name: 'Mail' }));
+    await app.user.click(pane().getByRole('button', { name: /^Google account/ }));
     return app;
   }
   const disconnected = {
