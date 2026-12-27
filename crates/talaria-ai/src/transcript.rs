@@ -1,5 +1,6 @@
 //! Reads what each tool prints. A line that is unknown or damaged is passed over.
 
+use std::sync::mpsc::Sender;
 use std::time::SystemTime;
 
 use serde_json::Value;
@@ -29,6 +30,8 @@ pub(crate) struct Transcript {
     pub model: Option<String>,
     /// When the first of the answer arrived.
     pub first_output: Option<SystemTime>,
+    /// Where its words go as they arrive, if anyone listens.
+    pub words: Option<Sender<String>>,
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -90,6 +93,7 @@ impl Transcript {
             version: None,
             model: None,
             first_output: None,
+            words: None,
         }
     }
 
@@ -106,6 +110,21 @@ impl Transcript {
         }
     }
 
+    /// The text blocks of one message, never its thinking or the tools it calls.
+    fn tell(&self, content: &Value) {
+        let Some(words) = &self.words else {
+            return;
+        };
+        for block in content.as_array().into_iter().flatten() {
+            if block["type"] == "text"
+                && let Some(said) = text(&block["text"])
+            {
+                // Nobody listens any more: nothing to do.
+                let _ = words.send(said.to_owned());
+            }
+        }
+    }
+
     fn claude(&mut self, event: &Value) {
         match text(&event["type"]) {
             Some("system") if event["subtype"] == "init" => {
@@ -115,6 +134,7 @@ impl Transcript {
             Some("assistant") => {
                 if event["error"].is_null() {
                     self.output_began();
+                    self.tell(&event["message"]["content"]);
                 }
                 self.complain(&event["error"]);
             }
