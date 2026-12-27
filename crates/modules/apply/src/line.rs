@@ -19,6 +19,8 @@ pub(crate) struct Lines {
     /// The median time of an attempt, in seconds.
     pub median: Option<u32>,
     pub paused: bool,
+    /// When Mail was last asked for all it has and answered, while it can still give.
+    pub mail: Option<i64>,
     /// How many jobs wait to be picked at each company.
     pub rivals: HashMap<String, usize>,
     /// The running job and the agent's latest sentence.
@@ -57,6 +59,7 @@ impl Lines {
                 .collect(),
             median: times.get(times.len() / 2).copied(),
             paused,
+            mail: None,
             rivals,
             words,
             elapsed: None,

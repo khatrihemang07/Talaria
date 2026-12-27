@@ -38,6 +38,7 @@ pub(crate) fn lines(
         .zip(memory.live.words.clone());
     Ok(Lines {
         elapsed: memory.live.elapsed(),
+        mail: memory.mail_ready.then_some(memory.round).flatten(),
         ..Lines::of(jobs, paused, words)
     })
 }
@@ -54,7 +55,7 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
     let seconds = job.sum.seconds.saturating_add(running_for(job, lines));
     // Said only while replies are followed: nothing tells of one otherwise.
     let silent = heard::follows(&run.ctx)
-        .then(|| heard::silent(job, || run.now()))
+        .then(|| heard::silent(job, lines.mail, || run.now()))
         .flatten();
     let line = heard::line(run, job)
         .or_else(|| silent.map(|days| format!("No reply in {days} days")))

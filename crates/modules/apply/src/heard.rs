@@ -3,6 +3,7 @@
 //! is worked out from what is kept each time the job is read. What a mail says is a stranger's:
 //! it is shown as text, is given to no AI, and does nothing but what is written here.
 
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -35,6 +36,9 @@ pub(crate) const SETTING: &str = "replies";
 /// How long Mail is waited for, and how soon it is asked again after it could not be reached.
 const WAIT: Duration = Duration::from_secs(30);
 const AGAIN: i64 = 5 * 60;
+const DAY: i64 = 24 * 60 * 60;
+/// The most pages Mail is asked for in one round, each of at most 100 mails.
+const PAGES: usize = 10;
 /// The most of a line of a mail that is kept, in characters.
 const LINE: usize = 300;
 /// How long without a mail before a job says there was no reply, in seconds.
@@ -56,6 +60,9 @@ pub(crate) enum Place {
         job: i64,
         others: Vec<i64>,
         why: String,
+        /// As for one that is placed: a job sent again drops what waited on it.
+        #[serde(default)]
+        send: i64,
     },
     /// The user said it is about none of them.
     Nowhere,
@@ -139,6 +146,9 @@ struct Told {
 #[derive(Debug, Deserialize)]
 struct Given {
     mails: Vec<Told>,
+    /// There are older ones than these.
+    #[serde(default)]
+    more: bool,
 }
 
 /// What Mail is told of one conversation.
@@ -165,15 +175,16 @@ fn all(db: &Connection) -> rusqlite::Result<Vec<Kept>> {
     Ok(kept)
 }
 
-/// Writes a mail, a new one by Mail's id of it.
-fn write(db: &Connection, mail: &Kept) -> rusqlite::Result<()> {
+/// Writes a mail, a new one by Mail's id of it, and gives its id here.
+fn write(db: &Connection, mail: &Kept) -> rusqlite::Result<i64> {
     let data = serde_json::to_string(mail)
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-    db.execute(
-        "INSERT INTO mail (mail, data) VALUES (?1, ?2) ON CONFLICT (mail) DO UPDATE SET data = ?2",
+    db.query_row(
+        "INSERT INTO mail (mail, data) VALUES (?1, ?2) ON CONFLICT (mail) DO UPDATE SET data = ?2
+         RETURNING id",
         params![mail.mail, data],
-    )?;
-    Ok(())
+        |r| r.get(0),
+    )
 }
 
 fn drop_mail(db: &Connection, mail: &Kept) -> rusqlite::Result<()> {
@@ -226,7 +237,10 @@ fn standing(job: &Job, kept: &[Kept]) -> Standing {
     });
     let probable = kept
         .iter()
-        .rfind(|m| matches!(m.place, Place::Maybe { job: maybe, .. } if maybe == job.id))
+        .rfind(|m| {
+            matches!(m.place, Place::Maybe { job: maybe, send, .. }
+                if maybe == job.id && send == send_now)
+        })
         .filter(|_| takes(job));
     let probable_asks = probable.is_some_and(|m| {
         matches!(m.kind, Some(ApplyHeard::Asks | ApplyHeard::Offer)) || m.asks.is_some()
@@ -336,17 +350,21 @@ pub(crate) fn line(run: &Run, job: &Job) -> Option<String> {
     })
 }
 
-/// How many days an applied job has had no word, once that is 30.
-pub(crate) fn silent(job: &Job, now: impl FnOnce() -> i64) -> Option<i64> {
+/// How many days an applied job has had no word, once that is 30. `round` is when Mail was last
+/// asked for all it has and answered, while it could still give: without one since the job was
+/// sent, or with only an old one, nothing is known and nothing is said.
+pub(crate) fn silent(job: &Job, round: Option<i64>, now: impl FnOnce() -> i64) -> Option<i64> {
     let said_nothing = job.state == ApplyState::Applied
         && job.replies.heard.is_none()
         && job.replies.probable.is_none();
     if !said_nothing {
         return None;
     }
-    let last = job.applied?.max(job.replies.newest.unwrap_or(0));
-    let passed = now() - last;
-    (passed >= QUIET).then_some(passed / (24 * 60 * 60))
+    let sent = job.sum.clicked_at.or(job.applied)?;
+    let round = round.filter(|at| *at >= sent)?;
+    let now = now();
+    let passed = now - job.applied?.max(job.replies.newest.unwrap_or(0));
+    (now - round < 2 * DAY && passed >= QUIET).then_some(passed / DAY)
 }
 
 /// Every job that was sent, as a mail is matched with them.
@@ -369,6 +387,7 @@ fn sent(jobs: &[Job], kept: &[Kept]) -> Vec<Sent> {
                     matches!(m.place, Place::On { job: on, .. } if on == job.id)
                         && m.kind.is_some_and(|k| k != ApplyHeard::Received)
                 }),
+                twice: job.sum.applied_again,
             })
         })
         .collect()
@@ -426,55 +445,102 @@ pub(crate) fn step(run: &Arc<Run>) -> bool {
         }
         let now_so: Vec<_> = sent
             .iter()
-            .map(|s| (s.job, s.at, s.takes, &s.company, &s.title, &s.number))
+            .map(|s| {
+                (
+                    s.job, s.at, s.takes, s.twice, &s.company, &s.title, &s.number,
+                )
+            })
             .collect();
         let now_so = format!("{now_so:?}");
         let again = memory.ask_again.is_some_and(|at| now >= at);
-        if !memory.news && !again && memory.asked_of.as_ref() == Some(&now_so) {
+        // Once a day also with nothing new, so that a silence can be told from not knowing.
+        let stale = memory.asked_at.is_some_and(|at| now - at >= DAY);
+        if !memory.news && !again && !stale && memory.asked_of.as_ref() == Some(&now_so) {
             return Ok(None);
         }
         memory.news = false;
         memory.ask_again = None;
         memory.asked_of = Some(now_so);
+        memory.asked_at = Some(now);
         Ok(Some(input(&jobs, &sent, &kept)))
     });
     let Ok(Some(input)) = due else {
         return false;
     };
-    // No lock is held while Mail is asked, or while it is waited for.
+    let Some((mails, complete)) = pages(run, &input, now) else {
+        return false;
+    };
+    heard_of(run, &mails);
+    if complete {
+        let _ = run.memory(|m| m.round = Some(now));
+        run.changed();
+    }
+    complete
+}
+
+/// Asks Mail once and waits, with no lock held. `None` when there is nobody to wait for any more.
+fn ask(run: &Run, input: Value) -> Option<Result<Value, AppError>> {
     let (done, answered) = mpsc::channel();
-    let ask = run
+    let asked = run
         .ctx
         .offers()
         .ask(FROM, ABOUT, input, WAIT, move |result| {
             let _ = done.send(result);
         });
-    if ask.is_err() {
-        return false;
+    if asked.is_err() {
+        return None;
     }
-    let answer = loop {
+    loop {
         match answered.recv_timeout(Duration::from_millis(100)) {
-            Ok(answer) => break answer,
+            Ok(answer) => return Some(answer),
             Err(RecvTimeoutError::Timeout) if !run.stopped() => {}
-            Err(_) => return false,
-        }
-    };
-    match answer {
-        Ok(value) => {
-            if let Ok(given) = serde_json::from_value::<Given>(value) {
-                heard_of(run, &given.mails);
-            }
-            true
-        }
-        // A Mail that is off, or not started, says when it has something; one that could not be
-        // reached is asked again.
-        Err(e) => {
-            if e.code == talaria_core::ErrorCode::Io {
-                let _ = run.memory(|m| m.ask_again = Some(now + AGAIN));
-            }
-            false
+            Err(_) => return None,
         }
     }
+}
+
+/// The pages of one round, newest first and each mail once, and whether that was all there is.
+fn pages(run: &Run, input: &Value, now: i64) -> Option<(Vec<Told>, bool)> {
+    let mut mails: Vec<Told> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut before: Option<i64> = None;
+    for _ in 0..PAGES {
+        if !follows(&run.ctx) {
+            return None;
+        }
+        let mut input = input.clone();
+        input["before"] = json!(before);
+        let given = match ask(run, input)? {
+            Ok(value) => serde_json::from_value::<Given>(value).ok(),
+            // A Mail that is off, or not started, says when it has something; one that could
+            // not be reached is asked again.
+            Err(e) => {
+                if e.code == talaria_core::ErrorCode::Io {
+                    let _ = run.memory(|m| m.ask_again = Some(now + AGAIN));
+                }
+                None
+            }
+        };
+        let Some(given) = given else {
+            break;
+        };
+        // Also those of the very second the page ends with: one of them may not have fitted.
+        before = given.mails.last().map(|m| m.at);
+        let known = mails.len();
+        mails.extend(
+            given
+                .mails
+                .into_iter()
+                .filter(|m| seen.insert(m.mail.clone())),
+        );
+        if !given.more {
+            return Some((mails, true));
+        }
+        if mails.len() == known {
+            break;
+        }
+    }
+    Some((mails, false))
 }
 
 /// The thread that asks.
@@ -511,12 +577,13 @@ fn cut(text: &str) -> String {
 
 fn thread_of(kept: &[Kept], thread: &str, mail: &str) -> Thread {
     let others = || kept.iter().filter(|m| m.thread == thread && m.mail != mail);
+    // Kept in the order they came, so the newest placed one is found first from the end.
     let on = others().rev().find_map(|m| match m.place {
-        Place::On { job, .. } => Some(job),
+        Place::On { job, .. } => Some((job, m.at)),
         _ => None,
     });
     match on {
-        Some(job) => Thread::On(job),
+        Some((job, last)) => Thread::On { job, last },
         None if others().any(|m| m.place == Place::Nowhere) => Thread::Refused,
         None => Thread::New,
     }
@@ -581,7 +648,12 @@ fn settle(
         return Ok(());
     };
     let unclear = job.state == ApplyState::Stopped && job.stop == Some(ApplyStop::Unclear);
-    if !confirms || !unclear || job.removed || mail.sentence.is_empty() {
+    // One from before the last send says nothing of whether that one went through.
+    let older = job
+        .sum
+        .clicked_at
+        .is_some_and(|click| mail.at < click - placing::SLACK);
+    if !confirms || !unclear || older || job.removed || mail.sentence.is_empty() {
         return Ok(());
     }
     mail.settled = Some(Before {
@@ -598,6 +670,7 @@ fn settle(
     job.twice = false;
     job.confirmation = Some(mail.sentence.clone());
     job.page_open = false;
+    job.settled_by = Some((mail.id, job.applied));
     job.at = now;
     memory.closing.push(job.space());
     store::save(db, &job)?;
@@ -613,9 +686,11 @@ fn unsettle(db: &Connection, mail: &Kept, id: i64, now: i64) -> rusqlite::Result
     let (Some(before), Some(mut job)) = (&mail.settled, store::job(db, id)?) else {
         return Ok(());
     };
-    if job.state != ApplyState::Applied || job.confirmation.as_deref() != Some(&mail.sentence) {
+    // Only the sending this mail settled: one made since is not its to take back.
+    if job.state != ApplyState::Applied || job.settled_by != Some((mail.id, job.applied)) {
         return Ok(());
     }
+    job.settled_by = None;
     job.state = ApplyState::Stopped;
     job.stop = Some(ApplyStop::Unclear);
     job.applied = before.applied;
@@ -688,6 +763,8 @@ fn take(
                     by_user: false,
                     send: send_of(before),
                 };
+                // It has its id before it can settle anything.
+                mail.id = write(db, &mail)?;
                 settle(db, memory, id, &mut mail, now, true)?;
                 write(db, &mail)?;
                 restate(db, memory, before, now, true)?;
@@ -699,7 +776,13 @@ fn take(
                 ));
             }
             Verdict::Suggest { job, others, why } => {
-                mail.place = Place::Maybe { job, others, why };
+                let send = jobs.iter().find(|j| j.id == job).map_or(0, send_of);
+                mail.place = Place::Maybe {
+                    job,
+                    others,
+                    why,
+                    send,
+                };
                 write(db, &mail)?;
             }
             Verdict::Nothing => {
@@ -726,14 +809,36 @@ fn heard_of(run: &Run, mails: &[Told]) {
         return;
     }
     let now = run.now();
-    let Ok(tells) = run.with(|db, memory| take(db, memory, mails, now)) else {
-        return;
-    };
-    run.flush();
+    let mut tells = BTreeMap::new();
+    // The oldest page first, so that a conversation's first mail places the rest, and each on
+    // its own, so that the lock is not held long.
+    for page in mails.chunks(100).rev() {
+        let Ok(told) = run.with(|db, memory| take(db, memory, page, now)) else {
+            return;
+        };
+        tells.extend(
+            told.into_iter()
+                .map(|(thread, job, state)| (thread, (job, state))),
+        );
+        run.flush();
+    }
     run.changed();
     // A job that was settled has a page to close.
     run.ring();
-    tell(&run.ctx, tells);
+    // One after another: there may be hundreds.
+    for (thread, (job, state)) in tells {
+        if run.stopped() {
+            return;
+        }
+        let input = json!({"thread": thread, "job": job, "state": state});
+        let (done, answered) = mpsc::channel();
+        let asked = run.ctx.offers().ask(FROM, PLACED, input, WAIT, move |_| {
+            let _ = done.send(());
+        });
+        if asked.is_ok() {
+            let _ = answered.recv_timeout(WAIT);
+        }
+    }
 }
 
 fn shown(run: &Run, mail: &Kept) -> ApplyMail {
@@ -932,22 +1037,33 @@ fn taking(run: &Run, id: &str) -> Result<Job, AppError> {
     }
 }
 
-fn on(job: &Job) -> Place {
+/// Where the user puts a mail. One from before the job's last send is kept with it and says
+/// nothing of that send.
+fn on(job: &Job, at: i64) -> Place {
+    let older = job
+        .sum
+        .clicked_at
+        .is_some_and(|click| at < click - placing::SLACK);
     Place::On {
         job: job.id,
         by_user: true,
-        send: send_of(job),
+        send: if older { 0 } else { send_of(job) },
     }
 }
 
 pub(crate) fn yes(run: &Run, id: &str) -> Result<Change, AppError> {
     let before = kept(run, id)?;
-    let Place::Maybe { job, .. } = before.place else {
-        return Err(AppError::validation("There is nothing to say yes to."));
+    let nothing = || AppError::validation("There is nothing to say yes to.");
+    let Place::Maybe { job, send, .. } = before.place else {
+        return Err(nothing());
     };
     let job = taking(run, &format!("j{job}"))?;
+    // It waited on a send that is not the job's latest any more.
+    if send != send_of(&job) {
+        return Err(nothing());
+    }
     let after = Kept {
-        place: on(&job),
+        place: on(&job, before.at),
         ..before.clone()
     };
     put(run, &before, after, None, "Placed a mail")
@@ -956,7 +1072,7 @@ pub(crate) fn yes(run: &Run, id: &str) -> Result<Change, AppError> {
 pub(crate) fn other(run: &Run, input: &ApplyMailOtherInput) -> Result<Change, AppError> {
     let before = kept(run, &input.id)?;
     let (place, message) = match &input.job {
-        Some(job) => (on(&taking(run, job)?), None),
+        Some(job) => (on(&taking(run, job)?, before.at), None),
         None => (Place::Nowhere, Some("Left the mail alone.")),
     };
     let after = Kept {
@@ -1004,10 +1120,12 @@ pub(crate) fn undo(
         {
             unsettle(db, &current, job, now)?;
         }
+        // Settled again only as that job stands now: by the same rule as any placing.
         if let Some(job) = new
             && before.settled.is_some()
             && current.settled.is_none()
         {
+            before.settled = None;
             settle(db, memory, job, &mut before, now, false)?;
         }
         write(db, &before)?;
@@ -1045,6 +1163,7 @@ pub(crate) fn invent(
             job: job.id,
             others: mail.others.clone(),
             why: mail.why.into(),
+            send: send_of(job),
         }
     };
     let slug = job.company.to_lowercase().replace(' ', "-");

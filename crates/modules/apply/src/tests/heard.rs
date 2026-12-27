@@ -72,14 +72,21 @@ impl Module for Mailbox {
                 shared.placed.lock().unwrap().push(input);
                 return Ok(Offered::new(json!({}), || Ok(())));
             }
+            let asked_before = input["before"].as_i64();
             shared.asked.lock().unwrap().push(input);
             let end = Instant::now() + Duration::from_secs(15);
             while shared.holds.load(Ordering::SeqCst) && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            let mails = shared.mails.lock().unwrap().clone();
+            // As Mail pages: newest first, at most 100, none newer than `before`.
+            let mut mails = shared.mails.lock().unwrap().clone();
+            if let Some(before) = asked_before {
+                mails.retain(|m| m["at"].as_i64().unwrap() <= before);
+            }
+            let more = mails.len() > 100;
+            mails.truncate(100);
             Ok(Offered::new(
-                json!({"mails": mails, "more": false}),
+                json!({"mails": mails, "more": more}),
                 move || {
                     shared.answered.fetch_add(1, Ordering::SeqCst);
                     Ok(())
@@ -421,10 +428,107 @@ fn thirty_days_without_a_mail_is_said_while_followed() {
         .fake
         .now
         .store(NOW + 31 * DAY + 3600, Ordering::SeqCst);
+    // A month on, with Mail asked and nothing there.
+    world.says_news();
+    until(|| (world.row(&ids[0])["quiet"] == true).then_some(()));
     let row = world.row(&ids[0]);
-    assert_eq!(row["quiet"], true);
     assert_eq!(row["line"], "No reply in 31 days");
     assert_eq!(row["stage"], "applied");
     world.follow(false);
     assert_eq!(world.row(&ids[0])["quiet"], false);
+}
+
+/// The id of the suggestion that waits on a job.
+fn waiting(world: &World, id: &str) -> Value {
+    world.job(id)["probable"]["mail"]["id"].clone()
+}
+
+#[test]
+fn every_mail_of_a_first_switch_on_arrives_page_by_page() {
+    let (world, ids) = World::following(&["backend"]);
+    let mails: Vec<Value> = (0..500)
+        .rev()
+        .map(|n| {
+            let later = 180 + i64::from(n) * 60;
+            with(told(n, "received", later), json!({"title": "backend"}))
+        })
+        .collect();
+    world.delivers(mails);
+    until(|| (world.job(&ids[0])["mails"].as_array().unwrap().len() == 500).then_some(()));
+    let asked = world.mailbox().asked.lock().unwrap();
+    let befores: Vec<&Value> = asked.iter().rev().take(6).map(|a| &a["before"]).collect();
+    // Six pages, the first with no end: each of the rest begins where the last one ended.
+    assert!(befores[5].is_null(), "{befores:?}");
+    assert!(befores[..5].iter().all(|b| b.is_i64()), "{befores:?}");
+}
+
+#[test]
+fn a_yes_to_a_mail_older_than_the_last_send_settles_nothing() {
+    let world = World::ready();
+    world.applied("frontend");
+    let unclear = world.unclear("backend");
+    world.enable_mail();
+    world.follow(true);
+    world.delivers(vec![told(1, "rejected", 3 * DAY)]);
+    let mail = waiting(&world, &unclear);
+    // Tried again, it is sent a second time, later than that mail. Mail tells of nothing more.
+    world.mailbox().mails.lock().unwrap().clear();
+    world.fake.now.store(NOW + 5 * DAY, Ordering::SeqCst);
+    world.attempt(|_: &Brief, desk: &dyn Desk, _: &Halt| {
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+    });
+    world.act("try_again", json!({ "id": unclear }));
+    assert_eq!(world.stop_of(&unclear), "unclear");
+    // What waited on the first send is gone.
+    assert_eq!(world.row(&unclear)["probable"], false);
+    assert!(world.try_act("mail_yes", json!({ "id": mail })).is_err());
+    // Named for it anyway, it is kept and settles nothing.
+    world.act("mail_other", json!({"id": mail, "job": unclear}));
+    let job = world.job(&unclear);
+    assert_eq!(job["row"]["state"], "stopped");
+    assert_eq!(job["row"]["heard"], Value::Null);
+    assert_eq!(job["mails"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn what_a_mail_settled_is_taken_back_also_after_mail_read_it_again() {
+    let world = World::ready();
+    let id = world.unclear("backend");
+    world.enable_mail();
+    world.follow(true);
+    world.delivers(vec![told(1, "received", 120)]);
+    assert_eq!(world.row(&id)["state"], "applied");
+    let read_again = with(
+        told(1, "received", 120),
+        json!({"sentence": "Your application is with us."}),
+    );
+    world.delivers(vec![read_again]);
+    let mail = world.job(&id)["mails"][0]["id"].clone();
+    let outcome = world.act("mail_other", json!({"id": mail, "job": null}));
+    assert_eq!(world.row(&id)["state"], "stopped");
+    assert_eq!(world.row(&id)["stop"], "unclear");
+    world
+        .call("undo", json!({"undo": outcome["undo"]}))
+        .unwrap();
+    assert_eq!(world.row(&id)["state"], "applied");
+}
+
+#[test]
+fn no_reply_is_said_only_while_mail_could_give_and_was_asked() {
+    let world = World::ready();
+    let id = world.applied("backend");
+    world.follow(true);
+    let later = NOW + 31 * DAY + 3600;
+    // Mail is off: nothing is known.
+    world.fake.now.store(later, Ordering::SeqCst);
+    assert_eq!(world.row(&id)["quiet"], false);
+    world.enable_mail();
+    world.delivers(Vec::new());
+    until(|| (world.row(&id)["quiet"] == true).then_some(()));
+    // The last answer grows old, and then Mail cannot give.
+    *world.mailbox().unready.lock().unwrap() = Some("Connect an account in Mail.".into());
+    world.says_news();
+    until(|| (world.row(&id)["quiet"] == false).then_some(()));
 }
