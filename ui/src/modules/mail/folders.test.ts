@@ -215,6 +215,13 @@ describe('managing folders', () => {
     await waitFor(() => expect(acts[0]?.input).toEqual({ name: 'Trips', about: '', ids: ['t1'] }));
   });
 
+  it('promises no sorting by the sentence without AI', async () => {
+    const { user, pane } = await settings('Folders', { on: true, noAi: true });
+    await user.click(await pane().findByRole('button', { name: 'Add folder' }));
+    await user.type(pane().getByRole('textbox', { name: 'Name' }), 'Trips');
+    await pane().findByText(/nothing is sorted by this sentence/, {}, { timeout: 3000 });
+  });
+
   it('says without any to show that new mail will be sorted by the sentence', async () => {
     const { user, pane } = await settings('Folders');
     await user.click(await pane().findByRole('button', { name: 'Add folder' }));

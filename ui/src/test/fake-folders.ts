@@ -179,7 +179,7 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
     }
     if (name === 'folder_preview') {
       const of = input.name ?? state.folders.find((f) => f.id === input.id)?.name ?? '';
-      return { ready: true, items: options.preview?.[of] ?? [] };
+      return { ready: true, items: options.preview?.[of] ?? [], noAi: !!options.noAi };
     }
     return undefined;
   }

@@ -17,7 +17,7 @@
   let invalid = $state(false);
   let field = $state<HTMLInputElement>();
   /** What would move, and for which words. */
-  let found = $state.raw<{ key: string; items: MailItem[] } | null>(null);
+  let found = $state.raw<{ key: string; items: MailItem[]; noAi?: boolean } | null>(null);
   let looking = $state(false);
   let left = $state<Record<string, boolean>>({});
   const once = guard();
@@ -38,7 +38,7 @@
         timer = setTimeout(() => void look(asked), 1000);
         return;
       }
-      found = { key: asked, items: got.items };
+      found = { key: asked, items: got.items, noAi: got.noAi };
     } catch {
       found = { key: asked, items: [] };
     }
@@ -87,6 +87,7 @@
   {:else}
     <p class="sub" role="status">
       {#if looking}Looking for mail that would move
+      {:else if name.trim() && found?.noAi}AI is off, so nothing is sorted by this sentence. Move mail in yourself.
       {:else if name.trim()}No mail to move now. New mail will be sorted by this sentence.
       {:else}The mails that would move appear here before anything does.{/if}
     </p>
