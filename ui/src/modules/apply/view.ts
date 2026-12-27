@@ -61,16 +61,14 @@ export function listInput(v: ApplyView): ApplyListInput {
   };
 }
 
-const EMPTY_FILTER = (column: ApplyColumn): ApplyColumnFilter => ({
-  column,
-  values: [],
-  from: null,
-  to: null,
-  text: null,
-});
+/** One column's filter with nothing left out, whether or not it narrows anything. */
+export function filterOf(filters: ApplyColumnFilter[], column: ApplyColumn) {
+  const found = filters.find((f) => f.column === column);
+  return { from: null, to: null, text: null, ...found, column, values: found?.values ?? [] };
+}
 
-export const filterOf = (filters: ApplyColumnFilter[], column: ApplyColumn) =>
-  filters.find((f) => f.column === column) ?? EMPTY_FILTER(column);
+export const isFiltered = (filters: ApplyColumnFilter[], column: ApplyColumn) =>
+  filters.some((f) => f.column === column);
 
 /** The filters with one column's changed; one that no longer narrows anything is dropped. */
 export function withFilter(
@@ -80,7 +78,7 @@ export function withFilter(
 ): ApplyColumnFilter[] {
   const next = { ...filterOf(filters, column), ...patch };
   const rest = filters.filter((f) => f.column !== column);
-  const on = next.values.length || next.from || next.to || next.text;
+  const on = next.values?.length || next.from || next.to || next.text;
   return on ? [...rest, next] : rest;
 }
 

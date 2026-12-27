@@ -8,30 +8,29 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use rusqlite::Connection;
 use talaria_core::AppError;
 
 use crate::codes::{self, Mails, Outcome, Patience};
+use crate::drawing;
+use crate::live;
 use crate::logins::{Saved, Signup, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
-use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Seen};
+use crate::reach::{Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen};
 use crate::resumes::Made;
 use crate::run::Run;
-use crate::store::{self, Answer, Asked, Event, Job, Page};
-use crate::types::{ApplyBasis, ApplyConflict, ApplyLimits, ApplyMissing, ApplyState, ApplyStop};
+use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
+use crate::types::{
+    ApplyBasis, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing, ApplyState,
+    ApplyStop,
+};
 
 const HOUR: i64 = 3600;
 const DAY: i64 = 24 * HOUR;
 
-/// A one-pixel WebP, standing for a picture of a page.
-const PICTURE: &str = "UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=";
-
-fn picture() -> Vec<u8> {
-    STANDARD.decode(PICTURE).unwrap_or_default()
-}
+/// What a sent application's last page says.
+const SENT: &str = "Thank you for applying. Your application has been received.";
 
 /// The text of an invented resume: what follows the header line.
 pub(crate) fn read_pdf(path: &Path) -> Result<String, String> {
@@ -134,16 +133,142 @@ impl Invented {
         !halt.halted()
     }
 
-    fn page(brief: &Brief, desk: &dyn Desk, title: &str, text: &str) -> Result<u32, AppError> {
-        desk.step(title, false);
-        desk.seen(Seen {
+    fn page(
+        brief: &Brief,
+        desk: &dyn Desk,
+        title: &str,
+        text: &str,
+        filled: u32,
+    ) -> Result<u32, AppError> {
+        let number = desk.seen(Seen {
             address: brief.link.clone(),
             title: title.into(),
             text: text.into(),
-            picture: picture(),
+            picture: drawing::page(u32::try_from(title.len()).unwrap_or_default(), filled, false),
             ..Seen::default()
-        })
+        })?;
+        did(desk, ApplyDoingKind::Read, title, &[], None);
+        Ok(number)
     }
+
+    /// The slow job, played out over about 40 seconds with a picture after each thing it does.
+    fn play(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<(), AppError> {
+        use ApplyDoingKind as K;
+        let shot = |kind, filled| Some(drawing::page(kind, filled, false));
+        let says = |words| did(desk, K::Words, words, &[], None);
+        let form = |title: &str, kind| {
+            desk.seen(Seen {
+                address: brief.link.clone(),
+                title: title.into(),
+                text: title.into(),
+                picture: drawing::page(kind, 0, false),
+                ..Seen::default()
+            })
+        };
+        says("I'll read the posting first.");
+        let posting = form("Reading the posting", 0)?;
+        if !self.wait(halt, 2) {
+            return Ok(());
+        }
+        did(desk, K::Read, "Read the posting", &[], shot(0, 1));
+        if !self.wait(halt, 2) {
+            return Ok(());
+        }
+        desk.click(posting, "Apply now", false)?;
+        did(desk, K::Clicked, "Clicked Apply now", &[], None);
+        let details = form("Your details", 1)?;
+        says("The form starts with your details.");
+        for (filled, text, given) in [
+            (1, "Filled Full name", [("Full name", "Sam Rivers")]),
+            (2, "Filled Email", [("Email", "sam@example.com")]),
+            (3, "Filled Phone", [("Phone", "+91 90000 00000")]),
+        ] {
+            if !self.wait(halt, 2) {
+                return Ok(());
+            }
+            did(desk, K::Filled, text, &given, shot(1, filled));
+        }
+        if !self.wait(halt, 3) {
+            return Ok(());
+        }
+        did(desk, K::Uploaded, "Uploaded your resume", &[], shot(1, 4));
+        desk.answer(
+            details,
+            vec![
+                ask("Full name", Some("Sam Rivers"), ApplyBasis::Stated, None),
+                ask("Email", Some("sam@example.com"), ApplyBasis::Stated, None),
+            ],
+        )?;
+        desk.click(details, "Next", false)?;
+        did(desk, K::Clicked, "Clicked Next", &[], None);
+        let more = form("A few questions", 2)?;
+        says("A few questions about your work follow.");
+        if !self.wait(halt, 3) {
+            return Ok(());
+        }
+        let notice = [("Notice period", "30 days")];
+        did(desk, K::Filled, "Filled Notice period", &notice, shot(2, 2));
+        desk.answer(
+            more,
+            vec![ask("Notice period", Some("30 days"), ApplyBasis::Stated, None)],
+        )?;
+        if !self.wait(halt, 3) {
+            return Ok(());
+        }
+        let country = [("Country", "India")];
+        did(desk, K::Filled, "Chose India", &country, shot(2, 4));
+        if !self.wait(halt, 3) {
+            return Ok(());
+        }
+        says("Everything required is filled, so I am sending it.");
+        if !self.wait(halt, 3) {
+            return Ok(());
+        }
+        desk.spent(0.21);
+        if desk.click(more, "Submit application", true)? != Gate::Go {
+            let kind = if brief.review && !brief.approved {
+                ApplyStop::Review
+            } else {
+                ApplyStop::Questions
+            };
+            desk.end(Claim::Stopped(kind, String::new()))?;
+            return Ok(());
+        }
+        let pressed = Some(drawing::page(2, 4, true));
+        did(desk, K::Sent, "Pressed Submit application", &[], pressed);
+        if !self.wait(halt, 2) {
+            return Ok(());
+        }
+        Self::page(brief, desk, "Sent", SENT, 0)?;
+        desk.end(Claim::Applied(SENT.into()))?;
+        Ok(())
+    }
+}
+
+/// Tells the desk one thing that was done or said.
+fn did(
+    desk: &dyn Desk,
+    kind: ApplyDoingKind,
+    text: &str,
+    given: &[(&str, &str)],
+    picture: Option<Vec<u8>>,
+) {
+    desk.doing(Doing {
+        kind,
+        text: text.into(),
+        given: gave(given),
+        picture,
+    });
+}
+
+fn gave(given: &[(&str, &str)]) -> Vec<ApplyGave> {
+    given
+        .iter()
+        .map(|(question, value)| ApplyGave {
+            question: (*question).into(),
+            value: (*value).into(),
+        })
+        .collect()
 }
 
 fn ask(question: &str, value: Option<&str>, basis: ApplyBasis, reason: Option<&str>) -> Proposed {
@@ -198,15 +323,17 @@ impl Reach for Invented {
 
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
         let link = brief.link.to_lowercase();
-        // The slow one takes about a minute.
-        let times = if link.contains("slow") { 10 } else { 1 };
         let desk = desk.as_ref();
-        Self::page(brief, desk, "Reading the posting", &brief.description)?;
+        if link.contains("slow") {
+            return self.play(brief, desk, halt);
+        }
+        let times = 1;
+        Self::page(brief, desk, "Reading the posting", &brief.description, 0)?;
         if !self.wait(halt, times) {
             return Ok(());
         }
         desk.click(1, "Apply now", false)?;
-        let form = Self::page(brief, desk, "Filling your details", "Your details")?;
+        let form = Self::page(brief, desk, "Filling your details", "Your details", 2)?;
         desk.answer(
             form,
             vec![
@@ -230,6 +357,7 @@ impl Reach for Invented {
                 desk,
                 "Waiting for a code",
                 "Enter the code we sent you",
+                0,
             )?;
             let patience = Patience {
                 total: self.step * 2,
@@ -242,7 +370,7 @@ impl Reach for Invented {
             }
             match found {
                 Outcome::Given(_) => {
-                    desk.step("Got a code from Mail.", false);
+                    did(desk, ApplyDoingKind::Mail, "Got a code from Mail", &[], None);
                     desk.click(page, "Verify", false)?;
                 }
                 other => {
@@ -254,7 +382,7 @@ impl Reach for Invented {
                 }
             }
         }
-        let more = Self::page(brief, desk, "Answering questions", "A few questions")?;
+        let more = Self::page(brief, desk, "Answering questions", "A few questions", 3)?;
         let mut proposed = vec![
             ask("Notice period", Some("30 days"), ApplyBasis::Stated, None),
             ask(
@@ -283,9 +411,8 @@ impl Reach for Invented {
                 if !self.wait(halt, times) {
                     return Ok(());
                 }
-                let words = "Thank you for applying. Your application has been received.";
-                Self::page(brief, desk, "Sent", words)?;
-                desk.end(Claim::Applied(words.into()))?;
+                Self::page(brief, desk, "Sent", SENT, 0)?;
+                desk.end(Claim::Applied(SENT.into()))?;
             }
             Gate::Refused(_) => {
                 let kind = if brief.review && !brief.approved {
@@ -457,106 +584,302 @@ fn samples() -> Vec<Sample> {
         sample("Saltmarsh", "Software Engineer", Queued, None, 3 * 60),
         sample("Copperline", "Product Engineer", Queued, None, 2 * 60),
     ]
+    .into_iter()
+    .chain(older())
+    .collect()
+}
+
+/// The weeks before, and what waits to be started.
+fn older() -> Vec<Sample> {
+    use ApplyState::{Applied, Ready, Stopped};
+    use ApplyStop as S;
+    let mut more = vec![
+        // The two whose postings were not read yet.
+        sample("", "linkedin.example/jobs/view/4412908", Ready, None, 40 * 60),
+        sample("", "boards.example.com/fourthcoffee/roles/7310", Ready, None, 30 * 60),
+        sample("Kitewell", "Frontend Engineer", Ready, None, 4 * HOUR),
+    ];
+    for (company, title, days) in [
+        ("Bluefern", "Web Engineer", 1),
+        ("Ostrander", "Software Engineer", 1),
+        ("Marlow Bay", "Full Stack Engineer", 2),
+        ("Sundial", "Frontend Engineer", 2),
+        ("Maplewood", "Platform Engineer", 4),
+        ("Pellucid", "Backend Engineer", 6),
+        ("Ferry Street", "Software Engineer", 6),
+        ("Alderpine", "Product Engineer", 7),
+        ("Maplewood", "Data Engineer", 7),
+        ("Tidewater", "UI Engineer", 8),
+        ("Greyhollow", "Web Developer", 8),
+        ("Sparrowgate", "Software Engineer", 9),
+        ("Bluefern", "Backend Engineer", 11),
+        ("Ninebark", "Frontend Developer", 12),
+        ("Wrenfield", "Software Engineer", 13),
+        ("Maplewood", "Mobile Engineer", 13),
+        ("Ashgrove", "Full Stack Developer", 14),
+        ("Foxglove", "Product Engineer", 15),
+        ("Holloway Labs", "Software Engineer", 15),
+        ("Birchline", "Backend Engineer", 16),
+        ("Cinderpath", "Platform Engineer", 18),
+        ("Dovetail Works", "Frontend Engineer", 19),
+        ("Elmstead", "Software Engineer", 19),
+        ("Quarrybank", "Web Engineer", 20),
+        ("Ravenmoor", "Data Engineer", 20),
+        ("Sablecove", "UI Engineer", 20),
+    ] {
+        let ago = days * DAY + i64::try_from(title.len()).unwrap_or_default() * 600;
+        more.push(sample(company, title, Applied, None, ago));
+    }
+    for (company, title, stop, days) in [
+        ("Thornbury", "Software Engineer", S::Closed, 2),
+        ("Umberfield", "Senior Engineer", S::NotEligible, 6),
+        ("Vellum", "Web Developer", S::NotApplying, 9),
+        ("Wexmoor", "Backend Engineer", S::Closed, 11),
+        ("Yarrow", "Staff Engineer", S::NotEligible, 12),
+        ("Zephyr Row", "Product Engineer", S::NotApplying, 14),
+        ("Amberlin", "Frontend Engineer", S::Closed, 17),
+        ("Brackenfold", "Software Engineer", S::NotApplying, 18),
+    ] {
+        more.push(sample(company, title, Stopped, Some(stop), days * DAY + HOUR));
+    }
+    more
 }
 
 /// The questions two jobs share.
 const SHARED: &str = "Are you willing to work from the office three days a week?";
 
-fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
-    let add = |event: Event| store::add(db, job.id, at, &event).map(drop);
-    add(Event::Attempt)?;
-    let step = |text: &str, trouble: bool| {
-        add(Event::Step {
-            text: text.into(),
-            trouble,
-        })
-    };
-    for (number, title, text) in [
-        (1, "Reading the posting", "The posting."),
-        (2, "Filling your details", "Your details"),
-    ] {
-        store::save_picture(db, job.id, number, &picture())?;
-        step(title, false)?;
-        add(Event::Page(Page {
-            number,
-            title: title.into(),
-            address: job.link.clone(),
-            text: text.into(),
-            picture: true,
-            fields: 0,
-            buttons: Vec::new(),
-            sign_in: false,
-        }))?;
+/// The job that took two goes: the first had a question, the second sent it.
+const TWICE: &str = "Bluefern";
+
+/// Writes one attempt's events, each at its moment.
+struct Writer<'a> {
+    db: &'a Connection,
+    job: &'a Job,
+    /// The number of the last page, over every attempt.
+    page: u32,
+}
+
+impl Writer<'_> {
+    fn add(&self, at: i64, event: &Event) -> rusqlite::Result<()> {
+        store::add(self.db, self.job.id, at, event).map(drop)
     }
-    for (question, value, basis, reason) in [
-        ("Full name", "Sam Rivers", ApplyBasis::Stated, None),
-        (
-            "Years of experience",
-            "1",
-            ApplyBasis::WorkedOut,
-            Some("From \"Experience\" in your profile"),
-        ),
-        (
+
+    fn did(
+        &self,
+        at: i64,
+        kind: ApplyDoingKind,
+        text: &str,
+        given: &[(&str, &str)],
+    ) -> rusqlite::Result<()> {
+        self.add(
+            at,
+            &Event::Doing {
+                kind,
+                text: text.into(),
+                given: gave(given),
+            },
+        )
+    }
+
+    fn page(&mut self, at: i64, title: &str, text: &str) -> rusqlite::Result<()> {
+        self.page += 1;
+        let kind = u32::try_from(title.len()).unwrap_or_default();
+        store::save_picture(self.db, self.job.id, self.page, &drawing::page(kind, 0, false))?;
+        self.add(
+            at,
+            &Event::Page(Page {
+                number: self.page,
+                title: title.into(),
+                address: self.job.link.clone(),
+                text: text.into(),
+                picture: true,
+                fields: 0,
+                buttons: Vec::new(),
+                sign_in: false,
+            }),
+        )
+    }
+
+    /// A new attempt, up to the posting read.
+    fn reading(&mut self, from: i64) -> rusqlite::Result<()> {
+        self.add(from, &Event::Attempt)?;
+        self.page(from + 4, "Reading the posting", "The posting.")?;
+        self.did(from + 9, ApplyDoingKind::Read, "Read the posting", &[])
+    }
+
+    fn answer(&self, at: i64, question: &str, value: &str, basis: ApplyBasis) -> rusqlite::Result<()> {
+        let reason = match basis {
+            ApplyBasis::Stated | ApplyBasis::You => None,
+            ApplyBasis::WorkedOut => Some("From \"Experience\" in your profile"),
+            ApplyBasis::Supported => Some("Your resume says so"),
+            ApplyBasis::Default => Some("A sensible default"),
+        };
+        self.add(
+            at,
+            &Event::Answer(Answer {
+                page: self.page,
+                question: question.into(),
+                value: value.into(),
+                basis,
+                reason: reason.map(Into::into),
+                consent: false,
+            }),
+        )
+    }
+
+    /// The form's first page, filled.
+    fn filling(&mut self, from: i64) -> rusqlite::Result<()> {
+        self.page(from + 14, "Filling your details", "Your details")?;
+        self.did(
+            from + 22,
+            ApplyDoingKind::Filled,
+            "Filled Full name and 3 more",
+            &[("Full name", "Sam Rivers"), ("Notice period", "30 days")],
+        )?;
+        self.answer(from + 22, "Full name", "Sam Rivers", ApplyBasis::Stated)?;
+        self.answer(from + 23, "Notice period", "30 days", ApplyBasis::Stated)?;
+        self.answer(from + 24, "Years of experience", "1", ApplyBasis::WorkedOut)?;
+        self.answer(
+            from + 25,
             "Which frontend framework do you know best?",
             "React",
             ApplyBasis::Supported,
-            Some("Your resume says so"),
-        ),
-        (
+        )?;
+        self.answer(
+            from + 26,
             "Where did you hear about us?",
             "Company careers page",
             ApplyBasis::Default,
-            Some("A sensible default"),
-        ),
-    ] {
-        add(Event::Answer(Answer {
-            page: 2,
-            question: question.into(),
-            value: value.into(),
-            basis,
-            reason: reason.map(Into::into),
-            consent: false,
-        }))?;
+        )?;
+        self.add(
+            from + 27,
+            &Event::Answer(Answer {
+                page: self.page,
+                question: "I agree to the privacy notice".into(),
+                value: "Ticked".into(),
+                basis: ApplyBasis::Default,
+                reason: Some("The form requires it".into()),
+                consent: true,
+            }),
+        )?;
+        self.did(from + 30, ApplyDoingKind::Uploaded, "Uploaded your resume", &[])?;
+        let after = drawing::page(1, 4, false);
+        store::save_picture_after(self.db, self.job.id, self.page, &after)
     }
-    add(Event::Answer(Answer {
-        page: 2,
-        question: "I agree to the privacy notice".into(),
-        value: "Ticked".into(),
-        basis: ApplyBasis::Default,
-        reason: Some("The form requires it".into()),
-        consent: true,
-    }))?;
-    let asked = |question: &str, options: &[&str]| {
-        add(Event::Asked(Asked {
-            page: 2,
-            question: question.into(),
-            options: options.iter().map(|o| (*o).into()).collect(),
-            many: false,
-            suggested: None,
-        }))
-    };
+
+    fn asked(&self, at: i64, question: &str, options: &[&str]) -> rusqlite::Result<()> {
+        self.add(
+            at,
+            &Event::Asked(Asked {
+                page: self.page,
+                question: question.into(),
+                options: options.iter().map(|o| (*o).into()).collect(),
+                many: false,
+                suggested: None,
+            }),
+        )
+    }
+
+    fn sending(&mut self, from: i64) -> rusqlite::Result<()> {
+        self.add(from, &Event::Click("Submit application".into()))?;
+        self.page(from + 6, "Sent", SENT)
+    }
+
+    /// An attempt that ended before this one did.
+    fn ended(
+        &self,
+        at: i64,
+        state: ApplyState,
+        stop: Option<ApplyStop>,
+        line: &str,
+        seconds: u32,
+    ) -> rusqlite::Result<()> {
+        self.add(
+            at,
+            &Event::Ended(Ended {
+                state,
+                stop,
+                line: line.into(),
+                by_user: false,
+                seconds,
+            }),
+        )
+    }
+}
+
+/// How long the invented attempt at a job took.
+fn took(job: &Job) -> i64 {
+    90 + job.id * 17 % 110
+}
+
+/// What happened to a job that was tried: its attempts, the last ending at `at`.
+fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
+    use ApplyStop as S;
+    let mut w = Writer { db, job, page: 0 };
+    let seconds = took(job);
+    let from = at - seconds;
+    let again = from - 20 * 60;
+    // The goes before the last one.
     match job.stop {
-        Some(ApplyStop::Questions) => {
-            asked(SHARED, &["Yes", "No"])?;
+        Some(S::Stuck) => {
+            w.reading(again)?;
+            w.filling(again)?;
+            let line = "Stuck at Filling your details: the Next button does nothing";
+            w.ended(again + 140, ApplyState::Queued, None, line, 140)?;
+        }
+        Some(S::Trouble) => {
+            w.reading(again)?;
+            let line = "The posting's page stayed blank";
+            w.ended(again + 70, ApplyState::Queued, None, line, 70)?;
+        }
+        None if job.company == TWICE && job.state == ApplyState::Applied => {
+            w.reading(again)?;
+            w.filling(again)?;
+            w.asked(again + 40, SHARED, &["Yes", "No"])?;
+            let line = format!("Asks: “{SHARED}”");
+            w.ended(again + 60, ApplyState::Stopped, Some(S::Questions), &line, 60)?;
+            w.answer(again + 600, SHARED, "Yes", ApplyBasis::You)?;
+            let message = Event::Message {
+                you: true,
+                text: "Send it with the Product engineering resume.".into(),
+            };
+            w.add(again + 610, &message)?;
+        }
+        _ => {}
+    }
+    w.reading(from)?;
+    let dollars = 0.08 + f64::from(u8::try_from(job.id % 9).unwrap_or_default()) * 0.03;
+    w.add(from + 10, &Event::Spent(dollars))?;
+    let over = job.state == ApplyState::Stopped && !job.waits() || job.stop == Some(S::Trouble);
+    if !over {
+        w.filling(from)?;
+    }
+    match job.stop {
+        Some(S::Questions) => {
+            w.asked(from + 34, SHARED, &["Yes", "No"])?;
             if job.company == "Kettle and Kin" {
-                asked("Why are you a fit for this role?", &[])?;
-                asked("Have you worked at Kettle and Kin before?", &["Yes", "No"])?;
+                w.asked(from + 35, "Why are you a fit for this role?", &[])?;
+                let before = "Have you worked at Kettle and Kin before?";
+                w.asked(from + 36, before, &["Yes", "No"])?;
             }
         }
-        Some(ApplyStop::Stuck) => {
-            step("The Next button does nothing", true)?;
-            step("Tried the keyboard instead, with the same result", true)?;
+        Some(S::Stuck) => {
+            w.did(from + 40, ApplyDoingKind::Trouble, "The Next button does nothing", &[])?;
+            let tried = "Tried the keyboard instead, with the same result";
+            w.did(from + 55, ApplyDoingKind::Trouble, tried, &[])?;
         }
-        Some(ApplyStop::Unclear) => {
-            add(Event::Click("Submit application".into()))?;
-            step("The page went blank after the last click", true)?;
+        Some(S::Unclear) => {
+            w.add(from + 40, &Event::Click("Submit application".into()))?;
+            let blank = "The page went blank after the last click";
+            w.did(from + 52, ApplyDoingKind::Trouble, blank, &[])?;
         }
         _ => {}
     }
     if job.state == ApplyState::Applied {
-        add(Event::Click("Submit application".into()))?;
+        w.sending(from + 40)?;
     }
-    Ok(())
+    // The job as it stands says how the last one ended.
+    live::end(db, job, None, at, job.again)
 }
 
 fn sign_ins(run: &Run) -> Result<(), AppError> {
@@ -581,6 +904,19 @@ fn sign_ins(run: &Run) -> Result<(), AppError> {
         }
         Ok(())
     })
+}
+
+/// What a stop says beyond its kind.
+fn sample_why(stop: Option<ApplyStop>) -> &'static str {
+    use ApplyStop as S;
+    match stop {
+        Some(S::Captcha) => "A check at “Filling your details”: pick every picture with a bus",
+        Some(S::Stuck) => "Stuck at Filling your details: the Next button does nothing",
+        Some(S::Trouble) => "The posting's page stayed blank",
+        Some(S::Closed) => "“This position is closed”",
+        Some(S::AlreadyApplied) => "“You have already applied to this job”",
+        _ => "",
+    }
 }
 
 /// Gives the job a tailored resume, as if Resume had handed it over.
@@ -637,21 +973,30 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             let queued = sample.state == ApplyState::Queued;
             let stop = sample.stop;
             stops += i64::from(stop.is_some());
+            // One without a company is a link whose posting was not read yet.
+            let unread = sample.company.is_empty();
+            let again = sample.company == "Kitewell";
+            let link = if unread {
+                format!("https://www.{}", sample.title)
+            } else {
+                link
+            };
+            let tried = applied || again || stop.is_some_and(|s| s != ApplyStop::Pick);
             let mut job = Job {
                 mark: crate::store::mark(),
                 id: 0,
                 address: posting::address(&link),
                 link,
                 number: None,
-                title: sample.title.into(),
+                title: if unread { "" } else { sample.title }.into(),
                 company: sample.company.into(),
-                place: "Pune, India".into(),
+                place: if unread { "" } else { "Pune, India" }.into(),
                 state: sample.state,
                 stop,
                 added: at - HOUR,
                 at,
                 applied: applied.then_some(at),
-                review: stop == Some(ApplyStop::Review),
+                review: stop == Some(ApplyStop::Review) || sample.title.ends_with("7310"),
                 approved: false,
                 anyway: false,
                 picked: false,
@@ -664,31 +1009,50 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 unmade: None,
                 rule: (stop == Some(ApplyStop::NotEligible))
                     .then(|| "You have at least 8 years of experience.".into()),
-                confirmation: applied.then(|| "Your application has been received.".into()),
-                read: true,
+                confirmation: applied.then(|| {
+                    if sample.company == "Fieldnote" {
+                        "Your application has been received. Reference FN-48213".into()
+                    } else {
+                        "Your application has been received.".into()
+                    }
+                }),
+                read: !unread,
                 fresh: stop == Some(ApplyStop::Stuck),
-                attempt: u32::from(!queued),
+                attempt: match stop {
+                    Some(ApplyStop::Stuck | ApplyStop::Trouble) => 2,
+                    None if sample.company == TWICE && applied => 2,
+                    _ => u32::from(tried),
+                },
                 faults: 0,
                 page_open: false,
                 stopped: stops,
-                why: String::new(),
+                why: sample_why(stop).into(),
                 told: Vec::new(),
                 before: Vec::new(),
+                order: 0,
+                again,
+                company_set: false,
+                pay: (!unread && !queued && sample.title.len() % 3 == 0)
+                    .then(|| "12 to 16 LPA".into()),
+                experience: (!unread && !queued && sample.title.len() % 2 == 0)
+                    .then(|| "1 to 3 years".into()),
+                fit: None,
+                sum: Sum::default(),
             };
             store::insert(db, &mut job)?;
             let rule = job.rule.clone().unwrap_or_default();
-            let description = format!(
-                "{} is hiring a {} in Pune. {rule}",
-                sample.company, sample.title
-            );
-            store::set_description(db, job.id, &description)?;
+            if !unread {
+                let description = format!(
+                    "{} is hiring a {} in Pune. You will work with Go and PostgreSQL. {rule}",
+                    sample.company, sample.title
+                );
+                store::set_description(db, job.id, &description)?;
+            }
             // The one up for review goes with a resume Resume made for it.
             if stop == Some(ApplyStop::Review) {
                 tailored(db, &made, &mut job)?;
             }
-            let filled = applied
-                || job.waits() && !matches!(stop, Some(ApplyStop::Pick | ApplyStop::Trouble));
-            if filled {
+            if tried {
                 history(db, &job, at)?;
             }
         }

@@ -13,10 +13,12 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{AppError, Change, ItemRef};
 
+use crate::list;
 use crate::logins::{Saved, Signup, Vault, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
 use crate::run::{self, Memory, Run};
+use crate::steer;
 use crate::store::{self, Answer, Event, Job};
 use crate::types::{
     ApplyAddInput, ApplyAnswerInput, ApplyBasis, ApplyConflict, ApplyFactInput, ApplyIdInput,
@@ -30,7 +32,7 @@ const PDF_LIMIT: usize = 10 * 1024 * 1024;
 
 /// What can be taken back, as `apply.db` keeps it.
 #[derive(Serialize, Deserialize)]
-enum Undo {
+pub(crate) enum Undo {
     Job {
         id: i64,
         before: Box<Job>,
@@ -44,9 +46,13 @@ enum Undo {
         /// The sign-ins before are in `logins.json`.
         sheet: bool,
     },
+    /// The places the jobs of a stage had, as `(job, place)`.
+    Order { was: Vec<(i64, i64)> },
+    /// A job's options as they were.
+    Options { id: i64, before: Box<Job> },
 }
 
-fn change(message: impl Into<String>, title: &str, detail: impl Into<String>) -> Change {
+pub(crate) fn change(message: impl Into<String>, title: &str, detail: impl Into<String>) -> Change {
     Change {
         message: message.into(),
         undo: None,
@@ -56,7 +62,7 @@ fn change(message: impl Into<String>, title: &str, detail: impl Into<String>) ->
     }
 }
 
-fn about(message: impl Into<String>, title: &str, job: &Job) -> Change {
+pub(crate) fn about(message: impl Into<String>, title: &str, job: &Job) -> Change {
     Change {
         item: Some(ItemRef::new("apply", &job.key())),
         ..change(message, title, job.about())
@@ -64,7 +70,7 @@ fn about(message: impl Into<String>, title: &str, job: &Job) -> Change {
 }
 
 /// "1 job", "3 jobs".
-fn counted(n: usize, what: &str) -> String {
+pub(crate) fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
@@ -86,6 +92,11 @@ fn said(text: &str, empty: &str) -> Result<String, AppError> {
 pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
     let changed = match name {
         "add" => add(run, read(value)?),
+        "start" => steer::start(run, &read(value)?),
+        "reorder" => steer::reorder(run, &read(value)?),
+        "change" => steer::options(run, read(value)?),
+        "stop" => steer::stop(run, &read::<ApplyIdInput>(value)?.id),
+        "company_save" => steer::company_save(run, &read(value)?),
         "answer" => answer(run, read(value)?),
         "tell" => tell(run, read(value)?),
         "try_again" => try_again(run, &read::<ApplyIdInput>(value)?.id),
@@ -128,7 +139,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
 }
 
 /// A queue that waits out a fault is tried again now.
-fn try_at_once(memory: &mut Memory) {
+pub(crate) fn try_at_once(memory: &mut Memory) {
     if let Some(hold) = &mut memory.hold {
         hold.until = 0;
     }
@@ -144,7 +155,11 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         title: String::new(),
         company: String::new(),
         place: String::new(),
-        state: ApplyState::Queued,
+        state: if input.start {
+            ApplyState::Queued
+        } else {
+            ApplyState::Ready
+        },
         stop: None,
         added: now,
         at: now,
@@ -172,6 +187,13 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         why: String::new(),
         told: Vec::new(),
         before: Vec::new(),
+        order: 0,
+        again: false,
+        company_set: false,
+        pay: None,
+        experience: None,
+        fit: None,
+        sum: store::Sum::default(),
     }
 }
 
@@ -194,35 +216,17 @@ fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
     let (added, already) = run.with(|db, memory| {
         let mut added = Vec::new();
         let mut already = Vec::new();
+        let mut all = store::all_jobs(db)?;
         for link in links {
             let address = posting::address(&link);
-            let new = posting::Id {
-                address: &address,
-                ..posting::Id::default()
-            };
-            let mut here = None;
-            for job in store::all_jobs(db)? {
-                let old = posting::Id {
-                    address: &job.address,
-                    title: &job.title,
-                    ..posting::Id::default()
-                };
-                // A removed job that was sent is still never sent again.
-                if posting::same(&new, &old)
-                    && (!job.removed
-                        || job.applied.is_some()
-                        || store::record(db, job.id, &job.company)?.clicked)
-                {
-                    here = Some(job);
-                    break;
-                }
-            }
-            if let Some(job) = here {
+            if let Some(job) = list::here(&all, &address) {
                 already.push(job.about());
                 continue;
             }
             let mut job = new_job(link, address, &input, now);
+            job.order = store::next_order(db)?;
             store::insert(db, &mut job)?;
+            all.push(job.clone());
             added.push(job);
         }
         for job in &added {
@@ -247,6 +251,12 @@ fn add(run: &Run, input: ApplyAddInput) -> Result<Change, AppError> {
     }
     let jobs = counted(added.len(), "job");
     let mut message = format!("Added {jobs}.");
+    if !input.start {
+        message.push_str(match added.len() {
+            1 => " It waits in Ready.",
+            _ => " They wait in Ready.",
+        });
+    }
     // Writing to a String cannot fail.
     let _ = match already.as_slice() {
         [] => Ok(()),
@@ -383,6 +393,11 @@ fn answer(run: &Run, input: ApplyAnswerInput) -> Result<Change, AppError> {
     Ok(change(message, "Answered", detail))
 }
 
+/// Stopped, by itself or by the user.
+fn stopped(job: &Job) -> bool {
+    job.state == ApplyState::Stopped || job.state == ApplyState::Ready && job.again
+}
+
 /// Does something to a job that is stopped, and queues it.
 fn queue_again(
     run: &Run,
@@ -391,7 +406,7 @@ fn queue_again(
     set: impl FnOnce(&Connection, &mut Job) -> rusqlite::Result<()>,
 ) -> Result<Job, AppError> {
     let mut job = views::one(run, id)?;
-    if job.state != ApplyState::Stopped {
+    if !stopped(&job) {
         return Err(AppError::validation("That job is not stopped."));
     }
     if let Some(reason) = check(&job) {
@@ -402,6 +417,7 @@ fn queue_again(
         set(db, &mut job)?;
         job.state = ApplyState::Queued;
         job.stop = None;
+        job.again = false;
         job.why = String::new();
         job.at = now;
         store::save(db, &job)
@@ -430,17 +446,25 @@ fn clicked(run: &Run, id: &str) -> Result<bool, AppError> {
     run.db(|db| Ok(store::record(db, job.id, &job.company)?.clicked))
 }
 
+/// Keeps what the user told a job among its messages.
+fn said_to(db: &Connection, job: &Job, text: String, now: i64) -> rusqlite::Result<()> {
+    store::add(db, job.id, now, &Event::Message { you: true, text }).map(drop)
+}
+
 fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
     let text = said(&input.text, "Say what should be done differently.")?;
     let now = run.now();
     // What may have been sent is never tried again by being told something.
     if clicked(run, &input.id)? {
         let mut job = views::one(run, &input.id)?;
-        if job.state != ApplyState::Stopped {
+        if !stopped(&job) {
             return Err(AppError::validation("That job is not stopped."));
         }
-        job.told.push(text);
-        run.with(|db, memory| run::stop(db, memory, &mut job, ApplyStop::Unclear, now))?;
+        job.told.push(text.clone());
+        run.with(|db, memory| {
+            said_to(db, &job, text, now)?;
+            run::stop(db, memory, &mut job, ApplyStop::Unclear, now)
+        })?;
         return Ok(about(
             "Noted. It may have gone through already, so it is not tried again by itself: say it \
              went through, or choose Try again.",
@@ -453,6 +477,7 @@ fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
         &input.id,
         |_| None,
         |db, job| {
+            said_to(db, job, text.clone(), now)?;
             job.told.push(text);
             start_over(db, job, now)
         },
@@ -531,6 +556,7 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
             Ending::Applied => {
                 job.state = ApplyState::Applied;
                 job.stop = None;
+                job.again = false;
                 job.applied = Some(now);
                 job.why = String::new();
                 job.at = now;
@@ -538,6 +564,7 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
             Ending::NotApplying => {
                 job.state = ApplyState::Stopped;
                 job.stop = Some(ApplyStop::NotApplying);
+                job.again = false;
                 job.why = String::new();
                 job.at = now;
             }
@@ -567,11 +594,13 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
     })
 }
 
-fn halt(memory: &mut Memory, id: i64) {
+/// Halts the session of a job the user ends.
+pub(crate) fn halt(memory: &mut Memory, id: i64) {
     if let Some((running, halt)) = &memory.running
         && *running == id
     {
         halt.halt();
+        memory.live.by_user = true;
     }
 }
 
@@ -585,6 +614,8 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         .ok_or_else(late)?;
     let done = match undo {
         Undo::Job { id, before, after } => undo_job(run, id, *before, after)?,
+        Undo::Order { was } => undo_order(run, &was)?,
+        Undo::Options { id, before } => undo_options(run, id, &before)?,
         Undo::Profile {
             before,
             change: made,
@@ -611,6 +642,45 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     run.flush();
     run.ring();
     Ok(done)
+}
+
+/// Puts back the places of those that still wait.
+fn undo_order(run: &Run, was: &[(i64, i64)]) -> Result<Change, AppError> {
+    run.with(|db, _| {
+        for &(id, order) in was {
+            if let Some(mut job) = store::job(db, id)?
+                && matches!(job.state, ApplyState::Ready | ApplyState::Queued)
+            {
+                job.order = order;
+                store::save(db, &job)?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(change("Undone.", "Undone", "Reordered"))
+}
+
+fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
+    let now = run.now();
+    let undone = run.with(|db, _| {
+        let found = store::job(db, id)?.filter(|j| {
+            !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued)
+        });
+        let Some(mut job) = found else {
+            return Ok(None);
+        };
+        job.review = before.review;
+        job.tailor = before.tailor;
+        job.resume.clone_from(&before.resume);
+        job.made.clone_from(&before.made);
+        job.unmade.clone_from(&before.unmade);
+        job.approved = before.approved;
+        job.at = now;
+        store::save(db, &job)?;
+        Ok(Some(job))
+    })?;
+    let job = undone.ok_or_else(late)?;
+    Ok(about("Undone.", "Undone", &job))
 }
 
 fn undo_job(

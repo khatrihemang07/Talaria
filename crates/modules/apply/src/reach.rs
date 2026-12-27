@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use talaria_core::AppError;
 
-use crate::types::{ApplyBasis, ApplyStop};
+use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// Asks work to stop. Clones share one flag.
 #[derive(Debug, Clone, Default)]
@@ -72,6 +72,8 @@ pub(crate) struct Posting {
     pub description: String,
     /// The address the link led to.
     pub address: String,
+    /// What AI cost to read it, in dollars, where that was said.
+    pub usd: Option<f64>,
 }
 
 /// A page as it was read.
@@ -103,6 +105,18 @@ pub(crate) struct Proposed {
     pub reason: Option<String>,
     /// A box that was ticked because the page requires it.
     pub consent: bool,
+}
+
+/// One thing a session did, or one sentence of the agent's, as it happens.
+#[derive(Debug, Clone)]
+pub(crate) struct Doing {
+    pub kind: ApplyDoingKind,
+    /// Field labels, never values, such as "Filled First name, Email and 4 more".
+    pub text: String,
+    /// What was put in. Never a password or a code.
+    pub given: Vec<ApplyGave>,
+    /// The page as WebP afterwards; none when it was not looked at or shows a secret.
+    pub picture: Option<Vec<u8>>,
 }
 
 /// Whether a click may happen. A refusal says what to do instead.
@@ -160,6 +174,15 @@ pub(crate) trait Desk: Send + Sync {
     fn looked(&self);
     /// Something worth reading later. Never a password, a code or page text.
     fn step(&self, text: &str, trouble: bool);
+    /// What the session does or says, for whoever watches and for the record. Scrubbed as
+    /// [`Desk::step`] is.
+    fn doing(&self, what: Doing) {
+        let _ = what;
+    }
+    /// What AI cost for this attempt, in dollars. It may come after the attempt has ended.
+    fn spent(&self, usd: f64) {
+        let _ = usd;
+    }
     /// The saved sign-in for the page's address, if there is one.
     fn login(&self, address: &str) -> Option<Login>;
     /// Why Mail could not be asked for a code, as the line of a job that stops for one; `None`

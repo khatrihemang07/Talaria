@@ -6,7 +6,7 @@
   import type { ApplyData } from './adapter';
   import ColumnFilter from './ColumnFilter.svelte';
   import type { ApplyColumn } from './types';
-  import { COLUMNS, DEFAULT_VIEW, filterOf, viewOf } from './view';
+  import { COLUMNS, DEFAULT_VIEW, isFiltered, viewOf } from './view';
   import { GROUPS } from './words';
 
   let { host }: { host: PanelHost } = $props();
@@ -40,7 +40,7 @@
     </label>
     <div class="folds">
       {#each COLUMNS as c (c.id)}
-        {@const on = view.filters.includes(filterOf(view.filters, c.id))}
+        {@const on = isFiltered(view.filters, c.id)}
         <details ontoggle={(e) => (open = { ...open, [c.id]: e.currentTarget.open })}>
           <summary><span>{c.label}</span>{#if on}<span class="on">On</span>{/if}</summary>
           {#if open[c.id]}<ColumnFilter {host} column={c.id} />{/if}

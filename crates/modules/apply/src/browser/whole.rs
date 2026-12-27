@@ -246,7 +246,7 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
         act(
             &engine,
             "add",
-            json!({"links": site.page(&format!("{page}.html")), "review": false, "tailor": false, "resume": null}),
+            json!({"links": site.page(&format!("{page}.html")), "review": false, "tailor": false, "resume": null, "start": true}),
         );
         let rows = query(&engine, "list", Value::Null)["rows"].clone();
         let id = rows
@@ -274,9 +274,8 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
                         "== {page}: {state} {} after {}s\n{}",
                         job["row"]["stop"],
                         started.elapsed().as_secs(),
-                        json!({"confirmation": job["confirmation"], "answers": job["answers"],
-                            "consents": job["consents"], "open": job["open"], "steps": job["steps"],
-                            "pages": job["pages"].as_array().map(Vec::len)})
+                        json!({"confirmation": job["confirmation"], "open": job["open"],
+                            "attempts": job["attempts"]})
                     );
                     break job;
                 }

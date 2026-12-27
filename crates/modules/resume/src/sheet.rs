@@ -58,6 +58,7 @@ fn parts(content: &Content) -> (Sheet, Vec<Choice>) {
                     right: h.right.clone(),
                     url: h.url.clone(),
                 }),
+                stays: group.stays,
                 lines: Vec::new(),
             });
             // Every job has a line.

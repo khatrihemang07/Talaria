@@ -149,9 +149,24 @@ export function cellOf(row: ApplyRow, column: ApplyColumn): string {
   }
 }
 
-/** A choice of the State column is a stop, or else a state. */
-export const stateChoice = (key: string) =>
-  SHORT[key as ApplyStop] ?? STATES[key as ApplyState] ?? key;
+const BANDS: Record<string, string> = {
+  'time:none': 'No attempts',
+  'time:under_1': 'Under 1 min',
+  'time:1_to_3': '1 to 3 min',
+  'time:over_3': 'Over 3 min',
+  'cost:none': 'Nothing',
+  'cost:under_10': 'Under $0.10',
+  'cost:10_to_30': '$0.10 to $0.30',
+  'cost:over_30': 'Over $0.30',
+};
+
+/** What a column's filter offers comes as a key or the value itself; this is it in words. */
+export function choiceWords(column: ApplyColumn, key: string): string {
+  if (column === 'state') return SHORT[key as ApplyStop] ?? STATES[key as ApplyState] ?? key;
+  if (column === 'job') return key || 'Not read yet';
+  if (column === 'fit') return key ? key.replace('/', ' of ') : 'Not known';
+  return BANDS[`${column}:${key}`] ?? (key || 'Not said');
+}
 
 export const BASIS: Record<ApplyBasis, string> = {
   stated: 'Profile',

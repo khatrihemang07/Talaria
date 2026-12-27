@@ -254,13 +254,13 @@ describe('an entry', () => {
     await waitFor(() => expect(named(app, 'tell')).toMatchObject([{ entry: 'e1' }]));
   });
 
-  it('changes its details, asking for a whole date', async () => {
+  it('changes its details, asking for a year when only a month is given', async () => {
     const app = await inResume();
     await openEntry(app);
     await app.user.click(button('Edit details'));
     await app.user.clear(field('From year'));
     await app.user.click(button('Save details'));
-    expect(pane().getByRole('alert').textContent).toContain('both a month and a year');
+    expect(pane().getByRole('alert').textContent).toContain('a year of four digits');
     await app.user.type(field('From year'), '2024');
     await app.user.click(button('Save details'));
     await waitFor(() =>

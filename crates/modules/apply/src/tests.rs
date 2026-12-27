@@ -18,6 +18,7 @@ use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Rul
 use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
 
+mod desk;
 mod fixes;
 mod resumes;
 
@@ -73,6 +74,52 @@ impl Fake {
     fn fault(&self) -> Result<(), AppError> {
         self.faults.lock().unwrap().pop_front().map_or(Ok(()), Err)
     }
+}
+
+/// Every page of a job's attempts, oldest first.
+fn pages(job: &Value) -> Vec<Value> {
+    let attempts = job["attempts"].as_array().unwrap().iter().rev();
+    attempts
+        .flat_map(|a| a["pages"].as_array().unwrap().clone())
+        .collect()
+}
+
+/// The latest answer to each question over every page, in the order first given.
+fn given_answers(job: &Value, consent: bool) -> Vec<Value> {
+    let mut found: Vec<Value> = Vec::new();
+    for page in pages(job) {
+        for answer in page["answers"].as_array().unwrap() {
+            if answer["consent"] != consent {
+                continue;
+            }
+            match found
+                .iter_mut()
+                .find(|a| a["question"] == answer["question"])
+            {
+                Some(old) => *old = answer.clone(),
+                None => found.push(answer.clone()),
+            }
+        }
+    }
+    found
+}
+
+fn answers(job: &Value) -> Vec<Value> {
+    given_answers(job, false)
+}
+
+fn consents(job: &Value) -> Vec<String> {
+    let ticked = given_answers(job, true);
+    ticked
+        .iter()
+        .map(|a| a["question"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Everything the job's attempts did, as one text.
+fn did(job: &Value) -> String {
+    let doing: Vec<Value> = pages(job).iter().map(|p| p["doing"].clone()).collect();
+    Value::from(doing).to_string()
 }
 
 /// The company and title a link such as `https://jobs.globex.example/roles/backend` names.
@@ -321,7 +368,7 @@ impl World {
         let link = format!("https://jobs.{company}.example/roles/{title}");
         let outcome = self.act(
             "add",
-            json!({"links": link, "review": false, "tailor": false, "resume": null}),
+            json!({"links": link, "review": false, "tailor": false, "resume": null, "start": true}),
         );
         assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
         let rows = self.query("list", Value::Null)["rows"].clone();
@@ -377,9 +424,9 @@ fn a_job_is_applied_to_and_said_so() {
     let job = world.over(&id);
     assert_eq!(job["row"]["state"], "applied");
     assert_eq!(job["confirmation"], WORDS);
-    assert_eq!(job["pages"].as_array().unwrap().len(), 2);
+    assert_eq!(pages(&job).len(), 2);
     assert_eq!(job["resume"], "Backend");
-    let picture = world.query("picture", json!({"id": id, "page": 1}));
+    let picture = world.query("picture", json!({"id": id, "page": 1, "after": false}));
     assert_eq!(picture["data"], STANDARD.encode([1, 2, 3]));
     let home = world.call("home", Value::Null).unwrap();
     assert_eq!(home["figures"][0]["figure"]["value"], "1");
@@ -511,7 +558,7 @@ fn a_form_filled_again_keeps_what_its_answers_rest_on_and_says_which_resume_went
                 .unwrap();
         }
     });
-    let added = json!({"links": "https://jobs.globex.example/roles/backend", "review": true, "tailor": false, "resume": null});
+    let added = json!({"links": "https://jobs.globex.example/roles/backend", "review": true, "tailor": false, "resume": null, "start": true});
     world.act("add", added);
     let id = world.query("list", json!({}))["rows"][0]["id"]
         .as_str()
@@ -522,7 +569,7 @@ fn a_form_filled_again_keeps_what_its_answers_rest_on_and_says_which_resume_went
     world.act("send", json!({"id": id}));
     until(|| (world.job(&id)["row"]["state"] == "applied").then_some(()));
     let job = world.job(&id);
-    let answers = job["answers"].as_array().unwrap();
+    let answers = answers(&job);
     let source = answers
         .iter()
         .find(|a| a["question"] == "How did you hear about us?")
@@ -732,9 +779,8 @@ fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
     let id = world.add("globex", "backend");
     world.run();
     let job = world.over(&id);
-    let basis: Vec<_> = job["answers"]
-        .as_array()
-        .unwrap()
+    let given = answers(&job);
+    let basis: Vec<_> = given
         .iter()
         .map(|a| {
             (
@@ -754,9 +800,9 @@ fn answers_are_given_listed_with_a_reason_or_asked_as_the_table_says() {
             ("Will you require visa sponsorship?", "worked_out"),
         ]
     );
-    assert_eq!(job["answers"][0]["reason"], Value::Null);
-    assert!(job["answers"][2]["reason"].is_string());
-    assert_eq!(job["consents"], json!(["I accept the privacy policy"]));
+    assert_eq!(answers(&job)[0]["reason"], Value::Null);
+    assert!(answers(&job)[2]["reason"].is_string());
+    assert_eq!(consents(&job), ["I accept the privacy policy"]);
     let open: Vec<_> = job["open"]
         .as_array()
         .unwrap()
@@ -1012,7 +1058,7 @@ fn a_posting_already_here_is_refused_by_name() {
     world.run();
     world.over(&id);
     let again = json!({"links": "see https://jobs.globex.example/roles/backend/apply?utm_source=x",
-        "review": false, "tailor": false, "resume": null});
+        "review": false, "tailor": false, "resume": null, "start": true});
     let error = world.try_act("add", again.clone()).unwrap_err();
     assert_eq!(
         error.message,
@@ -1041,7 +1087,7 @@ fn a_job_to_review_waits_and_is_sent_when_told() {
     let link = "https://jobs.globex.example/roles/a";
     world.act(
         "add",
-        json!({"links": link, "review": true, "tailor": false, "resume": null}),
+        json!({"links": link, "review": true, "tailor": false, "resume": null, "start": true}),
     );
     world.run();
     assert_eq!(world.stop_of("j1"), "review");
@@ -1195,7 +1241,7 @@ fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
     let id = world.add("globex", "a");
     world.run();
     let job = world.over(&id);
-    let steps = job["steps"].to_string();
+    let steps = did(&job);
     assert!(
         !steps.contains(SECRET) && !steps.contains(PASSWORD),
         "{steps}"
@@ -1220,11 +1266,11 @@ fn lists_are_paged_and_nothing_runs_until_there_is_what_it_takes() {
         .collect();
     world.act(
         "add",
-        json!({"links": links.join("\n"), "review": false, "tailor": false, "resume": null}),
+        json!({"links": links.join("\n"), "review": false, "tailor": false, "resume": null, "start": true}),
     );
     let first = world.query("list", Value::Null);
     assert_eq!(first["rows"].as_array().unwrap().len(), 50);
-    assert_eq!(first["queued"], 60);
+    assert_eq!(first["stages"]["queued"], 60);
     assert_eq!(first["held"], "Add your profile first.");
     let second = world.query("list", json!({"before": first["next"]}));
     assert_eq!(second["rows"].as_array().unwrap().len(), 10);
@@ -1232,7 +1278,7 @@ fn lists_are_paged_and_nothing_runs_until_there_is_what_it_takes() {
     assert!(world.fake.ran.lock().unwrap().is_empty());
     let error = world.try_act(
         "add",
-        json!({"links": "no", "review": false, "tailor": false, "resume": null}),
+        json!({"links": "no", "review": false, "tailor": false, "resume": null, "start": true}),
     );
     assert_eq!(error.unwrap_err().code, ErrorCode::Validation);
     let pdf = json!({"name": "x", "about": "", "data": STANDARD.encode("hello")});
@@ -1255,9 +1301,9 @@ fn a_slow_browser_holds_no_lock() {
     world.run();
     until(|| there.load(Ordering::SeqCst).then_some(()));
     // Reading and acting go on while a session is under way.
-    assert_eq!(world.query("list", Value::Null)["running"], 1);
+    assert!(!world.query("list", Value::Null)["now"].is_null());
     world.act("remove", json!({"id": id}));
-    until(|| (world.query("list", Value::Null)["running"] == 0).then_some(()));
+    until(|| world.query("list", Value::Null)["now"].is_null().then_some(()));
 }
 
 /// The Sandbox's own browser: what an added link leads to is told by the words in it.
@@ -1291,18 +1337,17 @@ fn an_added_invented_link_ends_as_its_words_say() {
         engine: Some(engine),
     };
     let list = world.query("list", Value::Null);
-    assert!(list["needsYou"].as_u64().unwrap() > 8);
+    assert!(list["stages"]["needsYou"].as_u64().unwrap() > 8);
     assert_eq!(list["questions"], 3);
     assert_eq!(list["missing"], json!([]));
     let links = ["backend", "question", "captcha", "closed", "senior"]
         .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
     world.act(
         "add",
-        json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null}),
+        json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null, "start": true}),
     );
-    until(|| (world.query("list", Value::Null)["queued"] == 0).then_some(()));
-    until(|| (world.query("list", Value::Null)["running"] == 0).then_some(()));
-    let rows = world.query("list", Value::Null)["rows"].clone();
+    until(|| (world.query("list", Value::Null)["stages"]["queued"] == 0).then_some(()));
+    let rows = world.query("list", json!({"search": "newco"}))["rows"].clone();
     let stop = |word: &str| {
         let row = rows
             .as_array()
@@ -1358,7 +1403,7 @@ fn several_choices_are_written_one_per_line() {
     let id = world.add("globex", "a");
     world.run();
     assert_eq!(world.stop_of(&id), "questions");
-    assert_eq!(world.job(&id)["answers"][1]["value"], "Go\nRust");
+    assert_eq!(answers(&world.job(&id))[1]["value"], "Go\nRust");
     let questions = world.questions();
     let of = |text: &str| questions.iter().find(|q| q["question"] == text).unwrap();
     assert_eq!(of("Which visas do you hold?")["suggested"], "Go\nC");
@@ -1414,7 +1459,7 @@ fn what_is_told_queues_the_job_again_and_rivals_leave_out_the_job_itself() {
                  https://jobs.globex.example/roles/c";
     let added = world.act(
         "add",
-        json!({"links": links, "review": false, "tailor": false, "resume": null}),
+        json!({"links": links, "review": false, "tailor": false, "resume": null, "start": true}),
     );
     assert_eq!(added["message"], "Added 1 job. 2 are already here.");
 }
@@ -1444,7 +1489,7 @@ fn an_answer_of_the_users_is_not_lost_when_the_agent_offers_another() {
     world.answer(&world.questions()[0], "Sammy");
     world.run();
     assert_eq!(world.stop_of(&id), "captcha");
-    assert_eq!(world.job(&id)["answers"][0]["value"], "Sammy");
+    assert_eq!(answers(&world.job(&id))[0]["value"], "Sammy");
     assert_eq!(world.job(&id)["open"], json!([]));
 }
 

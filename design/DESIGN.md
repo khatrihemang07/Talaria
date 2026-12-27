@@ -146,6 +146,20 @@ The clickable Table in `design/prototypes/apply/`; its replies belong to a later
 
 A module may draw its own list screen, give an item a full page with Back beside the dialog, and show a bar on other screens. Its view (filters, sort, groups) stays while the user is elsewhere.
 
+## Resume
+
+| Part | Rules |
+|---|---|
+| List | "Tell it about your work" leads. Then Worth adding (three at most, each can be dismissed), Your work, Resumes, Tailored. The first time there is only one line and one button. |
+| Telling | Two sides in a wide dialog: what was told and the box on the left; Highlights or Page on the right. On a phone, three tabs. What the user said stays as said, with what came of it and Undo under it. The box can be used again at once. |
+| Highlight | A card: Before, You did, With, Result. A blank says "Not said yet". Then at most one question with its answer field, an estimate with its working, and "Reads as", set apart, as a resume would say it. New and Changed in words. Pressing a part edits it. |
+| Page | The drawing, large, beside what can be done with it. It is white in light mode and softened in dark. Pressing a line edits it in place; on a phone the lines are also a list. The save button leads the footer. |
+| Changing a page | Say it, then old against new with Keep and Drop, the page drawn as it would be. |
+| What they want | Asked for and nice to have, each Shown, Close skill or Gap in words with a mark. A close skill says what it is close to, and can be struck. |
+| Making | The step it is at, in words: reading the posting, writing, reading it over. The page there was stays in view when it is made again. |
+| Settings | Subpages: About you, Kinds of role, Skills. |
+| Home | Resumes tailored this week; no bar. |
+
 ## Layouts
 
 | | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 |

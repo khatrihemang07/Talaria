@@ -4,13 +4,13 @@
   import type { PanelHost } from '../../lib/modules/types';
   import ColumnFilter from './ColumnFilter.svelte';
   import type { ApplyColumn } from './types';
-  import { columnOf, filterOf, viewOf, withFilter } from './view';
+  import { columnOf, isFiltered, viewOf, withFilter } from './view';
 
   let { host, column }: { host: PanelHost; column: ApplyColumn } = $props();
   const c = $derived(columnOf(column));
   const view = $derived(viewOf(host.view()));
   const sorted = $derived(view.sort?.by === column ? view.sort : null);
-  const on = $derived(view.filters.includes(filterOf(view.filters, column)));
+  const on = $derived(isFiltered(view.filters, column));
 </script>
 
 <div class="popbody">

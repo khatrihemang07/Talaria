@@ -1,7 +1,20 @@
 //! The page: how it is drawn, and how lines are chosen so that it is full. It knows nothing of
 //! highlights, AI or storage, and touches neither disk nor network.
 //!
-//! Text may hold `**bold**`; every other character is shown as it is.
+//! Text may hold `**bold**`; every other character is shown as it is, except that runs of white
+//! space and control characters become one space. The bundled fonts cover Latin and Devanagari;
+//! emoji and other scripts show as empty boxes.
+//!
+//! The page is typeset by Typst from one built-in template (ADR 0012). The user's words reach it
+//! as data, never as markup.
+
+mod data;
+mod fit;
+mod page;
+mod world;
+
+pub use fit::{Fitted, fit, fit_in_look};
+pub use page::{Drawn, draw};
 
 /// What stands on the page.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,6 +52,8 @@ pub struct Section {
 pub struct Block {
     /// Its first row; absent for plain lines.
     pub head: Option<Head>,
+    /// The head stays even when none of its lines has room, as a degree does.
+    pub stays: bool,
     /// Its lines.
     pub lines: Vec<Line>,
 }

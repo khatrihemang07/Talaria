@@ -17,13 +17,16 @@ use crate::sheet;
 use crate::types::{ResumeMet, ResumePageState};
 use crate::wants::{self, Want, Wanted};
 
-const JUDGE: &str = "Read this resume as a recruiter filling these wants. record is what the person \
+const JUDGE: &str =
+    "Read this resume as a recruiter filling these wants. record is what the person \
 did. A line with a highlight must stand on that highlight alone; the headline and summary on the \
 whole record. Skills listed in stretched are close to ones they have: that is allowed there.
 - remarks: what you would miss or not believe, or what reads as weak or generic, at most three, \
-short and concrete, naming the line.
+each under 25 words, to the person whose resume it is. Quote a few words of a line, never its id. \
+A listed skill needs no line behind it: never remark on that.
 - unsupported: the ids of lines that say something happened which their highlight, or for the \
 summary the record, does not say. Strong wording of a true thing is not a fault.
+- repeats: the ids of lines that tell what a stronger line of the page already tells.
 - rewrite: true only when the faults matter enough to write the page again.";
 
 #[derive(Debug, Deserialize)]
@@ -31,6 +34,7 @@ summary the record, does not say. Strong wording of a true thing is not a fault.
 struct Verdict {
     remarks: Vec<String>,
     unsupported: Vec<String>,
+    repeats: Vec<String>,
     rewrite: bool,
 }
 
@@ -38,6 +42,7 @@ fn verdict_schema() -> Value {
     object(&[
         ("remarks", list(text())),
         ("unsupported", list(text())),
+        ("repeats", list(text())),
         ("rewrite", flag()),
     ])
 }
@@ -155,6 +160,8 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
     });
     run.changed();
 }
+
+const NO_SUMMARY: &str = "There is no summary: what was written said more than your highlights do.";
 
 /// One writing of the page, checked, fitted and read over.
 struct Tried {
@@ -285,9 +292,17 @@ fn write(
         return Ok(None);
     }
     // A page that was not read over is still checked: the reading is extra.
-    let verdict = judge(run, id, &material, wants, &content).ok();
+    let verdict = judge(run, id, &material, wants, &content, months).ok();
     let (mut unsupported, mut rewrite) = (0, false);
     if let Some(verdict) = verdict {
+        // A repeat is no false claim, but the room is better used. The last line of an entry stays.
+        for id in &verdict.repeats {
+            let of = |l: &crate::model::Written| l.entry.clone().filter(|_| !l.out);
+            let entry = content.lines.iter().find(|l| &l.id == id).and_then(of);
+            if entry.is_some() && content.lines.iter().filter(|l| of(l) == entry).count() > 1 {
+                content.lines.retain(|l| &l.id != id);
+            }
+        }
         let before = content.lines.len();
         // Rows of skills hold only what code allowed.
         content.lines.retain(|l| {
@@ -299,13 +314,19 @@ fn write(
         content.remarks = verdict
             .remarks
             .iter()
-            .map(|r| r.trim().chars().take(200).collect::<String>())
+            .map(|r| r.trim().chars().take(300).collect::<String>())
             .filter(|r| !r.is_empty())
             .take(3)
             .collect();
         sheet::settle(&mut content)?;
     }
     draft::match_page(&mut content, wants);
+    // What code left out, or the reading did, is asked for again.
+    let summary = content.lines.iter().any(|l| l.id == "summary");
+    if !summary {
+        rewrite = true;
+        content.remarks.push(NO_SUMMARY.into());
+    }
     Ok(Some(Tried {
         content,
         unsupported,
@@ -319,6 +340,7 @@ fn judge(
     material: &Material,
     wants: &[Want],
     content: &Content,
+    months: u32,
 ) -> Result<Verdict, AppError> {
     let headline = "headline".to_string();
     let lines: Vec<Value> = std::iter::once(&headline)
@@ -342,11 +364,20 @@ fn judge(
         .map(|e| {
             let held = material.highlights.iter().filter(|h| h.entry == e.id);
             let facts: Vec<String> = held.map(crate::model::Highlight::facts).collect();
-            format!("{}, {}, {}\n{}", e.name, e.role, e.place, facts.join("\n"))
+            let dates = crate::views::dates(e);
+            format!(
+                "{}, {}, {}, {dates}\n{}",
+                e.name,
+                e.role,
+                e.place,
+                facts.join("\n")
+            )
         })
         .collect();
     let stretched: Vec<&String> = content.stretched.iter().map(|s| &s.name).collect();
     data(&mut prompt, "record", &record);
+    data(&mut prompt, "years_of_work", &draft::years_said(months));
+    data(&mut prompt, "their_skills", &material.skills);
     data(&mut prompt, "stretched", &stretched);
     data(&mut prompt, "lines", &lines);
     data(&mut prompt, "wants", &wants);

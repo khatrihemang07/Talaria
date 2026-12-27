@@ -54,7 +54,7 @@ pub(crate) fn answer(request: &AiRequest) -> Option<Value> {
         "wants" => wants(request),
         "write" => write(request),
         "judge" => json!({"remarks": ["Say how many people used what you built."],
-            "unsupported": [], "rewrite": false}),
+            "unsupported": [], "repeats": [], "rewrite": false}),
         "change" => change(request),
         _ => return None,
     })

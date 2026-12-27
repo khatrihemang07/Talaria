@@ -25,10 +25,12 @@ hard as the truth allows: every claim must stand in the highlight it is written 
 - Result first, then how it was done. One idea per line. Strong, varied verbs.
 - Use the posting's own words where they are true of the highlight.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
-on), no em dashes, no first person.
+on), no slogans, no hedging (maybe, roughly speaking), no em dashes, no first person.
 - Numbers, tools and names in a line only when its own highlight has them.
-- Write MORE lines than a page holds, about 20: they are chosen by rank, 0 being best. long is \
-up to two rows, short says the same in one. Each names the id of its highlight.
+- Every fact stands on the page once. Two lines of one highlight must each tell something the \
+other does not; never split or reword one thing to fill space. With much to tell, write about 20 \
+lines, more than fit: they are chosen by rank, 0 being best. With little, write fewer.
+- long is up to two rows, short says the same in one. Each names the id of its highlight.
 - Bold only as **this**, sparingly: the result and the key technology.
 - headline: the kind of role and the strongest two or three things, in one row. Never claim a job \
 title they did not hold at an employer.
@@ -141,7 +143,7 @@ pub(crate) fn request(
     data(&mut prompt, "struck_skills", &material.struck);
     let preferred: Vec<&String> = material.preferred.values().collect();
     data(&mut prompt, "wordings_they_like", &preferred);
-    data(&mut prompt, "years_of_work", &years(months));
+    data(&mut prompt, "years_of_work", &years_said(months));
     words(&mut prompt, "they_call_themselves", &material.about.title);
     data(&mut prompt, "wants", &wants);
     if !remarks.is_empty() {
@@ -153,6 +155,14 @@ pub(crate) fn request(
 /// Years of work, to one place.
 fn years(months: u32) -> f64 {
     (f64::from(months) / 1.2).round() / 10.0
+}
+
+/// The same as a resume says it: "3+", or "under 1".
+pub(crate) fn years_said(months: u32) -> String {
+    match months / 12 {
+        0 => "under 1".into(),
+        years => format!("{years}+"),
+    }
 }
 
 /// What a text may say: the words it can draw on, and the numbers standing in them.
@@ -297,7 +307,10 @@ fn head(entry: &Entry) -> Heading {
     let right = match (&entry.start, &entry.end, entry.current) {
         // A degree or an award is dated by when it was got.
         (None, Some(end), false) => month_name(end),
-        _ => dates(entry),
+        // As resumes write them.
+        _ => dates(entry)
+            .replace(" to now", " – present")
+            .replace(" to ", " – "),
     };
     Heading {
         name: entry.name.clone(),
@@ -480,12 +493,15 @@ fn place(
                 // A job, a degree or an award says something by itself; the rest needs a line.
                 let record = matches!(
                     kind,
-                    ResumeEntryKind::Job | ResumeEntryKind::Education | ResumeEntryKind::Achievement
+                    ResumeEntryKind::Job
+                        | ResumeEntryKind::Education
+                        | ResumeEntryKind::Achievement
                 );
                 (record || !lines.is_empty()).then(|| Group {
                     head: Some(head(e)),
                     entry: Some(e.id.clone()),
                     must: kind == ResumeEntryKind::Job,
+                    stays: record,
                     lines: lines.iter().map(|l| l.id.clone()).collect(),
                 })
             })

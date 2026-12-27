@@ -622,7 +622,7 @@ function passes(
   return (input.filters ?? []).every((f) => {
     if (f.column === but.column) return true;
     const value = fieldOf(r, f.column);
-    if (f.values.length && !f.values.includes(value)) return false;
+    if (f.values?.length && !f.values.includes(value)) return false;
     if (f.from && dayOf(value) < f.from) return false;
     if (f.to && dayOf(value) > f.to) return false;
     return !f.text || value.toLowerCase().includes(f.text.toLowerCase());

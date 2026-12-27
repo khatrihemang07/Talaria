@@ -12,6 +12,7 @@ use talaria_core::{AppError, Change, ItemRef};
 use crate::check;
 use crate::edit;
 use crate::make::{self, about};
+use crate::model::is_date;
 use crate::model::{
     About, Dismissed, Entry, Highlight, Page, Preferred, Role, Skill, Strike, Telling,
 };
@@ -81,14 +82,13 @@ fn month(value: Option<String>) -> Result<Option<String>, AppError> {
     let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
         return Ok(None);
     };
-    let shaped = value.len() == 7
-        && value.get(..4).is_some_and(|y| y.parse::<u16>().is_ok())
-        && value.get(4..5) == Some("-")
-        && matches!(value.get(5..).map(str::parse::<u8>), Some(Ok(1..=12)));
+    let shaped = is_date(&value);
     if shaped {
         Ok(Some(value))
     } else {
-        Err(AppError::validation("Give a month such as 2025-08."))
+        Err(AppError::validation(
+            "Give a month such as 2025-08, or a year.",
+        ))
     }
 }
 

@@ -148,6 +148,21 @@ pub(crate) fn site(link: &str) -> String {
     parse(link).map(|a| a.host).unwrap_or_default()
 }
 
+/// The end of a link's path, which names a job before its posting is read.
+pub(crate) fn tail(link: &str) -> String {
+    parse(link)
+        .and_then(|a| {
+            let route = a.route.unwrap_or_default();
+            let end = |path: &str| {
+                path.split('/')
+                    .rfind(|s| !s.is_empty() && !s.eq_ignore_ascii_case("apply"))
+                    .map(String::from)
+            };
+            end(&route).or_else(|| end(&a.path))
+        })
+        .unwrap_or_default()
+}
+
 /// Where an account belongs: the host, and on a host many companies share (`SuccessFactors`) the
 /// company its address names, as in `career4.successfactors.com?company=acmep`.
 pub(crate) fn account_site(link: &str) -> String {

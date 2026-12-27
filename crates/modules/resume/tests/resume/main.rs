@@ -188,7 +188,7 @@ fn usual(request: &AiRequest) -> Value {
     match request.purpose {
         "wants" => wants(&[("Go", true)]),
         "write" => draft(request),
-        "judge" => json!({"remarks": [], "unsupported": [], "rewrite": false}),
+        "judge" => json!({"remarks": [], "unsupported": [], "repeats": [], "rewrite": false}),
         "change" => json!({"edits": []}),
         _ => nothing(),
     }

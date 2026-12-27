@@ -15,9 +15,15 @@ mod claims;
 mod codes;
 mod contracts;
 mod desk;
+mod detail;
+#[cfg(feature = "invented")]
+mod drawing;
 mod guard;
 #[cfg(feature = "invented")]
 mod invented;
+mod line;
+mod list;
+mod live;
 mod logins;
 mod posting;
 mod profile;
@@ -26,6 +32,7 @@ mod resumes;
 mod run;
 mod session;
 mod setup;
+mod steer;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -39,7 +46,9 @@ pub use tool::command;
 pub use types::{ACTS, QUERIES, types};
 
 use run::Run;
-use types::{ApplyIdInput, ApplyListInput, ApplyPictureInput};
+use types::{
+    ApplyCheckInput, ApplyChoicesInput, ApplyIdInput, ApplyListInput, ApplyPictureInput,
+};
 
 /// The Auto Apply module.
 pub struct Apply {
@@ -171,10 +180,14 @@ impl Module for Apply {
     fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
         let run = self.running()?;
         match name {
-            "list" => output(views::list(run, read::<ApplyListInput>(input)?)?),
-            "job" => output(views::job(run, &read::<ApplyIdInput>(input)?.id)?),
+            "list" => output(list::list(run, &read::<ApplyListInput>(input)?)?),
+            "choices" => output(list::choices(run, &read::<ApplyChoicesInput>(input)?)?),
+            "check" => output(list::check(run, &read::<ApplyCheckInput>(input)?)?),
+            "job" => output(detail::job(run, &read::<ApplyIdInput>(input)?.id)?),
+            "live" => output(detail::live(run)?),
+            "live_picture" => output(detail::live_picture(run)?),
             "questions" => output(views::questions(run)?),
-            "picture" => output(views::picture(run, read::<ApplyPictureInput>(input)?)?),
+            "picture" => output(detail::picture(run, &read::<ApplyPictureInput>(input)?)?),
             "profile" => output(views::profile(run)?),
             _ => Err(AppError::not_found(format!(
                 "Auto Apply has nothing called {name}."

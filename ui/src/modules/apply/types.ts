@@ -5,6 +5,7 @@ export type ApplyAddInput = {
 	review: boolean,
 	tailor: boolean,
 	resume: string | null,
+	start: boolean,
 };
 
 export type ApplyAnswer = {
@@ -14,18 +15,90 @@ export type ApplyAnswer = {
 	basis: ApplyBasis,
 	reason: string | null,
 	page: number,
+	consent: boolean,
 };
 
 export type ApplyAnswerInput = {
 	answers: ApplyGiven[],
 };
 
+export type ApplyAttempt = {
+	number: number,
+	at: string,
+	seconds: number,
+	usd: number | null,
+	state: ApplyState,
+	stop: ApplyStop | null,
+	line: string,
+	byUser: boolean,
+	pages: ApplyPage[],
+};
+
 export type ApplyBasis = "stated" | "worked_out" | "supported" | "default" | "you";
+
+export type ApplyChangeInput = {
+	id: string,
+	review: boolean,
+	tailor: boolean,
+	resume: string | null,
+};
+
+export type ApplyCheckInput = {
+	text: string,
+};
+
+export type ApplyChecked = {
+	lines: ApplyLine[],
+};
+
+export type ApplyChoice = {
+	value: string,
+	count: number,
+};
+
+export type ApplyChoices = {
+	choices: ApplyChoice[],
+};
+
+export type ApplyChoicesInput = {
+	column: ApplyColumn,
+	list: ApplyListInput,
+};
+
+export type ApplyColumn = "job" | "state" | "line" | "added" | "updated" | "applied" | "place" | "pay" | "experience" | "fit" | "attempts" | "site" | "time" | "cost";
+
+export type ApplyColumnFilter = {
+	column: ApplyColumn,
+	values?: string[],
+	from?: string | null,
+	to?: string | null,
+	text?: string | null,
+};
+
+export type ApplyCompanyInput = {
+	id: string,
+	company: string,
+};
 
 export type ApplyConflict = {
 	name: string,
 	values: string[],
 };
+
+export type ApplyDay = {
+	date: string,
+	count: number,
+};
+
+export type ApplyDoing = {
+	at: string,
+	seconds: number,
+	text: string,
+	kind: ApplyDoingKind,
+	given: ApplyGave[],
+};
+
+export type ApplyDoingKind = "words" | "read" | "filled" | "uploaded" | "clicked" | "sent" | "signed_in" | "mail" | "trouble";
 
 export type ApplyFact = {
 	id: string,
@@ -44,12 +117,32 @@ export type ApplyFactInput = {
 	company: string | null,
 };
 
-export type ApplyFilter = "all" | "needs_you" | "queued" | "applied" | "over";
+export type ApplyFit = {
+	met: number,
+	of: number,
+};
+
+export type ApplyGave = {
+	question: string,
+	value: string,
+};
 
 export type ApplyGiven = {
 	id: string,
 	value: string,
 	scope: ApplyScope,
+};
+
+export type ApplyGroup = {
+	id: string,
+	count: number,
+};
+
+export type ApplyGroupBy = "stage" | "date" | "none";
+
+export type ApplyHop = {
+	site: string,
+	address: string,
 };
 
 export type ApplyIdInput = {
@@ -71,14 +164,20 @@ export type ApplyJob = {
 	resumeFile: boolean,
 	rule: string | null,
 	confirmation: string | null,
-	description: string,
-	answers: ApplyAnswer[],
+	reference: string | null,
+	route: ApplyHop[],
+	timeline: ApplyMoment[],
+	posting: ApplyPosting | null,
+	facts: ApplyNoted[],
+	watch: ApplyNoted[],
+	fit: ApplyNeed[],
+	told: ApplyGave[],
+	others: number,
 	open: ApplyQuestion[],
-	consents: string[],
-	pages: ApplyPage[],
-	steps: ApplyStep[],
 	rivals: ApplyRow[],
 	pageOpen: boolean,
+	attempts: ApplyAttempt[],
+	messages: ApplyMessage[],
 };
 
 export type ApplyLimits = {
@@ -88,24 +187,58 @@ export type ApplyLimits = {
 	graduationYear: number | null,
 };
 
+export type ApplyLine = {
+	text: string,
+	kind: ApplyLineKind,
+	job: ApplyRow | null,
+};
+
+export type ApplyLineKind = "new" | "here" | "twice" | "not_a_link";
+
 export type ApplyList = {
-	needsYou: number,
-	queued: number,
-	running: number,
-	applied: number,
+	stages: ApplyStages,
+	week: ApplyWeek,
+	now: ApplyNow | null,
 	appliedThisWeek: number,
 	questions: number,
 	paused: boolean,
 	held: string | null,
 	missing: ApplyMissing[],
 	tailoring: boolean,
+	matched: number,
+	groups: ApplyGroup[],
 	rows: ApplyRow[],
 	next: string | null,
 };
 
 export type ApplyListInput = {
-	filter?: ApplyFilter,
+	stage?: ApplyStage | null,
+	day?: string | null,
+	search?: string | null,
+	group?: ApplyGroupBy,
+	sort?: ApplySort | null,
+	filters?: ApplyColumnFilter[],
+	folded?: string[],
+	week?: string | null,
 	before?: string | null,
+};
+
+export type ApplyLive = {
+	job: ApplyRow | null,
+	seconds: number,
+	words: string | null,
+	doing: ApplyDoing[],
+	page: ApplyPlace | null,
+	picture: number,
+	clicked: boolean,
+	queued: number,
+	paused: boolean,
+	ended: ApplyRow | null,
+};
+
+export type ApplyLivePicture = {
+	picture: number,
+	data: string | null,
 };
 
 export type ApplyLogin = {
@@ -116,14 +249,51 @@ export type ApplyLogin = {
 	google: boolean,
 };
 
+export type ApplyMessage = {
+	at: string,
+	you: boolean,
+	text: string,
+};
+
 export type ApplyMissing = "profile" | "resume" | "import" | "browser" | "ai";
+
+export type ApplyMoment = {
+	at: string,
+	text: string,
+};
+
+export type ApplyNeed = {
+	need: string,
+	how: ApplyNeedMet,
+	why: string,
+};
+
+export type ApplyNeedMet = "met" | "partly" | "missing";
+
+export type ApplyNoted = {
+	name: string,
+	value: string,
+	quote: string | null,
+};
+
+export type ApplyNow = {
+	id: string,
+	title: string,
+	company: string,
+	site: string,
+	seconds: number,
+	line: string,
+};
 
 export type ApplyPage = {
 	number: number,
 	title: string,
 	site: string,
 	at: string,
-	picture: boolean,
+	before: boolean,
+	after: boolean,
+	doing: ApplyDoing[],
+	answers: ApplyAnswer[],
 };
 
 export type ApplyPickInput = {
@@ -138,6 +308,25 @@ export type ApplyPicture = {
 export type ApplyPictureInput = {
 	id: string,
 	page: number,
+	after: boolean,
+};
+
+export type ApplyPlace = {
+	number: number,
+	title: string,
+	site: string,
+};
+
+export type ApplyPosting = {
+	site: string,
+	summary: string,
+	duties: string[],
+	must: string[],
+	nice: string[],
+	skills: string[],
+	company: string,
+	differences: string[],
+	original: string,
 };
 
 export type ApplyProfile = {
@@ -164,6 +353,11 @@ export type ApplyQuestion = {
 
 export type ApplyQuestions = {
 	questions: ApplyQuestion[],
+};
+
+export type ApplyReorderInput = {
+	id: string,
+	before: string | null,
 };
 
 export type ApplyResume = {
@@ -195,19 +389,47 @@ export type ApplyRow = {
 	state: ApplyState,
 	stop: ApplyStop | null,
 	waits: boolean,
+	stage: ApplyStage,
+	group: string,
 	line: string,
+	number: string,
+	added: string,
 	at: string,
+	applied: string | null,
+	again: boolean,
+	review: boolean,
+	tailor: boolean,
+	resume: string | null,
+	pay: string | null,
+	experience: string | null,
+	fit: ApplyFit | null,
+	attempts: number,
+	seconds: number | null,
+	usd: number | null,
 };
 
 export type ApplyScope = "profile" | "company" | "job";
 
-export type ApplyState = "queued" | "running" | "applied" | "stopped";
-
-export type ApplyStep = {
-	at: string,
-	text: string,
-	trouble: boolean,
+export type ApplySort = {
+	by: ApplyColumn,
+	down: boolean,
 };
+
+export type ApplyStage = "ready" | "queued" | "needs_you" | "applied" | "over";
+
+export type ApplyStages = {
+	ready: number,
+	queued: number,
+	needsYou: number,
+	applied: number,
+	over: number,
+};
+
+export type ApplyStartInput = {
+	ids: string[],
+};
+
+export type ApplyState = "ready" | "queued" | "running" | "applied" | "stopped";
 
 export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "not_eligible" | "company_limit" | "already_applied" | "not_applying";
 
@@ -225,10 +447,20 @@ export type ApplyWaiting = {
 	signUp: boolean,
 };
 
+export type ApplyWeek = {
+	days: ApplyDay[],
+	earlier: boolean,
+	later: boolean,
+};
+
 /** `module_query` names, inputs and results. */
 export type ApplyQueries = {
 	list: { input: ApplyListInput; result: ApplyList };
+	choices: { input: ApplyChoicesInput; result: ApplyChoices };
+	check: { input: ApplyCheckInput; result: ApplyChecked };
 	job: { input: ApplyIdInput; result: ApplyJob };
+	live: { input: null; result: ApplyLive };
+	live_picture: { input: null; result: ApplyLivePicture };
 	questions: { input: null; result: ApplyQuestions };
 	picture: { input: ApplyPictureInput; result: ApplyPicture };
 	profile: { input: null; result: ApplyProfile };
@@ -237,6 +469,11 @@ export type ApplyQueries = {
 /** `module_act` names and inputs. Each returns an `Outcome`. */
 export type ApplyActs = {
 	add: { input: ApplyAddInput };
+	start: { input: ApplyStartInput };
+	reorder: { input: ApplyReorderInput };
+	change: { input: ApplyChangeInput };
+	stop: { input: ApplyIdInput };
+	company_save: { input: ApplyCompanyInput };
 	answer: { input: ApplyAnswerInput };
 	tell: { input: ApplyTellInput };
 	try_again: { input: ApplyIdInput };
@@ -262,4 +499,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "b1649d63f25d";
+export const CONTRACT = "dfa42cab6970";

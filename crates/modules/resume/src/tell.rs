@@ -12,7 +12,7 @@ use talaria_core::{AiAccess, AiRequest, AppError, ErrorCode};
 
 use crate::ask::{self, data, flag, list, object, optional_text, text, words};
 use crate::check;
-use crate::model::{Dismissed, Entry, Highlight, Preferred, Skill, Telling};
+use crate::model::{Dismissed, Entry, Highlight, Preferred, Skill, Telling, is_date};
 use crate::repo;
 use crate::run::{Run, entry_name};
 use crate::store::Db;
@@ -31,11 +31,13 @@ with what tools and techniques, and the result. Leave a part empty when it was n
 - A highlight that is already there is updated (give its id), never written twice. Give id null \
 only for a new one, and return the whole highlight when you update one.
 - entry is the id of an entry there is, or the ref of one you add in entries (such as new1). List \
-in entries only the new ones and those you change. Dates are YYYY-MM and only when said.
+in entries only the new ones and those you change. Dates are YYYY-MM, or YYYY when only the year was said, and only when said.
 - question: at most one per highlight, about what would sell it most, such as the result, the \
 scale or their own part. null when nothing is missing that matters.
-- estimate: only when they gave the inputs a number follows from. Give the number in words and its \
-working from those inputs. Otherwise null.
+- estimate: whenever they gave inputs that a telling number follows from and did not give the \
+number itself, such as an amount and a time each: from 40 reports a week and 30 minutes each, text \
+\"about 20 hours of reporting a week\" and working \"40 reports a week, 30 minutes each\". Be careful, \
+not generous. Ask no question about the same thing. Without inputs, null.
 - reads_as: one strong resume line, true to the highlight, starting with a verb.
 - with: names of tools and techniques they named. skills: skills they say they have that belong \
 to no highlight.
@@ -411,7 +413,10 @@ impl Done {
     fn sentence(&self, db: &Db, repository: bool) -> String {
         let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
         let names: Vec<String> = self.entries.iter().map(|e| entry_name(db, e)).collect();
-        let names = names.join(" and ");
+        let names = match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => names.concat(),
+        };
         let mut parts = Vec::new();
         if repository && self.added + self.outdated > 0 {
             parts.push(format!(
@@ -463,11 +468,7 @@ fn line(text: &str, most: usize) -> String {
 /// A month, kept only when its year was said or it is the one there already.
 fn month(value: Option<&str>, known: Option<&str>, said: &str) -> Option<String> {
     let value = value?.trim();
-    let shaped = value.len() == 7
-        && value.as_bytes()[4] == b'-'
-        && value[..4].bytes().all(|b| b.is_ascii_digit())
-        && matches!(value[5..].parse::<u8>(), Ok(1..=12));
-    let allowed = shaped && (known == Some(value) || said.contains(&value[..4]));
+    let allowed = is_date(value) && (known == Some(value) || said.contains(&value[..4]));
     allowed.then(|| value.to_string())
 }
 
@@ -579,11 +580,13 @@ fn highlight(
         }
     };
     let was = serde_json::to_value(&h).ok();
-    // An estimate stands only on inputs that were given.
+    // An estimate stands on what was given. What is worked out on the way is the user's to judge,
+    // who sees it before it is used.
     let estimate = story.estimate.and_then(|w| {
         let (text, working) = (line(&w.text, 200), line(&w.working, 200));
         let inputs = check::numbers(&working);
-        let given = !inputs.is_empty() && check::numbers_known(&working, &known);
+        let known = |n: &&f64| known.iter().any(|k| (k - **n).abs() < 1e-9);
+        let given = inputs.iter().filter(known).count() >= inputs.len().clamp(1, 2);
         (given && !text.is_empty()).then_some(ResumeEstimate {
             text,
             working,

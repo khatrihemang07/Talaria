@@ -16,9 +16,11 @@ use crate::guard;
 use crate::profile::{self, Profile};
 use crate::resumes::Made;
 use crate::run::squash;
-use crate::types::{ApplyBasis, ApplyState, ApplyStop};
+use crate::types::{
+    ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyStage, ApplyState, ApplyStop,
+};
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -31,7 +33,11 @@ CREATE TABLE IF NOT EXISTS event (
 CREATE INDEX IF NOT EXISTS event_job ON event (job, id);
 CREATE TABLE IF NOT EXISTS picture (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
+CREATE TABLE IF NOT EXISTS picture_after (
+    job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
 CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+-- The jobs whose summary is to be worked out again before the transaction ends.
+CREATE TEMP TABLE IF NOT EXISTS touched (job INTEGER PRIMARY KEY);
 ";
 
 /// Why `apply.db` cannot be used.
@@ -130,8 +136,36 @@ fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
         return Err(Some(rusqlite::Error::InvalidQuery));
     }
     db.execute_batch(SCHEMA)?;
-    db.pragma_update(None, "user_version", VERSION)?;
+    let all = db.unchecked_transaction()?;
+    if version == 1 {
+        upgrade(&all)?;
+    }
+    all.pragma_update(None, "user_version", VERSION)?;
+    all.commit()?;
     Ok(db)
+}
+
+/// Gives what version 1 kept the shape of version 2: each job its summary, from its events, and
+/// what the user told it as messages. A row that cannot be read is left as it is.
+fn upgrade(db: &Connection) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = db
+        .prepare("SELECT id FROM job ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let Ok(Some(job)) = job(db, id) else {
+            continue;
+        };
+        for text in &job.told {
+            let message = Event::Message {
+                you: true,
+                text: text.clone(),
+            };
+            add(db, id, job.at, &message)?;
+        }
+        touch(db, id)?;
+    }
+    summarise(db)
 }
 
 #[cfg(unix)]
@@ -266,12 +300,77 @@ pub(crate) struct Job {
     pub told: Vec<String>,
     #[serde(default)]
     pub before: Vec<String>,
+    /// Its place among the ready and the queued; 0 for a job of version 1, which goes by its age.
+    #[serde(default)]
+    pub order: i64,
+    /// Ready because the user stopped it: never started with the rest.
+    #[serde(default)]
+    pub again: bool,
+    /// The user said which company it is, and no reading changes that.
+    #[serde(default)]
+    pub company_set: bool,
+    /// What the posting says of pay and experience, and how much of what it needs is met.
+    #[serde(default)]
+    pub pay: Option<String>,
+    #[serde(default)]
+    pub experience: Option<String>,
+    #[serde(default)]
+    pub fit: Option<ApplyFit>,
+    /// What its events come to, as far as a list needs it. Only [`summarise`] writes it.
+    #[serde(default)]
+    pub sum: Sum,
+}
+
+/// What the list says of a job, kept on it so that listing reads no events.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Sum {
+    /// The questions that wait for an answer, first asked first.
+    #[serde(default)]
+    pub open: Vec<String>,
+    #[serde(default)]
+    pub answered: u32,
+    #[serde(default)]
+    pub attempts: u32,
+    /// When the latest attempt began.
+    #[serde(default)]
+    pub attempt_at: Option<i64>,
+    /// Of the attempts that ended.
+    #[serde(default)]
+    pub seconds: u32,
+    #[serde(default)]
+    pub usd: Option<f64>,
+    /// The page the latest attempt was last on.
+    #[serde(default)]
+    pub page: Option<String>,
+    /// The last thing the latest attempt was doing, and the last that went wrong in it.
+    #[serde(default)]
+    pub step: Option<String>,
+    #[serde(default)]
+    pub trouble: Option<String>,
+    /// The button of a last click that may have gone through.
+    #[serde(default)]
+    pub click: Option<String>,
 }
 
 impl Job {
     /// Stopped, and waiting for the user.
     pub fn waits(&self) -> bool {
         self.state == ApplyState::Stopped && self.stop.is_some_and(waits)
+    }
+
+    /// Where it goes among the ready and the queued.
+    pub fn rank(&self) -> i64 {
+        if self.order == 0 { self.id } else { self.order }
+    }
+
+    pub fn stage(&self) -> ApplyStage {
+        match self.state {
+            ApplyState::Ready => ApplyStage::Ready,
+            ApplyState::Queued | ApplyState::Running => ApplyStage::Queued,
+            ApplyState::Applied => ApplyStage::Applied,
+            ApplyState::Stopped if self.waits() => ApplyStage::NeedsYou,
+            ApplyState::Stopped => ApplyStage::Over,
+        }
     }
 
     pub fn key(&self) -> String {
@@ -362,15 +461,51 @@ pub(crate) fn job(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
 pub(crate) fn insert(db: &Connection, job: &mut Job) -> rusqlite::Result<()> {
     db.execute("INSERT INTO job (data) VALUES (?1)", [to_json(job)?])?;
     job.id = db.last_insert_rowid();
-    Ok(())
+    touch(db, job.id)
 }
 
-pub(crate) fn save(db: &Connection, job: &Job) -> rusqlite::Result<()> {
+fn write(db: &Connection, job: &Job) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE job SET data = ?2 WHERE id = ?1",
         params![job.id, to_json(job)?],
     )?;
     Ok(())
+}
+
+pub(crate) fn save(db: &Connection, job: &Job) -> rusqlite::Result<()> {
+    write(db, job)?;
+    touch(db, job.id)
+}
+
+fn touch(db: &Connection, job: i64) -> rusqlite::Result<()> {
+    db.execute("INSERT OR IGNORE INTO touched VALUES (?1)", [job])?;
+    Ok(())
+}
+
+/// Works out again the summary of every job saved or written about since the last time. Called
+/// before a transaction ends, so that a summary never lags behind the events, whoever saved a
+/// copy of the job that was read earlier.
+pub(crate) fn summarise(db: &Connection) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = db
+        .prepare_cached("SELECT job FROM touched")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        if let Some(mut job) = job(db, id)? {
+            job.sum = record(db, id, &job.company)?.sum();
+            write(db, &job)?;
+        }
+    }
+    db.execute("DELETE FROM touched", [])?;
+    Ok(())
+}
+
+/// The next place at the end of the ready and the queued, behind every job there is.
+pub(crate) fn next_order(db: &Connection) -> rusqlite::Result<i64> {
+    let newest: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM job", [], |r| r.get(0))?;
+    let next = number(db, "order")?.max(newest) + 1;
+    set_meta(db, "order", Some(&next.to_string()))?;
+    Ok(next)
 }
 
 pub(crate) fn description(db: &Connection, id: i64) -> rusqlite::Result<String> {
@@ -445,6 +580,31 @@ pub(crate) enum Event {
         text: String,
         trouble: bool,
     },
+    /// An action of the session, or the agent's own words, already scrubbed.
+    Doing {
+        kind: ApplyDoingKind,
+        text: String,
+        given: Vec<ApplyGave>,
+    },
+    /// How the latest attempt ended.
+    Ended(Ended),
+    /// What AI cost for the latest attempt, in dollars.
+    Spent(f64),
+    /// What the user told the job, or was told by it.
+    Message {
+        you: bool,
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Ended {
+    pub state: ApplyState,
+    pub stop: Option<ApplyStop>,
+    pub line: String,
+    /// The user stopped it.
+    pub by_user: bool,
+    pub seconds: u32,
 }
 
 pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite::Result<i64> {
@@ -452,7 +612,9 @@ pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite
         "INSERT INTO event (job, at, data) VALUES (?1, ?2, ?3)",
         params![job, at, to_json(event)?],
     )?;
-    Ok(db.last_insert_rowid())
+    let id = db.last_insert_rowid();
+    touch(db, job)?;
+    Ok(id)
 }
 
 /// What a job's events come to.
@@ -475,6 +637,19 @@ pub(crate) struct Record {
     answered_page: Option<u32>,
     /// This attempt has given an answer.
     pub attempt_answered: bool,
+    pub attempts: u32,
+    /// When the latest attempt began, and when the latest event was.
+    pub attempt_at: Option<i64>,
+    pub last_at: i64,
+    /// The latest attempt has no end written down yet.
+    pub unended: bool,
+    /// How many pages there were before the latest attempt.
+    pub attempt_pages: usize,
+    seconds: u32,
+    usd: Option<f64>,
+    click: Option<String>,
+    step: Option<String>,
+    trouble: Option<String>,
 }
 
 impl Record {
@@ -509,10 +684,36 @@ impl Record {
         self.pages.len() == self.before_click
     }
 
+    /// What a list needs of all this.
+    pub fn sum(&self) -> Sum {
+        let pages = &self.pages[self.attempt_pages..];
+        Sum {
+            open: self.open.iter().map(|(_, _, a)| a.question.clone()).collect(),
+            answered: u32::try_from(self.answered()).unwrap_or(u32::MAX),
+            attempts: self.attempts,
+            attempt_at: self.attempt_at,
+            seconds: self.seconds,
+            usd: self.usd,
+            page: pages.last().map(|(_, p)| p.title.clone()),
+            step: self.step.clone(),
+            trouble: self.trouble.clone(),
+            click: self.click.clone().filter(|_| self.clicked),
+        }
+    }
+
     /// Takes one more event in.
     pub fn take(&mut self, id: i64, at: i64, event: Event, company: &str) {
+        self.last_at = at;
         match event {
-            Event::Attempt => self.attempt_answered = false,
+            Event::Attempt => {
+                self.attempt_answered = false;
+                self.attempts += 1;
+                self.attempt_at = Some(at);
+                self.unended = true;
+                self.attempt_pages = self.pages.len();
+                self.step = None;
+                self.trouble = None;
+            }
             Event::Page(page) => self.pages.push((at, page)),
             Event::Answer(answer) => {
                 let meaning = profile::key(&answer.question, company);
@@ -550,12 +751,31 @@ impl Record {
                 self.open.clear();
                 self.clicked = false;
             }
-            Event::Click(_) => {
+            Event::Click(label) => {
+                self.click = Some(label);
                 self.clicked = true;
                 self.before_click = self.pages.len();
             }
             Event::NotSent(_) => self.clicked = false,
-            Event::Step { text, trouble } => self.steps.push((at, text, trouble)),
+            Event::Step { text, trouble } => {
+                if trouble {
+                    self.trouble = Some(text.clone());
+                }
+                self.step = Some(text.clone());
+                self.steps.push((at, text, trouble));
+            }
+            Event::Doing { kind, text, .. } => {
+                if kind == ApplyDoingKind::Trouble {
+                    self.trouble = Some(text.clone());
+                }
+                self.step = Some(text);
+            }
+            Event::Ended(ended) => {
+                self.unended = false;
+                self.seconds = self.seconds.saturating_add(ended.seconds);
+            }
+            Event::Spent(usd) => self.usd = Some(self.usd.unwrap_or(0.0) + usd),
+            Event::Message { .. } => {}
         }
     }
 
@@ -576,35 +796,21 @@ impl Record {
 
 /// The record of a job. `company` is left out of what its questions mean.
 pub(crate) fn record(db: &Connection, job: i64, company: &str) -> rusqlite::Result<Record> {
-    let mut statement = db.prepare("SELECT id, at, data FROM event WHERE job = ?1 ORDER BY id")?;
-    let rows = statement.query_map([job], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, i64>(1)?,
-            from_json::<Event>(&r.get::<_, String>(2)?)?,
-        ))
-    })?;
     let mut record = Record::default();
-    for row in rows {
-        let (id, at, event) = row?;
+    for (id, at, event) in events(db, job)? {
         record.take(id, at, event, company);
     }
     Ok(record)
 }
 
-/// The latest thing a job's session said it was doing.
-pub(crate) fn last_step(db: &Connection, job: i64) -> rusqlite::Result<Option<String>> {
+/// Every event of a job with the moment of each, oldest first.
+pub(crate) fn events(db: &Connection, job: i64) -> rusqlite::Result<Vec<(i64, i64, Event)>> {
     let mut statement =
-        db.prepare("SELECT data FROM event WHERE job = ?1 ORDER BY id DESC LIMIT 40")?;
-    let rows = statement.query_map([job], |r| from_json::<Event>(&r.get::<_, String>(0)?))?;
-    for event in rows {
-        match event? {
-            Event::Step { text, .. } => return Ok(Some(text)),
-            Event::Attempt => break,
-            _ => {}
-        }
-    }
-    Ok(None)
+        db.prepare_cached("SELECT id, at, data FROM event WHERE job = ?1 ORDER BY id")?;
+    let rows = statement.query_map([job], |r| {
+        Ok((r.get(0)?, r.get(1)?, from_json(&r.get::<_, String>(2)?)?))
+    })?;
+    rows.collect()
 }
 
 pub(crate) fn save_picture(
@@ -627,6 +833,40 @@ pub(crate) fn picture(db: &Connection, job: i64, page: u32) -> rusqlite::Result<
         |r| r.get(0),
     )
     .optional()
+}
+
+/// The picture of a page after the session had acted on it.
+pub(crate) fn save_picture_after(
+    db: &Connection,
+    job: i64,
+    page: u32,
+    data: &[u8],
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO picture_after VALUES (?1, ?2, ?3)",
+        params![job, page, data],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn picture_after(
+    db: &Connection,
+    job: i64,
+    page: u32,
+) -> rusqlite::Result<Option<Vec<u8>>> {
+    db.query_row(
+        "SELECT data FROM picture_after WHERE job = ?1 AND page = ?2",
+        params![job, page],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// The pages of a job that have a picture from after.
+pub(crate) fn pages_after(db: &Connection, job: i64) -> rusqlite::Result<HashSet<u32>> {
+    db.prepare("SELECT page FROM picture_after WHERE job = ?1")?
+        .query_map([job], |r| r.get(0))?
+        .collect()
 }
 
 pub(crate) fn keep_undo<T: Serialize>(db: &Connection, undo: &T) -> rusqlite::Result<i64> {
@@ -673,6 +913,59 @@ mod tests {
             "added": 1, "at": 1}"#;
         let job: Job = from_json(held).unwrap_or_else(|e| panic!("{e}"));
         assert!(!job.tailor && job.made.is_none() && job.unmade.is_none());
+    }
+
+    #[test]
+    fn what_version_1_kept_opens_with_its_attempts() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let db = Connection::open(dir.path().join("apply.db"))?;
+        db.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE job (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL,
+                 description TEXT NOT NULL DEFAULT '');
+             CREATE TABLE event (id INTEGER PRIMARY KEY AUTOINCREMENT, job INTEGER NOT NULL,
+                 at INTEGER NOT NULL, data TEXT NOT NULL);
+             PRAGMA user_version = 1",
+        )?;
+        let asked = r#"{"Asked": {"page": 1, "question": "Can you relocate?", "options": [],
+            "many": false, "suggested": null}}"#;
+        let states = [
+            ("queued", None),
+            ("running", None),
+            ("applied", None),
+            ("stopped", Some("questions")),
+            ("stopped", Some("closed")),
+        ];
+        for (n, (state, stop)) in (1..).zip(states) {
+            let data = serde_json::json!({"link": format!("https://a.example/{n}"),
+                "address": "a", "state": state, "stop": stop, "added": 1, "at": 9,
+                "told": ["Use the other resume"]});
+            db.execute("INSERT INTO job (data) VALUES (?1)", [data.to_string()])?;
+            for data in [r#""Attempt""#, r#""Attempt""#, asked] {
+                db.execute(
+                    "INSERT INTO event (job, at, data) VALUES (?1, 5, ?2)",
+                    params![n, data],
+                )?;
+            }
+        }
+        drop(db);
+
+        let (db, damaged) = open(dir.path()).map_err(|e| e.to_string())?;
+        assert!(!damaged);
+        let jobs = all_jobs(&db)?;
+        assert_eq!(jobs.len(), 5);
+        for job in &jobs {
+            assert_eq!((job.sum.attempts, job.sum.open.len()), (2, 1));
+            assert_eq!(job.rank(), job.id);
+            assert!(!job.again && !job.company_set);
+            let said = events(&db, job.id)?.into_iter().any(|(_, _, e)| {
+                matches!(e, Event::Message { you: true, text } if text == "Use the other resume")
+            });
+            assert!(said);
+        }
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 2);
+        Ok(())
     }
 
     #[test]

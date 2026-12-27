@@ -10,6 +10,8 @@
       { title: 'Nice to have', items: posting.nice },
     ].filter((l) => l.items.length),
   );
+  /** Nothing has been made of it yet, so the posting's own words are all there is. */
+  const plain = $derived(!posting.summary && !lists.length && !posting.company);
 </script>
 
 <section class="psec" aria-label="The job">
@@ -33,7 +35,9 @@
     <h3>About the company</h3>
     <p class="sel">{posting.company}</p>
   {/if}
-  {#if posting.original}
+  {#if posting.original && plain}
+    <p class="sel posting">{posting.original}</p>
+  {:else if posting.original}
     <details class="fold">
       <summary>Original text of the posting</summary>
       <p class="sel posting">{posting.original}</p>

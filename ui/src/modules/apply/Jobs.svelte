@@ -9,7 +9,7 @@
   import JobRow from './JobRow.svelte';
   import { beforeFor, movable } from './reorder';
   import type { ApplyRow } from './types';
-  import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, filterOf, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
+  import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, isFiltered, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
 
   let { host, data, view, say }: { host: ScreenHost; data: ApplyData; view: ApplyView; say: (words: string) => void } =
     $props();
@@ -165,8 +165,7 @@
       <div class="tr" role="row">
         {#each columns as c (c.id)}
           {@const sorted = view.sort?.by === c.id ? view.sort : null}
-          {@const f = filterOf(view.filters, c.id)}
-          {@const on = view.filters.includes(f)}
+          {@const on = isFiltered(view.filters, c.id)}
           <div class="th c-{c.id}" role="columnheader" aria-sort={sorted ? (sorted.down ? 'descending' : 'ascending') : 'none'}>
             <button type="button" aria-haspopup="dialog" aria-label="{c.label}{sorted ? `, sorted ${c.order[sorted.down ? 1 : 0]}` : ''}{on ? ', filtered' : ''}" onclick={(e) => host.panel({ label: c.label, kind: 'menu', component: ColumnMenu, props: { column: c.id } }, e.currentTarget)}>
               <span>{c.label}</span>

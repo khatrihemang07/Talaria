@@ -6,7 +6,7 @@
   import { type ApplyData, queries } from './adapter';
   import type { ApplyChoice, ApplyColumn, ApplyColumnFilter } from './types';
   import { addDays, columnOf, filterOf, listInput, viewOf, withFilter } from './view';
-  import { stateChoice } from './words';
+  import { choiceWords } from './words';
 
   let { host, column }: { host: ScreenHost; column: ApplyColumn } = $props();
 
@@ -42,7 +42,7 @@
     });
   });
 
-  const words = (value: string) => (column === 'state' ? stateChoice(value) : value || 'Not said');
+  const words = (value: string) => choiceWords(column, value);
   const shown = $derived(
     (choices ?? []).filter((x) => words(x.value).toLowerCase().includes(narrow.toLowerCase())),
   );

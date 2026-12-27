@@ -1,0 +1,557 @@
+//! One job in full, and the one that runs: their attempts, page by page, from their events.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use talaria_core::AppError;
+
+use crate::line::{self, Lines};
+use crate::list;
+use crate::posting;
+use crate::profile::{self, Sensitive};
+use crate::resumes::Made;
+use crate::run::{Going, Run, going, squash};
+use crate::store::{self, Ended, Event, Job, Page, Record};
+use crate::types::{
+    ApplyAnswer, ApplyAttempt, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop, ApplyJob,
+    ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage, ApplyPicture,
+    ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
+};
+use crate::views;
+
+/// One event as something that happened, when it is one. `seconds` since the attempt began.
+fn doing(run: &Run, at: i64, began: i64, event: &Event) -> Option<ApplyDoing> {
+    let (kind, text, given) = match event {
+        Event::Doing { kind, text, given } => (*kind, text.clone(), given.clone()),
+        Event::Step { text, trouble } => {
+            let kind = if *trouble {
+                ApplyDoingKind::Trouble
+            } else {
+                ApplyDoingKind::Read
+            };
+            (kind, text.clone(), Vec::new())
+        }
+        // The desk's own word for a click the session only reported is no button.
+        Event::Click(button) if button != "unclear" => {
+            let text = format!("Pressed “{button}”");
+            (ApplyDoingKind::Sent, text, Vec::new())
+        }
+        Event::NotSent(words) => {
+            let text = format!("Nothing was sent: {words}");
+            (ApplyDoingKind::Trouble, text, Vec::new())
+        }
+        _ => return None,
+    };
+    Some(ApplyDoing {
+        at: run.local(at),
+        seconds: u32::try_from((at - began).max(0)).unwrap_or(u32::MAX),
+        text,
+        kind,
+        given,
+    })
+}
+
+struct Shown {
+    page: Page,
+    at: i64,
+    doing: Vec<ApplyDoing>,
+    /// By what each question means.
+    answers: Vec<(String, ApplyAnswer)>,
+}
+
+struct Attempt {
+    at: i64,
+    last: i64,
+    ended: Option<Ended>,
+    usd: Option<f64>,
+    pages: Vec<Shown>,
+    /// What happened before the first page was written down.
+    early: Vec<ApplyDoing>,
+}
+
+impl Attempt {
+    fn new(at: i64) -> Self {
+        Self {
+            at,
+            last: at,
+            ended: None,
+            usd: None,
+            pages: Vec::new(),
+            early: Vec::new(),
+        }
+    }
+}
+
+/// What a job's events tell, in the shape the job's page shows.
+#[derive(Default)]
+struct Story {
+    attempts: Vec<Attempt>,
+    timeline: Vec<ApplyMoment>,
+    messages: Vec<ApplyMessage>,
+}
+
+impl Story {
+    fn moment(&mut self, run: &Run, at: i64, text: impl Into<String>) {
+        self.timeline.push(ApplyMoment {
+            at: run.local(at),
+            text: text.into(),
+        });
+    }
+
+    /// Puts an answer on the page that asked for it.
+    fn answer(&mut self, meaning: String, answer: ApplyAnswer) {
+        let number = answer.page;
+        let found = self.attempts.iter().enumerate().rev().find_map(|(a, one)| {
+            let page = one.pages.iter().rposition(|p| p.page.number == number)?;
+            Some((a, page))
+        });
+        let Some((attempt, page)) = found else {
+            return;
+        };
+        let answers = &mut self.attempts[attempt].pages[page].answers;
+        match answers.iter_mut().find(|(k, _)| *k == meaning) {
+            Some(old) => old.1 = answer,
+            None => answers.push((meaning, answer)),
+        }
+    }
+
+    fn of(run: &Run, job: &Job, events: Vec<(i64, i64, Event)>) -> Self {
+        let mut story = Self::default();
+        story.moment(run, job.added, "Added");
+        let mut asked: Vec<String> = Vec::new();
+        for (id, at, event) in events {
+            if let Event::Attempt = event {
+                let text = if story.attempts.is_empty() {
+                    "Started"
+                } else {
+                    "Started again"
+                };
+                story.moment(run, at, text);
+                story.attempts.push(Attempt::new(at));
+                continue;
+            }
+            if let Event::Message { you, text } = event {
+                if you {
+                    story.moment(run, at, format!("You said: {text}"));
+                }
+                story.messages.push(ApplyMessage {
+                    at: run.local(at),
+                    you,
+                    text,
+                });
+                continue;
+            }
+            if let Some(last) = story.attempts.last_mut() {
+                last.last = at;
+                if let Some(one) = doing(run, at, last.at, &event) {
+                    match last.pages.last_mut() {
+                        Some(page) => page.doing.push(one),
+                        None => last.early.push(one),
+                    }
+                }
+            }
+            match event {
+                Event::Page(page) => {
+                    if let Some(last) = story.attempts.last_mut() {
+                        let early = std::mem::take(&mut last.early);
+                        last.pages.push(Shown {
+                            page,
+                            at,
+                            doing: early,
+                            answers: Vec::new(),
+                        });
+                    }
+                }
+                Event::Answer(a) => {
+                    let meaning = profile::key(&a.question, &job.company);
+                    if a.basis == crate::types::ApplyBasis::You
+                        && let Some(n) = asked.iter().position(|k| *k == meaning)
+                    {
+                        asked.remove(n);
+                        story.moment(run, at, format!("You answered: {}", a.question));
+                    }
+                    let answer = ApplyAnswer {
+                        id: format!("a{id}"),
+                        question: a.question,
+                        value: a.value,
+                        basis: a.basis,
+                        reason: a.reason,
+                        page: a.page,
+                        consent: a.consent,
+                    };
+                    story.answer(meaning, answer);
+                }
+                Event::Asked(a) => {
+                    let meaning = profile::key(&a.question, &job.company);
+                    if !asked.contains(&meaning) {
+                        asked.push(meaning);
+                        story.moment(run, at, format!("Asked: {}", a.question));
+                    }
+                }
+                Event::Ended(ended) => {
+                    let text = match ended.state {
+                        ApplyState::Applied => format!("Sent: {}", ended.line),
+                        ApplyState::Queued | ApplyState::Running => {
+                            format!("Queued again: {}", ended.line)
+                        }
+                        ApplyState::Ready | ApplyState::Stopped => {
+                            format!("Stopped: {}", ended.line)
+                        }
+                    };
+                    story.moment(run, at, text);
+                    if let Some(last) = story.attempts.last_mut() {
+                        last.ended = Some(ended);
+                    }
+                }
+                Event::Spent(usd) => {
+                    if let Some(last) = story.attempts.last_mut() {
+                        last.usd = Some(last.usd.unwrap_or(0.0) + usd);
+                    }
+                }
+                _ => {}
+            }
+        }
+        story
+    }
+}
+
+/// The attempts, newest first. One of an earlier version has no end written down: the latest
+/// ended as the job stands, an earlier one with whatever it last said.
+fn attempts(
+    run: &Run,
+    job: &Job,
+    lines: &Lines,
+    after: &std::collections::HashSet<u32>,
+    attempts: Vec<Attempt>,
+) -> Vec<ApplyAttempt> {
+    let count = attempts.len();
+    let mut shown: Vec<ApplyAttempt> = attempts
+        .into_iter()
+        .enumerate()
+        .map(|(n, mut one)| {
+            let latest = n + 1 == count;
+            let since = |to: i64| u32::try_from((to - one.at).max(0)).unwrap_or(u32::MAX);
+            let (state, stop, line, by_user, seconds): (_, Option<ApplyStop>, _, _, _) =
+                match one.ended.take() {
+                    Some(e) => (e.state, e.stop, e.line, e.by_user, e.seconds),
+                    None if latest && job.state == ApplyState::Running => (
+                        job.state,
+                        None,
+                        line::of(job, lines),
+                        false,
+                        since(run.now()),
+                    ),
+                    None if latest => (
+                        job.state,
+                        job.stop,
+                        line::of(job, lines),
+                        false,
+                        since(one.last),
+                    ),
+                    None => {
+                        let all = one.pages.iter().flat_map(|p| &p.doing).chain(&one.early);
+                        let last = all
+                            .clone()
+                            .rfind(|d| d.kind == ApplyDoingKind::Trouble)
+                            .or_else(|| all.last())
+                            .map_or_else(
+                                || "Ended without a result".into(),
+                                |d| d.text.clone(),
+                            );
+                        (ApplyState::Stopped, None, last, false, since(one.last))
+                    }
+                };
+            // An attempt that never got to a page still says what it did.
+            if one.pages.is_empty() && !one.early.is_empty() {
+                one.pages.push(Shown {
+                    page: Page {
+                        number: 0,
+                        title: "The posting".into(),
+                        address: job.link.clone(),
+                        text: String::new(),
+                        picture: false,
+                        fields: 0,
+                        buttons: Vec::new(),
+                        sign_in: false,
+                    },
+                    at: one.at,
+                    doing: std::mem::take(&mut one.early),
+                    answers: Vec::new(),
+                });
+            }
+            ApplyAttempt {
+                number: u32::try_from(n + 1).unwrap_or(u32::MAX),
+                at: run.local(one.at),
+                seconds,
+                usd: one.usd,
+                state,
+                stop,
+                line,
+                by_user,
+                pages: one
+                    .pages
+                    .into_iter()
+                    .map(|p| ApplyPage {
+                        number: p.page.number,
+                        title: p.page.title,
+                        site: posting::site(&p.page.address),
+                        at: run.local(p.at),
+                        before: p.page.picture,
+                        after: after.contains(&p.page.number),
+                        doing: p.doing,
+                        answers: p.answers.into_iter().map(|(_, a)| a).collect(),
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
+    shown.reverse();
+    shown
+}
+
+/// Each site the pages were on, once, in the order first seen.
+fn route(record: &Record) -> Vec<ApplyHop> {
+    let mut hops: Vec<ApplyHop> = Vec::new();
+    for (_, page) in &record.pages {
+        let site = posting::site(&page.address);
+        if !site.is_empty() && !hops.iter().any(|h| h.site == site) {
+            hops.push(ApplyHop {
+                site,
+                address: page.address.clone(),
+            });
+        }
+    }
+    hops
+}
+
+/// The number a confirmation gives the application, when it names one.
+fn reference(confirmation: &str) -> Option<String> {
+    let trim = |w: &str| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_string()
+    };
+    let words: Vec<&str> = confirmation.split_whitespace().collect();
+    let named = |w: &str| {
+        matches!(
+            trim(w).to_lowercase().as_str(),
+            "reference" | "ref" | "id" | "number" | "no"
+        )
+    };
+    let code = |w: &str| {
+        let w = trim(w);
+        (w.len() >= 4
+            && w.chars().any(|c| c.is_ascii_digit())
+            && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c)))
+        .then_some(w)
+    };
+    let after = words.iter().position(|w| named(w))?;
+    words[after + 1..].iter().take(4).find_map(|w| code(w))
+}
+
+/// Whether an answer is one that matters when they call: pay, notice, start date or place.
+fn told(question: &str) -> bool {
+    let q = squash(question);
+    profile::sensitive(question) == Some(Sensitive::Pay)
+        || [
+            "salary",
+            "compensation",
+            "notice",
+            "start date",
+            "when can you start",
+            "earliest",
+            "joining",
+            "relocat",
+            "location",
+            "current city",
+        ]
+        .iter()
+        .any(|word| q.contains(word))
+}
+
+/// Why the job goes with another resume than was wanted.
+fn resume_why(job: &Job, going: Option<&Going>) -> Option<String> {
+    match going? {
+        Going::Made(made) if job.tailor && made.general => {
+            let why = made.why.as_deref()?;
+            Some(format!("Not tailored. {why}"))
+        }
+        Going::Made(_) => None,
+        Going::Uploaded(_) => {
+            let why = job.unmade.as_deref()?;
+            Some(format!("Resume could not give one. {why}"))
+        }
+    }
+}
+
+pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
+    let job = views::one(run, id)?;
+    run.with(|db, memory| {
+        let record = store::record(db, job.id, &job.company)?;
+        let profile = store::profile(db)?;
+        let jobs = store::jobs(db)?;
+        let lines = list::lines(db, memory, &jobs)?;
+        let open = views::groups(db)?
+            .into_iter()
+            .filter(|g| g.jobs.iter().any(|(j, _, _)| j.id == job.id))
+            .map(|g| views::question(run, &lines, &profile, g))
+            .collect();
+        let company = job.company_key();
+        let others: Vec<&Job> = jobs
+            .iter()
+            .filter(|j| j.id != job.id && !company.is_empty() && j.company_key() == company)
+            .collect();
+        let rivals = if job.stop == Some(ApplyStop::Pick) {
+            others
+                .iter()
+                .filter(|j| j.stop == Some(ApplyStop::Pick))
+                .map(|j| list::row(run, j, &lines))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let going = going(&profile, &job);
+        let made_name = |made: &Made| {
+            if made.general {
+                made.name.clone()
+            } else {
+                "Tailored for this job".into()
+            }
+        };
+        // What was sent stays said, also once that resume is gone.
+        let resume = match (&job.made, &going) {
+            (_, Some(Going::Made(made))) => Some(made_name(made)),
+            _ => job.sent_with.clone().or_else(|| {
+                let id = job.resume.as_ref()?;
+                let resume = profile.resumes.iter().find(|r| r.id == *id)?;
+                Some(resume.name.clone())
+            }),
+        };
+        let resume_file = resume.is_some() && going.as_ref().is_some_and(|g| g.file(run).exists());
+        let resume_why = resume_why(&job, going.as_ref());
+        let description = store::description(db, job.id)?;
+        let story = Story::of(run, &job, store::events(db, job.id)?);
+        let after = store::pages_after(db, job.id)?;
+        Ok(ApplyJob {
+            row: list::row(run, &job, &lines),
+            link: job.link.clone(),
+            added_at: run.local(job.added),
+            applied_at: job.applied.map(|at| run.local(at)),
+            review: job.review,
+            resume,
+            resume_why,
+            resume_file,
+            rule: job.rule.clone(),
+            confirmation: job.confirmation.clone(),
+            reference: job.confirmation.as_deref().and_then(reference),
+            route: route(&record),
+            timeline: story.timeline,
+            posting: (!description.is_empty()).then(|| ApplyPosting {
+                site: posting::site(&job.address),
+                original: description,
+                ..ApplyPosting::default()
+            }),
+            facts: [("pay", &job.pay), ("experience", &job.experience)]
+                .into_iter()
+                .filter_map(|(name, value)| {
+                    Some(ApplyNoted {
+                        name: name.into(),
+                        value: value.clone()?,
+                        quote: None,
+                    })
+                })
+                .collect(),
+            watch: Vec::new(),
+            fit: Vec::new(),
+            told: record
+                .applying()
+                .filter(|a| told(&a.question))
+                .map(|a| ApplyGave {
+                    question: a.question.clone(),
+                    value: a.value.clone(),
+                })
+                .collect(),
+            others: list::count(others.iter()),
+            open,
+            rivals,
+            page_open: job.page_open,
+            attempts: attempts(run, &job, &lines, &after, story.attempts),
+            messages: story.messages,
+        })
+    })
+}
+
+pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
+    run.with(|db, memory| {
+        let jobs = store::jobs(db)?;
+        let lines = list::lines(db, memory, &jobs)?;
+        let running = jobs.iter().find(|j| j.state == ApplyState::Running);
+        let ended = memory
+            .live
+            .ended
+            .and_then(|id| jobs.iter().find(|j| j.id == id))
+            .filter(|j| j.state != ApplyState::Running)
+            .map(|j| list::row(run, j, &lines));
+        let mut live = ApplyLive {
+            job: running.map(|j| list::row(run, j, &lines)),
+            seconds: 0,
+            words: None,
+            doing: Vec::new(),
+            page: None,
+            picture: 0,
+            clicked: false,
+            queued: list::count(jobs.iter().filter(|j| j.state == ApplyState::Queued)),
+            paused: lines.paused,
+            ended,
+        };
+        let Some(job) = running else {
+            return Ok(live);
+        };
+        live.seconds = list::running_for(run, job);
+        live.words.clone_from(&memory.live.words);
+        live.picture = memory.live.picture().0;
+        live.clicked = job.sum.click.is_some();
+        let events = store::events(db, job.id)?;
+        let from = events
+            .iter()
+            .rposition(|(_, _, e)| matches!(e, Event::Attempt))
+            .unwrap_or(0);
+        let began = job.sum.attempt_at.unwrap_or(job.at);
+        for (_, at, event) in &events[from..] {
+            live.doing.extend(doing(run, *at, began, event));
+            if let Event::Page(page) = event {
+                live.page = Some(ApplyPlace {
+                    number: page.number,
+                    title: page.title.clone(),
+                    site: posting::site(&page.address),
+                });
+            }
+        }
+        Ok(live)
+    })
+}
+
+pub(crate) fn live_picture(run: &Run) -> Result<ApplyLivePicture, AppError> {
+    run.memory(|memory| {
+        let (picture, data) = memory.live.picture();
+        let data = data.filter(|_| memory.running.is_some());
+        ApplyLivePicture {
+            picture: if data.is_some() { picture } else { 0 },
+            data: data.map(|d| STANDARD.encode(d)),
+        }
+    })
+}
+
+pub(crate) fn picture(run: &Run, input: &ApplyPictureInput) -> Result<ApplyPicture, AppError> {
+    let job = views::one(run, &input.id)?;
+    let picture = run.db(|db| {
+        if input.after {
+            store::picture_after(db, job.id, input.page)
+        } else {
+            store::picture(db, job.id, input.page)
+        }
+    })?;
+    let picture =
+        picture.ok_or_else(|| AppError::not_found("There is no picture of that page."))?;
+    Ok(ApplyPicture {
+        data: STANDARD.encode(picture),
+    })
+}
