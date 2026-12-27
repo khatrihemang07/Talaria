@@ -1,28 +1,4 @@
-/* Mail: the conversation, its files and the lines of the list. */
-/* A row of mail is always the same height: each line is cut, never wrapped. */
-.item .row .txt > span.ti.oneline,
-.item .row .txt > span.sub.oneline {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.snip {
-  color: var(--text2);
-  font-weight: 450;
-}
-.snip::before {
-  content: " · " / "";
-}
-body.is-phone .oneline > span {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-body.is-phone .snip::before {
-  content: none;
-}
+/* Mail: the screen, and the conversation with its files. */
 .flag {
   color: var(--danger);
   font-size: var(--fs2);
@@ -262,5 +238,1931 @@ body.is-phone .sbody .group.google > .howto {
 @media (hover: none), (pointer: coarse) {
   .stopped .btn {
     min-height: 44px;
+  }
+}
+
+/* ---------- the screen (design/prototypes/mail) ---------- */
+.face {
+  width: var(--fz, 28px);
+  height: var(--fz, 28px);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+.face.logo {
+  border-radius: calc(var(--fz, 28px) * 0.26);
+  object-fit: cover;
+}
+:root[data-theme="dark"] .face.logo {
+  box-shadow: 0 0 0 1px var(--line);
+}
+.face.person {
+  border-radius: 50%;
+  color: var(--on-tile);
+  font-weight: 650;
+  font-size: max(12px, calc(var(--fz, 28px) * 0.38));
+  letter-spacing: 0.01em;
+  overflow: hidden;
+}
+.face.tone0 {
+  background: var(--face1);
+}
+.face.tone1 {
+  background: var(--face2);
+}
+.face.tone2 {
+  background: var(--face3);
+}
+.face.tone3 {
+  background: var(--face4);
+}
+.face.tone4 {
+  background: var(--face5);
+}
+
+.fmail {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  position: relative;
+  --f-side: color-mix(in srgb, var(--side) 45%, var(--page));
+  --f-hair: color-mix(in srgb, var(--line) 72%, var(--page));
+  --f-sw: 320px;
+  --f-warn: color-mix(in srgb, var(--c3) 55%, var(--text));
+}
+@media (max-width: 1199px) {
+  .fmail {
+    --f-sw: 300px;
+  }
+}
+.fmail svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.fmail .f-num {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  font-weight: 450;
+}
+.fmail .f-gap {
+  flex: 1;
+}
+
+/* Mail's own places */
+.fmail .f-side {
+  width: 212px;
+  flex: none;
+  background: var(--f-side);
+  border-right: 1px solid var(--f-hair);
+  overflow-y: auto;
+  padding: 0 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fmail .f-side > * {
+  flex: none;
+}
+.fmail .f-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 0 0 8px;
+  margin-top: 2px;
+}
+.fmail .f-title h1 {
+  font-size: max(12px, calc(17px * var(--ts)));
+  font-weight: 650;
+}
+.fmail .f-title .ibtn,
+.fmail .f-lhead .ibtn,
+.fmail .f-bar .ibtn {
+  width: 32px;
+  height: 32px;
+}
+.fmail .f-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+}
+.fmail .f-nav > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--text2);
+}
+.fmail .f-nav > span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-nav em {
+  font-style: normal;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.fmail .f-nav[aria-current="page"],
+.fmail .f-nav.here {
+  background: var(--side-hover);
+  font-weight: 650;
+}
+.fmail .f-nav[aria-current="page"] > svg,
+.fmail .f-nav.here > svg {
+  color: var(--at);
+}
+.fmail .f-nav.over {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.fmail .f-nav.sub {
+  padding-left: 35px;
+  min-height: 26px;
+  color: var(--text2);
+  font-weight: 450;
+}
+.fmail .f-subs {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 1px 0 3px;
+}
+.fmail .f-nav.add,
+.fmail .f-find {
+  color: var(--text2);
+}
+.fmail .f-find {
+  margin-bottom: 4px;
+}
+.fmail .f-find kbd {
+  font: inherit;
+  font-size: max(12px, calc(12px * var(--ts)));
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text2);
+  padding: 0 6px;
+  border-radius: 5px;
+}
+.fmail .f-label {
+  font-size: max(12px, calc(12px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+  padding: 10px 8px 3px;
+}
+.fmail .f-rule {
+  height: 1px;
+  background: var(--line);
+  margin: 6px 8px;
+}
+
+/* the list */
+.fmail .f-main {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.fmail .f-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  container-type: inline-size;
+  position: relative;
+}
+.fmail.beside .f-list {
+  margin-right: var(--f-sw);
+}
+.fmail.reading .f-list {
+  margin-right: 56%;
+}
+.fmail.full .f-list {
+  margin-right: 0;
+  visibility: hidden;
+}
+.fmail .f-lhead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 14px 0 32px;
+  background: var(--page);
+}
+.fmail .f-lhead h2 {
+  font-size: max(12px, calc(20px * var(--ts)));
+  font-weight: 650;
+  white-space: nowrap;
+}
+.fmail .f-hicon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--at);
+  flex: none;
+}
+.fmail .f-digest {
+  flex: 1;
+  min-width: 0;
+  color: var(--text2);
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 3px 0 0 4px;
+}
+.fmail .f-body {
+  padding: 0 20px 56px;
+}
+.fmail .f-body > .empty,
+.fmail .f-body > .quiet {
+  margin-top: 32px;
+}
+.fmail .f-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 8px 12px 0;
+  margin-bottom: 3px;
+}
+.fmail .f-h h3 {
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  font-weight: 650;
+  white-space: nowrap;
+}
+.fmail .f-h i {
+  flex: 1;
+  height: 1px;
+  background: var(--f-hair);
+  margin-left: 4px;
+}
+.fmail .f-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  border-radius: 6px;
+}
+.fmail .f-fold svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text2);
+}
+.fmail .f-total {
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding-left: 4px;
+}
+.fmail .f-group {
+  padding-top: 0;
+}
+.fmail section[data-section] {
+  scroll-margin-top: 56px;
+}
+
+/* one row */
+.fmail .f-row {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-height: 42px;
+  border-radius: 8px;
+  padding-left: 12px;
+}
+.fmail .f-row.open,
+.fmail .f-row.sel {
+  background: var(--sel);
+}
+.fmail .f-row.picked {
+  background: var(--tint);
+}
+.fmail .f-dot {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.fmail .f-pick {
+  width: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  padding: 0;
+  align-self: stretch;
+}
+.fmail .f-check {
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1.5px solid var(--ctl);
+  display: grid;
+  place-items: center;
+}
+.fmail .f-check.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.fmail .f-check svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.4;
+}
+.fmail .f-hit {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.fmail .f-hit:focus-visible {
+  outline-offset: -2px;
+}
+.fmail .f-who {
+  width: 170px;
+  flex: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-who .f-num {
+  margin-left: 6px;
+}
+.fmail .f-what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.fmail .f-head,
+.fmail .f-det {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-head {
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-what > .f-head {
+  flex: 0 1 auto;
+  min-width: 40px;
+}
+.fmail .f-what .f-det {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.fmail .f-det {
+  color: var(--text2);
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  font-weight: 450;
+}
+.fmail .unread .f-who,
+.fmail .unread .f-hit .f-head {
+  font-weight: 650;
+}
+.fmail .f-when {
+  flex: none;
+  min-width: 62px;
+  margin-left: auto;
+  text-align: right;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fmail .f-what {
+  flex: 1;
+}
+.fmail .f-mark {
+  display: grid;
+  place-items: center;
+  color: var(--text2);
+  flex: none;
+}
+.fmail .f-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.fmail .f-mark.star svg {
+  fill: currentColor;
+  color: var(--c3);
+}
+.fmail .f-flag {
+  color: var(--danger);
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+.fmail .f-tools {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  margin-top: -15px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--hover);
+  border-radius: 8px;
+}
+.fmail .f-tools .ibtn {
+  width: 30px;
+  height: 30px;
+}
+.fmail .f-row:focus-within .f-tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.fmail .f-row:focus-within > .f-hit .f-when {
+  visibility: hidden;
+}
+.fmail .f-row.open .f-tools,
+.fmail .f-row.sel .f-tools {
+  background: var(--sel);
+}
+
+/* what needs you: two lines */
+.fmail .f-row.todo,
+.fmail .f-row.bill,
+.fmail .f-row.code {
+  min-height: 56px;
+}
+.fmail .f-row.two + .f-row.two {
+  margin-top: 1px;
+}
+.fmail .f-two {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+.fmail .f-two > * {
+  max-width: 100%;
+}
+.fmail .f-two .f-head {
+  font-weight: 600;
+  font-size: max(12px, calc(15px * var(--ts)));
+}
+.fmail .unread .f-two .f-head {
+  font-weight: 650;
+}
+.fmail .f-from {
+  color: var(--text);
+}
+.fmail .f-due {
+  flex: none;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 550;
+  color: var(--text2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fmail .f-hit > .f-due {
+  text-align: right;
+}
+.fmail .f-inline {
+  display: none;
+}
+.fmail .f-inline b {
+  font-weight: 600;
+}
+.fmail .f-due.soon,
+.fmail .f-inline b.soon {
+  color: var(--f-warn);
+}
+.fmail .f-due.bad,
+.fmail .f-inline b.bad,
+.fmail .f-det b.bad {
+  color: var(--danger);
+}
+.fmail .f-slot {
+  width: 104px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 8px;
+}
+.fmail .f-row.line .f-slot {
+  width: auto;
+}
+.fmail .f-verb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text);
+  max-width: 100%;
+}
+.fmail .f-verb svg {
+  width: 14px;
+  height: 14px;
+}
+.fmail .f-verb.strong {
+  background: var(--chip);
+  box-shadow: none;
+}
+.fmail .f-verb:disabled,
+.fmail .f-done:disabled {
+  color: var(--text2);
+  background: var(--chip);
+}
+.fmail .f-quiet {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--at);
+}
+.fmail .f-end {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+
+/* many senders in one row */
+.fmail .f-row.bundle .f-who .f-num {
+  margin-left: 6px;
+}
+.fmail .f-tile {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--chip);
+  color: var(--text2);
+}
+.fmail .f-tile svg {
+  width: 15px;
+  height: 15px;
+}
+.fmail .f-sdet {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text2);
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-senders {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.fmail .f-sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  color: var(--text2);
+}
+.fmail .unread .f-sender {
+  color: var(--text);
+}
+.fmail .f-more {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+  flex: none;
+}
+.fmail .offers .f-senders {
+  flex: 0 1 auto;
+}
+.fmail .f-show {
+  display: grid;
+  place-items: center;
+  color: var(--text2);
+  flex: none;
+  margin-left: auto;
+}
+
+/* folder forms */
+.fmail .f-amt {
+  flex: none;
+  min-width: 84px;
+  text-align: right;
+  font-size: max(12px, calc(15px * var(--ts)));
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fmail .pay .f-amt {
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-row.pay .f-who,
+.fmail .f-row.app .f-who {
+  width: 200px;
+}
+.fmail .f-row.app .f-who {
+  width: 180px;
+  font-weight: 550;
+}
+.fmail .f-row.app.unread .f-who {
+  font-weight: 650;
+}
+.fmail .f-row.pay .f-what .f-det {
+  flex: 1;
+}
+.fmail .f-row.pay .f-when {
+  min-width: 72px;
+  margin-left: 0;
+}
+.fmail .f-row.code .f-amt {
+  font-size: max(12px, calc(17px * var(--ts)));
+  letter-spacing: 0.05em;
+}
+.fmail .f-row.code .f-when {
+  margin-left: 0;
+}
+.fmail .f-prog {
+  display: flex;
+  gap: 3px;
+  width: 96px;
+  flex: none;
+}
+.fmail .f-prog i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.fmail .f-prog i.on {
+  background: var(--accent);
+}
+.fmail .f-prog.bad i.on,
+.fmail .f-prog.none i.on {
+  background: var(--ctl);
+}
+.fmail .f-prog.bad i.on:last-child {
+  background: var(--danger);
+}
+.fmail .f-word {
+  width: 110px;
+  flex: none;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-word.ok {
+  color: var(--at);
+}
+.fmail .f-word.wait {
+  color: var(--f-warn);
+}
+.fmail .f-word.bad {
+  color: var(--danger);
+}
+.fmail .f-word.none {
+  color: var(--text2);
+}
+
+/* Banking */
+.fmail .f-soft {
+  background: var(--soft);
+  border-radius: 14px;
+}
+.fmail .f-soft .f-row.sel,
+.fmail .f-soft .f-row.open {
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+}
+.fmail .f-bank {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 24px;
+  padding-top: 4px;
+  align-items: stretch;
+}
+.fmail .f-topay {
+  padding: 14px 8px 8px;
+}
+.fmail .f-topay > .f-cap,
+.fmail .f-topay > .f-bigsum {
+  padding: 0 8px;
+}
+.fmail .f-bigsum {
+  display: block;
+  font-size: max(12px, calc(34px * var(--ts)));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 6px;
+}
+.fmail .f-row.due {
+  min-height: 52px;
+  padding-left: 4px;
+}
+.fmail .f-row.due .f-hit {
+  gap: 10px;
+  padding: 0 6px;
+}
+.fmail .f-row.due .f-slot {
+  width: auto;
+  padding-right: 4px;
+}
+.fmail .f-row.due .f-dot {
+  display: none;
+}
+.fmail .f-due.f-det {
+  font-weight: 500;
+}
+.fmail .f-week {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 0 6px;
+  min-width: 0;
+}
+.fmail .f-weeksum {
+  font-size: max(12px, calc(22px * var(--ts)));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.fmail .f-bars {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  flex: 1;
+  min-height: 96px;
+  margin-top: 8px;
+}
+.fmail .f-bars > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.fmail .f-bars i {
+  width: 14px;
+  border-radius: 3px 3px 1px 1px;
+  background: var(--c2);
+}
+.fmail .f-bars i.today {
+  background: var(--accent);
+}
+.fmail .f-bars small {
+  font-size: max(12px, calc(12px * var(--ts)));
+  color: var(--text2);
+  height: 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.fmail .f-bars em {
+  font-style: normal;
+  font-size: max(12px, calc(12px * var(--ts)));
+  color: var(--text2);
+}
+
+/* Shopping: orders */
+.fmail .f-row.order,
+.fmail .f-row.coming {
+  flex-direction: column;
+  padding: 4px 0 4px 12px;
+}
+.fmail .f-row.order .f-hit,
+.fmail .f-row.coming .f-hit {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 8px 12px 8px 0;
+}
+.fmail .f-row.order .f-dot,
+.fmail .f-row.coming .f-dot {
+  top: 22px;
+  left: 3px;
+}
+.fmail .f-ohead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.fmail .f-otext {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.fmail .f-otext > b {
+  font-size: max(12px, calc(15px * var(--ts)));
+  font-weight: 650;
+  text-wrap: balance;
+}
+.fmail .coming .f-otext > b {
+  font-size: max(12px, calc(20px * var(--ts)));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.fmail .f-otext > span {
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-otext > small {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.fmail .f-osteps {
+  display: flex;
+  gap: 4px;
+}
+.fmail .f-osteps > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 4px solid var(--line);
+  padding-top: 4px;
+  line-height: 1.3;
+}
+.fmail .f-osteps > span.done {
+  border-color: var(--accent);
+}
+.fmail .f-osteps b {
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 500;
+  color: var(--text2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-osteps .done b {
+  color: var(--text);
+  font-weight: 600;
+}
+.fmail .f-osteps small {
+  font-size: max(12px, calc(12px * var(--ts)));
+  color: var(--text2);
+}
+.fmail .f-ofoot {
+  display: flex;
+  padding: 0 12px 10px 0;
+}
+
+/* the panel at the right: the summary, or the open mail */
+.fmail .f-panel {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 56%;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 28px -18px var(--mask-21);
+}
+.fmail.full .f-panel {
+  width: 100%;
+  border-left: 0;
+}
+.fmail .f-panel.reader {
+  animation: f-grow 0.22s var(--ease);
+}
+@keyframes f-grow {
+  from {
+    width: var(--f-sw);
+  }
+}
+.fmail .f-panel.summary {
+  width: var(--f-sw);
+  background: var(--soft);
+  box-shadow: none;
+  border-left: 1px solid var(--f-hair);
+}
+.fmail .f-panel:focus {
+  outline: none;
+}
+.fmail .f-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.fmail .f-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 46px;
+  flex: none;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--f-hair);
+}
+.fmail .f-pscroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+  container-type: inline-size;
+}
+.fmail .summary .f-pscroll {
+  mask-image: linear-gradient(to bottom, var(--mask) calc(100% - 20px), transparent);
+}
+.fmail .f-read {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 24px 48px;
+  max-width: 780px;
+  margin: 0 auto;
+}
+.fmail .f-read > h2 {
+  font-size: max(12px, calc(20px * var(--ts)));
+  font-weight: 650;
+  line-height: 1.3;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.fmail .f-by {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fmail .f-by > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.fmail .f-by > div > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-by b {
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  font-weight: 650;
+  margin-right: 8px;
+}
+.fmail .f-by small,
+.fmail .f-by time {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .f-by time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the strip */
+.fmail .f-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 10px;
+}
+.fmail .f-top {
+  display: flex;
+  gap: 16px;
+  padding: 2px 4px 0;
+}
+.fmail .f-big {
+  width: 172px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 600px) {
+  .fmail .f-strip .f-big {
+    width: 208px;
+  }
+}
+.fmail .f-big > span {
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.fmail .f-big b {
+  font-size: max(12px, calc(22px * var(--ts)));
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+  line-height: 1.2;
+}
+.fmail .f-big b.long {
+  font-size: max(12px, calc(20px * var(--ts)));
+}
+.fmail .f-big.needs.wait > span {
+  color: var(--f-warn);
+}
+.fmail .f-big.needs.bad > span {
+  color: var(--danger);
+}
+.fmail .f-big.bad b {
+  color: var(--danger);
+}
+.fmail .f-big.ok b {
+  color: var(--at);
+}
+.fmail .f-big small {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .f-big .f-verb {
+  margin-top: 4px;
+}
+.fmail .f-sum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.fmail .f-sum > p {
+  text-wrap: pretty;
+  font-weight: 500;
+}
+.fmail .f-sum > .f-due {
+  white-space: normal;
+}
+.fmail .f-aside {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .f-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fmail .f-facts {
+  display: grid;
+  grid-template-columns: fit-content(96px) minmax(0, 1fr);
+  gap: 1px 10px;
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .f-facts div {
+  display: contents;
+}
+.fmail .f-facts dt {
+  color: var(--text2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-facts dd {
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.fmail .f-steps {
+  display: flex;
+  gap: 4px;
+  padding: 0 4px;
+  list-style: none;
+}
+.fmail .f-steps li {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-top: 3px solid var(--line);
+  padding-top: 3px;
+  font-size: max(12px, calc(12px * var(--ts)));
+  line-height: 1.3;
+  display: flex;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--text2);
+}
+.fmail .f-steps li.done {
+  border-color: var(--accent);
+}
+.fmail .f-steps li.now {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.fmail .f-steps.bad li:last-child.done {
+  border-color: var(--danger);
+}
+.fmail .f-steps b {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-steps li:not(.done, .now) b {
+  color: var(--text2);
+  font-weight: 500;
+}
+.fmail .f-askbox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.fmail .f-ask {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+}
+.fmail .f-askline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fmail .f-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--field);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  padding: 0 3px 0 10px;
+  min-height: 36px;
+}
+.fmail .f-field > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--at);
+}
+.fmail .f-field:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.fmail .f-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+  height: 34px;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.fmail .f-input::placeholder {
+  color: var(--text2);
+}
+.fmail .f-field .f-input:focus-visible {
+  outline: none;
+}
+.fmail .f-input.boxed {
+  flex: 1 0 100%;
+  background: var(--field);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  height: 36px;
+  padding: 0 10px;
+}
+.fmail .f-go {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--text2);
+  flex: none;
+}
+.fmail .f-go svg {
+  width: 15px;
+  height: 15px;
+}
+.fmail .f-field:focus-within .f-go {
+  background: var(--chip);
+  color: var(--text);
+}
+.fmail .f-acts {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+.fmail .f-acts .f-verb,
+.fmail .f-done {
+  min-height: 36px;
+  border-radius: 9px;
+}
+.fmail .f-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 650;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fmail .f-done svg {
+  width: 15px;
+  height: 15px;
+}
+.fmail .f-done.solid {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.fmail .f-talk {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-said {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 90%;
+  background: var(--card);
+  border-radius: 12px 12px 12px 4px;
+  padding: 7px 11px;
+  overflow-wrap: anywhere;
+}
+.fmail .f-said.you {
+  align-self: flex-end;
+  background: var(--sel);
+  border-radius: 12px 12px 4px 12px;
+}
+.fmail .f-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ok);
+  padding: 0 4px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-status span {
+  flex: 1;
+  min-width: 0;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+.fmail .f-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail .f-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* the mail itself */
+.fmail .f-read.one .msg > .msghead {
+  display: none;
+}
+.fmail .f-mail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.fmail .f-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid var(--f-hair);
+  background: var(--card);
+}
+.fmail .f-note {
+  margin-right: auto;
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+
+/* the summary */
+.fmail .f-s {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 18px 24px;
+}
+.fmail .f-swho {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.fmail .f-swho > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.fmail .f-swho b {
+  font-size: max(12px, calc(15px * var(--ts)));
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.fmail .f-swho small {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+.fmail .f-hicon.big {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.fmail .f-s .f-big {
+  width: auto;
+}
+.fmail .f-s .f-big b {
+  font-size: max(12px, calc(28px * var(--ts)));
+  line-height: 1.18;
+}
+.fmail .f-s .f-big b.long {
+  font-size: max(12px, calc(22px * var(--ts)));
+  line-height: 1.25;
+}
+.fmail .f-subj {
+  font-size: max(12px, calc(20px * var(--ts)));
+  line-height: 1.3;
+  font-weight: 650;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.fmail .f-s .f-sum {
+  flex: none;
+  font-size: var(--fs);
+  line-height: 1.45;
+}
+.fmail .f-s .f-sum > p {
+  font-weight: 450;
+}
+.fmail .f-s .f-facts {
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 5px 10px;
+}
+.fmail .f-s .f-facts dt,
+.fmail .f-s .f-facts dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fmail .f-s .f-status {
+  padding: 0;
+}
+.fmail .f-vsteps {
+  list-style: none;
+}
+.fmail .f-vsteps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+  position: relative;
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .f-vsteps i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ctl);
+  flex: none;
+  margin: 0 2px;
+  position: relative;
+  z-index: 1;
+}
+.fmail .f-vsteps li + li::before {
+  content: "";
+  position: absolute;
+  left: 5.75px;
+  width: 1.5px;
+  top: -8px;
+  height: 16px;
+  background: var(--line);
+}
+.fmail .f-vsteps li.done::before,
+.fmail .f-vsteps li.now::before {
+  background: var(--accent);
+}
+.fmail .f-vsteps .done i {
+  background: var(--accent);
+  box-shadow: none;
+}
+.fmail .f-vsteps .now i {
+  box-shadow: inset 0 0 0 2.5px var(--accent);
+}
+.fmail .f-vsteps.bad li:last-child.done i {
+  background: var(--danger);
+}
+.fmail .f-vsteps b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.fmail .f-vsteps li:not(.done, .now) b {
+  color: var(--text2);
+  font-weight: 450;
+}
+.fmail .f-vsteps span {
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.fmail .f-newest {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -6px;
+}
+.fmail .f-newest button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  text-align: left;
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .f-newest button > span:not(.face) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.fmail .f-newest b,
+.fmail .f-newest small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fmail .f-newest b {
+  font-weight: 450;
+}
+.fmail .f-newest b.unread {
+  font-weight: 650;
+}
+.fmail .f-newest small,
+.fmail .f-newest time {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.fmail .f-newest time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.fmail .f-cap {
+  display: block;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.fmail h4.f-cap {
+  margin-bottom: -8px;
+}
+.fmail .f-digestlist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: max(12px, calc(20px * var(--ts)));
+  font-weight: 650;
+  line-height: 1.3;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.fmail .f-sfoot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+.fmail .f-sfoot .f-ask {
+  min-width: 0;
+  flex: none;
+}
+.fmail .f-sacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fmail .f-sacts .f-verb,
+.fmail .f-sacts .f-done {
+  min-height: 32px;
+}
+.fmail .f-none {
+  margin: auto;
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+  padding: 24px;
+  text-align: center;
+}
+
+/* picked mails */
+.fmail .f-select {
+  position: absolute;
+  z-index: 8;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.fmail.beside .f-select {
+  left: calc((100% - var(--f-sw)) / 2);
+}
+.fmail.reading .f-select {
+  left: 22%;
+}
+
+.fmail .f-search {
+  display: flex;
+  padding: 2px 12px 6px;
+}
+.fmail .f-search .f-field {
+  min-height: 40px;
+}
+
+/* a narrow list: beside an open mail, or a small window */
+@container (max-width: 760px) {
+  .fmail .f-hit > .f-due {
+    display: none;
+  }
+  .fmail .f-inline {
+    display: inline;
+  }
+  .fmail .f-who {
+    width: 132px;
+  }
+  .fmail .f-lhead {
+    padding-left: 24px;
+  }
+  .fmail .bundle:not(.offers) .f-sdet {
+    display: none;
+  }
+  .fmail .bundle .f-sender:nth-child(n + 3) > span:last-child {
+    display: none;
+  }
+}
+@container (max-width: 640px) {
+  .fmail .f-lhead {
+    padding-left: 20px;
+    gap: 6px;
+  }
+  .fmail .f-body {
+    padding: 0 8px 56px;
+  }
+  .fmail .f-digest {
+    visibility: hidden;
+  }
+  .fmail .f-who {
+    width: 104px;
+  }
+  .fmail .f-row.pay .f-who,
+  .fmail .f-row.app .f-who {
+    width: 148px;
+  }
+  .fmail .f-hit {
+    gap: 8px;
+    padding-right: 8px;
+  }
+  .fmail .f-when {
+    min-width: 44px;
+  }
+  .fmail .f-mark,
+  .fmail .f-row.app .f-prog {
+    display: none;
+  }
+  .fmail .f-word {
+    width: auto;
+    max-width: 104px;
+  }
+  .fmail .f-bank {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .fmail .f-bars {
+    min-height: 92px;
+    flex: none;
+  }
+  .fmail .todo .f-slot,
+  .fmail .bill .f-slot,
+  .fmail .code .f-slot {
+    width: auto;
+  }
+  .fmail .bundle .f-sender:nth-child(n + 2) > span:last-child {
+    display: none;
+  }
+}
+@container (max-width: 460px) {
+  .fmail .row.todo .f-slot,
+  .fmail .f-row.todo .f-slot,
+  .fmail .f-row.bill .f-slot,
+  .fmail .f-row.pay .f-det {
+    display: none;
+  }
+}
+
+/* a phone: one column that scrolls with the page */
+.fmail.phone {
+  display: block;
+}
+.fmail.phone .f-main {
+  display: block;
+}
+.fmail.phone .f-list {
+  overflow: visible;
+  margin: 0;
+  visibility: visible;
+}
+.fmail.phone .f-lhead {
+  position: static;
+  padding: 0 0 0 4px;
+  gap: 4px;
+}
+.fmail.phone .f-lhead .ibtn,
+.fmail.phone .f-bar .ibtn {
+  width: 44px;
+  height: 44px;
+}
+.fmail.phone .f-digest {
+  visibility: hidden;
+}
+.fmail.phone .f-body {
+  padding: 0 0 24px;
+}
+.fmail.phone .f-side {
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.fmail.phone .f-title {
+  display: none;
+}
+.fmail.phone .f-nav {
+  min-height: 44px;
+  font-size: max(12px, calc(15px * var(--ts)));
+}
+.fmail.phone .f-panel {
+  position: static;
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+}
+.fmail.phone .f-pscroll {
+  overflow: visible;
+}
+.fmail.phone .f-read {
+  padding: 12px 4px 24px;
+}
+.fmail.phone .f-row {
+  min-height: 60px;
+  padding-left: 8px;
+}
+.fmail.phone .f-pick {
+  width: 48px;
+}
+.fmail.phone .f-hit {
+  min-height: 60px;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 8px;
+  padding: 8px 4px;
+  line-height: 1.38;
+}
+.fmail.phone .f-row.line .f-hit {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+.fmail.phone .f-l1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.fmail.phone .f-l1 .f-who {
+  flex: 1;
+  width: auto;
+  font-size: max(12px, calc(15px * var(--ts)));
+}
+.fmail.phone .f-two {
+  flex: 1 1 100%;
+}
+.fmail.phone .f-two .f-head {
+  white-space: normal;
+}
+.fmail.phone .f-inline {
+  display: inline;
+}
+.fmail.phone .f-hit > .f-due {
+  display: none;
+}
+.fmail.phone .f-slot {
+  width: auto;
+}
+.fmail.phone .f-row.bundle .f-hit {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+.fmail.phone .f-row.offers .f-hit {
+  flex-direction: row;
+  align-items: center;
+}
+.fmail.phone .f-row.order,
+.fmail.phone .f-row.coming {
+  padding-left: 14px;
+}
+.fmail.phone .f-row.order .f-hit,
+.fmail.phone .f-row.coming .f-hit {
+  flex-wrap: nowrap;
+}
+.fmail.phone .f-who {
+  width: auto;
+}
+.fmail.phone .f-bank {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.fmail.phone .f-input {
+  height: 42px;
+  font-size: max(16px, calc(15px * var(--ts)));
+}
+.fmail.phone .f-go {
+  width: 44px;
+  height: 44px;
+}
+.fmail.phone .f-verb,
+.fmail.phone .f-done,
+.fmail.phone .f-quiet,
+.fmail.phone .f-fold,
+.fmail.phone .f-select .btn {
+  min-height: 44px;
+}
+.fmail.phone .f-top {
+  flex-direction: column;
+  gap: 6px;
+}
+.fmail.phone .f-big {
+  width: auto;
+}
+.fmail.phone .f-select {
+  position: sticky;
+  left: 0;
+  bottom: 8px;
+  transform: none;
+  max-width: 100%;
+}
+
+/* a finger: every target is 44px */
+@media (hover: none), (pointer: coarse) {
+  .fmail .f-nav,
+  .fmail .f-verb,
+  .fmail .f-done,
+  .fmail .f-quiet,
+  .fmail .f-fold,
+  .fmail .f-go,
+  .fmail .f-select .btn {
+    min-height: 44px;
+  }
+  .fmail .f-title .ibtn,
+  .fmail .f-lhead .ibtn,
+  .fmail .f-bar .ibtn,
+  .fmail .f-go {
+    width: 44px;
+    height: 44px;
+  }
+  .fmail .f-field {
+    min-height: 44px;
+  }
+  .fmail .f-row {
+    min-height: 52px;
+  }
+  .fmail .f-pick {
+    min-width: 44px;
+  }
+  .fmail .f-tools {
+    display: none;
+  }
+  .fmail .f-row:focus-within > .f-hit .f-when {
+    visibility: visible;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fmail .f-nav:hover {
+    background: var(--side-hover);
+  }
+  .fmail .f-row:not(.open, .picked, .sel):hover {
+    background: var(--hover);
+  }
+  .fmail .f-row:hover .f-tools {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .fmail .f-row:hover > .f-hit .f-when {
+    visibility: hidden;
+  }
+  .fmail .f-verb:hover,
+  .fmail .f-done:not(.solid):hover {
+    background: var(--chip);
+  }
+  .fmail .f-done.solid:hover {
+    background: var(--accent-h);
+  }
+  .fmail .f-quiet:hover,
+  .fmail .f-go:hover,
+  .fmail .f-newest button:hover {
+    background: var(--hover);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fmail .f-panel.reader {
+    animation: none;
   }
 }

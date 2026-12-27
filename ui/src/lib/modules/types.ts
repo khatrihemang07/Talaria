@@ -19,10 +19,6 @@ export type Row = {
   unread?: boolean;
   /** Show the unread dot column. */
   dot?: boolean;
-  /** The start of what it says, shown after `sub` where there is room. */
-  snippet?: string;
-  /** It has files. */
-  files?: boolean;
   /** Something is wrong with it, in two words. */
   flag?: string;
 };

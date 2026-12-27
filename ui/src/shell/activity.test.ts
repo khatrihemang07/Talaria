@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { ActivityEntry } from '../lib/client/bindings';
 import type { FakeOptions } from '../test/fake-engine';
-import { dialog, places, renderApp, settle } from '../test/render';
+import { places, renderApp, settle } from '../test/render';
 
 const log: Partial<ActivityEntry>[] = [
   {

@@ -52,6 +52,12 @@
   --c2: #8ca385;
   --c3: #b88a50;
   --c4: #8d7d6c;
+  /* Behind a sender's initials. */
+  --face1: #d98f6a;
+  --face2: #7a9e8e;
+  --face3: #8f86c4;
+  --face4: #c98a3c;
+  --face5: #6d93b8;
   --sw: 232px;
   --edge: 44px;
   --font: "Figtree Variable", Figtree, ui-rounded, -apple-system, system-ui, sans-serif;
