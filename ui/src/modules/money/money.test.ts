@@ -549,6 +549,11 @@ describe('settings', () => {
       within(dialog('Remove this statement?')).getByRole('button', { name: 'Remove' }),
     );
     await waitFor(() => expect(acts(app, 'statement_remove')).toEqual([{ id: 's-bank-2026-11' }]));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(
+        /^Remove .*\.(pdf|csv|xlsx)$/,
+      ),
+    );
   });
 
   it('saves and removes passwords, and renames an account', async () => {
@@ -560,6 +565,12 @@ describe('settings', () => {
       expect(within(panel()).getByRole('button', { name: 'Remove password Quay' })).toBeTruthy(),
     );
     expect(text(panel())).not.toContain('secret');
+    await app.user.click(within(panel()).getByRole('button', { name: 'Remove password Quay' }));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(
+        /^Remove password|What to call it/,
+      ),
+    );
   });
 });
 

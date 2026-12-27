@@ -1,5 +1,6 @@
 <!-- Every statement kept. Removing one takes out what only it had. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { SETTING } from '../../shell/setting-names';
   import { dayShort, plural } from './format';
@@ -8,17 +9,27 @@
   let { statements, host }: { statements: MoneyStatement[]; host: ScreenHost } = $props();
   const day = (d: string) => `${dayShort(d)} ${d.slice(0, 4)}`;
 
+  let list = $state<HTMLElement>();
+  // The button pressed goes with its statement: the one in its place takes the keyboard.
+  async function gone(id: string) {
+    const at = statements.findIndex((s) => s.id === id);
+    if (!(await host.act('statement_remove', { id }))) return;
+    await tick();
+    const buttons = list?.querySelectorAll('button');
+    buttons?.[Math.min(at, buttons.length - 1)]?.focus();
+  }
+
   function remove(s: MoneyStatement) {
     host.confirm(
       'Remove this statement?',
       `${s.file} is deleted, with the payments no other statement has.`,
       'Remove',
-      () => void host.act('statement_remove', { id: s.id }),
+      () => void gone(s.id),
     );
   }
 </script>
 
-<div class="group" data-set={SETTING.moneyStatements}>
+<div class="group" data-set={SETTING.moneyStatements} bind:this={list}>
   <h3 class="sr">Statements</h3>
   {#each statements as s (s.id)}
     <div class="set">
