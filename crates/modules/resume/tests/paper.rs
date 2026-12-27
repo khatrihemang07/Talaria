@@ -375,13 +375,16 @@ fn a_degree_stays_when_its_lines_have_no_room() {
             block.stays = block.head.as_ref().is_some_and(|h| h.name == "Kettle");
         }
     }
-    let fitted = (15..40)
+    let alone = (15..40)
         .map(|n| fit(&degree, &crowded(n)).unwrap())
-        .take_while(|f| f.drawn.pages() == 1)
-        .last()
-        .unwrap();
-    assert!(fitted.drawn.text().contains("Kettle"));
-    assert!(fitted.left_out.contains(&"c6".to_owned()));
+        .filter(|f| f.drawn.pages() == 1)
+        .filter(|f| {
+            let mut blocks = f.sheet.sections.iter().flat_map(|s| &s.blocks);
+            let degree = blocks.find(|b| b.head.as_ref().is_some_and(|h| h.name == "Kettle"));
+            degree.expect("the degree is there").lines.is_empty()
+        })
+        .count();
+    assert!(alone > 0, "it never stood without a line");
 }
 
 #[test]
