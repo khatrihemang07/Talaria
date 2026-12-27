@@ -724,6 +724,15 @@ impl Work {
                 self.list = Some(question);
                 continue;
             }
+            // What is pressed right after a list was opened is picked from it, however the page
+            // builds its lists.
+            let listed = action.act == "click"
+                && self.list.is_some()
+                && !matches!(
+                    element.role.as_str(),
+                    "button" | "link" | "textbox" | "checkbox"
+                );
+            let kind = if listed { "option" } else { kind };
             let act = match (action.act.as_str(), kind) {
                 ("fill" | "type", _) => Act::Filled,
                 ("select", _)
