@@ -24,6 +24,9 @@
     return { icon: ui?.icon ?? ('gear' as const), tint: ui?.tint ?? ('grey' as const) };
   };
   const open = (item: ItemRef) => app.modal.open(item);
+  /** Each module's page starts with its switch: a phone shows them all as a list first. */
+  const chooseModules = () =>
+    app.openSettings(app.mode === 'phone' ? '' : `module:${app.modules[0]!.id}`);
   /** Today's entries show the time, older ones the day. */
   const whenOf = (at: string) => {
     const date = at.slice(0, 10);
@@ -144,7 +147,7 @@
   <div class="empty">
     <h2>No modules are on</h2>
     <p>Turn a module on and it appears here.</p>
-    <button type="button" class="btn primary" onclick={() => app.openSettings('modules')}>Choose modules</button>
+    <button type="button" class="btn primary" onclick={chooseModules}>Choose modules</button>
   </div>
   {@render activity()}
 {:else if app.mode === 'phone'}

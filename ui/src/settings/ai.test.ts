@@ -43,10 +43,10 @@ const openForm = (app: Page) =>
 const focused = () => document.activeElement;
 
 describe('the AI page', () => {
-  it('sits after Engine and says what AI is for when there is nothing yet', async () => {
+  it('sits after Appearance and says what AI is for when there is nothing yet', async () => {
     const app = await ai();
     const panes = app.pane.getAllByRole('button').map((b) => b.textContent?.trim());
-    expect(panes[panes.indexOf('Engine') + 1]).toBe('AI');
+    expect(panes[panes.indexOf('Appearance') + 1]).toBe('AI');
     expect(text()).toContain(
       'Modules can use AI once you add a connection. Talaria works without one.',
     );
@@ -691,11 +691,11 @@ describe('AI for each module', () => {
 });
 
 describe('a module that needs AI', () => {
-  it.each([['All modules'], ['Mail']])('leads from %s to the AI page', async (from) => {
+  it('leads from its page to the AI page', async () => {
     const app = await renderApp({ needsAi: true });
     await app.user.click(screen.getByRole('button', { name: 'Settings' }));
     const settings = within(dialog('Settings'));
-    await app.user.click(settings.getByRole('button', { name: from }));
+    await app.user.click(settings.getByRole('button', { name: 'Mail Off' }));
     await app.user.click(settings.getByRole('button', { name: /Set up AI/ }));
     await waitFor(() =>
       expect(focused()).toBe(settings.getByRole('button', { name: 'Add connection' })),

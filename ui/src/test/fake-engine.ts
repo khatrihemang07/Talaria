@@ -69,6 +69,8 @@ export type FakeOptions = {
   quick?: boolean;
   /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
   past?: boolean;
+  /** Every module is turned off. */
+  off?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -187,6 +189,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const copies = new Map<string, Saved>();
   const copyKey = (method: string, params: unknown) =>
     `${method} ${JSON.stringify(params ?? null)}`;
+  if (options.off) for (const m of modules) m.status = { state: 'off' };
   const { failed } = options;
   if (failed)
     modules.find((m) => m.id === failed.id)!.status = { state: 'failed', reason: failed.reason };

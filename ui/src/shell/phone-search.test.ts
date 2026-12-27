@@ -131,7 +131,7 @@ describe('Settings on a phone', () => {
   it('keeps Tab inside an open pane, past what is hidden under it', async () => {
     const { user } = await openSettings();
     await user.click(settings().getByRole('button', { name: 'Mail' }));
-    const last = await settings().findByRole('button', { name: /^Remove/ });
+    const last = await settings().findByRole('radio', { name: 'Neutral' });
     last.focus();
     await user.tab();
     expect(document.activeElement).toBe(

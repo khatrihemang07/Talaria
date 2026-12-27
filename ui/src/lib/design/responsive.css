@@ -800,18 +800,8 @@ body.is-phone .set.col {
 body.is-phone .set:not(.col) > .seg {
   flex: 1 0 100%;
 }
-body.is-phone .set:not(.col):not(.mrow) .l {
+body.is-phone .set:not(.col) .l {
   min-width: 140px;
-}
-body.is-phone .mrow {
-  flex-wrap: nowrap;
-  position: relative;
-  gap: 8px;
-}
-body.is-phone .mrow .saved {
-  position: absolute;
-  right: 0;
-  top: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -39,8 +39,8 @@ async function turnMailOff(width: number) {
     await app.user.click(tab('More'));
     await app.user.click(screen.getByRole('menuitem', { name: 'Settings' }));
   } else await app.user.click(screen.getByRole('button', { name: 'Settings' }));
-  await app.user.click(within(dialog('Settings')).getByRole('button', { name: 'All modules' }));
-  await app.user.click(screen.getByRole('switch', { name: 'Mail' }));
+  await app.user.click(within(dialog('Settings')).getByRole('button', { name: 'Mail' }));
+  await app.user.click(screen.getByRole('switch', { name: 'Mail module' }));
   await screen.findByText('Mail turned off.');
   return app;
 }

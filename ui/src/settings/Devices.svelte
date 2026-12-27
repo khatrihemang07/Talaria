@@ -21,6 +21,13 @@
   );
   const mac = $derived(app.isCompanion ? app.engineName : (app.engine?.deviceName ?? 'This Mac'));
   const link = $derived(app.offline ? 'Not answering.' : app.isCompanion ? 'Connected.' : 'This device.');
+  /** Whether it can do the work, and what it lacks. */
+  const readiness = $derived.by(() => {
+    const s = app.engine?.status;
+    if (app.offline) return '';
+    if (s?.state !== 'missing') return 'Ready.';
+    return `Not ready. Needs ${s.prerequisites.filter((p) => !p.met).map((p) => p.label).join(', ')}.`;
+  });
 
   const seen = (d: PairedDevice) => {
     if (d.current) return 'This device';
@@ -64,14 +71,14 @@
       </Row>
     </div>
   {/if}
-{:else if view}
+{:else}
   {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
   <div class="group">
-    <div class="set">
+    <div class="set" data-set={SETTING.engine}>
       <span class="tile grey" aria-hidden="true"><Icon name="mac" /></span>
-      <div class="l"><b>{mac}</b><small>The engine. {link}</small></div>
+      <div class="l"><b>{mac}</b><small>The engine. {link} {readiness}</small></div>
     </div>
-    {#each view.devices as d (d.id)}
+    {#each view?.devices ?? [] as d (d.id)}
       <div class="set device">
         <span class="tile grey" aria-hidden="true"><Icon name={d.kind === 'android' ? 'phone' : 'tablet'} /></span>
         <div class="l"><b>{d.name}</b><small>{d.kind === 'android' ? 'Android phone' : 'Browser'}. {seen(d)}</small></div>
@@ -79,6 +86,7 @@
       </div>
     {/each}
   </div>
+  {#if view}
   <div class="group">
     <div class="set" data-set={SETTING.addDevice}>
       <div class="l">
@@ -95,8 +103,9 @@
       {/snippet}
     </Row>
   </div>
-{:else if devices.failed}
-  <p class="quiet">{devices.failed}</p>
-{:else}
-  <p class="quiet" role="status">Looking for your devices</p>
+  {:else if devices.failed}
+    <p class="quiet">{devices.failed}</p>
+  {:else}
+    <p class="quiet" role="status">Looking for your devices</p>
+  {/if}
 {/if}

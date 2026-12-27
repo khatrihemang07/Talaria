@@ -6,6 +6,7 @@ export const SETTING = {
   textSize: 'Text size',
   light: 'Landscape light',
   figures: 'Home figures',
+  shortcuts: 'Shortcuts',
   engine: 'Engine',
   version: 'Version',
   dataFolder: 'Data folder',

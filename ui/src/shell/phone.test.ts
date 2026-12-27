@@ -42,9 +42,9 @@ describe('switching a module on', () => {
     const { user } = await renderApp({}, 390);
     await user.click(within(places()).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
-    await user.click(within(dialog('Settings')).getByRole('button', { name: 'All modules' }));
-    await user.click(screen.getByRole('switch', { name: 'Mail' }));
-    await user.click(screen.getByRole('switch', { name: 'Mail' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Mail' }));
+    await user.click(screen.getByRole('switch', { name: 'Mail module' }));
+    await user.click(screen.getByRole('switch', { name: 'Mail module' }));
     await waitFor(() => expect(screen.getByText('Mail is on.')).toBeTruthy());
   });
 });
@@ -53,6 +53,7 @@ describe('a settings row with a switch', () => {
   it('is switched by pressing anywhere on it, and has one control', async () => {
     const { user, engine } = await renderApp();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Appearance' }));
     await user.click(screen.getByText('Follow the time of day'));
     await waitFor(() => expect(engine.settings.scene).toBe('follow'));
     const row = screen.getByText('Follow the time of day').closest('.set')!;

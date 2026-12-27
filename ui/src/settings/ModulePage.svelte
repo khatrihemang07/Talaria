@@ -5,7 +5,7 @@
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
   import { ApiError } from '../lib/client/client';
   import { messageOf, useApp } from '../shell/store.svelte';
-  import { moduleRow, removeRow, SETTING } from '../shell/setting-names';
+  import { moduleRow, SETTING } from '../shell/setting-names';
   import { grow } from '../shell/grow';
   import { blocked, needsAi, prerequisiteLine } from './modules';
   import Row from './Row.svelte';
@@ -163,12 +163,5 @@
       </div>
     {/each}
   {/if}
-  <div class="group">
-    <Row name={removeRow(info.name)} help="Deletes what this module holds on the engine" quiet>
-      {#snippet control()}
-        <button type="button" class="btn danger" aria-label={removeRow(info.name)} disabled={off} onclick={() => app.removeData(id)}>Remove</button>
-      {/snippet}
-    </Row>
-  </div>
 </div>
 {/if}

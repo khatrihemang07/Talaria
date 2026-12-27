@@ -30,7 +30,7 @@ describe('an app with no modules', () => {
   it('says the same in Settings, Shortcuts', async () => {
     const { user } = await empty();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Shortcuts' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'General' }));
     expect(listed()).not.toContain('Archive mail');
     expect(listed()).not.toContain('Undo');
   });

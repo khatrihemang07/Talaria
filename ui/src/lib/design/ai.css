@@ -133,23 +133,9 @@ div.need {
   max-width: 100%;
 }
 /* On a phone it always has its own line, so long names can be read. */
-body.is-phone .pm .set:not(.col):not(.mrow) .l {
+body.is-phone .pm .set:not(.col) .l {
   min-width: 120px;
 }
 body.is-phone .pm .set > select.field {
   flex: 1 1 100%;
-}
-/* A module waiting for AI: the way there, on its own line under the words. */
-.mrow:has(> .need) {
-  flex-wrap: wrap;
-}
-.mrow:has(> .need) > .mopen {
-  flex-basis: 0;
-}
-.mrow > .need {
-  flex-basis: 100%;
-  padding-left: 36px;
-}
-body.is-phone .set.mrow:has(> .need) {
-  flex-wrap: wrap;
 }
