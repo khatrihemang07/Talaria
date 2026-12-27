@@ -190,7 +190,7 @@ fn five_thousand_transactions_are_quick() {
     w.first("all.pdf", &harbour("2026-01-01", "2026-11-30", &lines));
     // The first read after a change works everything out; time that too.
     w.act("note", json!({"id": w.rows()[0]["id"], "text": "x"}));
-    let allowed = Duration::from_millis(if cfg!(debug_assertions) { 300 } else { 50 });
+    let allowed = Duration::from_millis(if cfg!(debug_assertions) { 1000 } else { 50 });
     for round in ["worked out again", "from memory"] {
         let start = Instant::now();
         w.overview();

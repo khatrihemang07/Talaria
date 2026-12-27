@@ -6,8 +6,8 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,10 @@ pub struct Invented {
     pub reads: AtomicUsize,
     /// How often a file that answers two ways was read.
     pub twice: AtomicUsize,
+    /// Every read waits while this is set.
+    pub hold: AtomicBool,
+    /// The names of the files read, in order.
+    pub names: Mutex<Vec<String>>,
     /// Setting up fails while this is set.
     pub broken: AtomicBool,
     /// A file beginning `WAIT` is held until this is set.
@@ -45,10 +49,14 @@ impl Reader for Invented {
     fn read(&self, _data: &Path, asked: &Ask, stop: &AtomicBool) -> Result<Vec<u8>, String> {
         let &Ask {
             file,
+            name,
             passwords,
             unlocked,
-            ..
         } = asked;
+        self.names.lock().unwrap().push(name.to_string());
+        while self.hold.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
         self.reads.fetch_add(1, Ordering::SeqCst);
         let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
         if text.starts_with("HANG") {

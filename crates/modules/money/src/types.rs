@@ -278,6 +278,8 @@ pub(crate) struct MoneyFailed {
 pub(crate) struct MoneyAccountName {
     pub id: String,
     pub name: String,
+    /// A new account can only be said to be one of its own kind.
+    pub kind: MoneyAccountKind,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -593,6 +595,8 @@ pub(crate) struct MoneyStop {
     pub row: MoneyStopRow,
     /// A password was tried and did not open it.
     pub wrong: bool,
+    /// One is being tried now: `wrong` is false until it has been.
+    pub trying: bool,
     /// The new accounts of an `account` stop.
     pub accounts: Vec<MoneyNewAccount>,
     /// The checks that failed of a `figures` stop, or a sentence that nothing could be checked.

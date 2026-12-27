@@ -255,6 +255,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
                 .map(|a| MoneyAccountName {
                     id: Id::Account(a.id).to_string(),
                     name: a.name.clone(),
+                    kind: a.kind,
                 })
                 .collect(),
             month: shown.map(|m| month(inner, m, until)),

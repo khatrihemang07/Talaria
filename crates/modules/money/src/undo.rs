@@ -181,7 +181,17 @@ fn revert_things(
     }
     for (thing, last) in things.iter().rev() {
         match thing {
-            Thing::Choice { key, before } => store.set_choice(key, before.as_deref())?,
+            Thing::Choice { key, before } => {
+                if let Some(Key::Account(id)) = Key::read(key)
+                    && let Some(account) = store.data.accounts.get(&id)
+                    && count::name_taken(store, before.as_ref().unwrap_or(&account.name), Some(id))
+                {
+                    return Err(refuse(
+                        "Another account has that name now. Rename it first.",
+                    ));
+                }
+                store.set_choice(key, before.as_deref())?;
+            }
             Thing::Category { id, before } => {
                 if before.is_none() && store.data.choices.values().any(|v| v == id) {
                     return Err(refuse(

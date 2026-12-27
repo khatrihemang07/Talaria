@@ -170,6 +170,7 @@ fn keep(run: &Run, store: &mut Store, name: &str, whole: &Whole) -> Result<(), A
         accounts: Vec::new(),
         forced: false,
         wrong: false,
+        trying: false,
         reason: String::new(),
         acts: Vec::new(),
     })

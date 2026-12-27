@@ -3,6 +3,7 @@
 use talaria_core::{AppError, Change, ItemRef};
 
 use crate::book::{Book, UNSORTED, handle};
+use crate::count;
 use crate::derive::Way;
 use crate::ids::{Id, Key};
 use crate::mask::mask;
@@ -300,6 +301,9 @@ pub(crate) fn rename_account(run: &Run, input: MoneyRenameInput) -> Result<Chang
         let name = clean(&input.name, 40);
         if name.is_empty() {
             return Err(AppError::validation("Give the account a name."));
+        }
+        if count::name_taken(changes.store, &name, Some(account.id)) {
+            return Err(AppError::validation(count::TAKEN));
         }
         changes.choice(Key::Account(account.id), Some(&name))?;
         Ok(said("Renamed.", "Account renamed", mask(&name, None), None))

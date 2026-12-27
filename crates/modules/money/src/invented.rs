@@ -125,23 +125,23 @@ fn locked() -> Value {
         &[
             (
                 2,
-                "UPI/DR/633600000201/LAXMI DEVGA/NWBK/laxmi.devgan@nw/salary",
+                "UPI/DR/633600000201/LAXMI DEVGAN/NWBK/laxmi.devgan@nw/salary",
                 4500,
             ),
             (4, "UPI/DR/633800000417/CHAI ADDA/NWBK/chai.adda@nw/upi", 85),
             (
                 9,
-                "UPI/DR/634300000985/TALKWAVE MOB/NWBK/talkwave.mobile@nw/NA",
+                "UPI/DR/634300000985/TALKWAVE MOBILE/NWBK/talkwave.mobile@nw/NA",
                 599,
             ),
             (
                 11,
-                "UPI/DR/634500001112/KIRANA CORNE/NWBK/kirana.corner@nw/upi",
+                "UPI/DR/634500001112/KIRANA CORNER/NWBK/kirana.corner@nw/upi",
                 1240,
             ),
             (
                 13,
-                "UPI/DR/634700001530/NEW STAR STO/NWBK/new.star.store@nw/payment",
+                "UPI/DR/634700001530/NEW STAR STORE/NWBK/new.star.store@nw/payment",
                 740,
             ),
         ],
@@ -169,14 +169,14 @@ fn does_not_add_up() -> Value {
         &[
             (
                 2,
-                "UPI/DR/633600000333/MAHENDRA SET/NWBK/mahendra.sethwal@nw/rent",
+                "UPI/DR/633600000333/MAHENDRA SETHWAL/NWBK/mahendra.sethwal@nw/rent",
                 19_500,
             ),
             (5, "ACH D- NORTHWAY LOAN XX9082 EMI 633900000001", 42_350),
             (5, "ACH D- SUMMIT INDEX FUND SIP 633900000002", 25_000),
             (
                 9,
-                "UPI/DR/634300000777/VOLTGRID ELE/NWBK/voltgrid@nw/NA",
+                "UPI/DR/634300000777/VOLTGRID ELECTRICITY/NWBK/voltgrid@nw/NA",
                 2410,
             ),
         ],
@@ -287,6 +287,7 @@ fn keep(
         accounts: Vec::new(),
         forced: false,
         wrong: false,
+        trying: false,
         reason: String::new(),
         acts: Vec::new(),
     })?;
@@ -356,6 +357,36 @@ fn place(store: &mut Store) -> Result<(), AppError> {
     Ok(())
 }
 
+/// What a payment app says of those the banks cut, for the two it is used for.
+fn app_names(
+    store: &mut Store,
+    run: &Run,
+    lines: &[(String, String, i64, String)],
+) -> Result<(), AppError> {
+    let rows: Vec<Value> = lines
+        .iter()
+        .filter_map(|(date, text, amount, reference)| {
+            let name = [
+                ("PRIYA NAMB", "Priya Nambissan"),
+                ("SANDEEP HA", "Sandeep Harolikar"),
+            ]
+            .iter()
+            .find(|cut| text.contains(cut.0))?
+            .1;
+            Some(row(
+                date,
+                &format!("Paid to {name}"),
+                *amount,
+                true,
+                reference,
+            ))
+        })
+        .collect();
+    let answer = json!({"version": 2, "outcome": "read", "kind": "payment_history",
+        "statements": [{"account": {}, "transactions": rows, "checks": []}]});
+    counted(run, store, "phonepe-2026.pdf", "2026-12-02T09:05", &answer)
+}
+
 /// Fills a fresh Sandbox: January to November in, December partly, one stop of each kind.
 pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
     run.with(|inner| {
@@ -364,7 +395,16 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
         }
         inner.store.atomic(|store| {
             accounts(store)?;
+            let mut paid = Vec::new();
             for (month, days, lines) in year() {
+                paid.extend(lines.iter().filter(|l| l.out).map(|l| {
+                    (
+                        l.date.clone(),
+                        l.text.clone(),
+                        l.amount,
+                        l.reference.clone(),
+                    )
+                }));
                 let added = if month == 12 {
                     "2026-12-19T09:00".to_string()
                 } else {
@@ -391,6 +431,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                     counted(run, store, &name, &added, &answer)?;
                 }
             }
+            app_names(store, run, &paid)?;
             place(store)?;
             let at = "2026-12-26T09:10";
             keep(

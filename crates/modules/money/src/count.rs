@@ -261,15 +261,15 @@ pub(crate) fn retire(store: &mut Store, accounts: &[u64]) -> Result<(), AppError
     Ok(())
 }
 
-/// A name for an account not here yet, such as "Harbour Card".
-pub(crate) fn suggested(store: &Store, section: &Section) -> String {
+/// What an account would be called if it were the only one of its sort.
+fn plain_name(section: &Section) -> String {
     let issuer = section.account.issuer.as_deref().unwrap_or_default();
     let what = match kind_of(section) {
         MoneyAccountKind::Card => "Card",
         MoneyAccountKind::Loan => "Loan",
         MoneyAccountKind::Bank => "Bank",
     };
-    let mut name = if issuer.is_empty() {
+    if issuer.is_empty() {
         format!("{what} account")
     } else if issuer.to_lowercase().ends_with(&what.to_lowercase()) {
         issuer.to_string()
@@ -277,20 +277,48 @@ pub(crate) fn suggested(store: &Store, section: &Section) -> String {
         format!("{issuer} account")
     } else {
         format!("{issuer} {what}")
-    };
-    let taken = |name: &str| {
-        store
-            .data
-            .accounts
-            .values()
-            .any(|a| a.live && store.data.account_name(a).eq_ignore_ascii_case(name))
-    };
-    if taken(&name)
-        && let Some(digits) = visible_digits(section)
-    {
-        name = format!("{name} {digits}");
     }
-    name
+}
+
+/// Names for the new accounts of one stop, such as "Harbour Card", as they can all be accepted:
+/// none is an account's here or another's of the same stop. Where the plain name is not one
+/// account's alone, the ending is added, and a number where that is still not enough.
+pub(crate) fn suggested(store: &Store, sections: &[&Section]) -> Vec<String> {
+    let plain: Vec<String> = sections.iter().map(|s| plain_name(s)).collect();
+    let mut all: Vec<String> = Vec::new();
+    for (section, name) in sections.iter().zip(&plain) {
+        let free = |name: &str, all: &[String]| {
+            !name_taken(store, name, None) && !all.iter().any(|a| a.eq_ignore_ascii_case(name))
+        };
+        let shared = plain
+            .iter()
+            .filter(|p| p.eq_ignore_ascii_case(name))
+            .count()
+            > 1;
+        let mut name = name.clone();
+        if (shared || !free(&name, &all))
+            && let Some(digits) = visible_digits(section)
+        {
+            name = format!("{name} {}", &digits[digits.len().saturating_sub(4)..]);
+        }
+        let ended = name.clone();
+        let mut nth = 1;
+        while !free(&name, &all) {
+            nth += 1;
+            name = format!("{ended} {nth}");
+        }
+        all.push(name);
+    }
+    all
+}
+
+pub(crate) const TAKEN: &str = "There is an account of that name.";
+
+/// Whether an account here, other than `but`, has this name, however it is written.
+pub(crate) fn name_taken(store: &Store, name: &str, but: Option<u64>) -> bool {
+    store.data.accounts.values().any(|a| {
+        a.live && Some(a.id) != but && store.data.account_name(a).eq_ignore_ascii_case(name)
+    })
 }
 
 /// The key under which two sections are about the same new account.

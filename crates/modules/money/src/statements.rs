@@ -95,13 +95,14 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
             let mut s = before.clone();
             s.state = State::Waiting;
             s.wrong = false;
+            s.trying = true;
             store.put_statement(s)?;
             let token = made.keep(store, &before)?;
             Ok(change(
                 "Reading it.",
                 token,
                 "Password entered",
-                "For a locked statement".into(),
+                format!("For {}", mask(&before.file, None)),
                 before.id,
             ))
         })?;
@@ -158,6 +159,9 @@ pub(crate) fn accept(run: &Run, input: MoneyAcceptInput) -> Result<Change, AppEr
                         .filter(|a| a.live)
                         .cloned()
                         .ok_or_else(|| AppError::validation("That account is not here."))?;
+                    if account.kind != chosen.kind {
+                        return Err(AppError::validation("That account is of another kind."));
+                    }
                     if let Some(digits) = count::visible_digits(section)
                         && !account.digits.contains(&digits)
                     {
@@ -172,6 +176,9 @@ pub(crate) fn accept(run: &Run, input: MoneyAcceptInput) -> Result<Change, AppEr
                     let name = clean(&chosen.name, 40);
                     if name.is_empty() {
                         return Err(AppError::validation("Give the account a name."));
+                    }
+                    if count::name_taken(store, &name, None) {
+                        return Err(AppError::validation(count::TAKEN));
                     }
                     names.push(mask(&name, None));
                     let id = count::new_account(store, section, &name, chosen.kind)?;

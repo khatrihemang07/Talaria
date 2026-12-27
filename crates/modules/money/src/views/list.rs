@@ -25,15 +25,12 @@ fn printed(item: &Item) -> impl Iterator<Item = String> + '_ {
         .map(|p| mask(&p.1, item.reference.as_deref()))
 }
 
-/// The amount as one might type it: `1499`, `1,499`, `₹1,499`, `1499.50`.
+/// The amount as one might type it: `1499`, `1,499`, `₹1,499`, `1499.50`, `1,499.00`. All are
+/// parts of these two.
 fn amounts(paise: i64) -> String {
     let (whole, part) = (paise / 100, paise % 100);
     let comma = grouped(whole.unsigned_abs());
-    if part == 0 {
-        format!("{whole} ₹{comma}")
-    } else {
-        format!("{whole}.{part:02} ₹{comma}.{part:02}")
-    }
+    format!("{whole}.{part:02} ₹{comma}.{part:02}")
 }
 
 /// What a row shows and what was printed, to search in.

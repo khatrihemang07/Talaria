@@ -187,6 +187,11 @@ pub(crate) fn monthly(run: &Run) -> Result<MoneyMonthly, AppError> {
 
 // ---------- stops ----------
 
+/// Whether a password is being tried on it now.
+fn tried(inner: &Inner, s: &Statement) -> bool {
+    s.trying && s.state == State::Waiting && !inner.stuck.contains_key(&s.id)
+}
+
 fn stop_row(inner: &Inner, s: &Statement) -> Option<MoneyStopRow> {
     let (from, to) = s.period();
     let period = period(from.as_deref(), to.as_deref());
@@ -196,7 +201,12 @@ fn stop_row(inner: &Inner, s: &Statement) -> Option<MoneyStopRow> {
     } else {
         format!("{file}, {period}")
     };
-    let (kind, title) = match s.state {
+    let state = if tried(inner, s) {
+        State::Password
+    } else {
+        s.state
+    };
+    let (kind, title) = match state {
         State::Password => (
             MoneyStopKind::Password,
             "A statement needs a password".into(),
@@ -325,23 +335,24 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
         let gone = || AppError::not_found("That statement no longer waits.");
         let s = Id::statement(id)
             .and_then(|n| inner.store.data.statements.get(&n))
-            .filter(|s| s.state.stop())
+            .filter(|s| s.state.stop() || tried(inner, s))
             .ok_or_else(gone)?;
         let row = stop_row(inner, s).ok_or_else(gone)?;
         let sections: &[Section] = s.answer.as_ref().map_or(&[], |a| &a.statements);
         let accounts = if s.state == State::Account {
-            unknown(&inner.store, s)
+            let new: Vec<&Section> = unknown(&inner.store, s)
                 .iter()
+                .map(|group| &sections[group[0]])
+                .collect();
+            new.iter()
+                .zip(count::suggested(&inner.store, &new))
                 .zip(0..)
-                .map(|(group, n)| {
-                    let section = &sections[group[0]];
-                    MoneyNewAccount {
-                        id: Id::NewAccount(n).to_string(),
-                        name: mask(&count::suggested(&inner.store, section), None),
-                        kind: count::kind_of(section),
-                        ending: count::visible_digits(section)
-                            .map(|d| d[d.len().saturating_sub(4)..].to_string()),
-                    }
+                .map(|((section, name), n)| MoneyNewAccount {
+                    id: Id::NewAccount(n).to_string(),
+                    name: mask(&name, None),
+                    kind: count::kind_of(section),
+                    ending: count::visible_digits(section)
+                        .map(|d| d[d.len().saturating_sub(4)..].to_string()),
                 })
                 .collect()
         } else {
@@ -363,6 +374,7 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
         Ok(MoneyStop {
             row,
             wrong: s.wrong,
+            trying: tried(inner, s),
             accounts,
             checks,
             transactions: count_of(rows.clone().count()),

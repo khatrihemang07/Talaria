@@ -344,6 +344,8 @@ fn every_other_action_takes_effect_and_can_be_undone() {
         ),
     ] {
         let outcome = act(&engine, module, name, input);
+        // A saved password is tried at once on what waits for one.
+        read_everything(&engine);
         assert!(outcome["undo"]["token"].is_string(), "{module} {name}");
         assert_eq!(
             home(&engine)["activity"][0]["undo"],
@@ -763,7 +765,7 @@ fn sample_activity_starts_afresh_with_the_samples() {
     let page = call(&again, "activity_page", Value::Null);
     assert_eq!(
         each(&page["entries"], "title"),
-        ["Corner Market", "Applied", "Applied"]
+        ["Applied", "Statement counted", "Applied"]
     );
 }
 
