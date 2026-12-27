@@ -195,7 +195,7 @@ With "Follow replies in Mail" on (off at first, apart from the codes), Auto Appl
 
 **States** of an applied job, from its mails: Received, Asks you, Interview, Offer, Rejected. The newest decides, but received never takes back a later one. Asks you and Offer stand under Needs you until Done, or a later mail of the same conversation; a day that has passed still asks, and says so. Rejected stands under Over. A suggestion brings a job to Needs you only when its mail asks something. 30 days without a mail, while followed: "No reply", which is no state. A second application keeps the mails of the first, and they say nothing of it.
 
-**Did it go through?** A job stopped as `unclear` becomes Applied when a confirmation, request, interview or rejection with a quoted sentence is placed on it alone; the sentence is its confirmation. Never by a suggestion, also not by Yes to one: the user marks it applied. Saying that the mail is about another job takes it back.
+**Did it go through?** A job stopped as `unclear` becomes Applied when a confirmation, request, interview or rejection with a quoted sentence is placed on it alone; the sentence is its confirmation. Never by a suggestion itself. The user's Yes, or naming the job, does the same, for an offer too: it is their word, and a job left open might be sent twice. Undo takes it back, and so does saying the mail is about another job.
 
 Acts, each with Undo: `mail_yes { id }`, `mail_other { id, job | null }`, `mail_done { id }`. A row gains `heard`, `quiet` and `probable`; a job `mails`, `probable`, `asking` and `follows`. Turned off, what was placed stays and nothing new comes. A mail's words are a stranger's: shown as text, given to no AI, and the reason for nothing but these states.
 

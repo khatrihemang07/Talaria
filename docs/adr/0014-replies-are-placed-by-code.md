@@ -6,7 +6,7 @@ It has to hear that there is something to ask for. A module that offers may now 
 
 A mail is written by a stranger. What its record says can give a job one of a few fixed states and nothing else: no words of it are given to an AI that can act, start a job, send anything or change what the user holds.
 
-A job is chosen alone only where nothing else could be meant: its number at that company; its title, when one job there has it and no other; a conversation that is placed already; or a confirmation within 15 minutes of the only send to that company. Anything less is a suggestion with its reason, and nothing changes before the user says yes. Nothing is guessed across companies, and a mail older than the application is no word of it. "Did it go through?" is answered only by a mail placed alone, since the answer decides whether the job may be sent again.
+A job is chosen alone only where nothing else could be meant: its number at that company; its title, when one job there has it and no other; a conversation that is placed already; or a confirmation within 15 minutes of the only send to that company. Anything less is a suggestion with its reason, and nothing changes before the user says yes. Nothing is guessed across companies, and a mail older than the application is no word of it. Since the answer to "Did it go through?" decides whether a job may be sent again, a mail answers it only when code placed it alone or the user said it is about that job, never while it is only suggested.
 
 ## Considered options
 

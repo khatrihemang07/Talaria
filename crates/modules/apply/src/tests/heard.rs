@@ -276,6 +276,32 @@ fn a_suggestion_changes_nothing_until_the_user_says_yes() {
 }
 
 #[test]
+fn yes_to_a_suggestion_says_it_went_through_and_undo_takes_that_back() {
+    let world = World::ready();
+    world.applied("frontend");
+    let unclear = world.unclear("backend");
+    world.enable_mail();
+    world.follow(true);
+    world.delivers(vec![told(1, "offer", 3 * DAY)]);
+    // The later send of the two, neither answered: the suggestion is its.
+    let job = world.job(&unclear);
+    assert_eq!(job["row"]["state"], "stopped");
+    let outcome = world.act("mail_yes", json!({ "id": job["probable"]["mail"]["id"] }));
+    let job = world.job(&unclear);
+    assert_eq!(job["row"]["state"], "applied");
+    assert_eq!(job["row"]["heard"], "offer");
+    assert_eq!(job["confirmation"], "We have your application.");
+    world
+        .call("undo", json!({"undo": outcome["undo"]}))
+        .unwrap();
+    let job = world.job(&unclear);
+    assert_eq!(job["row"]["state"], "stopped");
+    assert_eq!(job["row"]["stop"], "unclear");
+    assert_eq!(job["confirmation"], Value::Null);
+    assert_eq!(job["row"]["probable"], true);
+}
+
+#[test]
 fn a_test_with_a_day_is_asked_for_until_done() {
     let (world, ids) = World::following(&["backend"]);
     let asks = with(

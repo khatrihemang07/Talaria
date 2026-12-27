@@ -66,6 +66,8 @@ pub(crate) enum Place {
 pub(crate) struct Before {
     applied: Option<i64>,
     confirmation: Option<String>,
+    why: String,
+    twice: bool,
 }
 
 /// What is kept of a mail. Never the mail.
@@ -552,7 +554,9 @@ fn restate(
     store::save(db, &job)
 }
 
-/// "Did it go through?" is answered by the company's own mail: the job was sent.
+/// "Did it go through?" is answered by the company's own mail: the job was sent. `by_mail` when
+/// code alone placed it; else the user said the mail is about this job, and their word takes an
+/// offer too.
 fn settle(
     db: &Connection,
     memory: &mut Memory,
@@ -561,12 +565,13 @@ fn settle(
     now: i64,
     by_mail: bool,
 ) -> rusqlite::Result<()> {
-    let confirms = matches!(
-        mail.kind,
+    let confirms = match mail.kind {
         Some(
-            ApplyHeard::Received | ApplyHeard::Asks | ApplyHeard::Interview | ApplyHeard::Rejected
-        )
-    );
+            ApplyHeard::Received | ApplyHeard::Asks | ApplyHeard::Interview | ApplyHeard::Rejected,
+        ) => true,
+        Some(ApplyHeard::Offer) => !by_mail,
+        None => false,
+    };
     let Some(mut job) = store::job(db, id)? else {
         return Ok(());
     };
@@ -577,6 +582,8 @@ fn settle(
     mail.settled = Some(Before {
         applied: job.applied,
         confirmation: job.confirmation.clone(),
+        why: job.why.clone(),
+        twice: job.twice,
     });
     job.state = ApplyState::Applied;
     job.stop = None;
@@ -596,7 +603,7 @@ fn settle(
     Ok(())
 }
 
-/// The mail that settled a job turns out not to be about it: it may have been sent, again.
+/// The mail that settled a job no longer does: whether it was sent is open again.
 fn unsettle(db: &Connection, mail: &Kept, id: i64, now: i64) -> rusqlite::Result<()> {
     let (Some(before), Some(mut job)) = (&mail.settled, store::job(db, id)?) else {
         return Ok(());
@@ -608,6 +615,8 @@ fn unsettle(db: &Connection, mail: &Kept, id: i64, now: i64) -> rusqlite::Result
     job.stop = Some(ApplyStop::Unclear);
     job.applied = before.applied;
     job.confirmation.clone_from(&before.confirmation);
+    job.why.clone_from(&before.why);
+    job.twice = before.twice;
     job.at = now;
     store::save(db, &job)
 }
@@ -830,6 +839,10 @@ fn put(
             unsettle(db, before, old, now)?;
             after.settled = None;
         }
+        // The user's word that it is about a job answers whether that one was sent.
+        if let Place::On { job, .. } = after.place {
+            settle(db, memory, job, &mut after, now, false)?;
+        }
         write(db, &after)?;
         for job in jobs
             .iter()
@@ -956,6 +969,12 @@ pub(crate) fn undo(
         let jobs = store::all_jobs(db)?;
         let mut before = before.clone();
         let (old, new) = (job_of(&current.place), job_of(&before.place));
+        // What the action settled is taken back with it.
+        if let Some(job) = old
+            && (old != new || before.settled.is_none())
+        {
+            unsettle(db, &current, job, now)?;
+        }
         if let Some(job) = new
             && before.settled.is_some()
             && current.settled.is_none()
