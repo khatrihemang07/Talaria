@@ -793,7 +793,11 @@ impl Work {
             }
         }
         let mut actions = actions;
+        // Said before the round, whose pictures would else show the code as it is typed.
         let coded = self.keep_typed(&actions);
+        if !coded.is_empty() {
+            self.coded = Some((self.url.clone(), coded.clone()));
+        }
         for action in &mut actions {
             let Some(element) = snapshot::element(&self.snapshot, &action.target) else {
                 return no(format!(
@@ -1315,7 +1319,8 @@ impl Work {
             }
             spelled.clear();
             spelling.clear();
-            if self.keep_if_mailed(value) && is_code(value) {
+            // Any value of a mail's, written as a code is or not, is pictured nowhere.
+            if self.keep_if_mailed(value) {
                 boxes.extend(target.cloned());
             }
         }
