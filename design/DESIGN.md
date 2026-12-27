@@ -11,6 +11,7 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - Fixed bars never slice content: scrolled content fades out under the header (14px mask).
 - Touch targets are at least 44px at iPad and phone sizes. A settings row with a switch is all target, with one control.
 - Large text, the system's or the chosen size, cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
+- Home's small cards share a line while their figures fit; a long figure takes a wider card or a line of its own.
 - The field being typed in, with its button, stays in view above a sheet's footer and the keyboard; while the keyboard is up on a phone the tabs, New and module bars are gone, and its Search key puts it away.
 - After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
 - On a narrow phone: a 56px bar with Search stays on top, gaining a small title once the large one has scrolled away; filters are a sideways row of chips; New is a button above the tabs that hides going down the page; row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most, system text and chosen size together.
@@ -185,10 +186,10 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Settings | The reader's state with Try again, then subpages: Accounts, Statements, Saved passwords, Categories. |
 | Not saved | A note or a payee's new name that never reached the Mac stays, marked "Not saved", with Save and Discard, also when opened again. Where the Mac has something newer it is quoted, and only Save replaces it. |
 | Search | Of every month: the month is said, not chosen, while it lasts. |
-| Back | Returns to where a press led from, as a category to Overview; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
+| Back | Returns to where a press led from, as a category to Overview, scrolled where it was; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
 | Long lists | The next page is read as the end comes near; "Show more" stays for where that cannot be told. |
 | Choosing | On a phone one of a few is a sheet, never the system's list. |
-| Large text | Figures shrink to their card before they lose a digit. Where a line holds few words, rows, categories and tiles stack and faces go; the chart widens its columns and says "usual" under itself. |
+| Large text | Android draws words larger than CSS reckons, so nothing is decided in em. A figure is measured and shrinks before it loses a digit; a tile puts its columns under a figure that needs the width. From 1.5 times, as measured, rows, categories, picks and settings rows stack and faces go. |
 | Home | The latest open month's spending against usual, with a bar in its categories' own colours. A phone's small card shows the bar, and the sentence where it is wide enough. |
 
 ## Layouts
