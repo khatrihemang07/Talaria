@@ -177,7 +177,25 @@ pub(super) fn parse(text: &str, card: bool) -> Parsed {
         let cut = name.chars().count() >= HOLDER_CUT_AT;
         parsed.names.push((name, cut));
     }
+    // "ZORBA REFUND" is Zorba's money back, not another payee.
+    let mut back = false;
+    for (name, _) in &mut parsed.names {
+        if let Some(shop) = without_refund(name) {
+            *name = shop;
+            back = true;
+        }
+    }
+    parsed.refund |= back;
     parsed
+}
+
+/// The name before a last word saying the money came back.
+fn without_refund(name: &str) -> Option<String> {
+    let (shop, last) = name.trim_end().rsplit_once(' ')?;
+    ["refund", "reversal"]
+        .iter()
+        .any(|word| last.eq_ignore_ascii_case(word))
+        .then(|| shop.trim_end().to_owned())
 }
 
 fn shaped(text: &str, card: bool) -> Parsed {
