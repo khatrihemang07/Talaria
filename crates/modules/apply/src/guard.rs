@@ -318,6 +318,30 @@ pub(crate) fn confirmations(text: &str) -> impl Iterator<Item = &str> {
         .filter(|sentence| confirms(sentence))
 }
 
+const ALREADY: [&str; 4] = [
+    "you have already applied",
+    "you've already applied",
+    "you already applied",
+    "we have already received your application",
+];
+
+/// The sentences that say the user has applied, without a condition or a denial before it.
+pub(crate) fn applied_already(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['\n', '.', '!', '?'])
+        .map(str::trim)
+        .filter(|sentence| {
+            let line = sentence.to_lowercase();
+            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            ALREADY.iter().any(|phrase| {
+                line.find(phrase).is_some_and(|at| {
+                    !line[..at]
+                        .split(' ')
+                        .any(|w| NOT_YET.contains(&w) || w == "cannot" || w.ends_with("n't"))
+                })
+            })
+        })
+}
+
 /// Whether the text says the application went through.
 pub(crate) fn confirmed(text: &str) -> bool {
     confirmations(text).next().is_some()

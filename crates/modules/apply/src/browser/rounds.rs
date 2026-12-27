@@ -408,7 +408,9 @@ fn nothing_is_done_with_the_refs_of_a_page_that_has_closed() {
         );
         assert!(text.contains("Submit application"), "{text}");
         let said = stand.desk.said();
-        assert!(said.iter().all(|s| s == "login"), "{command:?}: {said:?}");
+        // Looking is all that was done.
+        let only = |s: &String| s == "login" || s.starts_with("did Looked at the page");
+        assert!(said.iter().all(only), "{command:?}: {said:?}");
         assert!(!stand.work.sent);
         // Now that it has been shown, its refs count.
         assert!(stand.say(&["next", "2"], "[]").0);
@@ -475,6 +477,7 @@ fn what_is_done_is_told_from_the_labels_and_every_click() {
     assert_eq!(
         done(&stand),
         [
+            "Looked at the page []",
             "Filled First name, Email and Verification code [First name=Sam, Email=sam@example.com]",
             "Chose India for Country [Country=India]",
             "Ticked I agree []",
@@ -497,7 +500,7 @@ fn nothing_typed_on_a_sign_in_page_is_told() {
         &["do"],
         r#"[{"ref": 1, "act": "fill", "value": "sam@example.com"}]"#,
     );
-    assert_eq!(done(&stand), ["Filled Email []"]);
+    assert_eq!(done(&stand), ["Looked at the page []", "Filled Email []"]);
 }
 
 /// One mail with a code in it.
@@ -576,4 +579,47 @@ fn a_stand_in_picture_is_kept_when_there_is_no_code() {
     stand.say(&["page"], "");
     stand.say(&["do"], r#"[{"ref": 1, "act": "fill", "value": "Sam"}]"#);
     assert!(stand.desk.said().contains(&"pictured".to_string()));
+}
+
+#[test]
+fn looks_in_a_row_are_one_line_and_waiting_for_a_mail_is_said() {
+    let look = page("https://a.example/", FORM);
+    let mut stand = Stand::new(look.clone(), look);
+    stand.work.mails = Arc::new(Code);
+    stand.say(&["page"], "");
+    stand.say(&["page", "--picture"], "");
+    stand.say(&["mail"], "");
+    stand.say(&["page"], "");
+    assert_eq!(
+        done(&stand),
+        [
+            "Looked at the page []",
+            "Waiting for a mail from a.example []",
+            "Looked at the newest mails []",
+            "Looked at the page []",
+        ]
+    );
+}
+
+#[test]
+fn a_pick_from_a_list_of_the_pages_own_names_the_list_and_the_option() {
+    let list = "root\n  button \"Select an option\" [ref=1]\n  generic \"India\" [ref=2]\n  combobox \"Level\" [ref=3]";
+    let mut look = page("https://a.example/", list);
+    look["done"] = json!([{"ok": true, "kind": "opens", "group": "Country"}]);
+    let mut stand = Stand::new(look.clone(), look.clone());
+    stand.say(&["page"], "");
+    stand.say(&["do"], r#"[{"ref": 1, "act": "click"}]"#);
+    look["done"] = json!([{"ok": true, "kind": "option", "name": "India"}]);
+    stand.shows(&look);
+    stand.say(&["do"], r#"[{"ref": 2, "act": "click"}]"#);
+    look["done"] = json!([{"ok": true, "kind": "select-one", "name": "Level of language 1", "chosen": "Fluent"}]);
+    stand.shows(&look);
+    stand.say(&["do"], r#"[{"ref": 3, "act": "select", "value": "4"}]"#);
+    assert_eq!(
+        done(&stand)[1..],
+        [
+            "Chose India for Country [Country=India]",
+            "Chose Fluent for Level of language 1 [Level of language 1=Fluent]",
+        ]
+    );
 }

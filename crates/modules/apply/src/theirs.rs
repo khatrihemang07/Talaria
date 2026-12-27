@@ -219,6 +219,7 @@ fn rule_out(
     halt(memory, job.id);
     job.rule = Some(rule.said);
     job.rule_ours = rule.ours;
+    job.limit = rule.limit;
     run::stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
     store::save(db, job)?;
     Ok(true)

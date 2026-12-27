@@ -1,6 +1,7 @@
 //! What each word of `talaria-apply` does in one attempt. Everything that answers, clicks or ends
 //! goes through the desk first.
 
+use std::cell::Cell;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use super::words::{self, Act, Deed};
 use crate::codes::{self, Mail, Mails, Outcome, Patience};
 use crate::desk::{UNSAFE, secret_box};
 use crate::guard;
+use crate::line;
 use crate::posting;
 use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Proposed, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
@@ -231,6 +233,10 @@ pub(super) struct Work {
     pub window: Option<Value>,
     /// Reads the employer's own page beside the session.
     pub reader: Option<Arc<dyn Fn(Source) + Send + Sync>>,
+    /// The last thing told was a look at the page: more in a row are not told.
+    looked_last: Cell<bool>,
+    /// The question of the list of the page's own that was opened last.
+    list: Option<String>,
     /// What the agent's words must not say.
     pub voice: Voice,
     /// The small picture of what the last round saw; empty when it may show a secret.
@@ -316,6 +322,8 @@ impl Work {
         let host = posting::site(&brief.link);
         Self {
             reader: None,
+            looked_last: Cell::new(false),
+            list: None,
             voice: Voice::default(),
             glance: Vec::new(),
             signing: false,
@@ -594,6 +602,9 @@ impl Work {
 
     /// Tells the desk one thing that was done.
     fn did(&self, kind: ApplyDoingKind, text: &str, given: Vec<ApplyGave>, picture: Vec<u8>) {
+        if !text.is_empty() {
+            self.looked_last.set(false);
+        }
         self.desk.doing(Doing {
             kind,
             text: self.scrub(text),
@@ -657,14 +668,23 @@ impl Work {
 
     /// What was put in, when it may be told: nothing on a sign-in page, no secret, and nothing
     /// that came from a mail.
-    fn told(&self, label: &str, kind: &str, value: &str, signing: bool) -> Option<String> {
+    fn told(
+        &self,
+        label: &str,
+        kind: &str,
+        value: &str,
+        // Whether the page asks who is there, and whether the value is one of the page's own
+        // options.
+        (signing, picked): (bool, bool),
+    ) -> Option<String> {
         let value = value.trim();
         let secret = ["password", "one-time"].contains(&kind) || secret_box(label);
         if signing || secret || value.is_empty() || self.hidden().any(|(s, _)| value.contains(s)) {
             return None;
         }
-        // After a mail was read, a box of one character may spell its code.
-        if !self.read.is_empty() {
+        // After a mail was read, a box of one character may spell its code. An option of the
+        // page's own came from no mail.
+        if !picked && !self.read.is_empty() {
             let plain = value.to_lowercase();
             let own = format!("{}\n{}", self.brief.profile, self.brief.resume_text).to_lowercase();
             let mailed = self.read.iter().any(|m| {
@@ -694,11 +714,30 @@ impl Work {
             } else {
                 about.kind.as_str()
             };
+            // A press that only opens a list is not worth a line; its option is the pick.
+            if action.act == "click" && (kind == "opens" || kind.starts_with("combobox")) {
+                let question = [&about.group, &about.name]
+                    .into_iter()
+                    .find(|q| !q.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| snapshot::named(before, &action.target));
+                self.list = Some(question);
+                continue;
+            }
+            // What is pressed right after a list was opened is picked from it, however the page
+            // builds its lists.
+            let listed = action.act == "click"
+                && self.list.is_some()
+                && !matches!(
+                    element.role.as_str(),
+                    "button" | "link" | "textbox" | "checkbox"
+                );
+            let kind = if listed { "option" } else { kind };
             let act = match (action.act.as_str(), kind) {
                 ("fill" | "type", _) => Act::Filled,
                 ("select", _)
                 | ("check", "radio")
-                | ("click", "radio" | "option" | "menuitemradio") => Act::Chosen,
+                | ("click", "radio" | "option" | "menuitemradio" | "menuitem") => Act::Chosen,
                 ("check", _) | ("click", "checkbox") => Act::Ticked,
                 ("uncheck", _) => Act::Unticked,
                 ("upload", _) => Act::Uploaded,
@@ -712,19 +751,27 @@ impl Work {
             } else {
                 snapshot::named(before, &action.target)
             };
-            // A choice made by pressing its box or option is named by it.
-            let value = if action.act == "select" || action.act == "fill" || action.act == "type" {
+            // A choice made by pressing its box or option is named by it; one from a list by
+            // the text the page shows for it.
+            let value = if !about.chosen.is_empty() {
+                about.chosen.clone()
+            } else if action.act == "select" || action.act == "fill" || action.act == "type" {
                 action.value.as_str().unwrap_or_default().to_owned()
             } else if act == Act::Chosen {
                 label.clone()
             } else {
                 String::new()
             };
-            let value = self.told(&label, kind, &value, signing);
+            let picked = matches!(act, Act::Chosen);
+            let value = self.told(&label, kind, &value, (signing, picked));
+            let mut group = about.group;
+            if picked && action.act == "click" && group.is_empty() {
+                group = self.list.take().unwrap_or_default();
+            }
             deeds.push(Deed {
                 act,
                 label,
-                group: about.group,
+                group,
                 value,
             });
         }
@@ -765,6 +812,16 @@ impl Work {
         }
         if let Some(reply) = self.arrive(&out, false) {
             return reply;
+        }
+        if !restart && !self.looked_last.get() {
+            let picture = self.glance.clone();
+            self.did(
+                ApplyDoingKind::Read,
+                "Looked at the page",
+                Vec::new(),
+                picture,
+            );
+            self.looked_last.set(true);
         }
         let text = self.show(&out, file.as_ref());
         if restart {
@@ -882,7 +939,7 @@ impl Work {
         let moved = signature(out) != *was;
         // A last click is told of by the desk, which wrote it down before it was made.
         if !sends {
-            let pressed = format!("Pressed {}", words::tidy(label));
+            let pressed = format!("Pressed {}", words::tidy(&line::button(label)));
             // A picture of the next page is that page's own.
             let picture = if moved {
                 Vec::new()
@@ -892,6 +949,16 @@ impl Work {
             self.did(ApplyDoingKind::Clicked, &pressed, Vec::new(), picture);
         }
         moved.then(|| self.arrive(out, true)).flatten()
+    }
+
+    /// What the session is told the moment a last click's page confirms it.
+    fn recorded(&self, sends: bool) -> String {
+        let confirmed = sends.then(|| self.desk.confirmed()).flatten();
+        confirmed.map_or_else(String::new, |sentence| {
+            format!(
+                "Recorded: the page says it went through. You may end now with: done applied \"{sentence}\". Anything the site still wants, such as verifying your address, is optional and cannot undo this.\n"
+            )
+        })
     }
 
     fn click(&mut self, rest: &[String], input: &str, last: bool) -> Reply {
@@ -995,6 +1062,7 @@ impl Work {
                     self.google = google;
                 }
                 let mut text = String::from("Clicked.\n");
+                text.push_str(&self.recorded(sends));
                 text.push_str(&self.show(&out, None));
                 said(text)
             }
@@ -1350,6 +1418,13 @@ impl Work {
         let mails = self.mails.clone();
         match rest {
             [] => {
+                let from = posting::site(if self.url.is_empty() {
+                    &self.brief.link
+                } else {
+                    &self.url
+                });
+                let text = format!("Waiting for a mail from {from}");
+                self.did(ApplyDoingKind::Mail, &text, Vec::new(), Vec::new());
                 let outcome = codes::recent(mails.as_ref(), since, self.patience, &self.halt);
                 let list = self.no_mail(
                     outcome,

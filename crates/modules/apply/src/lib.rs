@@ -30,6 +30,7 @@ mod live;
 mod logins;
 mod posting;
 mod profile;
+mod proof;
 mod reach;
 mod reading;
 mod resumes;
