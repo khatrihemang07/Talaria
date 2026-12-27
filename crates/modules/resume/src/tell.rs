@@ -24,7 +24,7 @@ use crate::views;
 const FILE: usize = 60_000;
 
 const INSTRUCTIONS: &str = "You keep a record of one person's work, to write resumes from later. \
-You get what they have told before and what they tell now, and answer with the changes.
+You get what there is already and what they tell now, and answer with the changes.
 - Split what is told into highlights that are each ONE story: how it was before, what they did, \
 with what tools and techniques, and the result. Leave a part empty when it was not said.
 - Add nothing they did not say: no number, tool, scale, result or date. Never guess.
@@ -39,7 +39,8 @@ number itself, such as an amount and a time each: from 40 reports a week and 30 
 \"about 20 hours of reporting a week\" and working \"40 reports a week, 30 minutes each\". Be careful, \
 not generous. Ask no question about the same thing. Without inputs, null.
 - reads_as: one strong resume line, true to the highlight, starting with a verb.
-- with: names of tools and techniques they named. skills: skills they say they have that belong \
+- with: names of tools and techniques they used themselves for it, not what it replaced or what \
+someone else used. skills: every skill they say they have, also one they know a little, that belongs \
 to no highlight.
 - outdated: empty unless a repository is being read.";
 
@@ -316,15 +317,6 @@ fn prompt(db: &Db, telling: &Telling) -> Result<(String, HashMap<String, Highlig
     data(&mut prompt, "entries", &entries);
     let skills: Vec<String> = db.all::<Skill>()?.into_iter().map(|s| s.name).collect();
     data(&mut prompt, "skills", &skills);
-    let recent: Vec<String> = db
-        .all::<Telling>()?
-        .into_iter()
-        .rev()
-        .filter(|t| t.id != telling.id && t.state == ResumeTellingState::Done)
-        .take(5)
-        .map(|t| t.text.chars().take(600).collect())
-        .collect();
-    data(&mut prompt, "earlier_tellings", &recent);
     if let Some(entry) = &telling.entry {
         words(&mut prompt, "on_entry", entry);
     }
@@ -506,11 +498,18 @@ fn month_said(date: &str, said: &str) -> bool {
     let Some(name) = number.checked_sub(1).and_then(|n| MONTHS.get(n)) else {
         return false;
     };
-    let named = said.split(|c: char| !c.is_alphanumeric()).any(|word| {
-        // "may" is mostly no month unless written as one.
+    let words: Vec<&str> = said
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let named = words.iter().enumerate().any(|(at, word)| {
         let lower = word.to_lowercase();
-        (lower == *name || lower == name[..3] || number == 9 && lower == "sept")
-            && (number != 5 || word.starts_with('M'))
+        let same = lower == *name || lower == name[..3] || number == 9 && lower == "sept";
+        // In small letters "may" is a month only beside a day or a year.
+        let digits =
+            |w: Option<&&str>| w.is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+        let beside = digits(words.get(at + 1)) || at > 0 && digits(words.get(at - 1));
+        same && (number != 5 || word.starts_with('M') || beside)
     });
     let short = number.to_string();
     named
@@ -821,19 +820,15 @@ fn apply(
         h.question = None;
         changes.put(&h)?;
     }
-    for name in answer.skills {
+    // Only what was named.
+    for name in used(answer.skills, &[], sources) {
         let name = line(&name, 100);
         // Longer than a skill may be: it is no name.
         if name.chars().count() > 40 {
             continue;
         }
         let id = check::norm(&name);
-        // Only what was named.
-        if !sources.repository
-            && !id.is_empty()
-            && check::names(sources.said, &name)
-            && db.find::<Skill>(&id)?.is_none()
-        {
+        if !sources.repository && !id.is_empty() && db.find::<Skill>(&id)?.is_none() {
             changes.put(&Skill {
                 id,
                 name: name.clone(),

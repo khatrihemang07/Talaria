@@ -371,3 +371,52 @@ fn an_estimate_from_inputs_nobody_gave_is_not_shown() {
         Value::Null
     );
 }
+
+#[test]
+fn what_was_removed_is_not_told_to_ai_again() {
+    let world = World::new();
+    world.ai.answer("tell", import());
+    world.tell(TOLD);
+    let id = world.overview()["entries"][0]["id"].clone();
+    world.id_act("entry_remove", id.as_str().unwrap());
+    world.ai.answer("tell", nothing());
+    world.tell("I also know a little spark.");
+    let asked = &world.ai.requests("tell")[1];
+    assert!(!asked.prompt.contains("Maplewood"), "{}", asked.prompt);
+}
+
+#[test]
+fn a_skill_told_in_small_letters_is_kept() {
+    let world = World::new();
+    let mut said = nothing();
+    said["skills"] = json!(["Spark", "Go", "Scala"]);
+    world.ai.answer("tell", said);
+    world.tell("i know spark a little, and go");
+    let names: Vec<Value> = world.query("skills", Value::Null)["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].clone())
+        .collect();
+    assert!(names.contains(&json!("Spark")) && names.contains(&json!("Go")));
+    assert!(!names.contains(&json!("Scala")));
+}
+
+#[test]
+fn may_is_a_month_beside_a_year_and_a_word_elsewhere() {
+    for (told, dates) in [
+        ("riverbend, aug 2023 to may 2025", "Aug 2023 to May 2025"),
+        (
+            "riverbend, aug 2023 to 2025, i may go back",
+            "Aug 2023 to 2025",
+        ),
+    ] {
+        let world = World::new();
+        let mut school = entry("new1", "education", "Riverbend");
+        school["start"] = json!("2023-08");
+        school["end"] = json!("2025-05");
+        world.ai.answer("tell", answer(vec![school], vec![]));
+        world.tell(told);
+        assert_eq!(world.overview()["entries"][0]["dates"], dates);
+    }
+}

@@ -76,6 +76,67 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 
+# Drawing a page is slow without optimising, in tests and in the Sandbox.
+[profile.dev.package.typst]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-eval]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-layout]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-library]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-pdf]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-realize]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-svg]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-syntax]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-utils]
+opt-level = 2
+debug = false
+
+[profile.dev.package.comemo]
+opt-level = 2
+debug = false
+
+[profile.dev.package.krilla]
+opt-level = 2
+debug = false
+
+[profile.dev.package.rustybuzz]
+opt-level = 2
+debug = false
+
+[profile.dev.package.ttf-parser]
+opt-level = 2
+debug = false
+
+[profile.dev.package.hayro-syntax]
+opt-level = 2
+debug = false
+
+[profile.dev.package.siphasher]
+opt-level = 2
+debug = false
+
 # `cargo tauri build --debug` sets MACOSX_DEPLOYMENT_TARGET, and this proc-macro stripped then
 # fails to load ("can't find crate for tauri_macros").
 [profile.dev.package.tauri-macros]

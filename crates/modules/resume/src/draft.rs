@@ -25,27 +25,40 @@ const ROWS: usize = 4;
 const INSTRUCTIONS: &str = "Write a one-page resume that gets this person shortlisted. Sell as \
 hard as the truth allows: every claim must stand in the highlight it is written from.
 - Lead with the strongest evidence. The first line of each entry answers a must want.
-- Result first, then how it was done. One idea per line. Strong, varied verbs.
+- A strong line shows the change: what it was, what they did, what it is now, and for how many. \
+Use the details that make it real: the scale, the hours, who relied on it, what was hard. A plain \
+\"Built X with Y\" is weak when the highlight tells more.
+- Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs.
 - Use the posting's own words where they are true of the highlight.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
-on), no slogans, no hedging (maybe, roughly speaking), no em dashes, no first person.
+on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
+speaking), no em dashes, no first person.
 - Numbers, tools and names in a line only when its own highlight has them.
-- Every fact stands on the page once. Two lines of one highlight must each tell something the \
-other does not; never split or reword one thing to fill space. With much to tell, write about 20 \
-lines, more than fit: they are chosen by rank, 0 being best. With little, write fewer.
-- long is up to two rows, short says the same in one. Each names the id of its highlight.
+- Every fact stands on the page once, and none that helps is left out. Two lines of one highlight \
+must each tell something the other does not; never split or reword one thing to fill space. With \
+much to tell, write about 20 lines, more than fit: they are chosen by rank, 0 being best. With \
+little, write fewer and tell them fully.
+- long is up to two rows and tells the whole of it; short says the same in one. Each names the id \
+of its highlight.
 - Bold only as **this**, sparingly: the result and the key technology.
 - headline: the kind of role and the strongest two or three things, in one row. Never claim a job \
 title they did not hold at an employer.
-- summary: two or three rows leading with the top want.
+- summary: two or three rows. First what they are, with their years of experience and the field \
+the top want is about; then their strongest proof, with its number; then what else sets them apart \
+for this job. Every sentence tells something they did or have.
 - skills: at most four rows, each a label and names, grouped as a reader searches, wanted first. \
-Only skills they have, or stretched ones.
+Only skills they have, or stretched ones. No chores or everyday words as skills, and nothing they \
+replaced with something better.
 - names: with every text give each language, tool, framework, product, employer or client it \
 names, exactly as written there. A row's label_names are those in its label, which is a group's \
 name such as Languages.
-- stretched: a wanted skill they have not used but that is close to one they have, with from (the \
-skill they have, exactly as listed) and why. Only close ones. It may stand in skill rows, and in \
-headline or summary only as something they can do, never as something they did. Never a struck one.
+- stretched: a wanted skill they have not used but could work in because they have one of the same \
+kind, with from (the skill they have, exactly as listed) and why. Look at every named want they \
+lack, the musts first, and be generous within a kind: another language like one they write (Java or \
+C# from C++, Kotlin from Java), another framework of a stack they work in, another database, queue, \
+cloud or tool of the same sort. Not across kinds: a library such as pandas is not close to a product \
+such as SAS, nor a language to a framework of another. Each stands in a skill row. In headline or summary only as something they can do, never \
+as something they did. Never a struck one.
 - wants: for each want by its place in the list from 0, whether it is shown, stretched or a gap.
 - wants also say by: what shows it, as l1 for the first of your lines, s1 for your first row of \
 skills, summary or headline; null for a gap.

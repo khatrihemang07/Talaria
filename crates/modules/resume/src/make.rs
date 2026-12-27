@@ -22,7 +22,8 @@ const JUDGE: &str =
 did. A line with a highlight must stand on that highlight alone; the headline and summary on the \
 whole record. Skills listed in stretched are close to ones they have: that is allowed there.
 - remarks: what you would miss or not believe, or what reads as weak or generic, at most three, \
-each under 25 words, to the person whose resume it is. Quote a few words of a line, never its id. \
+each under 25 words. Tell the person what to do, as in \"Say how many people used it\"; never \
+write I. Quote a few words of a line, never its id. Nothing about years, degrees or places. \
 A listed skill needs no line behind it: never remark on that.
 - unsupported: the ids of lines that say something happened which their highlight, or for the \
 summary the record, does not say. Strong wording of a true thing is not a fault.
