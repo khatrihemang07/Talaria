@@ -2296,6 +2296,8 @@ body.is-phone #scroll.fills > #col > .banner {
 }
 .fmail.phone .f-askbox {
   flex-direction: column;
+  /* A column that wraps is as wide as its widest wish, which large text puts past the edge. */
+  flex-wrap: nowrap;
   align-items: stretch;
 }
 /* What is decided comes before the box, each button half the width. */
