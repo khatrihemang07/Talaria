@@ -65,7 +65,10 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
         number: job
             .number
             .clone()
-            .unwrap_or_else(|| posting::tail(&job.link)),
+            .or_else(|| Some(posting::tail(&job.link)))
+            .filter(|n| n.chars().any(|c| c.is_ascii_digit()))
+            .unwrap_or_default(),
+        tail: posting::tail(&job.link),
         added: run.local(job.added),
         at: run.local(job.at),
         applied: job.applied.map(|at| run.local(at)),
@@ -237,7 +240,15 @@ fn matches(input: &ApplyListInput, row: &ApplyRow, skip: Option<ApplyColumn>) ->
         return false;
     }
     if let Some(search) = &input.search {
-        let held = [&row.title, &row.company, &row.place, &row.site, &row.number]
+        let fields = [
+            &row.title,
+            &row.company,
+            &row.place,
+            &row.site,
+            &row.number,
+            &row.tail,
+        ];
+        let held = fields
             .map(|s| s.to_lowercase())
             .join(" ");
         if !search
@@ -310,7 +321,7 @@ fn key(column: ApplyColumn, item: &Item) -> Option<Key> {
     let moment = |at: i64| Some(Key::Number(at as f64));
     match column {
         C::Job if row.company.is_empty() && row.title.is_empty() => {
-            text(&format!("{} {}", row.site, row.number))
+            text(&format!("{} {}", row.site, row.tail))
         }
         C::Job => text(&format!("{} {}", row.company, row.title)),
         C::State => text(&format!("{}{}", rank(row.stage), value(C::State, row))),
@@ -495,6 +506,7 @@ pub(crate) fn list(run: &Run, input: &ApplyListInput) -> Result<ApplyList, AppEr
         items.retain(|i| !input.folded.contains(&i.row.group));
         let next = (items.len() > start + PAGE).then(|| (start + PAGE).to_string());
         Ok(ApplyList {
+            today: date(today),
             stages,
             week,
             now,

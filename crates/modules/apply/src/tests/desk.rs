@@ -81,8 +81,10 @@ fn links_added_to_wait_run_only_once_started() {
     assert_eq!(row["state"], "ready");
     assert_eq!(row["stage"], "ready");
     assert_eq!(row["line"], "Not started");
-    assert_eq!(row["number"], "one");
+    // A word at the end of a path is no job number.
+    assert_eq!((&row["number"], &row["tail"]), (&json!(""), &json!("one")));
     let list = world.query("list", json!({}));
+    assert_eq!(list["today"], "2026-12-26");
     assert_eq!(list["stages"]["ready"], 2);
     assert_eq!(list["held"], Value::Null);
     assert!(world.ran().is_empty());
