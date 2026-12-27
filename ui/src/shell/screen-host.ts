@@ -25,6 +25,7 @@ export function screenHost(app: App, module: string): ScreenHost {
     showMore: () => app.showMore(module),
     open: (id, options) => app.modal.open({ module, id }, options),
     openPage: (id) => void app.openPage({ module, id }),
+    back: () => void app.leavePage(),
     act: (name, input) => app.change(module, name, input),
     query: (name, input) => app.readQuery(module, name, input),
     panel: (spec: PanelSpec, anchor) => {

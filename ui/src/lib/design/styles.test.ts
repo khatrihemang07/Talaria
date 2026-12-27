@@ -2,7 +2,7 @@
 /// <reference types="node" />
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import jobBody from '../../modules/apply/JobBody.svelte?raw';
+import standing from '../../modules/apply/Standing.svelte?raw';
 import { TEXT_SIZES } from '../../shell/fit';
 
 // Vitest hands an imported style sheet over empty, so these are read from disk.
@@ -18,7 +18,7 @@ const layer = (css: string, selector: string) =>
 
 describe('the style sheets', () => {
   it('give the block that says where a job stands no class that Mail lays out', () => {
-    const name = jobBody.match(/<section class="([\w-]+)" aria-label="Where it stands"/)?.[1];
+    const name = standing.match(/<section class="([\w-]+)" aria-label="Where it stands"/)?.[1];
     expect(name).toBeDefined();
     expect(mail).not.toMatch(new RegExp(`\\.${name}(?![\\w-])`));
   });

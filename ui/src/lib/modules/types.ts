@@ -111,6 +111,8 @@ export type ScreenHost = {
   /** Show an item in the dialog, stepping through `keys` if given. */
   open(id: string, options?: { keys?: string[]; main?: boolean }): void;
   openPage(id: string): void;
+  /** Leave a full page for the list. */
+  back(): void;
   /** Ask for a change and say how it went, with Undo where there is one. */
   act(name: string, input: unknown): Promise<boolean>;
   query(name: string, input: unknown): Promise<unknown>;
