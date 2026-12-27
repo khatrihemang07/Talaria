@@ -11,7 +11,8 @@ use crate::actions::import_of;
 use crate::logins::Vault;
 use crate::posting;
 use crate::profile::{self, Fact, Profile};
-use crate::run::{Memory, Run, missing, why};
+use crate::resumes::{self, Made};
+use crate::run::{Going, Memory, Run, going, missing, why};
 use crate::store::{self, Job, Record};
 use crate::types::{
     ApplyAnswer, ApplyFact, ApplyFilter, ApplyJob, ApplyList, ApplyListInput, ApplyLogin,
@@ -228,10 +229,15 @@ pub(crate) fn list(run: &Run, input: ApplyListInput) -> Result<ApplyList, AppErr
         .as_deref()
         .and_then(|b| b.parse().ok())
         .unwrap_or(0);
-    run.with(|db, memory: &mut Memory| {
+    let linked = resumes::allowed(&run.ctx);
+    let mut look = false;
+    let list = run.with(|db, memory: &mut Memory| {
+        // Just turned on: the queue looks whether Resume can.
+        look = linked && memory.resume_ready.is_none();
+        let tailoring = linked && memory.resume_ready == Some(true);
         let mut jobs = store::jobs(db)?;
         let paused = store::meta(db, "paused")?.is_some();
-        let mut lacking = missing(db, memory)?;
+        let mut lacking = missing(db, memory, linked)?;
         let queued = count(&jobs, |j| j.state == ApplyState::Queued);
         let held = (!paused && queued > 0)
             .then(|| {
@@ -268,10 +274,30 @@ pub(crate) fn list(run: &Run, input: ApplyListInput) -> Result<ApplyList, AppErr
             paused,
             held,
             missing: lacking,
+            tailoring,
             rows: rows(run, db, jobs.iter().skip(start).take(PAGE))?,
             next,
         })
-    })
+    })?;
+    if look {
+        run.ring();
+    }
+    Ok(list)
+}
+
+/// Why the job goes with another resume than was wanted.
+fn resume_why(job: &Job, going: Option<&Going>) -> Option<String> {
+    match going? {
+        Going::Made(made) if job.tailor && made.general => {
+            let why = made.why.as_deref()?;
+            Some(format!("Not tailored. {why}"))
+        }
+        Going::Made(_) => None,
+        Going::Uploaded(_) => {
+            let why = job.unmade.as_deref()?;
+            Some(format!("Resume could not give one. {why}"))
+        }
+    }
 }
 
 pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
@@ -298,18 +324,34 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         };
         let (consents, answers): (Vec<_>, Vec<_>) =
             record.answers.into_iter().partition(|(_, _, a)| a.consent);
+        let going = going(&profile, &job);
+        let made_name = |made: &Made| {
+            if made.general {
+                made.name.clone()
+            } else {
+                "Tailored for this job".into()
+            }
+        };
+        // What was sent stays said, also once that resume is gone.
+        let resume = match (&job.made, &going) {
+            (_, Some(Going::Made(made))) => Some(made_name(made)),
+            _ => job.sent_with.clone().or_else(|| {
+                let id = job.resume.as_ref()?;
+                let resume = profile.resumes.iter().find(|r| r.id == *id)?;
+                Some(resume.name.clone())
+            }),
+        };
+        let resume_file = resume.is_some() && going.as_ref().is_some_and(|g| g.file(run).exists());
+        let resume_why = resume_why(&job, going.as_ref());
         Ok(ApplyJob {
             row: row(run, db, &job)?,
             link: job.link.clone(),
             added_at: run.local(job.added),
             applied_at: job.applied.map(|at| run.local(at)),
             review: job.review,
-            // What was sent stays said, also once that resume is gone.
-            resume: job.sent_with.clone().or_else(|| {
-                let id = job.resume.as_ref()?;
-                let resume = profile.resumes.iter().find(|r| r.id == *id)?;
-                Some(resume.name.clone())
-            }),
+            resume,
+            resume_why,
+            resume_file,
             rule: job.rule.clone(),
             confirmation: job.confirmation.clone(),
             description: store::description(db, job.id)?,

@@ -248,6 +248,7 @@ fn brief(name: &str, link: String, resume: Option<PathBuf>) -> Brief {
         profile: PROFILE.into(),
         resume,
         resume_text: RESUME.into(),
+        stretched: Vec::new(),
         told: Vec::new(),
         before: Vec::new(),
         answered: Vec::new(),

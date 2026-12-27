@@ -246,7 +246,7 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
         act(
             &engine,
             "add",
-            json!({"links": site.page(&format!("{page}.html")), "review": false, "resume": null}),
+            json!({"links": site.page(&format!("{page}.html")), "review": false, "tailor": false, "resume": null}),
         );
         let rows = query(&engine, "list", Value::Null)["rows"].clone();
         let id = rows

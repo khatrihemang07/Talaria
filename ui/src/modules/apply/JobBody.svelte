@@ -1,6 +1,7 @@
 <!-- One job: what is happening or why it stopped, then what was answered and seen. -->
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
+  import { useApp } from '../../shell/store.svelte';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import { acts } from './adapter';
   import Answers from './Answers.svelte';
@@ -17,6 +18,9 @@
     host,
   }: { read: ItemRead<ApplyJob>; canOpen: boolean; host: BodyHost } = $props();
 
+  const app = useApp();
+  // The engine asks nothing of the system there, so a press would do nothing.
+  const sandbox = $derived(!!app.engine?.sandbox);
   const job = $derived(read.state === 'missing' ? undefined : read.value);
   const row = $derived(job?.row);
   const stop = $derived(row?.stop ?? null);
@@ -119,8 +123,17 @@
     </div>
   {/if}
 
-  {#if job.resume}
-    <div><span class="label">Resume</span><p>{job.resume}</p></div>
+  {#if job.resume || job.resumeWhy}
+    <div>
+      <span class="label">Resume</span>
+      {#if job.resume}<p>{job.resume}</p>{/if}
+      {#if job.resumeWhy}<p class="sub">{job.resumeWhy}</p>{/if}
+      {#if job.resumeFile && canOpen && sandbox}
+        <p class="sub">The Sandbox opens no files.</p>
+      {:else if job.resumeFile && canOpen}
+        <button type="button" class="btn" disabled={host.off} onclick={() => host.run({ label: 'Open the resume', stays: true, act: () => acts.openResume(row.id) })}>Open the resume</button>
+      {/if}
+    </div>
   {/if}
   <Answers answers={job.answers} consents={job.consents} open={review} />
   {#if job.pages.some((p) => p.picture)}

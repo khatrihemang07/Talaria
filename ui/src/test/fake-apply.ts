@@ -101,6 +101,8 @@ const detail = (extra: Detail = {}): Detail => ({
   appliedAt: null,
   review: false,
   resume: 'General',
+  resumeWhy: null,
+  resumeFile: true,
   rule: null,
   confirmation: null,
   description: DESCRIPTION,
@@ -441,6 +443,8 @@ export type FakeApply = {
   paused?: boolean;
   held?: string;
   missing?: ApplyList['missing'];
+  /** The link to Resume is on and it could give a resume. */
+  tailoring?: boolean;
   /** Rows to a page. */
   page?: number;
 };
@@ -496,6 +500,7 @@ export function fakeApply(options: FakeApply = {}) {
       paused,
       held: options.held ?? null,
       missing: options.missing ?? [],
+      tailoring: !!options.tailoring,
       rows: rows.slice(from, from + size),
       next: rows.length > from + size ? String(from + size) : null,
     };
@@ -596,6 +601,8 @@ export function fakeApply(options: FakeApply = {}) {
           jobs = jobs.filter((j) => j.row.id !== i.id);
         });
       }
+      case 'resume_open':
+        return done('Opening the resume.');
       case 'open_browser':
         return done('');
       case 'pick': {

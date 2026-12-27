@@ -17,7 +17,11 @@ const MARKERS = [
 
 // Words only a real module's own screens hold. Without them the engine would offer a module that
 // shows nothing. Each module in src/modules/real.ts has one here.
-const REAL = { mail: 'What should it say?', apply: 'What should it do differently?' };
+const REAL = {
+  mail: 'What should it say?',
+  apply: 'What should it do differently?',
+  resume: 'Say what to change',
+};
 
 execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: ui, stdio: 'inherit' });
 

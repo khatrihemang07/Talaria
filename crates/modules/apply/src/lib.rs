@@ -22,6 +22,7 @@ mod logins;
 mod posting;
 mod profile;
 mod reach;
+mod resumes;
 mod run;
 mod session;
 mod setup;
@@ -90,16 +91,25 @@ impl Module for Apply {
             name: "Auto Apply",
             description: "Applies to jobs from the links you give it",
             prerequisites: Vec::new(),
-            settings: vec![SettingDef {
-                key: codes::SETTING.into(),
-                label: "Get sign-up codes from Mail".into(),
-                help: Some(
-                    "While signing up, Claude sees your newest mails and opens the one it needs."
-                        .into(),
-                ),
-                group: None,
-                control: SettingControl::Toggle { default: false },
-            }],
+            settings: vec![
+                SettingDef {
+                    key: codes::SETTING.into(),
+                    label: "Get sign-up codes from Mail".into(),
+                    help: Some(
+                        "While signing up, Claude sees your newest mails and opens the one it needs."
+                            .into(),
+                    ),
+                    group: None,
+                    control: SettingControl::Toggle { default: false },
+                },
+                SettingDef {
+                    key: resumes::SETTING.into(),
+                    label: "Use resumes from Resume".into(),
+                    help: Some("Resume makes the one each job is sent.".into()),
+                    group: None,
+                    control: SettingControl::Toggle { default: false },
+                },
+            ],
             contract: CONTRACT,
             undo_survives_restart: true,
             ai_purposes: vec![
@@ -112,13 +122,20 @@ impl Module for Apply {
                     label: "Filling forms",
                 },
             ],
-            quiet_acts: &["open_browser"],
+            quiet_acts: &["open_browser", "resume_open"],
             offers: &[],
-            takes: &[Take {
-                from: codes::FROM,
-                offer: codes::OFFER,
-                setting: codes::SETTING,
-            }],
+            takes: &[
+                Take {
+                    from: codes::FROM,
+                    offer: codes::OFFER,
+                    setting: codes::SETTING,
+                },
+                Take {
+                    from: resumes::FROM,
+                    offer: resumes::OFFER,
+                    setting: resumes::SETTING,
+                },
+            ],
         }
     }
 

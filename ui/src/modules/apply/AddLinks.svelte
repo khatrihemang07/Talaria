@@ -4,15 +4,32 @@
   import Switch from '../../lib/design/Switch.svelte';
   import type { BodyHost } from '../../lib/modules/types';
   import { grow } from '../../shell/grow';
+  import { useApp } from '../../shell/store.svelte';
   import { NEW } from './adapter';
   import { pasted } from './links';
   import type { ApplyResume } from './types';
 
-  let { resumes, host }: { resumes: ApplyResume[]; host: BodyHost } = $props();
+  let {
+    resumes,
+    tailoring,
+    host,
+  }: { resumes: ApplyResume[]; tailoring: boolean; host: BodyHost } = $props();
 
   const key = (name: string) => `apply:${NEW}:${name}`;
   const value = $derived(host.draft(key('links')) ?? '');
   const review = $derived(!!host.draft(key('review')));
+  const tailor = $derived(!!host.draft(key('tailor')));
+  const chosen = $derived(host.draft(key('resume')) ?? '');
+  const app = useApp();
+  // Resume says what keeps it from writing, such as AI being off for it. Modules share no code, so
+  // only that one word of what it read is looked at.
+  const blocked = $derived(
+    (app.data.resume as { overview?: { missing?: string | null } | null } | undefined)?.overview
+      ?.missing,
+  );
+  $effect(() => {
+    if (blocked && host.draft(key('tailor'))) host.setDraft(key('tailor'), undefined);
+  });
   const invalid = $derived(host.problem?.field === 'apply-links' || undefined);
 
   function typed(text: string) {
@@ -51,20 +68,28 @@
   ></textarea>
   {#if invalid}<div class="err" role="alert" data-problem>{host.problem?.message}</div>{/if}
 </div>
-<!-- Pressing anywhere on the row presses the switch. -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="set" onclick={(e) => { if (!(e.target as Element).closest('button')) host.setDraft(key('review'), review ? undefined : 'yes'); }}>
-  <div class="l">
-    <b>Review before sending</b>
-    <small>Each form is filled, then waits for you.</small>
+{#snippet choice(name: string, label: string, help: string, on: boolean)}
+  <!-- Pressing anywhere on the row presses the switch. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="set" onclick={(e) => { if (!(e.target as Element).closest('button')) host.setDraft(key(name), on ? undefined : 'yes'); }}>
+    <div class="l">
+      <b>{label}</b>
+      <small>{help}</small>
+    </div>
+    <Switch {label} checked={on} onchange={(next) => host.setDraft(key(name), next ? 'yes' : undefined)} />
   </div>
-  <Switch label="Review before sending" checked={review} onchange={(on) => host.setDraft(key('review'), on ? 'yes' : undefined)} />
-</div>
+{/snippet}
+{@render choice('review', 'Review before sending', 'Each form is filled, then waits for you.', review)}
+{#if tailoring && !chosen && blocked}
+  <p class="sub">No tailoring: {blocked}</p>
+{:else if tailoring && !chosen}
+  {@render choice('tailor', 'Tailor the resume', 'Resume writes one for each posting.', tailor)}
+{/if}
 {#if resumes.length}
   <div class="set">
     <label class="l" for="apply-resume"><b>Resume</b></label>
-    <select class="field" id="apply-resume" value={host.draft(key('resume')) ?? ''} onchange={(e) => host.setDraft(key('resume'), e.currentTarget.value || undefined)}>
-      <option value="">Best match first</option>
+    <select class="field" id="apply-resume" value={chosen} onchange={(e) => host.setDraft(key('resume'), e.currentTarget.value || undefined)}>
+      <option value="">{tailoring ? 'From Resume' : 'Best match first'}</option>
       {#each resumes as r (r.id)}<option value={r.id}>{r.name}</option>{/each}
     </select>
   </div>

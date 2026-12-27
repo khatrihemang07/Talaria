@@ -10,7 +10,7 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 | `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
 | `crates/talaria-ai` | Reaches AI for the engine: the command-line tools, OpenAI-compatible endpoints and saved API keys. |
 | `crates/modules/<id>` | One real module each. Depends on `talaria-core` and nothing else of Talaria's. |
-| `crates/talaria-sandbox` | Three sample modules, Mail on an invented mailbox, and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
+| `crates/talaria-sandbox` | A sample module, Mail on an invented mailbox, Auto Apply and Resume on invented work, and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
 | `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
 ## The contract
@@ -27,7 +27,7 @@ A module implements `Module` and is registered in exactly one list. Modules neve
 
 ## Modules working together
 
-A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now.
+A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now, and `ctx.offers().unavailable` tells the asker, from a thread of its own with no lock held. At launch the modules that offer something start first, since one that asks may ask as soon as it starts.
 
 `ctx.offers().ask(from, offer, input, limit, done)` returns at once, as `ctx.ai().ask` does. On a thread of its own the engine calls the giver's `offer` under the giver's lock, which only returns the work; the work runs with no lock held, may use the network and ends in an `Offered`: the answer, and what to do as it is handed over, such as recording it. Past `limit`, or if the switch was turned off meanwhile, nothing is handed over and that is not run. There is no API method for an offer.
 

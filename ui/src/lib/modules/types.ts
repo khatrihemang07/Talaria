@@ -40,6 +40,8 @@ export type ListAction = {
   settings?: boolean | string;
   /** Open one of the module's items, such as its form for adding something. */
   open?: string;
+  /** The one thing to do, where a list has nothing in it. */
+  style?: 'primary';
   act?: { name: string; input: unknown };
 };
 
@@ -62,6 +64,8 @@ export type ListView = {
 export type ListContext = {
   /** This device is the engine. */
   onEngine: boolean;
+  /** The engine's date, `2026-12-26`. */
+  today?: string;
 };
 
 /** One item as far as it has been read, for modules that read an item when it is shown. */
@@ -109,6 +113,11 @@ export type Action = {
   quiet?: boolean;
   /** The drafts are used up although the item stays; Undo gives them back. */
   spends?: boolean;
+  /**
+   * May be run again at once: it holds nothing else up while the screen catches up. Its drafts are
+   * taken as it is pressed, so a double press sends nothing twice, and come back if it fails.
+   */
+  again?: boolean;
   /**
    * Run after Undo, in place of simply putting the spent drafts back. True if what was written is
    * in the drafts again.
@@ -192,6 +201,8 @@ export type ItemView = {
   drafts?: string[];
   note?: string;
   hints?: string[];
+  /** Goes back one step inside the item, such as closing a form; false when there is none. */
+  back?: () => boolean;
 };
 
 export type ItemContext = {
@@ -204,6 +215,8 @@ export type ItemContext = {
   read?: ItemRead | undefined;
   /** This device is the engine. */
   onEngine: boolean;
+  /** The engine's date, `2026-12-26`. */
+  today: string;
   /** One of this module's settings, once read. */
   setting(key: string): string | undefined;
 };
@@ -236,10 +249,15 @@ export type UiModule<Data = unknown> = {
   list(data: Data, filter: string, context?: ListContext): ListView;
   /** Read one item when it is shown. `item` is then given what was read. */
   open?(query: (name: string, input?: unknown) => Promise<unknown>, id: string): Promise<unknown>;
+  /** A form that shows what the engine holds, so `open` reads it as it would an item. */
+  readsForm?(id: string): boolean;
   /** The quiet change to make when an item that was read is first shown. */
   shown?(id: string): { name: string; input: unknown } | null;
-  /** Something in what was read is still on its way, so it is worth reading again soon. */
-  arriving?(value: unknown): boolean;
+  /**
+   * Something in what was read is still on its way, so it is worth reading again soon. `long`: it
+   * may take minutes, so it is asked after until it ends.
+   */
+  arriving?(value: unknown): boolean | 'long';
   /**
    * Draws the module's settings page, or the `subpage` of it. `rest` draws the settings the
    * engine describes, which the page places where they belong.

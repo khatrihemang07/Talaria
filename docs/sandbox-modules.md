@@ -1,12 +1,12 @@
 # Sandbox modules
 
-What the Sandbox shows: Mail, which is the real module (`crates/modules/mail`) on an invented mailbox, and three sample modules in `crates/talaria-sandbox`, all filled with invented data. "Now" is 26 December 2026, 10:20. The data starts afresh when the app restarts or the module's data is removed, survives turning a module off and on, and nothing is sent anywhere. Undo tokens of the sample modules do not survive a module starting again (`undo_survives_restart` is false).
+What the Sandbox shows: Mail, Auto Apply and Resume, which are the real modules (`crates/modules/*`) on an invented mailbox and invented work, and one sample module, Transactions, in `crates/talaria-sandbox`, all filled with invented data. "Now" is 26 December 2026, 10:20. The data starts afresh when the app restarts or the module's data is removed, survives turning a module off and on, and nothing is sent anywhere. Undo tokens of the sample modules do not survive a module starting again (`undo_survives_restart` is false).
 
 Activity (`activity.db`) starts afresh with the sample data, each time the Sandbox engine is built, with three past entries: Interview (18 Dec), Applied (23 Dec) and Corner Market (24 Dec). The engine records every action; a module's `Change` says how it reads (`title`, `detail`, `item`), never holding a message body, a setting's value or a secret. Each module's `Manifest.contract` comes from `src/contracts.rs`, written by `make bindings`.
 
 Read with `module_query`, change with `module_act`. Both take `{ module, name, input }`. Every action returns an `Outcome` with an undo token for `undo`. Input and result types are generated into `ui/src/modules/<id>/types.ts` as `<Name>Queries` and `<Name>Acts`.
 
-Mail, Auto Apply and Transactions are turned on at first launch. Resume starts off.
+Every module is turned on at first launch.
 
 ## mail
 
@@ -22,20 +22,13 @@ Settings: `frequency`, `about`, `tone`.
 
 ## apply
 
-No prerequisite.
+What Auto Apply does is in `docs/modules/apply.md`; its queries and actions are those of the real module. No prerequisite. In the Sandbox:
 
-| Query | Input | Result |
-|---|---|---|
-| `list` | `{ status?: Status }` or `null` | `ApplyList`: counts and applications |
-| `detail` | `{ id }` | `ApplicationDetail`: `match`, `gap` and `note` are filled for the prepared one only |
+- Sam Rivers, with a profile, two added resumes and sign-ins, and jobs in every state. The one up for review goes with a resume tailored for it.
+- Nothing is opened or sent: an invented browser fills an invented form. A link with `question`, `captcha`, `code`, `closed`, `senior` or `slow` in it stops or lingers accordingly.
+- With "Use resumes from Resume" on, new jobs get theirs from the Sandbox's Resume. A general one is there already; tailoring needs a connection, as above.
 
-| Action | Input | Notes |
-|---|---|---|
-| `approve` | `{ id, note?: string }` | `note` is the edited cover note |
-| `skip` | `{ id }` | |
-| `find` | `{ role }` | Saves a search |
-
-Settings: `role`, `resume`.
+Settings: `mail_codes`, `resumes`.
 
 ## money (Transactions)
 
@@ -55,18 +48,14 @@ Settings: `limit` (text holding a number above zero). Uncategorised payments are
 
 ## resume
 
-No prerequisite.
+What Resume does is in `docs/modules/resume.md`; its queries and actions are those of the real module. No prerequisite. In the Sandbox:
 
-| Query | Input | Result |
-|---|---|---|
-| `list` | `null` | `ResumeList` |
-| `detail` | `{ id }` | `ResumeDetail`, with the page's text |
+- The person is Sam Carter: six entries with their highlights (an open question, an estimate to accept, one new, one suggested), three tellings, both general resumes, tailored ones for Maplewood and Pinecrest, and three gaps under Worth adding.
+- What asks AI needs a connection, as in the real app: add any tool in Settings, AI. The sample AI answers in the shapes asked for, from what was asked: a telling becomes a highlight in the words told, a posting is read for a few technologies, a page is written from the highlights, and a change shortens a line or takes one out.
+- A repository's folder is not looked at: any path is accepted and one suggestion comes back.
+- Pages and their PDFs are drawn as in the real module.
 
-| Action | Input | Notes |
-|---|---|---|
-| `use_for_new` | `{ id }` | Makes it the default |
-
-Modules do not see each other, so Auto Apply's `resume` setting and Resume's default are separate.
+It has no settings.
 
 ## For hosts
 

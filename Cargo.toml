@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/modules/apply", "crates/modules/mail", "crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
+members = ["crates/modules/apply", "crates/modules/mail", "crates/modules/resume", "crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.95"
 license = "UNLICENSED"
@@ -13,6 +13,7 @@ publish = false
 talaria-core = { path = "crates/talaria-core" }
 talaria-ai = { path = "crates/talaria-ai" }
 talaria-apply = { path = "crates/modules/apply" }
+talaria-resume = { path = "crates/modules/resume" }
 talaria-mail = { path = "crates/modules/mail" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
@@ -42,6 +43,12 @@ ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
 # Signalling a tool's process group and finding the login shell without unsafe (talaria-ai).
 nix = { version = "=0.31.4", default-features = false, features = ["signal", "user"] }
 base64 = "=0.23.1"
+# Drawing resume pages in the process (crates/modules/resume, ADR 0012).
+comemo = "=0.5.1"
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-svg = "=0.15.1"
 if-addrs = "=0.15.0"
 qrcode = { version = "=0.14.1", default-features = false }
 
@@ -67,6 +74,67 @@ debug = "line-tables-only"
 incremental = false
 
 [profile.dev.package."*"]
+debug = false
+
+# Drawing a page is slow without optimising, in tests and in the Sandbox.
+[profile.dev.package.typst]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-eval]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-layout]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-library]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-pdf]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-realize]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-svg]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-syntax]
+opt-level = 2
+debug = false
+
+[profile.dev.package.typst-utils]
+opt-level = 2
+debug = false
+
+[profile.dev.package.comemo]
+opt-level = 2
+debug = false
+
+[profile.dev.package.krilla]
+opt-level = 2
+debug = false
+
+[profile.dev.package.rustybuzz]
+opt-level = 2
+debug = false
+
+[profile.dev.package.ttf-parser]
+opt-level = 2
+debug = false
+
+[profile.dev.package.hayro-syntax]
+opt-level = 2
+debug = false
+
+[profile.dev.package.siphasher]
+opt-level = 2
 debug = false
 
 # `cargo tauri build --debug` sets MACOSX_DEPLOYMENT_TARGET, and this proc-macro stripped then

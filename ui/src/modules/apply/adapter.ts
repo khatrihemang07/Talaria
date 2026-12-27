@@ -64,8 +64,8 @@ export const picture = (query: Query, id: string, page: number) =>
 const act = <K extends keyof ApplyActs>(name: K, input: ApplyActs[K]['input']) => ({ name, input });
 
 export const acts = {
-  add: (links: string, review: boolean, resume: string | null) =>
-    act('add', { links, review, resume }),
+  add: (links: string, review: boolean, tailor: boolean, resume: string | null) =>
+    act('add', { links, review, tailor, resume }),
   answer: (answers: ApplyGiven[]) => act('answer', { answers }),
   tell: (id: string, text: string) => act('tell', { id, text }),
   tryAgain: (id: string) => act('try_again', { id }),
@@ -75,6 +75,7 @@ export const acts = {
   notApplying: (id: string) => act('not_applying', { id }),
   remove: (id: string) => act('remove', { id }),
   openBrowser: (id: string) => act('open_browser', { id }),
+  openResume: (id: string) => act('resume_open', { id }),
   pick: (company: string, keep: string[]) => act('pick', { company, keep }),
   pause: () => act('pause', null),
   resume: () => act('resume', null),

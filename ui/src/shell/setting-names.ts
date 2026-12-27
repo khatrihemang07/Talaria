@@ -23,6 +23,13 @@ export const SETTING = {
   applyLimits: 'Limits',
   applyResumes: 'Resumes',
   applyLogins: 'Sign-ins',
+  resumeAbout: 'About you',
+  resumeKinds: 'Kinds of role',
+  resumeSkills: 'Skills',
+  resumeName: 'Name',
+  resumeEmail: 'Email',
+  resumePhone: 'Phone',
+  resumeLinks: 'Links',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;

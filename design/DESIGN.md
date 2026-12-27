@@ -129,12 +129,26 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 |---|---|
 | Row | No dot, so on a phone the words start at the edge of the card. Title and company (the site until the posting is read), one line on what is happening or why it stopped, time. A flag in the danger colour only when something went wrong: Stuck, Trouble, Not confirmed. |
 | List | Filters All, Needs you, Queued, Applied, Over. Running, Needs you, Queued, Earlier. Open questions are one row at the top of Needs you. One notice: what must be done first, else paused, else why nothing runs. |
-| Add links | One large box; each pasted link lands on its own line. Review before sending, and the resume (Best match first). |
+| Add links | One large box; each pasted link lands on its own line. Review before sending; Tailor the resume, only while Resume could give one and no resume is chosen; and the resume (From Resume, or Best match first). |
 | Questions | Each question once, with the jobs that wait. Chips, a select beyond six options, else a field with the suggestion in it. A quiet "Saved to" line opens the choice; a replaced fact shows old and new. Return moves to the next, ⌘Return sends. What is answered goes; the rest stays. |
-| A job | First where it stands, in plain words, with one main action for why it stopped. Send application and Apply anyway are deliberate. What needs the Mac is said elsewhere, not offered. Then answers it chose with why, the rest folded, ticked boxes, page pictures (read when shown, pressed to enlarge), the posting and what it did, folded. Copy link, Not applying and Remove are quiet buttons at the end. |
-| Settings | Pause, "Get sign-up codes from Mail" with one line on what it does (while Mail could give nothing the line says why, and the switch can only be turned off), a waiting import (what it holds, facts to read, Accept or Discard), then a row each for Profile, Limits, Resumes and Sign-ins. |
+| A job | First where it stands, in plain words, with one main action for why it stopped. Send application and Apply anyway are deliberate. What needs the Mac is said elsewhere, not offered. Then the resume ("Tailored for this job" or its name, why when another was wanted, Open the resume on the Mac), answers it chose with why, the rest folded, ticked boxes, page pictures (read when shown, pressed to enlarge), the posting and what it did, folded. Copy link, Not applying and Remove are quiet buttons at the end. |
+| Settings | Pause, "Get sign-up codes from Mail" with one line on what it does (while Mail could give nothing the line says why, and the switch can only be turned off), "Use resumes from Resume" likewise, a waiting import (what it holds, facts to read, Accept or Discard), then a row each for Profile, Limits, Resumes and Sign-ins. |
 | Settings subpages | Profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15, Import: what comes in is read through on Auto Apply's page), limits, resumes, sign-ins without passwords. |
 | Home | Jobs applied to this week; no bar. |
+
+## Resume
+
+| Part | Rules |
+|---|---|
+| List | "Tell it about your work" leads. Then Worth adding (three at most, each can be dismissed), Your work, Resumes, Tailored. The first time there is only one line and one button. |
+| Telling | Two sides in a wide dialog: what was told and the box on the left; Highlights or Page on the right. On a phone, three tabs. What the user said stays as said, with what came of it and Undo under it. The box can be used again at once. |
+| Highlight | A card: Before, You did, With, Result. A blank says "Not said yet". Then at most one question with its answer field, an estimate with its working, and "Reads as", set apart, as a resume would say it. New and Changed in words. Pressing a part edits it. |
+| Page | The drawing, large, beside what can be done with it. It is white in light mode and softened in dark. Pressing a line edits it in place; on a phone the lines are also a list. The save button leads the footer. |
+| Changing a page | Say it, then old against new with Keep and Drop, the page drawn as it would be. |
+| What they want | Asked for and nice to have, each Shown, Close skill or Gap in words with a mark. A close skill says what it is close to, and can be struck. |
+| Making | The step it is at, in words: reading the posting, writing, reading it over. The page there was stays in view when it is made again. |
+| Settings | Subpages: About you, Kinds of role, Skills. |
+| Home | Resumes tailored this week; no bar. |
 
 ## Layouts
 

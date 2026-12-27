@@ -67,6 +67,17 @@ pub(crate) fn prompt(brief: &Brief, resume: Option<&str>) -> String {
         }
         None => text.push_str("\nThere is no resume file.\n"),
     }
+    if !brief.stretched.is_empty() {
+        let _ = writeln!(
+            text,
+            "\nStretched skills: {}. The resume lists them because they are close to skills the \
+             user has, but the user has not used them. Never say they used one, for how long or how \
+             well, and never pick one as experience. Asked for years, past use or level of one, give \
+             only what the profile states, else `answer: null`. Asked whether they are willing or \
+             able to work with one, yes is fine.",
+            brief.stretched.join(", ")
+        );
+    }
     let _ = writeln!(
         text,
         "\n<profile>\n{}\n</profile>\n\n<resume>\n{}\n</resume>",

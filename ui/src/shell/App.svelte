@@ -176,7 +176,9 @@
   }
 </script>
 
-<svelte:window onclickcapture={guard} onresize={resized} onkeydown={(e) => {
+<svelte:window onclickcapture={guard} ontouchstartcapture={() => (document.documentElement.dataset.touched = 'yes')} onresize={resized} onkeydown={(e) => {
+  // Typing on a screen's keyboard says nothing about how the user gets about.
+  if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Escape') delete document.documentElement.dataset.touched;
   // A change made by a shortcut is no button's doing.
   app.pressed = null;
   onKey(app, e);

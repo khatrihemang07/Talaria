@@ -108,7 +108,14 @@ fn modules() -> Vec<Box<dyn talaria_core::Module>> {
         Arc::new(notify),
         Arc::new(read_pdf),
     ));
-    vec![Box::new(mail), Box::new(apply)]
+    let resume = talaria_resume::Resume::new(talaria_resume::Setup::real(
+        talaria_resume::Clock {
+            now: Arc::new(now),
+            local: Arc::new(local),
+        },
+        Arc::new(read_pdf),
+    ));
+    vec![Box::new(mail), Box::new(apply), Box::new(resume)]
 }
 
 /// Shows one notification. The words are arguments of a fixed script, never part of it.

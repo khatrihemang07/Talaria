@@ -104,6 +104,42 @@ _Avoid_: Filters, preferences
 An answer the profile does not state, given because the resume supports it or because it is a sensible default. It is listed with its reason.
 _Avoid_: Guess, assumption
 
+**Entry**:
+One job, project, degree, position or achievement of the user's, which holds its highlights.
+_Avoid_: Section, item
+
+**Highlight**:
+One small story of the user's work: what it was before, what they did, with what, and the result. What a resume's lines are written from.
+_Avoid_: Bullet, fact, master resume
+
+**Telling**:
+What the user says about their work in their own words, and what Talaria made of it.
+_Avoid_: Chat, prompt
+
+**Estimate**:
+A number worked out from things the user knows, used only once they accept it. Its working is kept.
+_Avoid_: Guess, approximation
+
+**Stretched skill**:
+A skill the user has not used, listed because it is close to one they have. It never appears as something they did.
+_Avoid_: Fake skill, to-learn
+
+**Kind of role**:
+A sort of job the user looks for, such as Software Engineer, that a general resume is made for.
+_Avoid_: Lane, track
+
+**General resume**:
+A one-page resume for a kind of role.
+_Avoid_: Role resume, base resume, master resume
+
+**Tailored resume**:
+A one-page resume for one posting.
+_Avoid_: Custom resume
+
+**Gap**:
+Something postings want that no highlight shows. Worth adding lists the most wanted ones.
+_Avoid_: Weakness, missing keyword
+
 **Offer**:
 Something one module hands another when asked, only once the user has allowed that link.
 _Avoid_: Event, integration, permission
