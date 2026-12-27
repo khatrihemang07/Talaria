@@ -13,7 +13,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { Item } from './adapter';
   import Face from './Face.svelte';
-  import { capital, dueTone, rowWhen, stateTone } from './view';
+  import { capital, dueTone, rowWhen, stateTone } from './format';
 
   let {
     item,
