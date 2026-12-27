@@ -41,6 +41,11 @@ const SENDING: [&str; 7] = [
     "resubmit",
     "application",
 ];
+/// What can be sent again that is not the application.
+const OTHER: [&str; 14] = [
+    "code", "codes", "link", "links", "mail", "mails", "email", "emails", "otp", "message",
+    "resume", "file", "document", "documents",
+];
 /// The words that say no, of those that cast doubt.
 const REFUSALS: [&str; 10] = [
     "not", "no", "never", "nor", "neither", "dont", "cant", "cannot", "wont", "shouldnt",
@@ -122,6 +127,7 @@ pub(crate) fn asked_again(message: &str, quote: &str) -> bool {
         && holds(&said, &quote)
         && says_again(&quote)
         && says_sending(&quote)
+        && !quote.iter().any(|word| OTHER.contains(&word.as_str()))
 }
 
 /// Whether the message says no to applying again, which needs no question back.
@@ -231,6 +237,20 @@ mod tests {
             assert!(!asked_again(message, quote), "{message}");
         }
         assert!(asked_again("Apply once more", "Apply once more"));
+        // What is sent again is something else.
+        for message in [
+            "resend the code",
+            "send the link again",
+            "send that mail again",
+            "send the e-mail again",
+            "send the OTP again",
+            "send your message again",
+            "send my resume again",
+            "send the file again",
+            "submit the document again",
+        ] {
+            assert!(!asked_again(message, message), "{message}");
+        }
     }
 
     #[test]

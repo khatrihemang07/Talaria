@@ -841,17 +841,12 @@ fn starting_a_second_application_that_ended_by_itself_says_it_is_one() {
 
 #[test]
 fn a_question_ends_with_any_act_on_the_job() {
-    for act in ["mark_applied", "not_applying", "company_save"] {
+    for act in ["mark_applied", "not_applying"] {
         let world = World::ready();
         let id = unclear_job(&world);
         world.means(Intent::GoOn, "");
         assert!(asks(&world.say(&id, "Go on")), "{act}");
-        let input = if act == "company_save" {
-            json!({"id": id, "company": "Globex"})
-        } else {
-            json!({"id": id})
-        };
-        world.act(act, input);
+        world.act(act, json!({"id": id}));
         let asked = |m: &Value| m["asks"] == "apply_again";
         assert!(!world.job(&id)["messages"].as_array().unwrap().iter().any(asked), "{act}");
         world.means(Intent::ApplyAgain, "yes");
@@ -859,6 +854,150 @@ fn a_question_ends_with_any_act_on_the_job() {
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(world.runs(), 1, "{act}");
     }
+}
+
+#[test]
+fn correcting_the_companys_name_ends_no_question() {
+    let world = World::ready();
+    let id = unclear_job(&world);
+    world.means(Intent::GoOn, "");
+    world.say(&id, "Go on");
+    world.act("company_save", json!({"id": id, "company": "Globex"}));
+    assert!(asks(&world.job(&id)));
+}
+
+/// The newest entry of Activity.
+fn entry(world: &World) -> Value {
+    world.call("home", Value::Null).unwrap()["activity"][0].clone()
+}
+
+/// Says a no while a second application waits, runs or has stopped, and finds it taken back.
+#[test]
+fn a_no_to_applying_again_takes_back_the_second_application_whatever_ai_says() {
+    for intent in [
+        Intent::GoOn,
+        Intent::ApplyAgain,
+        Intent::Unclear,
+        Intent::Send,
+        Intent::NotApplying,
+    ] {
+        let world = World::ready();
+        let id = asked_twice(&world);
+        let first = world.job(&id)["appliedAt"].clone();
+        world.means(intent, "apply again");
+        let job = world.say(&id, "Don't apply again");
+        assert_eq!(answered(&job), STANDS, "{intent:?}");
+        stands(&job, &first);
+    }
+    // Running.
+    let world = World::ready();
+    let id = applied(&world);
+    let first = world.job(&id)["appliedAt"].clone();
+    let (there, _) = listening(&world, |_| {});
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.means(Intent::GoOn, "");
+    let job = world.say(&id, "Do not apply again");
+    assert_eq!(answered(&job), STANDS);
+    stands(&job, &first);
+    // Stopped by itself.
+    let world = World::ready();
+    let id = applied(&world);
+    let first = world.job(&id)["appliedAt"].clone();
+    world.attempt(captcha);
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "captcha");
+    let job = world.say(&id, "Never send it again");
+    assert_eq!(answered(&job), STANDS);
+    stands(&job, &first);
+}
+
+fn captcha(_: &Brief, desk: &dyn Desk, _: &Halt) {
+    page(desk, "The form");
+    desk.looked();
+    let claim = Claim::Stopped(ApplyStop::Captcha, String::new());
+    desk.end(claim).unwrap();
+}
+
+#[test]
+fn undo_never_revives_a_second_application() {
+    for unclear in [false, true] {
+        let world = World::ready();
+        let id = if unclear {
+            unclear_job(&world)
+        } else {
+            applied(&world)
+        };
+        world.act("pause", Value::Null);
+        world.means(Intent::ApplyAgain, "apply again");
+        world.say(&id, "Please apply again");
+        world.act("not_applying", json!({"id": id}));
+        until(|| (entry(&world)["title"] == "Not applying").then_some(()));
+        assert_eq!(entry(&world)["undo"], Value::Null, "{unclear}");
+    }
+    // An Undo offered before is refused once the job has moved on, a real second send too.
+    let world = World::ready();
+    let id = unclear_job(&world);
+    world.act("mark_applied", json!({"id": id}));
+    let old = until(|| {
+        let entry = entry(&world);
+        (entry["title"] == "Marked applied").then_some(entry)
+    });
+    world.attempt(|_, desk, _| {
+        fill(desk, vec![name()]);
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "applied");
+    until(|| (world.runs() == 2).then_some(()));
+    let refused = world.call("undo", json!({"undo": old["undo"]}));
+    assert_eq!(refused.unwrap_err().message, "That can no longer be undone.");
+    assert_eq!(world.job(&id)["row"]["state"], "applied");
+}
+
+#[test]
+fn answers_queue_no_job_whose_second_application_stopped() {
+    let world = World::ready();
+    let id = applied(&world);
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let colour = ask("Favourite colour", None, ApplyBasis::Default);
+        desk.answer(form, vec![name(), colour]).unwrap();
+        let claim = Claim::Stopped(ApplyStop::Questions, String::new());
+        desk.end(claim).unwrap();
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "questions");
+    let question = world.questions()[0].clone();
+    world.answer(&question, "Blue");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(world.job(&id)["row"]["state"], "stopped");
+    assert_eq!(world.runs(), 2);
+    world.act("pause", Value::Null);
+    let said = world.act("try_again", json!({"id": id}));
+    assert_eq!(said["message"], "Queued again. This is a second application.");
+}
+
+#[test]
+fn a_message_of_a_removed_job_is_read_when_undo_brings_it_back() {
+    let world = World::ready();
+    let id = world.add("globex", "backend");
+    let go = holding_ai(&world, Intent::Stop);
+    world.act("tell", json!({"id": id, "text": "Stop"}));
+    world.act("remove", json!({"id": id}));
+    let removed = until(|| {
+        let entry = entry(&world);
+        (entry["title"] == "Removed").then_some(entry)
+    });
+    go.store(true, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(100));
+    world.call("undo", json!({"undo": removed["undo"]})).unwrap();
+    world.run();
+    assert_eq!(read(&world, &id)["row"]["state"], "ready");
+    assert_eq!(world.runs(), 0);
 }
 
 #[test]

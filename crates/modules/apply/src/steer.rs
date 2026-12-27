@@ -43,6 +43,12 @@ pub(crate) fn start(run: &Run, input: &ApplyStartInput) -> Result<Change, AppErr
         };
         chosen.sort_by_key(Job::rank);
         for job in &mut chosen {
+            actions::acted_on(db, job.id)?;
+            // Starting one by hand is the user's own word for this attempt. (Read after the
+            // act was counted, which may have changed it.)
+            if actions::second(db, job)? {
+                job.twice = true;
+            }
             // What an attempt the user stopped left open is asked anew.
             if job.again {
                 store::add(db, job.id, now, &Event::Cleared)?;
@@ -184,6 +190,7 @@ pub(crate) fn options(run: &Run, input: ApplyChangeInput) -> Result<Change, AppE
         store::save(db, &job)?;
         let undo = Undo::Options {
             id: before.id,
+            acts: store::acts(db, before.id)?,
             before: Box::new(before),
         };
         store::keep_undo(db, &undo).map(|token| Some((job, token)))

@@ -192,10 +192,15 @@ fn drop_mail(db: &Connection, mail: &Kept) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// It was sent, also while a second application of it waits or has stopped.
+fn was_sent(job: &Job) -> bool {
+    job.state == ApplyState::Applied || job.applied.is_some()
+}
+
 /// A mail can be placed on it: it was sent, or may have been.
 fn takes(job: &Job) -> bool {
     !job.removed
-        && (job.state == ApplyState::Applied
+        && (was_sent(job)
             || job.state == ApplyState::Stopped && job.stop == Some(ApplyStop::Unclear))
 }
 
@@ -224,7 +229,7 @@ fn standing(job: &Job, kept: &[Kept]) -> Standing {
         heard = Some(kind);
         deciding = Some(mail);
     }
-    if job.state != ApplyState::Applied {
+    if !was_sent(job) {
         (heard, deciding) = (None, None);
     }
     let asking = deciding.filter(|d| {
@@ -327,6 +332,10 @@ pub(crate) fn line(run: &Run, job: &Job) -> Option<String> {
     // One that asks nothing changes no state, and is still said.
     if job.state == ApplyState::Applied && replies.heard.is_none() && replies.probable.is_some() {
         return Some("A mail from them is probably about this job".into());
+    }
+    // While a second application waits or has stopped, the line says where that stands.
+    if job.state != ApplyState::Applied {
+        return None;
     }
     let said = replies.said.as_ref()?;
     let shown = if said.sentence.is_empty() {

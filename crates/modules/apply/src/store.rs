@@ -781,6 +781,13 @@ pub(crate) struct Stood {
     click: Option<Clicked>,
 }
 
+impl Stood {
+    /// Whether a last click counted then.
+    pub fn clicked(&self) -> bool {
+        self.click.is_some()
+    }
+}
+
 /// What starting over forgets of a last click.
 #[derive(Debug, Clone, Copy)]
 struct Clicked {

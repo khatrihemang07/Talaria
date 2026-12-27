@@ -308,8 +308,17 @@ fn went(db: &Connection, job: &Job) -> rusqlite::Result<Option<Twice>> {
     if store::record(db, job.id, &job.company)?.clicked {
         return Ok(Some(Twice::MayHave));
     }
-    // A second application that was asked for and has not been clicked keeps its word.
-    Ok((job.applied.is_some() && !job.twice).then_some(Twice::Sent))
+    // A second application that was asked for and has not been clicked keeps its word, until
+    // the user acts on the job.
+    if job.twice {
+        return Ok(None);
+    }
+    let stood = store::record(db, job.id, &job.company)?.stood;
+    Ok(if job.applied.is_some() {
+        Some(Twice::Sent)
+    } else {
+        stood.filter(store::Stood::clicked).map(|_| Twice::MayHave)
+    })
 }
 
 /// As [`went`], or the posting was sent some other way.
@@ -457,6 +466,7 @@ fn options(db: &Connection, job: &mut Job, intent: Intent, now: i64) -> rusqlite
         ApplyState::Ready | ApplyState::Queued => {
             let undo = actions::Undo::Options {
                 id: job.id,
+                acts: store::acts(db, job.id)?,
                 before: Box::new(before),
             };
             let token = store::keep_undo(db, &undo)?;
@@ -489,10 +499,7 @@ fn end_job(
         _ => ("You are not applying to this job.", "Not applying"),
     };
     Ok(Outcome {
-        done: Some(Done {
-            title,
-            undo: Some(token),
-        }),
+        done: Some(Done { title, undo: token }),
         ..say(reply)
     })
 }
@@ -509,6 +516,18 @@ fn act(
     then: &Waiting,
     now: i64,
 ) -> rusqlite::Result<Option<Outcome>> {
+    // A no that speaks of applying takes a second application back, whatever AI makes of it.
+    if twice::declines(text) && actions::second_under_way(db, job)? {
+        if steer::stop_in(db, memory, job.id, now)?.is_none() {
+            // It had stopped by itself.
+            let mut back = job.clone();
+            actions::take_back_second(db, &mut back, now)?;
+            memory.closing.push(back.space());
+            store::save(db, &back)?;
+        }
+        // What is said of it is worked out from what was taken back.
+        return Ok(Some(did(LEFT, "Stopped")));
+    }
     // What queues, sends, approves or applies again is done only for the job as the user saw
     // it. Stopping, not applying and looking first are safe whenever they come.
     if matches!(
@@ -582,7 +601,10 @@ fn act(
             say("It is marked as sent already.")
         }
         Intent::MarkSent => end_job(db, memory, job, Ending::Applied, now)?,
-        Intent::NotApplying if went(db, job)?.is_some() => {
+        // Not applying to a second application under way takes it back.
+        Intent::NotApplying
+            if went(db, job)?.is_some() && !actions::second_under_way(db, job)? =>
+        {
             say("It has been sent, so that cannot be taken back.")
         }
         Intent::NotApplying if job.stop == Some(ApplyStop::NotApplying) => {
@@ -748,19 +770,19 @@ struct Next {
 
 fn next(run: &Run) -> Result<Option<Next>, AppError> {
     run.with(|db, memory| {
-        loop {
-            let mut waiting: Vec<Waiting> = list(db, "unread")?;
-            let Some(&first) = waiting.first() else {
-                return Ok(None);
+        for first in list::<Waiting>(db, "unread")? {
+            // One of a removed job waits: Undo may bring the job back.
+            let Some(job) = store::job(db, first.job)?.filter(|j| !j.removed) else {
+                continue;
             };
-            let job = store::job(db, first.job)?.filter(|j| !j.removed);
             let events = store::events(db, first.job)?;
             let message = events.iter().find_map(|(id, _, event)| match event {
                 Event::Message { text, .. } if *id == first.event => Some(text.clone()),
                 _ => None,
             });
-            let (Some(job), Some(message)) = (job, message) else {
-                waiting.remove(0);
+            let Some(message) = message else {
+                let mut waiting: Vec<Waiting> = list(db, "unread")?;
+                waiting.retain(|w| w.event != first.event);
                 keep(db, "unread", &waiting)?;
                 continue;
             };
@@ -793,6 +815,7 @@ fn next(run: &Run) -> Result<Option<Next>, AppError> {
                 meant,
             }));
         }
+        Ok(None)
     })
 }
 
@@ -915,10 +938,9 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
         let Some(mut outcome) = outcome else {
             return Ok(None);
         };
-        // Stopping, or not applying, gave back a job before its second application: said as
-        // the button says it.
-        if matches!(meant.intent, Intent::Stop | Intent::NotApplying)
-            && store::record(db, job.id, &job.company)?.takes > takes
+        // A job given back as it stood before its second application is said so, as the
+        // button says it.
+        if store::record(db, job.id, &job.company)?.takes > takes
             && let Some(put) = store::job(db, job.id)?
         {
             outcome.reply = actions::stands_said(run, &put);
@@ -1014,7 +1036,14 @@ pub(crate) fn read_next(run: &Arc<Run>) -> bool {
 
 /// The oldest message could not be read at all: it is answered, so that the rest are.
 pub(crate) fn give_up(run: &Run) {
-    let waiting = run.db(|db| Ok(list::<Waiting>(db, "unread")?.first().copied()));
+    let waiting = run.db(|db| {
+        for waiting in list::<Waiting>(db, "unread")? {
+            if store::job(db, waiting.job)?.is_some_and(|j| !j.removed) {
+                return Ok(Some(waiting));
+            }
+        }
+        Ok(None)
+    });
     if let Ok(Some(waiting)) = waiting {
         let _ = could_not_read(run, waiting, "I could not read that. Say it again.");
         run.flush();

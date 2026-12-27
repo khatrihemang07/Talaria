@@ -237,6 +237,23 @@ fn did_it_go_through_is_answered_by_their_own_mail() {
 }
 
 #[test]
+fn a_job_that_was_sent_keeps_its_mails_while_it_waits_to_be_sent_again() {
+    let (world, ids) = World::following(&["backend"]);
+    world.delivers(vec![told(1, "received", 180)]);
+    world.act("pause", Value::Null);
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&ids[0], "Please apply again");
+    let job = world.job(&ids[0]);
+    assert_eq!(job["row"]["state"], "queued");
+    assert_eq!(job["row"]["heard"], "received");
+    assert_eq!(job["mails"].as_array().unwrap().len(), 1);
+    // Its line is still the queue's.
+    assert!(job["row"]["line"].as_str().unwrap().starts_with("Sent before. "));
+    world.delivers(vec![told(2, "rejected", 6 * DAY), told(1, "received", 180)]);
+    assert_eq!(world.row(&ids[0])["heard"], "rejected");
+}
+
+#[test]
 fn a_question_ends_when_their_mail_settles_the_job() {
     let world = World::ready();
     let id = world.unclear("backend");
