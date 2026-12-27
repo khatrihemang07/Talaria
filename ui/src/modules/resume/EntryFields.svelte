@@ -39,17 +39,17 @@
     };
   }
 
-  const date = (year: string, month: string) => (year && month ? `${year}-${month}` : null);
-  const half = (year: string, month: string) =>
-    !!(year || month) && !(month && /^\d{4}$/.test(year));
+  const date = (year: string, month: string) =>
+    year ? [year, month].filter(Boolean).join('-') : null;
+  const half = (year: string, month: string) => !!(year || month) && !/^\d{4}$/.test(year);
 
   /** Why it cannot be saved yet, if it cannot. */
   export function wrong(v: EntryValue): { field: string; message: string } | null {
     if (!v.name.trim()) return { field: 'resume-entry-name', message: 'Say what it is called.' };
     if (half(v.startYear, v.startMonth))
-      return { field: 'resume-entry-start', message: 'Give both a month and a year, or neither.' };
+      return { field: 'resume-entry-start', message: 'Give a year of four digits. The month may be left out.' };
     if (!v.current && half(v.endYear, v.endMonth))
-      return { field: 'resume-entry-end', message: 'Give both a month and a year, or neither.' };
+      return { field: 'resume-entry-end', message: 'Give a year of four digits. The month may be left out.' };
     return null;
   }
 

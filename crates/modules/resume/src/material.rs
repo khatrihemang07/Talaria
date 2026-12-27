@@ -71,22 +71,26 @@ impl Material {
 
     /// Months of work in jobs, each month once.
     pub fn months(&self, today: &str) -> u32 {
-        let count = |month: &str| {
-            let year: u32 = month.get(..4)?.parse().ok()?;
-            let month: u32 = month.get(5..7)?.parse().ok()?;
+        // Where only the year is known, no more than what is sure: from its end, or to its start.
+        let count = |date: &str, unknown: u32| {
+            let year: u32 = date.get(..4)?.parse().ok()?;
+            let month: u32 = match date.get(5..7) {
+                Some(month) => month.parse().ok()?,
+                None => unknown,
+            };
             Some(year * 12 + month.checked_sub(1)?)
         };
-        let now = count(today);
+        let now = count(today, 1);
         let mut months: Vec<u32> = self
             .entries
             .iter()
             .filter(|e| e.kind == ResumeEntryKind::Job)
             .filter_map(|e| {
-                let start = count(e.start.as_deref()?)?;
+                let start = count(e.start.as_deref()?, 12)?;
                 let end = if e.current {
                     now?
                 } else {
-                    count(e.end.as_deref()?)?
+                    count(e.end.as_deref()?, 1)?
                 };
                 Some(start..=end)
             })

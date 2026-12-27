@@ -62,7 +62,10 @@ fn a_general_resume_is_made_and_kept_as_a_pdf() {
     let saved = world.dir.path().join("home/Documents/Talaria");
     let first = world.id_act("page_save", &id);
     let name = "Sam Carter - Software Engineer.pdf";
-    assert_eq!(first["message"], format!("Saved to Documents/Talaria as {name}."));
+    assert_eq!(
+        first["message"],
+        format!("Saved to Documents/Talaria as {name}.")
+    );
     world.id_act("page_save", &id);
     assert_eq!(std::fs::read(saved.join(name)).unwrap(), data);
     assert!(saved.join("Sam Carter - Software Engineer 2.pdf").exists());
@@ -204,9 +207,17 @@ fn a_reading_leaves_false_lines_out_and_keeps_the_better_writing() {
         let search = all.as_array().unwrap().iter()
             .find(|l| l["text"].as_str().is_some_and(|t| t.starts_with("Built search")))
             .map(|l| l["id"].clone());
-        Ok(json!({"remarks": ["No scale shown"], "unsupported": search.into_iter().collect::<Vec<_>>(), "rewrite": true}))
+        Ok(json!({"remarks": ["No scale shown"], "unsupported": search.into_iter().collect::<Vec<_>>(), "repeats": [], "rewrite": true}))
     });
     let (_, page) = world.general();
+    // The reader is given what the claims of a summary rest on: when, and how long.
+    let reading = &world.ai.requests("judge")[0];
+    assert!(
+        marked(reading, "record")
+            .unwrap()
+            .contains("Jun 2025 to now")
+    );
+    assert!(marked(reading, "years_of_work").is_some());
     assert!(!lines(&page).join("\n").contains("Built search"));
     assert_eq!(page["remarks"], json!(["No scale shown"]));
     assert_eq!(world.ai.requests("write").len(), 2);
@@ -440,4 +451,45 @@ fn what_postings_want_and_nothing_shows_is_worth_adding_until_dismissed() {
             .to_lowercase()
             .contains("automated")
     );
+}
+
+#[test]
+fn a_line_that_repeats_another_makes_room() {
+    let world = World::filled();
+    written(&world, |value| {
+        let again = line(value, 0, "Rewrote the import of invoices");
+        value["lines"].as_array_mut().unwrap().push(again);
+    });
+    world.ai.on("judge", |request| {
+        let all = read(request, "lines");
+        let again = all.as_array().unwrap().iter()
+            .find(|l| l["text"] == "Rewrote the import of invoices")
+            .map(|l| l["id"].clone());
+        Ok(json!({"remarks": [], "unsupported": [], "repeats": again.into_iter().collect::<Vec<_>>(),
+            "rewrite": false}))
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains("Rewrote the invoice import"));
+    assert!(!text.contains("import of invoices"));
+    // Leaving a repeat out is no reason to write it all again.
+    assert_eq!(world.ai.requests("write").len(), 1);
+}
+
+#[test]
+fn a_summary_that_says_too_much_is_asked_for_again() {
+    let world = World::filled();
+    let tries = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    written(&world, move |value| {
+        if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+            value["summary"] = json!("Served 900 customers a day.");
+        }
+    });
+    let (_, page) = world.general();
+    assert!(
+        lines(&page)
+            .join("\n")
+            .contains("Builds services that hold up.")
+    );
+    assert_eq!(world.ai.requests("write").len(), 2);
 }

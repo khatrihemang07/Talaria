@@ -1,5 +1,5 @@
 //! What crosses the API. `make bindings` turns this into `ui/src/modules/resume/types.ts`.
-//! Moments are the engine's local time, `2026-12-26T09:42`. Months are `2026-12`. Ids are opaque.
+//! Moments are the engine's local time, `2026-12-26T09:42`. Months are `2026-12`, or `2026` where only the year is known. Ids are opaque.
 //! Text of a line may hold `**bold**` and nothing else.
 
 use serde::{Deserialize, Serialize};

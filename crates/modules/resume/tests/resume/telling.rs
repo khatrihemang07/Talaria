@@ -100,7 +100,7 @@ fn a_number_not_told_is_left_out() {
 fn an_estimate_waits_to_be_accepted() {
     let world = World::new();
     let mut story = highlight("new1", "Typing", "Automated invoice entry", &[], "");
-    story["estimate"] = json!({"text": "about 10 hours of typing saved a day", "working": "200 invoices a day, 3 minutes each"});
+    story["estimate"] = json!({"text": "about 10 hours of typing saved a day", "working": "200 invoices a day, 3 minutes each: 600 minutes"});
     story["question"] = json!("How many people did it free up?");
     world.ai.answer(
         "tell",
@@ -341,4 +341,33 @@ fn a_file_is_read_and_its_words_are_only_material() {
             "file": {"name": "run.sh", "data": data}}),
     );
     assert_eq!(refused.unwrap_err().code, ErrorCode::Validation);
+}
+
+#[test]
+fn a_year_is_kept_where_the_month_was_not_said() {
+    let world = World::new();
+    let mut school = entry("new1", "education", "Harbor College");
+    school["start"] = json!("2019");
+    school["end"] = json!("2023");
+    world.ai.answer("tell", answer(vec![school], vec![]));
+    world.tell("Harbor College, 2019 to 2023");
+    assert_eq!(world.overview()["entries"][0]["dates"], "2019 to 2023");
+}
+
+#[test]
+fn an_estimate_from_inputs_nobody_gave_is_not_shown() {
+    let world = World::new();
+    let mut story = highlight("new1", "Typing", "Automated invoice entry", &[], "");
+    story["estimate"] =
+        json!({"text": "about 25 hours saved a day", "working": "500 invoices, 3 minutes each"});
+    world.ai.answer(
+        "tell",
+        answer(vec![entry("new1", "job", "Maplewood")], vec![story]),
+    );
+    world.tell("I automated invoice entry, 3 minutes each.");
+    let id = world.overview()["entries"][0]["id"].clone();
+    assert_eq!(
+        world.highlights(id.as_str().unwrap())[0]["estimate"],
+        Value::Null
+    );
 }

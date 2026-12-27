@@ -284,3 +284,11 @@ pub(crate) struct About {
     pub links: Vec<String>,
 }
 record!(About, "about");
+
+/// Whether it reads as `2025-08`, or as `2025` where only the year is known.
+pub(crate) fn is_date(value: &str) -> bool {
+    let (year, month) = value.split_once('-').unwrap_or((value, "01"));
+    let digits =
+        |text: &str, count| text.len() == count && text.bytes().all(|b| b.is_ascii_digit());
+    digits(year, 4) && digits(month, 2) && matches!(month.parse::<u8>(), Ok(1..=12))
+}
