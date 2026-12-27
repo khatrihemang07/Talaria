@@ -34,8 +34,9 @@ function add(): ItemView {
 
 function payee(id: string, context: ItemContext): ItemView {
   const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyPayee>;
+  const gone = got.state === 'missing';
   return {
-    title: got.value?.face.name ?? 'Payee',
+    title: gone ? 'Not found' : (got.value?.face.name ?? 'Payee'),
     meta: '',
     name: got.value?.face.name ?? 'this payee',
     body: { component: PayeeBody, props: { read: got, id } },
@@ -46,7 +47,7 @@ function payee(id: string, context: ItemContext): ItemView {
 function transaction(context: ItemContext): ItemView {
   const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyTransaction>;
   const t = got.state === 'missing' ? undefined : got.value;
-  const name = t?.row.face.name ?? 'Payment';
+  const name = t?.row.face.name ?? (got.state === 'missing' ? 'Not found' : 'Payment');
   const counted = t && (t.row.way === 'out' || t.row.way === 'refund');
   const title = `Category for ${name}`;
   const category = counted && {

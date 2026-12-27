@@ -16,6 +16,23 @@ const phone = asked.has('phone');
 const engine = fakeEngine({
   // ?all adds the other modules, for how their figures sit beside this one's.
   modules: asked.has('all') ? ['mail', 'apply', 'money', 'resume'] : ['money'],
+  // ?history puts changes under Home's Activity.
+  activity: asked.has('history')
+    ? [
+        {
+          title: 'Statement counted',
+          detail: 'Harbour Card, 1 to 18 December 2026',
+          at: '2026-12-19T09:00',
+          module: 'money',
+        },
+        {
+          title: 'Payee sorted',
+          detail: 'Maple Residency, Home and bills',
+          module: 'money',
+          item: { module: 'money', id: 'payee:rent' },
+        },
+      ]
+    : [],
   settings: {
     theme: (asked.get('theme') as 'light' | 'dark') ?? 'light',
     textSize: (asked.get('size') as 'standard' | 'extra_large') ?? 'standard',

@@ -1,5 +1,5 @@
 /** Transactions as the user sees it and presses it, against the fake engine. */
-import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
@@ -1087,4 +1087,79 @@ describe('very large system text', () => {
     expect(document.documentElement.hasAttribute('data-large')).toBe(true);
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height!);
   });
+});
+
+describe('opened from Home and from Activity', () => {
+  const start = (more: FakeOptions = {}) => renderApp({ modules: ['money'], money: {}, ...more });
+  const entry = (title: string, id: string) => ({
+    title,
+    detail: 'Sorted',
+    module: 'money',
+    item: { module: 'money', id },
+  });
+  const history = () => screen.getByRole('region', { name: /activity/i });
+
+  it.each([
+    [/^Enter password/, 'A statement needs a password', 'Statement password'],
+    [/^Look/, 'A statement is about a new account', 'Name'],
+    [/^See figures/, 'A statement does not add up', null],
+  ] as const)('opens what waits (%s), with what it says', async (button, title, field) => {
+    const app = await start();
+    await app.user.click(waitingList().getByRole('button', { name: button }));
+    await waitFor(() => expect(dialog(title)).toBeTruthy());
+    if (field)
+      await waitFor(() => expect(within(dialog(title)).getByLabelText(field)).toBeTruthy());
+    else await waitFor(() => expect(text(dialog(title))).toContain('₹42,180.00'));
+  });
+
+  it('steps on through what waits', async () => {
+    const app = await start();
+    await app.user.click(waitingList().getByRole('button', { name: /^Enter password/ }));
+    for (const title of ['A statement is about a new account', 'A statement does not add up']) {
+      await app.user.click(screen.getByRole('button', { name: 'Next item' }));
+      await waitFor(() =>
+        expect(within(dialog(title)).getByRole('button', { name: 'Leave it out' })).toBeTruthy(),
+      );
+    }
+  });
+
+  it('opens a payee and a payment from Activity', async () => {
+    const app = await start({ activity: [entry('Payee sorted', 'payee:rent')] });
+    await app.user.click(within(history()).getByRole('button', { name: /Payee sorted/ }));
+    await waitFor(() =>
+      expect(
+        within(dialog('Maple Residency')).getByRole('region', { name: 'Month by month' }),
+      ).toBeTruthy(),
+    );
+    const rows = app.engine.money.query('transactions', { month: '2026-11', search: 'Maple' }) as {
+      days: { rows: { id: string }[] }[];
+    };
+    cleanup();
+    const other = await renderApp({
+      modules: ['money'],
+      money: {},
+      activity: [entry('Note saved', rows.days[0]!.rows[0]!.id)],
+    });
+    await other.user.click(within(history()).getByRole('button', { name: /Note saved/ }));
+    await waitFor(() =>
+      expect(within(dialog('Maple Residency')).getByRole('textbox', { name: 'Note' })).toBeTruthy(),
+    );
+  });
+
+  it.each(['t99999', 'payee:nobody', 'stop:s999'])(
+    'says plainly that %s is not there any more',
+    async (id) => {
+      const app = await start({ activity: [entry('Something', id)] });
+      await app.user.click(within(history()).getByRole('button', { name: /Something/ }));
+      await waitFor(() =>
+        expect(text(screen.getByRole('dialog'))).toContain('That is no longer there.'),
+      );
+      expect(text(screen.getByRole('dialog'))).not.toContain('Reading');
+      await settle();
+      await app.user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    },
+  );
 });

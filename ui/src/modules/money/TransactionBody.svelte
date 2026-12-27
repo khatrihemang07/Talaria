@@ -1,6 +1,7 @@
 <!-- A payment in a dialog. -->
 <script lang="ts">
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
+  import NotRead from './NotRead.svelte';
   import { useApp } from '../../shell/store.svelte';
   import Detail from './Detail.svelte';
   import { showPayee } from './go';
@@ -20,5 +21,5 @@
 {#if read.value}
   <Detail t={read.value} host={host.screen} {go} all={(id, name) => away(() => showPayee(host.screen, id, name))} />
 {:else}
-  <p class="quiet" role="status">{read.state === 'offline' ? 'That is not in the saved copy.' : (read.reason ?? 'Reading')}</p>
+  <NotRead {read} />
 {/if}

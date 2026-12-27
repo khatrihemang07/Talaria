@@ -65,7 +65,7 @@ export function stopItem(data: MoneyData, id: string, context: ItemContext): Ite
   const names = ['password', 'keep'];
   for (const a of stop?.accounts ?? []) names.push(`name:${a.id}`, `kind:${a.id}`, `same:${a.id}`);
   return {
-    title: row?.title ?? 'A statement',
+    title: row?.title ?? (got.state === 'missing' ? 'Not found' : 'A statement'),
     meta: row?.detail ?? '',
     name: 'this statement',
     body: { component: StopBody, props: { read: got, id } },
@@ -73,7 +73,7 @@ export function stopItem(data: MoneyData, id: string, context: ItemContext): Ite
       ? [{ label: 'Opening…', style: 'primary', run: () => {} }]
       : stop
         ? actions(stop, context.drafts)
-        : [{ label: 'Close', close: true }],
+        : [{ label: 'Done', main: true, close: true }],
     drafts: names.map((n) => stopKey(id, n)),
   };
 }

@@ -49,7 +49,7 @@
 </div>
 <form class="group tx-form" onsubmit={save}>
   <h3>Add a password</h3>
-  <input class="field" bind:this={first} aria-label="What to call it" placeholder="What to call it, such as Harbour Card" bind:value={name} />
+  <input class="field" bind:this={first} aria-label="What to call it" placeholder="Name" bind:value={name} />
   <input class="field" type="password" aria-label="Password" placeholder="Password" autocomplete="off" bind:value={password} />
   {#if wrong}<p class="err" role="alert">{wrong}</p>{/if}
   <div class="actions"><button type="submit" class="btn" disabled={host.off}>Save password</button></div>

@@ -150,8 +150,8 @@ body.is-phone .tx-cut {
   stroke-width: 1.8;
 }
 .tx-face {
-  width: 36px;
-  height: 36px;
+  width: max(36px, calc(28px * var(--zoom, 1)));
+  height: max(36px, calc(28px * var(--zoom, 1)));
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -163,8 +163,8 @@ body.is-phone .tx-cut {
   color: var(--c);
 }
 .tx-face.s {
-  width: 28px;
-  height: 28px;
+  width: max(28px, calc(24px * var(--zoom, 1)));
+  height: max(28px, calc(24px * var(--zoom, 1)));
   font-size: max(12px, calc(12px * var(--ts)));
 }
 .tx-face.s svg {
@@ -172,8 +172,8 @@ body.is-phone .tx-cut {
   height: 15px;
 }
 .tx-face.l {
-  width: 56px;
-  height: 56px;
+  width: max(56px, calc(44px * var(--zoom, 1)));
+  height: max(56px, calc(44px * var(--zoom, 1)));
   font-size: max(12px, calc(19px * var(--ts)));
 }
 .tx-face.l svg {
@@ -181,8 +181,8 @@ body.is-phone .tx-cut {
   height: 26px;
 }
 .tx-face.xl {
-  width: 80px;
-  height: 80px;
+  width: max(80px, calc(66px * var(--zoom, 1)));
+  height: max(80px, calc(66px * var(--zoom, 1)));
   font-size: max(12px, calc(27px * var(--ts)));
 }
 .tx-face.xl svg {
@@ -1324,6 +1324,7 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   font-weight: 650;
 }
 .tx-dfig {
+  align-self: stretch;
   font-size: max(12px, calc(36px * var(--ts)));
   white-space: nowrap;
   font-weight: 700;
@@ -1805,6 +1806,8 @@ body.is-phone .tx-detail section.tx-sec {
 }
 .tx-cats .cathead {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   justify-content: space-between;
   font-size: max(12px, calc(12.5px * var(--ts)));
   color: var(--text2);
@@ -1819,6 +1822,21 @@ body.is-phone .tx-detail section.tx-sec {
   align-items: center;
   gap: 10px;
   min-height: 52px;
+}
+.tx-cats textarea.field.bare {
+  field-sizing: content;
+  overflow: hidden;
+  resize: none;
+}
+:root[data-large] .tx-cats .catrow {
+  flex-wrap: wrap;
+}
+:root[data-large] .tx-cats textarea.field.bare {
+  order: -1;
+  flex: 1 1 100%;
+}
+:root[data-large] .tx-cats .switch {
+  margin-left: auto;
 }
 .tx-cats .field.bare {
   flex: 1;
@@ -1869,6 +1887,9 @@ body.is-phone .tx-detail section.tx-sec {
 .tx-cats .iconpick .ibtn[aria-pressed="true"] {
   background: var(--sel);
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+body.is-phone .tx-form.group {
+  padding: 12px 14px;
 }
 .tx-form {
   display: flex;

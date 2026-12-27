@@ -22,7 +22,7 @@
 
   const save = (c: MoneyCategory, patch: Partial<MoneyCategory>) =>
     host.act('category_save', { ...c, ...patch, new: false });
-  function rename(input: HTMLInputElement, c: MoneyCategory) {
+  function rename(input: HTMLTextAreaElement, c: MoneyCategory) {
     const name = input.value.trim();
     if (!name) input.value = c.name;
     else if (name !== c.name) void save(c, { name }).then((ok) => ok || (input.value = c.name));
@@ -65,7 +65,7 @@
         <button type="button" class="tilebtn" data-cat={c.id} aria-label="Icon and colour of {c.name}" aria-expanded={editing === c.id} onclick={() => (editing = editing === c.id ? null : c.id)}>
           <span class="tx-tile" style:--c={colourOf(c.colour)} aria-hidden="true"><Icon name={ICON_NAMES[c.icon].icon} /></span>
         </button>
-        <input class="field bare" aria-label="Name of {c.name}" value={c.name} maxlength="30" readonly={host.off} onchange={(e) => rename(e.currentTarget, c)} />
+        <textarea class="field bare" rows="1" aria-label="Name of {c.name}" value={c.name} maxlength="30" readonly={host.off} onchange={(e) => rename(e.currentTarget, c)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), e.currentTarget.blur())}></textarea>
         <Switch label="Count {c.name} as spent" checked={c.counts} disabled={host.off} onchange={(counts) => save(c, { counts })} />
       </div>
       {#if editing === c.id}
