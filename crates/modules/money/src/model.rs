@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 use talaria_core::Asker;
 
+use crate::from_mail::File;
 use crate::reader::Answer;
-use crate::types::{MoneyAccountKind, MoneyColour, MoneyIcon};
+use crate::types::{MoneyAccountKind, MoneyBack, MoneyColour, MoneyIcon, MoneySenderState};
 
 /// A thing kept as one row of JSON.
 pub(crate) trait Record: Serialize + serde::de::DeserializeOwned + Clone {
@@ -196,6 +197,48 @@ pub(crate) struct Choice {
     pub value: String,
 }
 record!(Choice, "choice", key);
+
+/// An address Mail found that looks like it sends statements, and what the user said of it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Sender {
+    /// Whole and lower case: what is asked for.
+    pub address: String,
+    pub name: String,
+    pub mails: u32,
+    pub without_file: u32,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub subject: String,
+    pub state: MoneySenderState,
+    pub back: MoneyBack,
+    /// When it was last turned on, in seconds.
+    pub on_at: i64,
+    /// Files fetched in all, and those not yet said in Activity.
+    pub fetched: u32,
+    pub brought: u32,
+}
+record!(Sender, "sender", address);
+
+/// A mail with files still to fetch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Wanted {
+    pub id: String,
+    pub sender: String,
+    pub at: i64,
+    pub files: Vec<File>,
+    /// How often its file could not be had.
+    #[serde(default)]
+    pub tries: u32,
+}
+record!(Wanted, "wanted", id);
+
+/// A mail that is done with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Looked {
+    pub id: String,
+    pub sender: String,
+}
+record!(Looked, "looked", id);
 
 /// A file arriving in parts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
