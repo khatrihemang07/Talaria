@@ -3,12 +3,13 @@
   as a blank. Any part is pressed to change it.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { BodyHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
-  import { acts } from './adapter';
+  import { acts, OPEN } from './adapter';
   import { changer } from './change.svelte';
   import HighlightForm, { type Part } from './HighlightForm.svelte';
+  import { inSight } from './inline';
   import Rich from './Rich.svelte';
   import type { ResumeHighlight } from './types';
 
@@ -20,16 +21,33 @@
   const estimateKey = $derived(`resume:estimate:${h.id}`);
   const answer = $derived(host.draft(answerKey) ?? '');
   const changing = $derived(host.draft(estimateKey));
-  let part = $state<Part | null>(null);
-  const editing = $derived(part !== null || host.draft(draftKey) !== undefined);
+  let part = $state<Part>('title');
+  const editing = $derived(host.draft(OPEN) === `highlight:${h.id}`);
+  const estimating = $derived(host.draft(OPEN) === `estimate:${h.id}`);
   let card = $state<HTMLElement>();
 
-  async function done() {
-    const from = part ?? 'title';
-    part = null;
-    await tick();
-    card?.querySelector<HTMLElement>(`[data-edit="${from}"]`)?.focus();
+  function edit(from: Part) {
+    part = from;
+    host.setDraft(OPEN, `highlight:${h.id}`);
   }
+  // However the form closes, the focus goes back to the part it was opened from.
+  let was = false;
+  $effect(() => {
+    const open = editing;
+    if (was && !open)
+      untrack(async () => {
+        await tick();
+        if (document.activeElement === document.body)
+          card?.querySelector<HTMLElement>(`[data-edit="${part}"]`)?.focus();
+      });
+    was = open;
+  });
+  async function estimate(open: boolean) {
+    host.setDraft(OPEN, open ? `estimate:${h.id}` : undefined);
+    await tick();
+    card?.querySelector<HTMLElement>(open ? '[data-estimate]' : '[data-change]')?.focus();
+  }
+  const done = () => host.setDraft(OPEN, undefined);
 
   const MARKS = { new: 'New', changed: 'Changed', suggested: 'Suggested', outdated: 'Out of date', none: '' };
   const rows = $derived<{ part: Part; label: string; text: string; blank: string }[]>([
@@ -51,6 +69,7 @@
     const text = (changing ?? h.estimate?.text ?? '').trim();
     if (text && (await change.run(acts.estimateAccept(h.id, text)))) {
       host.setDraft(estimateKey, undefined);
+      if (estimating) done();
     }
   }
   /** ⌘↵ sends what is in this field, not what the dialog's main button would. */
@@ -63,11 +82,11 @@
 
 <article class="r-hl" class:suggested={h.mark === 'suggested'} aria-label={h.title} bind:this={card}>
   {#if editing}
-    <HighlightForm entry={h.entry} highlight={h} focus={part ?? 'title'} {draftKey} {host} {done} />
+    <HighlightForm entry={h.entry} highlight={h} focus={part} {draftKey} {host} {done} />
   {:else}
     <header>
       <h4>
-        <button type="button" class="r-part r-name" data-edit="title" aria-label="Edit name: {h.title}" disabled={host.off} onclick={() => (part = 'title')}>{h.title}</button>
+        <button type="button" class="r-part r-name" data-edit="title" aria-label="Edit name: {h.title}" disabled={host.off} onclick={() => edit('title')}>{h.title}</button>
       </h4>
       {#if h.mark !== 'none'}<span class="r-tag" class:warn={h.mark === 'outdated'}>{MARKS[h.mark]}</span>{/if}
     </header>
@@ -76,7 +95,7 @@
         <div>
           <dt>{row.label}</dt>
           <dd>
-            <button type="button" class="r-part" class:blank={!row.text} data-edit={row.part} aria-label="Edit {row.label}: {row.text || row.blank}" disabled={host.off} onclick={() => (part = row.part)}>{row.text || row.blank}</button>
+            <button type="button" class="r-part" class:blank={!row.text} data-edit={row.part} aria-label="Edit {row.label}: {row.text || row.blank}" disabled={host.off} onclick={() => edit(row.part)}>{row.text || row.blank}</button>
           </dd>
         </div>
       {/each}
@@ -84,7 +103,7 @@
         <div>
           <dt>Also</dt>
           <dd>
-            <button type="button" class="r-part" data-edit="details" aria-label="Edit details: {h.details.join('. ')}" disabled={host.off} onclick={() => (part = 'details')}>
+            <button type="button" class="r-part" data-edit="details" aria-label="Edit details: {h.details.join('. ')}" disabled={host.off} onclick={() => edit('details')}>
               {#each h.details as detail, i (i)}<span class="r-line">{detail}</span>{/each}
             </button>
           </dd>
@@ -110,8 +129,8 @@
       </div>
     {/if}
 
-    {#if h.question}
-      <form class="r-ask" onsubmit={tell}>
+    {#if h.question && h.mark !== 'suggested'}
+      <form class="r-ask r-inline" onsubmit={tell} {@attach inSight}>
         <label for={answerKey}>{h.question}</label>
         <div class="r-answer">
           <input class="field" id={answerKey} autocomplete="off" enterkeyhint="send" placeholder="Your answer" value={answer} oninput={(e) => host.setDraft(answerKey, e.currentTarget.value || undefined)} onkeydown={(e) => send(e, () => void tell())} />
@@ -121,27 +140,27 @@
       </form>
     {/if}
 
-    {#if h.estimate && !h.estimate.accepted}
-      <div class="r-ask">
-        {#if changing === undefined}
+    {#if h.estimate && !h.estimate.accepted && h.mark !== 'suggested'}
+      <div class="r-ask r-inline" {@attach inSight}>
+        {#if !estimating}
           <p>Estimate: <b>{h.estimate.text}</b></p>
         {/if}
         <p class="sub">Worked out from {h.estimate.working}. Not used until you say so.</p>
-        {#if changing === undefined}
+        {#if !estimating}
           <div class="actions">
             <button type="button" class="btn" disabled={change.off} onclick={() => accept()}>Use this</button>
-            <button type="button" class="btn plain" disabled={change.off} onclick={() => host.setDraft(estimateKey, h.estimate!.text)}>Change</button>
+            <button type="button" class="btn plain" disabled={change.off} data-change onclick={() => estimate(true)}>Change</button>
             <button type="button" class="btn plain" aria-label="No, do not use this estimate" disabled={change.off} onclick={() => change.run(acts.estimateDrop(h.id))}>No</button>
           </div>
         {:else}
           <form class="r-answer" onsubmit={accept}>
-            <input class="field" autocomplete="off" aria-label="Your estimate" value={changing} oninput={(e) => host.setDraft(estimateKey, e.currentTarget.value)} onkeydown={(e) => send(e, () => void accept())} />
-            <button type="submit" class="btn" disabled={change.off || !changing.trim()}>Use this</button>
-            <button type="button" class="btn plain" onclick={() => host.setDraft(estimateKey, undefined)}>Cancel</button>
+            <input class="field" autocomplete="off" aria-label="Your estimate" data-estimate value={changing ?? h.estimate.text} oninput={(e) => host.setDraft(estimateKey, e.currentTarget.value)} onkeydown={(e) => send(e, () => void accept())} />
+            <button type="submit" class="btn" disabled={change.off || !(changing ?? h.estimate.text).trim()}>Use this</button>
+            <button type="button" class="btn plain" onclick={() => { host.setDraft(estimateKey, undefined); void estimate(false); }}>Cancel</button>
           </form>
         {/if}
       </div>
-    {:else if h.estimate}
+    {:else if h.estimate?.accepted}
       <p class="sub">Estimate you accepted: {h.estimate.text} (from {h.estimate.working})</p>
     {/if}
 

@@ -27,9 +27,13 @@
   }
   function remove(event: MouseEvent & { currentTarget: HTMLElement }, id: string, name: string) {
     event.currentTarget.focus();
-    app.confirm('Remove this kind of role?', `${name} and its general resume are removed. Your highlights stay.`, 'Remove', () => {
+    const at = kinds.findIndex((k) => k.id === id);
+    app.confirm('Remove this kind of role?', `${name} and its general resume are removed. Your highlights stay.`, 'Remove', async () => {
       editing = null;
-      void change.run(acts.kindRemove(id));
+      if (!(await change.run(acts.kindRemove(id)))) return;
+      await tick();
+      const rows = root?.querySelectorAll<HTMLElement>('[data-kind]');
+      (rows?.[at] ?? root?.querySelector<HTMLElement>('[data-add-kind]'))?.focus();
     });
   }
 </script>

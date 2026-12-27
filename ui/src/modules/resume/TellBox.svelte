@@ -95,7 +95,7 @@
   {/if}
   {#if unreadable}<p class="err" role="alert">{unreadable}</p>{/if}
   <div class="r-adds">
-    {#if repo === undefined}
+    {#if repo === undefined && (app.engine?.platform ?? 'macos') === 'macos'}
       <button type="button" class="btn plain" onclick={addFolder}>Add a folder</button>
     {/if}
     {#if !file}

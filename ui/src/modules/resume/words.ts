@@ -1,5 +1,5 @@
 /** What Resume says, in the user's words. */
-import { whenSeen } from '../../shell/dates';
+import { dayBefore, shortDate } from '../../shell/dates';
 import type {
   ResumeAbout,
   ResumeEntry,
@@ -46,7 +46,29 @@ export function pageState(page: ResumePageRow): string {
   return page.taken ? 'Ready, sent to Auto Apply' : 'Ready';
 }
 
-export const when = (at: string) => (at ? whenSeen(at).replace(/^./, (c) => c.toUpperCase()) : '');
+/** A moment of the engine's, such as "2026-12-26T09:42", told from the engine's date. */
+export function when(at: string, today: string): string {
+  const date = at.slice(0, 10);
+  if (!date) return '';
+  const time = at.slice(11, 16);
+  // Asked for by what shows no dates.
+  if (!today) return shortDate(date);
+  if (date === today) return `Today at ${time}`;
+  return date === dayBefore(today) ? `Yesterday at ${time}` : shortDate(date);
+}
+
+/** Within a sentence only these two lose their capital. */
+export const within = (date: string) => date.replace(/^(Today|Yesterday)/, (d) => d.toLowerCase());
+
+/** A page written for a posting, with or without the job's company and title. */
+export const isTailored = (page: { company: string; posting?: string | null }) =>
+  !!page.company || !!page.posting;
+
+/** Whether the words of a page name a skill. */
+export const names = (text: string, skill: string) =>
+  new RegExp(`(^|[^\\w+#])${skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w+#])`, 'i').test(
+    text,
+  );
 
 export const MONTHS = [
   'January',
@@ -88,6 +110,19 @@ export function summaries(about: ResumeAbout, kinds: ResumeKind[], skills: Resum
       ]
         .filter(Boolean)
         .join(', ') || 'None yet',
+  };
+}
+
+/**
+ * The order things were in when first shown, so that nothing moves under the user as it changes.
+ * What arrives later goes first.
+ */
+export function steady<T extends { id: string }>(sort: (items: T[]) => T[]) {
+  let order: string[] = [];
+  return (items: T[]): T[] => {
+    const added = sort(items.filter((i) => !order.includes(i.id))).map((i) => i.id);
+    order = [...added, ...order];
+    return [...items].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   };
 }
 

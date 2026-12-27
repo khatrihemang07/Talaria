@@ -154,6 +154,17 @@ describe('adding links', () => {
     expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
   });
 
+  it('says why Resume cannot tailor instead of offering it', async () => {
+    const why = 'Add an AI connection in Settings, AI.';
+    const app = await inApply(
+      { modules: ['apply', 'resume'], apply: { tailoring: true }, resume: { missing: why } },
+      390,
+    );
+    await form(app);
+    expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
+    expect(pane().getByText(`No tailoring: ${why}`)).toBeTruthy();
+  });
+
   it('tailors when asked, unless a resume of the user is chosen', async () => {
     const app = await inApply({ apply: { tailoring: true } }, 390);
     await form(app);
@@ -459,6 +470,13 @@ describe('a job', () => {
     await app.user.click(button('Open the resume'));
     await waitFor(() => expect(named(app.engine, 'resume_open')).toEqual([{ id: 'review' }]));
     expect(dialog()).toBeTruthy();
+  });
+
+  it('offers no opening in the Sandbox, which opens no files', async () => {
+    await at(/UI Engineer at Harbor Co/, { engine: { sandbox: true } });
+    expect(pane().getByText('General')).toBeTruthy();
+    expect(pane().queryByRole('button', { name: 'Open the resume' })).toBeNull();
+    expect(pane().getByText('The Sandbox opens no files.')).toBeTruthy();
   });
 
   it('names the resume on a phone, which cannot open it', async () => {

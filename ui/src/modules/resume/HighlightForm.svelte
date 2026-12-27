@@ -6,6 +6,7 @@
   import { grow } from '../../shell/grow';
   import { acts } from './adapter';
   import { changer } from './change.svelte';
+  import { inSight } from './inline';
   import type { ResumeHighlight } from './types';
 
   export type Part = 'title' | 'before' | 'did' | 'with' | 'result' | 'details';
@@ -88,15 +89,16 @@
       event.preventDefault();
       void save();
     } else if (event.key === 'Escape') {
+      // Closes the form and keeps what was typed; Cancel is what throws it away.
       event.preventDefault();
       event.stopPropagation();
-      close();
+      done();
     }
   }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="r-form" aria-label={highlight ? `Edit ${highlight.title}` : 'New highlight'} bind:this={form} onsubmit={save} onkeydown={keys}>
+<form class="r-form r-inline" {@attach inSight} aria-label={highlight ? `Edit ${highlight.title}` : 'New highlight'} bind:this={form} onsubmit={save} onkeydown={keys}>
   {#each FIELDS as field (field.part)}
     <label>
       <span class="label">{field.label}</span>

@@ -12,6 +12,8 @@ import type { App } from './store.svelte';
 /** How soon, and how often, to ask again about something still arriving. */
 const AGAIN = 700;
 const TIMES = 40;
+/** How often after that, for what is known to take long. */
+const SLOWER = 3000;
 
 export class ItemReads {
   #held = new SvelteMap<string, ItemRead>();
@@ -101,9 +103,11 @@ export class ItemReads {
     clearTimeout(this.#timer);
     const read = this.#held.get(key);
     const ui = this.app.ui(refOf(key).module);
-    if (!read?.live || this.app.offline || !ui?.arriving?.(read.value)) return;
-    if (this.#again++ >= TIMES) return;
-    this.#timer = setTimeout(() => void this.#read(key), AGAIN);
+    const coming = !!read?.live && !this.app.offline && ui?.arriving?.(read.value);
+    if (!coming) return;
+    const soon = this.#again++ < TIMES;
+    if (!soon && coming !== 'long') return;
+    this.#timer = setTimeout(() => void this.#read(key), soon ? AGAIN : SLOWER);
   }
 
   /** The first time an item is on screen with what it says, the module hears of it once. */

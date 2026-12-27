@@ -69,6 +69,7 @@
 
 <script lang="ts">
   import Switch from '../../lib/design/Switch.svelte';
+  import { useApp } from '../../shell/store.svelte';
   import { ENTRY_KINDS, MONTHS } from './words';
 
   let { value, set, problem }: { value: EntryValue; set: (patch: Partial<EntryValue>) => void; problem: { field: string | null; message: string } | null } =
@@ -82,6 +83,9 @@
     position: ['Organisation', 'Position'],
     achievement: ['Achievement', 'Given by'],
   };
+  const app = useApp();
+  // Only a Mac has folders for it to read.
+  const mac = $derived((app.engine?.platform ?? 'macos') === 'macos');
   const invalid = (field: string) => (problem?.field === field ? problem.message : '');
   const month = (n: number) => String(n + 1).padStart(2, '0');
 </script>
@@ -124,7 +128,9 @@
   <span class="label">Link</span>
   <input class="field" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" value={value.link} oninput={(e) => set({ link: e.currentTarget.value })} />
 </label>
-<label>
-  <span class="label">Repository folder on your Mac</span>
-  <input class="field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="~/Code/your-project" value={value.repo} oninput={(e) => set({ repo: e.currentTarget.value })} />
-</label>
+{#if mac}
+  <label>
+    <span class="label">Repository folder on your Mac</span>
+    <input class="field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="~/Code/your-project" value={value.repo} oninput={(e) => set({ repo: e.currentTarget.value })} />
+  </label>
+{/if}

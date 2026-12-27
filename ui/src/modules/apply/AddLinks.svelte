@@ -4,6 +4,7 @@
   import Switch from '../../lib/design/Switch.svelte';
   import type { BodyHost } from '../../lib/modules/types';
   import { grow } from '../../shell/grow';
+  import { useApp } from '../../shell/store.svelte';
   import { NEW } from './adapter';
   import { pasted } from './links';
   import type { ApplyResume } from './types';
@@ -19,6 +20,16 @@
   const review = $derived(!!host.draft(key('review')));
   const tailor = $derived(!!host.draft(key('tailor')));
   const chosen = $derived(host.draft(key('resume')) ?? '');
+  const app = useApp();
+  // Resume says what keeps it from writing, such as AI being off for it. Modules share no code, so
+  // only that one word of what it read is looked at.
+  const blocked = $derived(
+    (app.data.resume as { overview?: { missing?: string | null } | null } | undefined)?.overview
+      ?.missing,
+  );
+  $effect(() => {
+    if (blocked && host.draft(key('tailor'))) host.setDraft(key('tailor'), undefined);
+  });
   const invalid = $derived(host.problem?.field === 'apply-links' || undefined);
 
   function typed(text: string) {
@@ -69,7 +80,9 @@
   </div>
 {/snippet}
 {@render choice('review', 'Review before sending', 'Each form is filled, then waits for you.', review)}
-{#if tailoring && !chosen}
+{#if tailoring && !chosen && blocked}
+  <p class="sub">No tailoring: {blocked}</p>
+{:else if tailoring && !chosen}
   {@render choice('tailor', 'Tailor the resume', 'Resume writes one for each posting.', tailor)}
 {/if}
 {#if resumes.length}
