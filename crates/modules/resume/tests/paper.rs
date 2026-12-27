@@ -27,12 +27,18 @@ fn sheet() -> Sheet {
     let plain = |id: &str, text: &str| Block {
         head: None,
         stays: false,
+        project: false,
         lines: vec![line(id, text, false)],
     };
     let entry = |name: &str| Block {
         head: Some(head(name)),
         stays: false,
+        project: false,
         lines: vec![],
+    };
+    let project = |name: &str| Block {
+        project: true,
+        ..entry(name)
     };
     Sheet {
         name: "Sam Carter".into(),
@@ -58,7 +64,7 @@ fn sheet() -> Sheet {
             },
             Section {
                 title: "Projects".into(),
-                blocks: vec![entry("Lantern"), entry("Kettle")],
+                blocks: vec![project("Lantern"), project("Kettle")],
             },
             Section {
                 title: "Skills".into(),
@@ -109,6 +115,7 @@ fn one_line(text: &str) -> Sheet {
             blocks: vec![Block {
                 head: None,
                 stays: false,
+                project: false,
                 lines: vec![line("x", text, true)],
             }],
         }],
@@ -385,6 +392,65 @@ fn a_degree_stays_when_its_lines_have_no_room() {
         })
         .count();
     assert!(alone > 0, "it never stood without a line");
+}
+
+/// A job and three projects: the ids shown once `n` pinned lines take their room in the job.
+/// `lantern` and the others are ranks, one two-row line each.
+fn shown_among_projects(n: u32, lantern: &[u32], kettle: u32, harbour: u32) -> Option<Vec<String>> {
+    let mut sheet = sheet();
+    let mut third = sheet.sections[2].blocks[0].clone();
+    third.head = Some(head("Harbour"));
+    sheet.sections[2].blocks.push(third);
+    let choice = |id: String, place, rank, pinned| Choice {
+        id,
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned,
+        bullet: true,
+    };
+    let mut all = vec![
+        choice("job".into(), (1, 0), 0, false),
+        choice("kettle".into(), (2, 1), kettle, false),
+        choice("harbour".into(), (2, 2), harbour, false),
+    ];
+    all.extend(
+        lantern
+            .iter()
+            .enumerate()
+            .map(|(i, &rank)| choice(format!("lantern{i}"), (2, 0), rank, false)),
+    );
+    all.extend((0..n).map(|i| choice(format!("p{i}"), (1, 0), 100 + i, true)));
+    let fitted = fit(&sheet, &all).unwrap();
+    (fitted.drawn.pages() == 1).then(|| ids(&fitted.drawn))
+}
+
+#[test]
+fn a_third_project_competes_by_rank() {
+    let mut better_line_won = false;
+    for n in 10..26 {
+        let Some(shown) = shown_among_projects(n, &[1, 3], 2, 4) else {
+            break;
+        };
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("harbour") || has("lantern1"), "{n}: {shown:?}");
+        better_line_won |= has("lantern1") && !has("harbour");
+    }
+    assert!(better_line_won);
+}
+
+#[test]
+fn two_projects_show_before_one_gets_a_second_line() {
+    let mut told = false;
+    for n in 10..26 {
+        let Some(shown) = shown_among_projects(n, &[1, 2, 3], 20, 30) else {
+            break;
+        };
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("lantern1") || has("kettle"), "{n}: {shown:?}");
+        told |= has("kettle") && !has("harbour") && has("lantern2");
+    }
+    assert!(told);
 }
 
 #[test]

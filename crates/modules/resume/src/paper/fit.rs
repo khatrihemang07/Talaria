@@ -5,9 +5,9 @@
 //! 1. Pinned lines are always in.
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
 //!    head), usually the experience. Each of its entries with choices keeps its best line.
-//! 3. Every other entry with choices then gets its best line, best rank first, while there is room.
+//! 3. The two projects with the best ranked lines then get their best one, while there is room.
+//! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
-//! 4. Then as many lines as fit, by rank. Lines of a block stand in rank order.
 //! 5. A wording whose last row would be nearly empty gives way to the next that does not. A line
 //!    that does not fit is tried in its shorter wordings, and up to two weaker lines may be
 //!    shortened to make room for it.
@@ -33,6 +33,8 @@ const WIDER: [f64; 4] = [1.12, 1.24, 1.36, 1.48];
 /// it is.
 const FULL_ENOUGH: f64 = 0.965;
 const STRETCH_FROM: f64 = 0.88;
+/// So many projects show whatever the ranks of other lines.
+const PROJECTS: usize = 2;
 /// No more drawings than this are spent on adding lines.
 const MOST_DRAWINGS: usize = 40;
 /// How many times shortening weaker lines is tried.
@@ -329,18 +331,21 @@ impl Fitter<'_> {
             .filter(|c| c.pinned)
             .map(|c| c.place)
             .collect();
+        let project = |(s, b): (usize, usize)| self.sheet.sections[s].blocks[b].project;
+        // A project with a pinned line shows already.
+        let mut projects = served.iter().filter(|&&place| project(place)).count();
         let (mut must, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
         for &i in &self.by_rank {
             let choice = &self.choices[i];
+            let place = choice.place;
             if choice.pinned {
                 must.push(i);
-            } else if headed(i) && served.insert(choice.place) {
-                if Some(choice.place.0) == main {
-                    &mut must
-                } else {
-                    &mut first
-                }
-                .push(i);
+            } else if headed(i) && Some(place.0) == main && served.insert(place) {
+                projects += usize::from(project(place));
+                must.push(i);
+            } else if projects < PROJECTS && project(place) && served.insert(place) {
+                projects += 1;
+                first.push(i);
             } else {
                 rest.push(i);
             }

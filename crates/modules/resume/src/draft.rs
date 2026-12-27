@@ -381,7 +381,7 @@ fn order(months: u32) -> [ResumeEntryKind; 6] {
     }
 }
 
-fn heading(kind: ResumeEntryKind) -> &'static str {
+pub(crate) fn heading(kind: ResumeEntryKind) -> &'static str {
     use ResumeEntryKind as K;
     match kind {
         K::Job => "Experience",

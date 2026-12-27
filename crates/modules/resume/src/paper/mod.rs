@@ -54,6 +54,8 @@ pub struct Block {
     pub head: Option<Head>,
     /// The head stays even when none of its lines has room, as a degree does.
     pub stays: bool,
+    /// It is a project: two of them are on the page before anything else competes for it.
+    pub project: bool,
     /// Its lines.
     pub lines: Vec<Line>,
 }

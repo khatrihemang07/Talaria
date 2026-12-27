@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use talaria_core::{AppError, ErrorCode};
 
 use crate::check;
+use crate::draft;
 use crate::model::{Content, HEADLINE, Page, SUMMARY};
 use crate::paper::{Block, Choice, Contact, Head, PaperError, Section, Sheet, fit};
 use crate::run::Run;
 use crate::store::private;
-use crate::types::ResumeMet;
+use crate::types::{ResumeEntryKind, ResumeMet};
 
 pub(crate) use crate::paper::draw;
 
@@ -60,6 +61,8 @@ fn parts(content: &Content) -> (Sheet, Vec<Choice>) {
                     url: h.url.clone(),
                 }),
                 stays: group.stays,
+                // By the section, as pages stored before say it no other way.
+                project: part.title == draft::heading(ResumeEntryKind::Project),
                 lines: Vec::new(),
             });
             // Every job has a line.
