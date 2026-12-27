@@ -1056,6 +1056,8 @@ body.is-phone .modal.appdialog {
   aspect-ratio: 640 / 400;
   /* In a low window the meters and Stop stay in sight below it. */
   max-height: 38vh;
+  /* Without this the picture's own size wins over the limit on a phone held sideways. */
+  min-height: 0;
   border-radius: 12px;
   overflow: hidden;
   box-shadow: var(--shadow-s);
