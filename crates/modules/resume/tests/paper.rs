@@ -410,7 +410,7 @@ fn shown_among_projects(n: u32, lantern: &[u32], kettle: u32, harbour: u32) -> O
         bullet: true,
     };
     let mut all = vec![
-        choice("job".into(), (1, 0), 0, false),
+        choice("job".into(), (1, 0), 1, false),
         choice("kettle".into(), (2, 1), kettle, false),
         choice("harbour".into(), (2, 2), harbour, false),
     ];
@@ -451,6 +451,21 @@ fn two_projects_show_before_one_gets_a_second_line() {
         told |= has("kettle") && !has("harbour") && has("lantern2");
     }
     assert!(told);
+}
+
+#[test]
+fn projects_with_the_best_line_of_the_page_still_compete() {
+    // A project's line ranks above the job's, so projects are what the reader meets as main.
+    let mut better_line_won = false;
+    for n in 10..26 {
+        let Some(shown) = shown_among_projects(n, &[0, 3], 2, 4) else {
+            break;
+        };
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("harbour") || has("lantern1"), "{n}: {shown:?}");
+        better_line_won |= has("kettle") && has("lantern1") && !has("harbour");
+    }
+    assert!(better_line_won);
 }
 
 #[test]

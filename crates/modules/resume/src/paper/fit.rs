@@ -4,7 +4,8 @@
 //!
 //! 1. Pinned lines are always in.
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
-//!    head), usually the experience. Each of its entries with choices keeps its best line.
+//!    head) that is no project, usually the experience. Each of its entries with choices keeps
+//!    its best line.
 //! 3. The two projects with the best ranked lines then get their best one, while there is room.
 //! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
@@ -342,10 +343,12 @@ impl Fitter<'_> {
             let (s, b) = self.choices[i].place;
             self.sheet.sections[s].blocks[b].head.is_some()
         };
+        let project = |(s, b): (usize, usize)| self.sheet.sections[s].blocks[b].project;
+        // Projects never make the main section: that would hold every one of them on the page.
         let main = self
             .by_rank
             .iter()
-            .find(|&&i| headed(i))
+            .find(|&&i| headed(i) && !project(self.choices[i].place))
             .map(|&i| self.choices[i].place.0);
         let mut served: HashSet<(usize, usize)> = self
             .choices
@@ -353,7 +356,6 @@ impl Fitter<'_> {
             .filter(|c| c.pinned)
             .map(|c| c.place)
             .collect();
-        let project = |(s, b): (usize, usize)| self.sheet.sections[s].blocks[b].project;
         // A project with a pinned line shows already.
         let mut projects = served.iter().filter(|&&place| project(place)).count();
         let (mut must, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
@@ -363,7 +365,6 @@ impl Fitter<'_> {
             if choice.pinned {
                 must.push(i);
             } else if headed(i) && Some(place.0) == main && served.insert(place) {
-                projects += usize::from(project(place));
                 must.push(i);
             } else if projects < PROJECTS && project(place) && served.insert(place) {
                 projects += 1;
