@@ -44,8 +44,8 @@ bill_payee = ["cred club", "cred clu", "credit ca", "payment on cred", "creditca
 
 # Plain words that say what a shop sells. Whole words, shops only; the last one in a name wins.
 [category_words]
-travel = ["fuel", "fuels", "petroleum", "petrol", "travels", "bus", "transport", "hotel", "hospitality"]
-eating_out = ["restaurant", "cafe", "foods", "rasoi", "sweets", "bakery", "dhaba", "pizza"]
-groceries = ["kirana", "mart", "super", "bazar", "supermarket", "dairy", "provision", "vegetables"]
+travel = ["fuel", "fuels", "petroleum", "petroleums", "petrol", "travels", "bus", "transport", "hotel", "hospitality"]
+eating_out = ["restaurant", "cafe", "foods", "rasoi", "sweets", "sweet", "bakery", "dhaba", "pizza"]
+groceries = ["kirana", "mart", "super", "bazar", "bazaar", "supermarket", "supermart", "superbazar", "superbazaar", "minimart", "dairy", "provision", "vegetables"]
 other = ["pharmacy", "medical", "hospital", "clinic", "diagnostic", "salon", "institute", "college", "university", "school", "courses"]
 home = ["broadband", "electricity", "gas", "water"]

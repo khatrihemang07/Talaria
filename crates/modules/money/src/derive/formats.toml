@@ -17,6 +17,9 @@ strip = [
 # A move to or from a numbered account, read before the wrappers come off.
 account = '^(?:(?:wdl|dep) tfr |(?:to|by) transfer[ -]+)?(?:direct dr )?[x*]*(?P<number>\d{4,}) +of +mr?s?\b'
 
+# Who holds the other account, printed after a row that names nobody.
+holder = '\bof +(?:mr|mrs|ms|miss)\b\.? *(?P<name>[^/*]+?)(?: +at +\d{3,}.*)?[-/ ]*$'
+
 format = [
   # Cards.
   { on = "card", what = "receipt", re = '^(?:bbps|payment received|payment - thank|thank you|neft payment|autopay|upi payment|netbanking transfer|infinity payment|cc payment|mb payment)' },
@@ -25,7 +28,8 @@ format = [
   { on = "card", what = "card", shop = true, stray = true, re = '^upi-\d{12}-(?P<name>.+?) in$' },
   { on = "card", what = "card", shop = true, re = '^upi-(?P<name>\D.*)$' },
   { on = "card", what = "charge", re = '^(?:yom|ptm|yes)$' },
-  { on = "card", what = "emi", re = '\bfp emi\b|merchant emi|^emi\b' },
+  { on = "card", what = "emi_moved", re = 'merchant emi' },
+  { on = "card", what = "emi", re = '\bfp emi\b|^emi\b' },
   { on = "card", what = "interest", re = '\binterest\b|finance charge' },
   { on = "card", what = "charge", re = 'gst db @|\b(?:annual|joining|renewal|late payment|overlimit|forex|surcharge|processing) ?(?:fee|charges?)?\b|\b[ics]gst\b|\bfee\b|\bcharges\b' },
   { on = "card", what = "card", shop = true, re = '^(?P<name>.+?) \S+\.[a-z]+ [a-z]{2,3}\*?(?: \(pay in emis\))?$' },

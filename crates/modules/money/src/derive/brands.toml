@@ -79,7 +79,7 @@
 "Metro Rail" = ["dmrc", "bmrcl", "delhi metro", "namma metro", "mumbai metro"]
 
 [shopping]
-"Amazon" = ["amazon", "amzn", "www amazon", "asspl"]
+"Amazon" = ["amazon", "amzn", "www amazon", "asspl", "amznpay"]
 "Flipkart" = ["flipkart"]
 "Myntra" = ["myntra"]
 "Ajio" = ["ajio"]

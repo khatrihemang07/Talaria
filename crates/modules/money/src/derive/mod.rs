@@ -71,7 +71,8 @@ pub(crate) enum Way {
     /// Inside a loan account.
     Loan,
     /// A card receiving a bill payment that nothing here is paired with: none was found, not
-    /// all of it, or the user said it is no transfer. Counted nowhere.
+    /// all of it, or the user said it is no transfer. Also a purchase moved to instalments
+    /// that is not here. Counted nowhere.
     Aside,
 }
 

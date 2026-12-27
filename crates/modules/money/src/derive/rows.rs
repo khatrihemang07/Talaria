@@ -188,10 +188,14 @@ impl Row<'_> {
     /// What the row is, when that says more than any name on it.
     fn settle(&mut self, own: &[Own]) {
         if self.what == What::Account {
-            let loan = own
-                .iter()
-                .filter(|account| account.kind == MoneyAccountKind::Loan)
-                .find(|account| transfers::names(self, account));
+            // Only an own account's digits make it the user's: then the holder printed
+            // beside it says nothing.
+            let mine: Vec<&Own> = own.iter().filter(|a| transfers::names(self, a)).collect();
+            if !mine.is_empty() {
+                self.names.clear();
+                self.brand = None;
+            }
+            let loan = mine.iter().find(|a| a.kind == MoneyAccountKind::Loan);
             self.loan = loan.map(|account| account.issuer.clone());
         }
         let lite = |text: &str| {
@@ -201,7 +205,8 @@ impl Row<'_> {
                 || text.starts_with("upl/")
                 || text.contains(" upl/")
         };
-        let special = if self.what == What::Emi {
+        let month = self.what == What::Emi || (self.what == What::EmiMoved && self.held.out);
+        let special = if month {
             Some(brands::CARD_EMI)
         } else if self.texts().any(lite) {
             Some(brands::UPI_LITE)
