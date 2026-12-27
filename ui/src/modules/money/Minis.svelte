@@ -54,7 +54,7 @@
         value: c.state === 'none' ? 'No statements' : rupees(c.amount),
       }))}
     >
-      <span class="bar"><i style:height="{height(c.amount)}%"></i></span>
+      <span class="col-bar"><i style:height="{height(c.amount)}%"></i></span>
       {#if labels}<span class="m" aria-hidden="true">{shortMonth(c.month)}</span>{/if}
     </button>
   {/each}

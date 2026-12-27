@@ -28,7 +28,7 @@
       <label for="stop-password">Statement password</label>
       <input id="stop-password" class="field" type="password" autocomplete="off" data-first value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || undefined} />
       {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
-      <label class="check">
+      <label class="keep">
         <input type="checkbox" checked={draft('keep') !== 'no'} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
         <span>Keep it for later files</span>
       </label>

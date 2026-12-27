@@ -26,6 +26,8 @@
   const categories = $derived(host.data<MoneyData>().overview?.categories ?? []);
   const colour = $derived(colourOf(find(categories, payee.category)?.colour));
   const month = $derived(host.data<MoneyData>().monthly?.month ?? null);
+  /** What it costs a time where it repeats, else all that was paid. */
+  const amount = $derived(payee.monthly ? (payee.latest[0]?.amount ?? payee.paid) : payee.paid);
 
   const category = (anchor: HTMLElement) =>
     host.panel(
@@ -48,14 +50,14 @@
   <header class="tx-dhead">
     <Face face={payee.face} {categories} category={payee.category} size="l" />
     <Name face={payee.face} was={payee.was} {host} />
-    <p class="tx-dfig">{rupees(payee.paid, true)}</p>
+    <p class="tx-dfig">{rupees(amount, true)}</p>
     <p class="sub">{payee.monthly ?? `${plural(payee.payments, 'payment')} in all`}</p>
     <Pill way="out" category={payee.category} {categories} big change={category} disabled={host.off} />
   </header>
   <section class="tx-sec" aria-label="Month by month">
     <header class="tx-ch">
       <h3>Month by month</h3>
-      <span class="sub">{plural(payee.payments, 'payment')}</span>
+      <span class="sub">{rupees(payee.paid)} in all</span>
     </header>
     <Minis name="{payee.face.name} by month" columns={payee.columns} on={month} {colour} labels />
   </section>

@@ -377,12 +377,12 @@ export function fakeEngine(options: FakeOptions = {}) {
                 : m.id === 'money' && options.money
                   ? money.figure()
                   : {
-                    value: '3',
-                    unit: m.id === 'mail' ? 'unread' : 'things',
-                    detail: null,
-                    bar: null,
-                    link: null,
-                  },
+                      value: '3',
+                      unit: m.id === 'mail' ? 'unread' : 'things',
+                      detail: null,
+                      bar: null,
+                      link: null,
+                    },
         })),
       fresh:
         options.fresh && on('mail')

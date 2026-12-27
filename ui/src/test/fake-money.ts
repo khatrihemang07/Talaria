@@ -12,8 +12,8 @@ import type {
   MoneyList,
   MoneyListInput,
   MoneyMonth,
-  MoneyMonthState,
   MoneyMonthly,
+  MoneyMonthState,
   MoneyOverview,
   MoneyOverviewInput,
   MoneyPayee,
@@ -42,7 +42,13 @@ export type FakeMoneyOptions = {
   page?: number;
 };
 
-type Payee = { id: string; name: string; printed: string; kind: MoneyKind; category: string | null };
+type Payee = {
+  id: string;
+  name: string;
+  printed: string;
+  kind: MoneyKind;
+  category: string | null;
+};
 type Tx = {
   id: string;
   date: string;
@@ -84,7 +90,10 @@ function shift(month: string, by: number): string {
 }
 const span = (until: string) => Array.from({ length: 12 }, (_, i) => shift(until, i - 11));
 const day = (month: string, d: number) => `${month}-${String(d).padStart(2, '0')}`;
-const NAMES = 'January February March April May June July August September October November December'.split(' ');
+const NAMES =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
 const short = (m: string) => NAMES[Number(m.slice(5)) - 1]!.slice(0, 3);
 const ordinal = (n: number) =>
   `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -130,7 +139,13 @@ function seed(options: FakeMoneyOptions): State {
     random = (random * 1103515245 + 12345) % 2147483648;
     return from + (random % (to - from + 1));
   };
-  const payee = (id: string, name: string, kind: MoneyKind, cat: string | null, printed = name.toUpperCase()) => {
+  const payee = (
+    id: string,
+    name: string,
+    kind: MoneyKind,
+    cat: string | null,
+    printed = name.toUpperCase(),
+  ) => {
     payees.push({ id, name, kind, category: cat, printed });
     return id;
   };
@@ -187,7 +202,8 @@ function seed(options: FakeMoneyOptions): State {
     ['pranav', 'Pranav Kulkarni', 3400],
     ['nila', 'Nila Flowers', 2150],
   ];
-  for (const [id, name] of people) payee(id, name, id === 'studio' || id === 'nila' ? 'shop' : 'person', null);
+  for (const [id, name] of people)
+    payee(id, name, id === 'studio' || id === 'nila' ? 'shop' : 'person', null);
   payee('tea', 'Lakshmi Tea Stall', 'shop', null);
   payee('auto', 'Imran Auto', 'person', null);
   payee('fruit', 'Fruit Cart Selvi', 'person', null);
@@ -195,7 +211,7 @@ function seed(options: FakeMoneyOptions): State {
 
   for (let m = FIRST; m <= NOW; m = shift(m, 1)) {
     const i = Number(m.slice(5));
-    add(day(m, 1), 'salary', 182000, 'bank', 'in');
+    add(day(m, 1), 'salary', 182000 + (i % 4) * 2500, 'bank', 'in');
     add(day(m, 3), 'rent', 32000);
     add(day(m, 5), 'emi', m >= '2026-09' ? 20000 : 18500);
     add(day(m, 7), 'sip', 15000);
@@ -203,28 +219,45 @@ function seed(options: FakeMoneyOptions): State {
     add(day(m, 9), 'power', 1400 + roll(0, 900));
     add(day(m, 11), 'fibre', 1179);
     if (i % 3 === 0) add(day(m, 14), 'dad', 6000);
-    for (const d of [4, 12, 19, 27]) add(day(m, d), 'market', roll(380, 2100) + 0.5 * (d % 2), 'card');
+    for (const d of [4, 12, 19, 27])
+      add(day(m, d), 'market', roll(380, 2100) + (m === NOW && d === 4 ? 0.5 : 0), 'card');
     add(day(m, 16), 'basket', roll(900, 2600), 'card');
-    for (const d of [6, 13, 21]) add(day(m, d), d === 13 ? 'tiffin' : 'juniper', roll(240, 1400), 'card');
+    for (const d of [6, 13, 21])
+      add(day(m, d), d === 13 ? 'tiffin' : 'juniper', roll(240, 1400), 'card');
     add(day(m, 8), 'metro', 1000);
     for (const d of [10, 23]) add(day(m, d), 'cab', roll(220, 780), 'card');
     add(day(m, 15), i % 2 ? 'loom' : 'cedar', roll(1600, 9800) + (i === 11 ? 14000 : 0), 'card');
     // The card bill, a transfer that counts nowhere.
-    add(day(m, 20), null, 18000 + roll(0, 6000), 'bank', 'transfer', { name: 'Card bill, Harbour Card' });
+    add(day(m, 20), null, 18000 + roll(0, 6000), 'bank', 'transfer', {
+      name: 'Card bill, Harbour Card',
+    });
     add(day(m, 18), 'market', roll(120, 200), 'card', 'refund');
   }
   // What nobody has placed, over the last six open months.
   people.forEach(([id, , total], k) => {
     const parts = 2 + (k % 3);
     for (let p = 0; p < parts; p++)
-      add(day(shift('2026-11', -((p * 2 + k) % 6)), 5 + ((k * 3 + p * 7) % 20)), id, total / parts);
+      add(
+        day(shift('2026-11', -((p * 2 + k) % 6)), 5 + ((k * 3 + p * 7) % 20)),
+        id,
+        Math.round(total / parts),
+      );
   });
   for (const m of ['2026-10', '2026-11', '2026-12']) {
     for (const d of [3, 17, 24]) {
-      for (const [who, much] of [['tea', 20], ['auto', 80], ['fruit', 120], ['paan', 45]] as const)
+      for (const [who, much] of [
+        ['tea', 20],
+        ['auto', 80],
+        ['fruit', 120],
+        ['paan', 45],
+      ] as const)
         add(day(m, d), who, much);
     }
-    for (const [who, much] of [['tea', 30], ['auto', 110]] as const) add(day(m, 17), who, much);
+    for (const [who, much] of [
+      ['tea', 30],
+      ['auto', 110],
+    ] as const)
+      add(day(m, 17), who, much);
   }
   const noted = txs.find((t) => t.payee === 'cedar' && monthOf(t.date) === '2026-10');
   if (noted) noted.note = 'Headphones for Dad';
@@ -252,23 +285,35 @@ function seed(options: FakeMoneyOptions): State {
   ];
   const stops = [
     stop('st-pass', 'password', 'A statement needs a password', 'Harbour-Card-Dec.pdf'),
-    stop('st-acct', 'account', 'A statement is about a new account', 'Quayside-Nov.pdf, 1 to 30 November', {
-      accounts: [{ id: 'quay', name: 'Quayside Card', kind: 'card', ending: '4417' }],
-      transactions: 14,
-      sample,
-    }),
-    stop('st-figs', 'figures', 'A statement does not add up', 'Northway-Nov.pdf, 1 to 30 November', {
-      checks: [
-        {
-          name: 'Money out',
-          printed: 4218000,
-          read: 4093000,
-          text: 'What the statement says left the account is more than its payments come to.',
-        },
-      ],
-      transactions: 31,
-      sample,
-    }),
+    stop(
+      'st-acct',
+      'account',
+      'A statement is about a new account',
+      'Quayside-Nov.pdf, 1 to 30 November',
+      {
+        accounts: [{ id: 'quay', name: 'Quayside Card', kind: 'card', ending: '4417' }],
+        transactions: 14,
+        sample,
+      },
+    ),
+    stop(
+      'st-figs',
+      'figures',
+      'A statement does not add up',
+      'Northway-Nov.pdf, 1 to 30 November',
+      {
+        checks: [
+          {
+            name: 'Money out',
+            printed: 4218000,
+            read: 4093000,
+            text: 'What the statement says left the account is more than its payments come to.',
+          },
+        ],
+        transactions: 31,
+        sample,
+      },
+    ),
   ].filter((s) => (options.stops ?? ['password', 'account', 'figures']).includes(s.row.kind));
 
   const statements: MoneyStatement[] = [];
@@ -297,7 +342,9 @@ function seed(options: FakeMoneyOptions): State {
     accounts: empty ? [] : ACCOUNTS(),
     stops: empty ? [] : stops,
     statements: empty ? [] : statements,
-    passwords: empty ? [] : [{ id: 'pw1', name: 'Harbour statements', opened: 'Harbour-Bank-Nov-2026.pdf' }],
+    passwords: empty
+      ? []
+      : [{ id: 'pw1', name: 'Harbour statements', opened: 'Harbour-Bank-Nov-2026.pdf' }],
     failed: options.failed ?? [],
     reading: { now: options.reading?.now ?? null, waiting: options.reading?.waiting ?? 0, done: 0 },
     reader: options.reader ?? { state: 'ready', reason: null },
@@ -321,11 +368,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const nameOfAccount = (id: string) => state.accounts.find((a) => a.id === id)!.name;
   const faceOf = (t: Tx): MoneyFace => {
     const p = payeeOf(t);
-    return p ? { id: p.id, name: p.name, kind: p.kind } : { id: null, name: t.name ?? 'Transfer', kind: 'bank' };
+    return p
+      ? { id: p.id, name: p.name, kind: p.kind }
+      : { id: null, name: t.name ?? 'Transfer', kind: 'bank' };
   };
-  const small = (t: Tx) => t.way === 'out' && t.amount <= 20000 && !!t.payee && !payeeOf(t)!.category && !t.only;
-  const newest = (a: Tx, b: Tx) => (a.date === b.date ? Number(b.id.slice(1)) - Number(a.id.slice(1)) : b.date < a.date ? -1 : 1);
-  const monthlyIds = () => ['rent', 'emi', 'amma', 'sip', 'power', 'fibre', 'metro'].filter((id) => state.txs.some((t) => t.payee === id));
+  const small = (t: Tx) =>
+    t.way === 'out' && t.amount <= 20000 && !!t.payee && !payeeOf(t)!.category && !t.only;
+  const newest = (a: Tx, b: Tx) =>
+    a.date === b.date ? Number(b.id.slice(1)) - Number(a.id.slice(1)) : b.date < a.date ? -1 : 1;
+  const monthlyIds = () =>
+    ['rent', 'emi', 'amma', 'sip', 'power', 'fibre', 'metro'].filter((id) =>
+      state.txs.some((t) => t.payee === id),
+    );
   const row = (t: Tx): MoneyRow => ({
     id: t.id,
     date: t.date,
@@ -343,9 +397,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   const stateOf = (month: string): MoneyMonthState =>
     !inMonth(month).length ? 'none' : month >= NOW ? 'partly' : 'open';
   /** Net of refunds. */
-  const net = (list: Tx[]) => sum(list.filter((t) => t.way === 'out')) - sum(list.filter((t) => t.way === 'refund'));
-  const inCategory = (month: string, id: string) => inMonth(month).filter((t) => categoryOf(t) === id);
-  const spent = (month: string) => state.categories.filter((c) => c.counts).reduce((n, c) => n + net(inCategory(month, c.id)), 0);
+  const net = (list: Tx[]) =>
+    sum(list.filter((t) => t.way === 'out')) - sum(list.filter((t) => t.way === 'refund'));
+  const inCategory = (month: string, id: string) =>
+    inMonth(month).filter((t) => categoryOf(t) === id);
+  const spent = (month: string) =>
+    state.categories.filter((c) => c.counts).reduce((n, c) => n + net(inCategory(month, c.id)), 0);
   const moneyIn = (month: string) => sum(inMonth(month).filter((t) => t.way === 'in'));
   const openBefore = (month: string) => {
     const list: string[] = [];
@@ -355,9 +412,15 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   };
   const usualOf = (month: string, of: (m: string) => number) => {
     const before = openBefore(month);
-    return before.length < 3 ? null : Math.round(before.reduce((n, m) => n + of(m), 0) / before.length);
+    return before.length < 3
+      ? null
+      : Math.round(before.reduce((n, m) => n + of(m), 0) / before.length / 100) * 100;
   };
-  const column = (month: string, amount: number): MoneyColumn => ({ month, amount, state: stateOf(month) });
+  const column = (month: string, amount: number): MoneyColumn => ({
+    month,
+    amount,
+    state: stateOf(month),
+  });
 
   function monthView(month: string, until: string): MoneyMonth {
     const open = stateOf(month) === 'open';
@@ -382,7 +445,9 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     let sentence = 'A usual month shows after three months of statements.';
     if (!open) sentence = 'So far this month. Not compared until it is all in.';
     else if (change !== null) {
-      const top = [...categories].sort((a, b) => ((b.change ?? 0) - (a.change ?? 0)) * Math.sign(change))[0];
+      const top = [...categories].sort(
+        (a, b) => ((b.change ?? 0) - (a.change ?? 0)) * Math.sign(change),
+      )[0];
       const name = state.categories.find((c) => c.id === top?.category)?.name;
       sentence =
         Math.abs(change) < 10000
@@ -408,7 +473,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         .slice(0, 5)
         .map(row),
       monthly: monthly
-        .map((r) => ({ face: r.face, category: r.category, amount: r.amount, seen: inMonth(month).some((t) => t.payee === r.face.id) }))
+        .map((r) => ({
+          face: r.face,
+          category: r.category,
+          amount: r.amount,
+          seen: inMonth(month).some((t) => t.payee === r.face.id),
+        }))
         .sort((a, b) => Number(b.seen) - Number(a.seen) || b.amount - a.amount)
         .slice(0, 5),
       monthlyOf: monthly.length,
@@ -455,7 +525,14 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       .filter((p) => !p.category && p.id !== 'salary')
       .map((p) => {
         const list = state.txs
-          .filter((t) => t.payee === p.id && t.way === 'out' && !t.only && monthOf(t.date) >= from && monthOf(t.date) <= latestOpen())
+          .filter(
+            (t) =>
+              t.payee === p.id &&
+              t.way === 'out' &&
+              !t.only &&
+              monthOf(t.date) >= from &&
+              monthOf(t.date) <= latestOpen(),
+          )
           .sort(newest);
         return { p, list, total: sum(list) };
       })
@@ -496,7 +573,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       earlier: !empty && months.at(-1)! < columns[0]!.month ? shift(until, -12) : null,
       later: until < NOW ? shift(until, 12) : null,
       months,
-      who: { count: who.length, total: who.reduce((n, x) => n + x.total, 0), faces: who.slice(0, 4).map((x) => faceOf(x.list[0]!)) },
+      who: {
+        count: who.length,
+        total: who.reduce((n, x) => n + x.total, 0),
+        faces: who.slice(0, 4).map((x) => faceOf(x.list[0]!)),
+      },
     };
   }
 
@@ -524,7 +605,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     for (; start < dates.length && taken < size; start++) {
       const list = found.filter((t) => t.date === dates[start]);
       taken += list.length;
-      days.push({ date: dates[start]!, out: net(list), moneyIn: sum(list.filter((t) => t.way === 'in')), rows: list.map(row) });
+      days.push({
+        date: dates[start]!,
+        out: net(list),
+        moneyIn: sum(list.filter((t) => t.way === 'in')),
+        rows: list.map(row),
+      });
     }
     return {
       count: found.length,
@@ -543,14 +629,24 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const monthly = monthlyRows(latestOpen()).find((r) => r.face.id === id);
     return {
       face: { id: p.id, name: p.name, kind: p.kind },
-      was: p.name.toUpperCase() === p.printed || p.printed.startsWith(p.name.toUpperCase()) ? null : p.printed,
+      was:
+        p.name.toUpperCase() === p.printed || p.printed.startsWith(p.name.toUpperCase())
+          ? null
+          : p.printed,
       category: p.category ?? 'unsorted',
       placed: !!p.category,
       paid: net(list),
       received: sum(list.filter((t) => t.way === 'in')),
       payments: list.length,
       monthly: monthly ? `Every month, ${monthly.day.toLowerCase()}` : null,
-      columns: span(NOW).map((m) => column(m, out.length ? net(list.filter((t) => monthOf(t.date) === m)) : sum(list.filter((t) => monthOf(t.date) === m)))),
+      columns: span(NOW).map((m) =>
+        column(
+          m,
+          out.length
+            ? net(list.filter((t) => monthOf(t.date) === m))
+            : sum(list.filter((t) => monthOf(t.date) === m)),
+        ),
+      ),
       latest: list.slice(0, 30).map(row),
     };
   }
@@ -568,7 +664,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       account: `${a.name}, ending ${a.ending}`,
       time: t.time,
       note: t.note,
-      printed: [{ from: state.statements.find((s) => s.id === t.statement)?.file ?? 'Harbour-Bank.pdf', text: t.printed }],
+      printed: [
+        {
+          from: state.statements.find((s) => s.id === t.statement)?.file ?? 'Harbour-Bank.pdf',
+          text: t.printed,
+        },
+      ],
       transfer: t.way === 'transfer' ? 'To Harbour Card' : null,
       canUnlink: t.way === 'transfer',
       onlyThis: !!t.only,
@@ -650,7 +751,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   }
   const quiet = (): Done => ({ message: '', token: '' });
   const nameOf = (id: string) => state.categories.find((c) => c.id === id)?.name ?? 'Not sorted';
-  const taken = (id: string, name: string) => state.categories.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase());
+  const taken = (id: string, name: string) =>
+    state.categories.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase());
   const plural = (n: number) => `${n} ${n === 1 ? 'payment' : 'payments'}`;
 
   /** A held statement is counted or dropped. */
@@ -663,11 +765,23 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     });
   }
 
-  function addFile(input: { upload: string; name: string; part: number; parts: number; data: string }): Done {
+  function addFile(input: {
+    upload: string;
+    name: string;
+    part: number;
+    parts: number;
+    data: string;
+  }): Done {
     if (input.data.length > 700_000) throw invalid('That part is too large.');
-    if (state.statements.some((s) => s.file === input.name) || state.queue.includes(input.name) || state.reading.now === input.name) {
+    if (
+      state.statements.some((s) => s.file === input.name) ||
+      state.queue.includes(input.name) ||
+      state.reading.now === input.name
+    ) {
       const on = state.statements.find((s) => s.file === input.name)?.on ?? TODAY;
-      throw invalid(`You already added this file, on ${Number(on.slice(8))} ${NAMES[Number(on.slice(5, 7)) - 1]}.`);
+      throw invalid(
+        `You already added this file, on ${Number(on.slice(8))} ${NAMES[Number(on.slice(5, 7)) - 1]}.`,
+      );
     }
     const held = uploads.get(input.upload) ?? { name: input.name, parts: [] };
     held.parts[input.part] = input.data;
@@ -687,10 +801,20 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     finishReading() {
       const name = state.reading.now;
       if (!name) return;
-      if (/not/i.test(name)) state.failed.push({ id: `f${++extra}`, file: name, reason: 'This is not a statement.' });
+      if (/not/i.test(name))
+        state.failed.push({ id: `f${++extra}`, file: name, reason: 'This is not a statement.' });
       else {
         state.reading.done++;
-        state.statements.unshift({ id: `s-new-${++extra}`, file: name, about: 'Harbour Bank', from: day(NOW, 1), to: day(NOW, 24), transactions: 3, added: 3, on: TODAY });
+        state.statements.unshift({
+          id: `s-new-${++extra}`,
+          file: name,
+          about: 'Harbour Bank',
+          from: day(NOW, 1),
+          to: day(NOW, 24),
+          transactions: 3,
+          added: 3,
+          on: TODAY,
+        });
       }
       state.reading.now = state.queue.shift() ?? null;
       state.reading.waiting = state.queue.length;
@@ -733,14 +857,20 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           if (p.password !== 'open sesame') throw invalid('That password did not open it.');
           return change(() => {
             state.stops = state.stops.filter((s) => s.row.id !== p.id);
-            if (p.keep) state.passwords.push({ id: `pw${++extra}`, name: 'Harbour-Card-Dec.pdf', opened: 'Harbour-Card-Dec.pdf' });
+            if (p.keep)
+              state.passwords.push({
+                id: `pw${++extra}`,
+                name: 'Harbour-Card-Dec.pdf',
+                opened: 'Harbour-Card-Dec.pdf',
+              });
             return 'Statement opened.';
           });
         }
         case 'accept_account':
           return change(() => {
             for (const a of p.accounts)
-              if (!a.same) state.accounts.push({ id: a.id, name: a.name, kind: a.kind, ending: '4417' });
+              if (!a.same)
+                state.accounts.push({ id: a.id, name: a.name, kind: a.kind, ending: '4417' });
             state.stops = state.stops.filter((s) => s.row.id !== p.id);
             return `${p.accounts[0].name} added.`;
           });
@@ -839,7 +969,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     },
     figure() {
       const month = latestOpen();
-      if (!state.txs.length) return { value: '₹0', unit: 'spent', detail: 'No statements yet', bar: null, link: null };
+      if (!state.txs.length)
+        return { value: '₹0', unit: 'spent', detail: 'No statements yet', bar: null, link: null };
       const view = monthView(month, NOW);
       const top = view.categories.slice(0, 4);
       return {

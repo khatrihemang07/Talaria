@@ -1,6 +1,6 @@
 /** A stopped statement as an item: what it says and what can be done about it. */
 import type { Action, Drafts, ItemContext, ItemRead, ItemView } from '../../lib/modules/types';
-import { act, type MoneyData, stopId } from './adapter';
+import { act, type MoneyData } from './adapter';
 import StopBody from './StopBody.svelte';
 import type { MoneyStop } from './types';
 
@@ -46,7 +46,12 @@ function actions(stop: MoneyStop, drafts: Drafts): Action[] {
     ];
   }
   return [
-    { label: 'Count it anyway', main: true, act: () => act('count_anyway', { id }) },
+    {
+      label: 'Count it anyway',
+      style: 'primary',
+      main: true,
+      act: () => act('count_anyway', { id }),
+    },
     out,
   ];
 }
@@ -56,8 +61,7 @@ export function stopItem(data: MoneyData, id: string, context: ItemContext): Ite
   const stop = got.state === 'missing' ? undefined : got.value;
   const row = stop?.row ?? data.overview?.stops.find((s) => s.id === id);
   const names = ['password', 'keep'];
-  for (const a of stop?.accounts ?? [])
-    names.push(`name:${a.id}`, `kind:${a.id}`, `same:${a.id}`);
+  for (const a of stop?.accounts ?? []) names.push(`name:${a.id}`, `kind:${a.id}`, `same:${a.id}`);
   return {
     title: row?.title ?? 'A statement',
     meta: row?.detail ?? '',

@@ -1,12 +1,6 @@
 /** The one place that knows Transactions' query and action names and the shape of their results. */
 import type { Query } from '../query';
-import type {
-  MoneyActs,
-  MoneyList,
-  MoneyMonthly,
-  MoneyOverview,
-  MoneyQueries,
-} from './types';
+import type { MoneyActs, MoneyList, MoneyMonthly, MoneyOverview, MoneyQueries } from './types';
 import { listInput, overviewInput, type View, viewOf } from './view';
 
 export type MoneyData = {

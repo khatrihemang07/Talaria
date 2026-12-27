@@ -41,7 +41,7 @@ function payee(id: string, context: ItemContext): ItemView {
   };
 }
 
-function transaction(data: MoneyData, context: ItemContext): ItemView {
+function transaction(context: ItemContext): ItemView {
   const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyTransaction>;
   const t = got.state === 'missing' ? undefined : got.value;
   const name = t?.row.face.name ?? 'Payment';
@@ -123,7 +123,7 @@ export const money = defineModule<MoneyData>({
     if (id.startsWith('new:')) return null;
     if (id.startsWith('stop:')) return stopItem(data, after(id), context);
     if (id.startsWith('payee:')) return payee(after(id), context);
-    return transaction(data, context);
+    return transaction(context);
   },
   entries(data) {
     const stops = (data.overview?.stops ?? []).map((s) => ({

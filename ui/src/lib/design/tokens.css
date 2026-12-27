@@ -226,3 +226,13 @@
   --k4: #1f251f;
   --sun: #d8d4c2;
 }
+
+/* A person's initials in Transactions: the hue is theirs, the rest is the theme's. */
+.tx-face.person {
+  background: hsl(var(--h) 52% 89%);
+  color: hsl(var(--h) 55% 27%);
+}
+:root[data-theme="dark"] .tx-face.person {
+  background: hsl(var(--h) 30% 26%);
+  color: hsl(var(--h) 60% 84%);
+}

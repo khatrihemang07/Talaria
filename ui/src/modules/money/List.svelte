@@ -185,8 +185,8 @@
         {/if}
         {#each list.days as day (day.date)}
           <h3 class="tx-day">
-            <span>{dayName(day.date, !view.tmonth && view.tmonth === '')}</span>
-            {#if day.out}<span>{rupees(day.out)}</span>{:else if day.moneyIn}<span class="in">+{rupees(day.moneyIn)}</span>{/if}
+            <span>{dayName(day.date, !!view.search || view.tmonth === '')}</span>
+            {#if day.out > 0}<span>{rupees(day.out)}</span>{:else if day.out < 0}<span class="in">+{rupees(-day.out)}</span>{:else if day.moneyIn}<span class="in">+{rupees(day.moneyIn)}</span>{/if}
           </h3>
           <div class="list">
             {#each entries(day) as entry ('row' in entry ? entry.row.id : 'fold')}

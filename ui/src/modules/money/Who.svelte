@@ -65,7 +65,7 @@
       <button type="button" class="btn primary" data-first onclick={() => host.close()}>Done</button>
     </div>
   {:else}
-    <div class="head">
+    <div class="who-head">
       <Face face={next.face} {categories} size="xl" />
       <h2>{next.face.name}</h2>
       <p class="sub">{rupees(next.total)} in {plural(next.payments, 'payment')} since {monthName(next.since)}</p>

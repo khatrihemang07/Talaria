@@ -11,11 +11,15 @@ type App = Awaited<ReturnType<typeof renderApp>>;
 async function open(options: FakeOptions = {}, width = 1440): Promise<App> {
   const app = await renderApp({ modules: ['money'], money: {}, ...options }, width);
   await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
-  await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Transactions' })).toBeTruthy());
+  await waitFor(() =>
+    expect(screen.getByRole('radiogroup', { name: 'Transactions' })).toBeTruthy(),
+  );
   return app;
 }
 const place = async (app: App, name: string) =>
-  app.user.click(within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', { name }));
+  app.user.click(
+    within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', { name }),
+  );
 const region = (name: string | RegExp) => screen.getByRole('region', { name });
 const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ') ?? '';
 const acts = (app: App, name: string) =>
@@ -54,17 +58,23 @@ describe('Overview', () => {
     await waitFor(() => expect(region('Spent in October')).toBeTruthy());
     await app.user.click(screen.getByRole('button', { name: 'Year before' }));
     await waitFor(() =>
-      expect(within(chart()).getByRole('button', { name: 'January 2025, no statements' })).toBeTruthy(),
+      expect(
+        within(chart()).getByRole('button', { name: 'January 2025, no statements' }),
+      ).toBeTruthy(),
     );
     await app.user.click(screen.getByRole('button', { name: 'Year after' }));
     await waitFor(() =>
-      expect(within(chart()).getByRole('button', { name: /^December 2026.*partly in/ })).toBeTruthy(),
+      expect(
+        within(chart()).getByRole('button', { name: /^December 2026.*partly in/ }),
+      ).toBeTruthy(),
     );
   });
 
   it('opens the list of what a category holds', async () => {
     const app = await open();
-    await app.user.click(within(region('Where it went')).getByRole('button', { name: /Groceries/ }));
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
     await waitFor(() => expect(region('Transactions')).toBeTruthy());
     expect(screen.getByRole('button', { name: 'Remove filter Groceries' })).toBeTruthy();
     expect(region('Transactions').querySelector('[data-key]')?.textContent).toContain('Market');
@@ -87,14 +97,20 @@ describe('Who is this?', () => {
     const app = await open();
     expect(screen.getByText('8 names to place')).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'Who is this?' }));
-    await waitFor(() => expect(within(who()).getByRole('heading', { name: 'Suresh Pillai' })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Suresh Pillai' })).toBeTruthy(),
+    );
     expect(text(who())).toContain('8 names left');
     expect(text(who())).toContain('advance for the kitchen shelves');
     await app.user.click(within(who()).getByRole('button', { name: 'Home and bills' }));
-    await waitFor(() => expect(within(who()).getByRole('heading', { name: 'Kavya Iyer' })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Kavya Iyer' })).toBeTruthy(),
+    );
     expect(acts(app, 'place')).toEqual([{ id: 'suresh', category: 'home' }]);
     await undo(app);
-    await waitFor(() => expect(within(who()).getByRole('heading', { name: 'Suresh Pillai' })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Suresh Pillai' })).toBeTruthy(),
+    );
   });
 
   it('skips a name, and offers every category behind Something else', async () => {
@@ -102,7 +118,9 @@ describe('Who is this?', () => {
     await app.user.click(screen.getByRole('button', { name: 'Who is this?' }));
     await waitFor(() => expect(within(who()).getByRole('button', { name: 'Skip' })).toBeTruthy());
     await app.user.click(within(who()).getByRole('button', { name: 'Skip' }));
-    await waitFor(() => expect(within(who()).getByRole('heading', { name: 'Kavya Iyer' })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Kavya Iyer' })).toBeTruthy(),
+    );
     expect(within(who()).queryByRole('button', { name: 'Loans' })).toBeNull();
     await app.user.click(within(who()).getByRole('button', { name: 'Something else' }));
     expect(within(who()).getByRole('button', { name: 'Loans' })).toBeTruthy();
@@ -158,7 +176,9 @@ describe('Transactions', () => {
     const app = await open();
     await app.user.keyboard('/');
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search all transactions' })),
+      expect(document.activeElement).toBe(
+        screen.getByRole('searchbox', { name: 'Search all transactions' }),
+      ),
     );
   });
 
@@ -171,7 +191,9 @@ describe('Transactions', () => {
     await app.user.click(screen.getByRole('button', { name: 'Remove filter Money in' }));
     await app.user.click(screen.getByRole('button', { name: 'Account' }));
     await app.user.click(within(dialog('Account')).getByRole('button', { name: 'Harbour Card' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove filter Harbour Card' })).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove filter Harbour Card' })).toBeTruthy(),
+    );
   });
 
   it('folds a day’s small payments into one row, which unfolds by keyboard', async () => {
@@ -179,7 +201,9 @@ describe('Transactions', () => {
     const fold = () => screen.getAllByRole('button', { name: /small payments/ })[0]!;
     expect(fold().getAttribute('aria-expanded')).toBe('false');
     expect(text(fold())).toMatch(/\d small payments ₹/);
-    expect(within(region('Transactions')).queryByRole('button', { name: /^Lakshmi Tea Stall/ })).toBeNull();
+    expect(
+      within(region('Transactions')).queryByRole('button', { name: /^Lakshmi Tea Stall/ }),
+    ).toBeNull();
     fold().focus();
     await app.user.keyboard('{Enter}');
     expect(fold().getAttribute('aria-expanded')).toBe('true');
@@ -196,7 +220,9 @@ describe('Transactions', () => {
     await app.user.click(within(picker()).getByRole('button', { name: 'Eating out' }));
     expect(within(picker()).getByRole('button', { name: /^All payments to/ })).toBeTruthy();
     await app.user.click(within(picker()).getByRole('button', { name: 'Only this one' }));
-    await waitFor(() => expect(within(pane()).getByRole('button', { name: /^Category: Eating out/ })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(pane()).getByRole('button', { name: /^Category: Eating out/ })).toBeTruthy(),
+    );
     expect(acts(app, 'categorise')[0]).toMatchObject({ category: 'eating', payee: false });
     expect(text(pane())).toContain('Chosen for this payment alone.');
     await undo(app);
@@ -205,13 +231,18 @@ describe('Transactions', () => {
 
   it('moves several ticked payments at once', async () => {
     const app = await list();
-    const boxes = () => within(region('Transactions')).getAllByRole('checkbox', { name: /^Select (Corner|Cafe|Citycab)/ });
+    const boxes = () =>
+      within(region('Transactions')).getAllByRole('checkbox', {
+        name: /^Select (Corner|Cafe|Citycab)/,
+      });
     await app.user.click(boxes()[0]!);
     await app.user.click(boxes()[1]!);
     const bar = screen.getByRole('toolbar', { name: 'Selected payments' });
     expect(text(bar)).toContain('2 selected');
     await app.user.click(within(bar).getByRole('button', { name: 'Category' }));
-    await app.user.click(within(dialog('Category for 2 payments')).getByRole('button', { name: 'Other' }));
+    await app.user.click(
+      within(dialog('Category for 2 payments')).getByRole('button', { name: 'Other' }),
+    );
     await waitFor(() => expect(acts(app, 'categorise')).toHaveLength(1));
     expect(acts(app, 'categorise')[0]).toMatchObject({ category: 'other', payee: false });
     expect((acts(app, 'categorise')[0]!.ids as string[]).length).toBe(2);
@@ -252,9 +283,14 @@ describe('Every month', () => {
     await waitFor(() => expect(region('What repeats')).toBeTruthy());
     expect(text(region('What repeats'))).toContain('Loans and investments');
     expect(text(region('What repeats'))).toContain('Goes out every month');
-    await app.user.click(within(region('What repeats')).getByRole('button', { name: /^Northway Loan/ }));
+    await app.user.click(
+      within(region('What repeats')).getByRole('button', { name: /^Northway Loan/ }),
+    );
     await waitFor(() => expect(text(region('Selected payee'))).toContain('Northway Loan'));
-    expect(within(region('What repeats')).getAllByRole('img', { name: /^Seen in \d+ months? of/ }).length).toBeGreaterThan(3);
+    expect(
+      within(region('What repeats')).getAllByRole('img', { name: /^Seen in \d+ months? of/ })
+        .length,
+    ).toBeGreaterThan(3);
   });
 });
 
@@ -262,7 +298,8 @@ describe('adding files', () => {
   const chooser = () => screen.getByLabelText('Statement files') as HTMLInputElement;
   const file = (name: string, size = 4) => new File([new Uint8Array(size)], name);
   // A chooser may be told to show every file.
-  const add = (_: App, ...files: File[]) => userEvent.setup({ applyAccept: false }).upload(chooser(), files);
+  const add = (_: App, ...files: File[]) =>
+    userEvent.setup({ applyAccept: false }).upload(chooser(), files);
 
   it('sends each in parts of at most 700,000 characters', async () => {
     const app = await open();
@@ -282,8 +319,15 @@ describe('adding files', () => {
 
   it('says plainly what it cannot take, until dismissed', async () => {
     const app = await open();
-    await add(app, file('Photo.png'), file('Huge.pdf', 21 * 1024 * 1024), file('Harbour-Bank-Nov-2026.pdf'));
-    await waitFor(() => expect(screen.getByText(/You already added this file, on 3 December/)).toBeTruthy());
+    await add(
+      app,
+      file('Photo.png'),
+      file('Huge.pdf', 21 * 1024 * 1024),
+      file('Harbour-Bank-Nov-2026.pdf'),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/You already added this file, on 3 December/)).toBeTruthy(),
+    );
     expect(screen.getByText('Not a statement file. Add a PDF, XLS, XLSX or CSV.')).toBeTruthy();
     expect(screen.getByText('Too large. A file can be up to 20 MB.')).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'Dismiss Photo.png' }));
@@ -291,7 +335,9 @@ describe('adding files', () => {
   });
 
   it('lists what could not be read, and leaves it out on Dismiss', async () => {
-    const app = await open({ money: { failed: [{ id: 'f1', file: 'Scan.pdf', reason: 'This is not a statement.' }] } });
+    const app = await open({
+      money: { failed: [{ id: 'f1', file: 'Scan.pdf', reason: 'This is not a statement.' }] },
+    });
     expect(screen.getByText('This is not a statement.')).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'Dismiss Scan.pdf' }));
     await waitFor(() => expect(screen.queryByText('Scan.pdf')).toBeNull());
@@ -313,7 +359,10 @@ describe('adding files', () => {
     await app.user.click(screen.getByRole('button', { name: 'Add statements' }));
     const form = dialog('Add statements');
     expect(within(form).getByRole('button', { name: 'Choose files' })).toBeTruthy();
-    await app.user.upload(within(form).getByLabelText('Statement files') as HTMLInputElement, file('Phone.pdf'));
+    await app.user.upload(
+      within(form).getByLabelText('Statement files') as HTMLInputElement,
+      file('Phone.pdf'),
+    );
     await waitFor(() => expect(acts(app, 'add_file')).toHaveLength(1));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -331,7 +380,9 @@ describe('a stopped statement', () => {
     await app.user.clear(within(item()).getByLabelText('Statement password'));
     await app.user.type(within(item()).getByLabelText('Statement password'), 'open sesame');
     await app.user.click(within(item()).getByRole('button', { name: 'Open statement' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^Enter password/ })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /^Enter password/ })).toBeNull(),
+    );
     expect(acts(app, 'password').at(-1)).toMatchObject({ keep: true });
   });
 
@@ -377,22 +428,35 @@ describe('the states', () => {
   });
 
   it('says the reader is being set up, or why it could not be, with Try again', async () => {
-    const app = await open({ money: { reader: { state: 'failed', reason: 'uv is not installed.' } } });
+    const app = await open({
+      money: { reader: { state: 'failed', reason: 'uv is not installed.' } },
+    });
     expect(screen.getByText('uv is not installed.')).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByText('Setting up the statement reader')).toBeTruthy());
   });
 
   it('keeps what was seen readable on a phone when the Mac is away, with changes off', async () => {
-    const app = await open({ device: { platform: 'android', name: 'Phone', role: 'companion', engineName: 'Sam’s Mac' } }, 390);
+    const app = await open(
+      {
+        device: { platform: 'android', name: 'Phone', role: 'companion', engineName: 'Sam’s Mac' },
+      },
+      390,
+    );
     await place(app, 'Transactions');
     await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
-    await app.user.click(within(region('Transactions')).getAllByRole('button', { name: /^Maple Residency/ })[0]!);
+    await app.user.click(
+      within(region('Transactions')).getAllByRole('button', { name: /^Maple Residency/ })[0]!,
+    );
     const item = () => dialog('Maple Residency');
-    await waitFor(() => expect(within(item()).getByRole('button', { name: /^Category:/ })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: /^Category:/ })).toBeTruthy(),
+    );
     app.engine.stop();
     await waitFor(() =>
-      expect((within(item()).getByRole('button', { name: /^Category:/ }) as HTMLButtonElement).disabled).toBe(true),
+      expect(
+        (within(item()).getByRole('button', { name: /^Category:/ }) as HTMLButtonElement).disabled,
+      ).toBe(true),
     );
     expect(text(item())).toContain('₹32,000.00');
   });
@@ -401,7 +465,9 @@ describe('the states', () => {
 describe('settings', () => {
   async function settings(part: RegExp) {
     const app = await open();
-    await app.user.click(screen.getByRole('button', { name: 'Accounts, statements and categories' }));
+    await app.user.click(
+      screen.getByRole('button', { name: 'Accounts, statements and categories' }),
+    );
     const panel = () => dialog('Settings');
     await waitFor(() => expect(within(panel()).getByRole('button', { name: part })).toBeTruthy());
     await app.user.click(within(panel()).getByRole('button', { name: part }));
@@ -413,13 +479,22 @@ describe('settings', () => {
     const name = () => within(panel()).getByRole('textbox', { name: 'Name of Groceries' });
     await waitFor(() => expect(name()).toBeTruthy());
     await app.user.click(within(panel()).getByRole('switch', { name: 'Count Groceries as spent' }));
-    await waitFor(() => expect(acts(app, 'category_save')).toMatchObject([{ id: 'groceries', counts: false }]));
-    await app.user.click(within(panel()).getByRole('button', { name: 'Icon and colour of Groceries' }));
+    await waitFor(() =>
+      expect(acts(app, 'category_save')).toMatchObject([{ id: 'groceries', counts: false }]),
+    );
+    await app.user.click(
+      within(panel()).getByRole('button', { name: 'Icon and colour of Groceries' }),
+    );
     await app.user.click(within(panel()).getByRole('button', { name: 'Teal' }));
     await app.user.click(within(panel()).getByRole('button', { name: 'Remove category' }));
-    await app.user.selectOptions(within(panel()).getByRole('combobox', { name: 'Move its payees to' }), 'eating');
+    await app.user.selectOptions(
+      within(panel()).getByRole('combobox', { name: 'Move its payees to' }),
+      'eating',
+    );
     await app.user.click(within(panel()).getByRole('button', { name: 'Remove Groceries' }));
-    await waitFor(() => expect(acts(app, 'category_remove')).toEqual([{ id: 'groceries', to: 'eating' }]));
+    await waitFor(() =>
+      expect(acts(app, 'category_remove')).toEqual([{ id: 'groceries', to: 'eating' }]),
+    );
   });
 
   it('adds a category, and refuses a name that is taken', async () => {
@@ -430,15 +505,20 @@ describe('settings', () => {
     expect(text(panel())).toContain('That name is taken.');
     await app.user.clear(field());
     await app.user.type(field(), 'Pets{Enter}');
-    await waitFor(() => expect(within(panel()).getByRole('textbox', { name: 'Name of Pets' })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(panel()).getByRole('textbox', { name: 'Name of Pets' })).toBeTruthy(),
+    );
   });
 
   it('removes a statement once confirmed', async () => {
     const { app, panel } = await settings(/^Statements/);
-    const remove = () => within(panel()).getByRole('button', { name: 'Remove Harbour-Bank-Nov-2026.pdf' });
+    const remove = () =>
+      within(panel()).getByRole('button', { name: 'Remove Harbour-Bank-Nov-2026.pdf' });
     await waitFor(() => expect(remove()).toBeTruthy());
     await app.user.click(remove());
-    await app.user.click(within(dialog('Remove this statement?')).getByRole('button', { name: 'Remove' }));
+    await app.user.click(
+      within(dialog('Remove this statement?')).getByRole('button', { name: 'Remove' }),
+    );
     await waitFor(() => expect(acts(app, 'statement_remove')).toEqual([{ id: 's-bank-2026-11' }]));
   });
 
@@ -447,7 +527,9 @@ describe('settings', () => {
     await waitFor(() => expect(within(panel()).getByLabelText('What to call it')).toBeTruthy());
     await app.user.type(within(panel()).getByLabelText('What to call it'), 'Quay');
     await app.user.type(within(panel()).getByLabelText('Password'), 'secret{Enter}');
-    await waitFor(() => expect(within(panel()).getByRole('button', { name: 'Remove password Quay' })).toBeTruthy());
+    await waitFor(() =>
+      expect(within(panel()).getByRole('button', { name: 'Remove password Quay' })).toBeTruthy(),
+    );
     expect(text(panel())).not.toContain('secret');
   });
 });
@@ -457,7 +539,9 @@ describe('the command menu', () => {
     const app = await open();
     await app.user.keyboard('{Meta>}k{/Meta}');
     await app.user.type(screen.getByRole('combobox'), 'statement');
-    const options = within(dialog('Command menu')).getAllByRole('option').map((o) => o.textContent);
+    const options = within(dialog('Command menu'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
     expect(options.join()).toContain('Add statements');
     expect(options.join()).toContain('A statement needs a password');
   });
