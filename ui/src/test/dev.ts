@@ -40,6 +40,15 @@ const engine = fakeEngine({
   },
 });
 Object.assign(window, { engine });
+// ?zoom=2 stands for Android's largest system text, which multiplies every font size.
+const zoom = Number(asked.get('zoom'));
+if (zoom) {
+  const style = document.createElement('style');
+  const size = asked.get('size') === 'extra_large' ? 1.2 : 1;
+  style.textContent = `:root, :root[data-text], body.is-phone { --ts: ${zoom * size} !important }
+    body > div[style*="font-size:100px"], body > div[style*="font-size: 100px"] { font-size: ${100 * zoom}px !important }`;
+  document.head.append(style);
+}
 // ?slow answers as late as an engine at work might.
 if (asked.has('slow')) {
   const send = engine.transport.send.bind(engine.transport);

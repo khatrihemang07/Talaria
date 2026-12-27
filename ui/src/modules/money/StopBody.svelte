@@ -4,6 +4,7 @@
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
+  import Choose from './Choose.svelte';
   import { dayShort, plural, rupees } from './format';
   import { openStatement, stopKey } from './stops';
   import type { MoneyStop } from './types';
@@ -79,7 +80,7 @@
       <form class="tx-password" onsubmit={submit}>
         {#if stop.wrong}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
         <label for="stop-password">Statement password</label>
-        <input id="stop-password" bind:this={field} use:ready class="field" type="password" autocomplete="off" data-first readonly={trying} value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || stop.wrong || undefined} />
+        <input id="stop-password" bind:this={field} use:ready class="field" type="password" autocomplete="off" enterkeyhint="go" data-first readonly={trying} value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || stop.wrong || undefined} />
         {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
         <p class="sub" role="status">{#if trying}<span class="spin" aria-hidden="true"></span> Opening…{/if}</p>
         <label class="keep">
@@ -87,6 +88,8 @@
           <span>Keep it for later files</span>
         </label>
         <p class="sub">It stays in one file on your Mac that only you can read, and is never shown again.</p>
+        <!-- What the keyboard's Go presses. -->
+        <button type="submit" class="sr" tabindex="-1">Open statement with this password</button>
       </form>
     {:else if stop.row.kind === 'account'}
       <p>{plural(stop.transactions, 'payment')} in this file. Say whose they are.</p>
@@ -100,16 +103,9 @@
             <label for="stop-name-{account.id}">Name</label>
             <input id="stop-name-{account.id}" class="field" value={draft(`name:${account.id}`) ?? account.name} oninput={(e) => keep(`name:${account.id}`, e.currentTarget.value)} />
           {/if}
-          <label for="stop-kind-{account.id}">Kind</label>
-          <select id="stop-kind-{account.id}" class="field" value={kind} onchange={(e) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, e.currentTarget.value); }}>
-            {#each KINDS as [value, label] (value)}<option {value}>{label}</option>{/each}
-          </select>
+          <Choose id="stop-kind-{account.id}" label="Kind" value={kind} options={KINDS.map(([value, label]) => ({ value, label }))} host={host.screen} onchange={(v) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, v); }} />
           {#if here.length}
-            <label for="stop-same-{account.id}">It is this account</label>
-            <select id="stop-same-{account.id}" class="field" value={same} onchange={(e) => keep(`same:${account.id}`, e.currentTarget.value)}>
-              <option value="">No, it is new</option>
-              {#each here as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
-            </select>
+            <Choose id="stop-same-{account.id}" label="It is this account" value={same} options={[{ value: '', label: 'No, it is new' }, ...here.map((a) => ({ value: a.id, label: a.name }))]} host={host.screen} onchange={(v) => keep(`same:${account.id}`, v)} />
           {/if}
         </fieldset>
       {/each}

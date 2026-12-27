@@ -98,6 +98,21 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
+  /** The items this one was opened inside, for Back. */
+  #inside: Queue[] = [];
+
+  /** Back to the item this one was opened inside; false where there is none. */
+  #stepOut(): boolean {
+    const queue = this.#inside.pop();
+    if (!queue) return false;
+    this.queue = queue;
+    this.moved = true;
+    this.wantsMain = false;
+    this.problem = null;
+    void tick().then(focusDialog);
+    return true;
+  }
+
   /** The keys being stepped through, as they stand now. */
   #source: (() => string[]) | null = null;
   #extending = false;
@@ -151,6 +166,7 @@ export class ModalController {
       return;
     }
     this.queue = queue;
+    this.#inside = [];
     this.#source = given?.includes(key) ? source : null;
     this.problem = null;
     void tick().then(() => this.#extend());
@@ -162,7 +178,7 @@ export class ModalController {
     }
     void this.app.refresh();
     const layer = this.app.open({ kind: 'item' });
-    layer.stepBack = () => this.view()?.back?.() ?? false;
+    layer.stepBack = () => (this.view()?.back?.() ?? false) || this.#stepOut();
     const from = layer.back;
     layer.returnFocus = () => {
       const now = this.#last;
@@ -191,6 +207,7 @@ export class ModalController {
     const key = this.key;
     this.#last = key && this.queue ? { key, list: this.queue.list } : null;
     this.queue = null;
+    this.#inside = [];
     this.problem = null;
     this.turning = false;
     this.app.reads.clear();
@@ -260,12 +277,27 @@ export class ModalController {
     for (const [k, v] of spent) if (drafts.get(k) === undefined) drafts.set(k, v);
   }
 
+  /** A module's screen, as a body asks through it. */
+  #screen(module: string) {
+    const screen = screenHost(this.app, module);
+    // What is asked of a module that has gone is dropped: there is nobody to tell.
+    const { act, query } = screen;
+    screen.act = (name, input) =>
+      this.app.isOn(module) ? act(name, input) : Promise.resolve(false);
+    screen.query = (name, input) =>
+      this.app.isOn(module) ? query(name, input) : Promise.resolve(undefined);
+    return screen;
+  }
+
   /** A module's own questions and silent changes, for work that outlasts the item on screen. */
   #asking(module: string) {
     return {
-      query: (name: string, input: unknown) =>
-        this.app.client.call('module_query', { module, name, input }),
+      query: async (name: string, input: unknown) =>
+        this.app.isOn(module)
+          ? this.app.client.call('module_query', { module, name, input })
+          : undefined,
       act: async (name: string, input: unknown) => {
+        if (!this.app.isOn(module)) return;
         await this.app.quietly(module, name, input);
         await this.app.refresh();
       },
@@ -275,9 +307,17 @@ export class ModalController {
   /** What a body is given. One not in the dialog, such as a full page, says which item is its. */
   host(of: () => string | null = () => this.key): BodyHost {
     const controller = this;
+    // The module of the item on screen, kept for a save that comes after the item has gone.
+    let last = '';
+    const module = () => {
+      const key = of();
+      if (key) last = refOf(key).module;
+      return last;
+    };
+    module();
     return {
       get screen() {
-        return screenHost(controller.app, refOf(of() ?? '').module);
+        return controller.#screen(module());
       },
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
@@ -314,7 +354,7 @@ export class ModalController {
       get android() {
         return controller.app.device.platform === 'android';
       },
-      module: () => this.#asking(refOf(of() ?? '').module),
+      module: () => this.#asking(module()),
     };
   }
 
@@ -325,7 +365,13 @@ export class ModalController {
   async run(action: Action, key: string | null = this.key, view = this.view(key)) {
     if (action.again ? this.turning : this.busy || this.guarded) return;
     if (action.close) return this.close();
-    if (action.open) return this.open(action.open);
+    if (action.open) {
+      const from = action.within ? this.queue : null;
+      const trail = this.#inside;
+      this.open(action.open);
+      if (from && this.queue !== from) this.#inside = [...trail, from];
+      return;
+    }
     if (action.page) {
       action.run?.();
       return void this.app.openPage(action.page);

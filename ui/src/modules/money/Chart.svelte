@@ -3,6 +3,9 @@
   shown. Pressing a column opens its month.
 -->
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { useApp } from '../../shell/store.svelte';
+  import { chartPlace } from './chart-place';
   import { aboutRupees, monthFull, plural, rupees, shortMonth } from './format';
   import { lookOf } from './looks';
   import { tip, type Tip } from './tip';
@@ -50,23 +53,37 @@
 
   let scroller = $state<HTMLElement>();
   let room = $state(0);
+  const app = useApp();
+  /** Large words need wider columns, and leave no room for figures among them. */
+  const large = $derived(app.zoom >= 1.5);
+  const least = $derived(
+    Math.max(phone ? 48 : 28, Math.round((large ? 34 : 26) * app.zoom)),
+  );
   /** How many whole columns fit. With fewer than twelve the chart slides. */
-  const fit = $derived(room ? Math.max(1, Math.floor(room / (phone ? 48 : 28))) : 12);
+  const fit = $derived(room ? Math.max(1, Math.floor(room / least)) : 12);
   const slides = $derived(fit < 12);
   const wide = $derived(room ? room / Math.min(fit, 12) : 56);
-  // It opens on whole columns, with the month shown second from the right where there is one after.
+  /** What the chart was last placed for: another year, or other room. */
+  let placed = '';
   $effect(() => {
     if (!scroller || !slides) return;
     const at = columns.findIndex((c) => c.month === selected);
-    const first = Math.max(0, Math.min(12 - fit, (at < 0 ? 11 : at) + 2 - fit));
-    scroller.scrollLeft = first * wide;
+    const of = `${columns[0]?.month} ${fit}`;
+    const place = { fit, wide, month: at < 0 ? 11 : at };
+    const element = scroller;
+    // Once the columns have their width, or there would be nowhere to scroll to.
+    void tick().then(() => {
+      const fresh = of !== placed;
+      placed = of;
+      element.scrollLeft = chartPlace({ ...place, scrolled: element.scrollLeft, fresh });
+    });
   });
   const current = $derived(
     columns.find((c) => c.month === selected)?.month ?? [...columns].reverse().find((c) => c.state !== 'none')?.month,
   );
 </script>
 
-<div class="tx-chart" class:usual={usual !== null}>
+<div class="tx-chart" class:large>
   <div class="scroll" class:slides bind:this={scroller} bind:clientWidth={room}>
     <div class="cols" role="group" aria-label="Spent in each month, by category" style:grid-template-columns={slides ? `repeat(12, ${wide}px)` : null}>
       {#each columns as c (c.month)}
@@ -91,12 +108,13 @@
           {@attach tip(() => about(c))}
         >
           <span class="plot" aria-hidden="true">
+            {#if usual !== null}<span class="usual" style:bottom="{share(usual)}%"></span>{/if}
             <span class="stack" style:height="{share(c.spent)}%">
               {#each c.parts as p (p.category)}
                 <i style:flex-grow={p.amount} style:background={lookOf(categories, p.category).colour}></i>
               {/each}
             </span>
-            {#if on && c.spent}<span class="value" style:bottom="{share(c.spent)}%">{rupees(c.spent)}</span>{/if}
+            {#if on && c.spent && !large}<span class="value" style:bottom="{share(c.spent)}%">{rupees(c.spent)}</span>{/if}
           </span>
           <span class="m" aria-hidden="true">{shortMonth(c.month)}</span>
           <span class="part-note" aria-hidden="true">{c.state === 'partly' ? 'partly in' : ''}</span>
@@ -104,9 +122,15 @@
       {/each}
     </div>
   </div>
-  {#if usual !== null}
-    <div class="line" style:--at={share(usual) / 100}>
-      <span><span>Usual</span> <b>{aboutRupees(usual)}</b></span>
+  {#if usual !== null && !large}
+    <!-- A column of its own, built as the others are, so its words stand at the line's height. -->
+    <div class="side">
+      <span class="plot"><span class="word" style:bottom="{share(usual)}%"><span>Usual</span> <b>{aboutRupees(usual)}</b></span></span>
+      <span class="m" aria-hidden="true">&nbsp;</span>
+      <span class="part-note"></span>
     </div>
   {/if}
 </div>
+{#if usual !== null && large}
+  <p class="sub">Usual, the dashed line: {aboutRupees(usual)}</p>
+{/if}

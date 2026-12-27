@@ -435,6 +435,32 @@ body:not(.is-phone) .compactrow .tile {
     background: var(--hover);
   }
 }
+.minis button {
+  container-type: inline-size;
+}
+.minis .minibar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.minis .minibar i {
+  flex-basis: 0;
+  min-width: 2px;
+}
+/* A sentence only where the card has a line's room for it. */
+.minis .minidetail {
+  display: none;
+}
+@container (min-width: 240px) {
+  .minis .minidetail {
+    display: block;
+    white-space: normal;
+    margin-top: 4px;
+  }
+}
 .minis span {
   font-size: max(12px, calc(13.5px * var(--ts)));
   color: var(--text2);

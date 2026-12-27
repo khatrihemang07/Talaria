@@ -39,8 +39,12 @@ body:not(.is-phone) .head:has(.tx-tools) {
   background: var(--card);
   align-self: center;
 }
+.tx-places.seg {
+  flex-wrap: wrap;
+}
 .tx-places.seg button {
   padding: 0 16px;
+  white-space: nowrap;
 }
 .tx-places.seg button[aria-checked="true"] {
   background: var(--sel);
@@ -63,7 +67,7 @@ body:not(.is-phone) .head:has(.tx-tools) {
     margin: 6px 0 0;
   }
   .tx-places.seg button {
-    flex: 1;
+    flex: 1 0 auto;
     text-align: center;
   }
   .tx-tools .gear {
@@ -114,14 +118,16 @@ body.is-phone .tx-cut {
   color: var(--text2);
 }
 .tx-figure {
-  font-size: max(12px, calc(36px * var(--ts)));
+  font-size: max(12px, calc(min(12cqi / var(--ts), 36px) * var(--ts)));
+  white-space: nowrap;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
 }
 .tx-figure.small {
-  font-size: max(12px, calc(26px * var(--ts)));
+  font-size: max(12px, calc(min(10cqi / var(--ts), 26px) * var(--ts)));
+  white-space: normal;
 }
 .tx-tile {
   width: 30px;
@@ -534,14 +540,16 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 
 /* the main chart */
 .tx-chart {
-  position: relative;
+  display: flex;
   flex: 1 0 224px;
   margin-top: 8px;
   min-width: 0;
+  font-size: max(12px, calc(12.5px * var(--ts)));
 }
 .tx-chart .scroll {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1;
+  min-width: 0;
   overflow-x: hidden;
   overflow-y: hidden;
 }
@@ -556,24 +564,22 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-chart .scroll.slides .col {
   scroll-snap-align: start;
 }
-.tx-chart.usual .scroll {
-  right: 68px;
-}
 .tx-chart .cols {
+  position: absolute;
+  inset: 0;
   display: grid;
   grid-template-columns: repeat(12, minmax(28px, 1fr));
-  height: 100%;
-  /* Room for the words under the last column. */
   padding: 0 6px;
-  width: 100%;
 }
-.tx-chart .col {
+.tx-chart .col,
+.tx-chart .side {
   display: flex;
   flex-direction: column;
   min-width: 0;
   padding: 24px 0 0;
+}
+.tx-chart .col {
   border-radius: 10px;
-  font-size: max(12px, calc(12.5px * var(--ts)));
   color: var(--text2);
   font-weight: 550;
 }
@@ -590,9 +596,18 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 .tx-chart .plot {
   position: relative;
+  display: block;
   flex: 1;
   min-height: 0;
   border-bottom: 1px solid var(--line);
+}
+.tx-chart .usual {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed var(--text2);
+  z-index: 1;
+  pointer-events: none;
 }
 .tx-chart .stack {
   position: absolute;
@@ -645,50 +660,44 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
     0 0 3px var(--card);
   z-index: 2;
 }
+/* The words under a column, in em so that they grow without being cut. */
 .tx-chart .m,
 .tx-chart .part-note {
   display: block;
   text-align: center;
+  line-height: 1.25;
 }
 .tx-chart .m {
-  line-height: 16px;
-  height: 16px;
   margin-top: 2px;
 }
 /* "partly in" takes two lines where its column is narrow. */
 .tx-chart .part-note {
-  font-size: max(12px, calc(12px * var(--ts)));
-  line-height: 14px;
-  height: 28px;
+  height: 2.5em;
   font-weight: 450;
   color: var(--text2);
 }
-/* The plot is what is left of the chart after 24px above and 47px of labels below. */
-.tx-chart .line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(47px + var(--at) * (100% - 71px));
-  border-top: 1.5px dashed var(--text2);
-  pointer-events: none;
+.tx-chart .side {
+  flex: none;
 }
-.tx-chart .line > span {
+.tx-chart .side .plot {
+  min-width: 68px;
+  border: 0;
+}
+.tx-chart .side .word {
   position: absolute;
   right: 0;
-  top: -16px;
+  transform: translateY(50%);
   text-align: right;
   font-size: max(12px, calc(12px * var(--ts)));
-  line-height: 15px;
+  line-height: 1.25;
   color: var(--text2);
 }
-.tx-chart .line > span > span,
-.tx-chart .line b {
+.tx-chart .side .word > * {
   display: block;
   white-space: nowrap;
 }
-.tx-chart .line b {
+.tx-chart .side .word b {
   color: var(--text);
-  margin-top: 2px;
 }
 
 /* where it went */
@@ -818,7 +827,8 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 .tx-tile3 b {
   display: block;
-  font-size: max(12px, calc(20px * var(--ts)));
+  font-size: max(12px, calc(min(9cqi / var(--ts), 20px) * var(--ts)));
+  white-space: nowrap;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -831,7 +841,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   min-width: 0;
 }
 .tx-minis.labels {
-  height: 112px;
+  font-size: max(12px, calc(12px * var(--ts)));
+  grid-auto-columns: minmax(2em, 1fr);
+  height: calc(94px + 1.5em);
+  overflow-x: auto;
 }
 .tx-mini {
   display: flex;
@@ -868,11 +881,9 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   opacity: 0.6;
 }
 .tx-mini .m {
-  font-size: max(12px, calc(12px * var(--ts)));
   color: var(--text2);
   text-align: center;
-  line-height: 18px;
-  overflow: hidden;
+  line-height: 1.5;
 }
 .tx-mini.on .m {
   color: var(--text);
@@ -1258,8 +1269,24 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   margin-top: 40px;
 }
 
+/* Where the page scrolls, the bar stays in view at its foot, above a message. */
+.tx-split:not(.wide) .tx-selbar {
+  position: sticky;
+  left: auto;
+  transform: none;
+  bottom: calc(10px + var(--toast-h, 0px));
+  width: fit-content;
+  flex-wrap: wrap;
+  white-space: normal;
+  margin: 8px auto 0;
+}
+.tx-split:not(.wide).picking .lscroll {
+  padding-bottom: 0;
+}
+
 /* one payment or payee */
 .tx-detail {
+  container: detail / inline-size;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -1290,7 +1317,8 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   font-weight: 650;
 }
 .tx-dfig {
-  font-size: max(12px, calc(36px * var(--ts)));
+  font-size: max(12px, calc(min(12cqi / var(--ts), 36px) * var(--ts)));
+  white-space: nowrap;
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -1661,6 +1689,13 @@ body.is-phone .tx-detail section.tx-sec {
 .dialog.modal:has(.tx-failedbox) {
   width: min(520px, calc(100% - 32px));
 }
+.tx-choose {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  min-height: 48px;
+}
 .tx-stop,
 .tx-add {
   display: flex;
@@ -1899,7 +1934,7 @@ body.is-phone .head .tx-places.seg {
   margin: 0;
 }
 body.is-phone .tx-places.seg button {
-  flex: 1;
+  flex: 1 0 auto;
   text-align: center;
   justify-content: center;
   padding: 0 4px;
@@ -1959,9 +1994,6 @@ body.is-phone .tx-chart {
 }
 body.is-phone .tx-chart .cols {
   padding: 0;
-}
-body.is-phone .tx-minis.labels {
-  grid-auto-columns: minmax(24px, 1fr);
 }
 body.is-phone .tx-listpane.surface {
   display: block;
@@ -2068,13 +2100,6 @@ body.is-phone .tx-mrow {
   min-height: 66px;
   padding: 6px 12px;
 }
-body.is-phone .tx-selbar {
-  position: fixed;
-  bottom: calc(76px + env(safe-area-inset-bottom));
-}
-body.is-phone .picking {
-  padding-bottom: 80px;
-}
 body.is-phone .dialog.menu:has(.tx-picker, .tx-choices) {
   left: 0;
   right: 0;
@@ -2126,4 +2151,169 @@ body.is-phone .tx-who {
   .tx-chart .col:not(.on, [aria-disabled]):hover .stack {
     opacity: 0.86;
   }
+}
+
+/* Words so large that a line holds few of them: things stack, and pictures of faces go. */
+@container tx (max-width: 18em) {
+  .tx-strip {
+    flex-wrap: wrap;
+  }
+  .tx-strip .grow,
+  body.is-phone .tx-strip .grow {
+    flex: 1 0 100%;
+  }
+  .countline {
+    flex-wrap: wrap;
+  }
+  .faces,
+  .tx-row .tx-face,
+  .tx-mrow .tx-face,
+  .tx-line .tx-face {
+    display: none;
+  }
+  .tx-cat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tx-cat .tx-tile {
+    display: none;
+  }
+  .tx-cat .cn,
+  .tx-cat .ca,
+  .tx-cat .cd {
+    grid-area: auto;
+    grid-column: 1;
+    text-align: left;
+  }
+  .tx-where .total {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container list (max-width: 18em) {
+  body.is-phone .tx-row,
+  body.is-phone .tx-row.same,
+  .tx-row,
+  .tx-row.same {
+    grid-template-columns: minmax(0, 1fr);
+    padding-right: 12px;
+  }
+  body.is-phone .tx-row.boxed,
+  body.is-phone .tx-row.same.boxed,
+  .tx-row.boxed,
+  .tx-row.same.boxed {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .tx-row .cell,
+  body.is-phone .tx-row .cell {
+    display: none;
+  }
+  .tx-row .catname,
+  body.is-phone .tx-row .catname {
+    display: inline;
+  }
+  .tx-row > .tx-amt {
+    grid-column: -2;
+    text-align: left;
+    padding-bottom: 6px;
+  }
+  .tx-day {
+    flex-wrap: wrap;
+  }
+  .tx-fold {
+    flex-wrap: wrap;
+  }
+  .tx-mrow,
+  body.is-phone .tx-mrow {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .tx-mrow .ma {
+    text-align: left;
+    max-width: none;
+  }
+  .tx-mrow .tx-dots {
+    max-width: none;
+    height: 16px;
+    flex: none;
+  }
+}
+@container beside (max-width: 18em) {
+  .tx-tile3,
+  body.is-phone .tx-tile3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container detail (max-width: 18em) {
+  .tx-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.tx-pill.big {
+  white-space: normal;
+  text-align: left;
+}
+.tx-pill.big span {
+  overflow: visible;
+}
+
+/* A phone on its side: the header and the places in one low line, and a chart that fits. */
+@media (max-height: 500px) {
+  /* One line only where it holds at this text size; else the two of a narrow window. */
+  @container txhead (min-width: 35em) {
+    .head .tools:has(.tx-tools),
+    .head .tx-tools {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      gap: 4px;
+      justify-content: flex-end;
+    }
+    .head .tx-tools .tx-places.seg {
+      order: 0;
+      flex: 0 0 auto;
+      flex-wrap: nowrap;
+      margin: 0 auto 0 0;
+    }
+    .head .tx-tools .tx-places.seg button {
+      flex: none;
+      padding: 0 6px;
+    }
+    .head .tx-tools .gear {
+      margin-left: 0;
+    }
+    .head .tx-tools .ibtn.new span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+  body:not(.is-phone) .head:has(.tx-tools) {
+    column-gap: 8px;
+  }
+  .tx-main {
+    padding: 10px 16px 8px;
+  }
+  .tx-main .tx-figure {
+    font-size: max(12px, calc(26px * var(--ts)));
+  }
+  .tx-chart {
+    flex-basis: 150px;
+  }
+}
+
+/* Over a phone's page the button is round, to cover as little as it can. */
+body.is-phone:has(.tx) .fab {
+  width: 56px;
+  padding: 0;
+  justify-content: center;
+}
+body.is-phone:has(.tx) .fab span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

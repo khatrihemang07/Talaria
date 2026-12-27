@@ -5,6 +5,7 @@
   import Switch from '../../lib/design/Switch.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { SETTING } from '../../shell/setting-names';
+  import Choose from './Choose.svelte';
   import { plural } from './format';
   import { COLOURS, colourOf, ICON_NAMES } from './looks';
   import type { MoneyCategory, MoneyCategoryUse, MoneyIcon } from './types';
@@ -84,12 +85,7 @@
           </div>
           {#if removing === c.id}
             <div class="move">
-              <label for="tx-move-to">Move its payees to</label>
-              <select id="tx-move-to" class="field" bind:value={to}>
-                {#each categories.filter((x) => x.category.id !== c.id) as other (other.category.id)}
-                  <option value={other.category.id}>{other.category.name}</option>
-                {/each}
-              </select>
+              <Choose id="tx-move-to" label="Move its payees to" value={to} options={categories.filter((x) => x.category.id !== c.id).map((x) => ({ value: x.category.id, label: x.category.name }))} {host} onchange={(v) => (to = v)} />
               <button type="button" class="btn danger" disabled={host.off} onclick={() => remove(c.id)}>Remove {c.name}</button>
               <button type="button" class="btn" onclick={() => (removing = null)}>Cancel</button>
             </div>

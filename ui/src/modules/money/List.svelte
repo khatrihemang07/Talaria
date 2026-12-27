@@ -10,7 +10,6 @@
   import Filters from './Filters.svelte';
   import { dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { touchOnly } from '../../shell/settings-index';
   import { SELECTED, showPayee } from './go';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
@@ -20,9 +19,9 @@
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
   const app = useApp();
-  /** A finger has no hover, so ticking is a mode there. */
+  /** A finger has no hover, so ticking is a mode there: by the pointer, never by the width. */
   const touch = $derived(
-    touchOnly(app) || !!window.matchMedia?.('(pointer: coarse)').matches,
+    app.device.platform === 'android' || !!window.matchMedia?.('(pointer: coarse)').matches,
   );
   let selecting = $state(false);
   const data = $derived(host.data<MoneyData>());
@@ -85,6 +84,28 @@
     picked.filter((r) => r.way === way).reduce((sum, r) => sum + r.amount, 0);
   const check = (row: MoneyRow, on: boolean) => (on ? checked.add(row.id) : checked.delete(row.id));
 
+  // Back leaves selecting before it leaves the list.
+  $effect(() => {
+    if (selecting) return untrack(() => host.wayBack(done));
+  });
+
+  /** The next page is asked for as the end comes near. */
+  const next = $derived(list?.next ?? null);
+  const nearEnd = (after: string | null) => (node: Element) => {
+    if (!after || typeof IntersectionObserver === 'undefined') return;
+    let asked = false;
+    const watch = new IntersectionObserver(
+      (seen) => {
+        if (asked || host.off || !seen.some((s) => s.isIntersecting)) return;
+        asked = true;
+        host.showMore();
+      },
+      { rootMargin: '600px' },
+    );
+    watch.observe(node);
+    return () => watch.disconnect();
+  };
+
   let pane = $state<HTMLElement>();
   const select = (row: MoneyRow) => {
     if (wide) host.setDraft(SELECTED, row.id);
@@ -125,10 +146,9 @@
   function categorise(anchor: HTMLElement) {
     const title = `Category for ${plural(movable.length, 'payment')}`;
     const ids = movable.map((r) => r.id);
-    host.panel(
-      { kind: 'menu', label: title, width: 376, component: Picker, props: { title, ids } },
-      anchor,
-    );
+    // Once given, the ticking is over.
+    const props = { title, ids, after: done };
+    host.panel({ kind: 'menu', label: title, width: 376, component: Picker, props }, anchor);
   }
 
   async function go(row: MoneyRow) {
@@ -234,8 +254,8 @@
             {/each}
           </div>
         {/each}
-        {#if list.next}
-          <div class="more"><button type="button" class="btn" disabled={host.off} onclick={() => host.showMore()}>Show more</button></div>
+        {#if next}
+          <div class="more" {@attach nearEnd(next)}><button type="button" class="btn" disabled={host.off} onclick={() => host.showMore()}>Show more</button></div>
         {/if}
       {/if}
     </div>

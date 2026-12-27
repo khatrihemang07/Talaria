@@ -1,5 +1,6 @@
 <!-- Transactions: what waits, then Overview, Transactions or Every month. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
@@ -22,6 +23,13 @@
   /** Room for the list and one payment side by side. */
   const WIDE = 660;
   const wide = $derived(!host.phone && (width || window.innerWidth) >= WIDE);
+
+  // Back returns to where a press led from.
+  const from = $derived(view.from);
+  $effect(() => {
+    const place = from;
+    if (place) return untrack(() => host.wayBack(() => host.setView({ place, from: undefined })));
+  });
 
   // Reading and setting up move on by themselves.
   const busy = $derived(

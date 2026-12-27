@@ -8,7 +8,7 @@
 
   let { read, host }: { read: ItemRead<MoneyPayee>; host: BodyHost } = $props();
   const app = useApp();
-  const go = (row: MoneyRow) => host.run({ label: '', open: { module: 'money', id: row.id } });
+  const go = (row: MoneyRow) => host.run({ label: '', open: { module: 'money', id: row.id }, within: true });
 
   function all(id: string, name: string) {
     host.run({ label: '', close: true });
