@@ -76,6 +76,8 @@ export type FakeOptions = {
   quick?: boolean;
   /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
   past?: boolean;
+  /** Every module is turned off. */
+  off?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -157,6 +159,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let settings: CoreSettings = {
     theme: 'light',
+    textSize: 'standard',
     scene: 'day',
     sidebarWidth: 232,
     sidebarCollapsed: false,
@@ -195,6 +198,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const copies = new Map<string, Saved>();
   const copyKey = (method: string, params: unknown) =>
     `${method} ${JSON.stringify(params ?? null)}`;
+  if (options.off) for (const m of modules) m.status = { state: 'off' };
   const { failed } = options;
   if (failed)
     modules.find((m) => m.id === failed.id)!.status = { state: 'failed', reason: failed.reason };
@@ -205,11 +209,22 @@ export function fakeEngine(options: FakeOptions = {}) {
         key: 'signature',
         label: 'Signature',
         help: null,
-        group: null,
+        group: 'Writing',
         control: { type: 'text', default: 'Sam', multiline: false, placeholder: null },
       },
     ];
   }
+  mailInfo?.settings.unshift({
+    key: 'frequency',
+    label: 'Check for mail',
+    help: null,
+    group: null,
+    control: {
+      type: 'choice',
+      default: '5',
+      options: ['5', '15', '30', '60'].map((value) => ({ value, label: `Every ${value} minutes` })),
+    },
+  });
   const applyInfo = modules.find((m) => m.id === 'apply');
   if (applyInfo) {
     applyInfo.settings = [
@@ -241,7 +256,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     key: 'tone',
     label: 'Writing tone',
     help: null,
-    group: null,
+    group: 'Writing',
     control: {
       type: 'choice',
       default: 'neutral',
@@ -581,11 +596,13 @@ export function fakeEngine(options: FakeOptions = {}) {
     },
     async send(method, params) {
       calls.push({ method, params });
-      // This device's own theme is answered by the device itself.
+      // This device's own look is answered by the device itself.
       const own =
         device.role !== 'engine' &&
         method === 'settings_set' &&
-        Object.keys((params as { patch: object }).patch).join() === 'theme';
+        Object.keys((params as { patch: object }).patch).every(
+          (key) => key === 'theme' || key === 'textSize',
+        );
       if (down && !own) throw new TypeError('Failed to fetch');
       // Saying a mail was seen is no change the user waits for.
       const seen = (params as { name?: string } | null)?.name === 'opened';

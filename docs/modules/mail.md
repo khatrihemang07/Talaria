@@ -108,7 +108,9 @@ The Sandbox's invented mailbox always has two such mails just arrived: one with 
 
 ## Settings
 
-Google account (own panel), Check for mail, About you, Writing tone.
+On the Mail page: a Google account row saying how the account stands (Not connected; signed out and why; connecting; getting mail; behind and why; or connected and when last checked), Check now once connected, Check for mail, then a "Writing" group with About you and Writing tone.
+
+The row opens the Google account subpage: the steps and the client file, connecting and Cancel, how the account stands, disconnect with its confirmation, and the link that ends Talaria's permission at Google. "Connect Google account" and "Sign in again" in Mail open it directly.
 
 ## Activity
 

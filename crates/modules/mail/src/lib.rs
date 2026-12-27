@@ -115,6 +115,14 @@ fn setting(key: &str, label: &str, control: SettingControl) -> SettingDef {
     }
 }
 
+/// Settings that shape what is written by AI, shown together.
+fn writing(setting: SettingDef) -> SettingDef {
+    SettingDef {
+        group: Some("Writing".into()),
+        ..setting
+    }
+}
+
 impl Module for Mail {
     fn manifest(&self) -> Manifest {
         Manifest {
@@ -136,7 +144,7 @@ impl Module for Mail {
                         ]),
                     },
                 ),
-                setting(
+                writing(setting(
                     "about",
                     "About you",
                     SettingControl::Text {
@@ -146,8 +154,8 @@ impl Module for Mail {
                             "Who you are and how you write, for replies by AI".into(),
                         ),
                     },
-                ),
-                setting(
+                )),
+                writing(setting(
                     "tone",
                     "Writing tone",
                     SettingControl::Choice {
@@ -158,7 +166,7 @@ impl Module for Mail {
                             ("warm", "Warm"),
                         ]),
                     },
-                ),
+                )),
             ],
             contract: CONTRACT,
             undo_survives_restart: true,

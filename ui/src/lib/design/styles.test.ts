@@ -1,8 +1,9 @@
 /** Rules of the style sheets that a page without layout cannot show. */
 /// <reference types="node" />
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import jobBody from '../../modules/apply/JobBody.svelte?raw';
+import { TEXT_SIZES } from '../../shell/fit';
 
 // Vitest hands an imported style sheet over empty, so these are read from disk.
 const sheet = (name: string) => readFileSync(`src/lib/design/${name}.css`, 'utf8');
@@ -31,5 +32,42 @@ describe('the style sheets', () => {
   // At one level the order in the page decides, so a confirmation's scrim covers Settings.
   it('stack a scrim no lower than the dialog it may open over', () => {
     expect(layer(overlays, '.scrim')).toBeGreaterThanOrEqual(layer(overlays, '.dialog'));
+  });
+
+  it('scale every font size by the chosen text size, never under 12px', () => {
+    const sized =
+      /^(var\(--fs2?\)|inherit|max\((12px|var\(--(field|chrome)-min, \d+px\)), calc\(.*var\(--(ts|chrome-scale)(, 1)?\)\)\))$/;
+    const names = readdirSync('src/lib/design').filter((n) => n.endsWith('.css'));
+    const declared = names.flatMap((name) =>
+      [
+        ...readFileSync(`src/lib/design/${name}`, 'utf8').matchAll(
+          /(?<![\w-])(font-size|--fs2?): ([^;]+);/g,
+        ),
+      ].map((m) => ({ name, property: m[1], value: m[2]!.replace(/\s+/g, ' ') })),
+    );
+    expect(declared.length).toBeGreaterThan(80);
+    expect(declared.filter((d) => !sized.test(d.value))).toEqual([]);
+  });
+
+  it('draw the sizes the interface measures by', () => {
+    const tokens = sheet('tokens');
+    for (const [size, scale] of Object.entries(TEXT_SIZES)) {
+      const selector = size === 'standard' ? ':root' : `:root\\[data-text="${size}"\\]`;
+      expect(tokens).toMatch(new RegExp(`${selector} \\{[^}]*--ts: ${scale};`));
+    }
+  });
+
+  // Measured in em, so the columns give way as the words grow.
+  it("lay a figure's legend in one column when two no longer fit", () => {
+    expect(sheet('lists')).toMatch(
+      /\n\.legend \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\([^;]*[\d.]+em[^}]*font-size:/,
+    );
+    expect(sheet('lists')).toMatch(/\n\.legend div \{[^}]*flex-wrap: wrap/);
+  });
+
+  it('lay four choices out two by two where one row cannot hold them', () => {
+    expect(responsive).toMatch(
+      /@container \(max-width: \d+em\) \{[^@]*\.seg\.pairs \{[^}]*grid-template-columns: repeat\(2,/,
+    );
   });
 });

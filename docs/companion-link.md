@@ -19,7 +19,7 @@ pub fn dispatch(engine: &Engine, caller: &Caller, method: &str, params: Value) -
 - Every changing method (`module_act`, `undo`, `module_set_enabled`, `settings_set`, `module_setting_set`, `module_data_remove`, and the device methods that change something) first stores a `started` entry and then completes it. If it cannot be stored the change does not run (`Io`, "Talaria could not record this, so nothing was changed.").
 - States: `started`, `done`, `failed`. At launch any `started` entry becomes `unconfirmed`. A refusal by validation, not-found or prerequisite is **removed**, not kept: nothing happened.
 - `(device_id, request)` is unique. The same request number again: `done` returns the stored result without running; still running waits for it; `unconfirmed` returns `ErrorCode::Unconfirmed`, "Your Mac did not confirm this. Check before trying again."; a stored refusal is simply run again (nothing happened the first time). The stored result is what `dispatch` returned, kept for 7 days and then cleared from the entry.
-- Not recorded: reading, and layout-only shell settings (`sidebarWidth`, `sidebarCollapsed`, `figuresCollapsed`, `theme`). They are also not subject to "cannot store, does not run".
+- Not recorded: reading, and layout-only shell settings (`sidebarWidth`, `sidebarCollapsed`, `figuresCollapsed`, `theme`, `textSize`). They are also not subject to "cannot store, does not run".
 - `Change` gains `title: String`, `detail: String`, `item: Option<ItemRef>`: how Activity shows it. Never a message body, a setting's value or a secret. Settings read "Mail settings" / "Signature changed".
 - `ModuleContext::record(Note { kind, title, detail, item, failed })` for what a module does by itself. A failed note with the same module, kind and title as that module's newest entry updates its time and count instead of adding another.
 - `Engine::note(&Caller, Note)` for the link (devices paired, removed; browser access).
@@ -138,4 +138,4 @@ transport.pair?: { scan(): Promise<DeviceInfo>; code(address: string | null, cod
 
 Tauri commands behind it: `device`, `saved`, `pair_scan`, `pair_code`, `pair_leave`. Events `device-changed`, and `checking` while a lost answer is asked for again. In a browser: `/hello`, `/pair`, and `401` means `role: 'none'`.
 
-`theme` is this device's own: a companion never sends it to the Mac.
+`theme` and `textSize` are this device's own: a companion never sends them to the Mac.

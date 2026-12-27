@@ -9,10 +9,10 @@
   import AddDevice from './AddDevice.svelte';
   import Band from './Band.svelte';
   import CommandMenu from './CommandMenu.svelte';
-  import { chromeScale, textZoom } from './fit';
+  import { chromeScale, TEXT_SIZES, textZoom } from './fit';
   import Confirm from './Confirm.svelte';
   import { announceTheme, backHistory, trackKeyboard } from './host';
-  import { rememberTheme } from './theme';
+  import { rememberTextSize, rememberTheme } from './theme';
   import { onKey } from './keys';
   import Menu from './Menu.svelte';
   import Modal from './Modal.svelte';
@@ -78,6 +78,17 @@
     root.setAttribute('data-tod', app.light);
     rememberTheme(app.theme);
     announceTheme(app.theme);
+  });
+  // The Android app's fields may be smaller than a browser's, which zooms in on small ones.
+  $effect(() => {
+    document.documentElement.setAttribute('data-platform', app.device.platform);
+  });
+  $effect(() => {
+    if (app.loading || app.error) return;
+    const size = app.textSize;
+    document.documentElement.setAttribute('data-text', size);
+    rememberTextSize(size);
+    untrack(measureText);
   });
 
   /**
@@ -149,8 +160,12 @@
   }
 
   function measureText() {
-    app.zoom = textZoom();
-    document.documentElement.style.setProperty('--chrome-scale', String(chromeScale(app.zoom)));
+    const system = textZoom();
+    app.zoom = system * TEXT_SIZES[app.textSize];
+    const { style } = document.documentElement;
+    style.setProperty('--chrome-scale', String(chromeScale(app.zoom, system)));
+    // 12px on the screen, however the system scales it.
+    style.setProperty('--chrome-min', `${12 / system}px`);
   }
 
   function resized() {

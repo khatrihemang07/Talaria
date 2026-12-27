@@ -321,6 +321,7 @@ fn reading_and_layout_leave_no_entry() {
         json!({"sidebarWidth": 300}),
         json!({"sidebarCollapsed": true, "figuresCollapsed": true}),
         json!({"theme": "dark"}),
+        json!({"textSize": "large"}),
     ] {
         call(&engine, "settings_set", json!({"patch": patch}));
     }

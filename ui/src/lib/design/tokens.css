@@ -67,9 +67,20 @@
   --mask-73: rgba(0, 0, 0, 0.73);
   --mask-47: rgba(0, 0, 0, 0.47);
   --mask-21: rgba(0, 0, 0, 0.21);
-  --fs: 15px;
-  --fs2: 13.5px;
+  /* The chosen text size, which every font size is multiplied by and none goes under 12px. */
+  --ts: 1;
+  --fs: max(12px, calc(15px * var(--ts)));
+  --fs2: max(12px, calc(13.5px * var(--ts)));
   --ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+:root[data-text="small"] {
+  --ts: 0.93;
+}
+:root[data-text="large"] {
+  --ts: 1.1;
+}
+:root[data-text="extra_large"] {
+  --ts: 1.2;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;

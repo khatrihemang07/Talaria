@@ -5,13 +5,13 @@
   import type { SettingDef, SettingValue } from '../lib/client/bindings';
   import { ApiError } from '../lib/client/client';
   import { messageOf, useApp } from '../shell/store.svelte';
-  import { moduleRow, removeRow, SETTING } from '../shell/setting-names';
+  import { moduleRow, SETTING } from '../shell/setting-names';
   import { grow } from '../shell/grow';
   import { blocked, needsAi, prerequisiteLine } from './modules';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
-  let { id }: { id: string } = $props();
+  let { id, subpage = null }: { id: string; subpage?: string | null } = $props();
   const app = useApp();
   const saved = useSaved();
 
@@ -28,7 +28,7 @@
   let failed = $state('');
 
   $effect(() => {
-    if (!on) return;
+    if (!on || subpage) return;
     untrack(async () => {
       try {
         values = await app.client.call('module_settings_get', { id });
@@ -113,25 +113,9 @@
   });
 </script>
 
-{#if info}
-<div class="pagebody" bind:this={page}>
-  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
-  <div class="group">
-    <Row name={moduleRow(info.name)} help={info.description}>
-      {#snippet control()}
-        <Switch label="{info.name} module" checked={on} disabled={blocked(info) || app.offline} onchange={(v) => app.setEnabled(id, v)} />
-      {/snippet}
-    </Row>
-    <p class="sub">{prerequisiteLine(info)}</p>
-    {#if needsAi(info)}<div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>{/if}
-    {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
-  </div>
-  {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
-  {#if on && app.ui(id)?.settings}
-    {@const Own = app.ui(id)!.settings!}
-    <Own />
-  {/if}
-  {#if on && (values || app.offline)}
+<!-- The settings the engine describes, by group. -->
+{#snippet rest()}
+  {#if info && on && (values || app.offline)}
     {#each groups as [group, defs] (group)}
       <div class="group">
         {#if group}<h3>{group}</h3>{/if}
@@ -163,12 +147,29 @@
       </div>
     {/each}
   {/if}
-  <div class="group">
-    <Row name={removeRow(info.name)} help="Deletes what this module holds on the engine" quiet>
-      {#snippet control()}
-        <button type="button" class="btn danger" aria-label={removeRow(info.name)} disabled={off} onclick={() => app.removeData(id)}>Remove</button>
-      {/snippet}
-    </Row>
-  </div>
+{/snippet}
+
+{#if info}
+<div class="pagebody" bind:this={page}>
+  {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
+  {#if !subpage}
+    <div class="group">
+      <Row name={moduleRow(info.name)} help={info.description}>
+        {#snippet control()}
+          <Switch label="{info.name} module" checked={on} disabled={blocked(info) || app.offline} onchange={(v) => app.setEnabled(id, v)} />
+        {/snippet}
+      </Row>
+      {#if info.prerequisites.length}<p class="sub">{prerequisiteLine(info)}</p>{/if}
+      {#if needsAi(info)}<div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>{/if}
+      {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
+    </div>
+  {/if}
+  {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
+  {#if on && app.ui(id)?.settings}
+    {@const Own = app.ui(id)!.settings!}
+    <Own {subpage} {rest} />
+  {:else}
+    {@render rest()}
+  {/if}
 </div>
 {/if}

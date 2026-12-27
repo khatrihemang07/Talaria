@@ -144,6 +144,22 @@ pub enum Theme {
     Dark,
 }
 
+/// How large Talaria draws its words, on top of the system's text size.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+#[specta(inline)]
+pub enum TextSize {
+    /// Smaller.
+    Small,
+    /// As designed.
+    #[default]
+    Standard,
+    /// Larger.
+    Large,
+    /// Largest.
+    ExtraLarge,
+}
+
 /// The light on the landscape.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
@@ -170,6 +186,8 @@ pub enum Scene {
 pub struct CoreSettings {
     /// Colour theme.
     pub theme: Theme,
+    /// Text size, each device's own.
+    pub text_size: TextSize,
     /// Landscape light.
     pub scene: Scene,
     /// Sidebar width in points.
@@ -192,6 +210,7 @@ impl Default for CoreSettings {
     fn default() -> Self {
         Self {
             theme: Theme::System,
+            text_size: TextSize::Standard,
             scene: Scene::Follow,
             sidebar_width: 232,
             sidebar_collapsed: false,

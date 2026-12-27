@@ -21,10 +21,12 @@ import { ActivityController } from './activity.svelte';
 import { AiController } from './ai.svelte';
 import { localNow } from './dates';
 import { DevicesController } from './devices.svelte';
+import { type TextSize, textSizeOf } from './fit';
 import { type Light, lightAt } from './landscape';
 import { ModalController } from './modal-controller.svelte';
 import { updateLine } from './outdated';
 import { ItemReads } from './reads.svelte';
+import { parsePane, resolvePane } from './settings-index';
 import { Toasts } from './toast-store.svelte';
 
 export type Mode = 'desk' | 'tablet' | 'phone';
@@ -78,6 +80,8 @@ type Reading = {
   broken: Record<string, string>;
 };
 
+/** Settings a companion changes by itself, without the Mac. */
+const OWN_LOOK = new Set(['theme', 'textSize']);
 /** Said when a change is known never to have reached the Mac. */
 const NOT_SENT = 'Your Mac did not answer, so nothing was changed.';
 /** A change slower than this shows on the button that asked for it. */
@@ -117,7 +121,7 @@ export class App {
   pages = $state<Record<string, number>>({});
 
   screen = $state('home');
-  /** The system's text zoom. */
+  /** The system's text zoom times the chosen text size. */
   zoom = $state(1);
   /** The window's width; `mode` follows from it. */
   width = $state(1440);
@@ -126,6 +130,8 @@ export class App {
   layers = $state.raw<Layer[]>([]);
   settingsPane = $state('general');
   settingsMark = $state<string | null>(null);
+  /** The page of settings shown was come back to from one of its subpages. */
+  settingsReturned = false;
   editingFigures = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
   connecting = $state(false);
@@ -517,13 +523,22 @@ export class App {
   handleBack(): boolean {
     const top = this.top;
     if (top) {
-      if (top.kind === 'settings' && this.mode === 'phone' && this.settingsPane) {
-        this.settingsPane = '';
-      } else if (this.mode !== 'phone' || !top.stepBack?.()) this.close(top);
+      const stepped = top.kind === 'settings' && this.#backInSettings();
+      if (!stepped && (this.mode !== 'phone' || !top.stepBack?.())) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
     else if (this.screen !== 'home') void this.go('home');
+    else return false;
+    return true;
+  }
+
+  /** From a subpage to its page, and on a phone from a page to the list. */
+  #backInSettings(): boolean {
+    const pane = resolvePane(this, this.settingsPane);
+    const { page, sub } = parsePane(pane);
+    if (sub) this.settingsPane = page;
+    else if (this.mode === 'phone' && pane) this.settingsPane = '';
     else return false;
     return true;
   }
@@ -661,8 +676,8 @@ export class App {
   async set(patch: Partial<CoreSettings>): Promise<boolean> {
     const before = this.settings;
     const writing = ++this.#writing;
-    // The theme of a device that is not the engine is its own, whether or not the Mac answers.
-    if (this.device.role !== 'engine' && Object.keys(patch).join() === 'theme') {
+    // The look of a device that is not the engine is its own, whether or not the Mac answers.
+    if (this.device.role !== 'engine' && Object.keys(patch).every((key) => OWN_LOOK.has(key))) {
       this.settings = { ...before, ...patch };
       await this.client.call('settings_set', { patch }).catch(() => {});
       return true;
@@ -714,6 +729,9 @@ export class App {
 
   /* ---------- look ---------- */
 
+  get textSize(): TextSize {
+    return textSizeOf(this.settings.textSize);
+  }
   get theme(): 'light' | 'dark' {
     if (this.settings.theme !== 'system') return this.settings.theme;
     return this.darkSystem ? 'dark' : 'light';

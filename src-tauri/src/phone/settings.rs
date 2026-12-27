@@ -2,8 +2,9 @@
 
 use serde_json::Value;
 
-const OWN: [&str; 4] = [
+const OWN: [&str; 5] = [
     "theme",
+    "textSize",
     "sidebarWidth",
     "sidebarCollapsed",
     "figuresCollapsed",

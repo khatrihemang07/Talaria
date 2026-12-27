@@ -20,13 +20,18 @@ describe('production with no modules', () => {
     expect(document.body.textContent).not.toMatch(/\bAI\b/);
   });
 
-  it('says the same in Settings, Modules', async () => {
+  it('lists no modules in Settings, and no module data', async () => {
     const { user } = await renderApp({ modules: [] });
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(within(dialog('Settings')).getByRole('button', { name: 'All modules' }));
-    expect(within(dialog('Settings')).getByText('No modules are installed yet.')).toBeTruthy();
+    expect(within(dialog('Settings')).queryByRole('heading', { name: 'Modules' })).toBeNull();
     // AI is set up in Settings before any module can use it.
     expect(within(dialog('Settings')).getByRole('button', { name: 'AI' })).toBeTruthy();
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Data' }));
+    expect(
+      within(dialog('Settings')).getByText(
+        'No modules are installed yet, so there is no module data.',
+      ),
+    ).toBeTruthy();
   });
 
   it('has Home and More as its phone tabs, with the theme switch above Settings', async () => {
@@ -62,16 +67,9 @@ describe('a phone with no engine', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
     const panes = within(dialog('Settings'));
     expect(panes.getByRole('button', { name: 'Appearance' })).toBeTruthy();
-    expect(panes.getByRole('button', { name: 'About' })).toBeTruthy();
+    expect(panes.getByRole('button', { name: 'General' })).toBeTruthy();
     expect(panes.getByRole('button', { name: 'Devices' })).toBeTruthy();
-    for (const name of [
-      'General',
-      'Shortcuts',
-      'Engine',
-      'AI',
-      'Privacy and data',
-      'All modules',
-    ]) {
+    for (const name of ['AI', 'Data', 'Mail', 'Transactions']) {
       expect(panes.queryByRole('button', { name })).toBeNull();
     }
   });
@@ -83,8 +81,8 @@ describe('modules', () => {
     expect(names()).toEqual(['Home', 'Mail', 'Transactions']);
 
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(within(dialog('Settings')).getByRole('button', { name: 'All modules' }));
-    await user.click(screen.getByRole('switch', { name: 'Mail' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Mail' }));
+    await user.click(screen.getByRole('switch', { name: 'Mail module' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(names()).toEqual(['Home', 'Transactions']));
 

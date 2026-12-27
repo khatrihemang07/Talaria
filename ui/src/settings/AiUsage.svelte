@@ -55,8 +55,8 @@
   }
 </script>
 
-<div class="group" {@attach mark}>
-  <h3>{SETTING.usage}</h3>
+<div class="group" data-set={SETTING.usage} {@attach mark}>
+  <h3 class="sr">{SETTING.usage}</h3>
   <!-- A phone's card pads what is directly in it, which a switch must not be. -->
   <div class="period">
     <Segmented label="Period" options={PERIODS} value={ai.period} onchange={(v) => ai.setPeriod(v as 'month' | 'all')} />

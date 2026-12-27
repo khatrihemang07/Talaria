@@ -150,6 +150,20 @@ describe('the browser client', () => {
     await expect(transport.send('settings_get', null)).resolves.toMatchObject({ theme: 'dark' });
   });
 
+  it('keeps the text size to itself, standard until chosen', async () => {
+    const mac = server();
+    const transport = browserTransport(mac.fetcher);
+    await transport.device();
+    await expect(transport.send('settings_get', null)).resolves.toMatchObject({
+      textSize: 'standard',
+    });
+    mac.state.lose = 1000;
+    await expect(
+      transport.send('settings_set', { patch: { theme: 'dark', textSize: 'large' } }),
+    ).resolves.toMatchObject({ theme: 'dark', textSize: 'large' });
+    expect(mac.calls.some((c) => c.body?.method === 'settings_set')).toBe(false);
+  });
+
   it('asks for a lost change again under the same number, then gives up', async () => {
     vi.useFakeTimers();
     const mac = server();

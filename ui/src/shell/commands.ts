@@ -1,11 +1,12 @@
 /** What the command menu can do from where the user is. */
 import type { ItemRef } from '../lib/client/bindings';
 import type { IconName } from '../lib/design/icons';
+import { TEXT_SIZE_OPTIONS, type TextSize } from './fit';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
 import type { Searchable } from './search';
 import { SETTING } from './setting-names';
-import { settingsIndex } from './settings-index';
+import { settingsIndex, touchOnly } from './settings-index';
 import type { App } from './store.svelte';
 
 export type Command = Searchable & {
@@ -156,6 +157,17 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
   });
   out.push({
     sec: 'Appearance',
+    label: 'Change text size',
+    icon: 'sun',
+    step: choice(
+      'Text size',
+      TEXT_SIZE_OPTIONS.map((o) => [o.value, o.label]),
+      app.textSize,
+      (v) => void app.set({ textSize: v as TextSize }),
+    ),
+  });
+  out.push({
+    sec: 'Appearance',
     label: 'Change landscape light',
     icon: 'sun',
     step: choice(
@@ -182,8 +194,7 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.setFiguresCollapsed(!settings.figuresCollapsed),
     });
   }
-  // A phone has no keyboard to speak of, whatever the engine is.
-  if (app.mode !== 'phone' && app.device.platform !== 'android') {
+  if (!touchOnly(app)) {
     out.push({
       sec: 'Appearance',
       label: 'Keyboard shortcuts',
@@ -203,8 +214,8 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
     });
   }
   for (const s of settingsIndex(app)) {
-    // Already a command of its own, which goes further than showing the row.
-    if (s.name === SETTING.addDevice) continue;
+    // Already commands of their own, which go further than showing the row.
+    if (s.name === SETTING.addDevice || s.name === SETTING.shortcuts) continue;
     out.push({
       sec: 'Settings',
       label: s.name,

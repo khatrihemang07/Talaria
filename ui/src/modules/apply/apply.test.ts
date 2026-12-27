@@ -594,12 +594,21 @@ describe('a job', () => {
 });
 
 describe('the settings', () => {
-  async function settings(options: FakeOptions = {}, width = 1440) {
+  type Part = 'Profile' | 'Limits' | 'Resumes' | 'Sign-ins';
+  /** On Auto Apply's page, or on the subpage named. */
+  async function settings(options: FakeOptions = {}, width = 1440, part?: Part) {
     const app = await inApply(options, width);
     await app.user.keyboard('{Meta>},{/Meta}');
     const box = await screen.findByRole('dialog', { name: 'Settings' });
     await app.user.click(within(box).getByRole('button', { name: /^Auto Apply/ }));
-    await within(box).findByRole('heading', { name: 'Limits' });
+    const row = await within(box).findByRole('button', { name: /^Limits, / });
+    if (part) {
+      const to =
+        part === 'Limits'
+          ? row
+          : within(box).getByRole('button', { name: new RegExp(`^${part}, `) });
+      await app.user.click(to);
+    }
     return { ...app, box: within(box) };
   }
 
@@ -608,7 +617,7 @@ describe('the settings', () => {
   const shut = (element: HTMLElement) => element.closest('details')!.open === false;
 
   it('folds each group of facts, and filters many', async () => {
-    const app = await settings({ apply: { profile: { facts: manyFacts() } } });
+    const app = await settings({ apply: { profile: { facts: manyFacts() } } }, 1440, 'Profile');
     expect(shut(app.box.getByText('Invented value 2'))).toBe(true);
     await unfold(app, 'Work, 8 facts');
     expect(shut(app.box.getByText('Invented value 2'))).toBe(false);
@@ -649,7 +658,7 @@ describe('the settings', () => {
   });
 
   it('lets Tab pass the groups that are folded', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     const seen = new Set<Element>();
     for (let i = 0; i < 80; i++) {
       await app.user.tab();
@@ -665,20 +674,20 @@ describe('the settings', () => {
   });
 
   it('has no filter for a few facts', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     expect(app.box.queryByRole('searchbox', { name: 'Filter facts' })).toBeNull();
     expect(app.box.getByText('About you, 2 facts')).toBeTruthy();
   });
 
   it('edits a long value in a box that takes several lines', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     await unfold(app, 'Work, 2 facts');
     await app.user.click(app.box.getByRole('button', { name: /^Notice period/ }));
     expect(app.box.getByRole('textbox', { name: 'Value' }).tagName).toBe('TEXTAREA');
   });
 
   it('adds, edits and removes facts, and fills a gap', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     await app.user.type(app.box.getByRole('textbox', { name: 'Marital status' }), 'Single{Enter}');
     await waitFor(() =>
       expect(named(app.engine, 'fact_save')).toEqual([
@@ -708,7 +717,7 @@ describe('the settings', () => {
   });
 
   it('settles a conflict by choosing', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     await app.user.click(app.box.getByRole('button', { name: '1.5 years' }));
     await waitFor(() =>
       expect(named(app.engine, 'fact_save')).toEqual([
@@ -718,9 +727,13 @@ describe('the settings', () => {
   });
 
   it('shows the value in use, and never saves its mark', async () => {
-    const app = await settings({
-      apply: { profile: { conflicts: [{ name: 'Experience', values: ['1', '1.5 (used)'] }] } },
-    });
+    const app = await settings(
+      {
+        apply: { profile: { conflicts: [{ name: 'Experience', values: ['1', '1.5 (used)'] }] } },
+      },
+      1440,
+      'Profile',
+    );
     const used = app.box.getByRole('button', { name: '1.5' });
     expect(used.getAttribute('aria-pressed')).toBe('true');
     expect(app.box.getByRole('button', { name: '1' }).getAttribute('aria-pressed')).toBe('false');
@@ -747,7 +760,7 @@ describe('the settings', () => {
     expect(shut(box.getByText('Invented value 2'))).toBe(true);
     await app.user.click(box.getByText('Work, 8 facts'));
     expect(shut(box.getByText('Invented value 2'))).toBe(false);
-    const profile = app.box.getByRole('heading', { name: 'Profile' });
+    const profile = app.box.getByRole('button', { name: /^Profile, / });
     const region = app.box.getByRole('region', { name: 'Imported profile' });
     expect(region.compareDocumentPosition(profile)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
@@ -777,7 +790,7 @@ describe('the settings', () => {
   });
 
   it('saves limits as they are left', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Limits');
     const years = app.box.getByRole('textbox', { name: 'Most years of experience' });
     await app.user.clear(years);
     await app.user.type(years, '5');
@@ -790,7 +803,7 @@ describe('the settings', () => {
   });
 
   it('keeps the focus inside after a change takes away what had it', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     const inside = () =>
       screen.getByRole('dialog', { name: 'Settings' }).contains(document.activeElement);
     await app.user.type(app.box.getByRole('textbox', { name: 'Marital status' }), 'Single{Enter}');
@@ -806,7 +819,7 @@ describe('the settings', () => {
   });
 
   it('says why a resume was refused beside the resumes, and moves to its name', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Resumes');
     const file = new File(['just words'], 'Notes.pdf', { type: 'application/pdf' });
     fireEvent.change(app.box.getByLabelText('Resume file'), { target: { files: [file] } });
     const name = await app.box.findByRole('textbox', { name: 'Name' });
@@ -818,7 +831,7 @@ describe('the settings', () => {
   });
 
   it('says why an import was refused beside its button', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Profile');
     const file = new File(['nonsense'], 'broken.json', { type: 'application/json' });
     fireEvent.change(app.box.getByLabelText('Profile file'), { target: { files: [file] } });
     const why = await app.box.findByRole('alert');
@@ -832,7 +845,7 @@ describe('the settings', () => {
     ['Most years of experience', 'three', 'Enter a number of years, such as 3.'],
     ['Most years of experience', '500', 'Enter a number of years, such as 3.'],
   ])('refuses %s of %s where it was typed', async (label, typed, message) => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Limits');
     const field = app.box.getByRole('textbox', { name: label });
     await app.user.clear(field);
     await app.user.type(field, typed);
@@ -843,7 +856,7 @@ describe('the settings', () => {
   });
 
   it('adds a PDF resume and says what it is for', async () => {
-    const app = await settings({ device: PHONE }, 390);
+    const app = await settings({ device: PHONE }, 390, 'Resumes');
     const file = new File(['%PDF-1.4'], 'Backend.pdf', { type: 'application/pdf' });
     fireEvent.change(app.box.getByLabelText('Resume file'), { target: { files: [file] } });
     const about = await app.box.findByRole('textbox', { name: 'Which jobs it is for' });
@@ -857,7 +870,7 @@ describe('the settings', () => {
   });
 
   it('sends no resume from a paired device that the link cannot carry', async () => {
-    const app = await settings({ device: PHONE }, 390);
+    const app = await settings({ device: PHONE }, 390, 'Resumes');
     const file = new File([new Uint8Array(900_000)], 'Big.pdf', { type: 'application/pdf' });
     fireEvent.change(app.box.getByLabelText('Resume file'), { target: { files: [file] } });
     const why = await app.box.findByRole('alert');
@@ -869,7 +882,7 @@ describe('the settings', () => {
   });
 
   it('makes a resume the usual one', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Resumes');
     await app.user.click(app.box.getByRole('button', { name: /^Frontend/ }));
     await app.user.click(app.box.getByRole('switch', { name: 'Usual resume' }));
     await app.user.click(app.box.getByRole('button', { name: 'Save' }));
@@ -881,7 +894,7 @@ describe('the settings', () => {
   });
 
   it('shows sign-ins without a password and removes one', async () => {
-    const app = await settings();
+    const app = await settings({}, 1440, 'Sign-ins');
     expect(app.box.getByText('jobs.northwind.example')).toBeTruthy();
     expect(app.box.queryByText(/password:/i)).toBeNull();
     await app.user.click(
