@@ -370,3 +370,7 @@
 .group > .mf-newname {
   margin-top: 8px;
 }
+/* Last in its card, the field stays off the card's edge. */
+.group > .mf-newname:last-child {
+  margin-bottom: 12px;
+}
