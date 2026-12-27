@@ -54,9 +54,18 @@ export function actionsFor(
     deliberate: true,
     act: () => acts.applyAnyway(id),
   };
+  const newest = job.asking ?? (job.row.heard === 'interview' ? job.mails[0] : undefined);
+  const openMail: Action | null = newest
+    ? { label: 'Open the mail', open: { module: 'mail', id: newest.thread } }
+    : null;
   switch (stop) {
     case null:
-      return only(DONE);
+      if (job.asking)
+        return only(
+          main({ label: 'Done', act: () => acts.mailDone(job.asking!.id) }),
+          openMail!,
+        );
+      return openMail ? only(main(openMail), DONE_PLAIN) : only(DONE);
     case 'questions': {
       if (!job.open.length) return only(main(again));
       const send = sendAnswers(job.open, { get: draft, set: setDraft });

@@ -6,6 +6,8 @@
   import { acts, type ApplyData } from './adapter';
   import JobButtons from './JobButtons.svelte';
   import Company from './Company.svelte';
+  import Mails from './Mails.svelte';
+  import Probable from './Probable.svelte';
   import Posting from './Posting.svelte';
   import Standing from './Standing.svelte';
   import OpenResume from './OpenResume.svelte';
@@ -30,7 +32,11 @@
    * applied job's last moment.
    */
   const sent = (text: string, last: boolean) =>
-    last && row.state === 'applied' && job.confirmation ? 'Sent, and the site confirmed it' : text;
+    last && row.state === 'applied' && !row.heard && job.confirmation
+      ? 'Sent, and the site confirmed it'
+      : text;
+  /** It stands above until a mail has something to say, and then it is kept with what was sent. */
+  const confirmed = $derived(row.heard ? job.confirmation : null);
 </script>
 
 <div class="over">
@@ -45,6 +51,14 @@
         <JobButtons {job} {host} />
       </div>
     </div>
+
+    {#if job.probable}<Probable probable={job.probable} {host} />{/if}
+    {#if job.mails.length}
+      <section class="psec" aria-label="Mails">
+        <h2>Mails</h2>
+        <Mails {job} {host} />
+      </section>
+    {/if}
 
     {#if job.timeline.length}
       <section class="psec" aria-label="Timeline">
@@ -73,7 +87,7 @@
         {/each}
       </section>
     {/if}
-    {#if job.told.length || job.resume || job.resumeWhy}
+    {#if job.told.length || job.resume || job.resumeWhy || confirmed}
       {@const title = row.state === 'applied' ? 'What was sent' : 'What it was told'}
       <section class="psec" aria-label={title}>
         <h2>{title}</h2>
@@ -87,6 +101,7 @@
               <OpenResume {job} {canOpen} {host} />
             </dd>
           {/if}
+          {#if confirmed}<dt>Confirmation</dt><dd class="sel">“{confirmed}”</dd>{/if}
         </dl>
       </section>
     {/if}

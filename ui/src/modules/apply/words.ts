@@ -8,6 +8,7 @@ import type {
   ApplyBusy,
   ApplyBusyWith,
   ApplyColumn,
+  ApplyHeard,
   ApplyLimits,
   ApplyProfile,
   ApplyRow,
@@ -91,8 +92,38 @@ export const STOPS: Record<ApplyStop, Stop> = {
   not_applying: stop('You are not applying', 'Not applying', 'ban', 'plain'),
 };
 
+/** What a job's mails say of it. An offer asks for an answer, so it is said as what asks. */
+export const HEARD: Record<ApplyHeard, Mark & { means: string }> = {
+  received: {
+    label: 'Received',
+    tone: 'ok',
+    icon: 'check',
+    means: 'They wrote to say it arrived.',
+  },
+  asks: {
+    label: 'Asks you',
+    tone: 'ask',
+    icon: 'clock',
+    means: 'It waits under Needs you until you press Done.',
+  },
+  offer: {
+    label: 'Asks you',
+    tone: 'ask',
+    icon: 'clock',
+    means: 'It waits under Needs you until you press Done.',
+  },
+  interview: {
+    label: 'Interview',
+    tone: 'ok',
+    icon: 'eye',
+    means: 'They asked to talk. The mail has the details.',
+  },
+  rejected: { label: 'Rejected', tone: 'plain', icon: 'ban', means: 'They wrote to say no.' },
+};
+
 /** Applied, or stopped for good: there is nothing left to drop. */
-export const isOver = (row: ApplyRow) => row.stage === 'applied' || row.stage === 'over';
+export const isOver = (row: ApplyRow) =>
+  row.state === 'applied' || row.stage === 'applied' || row.stage === 'over';
 
 export const STAGES: { id: ApplyStage; short: string; name: string }[] = [
   { id: 'ready', short: 'Ready', name: 'Ready to start' },
@@ -115,6 +146,10 @@ export function markOf(row: ApplyRow): Mark {
   if (row.stop) {
     const { short, tone, icon } = STOPS[row.stop];
     return { label: short, tone, icon };
+  }
+  if (row.heard) {
+    const { label, tone, icon } = HEARD[row.heard];
+    return { label, tone, icon };
   }
   const icons: Record<ApplyState, IconName> = {
     ready: 'plus',
@@ -170,7 +205,12 @@ const BANDS: Record<string, string> = {
 export function choiceWords(column: ApplyColumn, key: string): string {
   if (column === 'state') {
     if (key === 'stopped_by_you') return 'Stopped by you';
-    return STOPS[key as ApplyStop]?.short ?? STATES[key as ApplyState] ?? key;
+    return (
+      STOPS[key as ApplyStop]?.short ??
+      HEARD[key as ApplyHeard]?.label ??
+      STATES[key as ApplyState] ??
+      key
+    );
   }
   if (column === 'job') return key || 'Not read yet';
   if (column === 'fit') return key ? key.replace('/', ' of ') : 'Not known';

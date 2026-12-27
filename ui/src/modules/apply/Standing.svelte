@@ -7,7 +7,7 @@
   import { stopJob } from './live';
   import { picked, pickedDraft, pickKey } from './stops';
   import type { ApplyJob } from './types';
-  import { markOf, repeats, STATES, STOPS } from './words';
+  import { HEARD, markOf, repeats, STATES, STOPS } from './words';
 
   let { job, canOpen, host }: { job: ApplyJob; canOpen: boolean; host: BodyHost } = $props();
 
@@ -30,10 +30,20 @@
             : STOPS[stop].title
           : row.state === 'running' && host.off
             ? 'Was applying when last seen'
-            : STATES[row.state],
+            : row.heard
+              ? HEARD[row.heard].label
+              : STATES[row.state],
   );
-  /** What the site said when the application reached it. */
-  const said = $derived(row.state === 'applied' ? job.confirmation : null);
+  /** What the site said when the application reached it; what its mails say comes after. */
+  const said = $derived(row.state === 'applied' && !row.heard ? job.confirmation : null);
+  /** What waits says so only while it does. */
+  const means = $derived(
+    !row.heard || ((row.heard === 'asks' || row.heard === 'offer') && !job.asking)
+      ? ''
+      : HEARD[row.heard].means,
+  );
+  /** A silence, or a mail that may be about it, is news the confirmation does not hold. */
+  const news = $derived((row.quiet || row.probable) && !(said && repeats(said, row.line)));
   /** What to do about it, or what is going on. */
   const explain = $derived.by(() => {
     if (row.again) return 'The job and what was filled are kept.';
@@ -69,11 +79,13 @@
     <p class="sub">Nothing has been sent.</p>
   {:else if said}
     <!-- The row's line is this same sentence, so it is said only here. -->
+    {#if news}<p>{row.line}</p>{/if}
     <blockquote class="sel">{said}</blockquote>
     {#if job.reference && !said.includes(job.reference)}<p class="sub">Reference <span class="sel">{job.reference}</span></p>{/if}
   {:else if row.line && row.line !== markOf(row).label}
     <p>{row.line}</p>
   {/if}
+  {#if means}<p class="sub">{means}</p>{/if}
   {#if explain}<p class="sub">{explain}</p>{/if}
   {#if row.state === 'queued' && job.review}<p class="sub">It will wait for you before it sends.</p>{/if}
   {#if row.state === 'running'}

@@ -149,6 +149,8 @@ export type ApplyGroup = {
 
 export type ApplyGroupBy = "stage" | "date" | "none";
 
+export type ApplyHeard = "received" | "asks" | "interview" | "offer" | "rejected";
+
 export type ApplyHop = {
 	site: string,
 	address: string,
@@ -189,6 +191,10 @@ export type ApplyJob = {
 	attempts: ApplyAttempt[],
 	messages: ApplyMessage[],
 	reading: boolean,
+	mails: ApplyMail[],
+	probable: ApplyProbable | null,
+	asking: ApplyMail | null,
+	follows: boolean,
 };
 
 export type ApplyLimits = {
@@ -261,6 +267,30 @@ export type ApplyLogin = {
 	company: string | null,
 	username: string,
 	google: boolean,
+};
+
+export type ApplyMail = {
+	id: string,
+	thread: string,
+	mail: string,
+	sender: string,
+	subject: string,
+	at: string,
+	sentence: string,
+	kind: ApplyHeard | null,
+	asks: string | null,
+	by: string | null,
+};
+
+export type ApplyMailOtherInput = {
+	id: string,
+	job: string | null,
+};
+
+export type ApplyProbable = {
+	mail: ApplyMail,
+	why: string,
+	others: ApplyRow[],
 };
 
 export type ApplyMessage = {
@@ -424,6 +454,9 @@ export type ApplyRow = {
 	attempts: number,
 	seconds: number | null,
 	usd: number | null,
+	heard: ApplyHeard | null,
+	quiet: boolean,
+	probable: boolean,
 };
 
 export type ApplyScope = "profile" | "company" | "job";
@@ -516,6 +549,9 @@ export type ApplyActs = {
 	import: { input: ApplyImportInput };
 	import_accept: { input: null };
 	import_drop: { input: null };
+	mail_yes: { input: ApplyIdInput };
+	mail_other: { input: ApplyMailOtherInput };
+	mail_done: { input: ApplyIdInput };
 };
 
 export const CONTRACT = "340215188ed7";

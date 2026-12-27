@@ -43,12 +43,25 @@
   });
 
   const words = (value: string) => choiceWords(column, value);
+  /** An offer reads as what asks, so the two are one choice. */
+  const keys = (value: string) => (column === 'state' && value === 'asks' ? ['asks', 'offer'] : [value]);
+  const listed = $derived.by(() => {
+    const out: ApplyChoice[] = [];
+    for (const x of choices ?? []) {
+      const value = column === 'state' && x.value === 'offer' ? 'asks' : x.value;
+      const at = out.findIndex((o) => o.value === value);
+      if (at < 0) out.push({ value, count: x.count });
+      else out[at] = { value, count: out[at]!.count + x.count };
+    }
+    return out;
+  });
+  const ticked = (value: string) => keys(value).some((k) => filter.values.includes(k));
   const shown = $derived(
     // What is ticked stays in sight, or it could not be taken off.
-    (choices ?? []).filter((x) => filter.values.includes(x.value) || words(x.value).toLowerCase().includes(narrow.toLowerCase())),
+    listed.filter((x) => ticked(x.value) || words(x.value).toLowerCase().includes(narrow.toLowerCase())),
   );
   const toggle = (value: string) =>
-    set({ values: filter.values.includes(value) ? filter.values.filter((v) => v !== value) : [...filter.values, value] });
+    set({ values: ticked(value) ? filter.values.filter((v) => !keys(value).includes(v)) : [...filter.values, ...keys(value)] });
 
   const today = $derived(host.now.date);
   const presets = $derived([
@@ -78,12 +91,12 @@
   </div>
 {:else if choices}
   <div class="opts">
-    {#if choices.length > MANY}
+    {#if listed.length > MANY}
       <input class="field" type="search" aria-label="Find in {c.label}" placeholder="Find" value={narrow} oninput={(e) => (narrow = e.currentTarget.value)} />
     {/if}
     <div class="clist" role="group" aria-label={c.label}>
       {#each shown as x (x.value)}
-        <label class="check2"><input type="checkbox" checked={filter.values.includes(x.value)} onchange={() => toggle(x.value)} /><span class="grow">{words(x.value)}</span><span class="n">{x.count}</span></label>
+        <label class="check2"><input type="checkbox" checked={ticked(x.value)} onchange={() => toggle(x.value)} /><span class="grow">{words(x.value)}</span><span class="n">{x.count}</span></label>
       {/each}
     </div>
   </div>
