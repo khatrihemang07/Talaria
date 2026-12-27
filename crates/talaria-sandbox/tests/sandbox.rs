@@ -1100,3 +1100,102 @@ fn mail_is_read_and_asked_about_with_made_up_answers() {
         "{preview}"
     );
 }
+
+#[test]
+fn statements_come_from_mail_and_are_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let rows = |engine: &Engine| query(engine, "money", "transactions", json!({}))["count"].clone();
+    read_everything(&engine);
+    let before = rows(&engine);
+    call(
+        &engine,
+        "module_setting_set",
+        json!({"id": "money", "key": "mail_statements", "value": true}),
+    );
+    let mail = || query(&engine, "money", "mail", Value::Null);
+    let quiet = || {
+        until(|| {
+            let m = mail();
+            let left = m["senders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| s["left"] == 0);
+            (m["busy"].is_null() && !m["checked"].is_null() && left).then_some(())
+        });
+        read_everything(&engine)
+    };
+    quiet();
+    let senders = mail()["senders"].clone();
+    let addresses = each(&senders, "address");
+    let bank = "estatement@harbourbank.example";
+    let card = "statements@harbourcard.example";
+    assert!(
+        addresses.contains(&bank) && addresses.contains(&card),
+        "{addresses:?}"
+    );
+    assert!(!addresses.contains(&"estatement@harb0urbank.example"));
+
+    let turn = |address: &str, back: &str| {
+        let input = json!({"address": address, "on": true, "back": back});
+        act(&engine, "money", "mail_sender", input);
+        quiet()
+    };
+    let fetched = |address: &str| {
+        let m = mail();
+        let all = m["senders"].as_array().unwrap();
+        all.iter().find(|s| s["address"] == address).unwrap()["fetched"].clone()
+    };
+    let after = turn(bank, "six");
+    assert_eq!(fetched(bank), 6);
+    assert_eq!(after["reading"]["failed"], json!([]));
+    assert_eq!(rows(&engine), before, "the same payments, printed again");
+    let holdings = query(&engine, "money", "holdings", Value::Null);
+    let june = holdings["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["file"] == "harbour-bank-2026-06.pdf")
+        .count();
+    assert_eq!(june, 2, "the one already there and the one from Mail");
+
+    // The card's are locked, and one password opens them all.
+    let after = turn(card, "twelve");
+    assert_eq!(fetched(card), 3);
+    let locked: Vec<&Value> = after["stops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["kind"] == "password")
+        .collect();
+    assert_eq!(locked.len(), 4, "three from Mail and the one there was");
+    act(
+        &engine,
+        "money",
+        "password",
+        json!({"id": locked[1]["id"], "password": "sandbox", "keep": true}),
+    );
+    let after = until(|| {
+        let o = read_everything(&engine);
+        (o["stops"].as_array().unwrap().len() == 2).then_some(o)
+    });
+    assert_eq!(each(&after["stops"], "kind"), ["account", "figures"]);
+    assert_eq!(after["reading"]["failed"], json!([]));
+    let said = call(&engine, "activity_page", Value::Null)["entries"].clone();
+    let details: Vec<&str> = said
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["title"] == "Statements from Mail")
+        .map(|e| e["detail"].as_str().unwrap())
+        .collect();
+    assert!(
+        details.contains(&"Harbour Bank, 6 statements"),
+        "{details:?}"
+    );
+    assert!(
+        details.contains(&"Harbour Card, 3 statements"),
+        "{details:?}"
+    );
+}

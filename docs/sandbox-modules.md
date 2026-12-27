@@ -45,7 +45,9 @@ What Transactions does is in `docs/modules/money.md`; its queries and actions ar
 
 | Name holds | What happens |
 |---|---|
-| `locked` | Asks for a password; `sandbox` opens it |
+| `harbour-bank-2026-MM.pdf` | Harbour Bank's statement of that month, the same payments as the one already there |
+| `harbour-card-locked-2026-MM.pdf` | Harbour Card's statement of that month, behind the password `sandbox` |
+| `locked` otherwise | Asks for a password; `sandbox` opens it |
 | `new-account` | Stops for the new card ending 4417 |
 | `does-not-add-up` | Stops for its figures |
 | `unreadable` | Fails: no list of transactions |
@@ -55,7 +57,7 @@ What Transactions does is in `docs/modules/money.md`; its queries and actions ar
 
 The very same content under the same or another name is refused.
 
-It has no settings.
+Settings: `mail_statements`. Turned on, the senders of Mail's invented statement mails are found (see `mail` above, whose files have the names in this table): six months from Harbour Bank count at once, and the card's three wait for the password.
 
 ## resume
 
