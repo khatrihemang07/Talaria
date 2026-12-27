@@ -216,7 +216,7 @@ body.is-phone .compactrow .txt > span,
   flex: 1 1 104px;
   min-width: min-content;
 }
-.minis span {
+.minis button > span {
   white-space: normal;
 }
 /* Tab and rail labels break between words only, and stop growing at 1.15 times. */

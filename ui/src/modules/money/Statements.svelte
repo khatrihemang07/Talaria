@@ -29,7 +29,7 @@
   }
 </script>
 
-<div class="group" data-set={SETTING.moneyStatements} bind:this={list}>
+<div class="group tx-sets" data-set={SETTING.moneyStatements} bind:this={list}>
   <h3 class="sr">Statements</h3>
   {#each statements as s (s.id)}
     <div class="set">

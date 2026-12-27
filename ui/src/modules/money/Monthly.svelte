@@ -1,5 +1,6 @@
 <!-- What goes out every month, with twelve months of dots, and one payee beside it. -->
 <script lang="ts">
+  import { shrinkToFit } from '../../lib/design/fit';
   import type { ScreenHost } from '../../lib/modules/types';
   import { type MoneyData, payeeId } from './adapter';
   import Face from './Face.svelte';
@@ -64,7 +65,7 @@
       <div class="ltop sum">
         <div>
           <h2 class="tx-eyebrow">Goes out every month</h2>
-          <p class="tx-figure small">About {rupees(monthly.total)}</p>
+          <p class="tx-figure small">About <span {@attach shrinkToFit}>{rupees(monthly.total)}</span></p>
         </div>
         {#if monthly.month}<p class="sub">{monthly.seen} of {monthly.of} seen in {monthName(monthly.month)}</p>{/if}
       </div>

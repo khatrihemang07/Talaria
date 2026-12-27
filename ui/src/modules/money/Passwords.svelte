@@ -32,7 +32,7 @@
   }
 </script>
 
-<div class="group" data-set={SETTING.moneyPasswords} bind:this={list}>
+<div class="group tx-sets" data-set={SETTING.moneyPasswords} bind:this={list}>
   <h3 class="sr">Saved passwords</h3>
   <p class="sub">Tried on every new file. They stay on your Mac and are never shown again.</p>
   {#each passwords as p (p.id)}

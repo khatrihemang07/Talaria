@@ -1,5 +1,6 @@
 <!-- A month at a glance: what was spent, where it went, and what is beside it. -->
 <script lang="ts">
+  import { shrinkToFit } from '../../lib/design/fit';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
@@ -55,7 +56,7 @@
       <span class="tx-tile" aria-hidden="true"><Icon name={icon} /></span>
       <span>
         <small>{label}</small>
-        <b class:in={!share}>{!share && value ? '+' : ''}{rupees(value)}</b>
+        <b class:in={!share}><span {@attach shrinkToFit}>{!share && value ? '+' : ''}{rupees(value)}</span></b>
       </span>
     </button>
     <Minis name="{label} by month" columns={share ? share.columns : month.moneyInColumns} on={month.month} {colour} pick={(m) => host.setView({ month: m })} />
@@ -78,7 +79,7 @@
       <div class="figrow">
         <div>
           <h2 class="tx-eyebrow">Spent in {monthName(month.month)}{partly ? ', partly in' : ''}</h2>
-          <p class="tx-figure">{rupees(month.spent)}</p>
+          <p class="tx-figure"><span {@attach shrinkToFit}>{rupees(month.spent)}</span></p>
         </div>
         <button type="button" class="btn plain go" onclick={() => list()}>See payments</button>
       </div>

@@ -122,3 +122,8 @@ svg {
 :root[data-touched] :is(.tr, .mrow):has(.jmain:focus-visible) {
   box-shadow: none;
 }
+/* A figure that shrinks to its room: see fit.ts. */
+[data-fit] {
+  display: inline-block;
+  white-space: nowrap;
+}

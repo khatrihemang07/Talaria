@@ -14,7 +14,8 @@ const asked = new URLSearchParams(location.search);
 const phone = asked.has('phone');
 
 const engine = fakeEngine({
-  modules: ['money'],
+  // ?all adds the other modules, for how their figures sit beside this one's.
+  modules: asked.has('all') ? ['mail', 'apply', 'money', 'resume'] : ['money'],
   settings: {
     theme: (asked.get('theme') as 'light' | 'dark') ?? 'light',
     textSize: (asked.get('size') as 'standard' | 'extra_large') ?? 'standard',
@@ -40,15 +41,43 @@ const engine = fakeEngine({
   },
 });
 Object.assign(window, { engine });
-// ?zoom=2 stands for Android's largest system text, which multiplies every font size.
+// ?zoom=2 stands for Android's largest system text as a phone showed it: the words are drawn
+// larger, while widths, paddings and what CSS reckons in em stay as they were.
 const zoom = Number(asked.get('zoom'));
 if (zoom) {
-  const style = document.createElement('style');
-  const size = asked.get('size') === 'extra_large' ? 1.2 : 1;
-  style.textContent = `:root, :root[data-text], body.is-phone { --ts: ${zoom * size} !important }
-    body > div[style*="font-size:100px"], body > div[style*="font-size: 100px"] { font-size: ${100 * zoom}px !important }`;
-  document.head.append(style);
+  // What the shell measures the zoom by.
+  const probe = document.createElement('style');
+  probe.textContent = `body > div[style*="font-size:100px"], body > div[style*="font-size: 100px"] { font-size: ${100 * zoom}px !important }`;
+  document.head.append(probe);
+  const holdsWords = (el: Element) =>
+    el.matches('input, textarea, select') ||
+    [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+  let waiting = 0;
+  const watch = new MutationObserver(() => {
+    cancelAnimationFrame(waiting);
+    waiting = requestAnimationFrame(enlarge);
+  });
+  function enlarge() {
+    watch.disconnect();
+    for (const el of document.querySelectorAll<HTMLElement>('[data-zoomed]')) {
+      el.style.removeProperty('font-size');
+      el.removeAttribute('data-zoomed');
+    }
+    const found = new Map<HTMLElement, number>();
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      // A figure that fits itself takes its size from the one around it.
+      const at = el.hasAttribute('data-fit') ? el.parentElement! : el;
+      if (holdsWords(el)) found.set(at, Number.parseFloat(getComputedStyle(at).fontSize));
+    }
+    for (const [el, size] of found) {
+      el.style.setProperty('font-size', `${size * zoom}px`, 'important');
+      el.dataset.zoomed = '';
+    }
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+  requestAnimationFrame(enlarge);
 }
+
 // ?slow answers as late as an engine at work might.
 if (asked.has('slow')) {
   const send = engine.transport.send.bind(engine.transport);

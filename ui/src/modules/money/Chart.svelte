@@ -78,6 +78,7 @@
       element.scrollLeft = chartPlace({ ...place, scrolled: element.scrollLeft, fresh });
     });
   });
+  const partly = $derived(columns.some((c) => c.state === 'partly'));
   const current = $derived(
     columns.find((c) => c.month === selected)?.month ?? [...columns].reverse().find((c) => c.state !== 'none')?.month,
   );
@@ -117,7 +118,7 @@
             {#if on && c.spent && !large}<span class="value" style:bottom="{share(c.spent)}%">{rupees(c.spent)}</span>{/if}
           </span>
           <span class="m" aria-hidden="true">{shortMonth(c.month)}</span>
-          <span class="part-note" aria-hidden="true">{c.state === 'partly' ? 'partly in' : ''}</span>
+          <span class="part-note" class:none={c.state !== 'partly'} aria-hidden="true">{partly ? 'partly in' : ''}</span>
         </button>
       {/each}
     </div>
@@ -127,7 +128,7 @@
     <div class="side">
       <span class="plot"><span class="word" style:bottom="{share(usual)}%"><span>Usual</span> <b>{aboutRupees(usual)}</b></span></span>
       <span class="m" aria-hidden="true">&nbsp;</span>
-      <span class="part-note"></span>
+      <span class="part-note none" aria-hidden="true">{partly ? 'partly in' : ''}</span>
     </div>
   {/if}
 </div>

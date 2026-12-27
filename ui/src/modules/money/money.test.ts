@@ -1049,3 +1049,42 @@ describe('a search', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
   });
 });
+
+describe('coming back to Overview', () => {
+  it('is where it was scrolled to', async () => {
+    const app = await open({ device: android }, 390);
+    const page = document.getElementById('scroll')!;
+    page.scrollTop = 600;
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+    expect(page.scrollTop).toBe(0);
+    await back();
+    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await waitFor(() => expect(page.scrollTop).toBe(600));
+  });
+});
+
+describe('Home’s small cards', () => {
+  it('say a sentence only where a coloured bar goes with it', async () => {
+    await renderApp({ modules: ['money', 'resume'], money: {}, device: android }, 390);
+    const card = screen.getByRole('button', { name: /^Resume:/ });
+    expect(card.querySelector('.minidetail')).toBeNull();
+  });
+});
+
+describe('very large system text', () => {
+  it('is flagged for the layout, from what the shell measures', async () => {
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get() {
+        return this.style.fontSize === '100px' ? 200 : 0;
+      },
+    });
+    await open();
+    expect(document.documentElement.hasAttribute('data-large')).toBe(true);
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height!);
+  });
+});
