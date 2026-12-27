@@ -2,6 +2,7 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { BodyHost } from '../../lib/modules/types';
+  import { useApp } from '../../shell/store.svelte';
   import { actionsFor } from './actions';
   import { acts, type ApplyData } from './adapter';
   import JobButtons from './JobButtons.svelte';
@@ -19,8 +20,9 @@
   const row = $derived(job.row);
   const canOpen = $derived(host.onEngine);
   // The window's Done and Close have nothing to close here.
+  const app = useApp();
   const actions = $derived(
-    actionsFor(job, host.draft, canOpen, host.screen.data<ApplyData>(), host.setDraft).actions.filter(
+    actionsFor(job, host.draft, canOpen, host.screen.data<ApplyData>(), host.setDraft, app.isOn('mail')).actions.filter(
       (a) => !a.close && !a.page,
     ),
   );

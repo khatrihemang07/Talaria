@@ -209,6 +209,39 @@ describe('a job with mails', () => {
   });
 });
 
+describe('while the Mail module is off', () => {
+  const off: FakeOptions = { modules: ['apply'] };
+
+  it('keeps each mail as words, with nothing to press that would do nothing', async () => {
+    const app = await inApply(off);
+    await open(app, 'asks');
+    expect(rows(mails())).toHaveLength(2);
+    expect(rows(mails())[0]!.textContent).toContain('A next step for Web Engineer');
+    expect(mails().querySelector('button.mailrow')).toBeNull();
+    expect(footer()).toEqual(['Done', 'Open full page']);
+  });
+
+  it('offers no way into Mail for an interview, on the window or the page', async () => {
+    const app = await inApply(off);
+    await open(app, 'interview');
+    expect(footer()).toEqual(['Done', 'Open full page']);
+    await app.user.click(pane().getByRole('button', { name: 'Open full page' }));
+    await screen.findByRole('tab', { name: 'Job' });
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Open the mail' })).toBeNull();
+    expect(document.querySelector('button.mailrow')).toBeNull();
+    expect(rows(screen.getByRole('region', { name: 'Mails' }))).toHaveLength(2);
+  });
+
+  it('shows a suggested mail as words too, and still takes the answer', async () => {
+    const app = await inApply(off);
+    await open(app, 'maybe');
+    const box = pane().getByRole('region', { name: 'Probably about this job' });
+    expect(box.querySelector('.mailrow')!.tagName).not.toBe('BUTTON');
+    expect(within(box).getByRole('button', { name: 'Yes' })).toBeTruthy();
+  });
+});
+
 describe('a mail that is probably about a job', () => {
   const suggestion = () => pane().getByRole('region', { name: 'Probably about this job' });
 

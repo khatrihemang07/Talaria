@@ -1736,8 +1736,8 @@ body.is-phone .pages2 {
   .check2:hover,
   .nowopen:hover,
   .ptabs button:hover,
-  .mails .mailrow:hover,
-  .maybe > .mailrow:hover {
+  .mails button.mailrow:hover,
+  .maybe > button.mailrow:hover {
     background: var(--hover);
   }
   .stage[aria-pressed="true"]:hover,
