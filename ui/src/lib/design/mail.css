@@ -1944,6 +1944,18 @@ body.is-phone .sbody .group.google > .howto {
   }
 }
 
+/* A row's words stand in a column of their own only where a row is tall. */
+.fmail .f-col {
+  display: contents;
+}
+.fmail .f-row.order .f-col,
+.fmail .f-row.coming .f-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
 /* a phone: one column, a mail a page over it, the places a drawer */
 body.is-phone #scroll.fills {
   padding-top: var(--safe-top);
@@ -2497,4 +2509,27 @@ body.is-phone:has(.fmail .f-panel.reader) .fabslot {
   border-radius: 12px;
   box-shadow: var(--shadow-s);
   padding: 12px;
+}
+/* On a phone what scrolls has the room, and these rows keep what a narrow list leaves out. */
+.fmail.phone .f-row.pay .f-det {
+  display: block;
+}
+.fmail.phone .f-row.f-offers .f-hit,
+.fmail.phone .f-row.bundle .f-hit {
+  flex: 1;
+  width: auto;
+  justify-content: flex-start;
+}
+.fmail.phone .f-row.bundle:not(.f-offers) .f-hit {
+  justify-content: center;
+  align-items: flex-start;
+}
+body.is-phone:has(.fmail .f-panel.reader) #col > .sample {
+  display: none;
+}
+/* A finger has no selected row: there is no panel for one to stand for. */
+.fmail.phone .f-row.is-sel,
+.fmail.phone .f-soft .f-row.is-sel {
+  background: none;
+  box-shadow: none;
 }

@@ -26,7 +26,8 @@
   let turn = 0;
 
   function scrolled(event: Event) {
-    const y = (event.currentTarget as HTMLElement).scrollTop;
+    // A screen that takes the window scrolls in a pane of its own, inside the scroller.
+    const y = (event.target as HTMLElement).scrollTop;
     // A new place is put where it was left, which is not a scroll.
     if (place !== app.screen || y < NEAR_TOP) {
       place = app.screen;
@@ -44,8 +45,8 @@
   });
   $effect(() => {
     const scroller = document.getElementById('scroll');
-    scroller?.addEventListener('scroll', scrolled, { passive: true });
-    return () => scroller?.removeEventListener('scroll', scrolled);
+    scroller?.addEventListener('scroll', scrolled, { passive: true, capture: true });
+    return () => scroller?.removeEventListener('scroll', scrolled, { capture: true });
   });
 
   function press(event: MouseEvent & { currentTarget: HTMLElement }) {
