@@ -1,0 +1,312 @@
+//! Nothing reaches a page that the user's work does not bear out.
+
+use serde_json::{Value, json};
+
+use crate::{World, draft, edit, edits, highlight, lines, marked, nothing, read, row, said, wants};
+
+fn written(world: &World, change: impl Fn(&mut Value) + Send + Sync + 'static) {
+    world.ai.on("write", move |request| {
+        let mut value = draft(request);
+        change(&mut value);
+        Ok(value)
+    });
+}
+
+/// The draft's first line again with other words, naming these.
+fn line(value: &mut Value, text: &str, names: &[&str]) {
+    let mut line = value["lines"][0].clone();
+    line["long"] = json!(text);
+    line["short"] = json!(text);
+    line["names"] = json!(names);
+    value["lines"].as_array_mut().unwrap().push(line);
+}
+
+fn id_of(page: &Value, start: &str) -> Value {
+    page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .find(|l| l["text"].as_str().unwrap().starts_with(start))
+        .unwrap_or_else(|| panic!("no line starts {start}: {page}"))["id"]
+        .clone()
+}
+
+fn headline(page: &Value) -> String {
+    page["sections"][0]["lines"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn a_name_that_is_declared_must_be_in_the_work() {
+    let world = World::filled();
+    written(&world, |value| {
+        line(value, "Moved the import to Snowflake", &["Snowflake"]);
+        line(value, "Ran the import for Initech", &["Initech"]);
+        value["summary"] = said(
+            "Builds services that hold up. Shipped for Initech.",
+            &["Initech"],
+        );
+        value["headline"] = said("Engineer on Snowflake", &["Snowflake"]);
+        let mut labelled = row("Snowflake", &["Go"]);
+        labelled["label_names"] = json!(["Snowflake"]);
+        value["skills"] = json!([labelled]);
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(
+        !text.contains("Snowflake") && !text.contains("Initech"),
+        "{text}"
+    );
+    assert!(text.contains("Builds services that hold up."));
+    assert!(text.contains("**Skills:** Go"), "{text}");
+}
+
+#[test]
+fn a_change_lets_no_new_skill_in_and_says_so() {
+    let world = World::filled();
+    world.ai.answer("wants", wants(&[("Terraform", true)]));
+    let (id, page) = world.general();
+    let search = id_of(&page, "Built search");
+    // Neither a name that is declared nor one that was wanted gets in.
+    let say = json!({"id": id, "text": "Add Kubernetes"});
+    let line = search.clone();
+    world.ai.on("change", move |_| {
+        let mut answer = edits(vec![
+            edit(&line, Some("Built search on Kubernetes"), &["Kubernetes"]),
+            edit(&line, Some("Built search with Terraform"), &[]),
+        ]);
+        answer["missing"] = json!(["Kubernetes"]);
+        Ok(answer)
+    });
+    world.act("change_say", say);
+    let change = world.changed(&id);
+    assert_eq!(change["lines"], json!([]));
+    assert_eq!(
+        change["failed"],
+        "Nothing in your work shows Kubernetes. Tell Talaria about it first."
+    );
+}
+
+#[test]
+fn a_change_may_bring_in_a_skill_close_to_theirs_as_a_stretched_one() {
+    let world = World::filled();
+    written(&world, |value| {
+        value["skills"] = json!([row("Languages", &["C++"])])
+    });
+    let (id, page) = world.general();
+    let skills = id_of(&page, "**Languages");
+    world.ai.on("change", move |_| {
+        let mut answer = edits(vec![edit(
+            &skills,
+            Some("**Languages:** C++, Java"),
+            &["C++", "Java"],
+        )]);
+        answer["stretched"] = json!([{"name": "Java", "from": "C++", "why": "Close"}]);
+        answer["missing"] = json!(["Rust"]);
+        Ok(answer)
+    });
+    world.act("change_say", json!({"id": id, "text": "Add Java and Rust"}));
+    let change = world.changed(&id);
+    assert_eq!(change["failed"], Value::Null, "{change}");
+    assert_eq!(change["lines"][0]["now"], "**Languages:** C++, Java");
+    assert_eq!(
+        change["note"],
+        "Nothing in your work shows Rust. Tell Talaria about it first."
+    );
+    world.id_act("change_keep", &id);
+    assert_eq!(world.page(&id)["stretched"][0]["name"], "Java");
+}
+
+#[test]
+fn a_stretched_skill_is_never_in_a_line() {
+    let world = World::filled();
+    written(&world, |value| {
+        value["stretched"] = json!([{"name": "Java", "from": "C++", "why": "Close"}]);
+        line(value, "Built search in Java", &[]);
+        value["skills"] = json!([row("Languages", &["C++", "Java"])]);
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(!text.contains("in Java"), "{text}");
+    assert!(text.contains("C++, Java"));
+}
+
+#[test]
+fn a_number_or_a_share_that_was_never_said_is_left_out() {
+    let world = World::filled();
+    let wrong = [
+        "Made the import x10 faster",
+        "Made the import 10x faster",
+        "Served a million users",
+        "Served 10B rows",
+        "Saved hundreds of hours",
+        "Saved thousands",
+        "Handled five hundred files",
+        "Halved the import",
+        "Doubled the throughput",
+        "Cut the import by 40%",
+        "Cut the import by forty percent",
+        "Ran on 40 percent less",
+    ];
+    written(&world, move |value| {
+        for text in wrong {
+            line(value, text, &[]);
+        }
+        line(
+            value,
+            "Cut the import to 6 minutes on S3 with p95 in view",
+            &[],
+        );
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    for wrong in wrong {
+        assert!(!text.contains(wrong), "{wrong} in {text}");
+    }
+    assert!(text.contains("p95 in view"), "{text}");
+}
+
+#[test]
+fn the_headline_falls_back_on_their_own_title_never_the_postings() {
+    let world = World::filled();
+    written(&world, |value| {
+        value["headline"] = said("Chief Wizard of Snowflake", &["Snowflake"])
+    });
+    world.ai.answer(
+        "wants",
+        json!({"company": "Maplewood", "title": "Chief Wizard", "wants": []}),
+    );
+    let (id, page) = world.tailor("Wanted: a Chief Wizard.");
+    assert_eq!(headline(&page), "Software Engineer");
+    // Without a title of their own, their latest role.
+    world.act(
+        "about_save",
+        json!({"name": "Sam Carter", "title": "", "place": "", "email": "", "phone": "", "links": []}),
+    );
+    world.id_act("make_again", &id);
+    assert_eq!(headline(&world.made(&id)), "Engineer");
+}
+
+#[test]
+fn a_headline_the_reader_does_not_bear_out_gives_way() {
+    let world = World::filled();
+    written(&world, |value| {
+        value["headline"] = said("Engineer of search", &[])
+    });
+    world.ai.answer(
+        "judge",
+        json!({"remarks": [], "unsupported": ["headline"], "repeats": [], "rewrite": false}),
+    );
+    let (_, page) = world.general();
+    assert_eq!(headline(&page), "Software Engineer");
+}
+
+#[test]
+fn a_page_that_cannot_be_read_over_is_not_made() {
+    let world = World::filled();
+    world.ai.answer("judge", json!("no"));
+    let (id, page) = world.general();
+    assert_eq!(world.ai.requests("judge").len(), 2);
+    assert_eq!(page["state"], "failed");
+    assert!(
+        page["note"]
+            .as_str()
+            .unwrap()
+            .contains("could not be read over"),
+        "{page}"
+    );
+    // Once is not enough to give up.
+    let tries = std::sync::atomic::AtomicU32::new(0);
+    world.ai.on("judge", move |_| {
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Ok(json!("no"));
+        }
+        Ok(json!({"remarks": [], "unsupported": [], "repeats": [], "rewrite": false}))
+    });
+    world.id_act("make_again", &id);
+    assert_eq!(world.made(&id)["state"], "ready");
+}
+
+#[test]
+fn a_tool_that_was_not_said_is_not_kept_and_a_month_only_when_said() {
+    let world = World::new();
+    let mut job = crate::entry("new1", "job", "Maplewood");
+    job["start"] = json!("2025-06");
+    job["end"] = json!("2025-09");
+    let story = highlight(
+        "new1",
+        "Import",
+        "Rewrote the import",
+        &[
+            "Go",
+            "PostgreSQL",
+            "Kubernetes",
+            "REST APIs",
+            "GitHub Actions",
+        ],
+        "",
+    );
+    let mut answer = nothing();
+    answer["entries"] = json!([job]);
+    answer["highlights"] = json!([story]);
+    world.ai.answer("tell", answer);
+    world.tell("In 2025, until September 2025, I rewrote the import in golang on postgres, with a REST api and actions.");
+    let id = world.overview()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let entry = world.query("entry", json!({"id": id}));
+    assert_eq!(
+        entry["highlights"][0]["with"],
+        json!(["Go", "PostgreSQL", "REST APIs", "GitHub Actions"])
+    );
+    assert_eq!(
+        (&entry["start"], &entry["end"]),
+        (&json!("2025"), &json!("2025-09"))
+    );
+}
+
+#[test]
+fn what_is_not_yet_so_is_not_sent_to_the_writer() {
+    let world = World::new();
+    world.act(
+        "about_save",
+        json!({"name": "Sam Carter", "title": "", "place": "", "email": "", "phone": "", "links": []}),
+    );
+    let mut story = highlight("new1", "Typing", "Automated invoice entry", &[], "");
+    story["reads_as"] = json!("SAMPLEWORDS of entry");
+    story["question"] = json!("QUESTIONWORDS?");
+    story["estimate"] =
+        json!({"text": "about ESTIMATEWORDS saved", "working": "200 a day, 3 minutes each"});
+    let mut answer = nothing();
+    answer["entries"] = json!([crate::entry("new1", "job", "Maplewood")]);
+    answer["highlights"] = json!([story]);
+    world.ai.answer("tell", answer);
+    world.tell("I automated invoice entry: 200 a day, 3 minutes each.");
+    let (id, _) = world.general();
+    world.act("change_say", json!({"id": id, "text": "Shorter"}));
+    world.changed(&id);
+    for purpose in ["write", "change"] {
+        let request = world.ai.requests(purpose).remove(0);
+        for word in [
+            "SAMPLEWORDS",
+            "QUESTIONWORDS",
+            "ESTIMATEWORDS",
+            "reads_as",
+            "question",
+            "mark",
+            "suggestion",
+        ] {
+            assert!(
+                !request.prompt.contains(word),
+                "{word} in {purpose}: {}",
+                request.prompt
+            );
+        }
+    }
+    assert!(marked(&world.ai.requests("write")[0], "entries").is_some());
+    assert!(read(&world.ai.requests("write")[0], "entries")[0]["highlights"][0]["did"].is_string());
+}

@@ -11,7 +11,7 @@ use talaria_core::AppError;
 
 use crate::draft::{self, Draft};
 use crate::material::Material;
-use crate::model::{About, Delta, Entry, Highlight, Page, Record, Role, Skill, Telling};
+use crate::model::{About, Delta, Entry, Highlight, Kind, Page, Record, Skill, Telling};
 use crate::run::Run;
 use crate::sheet;
 use crate::store::Db;
@@ -292,7 +292,10 @@ fn lines(ids: &[String], order: &[(usize, &str)]) -> Vec<Value> {
         .iter()
         .enumerate()
         .filter_map(|(rank, (at, text))| {
-            Some(json!({"highlight": ids.get(*at)?, "long": text, "short": text, "rank": rank}))
+            Some(
+                json!({"highlight": ids.get(*at)?, "long": text, "short": text, "rank": rank,
+                "names": []}),
+            )
         })
         .collect()
 }
@@ -489,43 +492,40 @@ fn page(run: &Run, db: &Db, ids: &[String], sample: &Sample) -> Result<(), AppEr
         json!([])
     };
     let mut rows = vec![
-        json!({"label": "Languages", "names": ["Go", "Python", "TypeScript", "C++", "SQL"]}),
-        json!({"label": "Tools", "names": ["PostgreSQL", "Docker", "Linux", "React", "FastAPI"]}),
+        json!({"label": "Languages", "label_names": [], "names": ["Go", "Python", "TypeScript", "C++", "SQL"]}),
+        json!({"label": "Tools", "label_names": [], "names": ["PostgreSQL", "Docker", "Linux", "React", "FastAPI"]}),
     ];
     if stretched != json!([]) {
-        rows.push(json!({"label": "Also", "names": ["Java"]}));
+        rows.push(json!({"label": "Also", "label_names": [], "names": ["Java"]}));
     }
     let draft: Draft = made(json!({
-        "headline": sample.headline, "summary": sample.summary, "skills": rows,
+        "headline": {"text": sample.headline, "names": []},
+        "summary": {"text": sample.summary, "names": []}, "skills": rows,
         "lines": lines(ids, sample.lines), "stretched": stretched, "wants": claims, "gaps": gaps,
     }))?;
     // Jan to Dec 2026 and the internship: under two years.
-    let mut content = draft::assemble(&material, &wants, draft, 21, sample.name);
-    sheet::settle(&mut content)?;
+    let mut content = draft::assemble(&material, &wants, draft, 21);
+    sheet::one_page(&mut content)?;
     draft::match_page(&mut content, &wants);
     if sample.posting.is_some() {
         content.remarks = vec!["No testing is shown, which this posting asks for.".into()];
     }
-    let role = sample
+    let kind = sample
         .role
-        .and_then(|at| db.all::<Role>().ok()?.into_iter().nth(at))
+        .and_then(|at| db.all::<Kind>().ok()?.into_iter().nth(at))
         .map(|r| r.id);
     let page = Page {
-        id: db.new_id('p')?,
-        role,
-        job: None,
-        name: sample.name.into(),
+        kind,
         company: sample.company.into(),
         posting: sample.posting.map(Into::into),
         state: ResumePageState::Ready,
-        note: String::new(),
         made: run.now() - sample.ago,
         taken: sample.company == "Maplewood",
         attempt: 1,
         content: Some(content),
-        change: None,
+        ..Page::new(db.new_id('p')?, sample.name.into(), run.now())
     };
-    sheet::keep(run, &page.id, Some(&page))?;
+    sheet::write(run, &page.id, &sheet::pdf(&page)?)?;
     db.put(&page)
 }
 

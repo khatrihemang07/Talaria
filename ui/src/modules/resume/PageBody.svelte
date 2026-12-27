@@ -124,6 +124,7 @@
             <p class="err" role="alert">{change.failed}</p>
             <div class="actions"><button type="button" class="btn" disabled={changing.off} onclick={() => changing.run(acts.changeDrop(page.id))}>Drop it</button></div>
           {:else}
+            {#if change.note}<p class="sub" role="status">{change.note}</p>{/if}
             {#each change.lines as line, i (i)}
               <div class="r-diff">
                 {#if line.was}<p class="was"><span class="label">{line.now ? 'Now' : 'Taken out'}</span><del><Rich text={line.was} /></del></p>{/if}

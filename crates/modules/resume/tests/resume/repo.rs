@@ -3,7 +3,7 @@ use std::fs;
 use serde_json::{Value, json};
 use talaria_core::{AiAccess, ErrorCode};
 
-use crate::{World, entry, highlight, until};
+use crate::{World, entry, highlight, lines, until};
 
 fn tell(world: &World, repo: &str) -> Result<Value, talaria_core::AppError> {
     world.try_act(
@@ -105,7 +105,8 @@ fn a_repository_is_read_held_to_reading_and_what_it_finds_are_suggestions() {
     world.undo(&kept);
     assert_eq!(world.highlights(&id)[0]["mark"], "suggested");
     world.act("suggestion_drop", json!({"ids": [held["id"]]}));
-    assert!(world.highlights(&id).is_empty());
+    // The reading made the entry, so it goes with the last of what it suggested.
+    assert_eq!(world.overview()["entries"], json!([]));
 }
 
 #[test]
@@ -146,4 +147,103 @@ fn update_reads_it_again_and_suggests_what_is_no_longer_true() {
     let entry =
         until(|| Some(world.query("entry", json!({"id": id}))).filter(|e| e["reading"] == false));
     assert_eq!(entry["trouble"], "Choose Claude.");
+}
+
+#[test]
+fn a_reading_leaves_an_entry_as_it_was_and_one_it_made_goes_with_its_suggestions() {
+    let world = World::new();
+    home(&world);
+    let mine = world.entry("project", "Orchard", None);
+    let mut orchard = entry("new1", "project", "Orchard");
+    orchard["link"] = json!("example.com/invented");
+    orchard["place"] = json!("Elsewhere");
+    let found = highlight("new1", "Server", "Serves recipes", &[], "");
+    world.ai.answer(
+        "repo",
+        json!({"entries": [orchard, entry("new2", "project", "Grove")],
+        "highlights": [found, highlight("new2", "Planner", "Plans meals", &[], "")],
+        "skills": [], "outdated": []}),
+    );
+    tell(&world, "~/Code/orchard").unwrap();
+    world.told();
+    let read = world.query("entry", json!({"id": mine}));
+    assert_eq!((&read["link"], &read["place"]), (&json!(""), &json!("")));
+    let entries = world.overview()["entries"].as_array().unwrap().clone();
+    let grove = entries.iter().find(|e| e["name"] == "Grove").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let suggested: Vec<Value> = [&mine, &grove]
+        .iter()
+        .flat_map(|e| world.highlights(e))
+        .map(|h| h["id"].clone())
+        .collect();
+    let dropped = world.act("suggestion_drop", json!({"ids": suggested}));
+    let names: Vec<Value> = world.overview()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].clone())
+        .collect();
+    assert_eq!(names, ["Orchard"]);
+    world.undo(&dropped);
+    assert_eq!(world.overview()["suggested"], 2);
+}
+
+#[test]
+fn taking_a_telling_back_forgets_the_folder_it_gave_an_entry() {
+    let world = World::new();
+    home(&world);
+    let id = world.entry("project", "Orchard", None);
+    let outcome = world.act(
+        "tell",
+        json!({"text": "", "entry": id, "highlight": null, "gap": null, "repo": "~/Code/orchard", "file": null}),
+    );
+    world.told();
+    assert_eq!(
+        world.query("entry", json!({"id": id}))["repo"],
+        "~/Code/orchard"
+    );
+    world.undo(&outcome);
+    assert_eq!(world.query("entry", json!({"id": id}))["repo"], Value::Null);
+}
+
+#[test]
+fn a_kept_suggestion_ends_the_wording_the_user_gave_and_undo_brings_it_back() {
+    let world = World::new();
+    home(&world);
+    world.act("about_save", json!({"name": "Sam Carter", "title": "", "place": "", "email": "", "phone": "", "links": []}));
+    let id = world.entry("project", "Orchard", None);
+    world.act(
+        "entry_save",
+        json!({"id": id, "kind": "project", "name": "Orchard", "role": "", "place": "",
+        "start": null, "end": null, "current": false, "link": "", "repo": "~/Code/orchard"}),
+    );
+    let h = world.add(&id, "Server", "Serves recipes over REST", &[]);
+    let (page, made) = world.general();
+    let line = made["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .find(|l| l["text"] == "Serves recipes over REST")
+        .unwrap()["id"]
+        .clone();
+    world.act(
+        "line_save",
+        json!({"id": page, "line": line, "text": "MY OWN WORDS"}),
+    );
+    world.ai.answer(
+        "repo",
+        json!({"entries": [], "highlights": [], "skills": [],
+        "outdated": [{"id": h, "suggestion": "Serves recipes over gRPC"}]}),
+    );
+    world.id_act("entry_update", &id);
+    until(|| Some(world.query("entry", json!({"id": id}))).filter(|e| e["reading"] == false));
+    let kept = world.act("suggestion_keep", json!({"ids": [h]}));
+    world.id_act("make_again", &page);
+    assert!(!lines(&world.made(&page)).contains(&"MY OWN WORDS".to_string()));
+    world.undo(&kept);
+    world.id_act("make_again", &page);
+    assert!(lines(&world.made(&page)).contains(&"MY OWN WORDS".to_string()));
 }

@@ -2,6 +2,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+/// Five and a half minutes to tailor, out of a little under the ten the asker waits.
+const TAILOR: Duration = Duration::from_secs(330);
+const OFFER: Duration = Duration::from_secs(585);
 
 /// The time, as the host tells it.
 #[derive(Clone)]
@@ -24,6 +29,9 @@ pub struct Setup {
     pub(crate) home: PathBuf,
     /// The Sandbox's invented data, where no folder on the Mac is looked at.
     pub(crate) invented: bool,
+    /// How long the offer may spend tailoring, and in all. The asker waits ten minutes.
+    pub(crate) tailor_time: Duration,
+    pub(crate) offer_time: Duration,
 }
 
 impl Setup {
@@ -36,6 +44,8 @@ impl Setup {
                 .map(PathBuf::from)
                 .unwrap_or_default(),
             invented: false,
+            tailor_time: TAILOR,
+            offer_time: OFFER,
         }
     }
 
@@ -43,6 +53,14 @@ impl Setup {
     #[must_use]
     pub fn home(mut self, home: PathBuf) -> Self {
         self.home = home;
+        self
+    }
+
+    /// Other times for the offer, for tests.
+    #[must_use]
+    pub fn offer_time(mut self, tailor: Duration, all: Duration) -> Self {
+        self.tailor_time = tailor;
+        self.offer_time = all;
         self
     }
 
@@ -54,6 +72,8 @@ impl Setup {
             read_pdf: Arc::new(crate::invented::read_pdf),
             home: PathBuf::new(),
             invented: true,
+            tailor_time: TAILOR,
+            offer_time: OFFER,
         }
     }
 }

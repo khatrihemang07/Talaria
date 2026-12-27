@@ -45,6 +45,18 @@ impl<'a> Changes<'a> {
         self.note(T::KIND, record.id(), Some(value))
     }
 
+    /// Keeps a highlight. When what it says has changed, the wording the user gave its line was
+    /// of other facts, and goes with it.
+    pub fn highlight(&mut self, h: &Highlight) -> Result<(), AppError> {
+        let old = self.db.find::<Highlight>(&h.id)?;
+        if old.is_some_and(|o| o.facts() != h.facts())
+            && self.db.find::<Preferred>(&h.id)?.is_some()
+        {
+            self.delete::<Preferred>(&h.id)?;
+        }
+        self.put(h)
+    }
+
     pub fn delete<T: Record>(&mut self, id: &str) -> Result<(), AppError> {
         self.note(T::KIND, id, None)
     }
@@ -61,7 +73,9 @@ fn content(kind: &str, value: Option<&Value>) -> Option<Value> {
     let skip: &[&str] = match kind {
         "highlight" => &["mark", "asked"],
         "entry" => &["repo_read"],
-        "page" => &["state", "note", "made", "taken", "attempt", "change"],
+        "page" => &[
+            "state", "note", "made", "taken", "attempt", "change", "undo",
+        ],
         _ => &[],
     };
     if let Some(map) = value.as_object_mut() {

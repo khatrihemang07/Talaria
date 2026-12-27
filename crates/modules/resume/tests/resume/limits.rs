@@ -1,0 +1,171 @@
+//! One page, always, and no work that is left hanging.
+
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use talaria_core::ErrorCode;
+
+use crate::{World, draft, edits, lines, said, until};
+
+const LONG: &str = "Rewrote the whole of the nightly import of invoices as a service that picks \
+    up where it stopped, keeps what it has done, tells the team what went wrong and why, and can \
+    be run again by hand on any one day without doing anything over again";
+
+fn line_ids(page: &Value) -> Vec<String> {
+    page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["title"] != "Headline")
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .map(|l| l["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Every line of the page has its place on the first page, so there is no second.
+fn assert_one_page(world: &World, id: &str, page: &Value) {
+    let boxed = world.boxed(id);
+    for line in line_ids(page) {
+        assert!(boxed.contains(&line), "{line} is not on page one: {page}");
+    }
+}
+
+#[test]
+fn a_long_record_still_makes_one_page() {
+    let world = World::filled();
+    for year in 2001..2019 {
+        let name = format!("Company {year}");
+        world.act(
+            "entry_save",
+            json!({"id": null, "kind": "job", "name": name, "role": "Engineer", "place": "",
+                "start": format!("{year}-01"), "end": format!("{year}-12"), "current": false,
+                "link": "", "repo": null}),
+        );
+        let entries = world.overview()["entries"].clone();
+        let found = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name);
+        let job = found.unwrap()["id"].as_str().unwrap().to_string();
+        world.add(
+            &job,
+            &format!("Import {year}"),
+            &format!("{LONG} in {year}"),
+            &[],
+        );
+    }
+    let summary = "Builds services that hold up under load. ".repeat(20);
+    world.ai.on("write", move |request| {
+        let mut value = draft(request);
+        value["summary"] = said(&summary, &[]);
+        Ok(value)
+    });
+    let (id, page) = world.general();
+    assert_eq!(page["state"], "ready", "{page}");
+    assert_one_page(&world, &id, &page);
+    let summary = lines(&page)
+        .into_iter()
+        .find(|l| l.starts_with("Builds services"))
+        .unwrap();
+    assert!(summary.len() <= 420 && summary.ends_with('.'), "{summary}");
+}
+
+#[test]
+fn what_cannot_be_one_page_is_not_made() {
+    let world = World::filled();
+    for n in 0..80 {
+        world.entry("achievement", &format!("Prize number {n}"), None);
+    }
+    let (id, page) = world.general();
+    assert_eq!(page["state"], "failed", "{page}");
+    assert!(
+        page["note"].as_str().unwrap().contains("one page"),
+        "{page}"
+    );
+    assert!(!world.kept_pdf(&id).exists());
+}
+
+#[test]
+fn a_change_that_no_longer_fits_is_refused_and_nothing_changes() {
+    let world = World::filled();
+    let (id, page) = world.general();
+    let before = lines(&page);
+    let all = line_ids(&page);
+    let long = format!("{LONG}. ").repeat(2);
+    for (at, line) in all.iter().filter(|l| l.starts_with('l')).enumerate() {
+        let text: String = long.chars().take(590).collect();
+        let done = world.try_act("line_save", json!({"id": id, "line": line, "text": text}));
+        if let Err(e) = done {
+            panic!("line {at} already: {}", e.message);
+        }
+    }
+    let kept = lines(&world.page(&id));
+    assert_ne!(kept, before);
+    // More than a page of words asked for at once.
+    let entry = world.overview()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let h = world.highlights(&entry)[0]["id"].clone();
+    let added: Vec<Value> = (0..30)
+        .map(|_| json!({"line": null, "highlight": h, "text": format!("{LONG}."), "names": []}))
+        .collect();
+    world.ai.answer("change", edits(added));
+    world.act(
+        "change_say",
+        json!({"id": id, "text": "Say it thirty times"}),
+    );
+    world.changed(&id);
+    let refused = world.try_act("change_keep", json!({"id": id})).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Validation);
+    assert_eq!(
+        refused.message,
+        "That does not fit on one page. Shorten it or take another line out."
+    );
+    assert_eq!(lines(&world.page(&id)), kept);
+}
+
+#[test]
+fn each_request_for_a_page_takes_two_minutes_at_most() {
+    let world = World::filled();
+    world.tailor("A posting.");
+    for purpose in ["wants", "write", "judge"] {
+        let limit = world.ai.requests(purpose)[0].time_limit;
+        assert!(limit <= Duration::from_mins(2), "{purpose} {limit:?}");
+    }
+}
+
+#[test]
+fn a_page_removed_while_made_comes_back_as_one_that_can_be_made_again() {
+    let world = World::filled();
+    let held = world.ai.hold("write");
+    let role = world.overview()["general"][0]["id"].clone();
+    world.act("make", json!({"id": role}));
+    let id = world.overview()["general"][0]["page"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    until(|| world.ai.requests("write").pop());
+    let removed = world.id_act("page_remove", &id);
+    held.store(true, Ordering::SeqCst);
+    world.undo(&removed);
+    assert_eq!(world.page(&id)["state"], "failed");
+    world.id_act("make_again", &id);
+    assert_eq!(world.made(&id)["state"], "ready");
+}
+
+#[test]
+fn a_pdf_that_is_missing_is_drawn_again_when_read() {
+    let mut world = World::filled();
+    let (id, _) = world.general();
+    let kept = world.kept_pdf(&id);
+    // Written just after the page is stored.
+    until(|| kept.exists().then_some(()));
+    std::fs::remove_file(&kept).unwrap();
+    world.restart();
+    let file = world.query("file", json!({"id": id}));
+    assert!(file["data"].as_str().unwrap().len() > 100);
+    assert!(kept.exists());
+}

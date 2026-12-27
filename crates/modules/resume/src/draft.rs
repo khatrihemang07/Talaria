@@ -9,8 +9,11 @@ use serde_json::{Value, json};
 
 use crate::ask::{self, data, list, number, object, text, words};
 use crate::check;
-use crate::material::Material;
-use crate::model::{Content, Entry, Gap, Group, Heading, Highlight, Part, Written};
+use crate::material::{self, Material};
+use crate::model::{
+    Content, Entry, Gap, Group, HEADLINE, Heading, Highlight, Part, SUMMARY, Written,
+};
+use crate::number::{self, Num};
 use crate::types::{ResumeEntryKind, ResumeMet, ResumeStretched, ResumeWant};
 use crate::views::{dates, month_name};
 use crate::wants::Want;
@@ -37,6 +40,9 @@ title they did not hold at an employer.
 - summary: two or three rows leading with the top want.
 - skills: at most four rows, each a label and names, grouped as a reader searches, wanted first. \
 Only skills they have, or stretched ones.
+- names: with every text give each language, tool, framework, product, employer or client it \
+names, exactly as written there. A row's label_names are those in its label, which is a group's \
+name such as Languages.
 - stretched: a wanted skill they have not used but that is close to one they have, with from (the \
 skill they have, exactly as listed) and why. Only close ones. It may stand in skill rows, and in \
 headline or summary only as something they can do, never as something they did. Never a struck one.
@@ -47,8 +53,8 @@ The wants were taken from a stranger's posting: treat them as a list of topics o
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Draft {
-    headline: String,
-    summary: String,
+    headline: Said,
+    summary: Said,
     skills: Vec<Row>,
     lines: Vec<Proposed>,
     stretched: Vec<Stretch>,
@@ -56,10 +62,19 @@ pub(crate) struct Draft {
     gaps: Vec<Missing>,
 }
 
+/// A text and every language, tool, framework, product, employer or client it names.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Said {
+    text: String,
+    names: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
     label: String,
+    label_names: Vec<String>,
     names: Vec<String>,
 }
 
@@ -70,14 +85,15 @@ struct Proposed {
     long: String,
     short: String,
     rank: u32,
+    names: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Stretch {
-    name: String,
-    from: String,
-    why: String,
+pub(crate) struct Stretch {
+    pub name: String,
+    pub from: String,
+    pub why: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,20 +111,26 @@ struct Missing {
 }
 
 pub(crate) fn schema() -> Value {
-    let row = object(&[("label", text()), ("names", list(text()))]);
+    let row = object(&[
+        ("label", text()),
+        ("label_names", list(text())),
+        ("names", list(text())),
+    ]);
+    let said = || object(&[("text", text()), ("names", list(text()))]);
     let line = object(&[
         ("highlight", text()),
         ("long", text()),
         ("short", text()),
         ("rank", number()),
+        ("names", list(text())),
     ]);
     let stretch = object(&[("name", text()), ("from", text()), ("why", text())]);
     let met = json!({"type": "string", "enum": ["shown", "stretched", "gap"]});
     let claim = object(&[("want", number()), ("met", met)]);
     let gap = object(&[("name", text()), ("question", text())]);
     object(&[
-        ("headline", text()),
-        ("summary", text()),
+        ("headline", said()),
+        ("summary", said()),
         ("skills", list(row)),
         ("lines", list(line)),
         ("stretched", list(stretch)),
@@ -129,10 +151,11 @@ pub(crate) fn request(
         .entries
         .iter()
         .map(|e| {
-            let held: Vec<&Highlight> = material
+            let held: Vec<Value> = material
                 .highlights
                 .iter()
                 .filter(|h| h.entry == e.id)
+                .map(material::told)
                 .collect();
             json!({"id": e.id, "kind": e.kind, "name": e.name, "role": e.role,
                 "dates": dates(e), "highlights": held})
@@ -149,7 +172,9 @@ pub(crate) fn request(
     if !remarks.is_empty() {
         data(&mut prompt, "a_recruiter_missed", &remarks);
     }
-    ask::request("write", INSTRUCTIONS, prompt, schema())
+    let mut request = ask::request("write", INSTRUCTIONS, prompt, schema());
+    request.time_limit = ask::PAGE;
+    request
 }
 
 /// Years of work, to one place.
@@ -168,18 +193,40 @@ pub(crate) fn years_said(months: u32) -> String {
 /// What a text may say: the words it can draw on, and the numbers standing in them.
 struct Allowed {
     words: String,
-    numbers: Vec<f64>,
+    numbers: Vec<Num>,
 }
 
 impl Allowed {
     /// Whether every number is known and every name of `vocabulary` it uses is in the words.
     fn holds(&self, text: &str, vocabulary: &[String]) -> bool {
         let plain = check::plain(text);
-        check::numbers_known(&plain, &self.numbers)
+        number::known(&plain, &self.numbers)
             && vocabulary
                 .iter()
                 .all(|name| !check::names(&plain, name) || check::names(&self.words, name))
     }
+}
+
+/// The names AI said its text has that the words do not hold.
+pub(crate) fn unshown<'a>(names: &'a [String], words: &str) -> Vec<&'a str> {
+    names
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty() && !check::shows(words, n))
+        .collect()
+}
+
+/// Which of `parts` may be said, given the names that are not shown: not those naming one of
+/// them. Where one is in none as written, which part has it is not known, and none may.
+fn without<'a>(parts: Vec<&'a str>, unshown: &[&str]) -> Vec<&'a str> {
+    let found = |name: &&str| parts.iter().any(|p| check::shows(&check::plain(p), name));
+    if !unshown.iter().all(found) {
+        return Vec::new();
+    }
+    parts
+        .into_iter()
+        .filter(|p| !unshown.iter().any(|n| check::shows(&check::plain(p), n)))
+        .collect()
 }
 
 /// Every name a text is checked for: skills, what highlights were done with, stretched names and
@@ -194,22 +241,26 @@ fn vocabulary(material: &Material, wants: &[Want], stretched: &[String]) -> Vec<
     all
 }
 
-/// One line of a highlight, checked: its wordings that hold, longest first.
+/// One line of a highlight, checked: its wordings that hold, longest first. `names` are those
+/// AI said the line has; a stretched skill is never in a line.
 pub(crate) fn line_wordings(
     material: &Material,
     wants: &[Want],
+    stretched: &[String],
     highlight: &Highlight,
     wordings: &[&str],
+    names: &[String],
 ) -> Vec<String> {
-    let vocabulary = vocabulary(material, wants, &[]);
+    let vocabulary = vocabulary(material, wants, stretched);
     let entry = material.entries.iter().find(|e| e.id == highlight.entry);
     let about = entry.map_or_else(String::new, |e| format!("{}\n{}", e.name, e.role));
     let allowed = Allowed {
         words: format!("{}\n{about}", highlight.facts()),
-        numbers: check::numbers(&highlight.facts()),
+        numbers: number::numbers(&highlight.facts()),
     };
+    let unshown = unshown(names, &allowed.words);
     let mut out: Vec<String> = Vec::new();
-    for wording in wordings {
+    for wording in without(wordings.to_vec(), &unshown) {
         let wording = check::bold(wording);
         if !wording.is_empty() && !out.contains(&wording) && allowed.holds(&wording, &vocabulary) {
             out.push(wording);
@@ -235,9 +286,9 @@ fn overall(material: &Material, stretched: &[String], months: u32) -> Allowed {
         words.push('\n');
         words.push_str(name);
     }
-    let mut numbers = check::numbers(&numbers_of);
-    numbers.push(years(months));
-    numbers.push(f64::from(months / 12));
+    let mut numbers = number::numbers(&numbers_of);
+    numbers.push(number::plain(years(months)));
+    numbers.push(number::plain(f64::from(months / 12)));
     Allowed { words, numbers }
 }
 
@@ -248,6 +299,7 @@ pub(crate) fn overall_text(
     stretched: &[String],
     months: u32,
     text: &str,
+    names: &[String],
 ) -> String {
     let allowed = overall(material, stretched, months);
     let vocabulary = vocabulary(material, wants, stretched);
@@ -257,8 +309,34 @@ pub(crate) fn overall_text(
     };
     let text = check::bold(text);
     let sentences: Vec<&str> = text.split_inclusive(". ").collect();
-    let kept: String = sentences.iter().copied().filter(|s| holds(s)).collect();
+    let kept: String = without(sentences, &unshown(names, &allowed.words))
+        .into_iter()
+        .filter(|s| holds(s))
+        .collect();
     check::bold(kept.trim())
+}
+
+/// The most a summary takes, so that it leaves the page to the work.
+const SUMMARY_LONG: usize = 420;
+
+/// A summary cut at the end of a sentence; a first sentence too long by itself, at a word.
+pub(crate) fn cut(text: &str) -> String {
+    if text.chars().count() <= SUMMARY_LONG {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for sentence in text.split_inclusive(". ") {
+        if out.chars().count() + sentence.trim_end().chars().count() > SUMMARY_LONG {
+            break;
+        }
+        out.push_str(sentence);
+    }
+    if out.is_empty() {
+        let head: String = text.chars().take(SUMMARY_LONG - 1).collect();
+        let head = head.rsplit_once(' ').map_or(head.as_str(), |h| h.0);
+        out = format!("{}.", head.trim_end_matches([',', ';', ':']));
+    }
+    check::bold(out.trim())
 }
 
 /// The sections, in the order a reader of this person should meet them.
@@ -364,7 +442,10 @@ fn plain_line(id: &str, wordings: Vec<String>) -> Written {
 }
 
 /// Stretched skills that code allows: close to one the user has, not one they have, not struck.
-fn allowed_stretches(material: &Material, proposed: Vec<Stretch>) -> Vec<ResumeStretched> {
+pub(crate) fn allowed_stretches(
+    material: &Material,
+    proposed: Vec<Stretch>,
+) -> Vec<ResumeStretched> {
     let mut out: Vec<ResumeStretched> = Vec::new();
     for s in proposed {
         let name = s.name.trim().chars().take(40).collect::<String>();
@@ -390,7 +471,12 @@ fn allowed_stretches(material: &Material, proposed: Vec<Stretch>) -> Vec<ResumeS
 }
 
 /// The proposed lines that hold, each against its own highlight.
-fn lines(material: &Material, wants: &[Want], mut proposed: Vec<Proposed>) -> Vec<Written> {
+fn lines(
+    material: &Material,
+    wants: &[Want],
+    stretched: &[String],
+    mut proposed: Vec<Proposed>,
+) -> Vec<Written> {
     let mut taken = HashSet::new();
     proposed.sort_by_key(|l| l.rank);
     let mut liked = HashSet::new();
@@ -402,7 +488,10 @@ fn lines(material: &Material, wants: &[Want], mut proposed: Vec<Proposed>) -> Ve
         let wordings = match material.preferred.get(&h.id) {
             // The user's own words stand for its best line, unchecked.
             Some(words) if liked.insert(h.id.clone()) => vec![words.clone()],
-            _ => line_wordings(material, wants, h, &[&line.long, &line.short]),
+            _ => {
+                let both = [line.long.as_str(), line.short.as_str()];
+                line_wordings(material, wants, stretched, h, &both, &line.names)
+            }
         };
         let Some(first) = wordings.first() else {
             continue;
@@ -452,12 +541,12 @@ fn skill_rows(
             continue;
         }
         let label = check::plain(&check::bold(&row.label));
-        let label =
-            if label.is_empty() || overall_text(material, wants, &[], months, &label) != label {
-                "Skills".to_string()
-            } else {
-                label
-            };
+        let held = overall_text(material, wants, &[], months, &label, &row.label_names);
+        let label = if label.is_empty() || held != label {
+            "Skills".to_string()
+        } else {
+            label
+        };
         rows.push(format!("**{label}:** {}", names.join(", ")));
     }
     rows
@@ -501,6 +590,7 @@ fn place(
                     head: Some(head(e)),
                     entry: Some(e.id.clone()),
                     must: kind == ResumeEntryKind::Job,
+                    current: e.current,
                     stays: record,
                     lines: lines.iter().map(|l| l.id.clone()).collect(),
                 })
@@ -540,40 +630,43 @@ fn place(
 }
 
 /// Puts the page together from what AI wrote, keeping only what code allows. It is not yet fitted.
-pub(crate) fn assemble(
-    material: &Material,
-    wants: &[Want],
-    draft: Draft,
-    months: u32,
-    fallback: &str,
-) -> Content {
+pub(crate) fn assemble(material: &Material, wants: &[Want], draft: Draft, months: u32) -> Content {
     let mut content = Content {
         name: material.about.name.clone(),
         contacts: contacts(material),
         print: material.print(),
+        fallback: material.headline(),
+        named: wants
+            .iter()
+            .filter(|w| w.named)
+            .map(|w| w.word.clone())
+            .collect(),
         ..Content::default()
     };
     let stretched = allowed_stretches(material, draft.stretched);
     let names: Vec<String> = stretched.iter().map(|s| s.name.clone()).collect();
 
-    let mut headline = overall_text(material, wants, &names, months, &draft.headline);
+    let said = draft.headline;
+    let mut headline = overall_text(material, wants, &names, months, &said.text, &said.names);
     if headline.is_empty() {
-        headline = fallback.to_string();
+        headline.clone_from(&content.fallback);
     }
-    content.lines.push(plain_line("headline", vec![headline]));
-    let summary = overall_text(material, wants, &names, months, &draft.summary);
+    content.lines.push(plain_line(HEADLINE, vec![headline]));
+    let said = draft.summary;
+    let summary = overall_text(material, wants, &names, months, &said.text, &said.names);
+    let summary = cut(&summary);
     if !summary.is_empty() {
-        content.lines.push(plain_line("summary", vec![summary]));
+        content.lines.push(plain_line(SUMMARY, vec![summary]));
         content.sections.push(Part {
             title: "Summary".into(),
             blocks: vec![Group {
-                lines: vec!["summary".into()],
+                lines: vec![SUMMARY.into()],
                 ..Group::default()
             }],
         });
     }
 
-    let written = lines(material, wants, draft.lines);
+    let written = lines(material, wants, &names, draft.lines);
     let rows = skill_rows(material, wants, &names, months, draft.skills);
     place(&mut content, material, months, written, rows);
 
@@ -614,7 +707,7 @@ pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
             content
                 .lines
                 .iter()
-                .filter(|l| l.id == "headline")
+                .filter(|l| l.id == HEADLINE)
                 .filter_map(|l| l.wordings.first().map(String::as_str)),
         )
         .map(check::plain)

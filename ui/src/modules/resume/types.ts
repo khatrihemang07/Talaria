@@ -21,6 +21,7 @@ export type ResumeChange = {
 	asked: string,
 	working: boolean,
 	failed: string | null,
+	note: string | null,
 	lines: ResumeChanged[],
 };
 
@@ -352,4 +353,4 @@ export type ResumeActs = {
 	gap_dismiss: { input: ResumeIdInput };
 };
 
-export const CONTRACT = "d8cab10b4bce";
+export const CONTRACT = "4551f3b48e1a";

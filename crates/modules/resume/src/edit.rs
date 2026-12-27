@@ -6,15 +6,17 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use talaria_core::{AppError, Change, ItemRef};
 
-use crate::ask::{self, data, list, object, optional_text, words};
+use crate::ask::{self, data, list, object, optional_text, text, words};
 use crate::check;
-use crate::draft;
+use crate::draft::{self, Stretch};
 use crate::make::about;
-use crate::material::Material;
-use crate::model::{Content, Edit, Highlight, Page, Preferred, Proposal, Written};
+use crate::material::{self, Material};
+use crate::model::{
+    Content, Edit, HEADLINE, Highlight, Page, Preferred, Proposal, SUMMARY, Written,
+};
 use crate::run::Run;
 use crate::sheet;
-use crate::types::ResumePageState;
+use crate::types::{ResumePageState, ResumeStretched};
 use crate::undo::Changes;
 use crate::wants::Want;
 
@@ -23,14 +25,24 @@ const INSTRUCTIONS: &str = "Change this resume as its owner asks, and nothing el
 - to take a line out: its id in line, text null.
 - to add one: line null, the id of a highlight in highlight, the words in text.
 Say only what the line's own highlight says: no new number, tool or claim, whatever is asked. \
-Bold only as **this**. No em dashes, no stock phrases.";
+Bold only as **this**. No em dashes, no stock phrases.
+- names: every language, tool, framework, product, employer or client named in text.
+- stretched: a skill they ask for, have not used, but that is close to one they have (from, \
+exactly as listed) with why. It may stand in skill rows, and in the headline or summary only as \
+something they can do, never in a line of their work.
+- missing: each skill they ask for that is neither theirs nor close to one of theirs.";
 
-const FULL: &str = "That does not fit on one page. Take a line out first.";
+const NOTHING: &str =
+    "Nothing could be changed that way without saying more than your highlights do.";
+
+const FULL: &str = "That does not fit on one page. Shorten it or take another line out.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Answer {
     edits: Vec<Proposed>,
+    stretched: Vec<Stretch>,
+    missing: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +51,7 @@ struct Proposed {
     line: Option<String>,
     highlight: Option<String>,
     text: Option<String>,
+    names: Vec<String>,
 }
 
 fn schema() -> Value {
@@ -46,8 +59,14 @@ fn schema() -> Value {
         ("line", optional_text()),
         ("highlight", optional_text()),
         ("text", optional_text()),
+        ("names", list(text())),
     ]);
-    object(&[("edits", list(edit))])
+    let stretch = object(&[("name", text()), ("from", text()), ("why", text())]);
+    object(&[
+        ("edits", list(edit)),
+        ("stretched", list(stretch)),
+        ("missing", list(text())),
+    ])
 }
 
 /// The page's content with the edits made, fitted.
@@ -134,6 +153,8 @@ fn keep(
     page.content = Some(content);
     page.change = None;
     page.taken = false;
+    let pdf = sheet::pdf(&page)?;
+    sheet::forget(run, &page.id);
     let token = run.db(|db| {
         db.atomic(|| {
             let mut changes = Changes::new(db);
@@ -144,7 +165,8 @@ fn keep(
             changes.token()
         })
     })?;
-    sheet::keep(run, &page.id, Some(&page))?;
+    // It is drawn again when read, if it could not be written.
+    let _ = sheet::write(run, &page.id, &pdf);
     Ok(changed(&page, title, "Saved.", Some(token)))
 }
 
@@ -184,7 +206,7 @@ pub(crate) fn line_save(run: &Run, id: &str, line: &str, text: &str) -> Result<C
 
 pub(crate) fn line_remove(run: &Run, id: &str, line: &str) -> Result<Change, AppError> {
     let (page, mut content) = made(run, id)?;
-    if line == "headline" {
+    if line == HEADLINE {
         return Err(AppError::validation(
             "The headline stays. Change it instead.",
         ));
@@ -192,7 +214,7 @@ pub(crate) fn line_remove(run: &Run, id: &str, line: &str) -> Result<Change, App
     let written = line_of(&mut content, line)?;
     written.out = true;
     written.pinned = false;
-    sheet::settle(&mut content)?;
+    one_page(&mut content)?;
     keep(run, page, content, None, "Line taken out")
 }
 
@@ -224,6 +246,15 @@ pub(crate) fn say(run: &Arc<Run>, id: &str, text: &str) -> Result<Change, AppErr
     if asked.is_empty() {
         return Err(AppError::validation("Say what to change."));
     }
+    let same = |c: &Proposal| c.working && c.asked == asked;
+    if page.change.as_ref().is_some_and(same) {
+        return Ok(changed(
+            &page,
+            "Change asked for",
+            "Writing the change.",
+            None,
+        ));
+    }
     run.ctx.ai().ready()?;
     run.cancel(id);
     page.attempt += 1;
@@ -232,6 +263,8 @@ pub(crate) fn say(run: &Arc<Run>, id: &str, text: &str) -> Result<Change, AppErr
         working: true,
         failed: None,
         edits: Vec::new(),
+        note: None,
+        stretched: Vec::new(),
     });
     run.db(|db| db.put(&page))?;
     let (id, attempt) = (page.id.clone(), page.attempt);
@@ -255,13 +288,14 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32) {
         };
         change.working = false;
         match written {
-            Ok(edits) if edits.is_empty() => {
-                change.failed = Some(
-                    "Nothing could be changed that way without saying more than your highlights do."
-                        .into(),
-                );
+            Ok(written) if written.edits.is_empty() => {
+                change.failed = Some(written.note.unwrap_or_else(|| NOTHING.into()));
             }
-            Ok(edits) => change.edits = edits,
+            Ok(written) => {
+                change.edits = written.edits;
+                change.note = written.note;
+                change.stretched = written.stretched;
+            }
             Err(e) => change.failed = Some(e.message),
         }
         db.put(&page)
@@ -271,12 +305,102 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32) {
     }
 }
 
-fn write(run: &Run, id: &str) -> Result<Vec<Edit>, AppError> {
+/// A change as code allows it.
+struct Allowed {
+    edits: Vec<Edit>,
+    /// One line about what was asked for and could not come in.
+    note: Option<String>,
+    stretched: Vec<ResumeStretched>,
+}
+
+/// What an edit's text may be, checked as the first writing was.
+struct Checker<'a> {
+    material: &'a Material,
+    content: &'a Content,
+    wants: Vec<Want>,
+    stretched: Vec<String>,
+    months: u32,
+}
+
+impl Checker<'_> {
+    fn text(&self, line: Option<&Written>, edit: &Proposed, text: &str) -> Option<String> {
+        let highlight = line.map_or(edit.highlight.as_ref(), |l| l.highlight.as_ref());
+        if let Some(id) = highlight {
+            let h = self.material.highlights.iter().find(|h| &h.id == id)?;
+            let (stretched, names) = (&self.stretched, &edit.names);
+            return draft::line_wordings(self.material, &self.wants, stretched, h, &[text], names)
+                .pop();
+        }
+        // The headline, the summary and skill rows draw on all of the work.
+        let line = line?;
+        let text = check::bold(text);
+        let kept = draft::overall_text(
+            self.material,
+            &self.wants,
+            &self.stretched,
+            self.months,
+            &text,
+            &edit.names,
+        );
+        let row = line.id != HEADLINE && line.id != SUMMARY;
+        if kept.is_empty() || kept != text || row && !self.row(&text) {
+            return None;
+        }
+        Some(if line.id == SUMMARY {
+            draft::cut(&text)
+        } else {
+            text
+        })
+    }
+
+    /// Whether a row lists only skills they have, or stretched ones.
+    fn row(&self, text: &str) -> bool {
+        let names = text.split_once(":** ").map_or(text, |r| r.1);
+        names.split(", ").all(|name| {
+            self.material.has_skill(name).is_some()
+                || self
+                    .stretched
+                    .iter()
+                    .any(|s| check::norm(s) == check::norm(name))
+        })
+    }
+
+    /// The names asked for that are neither theirs nor stretched.
+    fn refused(&self, answer: &Answer) -> Vec<String> {
+        let mut words: Vec<String> = self
+            .material
+            .highlights
+            .iter()
+            .map(Highlight::facts)
+            .collect();
+        words.extend(self.material.skills.clone());
+        words.extend(self.stretched.clone());
+        for e in &self.material.entries {
+            words.push(format!("{}\n{}\n{}", e.name, e.role, e.place));
+        }
+        let words = words.join("\n");
+        let declared: Vec<String> = answer
+            .edits
+            .iter()
+            .flat_map(|e| e.names.clone())
+            .chain(answer.missing.clone())
+            .collect();
+        let mut out: Vec<String> = Vec::new();
+        for name in draft::unshown(&declared, &words) {
+            if !out.iter().any(|o| check::norm(o) == check::norm(name)) {
+                out.push(name.chars().take(40).collect());
+            }
+        }
+        out.truncate(5);
+        out
+    }
+}
+
+fn write(run: &Run, id: &str) -> Result<Allowed, AppError> {
     let (page, content) = made(run, id)?;
     let material = run.db(Material::read)?;
     let asked = page.change.as_ref().map_or("", |c| c.asked.as_str());
-    let stretched: Vec<String> = content.stretched.iter().map(|s| s.name.clone()).collect();
-    let shown: Vec<Value> = std::iter::once("headline")
+    let shown: Vec<Value> = std::iter::once(HEADLINE)
         .chain(content.shown.iter().map(|s| s.0.as_str()))
         .filter_map(|id| {
             let line = content.lines.iter().find(|l| l.id == id)?;
@@ -286,65 +410,72 @@ fn write(run: &Run, id: &str) -> Result<Vec<Edit>, AppError> {
             )
         })
         .collect();
+    let highlights: Vec<Value> = material.highlights.iter().map(material::told).collect();
     let mut prompt = String::new();
     data(&mut prompt, "lines", &shown);
-    data(&mut prompt, "highlights", &material.highlights);
+    data(&mut prompt, "highlights", &highlights);
     data(&mut prompt, "skills", &material.skills);
     words(&mut prompt, "asked", asked);
-    let (answer, _): (Answer, _) =
+    let (mut answer, _): (Answer, _) =
         run.ask(id, ask::request("change", INSTRUCTIONS, prompt, schema()))?;
-    // Wanted names count here too, so that asking cannot slip one in.
-    let wants: Vec<Want> = content
-        .wants
-        .iter()
-        .map(|w| Want {
-            text: w.text.clone(),
-            must: w.must,
-            word: w.text.clone(),
-            named: false,
+
+    let mut stretched = content.stretched.clone();
+    let proposed = std::mem::take(&mut answer.stretched);
+    let brought: Vec<ResumeStretched> = draft::allowed_stretches(&material, proposed)
+        .into_iter()
+        .filter(|s| {
+            !stretched
+                .iter()
+                .any(|o| check::norm(&o.name) == check::norm(&s.name))
         })
         .collect();
-    let months = {
-        let today = run.local(run.now());
-        material.months(today.get(..7).unwrap_or_default())
-    };
-    let of = |highlight: &str| {
-        material
-            .highlights
+    stretched.extend(brought.clone());
+    let today = run.local(run.now());
+    let checker = Checker {
+        material: &material,
+        content: &content,
+        // Wanted names count too, so that asking cannot slip one in.
+        wants: content
+            .named
             .iter()
-            .find(|h: &&Highlight| h.id == highlight)
+            .map(|word| Want {
+                text: word.clone(),
+                must: false,
+                word: word.clone(),
+                named: true,
+            })
+            .collect(),
+        stretched: stretched.into_iter().map(|s| s.name).collect(),
+        months: material.months(today.get(..7).unwrap_or_default()),
     };
-    let edits = answer.edits.into_iter().filter_map(|edit| {
+    let refused = checker.refused(&answer);
+    let note = (!refused.is_empty()).then(|| {
+        format!(
+            "Nothing in your work shows {}. Tell Talaria about it first.",
+            refused.join(" or ")
+        )
+    });
+    let edits = answer.edits.iter().filter_map(|edit| {
         let line = match &edit.line {
-            Some(id) => Some(content.lines.iter().find(|l| &l.id == id)?),
+            Some(id) => Some(checker.content.lines.iter().find(|l| &l.id == id)?),
             None => None,
         };
-        let highlight = match line {
-            Some(line) => line.highlight.clone(),
-            None => edit.highlight.clone(),
-        };
-        let Some(text) = &edit.text else {
-            return line.filter(|l| l.id != "headline").map(|l| Edit {
-                line: Some(l.id.clone()),
-                highlight: None,
-                text: None,
-            });
-        };
-        let text = if let Some(h) = highlight.as_deref() {
-            draft::line_wordings(&material, &wants, of(h)?, &[text]).pop()?
-        } else {
-            // The headline, the summary and skill rows draw on all of the work.
-            line?;
-            let kept = draft::overall_text(&material, &wants, &stretched, months, text);
-            (kept == check::bold(text) && !kept.is_empty()).then_some(kept)?
+        let text = match &edit.text {
+            Some(text) => Some(checker.text(line, edit, text)?),
+            None if line.is_some_and(|l| l.id != HEADLINE) => None,
+            None => return None,
         };
         Some(Edit {
             line: line.map(|l| l.id.clone()),
-            highlight,
-            text: Some(text),
+            highlight: line.map_or_else(|| edit.highlight.clone(), |l| l.highlight.clone()),
+            text,
         })
     });
-    Ok(edits.take(30).collect())
+    Ok(Allowed {
+        edits: edits.take(30).collect(),
+        note,
+        stretched: brought,
+    })
 }
 
 pub(crate) fn keep_change(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -352,10 +483,19 @@ pub(crate) fn keep_change(run: &Run, id: &str) -> Result<Change, AppError> {
     let Some(change) = page.change.clone().filter(|c| !c.edits.is_empty()) else {
         return Err(AppError::validation("There is no change to keep."));
     };
-    let content = applied(content, &change.edits)?;
-    let mut fitted = content.clone();
-    one_page(&mut fitted)?;
-    keep(run, page, fitted, None, "Resume changed")
+    let mut content = applied(content, &change.edits)?;
+    one_page(&mut content)?;
+    // A stretched skill the change brought is listed only if it stands on the page.
+    content.stretched.extend(change.stretched);
+    let page_words: Vec<String> = std::iter::once(HEADLINE)
+        .chain(content.shown.iter().map(|s| s.0.as_str()))
+        .filter_map(|id| sheet::wording(&content, id).map(check::plain))
+        .collect();
+    let page_words = page_words.join("\n");
+    content
+        .stretched
+        .retain(|s| check::names(&page_words, &s.name));
+    keep(run, page, content, None, "Resume changed")
 }
 
 pub(crate) fn drop_change(run: &Run, id: &str) -> Result<Change, AppError> {

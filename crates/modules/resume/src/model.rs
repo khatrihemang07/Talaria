@@ -40,6 +40,9 @@ pub(crate) struct Entry {
     pub link: String,
     pub repo: Option<String>,
     pub repo_read: Option<i64>,
+    /// A repository reading made it: it goes again if nothing of it is kept.
+    #[serde(default)]
+    pub found: bool,
 }
 record!(Entry, "entry");
 
@@ -119,12 +122,12 @@ record!(Telling, "telling");
 
 /// A kind of role.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct Role {
+pub(crate) struct Kind {
     pub id: String,
     pub name: String,
     pub about: String,
 }
-record!(Role, "role");
+record!(Kind, "kind");
 
 /// A skill the user named. Its id is the name as names are compared.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,7 +166,7 @@ record!(Preferred, "preferred");
 pub(crate) struct Page {
     pub id: String,
     /// The kind of role, for a general one.
-    pub role: Option<String>,
+    pub kind: Option<String>,
     /// The job another module asked for it.
     pub job: Option<String>,
     pub name: String,
@@ -177,8 +180,37 @@ pub(crate) struct Page {
     pub attempt: u32,
     pub content: Option<Content>,
     pub change: Option<Proposal>,
+    /// The token of the Activity entry to reword once it is made.
+    #[serde(default)]
+    pub undo: Option<String>,
 }
 record!(Page, "page");
+
+impl Page {
+    /// A page asked for and not made yet.
+    pub fn new(id: String, name: String, now: i64) -> Self {
+        Self {
+            id,
+            kind: None,
+            job: None,
+            name,
+            company: String::new(),
+            posting: None,
+            state: ResumePageState::Making,
+            note: String::new(),
+            made: now,
+            taken: false,
+            attempt: 0,
+            content: None,
+            change: None,
+            undo: None,
+        }
+    }
+}
+
+/// The ids of the two lines that are no highlight's.
+pub(crate) const HEADLINE: &str = "headline";
+pub(crate) const SUMMARY: &str = "summary";
 
 /// What was made. It holds all it takes to draw the page again: a page is a record.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -197,6 +229,12 @@ pub(crate) struct Content {
     pub gaps: Vec<Gap>,
     /// A mark of the highlights and entries it was written from.
     pub print: String,
+    /// The headline where the written one may not stand: their own title, or latest role.
+    #[serde(default)]
+    pub fallback: String,
+    /// The wanted names of tools and the like, which no change may bring in unshown.
+    #[serde(default)]
+    pub named: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -212,6 +250,9 @@ pub(crate) struct Group {
     pub entry: Option<String>,
     /// A job's: its best line stays.
     pub must: bool,
+    /// The job they are in.
+    #[serde(default)]
+    pub current: bool,
     /// A degree's or an award's: it stays without a line.
     #[serde(default)]
     pub stays: bool,
@@ -263,6 +304,12 @@ pub(crate) struct Proposal {
     pub working: bool,
     pub failed: Option<String>,
     pub edits: Vec<Edit>,
+    /// What was asked for and could not come in.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Stretched skills the change brings.
+    #[serde(default)]
+    pub stretched: Vec<ResumeStretched>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

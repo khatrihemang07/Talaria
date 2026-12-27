@@ -7,10 +7,13 @@
 )]
 #![allow(missing_docs, clippy::new_without_default)]
 
+mod activity;
+mod limits;
 mod offer;
 mod pages;
 mod repo;
 mod telling;
+mod truth;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -166,6 +169,22 @@ pub fn wants(list: &[(&str, bool)]) -> Value {
     json!({"company": "Maplewood", "title": "Backend Engineer", "wants": wants})
 }
 
+pub fn said(text: &str, names: &[&str]) -> Value {
+    json!({"text": text, "names": names})
+}
+
+pub fn row(label: &str, names: &[&str]) -> Value {
+    json!({"label": label, "label_names": [], "names": names})
+}
+
+pub fn edit(line: &Value, text: Option<&str>, names: &[&str]) -> Value {
+    json!({"line": line, "highlight": null, "text": text, "names": names})
+}
+
+pub fn edits(edits: Vec<Value>) -> Value {
+    json!({"edits": edits, "stretched": [], "missing": []})
+}
+
 /// A page with a line for each highlight, in the highlight's own words.
 pub fn draft(request: &AiRequest) -> Value {
     let entries = read(request, "entries");
@@ -177,10 +196,11 @@ pub fn draft(request: &AiRequest) -> Value {
         .enumerate()
         .map(|(rank, h)| {
             let did = h["did"].as_str().unwrap();
-            json!({"highlight": h["id"], "long": did, "short": did, "rank": rank})
+            json!({"highlight": h["id"], "long": did, "short": did, "rank": rank, "names": []})
         })
         .collect();
-    json!({"headline": "Software Engineer", "summary": "Builds services that hold up.",
+    json!({"headline": said("Software Engineer", &[]),
+        "summary": said("Builds services that hold up.", &[]),
         "skills": [], "lines": lines, "stretched": [], "wants": [], "gaps": []})
 }
 
@@ -189,7 +209,7 @@ fn usual(request: &AiRequest) -> Value {
         "wants" => wants(&[("Go", true)]),
         "write" => draft(request),
         "judge" => json!({"remarks": [], "unsupported": [], "repeats": [], "rewrite": false}),
-        "change" => json!({"edits": []}),
+        "change" => edits(vec![]),
         _ => nothing(),
     }
 }
@@ -200,6 +220,8 @@ pub struct World {
     pub now: Arc<AtomicI64>,
     engine: Option<Engine>,
     others: fn() -> Vec<Box<dyn Module>>,
+    /// How long the offer may take to tailor, and in all.
+    hurry: Option<(Duration, Duration)>,
 }
 
 pub fn open(
@@ -208,6 +230,7 @@ pub fn open(
     ai: Arc<Ai>,
     now: Arc<AtomicI64>,
     others: Vec<Box<dyn Module>>,
+    hurry: Option<(Duration, Duration)>,
 ) -> Engine {
     let device = Device {
         version: "0".into(),
@@ -234,6 +257,10 @@ pub fn open(
         }),
     )
     .home(home);
+    let setup = match hurry {
+        Some((tailor, all)) => setup.offer_time(tailor, all),
+        None => setup,
+    };
     let mut modules: Vec<Box<dyn Module>> = vec![Box::new(Resume::new(setup))];
     modules.extend(others);
     Engine::with_ai(data, modules, device, ai).unwrap()
@@ -257,6 +284,13 @@ impl World {
         Self::with(Vec::new)
     }
 
+    pub fn hurried(others: fn() -> Vec<Box<dyn Module>>, tailor: Duration, all: Duration) -> Self {
+        let mut world = Self::with(others);
+        world.hurry = Some((tailor, all));
+        world.restart();
+        world
+    }
+
     pub fn with(others: fn() -> Vec<Box<dyn Module>>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("home")).unwrap();
@@ -266,6 +300,7 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             engine: None,
             others,
+            hurry: None,
         };
         world.start();
         world.call(
@@ -320,6 +355,7 @@ impl World {
             self.ai.clone(),
             self.now.clone(),
             (self.others)(),
+            self.hurry,
         ));
     }
 
@@ -458,6 +494,29 @@ impl World {
             .to_string();
         let page = self.made(&id);
         (id, page)
+    }
+
+    /// Every line's box on the first page, by the line's id.
+    pub fn boxed(&self, id: &str) -> Vec<String> {
+        let drawing = self.query("drawing", json!({"id": id}));
+        let boxes = drawing["boxes"].as_array().unwrap();
+        boxes
+            .iter()
+            .map(|b| b["line"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The PDF kept beside the database.
+    pub fn kept_pdf(&self, id: &str) -> PathBuf {
+        self.dir
+            .path()
+            .join("modules/resume/pages")
+            .join(format!("{id}.pdf"))
+    }
+
+    /// Waits for a change asked in words to be written.
+    pub fn changed(&self, id: &str) -> Value {
+        until(|| Some(self.page(id)["change"].clone()).filter(|c| c["working"] == false))
     }
 
     pub fn activity(&self) -> Vec<Value> {

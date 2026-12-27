@@ -684,6 +684,9 @@ export function fakeResume(options: FakeResume = {}) {
           asked: input.text,
           working: false,
           failed: null,
+          note: input.text.includes('Kubernetes')
+            ? 'Nothing in your work shows Kubernetes. Tell Talaria about it first.'
+            : null,
           lines: [{ was: first.text, now: 'Backend engineer for payments and import pipelines' }],
         };
         undoable = false;

@@ -17,7 +17,7 @@ use talaria_core::{
     AiAnswer, AiRequest, AiStop, AppError, ErrorCode, ItemRef, ModuleContext, Note,
 };
 
-use crate::model::{Entry, Page, Role, Telling};
+use crate::model::{Entry, Kind, Page, Telling};
 use crate::setup::Setup;
 use crate::store::Db;
 use crate::types::{ResumePageState, ResumeTellingState};
@@ -44,10 +44,12 @@ fn off() -> AppError {
 }
 
 /// The kinds of role there are at first.
-const ROLES: [&str; 2] = ["Software Engineer", "AI/ML Engineer"];
+const KINDS: [&str; 2] = ["Software Engineer", "AI/ML Engineer"];
 
-/// What was left half done becomes failed, with the words kept.
-fn recover(db: &Db) -> Result<(), AppError> {
+/// What was left half done becomes failed, with the words kept. Returns the Activity entries
+/// that still say a resume is being made.
+fn recover(db: &Db) -> Result<Vec<String>, AppError> {
+    let mut left = Vec::new();
     for mut telling in db.all::<Telling>()? {
         if telling.state == ResumeTellingState::Working {
             telling.state = ResumeTellingState::Failed;
@@ -64,6 +66,7 @@ fn recover(db: &Db) -> Result<(), AppError> {
                 ResumePageState::Failed
             };
             page.note = INTERRUPTED.into();
+            left.extend(page.undo.take());
             changed = true;
         }
         if let Some(change) = page.change.as_mut().filter(|c| c.working) {
@@ -75,17 +78,20 @@ fn recover(db: &Db) -> Result<(), AppError> {
             db.put(&page)?;
         }
     }
-    Ok(())
+    Ok(left)
 }
 
 impl Run {
     pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
         let (db, aside) = Db::open(ctx.data_dir())?;
-        recover(&db)?;
+        for token in recover(&db)? {
+            // Without Activity there is nothing to reword.
+            let _ = ctx.amend(&token, Some("Resume not made"), false);
+        }
         if db.meta("begun")?.is_none() {
-            for name in ROLES {
+            for name in KINDS {
                 let id = db.new_id('k')?;
-                db.put(&Role {
+                db.put(&Kind {
                     id,
                     name: name.into(),
                     about: String::new(),
@@ -198,6 +204,19 @@ impl Run {
                 "AI did not answer in the form asked for. Try again.",
             )
         })
+    }
+
+    /// Rewords the Activity entry of an action whose outcome is only now known, and offers its
+    /// undo or withdraws it. Not to be called with the database held.
+    pub fn reword(&self, token: &str, title: &str, undoable: bool) {
+        // The action that started the work may not have been stored yet.
+        for _ in 0..40 {
+            if !matches!(self.ctx.amend(token, Some(title), undoable), Ok(false)) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        self.changed();
     }
 
     /// Stops what is being asked for `item`.

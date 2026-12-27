@@ -11,7 +11,7 @@ use crate::ask::{self, data, flag, list, object, text};
 use crate::check;
 use crate::draft::{self, Draft};
 use crate::material::Material;
-use crate::model::{Content, Page, Role};
+use crate::model::{Content, HEADLINE, Kind, Page, SUMMARY};
 use crate::run::Run;
 use crate::sheet;
 use crate::types::{ResumeMet, ResumePageState};
@@ -75,6 +75,12 @@ fn note(run: &Run, id: &str, attempt: u32, step: &str) -> Result<bool, AppError>
     Ok(kept)
 }
 
+/// A new page, asked for and not made yet.
+pub(crate) fn page(run: &Run, name: String) -> Result<Page, AppError> {
+    let id = run.db(|db| db.new_id('p'))?;
+    Ok(Page::new(id, name, run.now()))
+}
+
 /// Marks a page as being made and says which try this is. What it held stays until the new one is.
 pub(crate) fn queue(page: &mut Page) {
     page.state = ResumePageState::Making;
@@ -97,39 +103,68 @@ pub(crate) fn start(
 pub(crate) fn about(page: &Page) -> String {
     if page.company.is_empty() {
         page.name.clone()
+    } else if page.name.is_empty() {
+        page.company.clone()
     } else {
         format!("{} at {}", page.name, page.company)
     }
 }
 
-fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
-    let made = steps(run, id, attempt);
-    let outcome = run.db(|db| {
-        let Some(mut page) = db
-            .find::<Page>(id)?
-            .filter(|p| p.state == ResumePageState::Making && p.attempt == attempt)
-        else {
-            return Ok(None);
-        };
-        let failed = match &made {
-            Ok(Some(content)) => {
-                page.content = Some(content.clone());
-                page.state = ResumePageState::Ready;
-                page.note = String::new();
-                page.made = run.now();
-                page.taken = false;
-                sheet::keep(run, id, Some(&page)).err()
-            }
-            Ok(None) => return Ok(None),
-            Err(e) => Some(e.clone()),
-        };
-        if let Some(e) = &failed {
+/// The page as the try leaves it: the new content, or why there is none.
+fn outcome(run: &Run, page: &mut Page, made: &Result<Content, AppError>) -> Option<Vec<u8>> {
+    // Drawn before anything is stored, and with the database free.
+    let drawn = made.clone().and_then(|content| {
+        let mut with = page.clone();
+        with.content = Some(content.clone());
+        Ok((content, sheet::pdf(&with)?))
+    });
+    match drawn {
+        Ok((content, pdf)) => {
+            page.content = Some(content);
+            page.state = ResumePageState::Ready;
+            page.note = String::new();
+            page.made = run.now();
+            page.taken = false;
+            Some(pdf)
+        }
+        Err(e) => {
             page.state = if page.content.is_some() {
                 ResumePageState::Ready
             } else {
                 ResumePageState::Failed
             };
-            page.note.clone_from(&e.message);
+            page.note = e.message;
+            None
+        }
+    }
+}
+
+fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
+    // What the Activity entry says of it already.
+    let said = current(run, id, attempt)
+        .ok()
+        .flatten()
+        .map_or_else(String::new, |p| about(&p));
+    let made = match steps(run, id, attempt) {
+        Ok(None) => return,
+        Ok(Some(content)) => Ok(content),
+        Err(e) => Err(e),
+    };
+    let Ok(Some(mut page)) = current(run, id, attempt) else {
+        return;
+    };
+    let pdf = outcome(run, &mut page, &made);
+    page.undo = None;
+    let stored = run.db(|db| {
+        // Asked again, or removed, while it was drawn.
+        if db
+            .find::<Page>(id)?
+            .is_none_or(|p| p.state != ResumePageState::Making || p.attempt != attempt)
+        {
+            return Ok(false);
+        }
+        if pdf.is_some() {
+            sheet::forget(run, id);
         }
         db.put(&page)?;
         // The undo of the act now knows what it undoes.
@@ -141,24 +176,46 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
             }
             db.set_undo(token, Some(&changes))?;
         }
-        Ok(Some((about(&page), failed)))
+        Ok(true)
     });
-    let Ok(Some((what, failed))) = outcome else {
+    if !matches!(stored, Ok(true)) {
         return;
+    }
+    let made = pdf.is_some();
+    if let Some(pdf) = pdf {
+        // It is drawn again when read, if it could not be written.
+        let _ = sheet::write(run, id, &pdf);
+    }
+    finish(run, &page, undo, &said, made);
+}
+
+/// Says in Activity how it went: on the entry of the act that asked, or as a new one for a page
+/// made for another module.
+fn finish(run: &Run, page: &Page, undo: Option<&str>, said: &str, made: bool) {
+    let title = if made {
+        "Resume made"
+    } else {
+        "Resume not made"
     };
-    let title = match failed {
-        None => "Resume made",
-        Some(_) => "Resume not made",
-    };
-    // Said only once; a fault of Activity does not undo the page.
-    let _ = run.ctx.record(Note {
-        kind: "resume".into(),
-        title: title.into(),
-        detail: what,
-        item: Some(ItemRef::new("resume", id)),
-        failed: failed.is_some(),
-    });
-    run.changed();
+    if let Some(token) = undo {
+        // Only a title can be reworded: what the entry did not yet name goes there.
+        let now = about(page);
+        if now == said {
+            run.reword(token, title, made);
+        } else {
+            run.reword(token, &format!("{title}: {now}"), made);
+        }
+    } else {
+        // A fault of Activity does not undo the page.
+        let _ = run.ctx.record(Note {
+            kind: "resume".into(),
+            title: title.into(),
+            detail: about(page),
+            item: Some(ItemRef::new("resume", &page.id)),
+            failed: !made,
+        });
+        run.changed();
+    }
 }
 
 const NO_SUMMARY: &str = "There is no summary: what was written said more than your highlights do.";
@@ -193,8 +250,8 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
     let Some(page) = current(run, id, attempt)? else {
         return Ok(None);
     };
-    let role = run.db(|db| match &page.role {
-        Some(role) => db.find::<Role>(role),
+    let role = run.db(|db| match &page.kind {
+        Some(kind) => db.find::<Kind>(kind),
         None => Ok(None),
     })?;
     if page.posting.is_none() && role.is_none() {
@@ -222,9 +279,9 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
         &page.name,
     )?;
     // A tailored page is named from the posting where the user did not.
-    let fallback = run.db(|db| {
+    run.db(|db| {
         let Some(mut page) = db.find::<Page>(id)? else {
-            return Ok(String::new());
+            return Ok(());
         };
         if page.posting.is_some() {
             if page.company.is_empty() {
@@ -239,13 +296,13 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
             }
             db.put(&page)?;
         }
-        Ok(page.name)
+        Ok(())
     })?;
 
     if !note(run, id, attempt, "Writing")? {
         return Ok(None);
     }
-    let Some(first) = write(run, id, attempt, &wants, &fallback, &[])? else {
+    let Some(first) = write(run, id, attempt, &wants, &[])? else {
         return Ok(None);
     };
     let mut best = first;
@@ -254,7 +311,7 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
             return Ok(None);
         }
         // A second try that fails leaves the first.
-        if let Ok(Some(second)) = write(run, id, attempt, &wants, &fallback, &best.content.remarks)
+        if let Ok(Some(second)) = write(run, id, attempt, &wants, &best.content.remarks)
             && second.score() < best.score()
         {
             best = second;
@@ -272,7 +329,6 @@ fn write(
     id: &str,
     attempt: u32,
     wants: &[Want],
-    fallback: &str,
     remarks: &[String],
 ) -> Result<Option<Tried>, AppError> {
     let material = run.db(Material::read)?;
@@ -280,49 +336,57 @@ fn write(
     let months = material.months(today.get(..7).unwrap_or_default());
     let (written, _): (Draft, _) =
         run.ask(id, draft::request(&material, wants, months, remarks))?;
-    let mut content = draft::assemble(&material, wants, written, months, fallback);
+    let mut content = draft::assemble(&material, wants, written, months);
     if !content.lines.iter().any(|l| l.highlight.is_some()) {
         return Err(AppError::new(
             ErrorCode::Ai,
             "AI wrote no line that your highlights bear out. Try again.",
         ));
     }
-    sheet::settle(&mut content)?;
+    sheet::one_page(&mut content)?;
     if !note(run, id, attempt, "Reading it over")? {
         return Ok(None);
     }
-    // A page that was not read over is still checked: the reading is extra.
-    let verdict = judge(run, id, &material, wants, &content, months).ok();
-    let (mut unsupported, mut rewrite) = (0, false);
-    if let Some(verdict) = verdict {
-        // A repeat is no false claim, but the room is better used. The last line of an entry stays.
-        for id in &verdict.repeats {
-            let of = |l: &crate::model::Written| l.entry.clone().filter(|_| !l.out);
-            let entry = content.lines.iter().find(|l| &l.id == id).and_then(of);
-            if entry.is_some() && content.lines.iter().filter(|l| of(l) == entry).count() > 1 {
-                content.lines.retain(|l| &l.id != id);
-            }
+    // Nothing unread is sent: a reading that fails is asked for once more.
+    let verdict = judge(run, id, &material, wants, &content, months)
+        .or_else(|_| judge(run, id, &material, wants, &content, months))
+        .map_err(|e| {
+            let why = format!("The resume could not be read over. {}", e.message);
+            AppError::new(ErrorCode::Ai, why)
+        })?;
+    // A repeat is no false claim, but the room is better used. The last line of an entry stays.
+    for id in &verdict.repeats {
+        let of = |l: &crate::model::Written| l.entry.clone().filter(|_| !l.out);
+        let entry = content.lines.iter().find(|l| &l.id == id).and_then(of);
+        if entry.is_some() && content.lines.iter().filter(|l| of(l) == entry).count() > 1 {
+            content.lines.retain(|l| &l.id != id);
         }
-        let before = content.lines.len();
-        // Rows of skills hold only what code allowed.
-        content.lines.retain(|l| {
-            let judged = l.highlight.is_some() || l.id == "summary";
-            !judged || !verdict.unsupported.contains(&l.id)
-        });
-        unsupported = before - content.lines.len();
-        rewrite = verdict.rewrite;
-        content.remarks = verdict
-            .remarks
-            .iter()
-            .map(|r| r.trim().chars().take(300).collect::<String>())
-            .filter(|r| !r.is_empty())
-            .take(3)
-            .collect();
-        sheet::settle(&mut content)?;
     }
+    let before = content.lines.len();
+    // Rows of skills hold only what code allowed.
+    content.lines.retain(|l| {
+        let judged = l.highlight.is_some() || l.id == SUMMARY;
+        !judged || !verdict.unsupported.contains(&l.id)
+    });
+    let unsupported = before - content.lines.len();
+    let mut rewrite = verdict.rewrite;
+    content.remarks = verdict
+        .remarks
+        .iter()
+        .map(|r| r.trim().chars().take(300).collect::<String>())
+        .filter(|r| !r.is_empty())
+        .take(3)
+        .collect();
+    if verdict.unsupported.iter().any(|id| id == HEADLINE) {
+        let fallback = content.fallback.clone();
+        for line in content.lines.iter_mut().filter(|l| l.id == HEADLINE) {
+            line.wordings = vec![fallback.clone()];
+        }
+    }
+    sheet::one_page(&mut content)?;
     draft::match_page(&mut content, wants);
     // What code left out, or the reading did, is asked for again.
-    let summary = content.lines.iter().any(|l| l.id == "summary");
+    let summary = content.lines.iter().any(|l| l.id == SUMMARY);
     if !summary {
         rewrite = true;
         content.remarks.push(NO_SUMMARY.into());
@@ -342,7 +406,7 @@ fn judge(
     content: &Content,
     months: u32,
 ) -> Result<Verdict, AppError> {
-    let headline = "headline".to_string();
+    let headline = HEADLINE.to_string();
     let lines: Vec<Value> = std::iter::once(&headline)
         .chain(content.shown.iter().map(|(line, _)| line))
         .filter_map(|line| {
@@ -381,6 +445,7 @@ fn judge(
     data(&mut prompt, "stretched", &stretched);
     data(&mut prompt, "lines", &lines);
     data(&mut prompt, "wants", &wants);
-    let request = ask::request("judge", JUDGE, prompt, verdict_schema());
+    let mut request = ask::request("judge", JUDGE, prompt, verdict_schema());
+    request.time_limit = ask::PAGE;
     run.ask(id, request).map(|r: (Verdict, _)| r.0)
 }

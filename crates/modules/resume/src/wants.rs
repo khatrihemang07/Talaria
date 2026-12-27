@@ -58,7 +58,9 @@ fn short(text: &str, most: usize) -> String {
 }
 
 fn request(prompt: String) -> AiRequest {
-    ask::request("wants", INSTRUCTIONS, prompt, schema())
+    let mut request = ask::request("wants", INSTRUCTIONS, prompt, schema());
+    request.time_limit = ask::PAGE;
+    request
 }
 
 /// Asks. Each string is cut short, so that nothing long of a posting travels on.

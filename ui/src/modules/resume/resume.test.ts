@@ -399,6 +399,16 @@ describe('a page', () => {
     await waitFor(() => expect(named(app, 'change_keep')).toEqual([{ id: 'p1' }]));
   });
 
+  it('says in one line what a change left out', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.type(field('Say what to change'), 'Add Kubernetes');
+    await app.user.click(button('Change'));
+    const change = within(await pane().findByRole('region', { name: 'Change to decide on' }));
+    expect(change.getByText(/Nothing in your work shows Kubernetes/)).toBeTruthy();
+    expect(change.getByRole('button', { name: 'Keep' })).toBeTruthy();
+  });
+
   it('says what was wanted and how it is met, and strikes a stretched skill', async () => {
     const app = await inResume();
     await openPage(app);

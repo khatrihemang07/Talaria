@@ -10,7 +10,7 @@ fn answer(entries: Vec<Value>, highlights: Vec<Value>) -> Value {
     json!({"entries": entries, "highlights": highlights, "skills": [], "outdated": []})
 }
 
-const TOLD: &str = "At Maplewood since 2025 I rewrote the invoice import in Go. It took 40 minutes before and 6 now.";
+const TOLD: &str = "At Maplewood since June 2025 I rewrote the invoice import in Go. It took 40 minutes before and 6 now.";
 
 fn import() -> Value {
     let mut job = entry("new1", "job", "Maplewood");

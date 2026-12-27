@@ -7,7 +7,9 @@ use talaria_core::{AppError, Figure, HomeContribution};
 use crate::check;
 use crate::edit::applied;
 use crate::material::{Material, newest, skills};
-use crate::model::{About, Dismissed, Entry, Highlight, Page, Role, Strike, Telling, Written};
+use crate::model::{
+    About, Dismissed, Entry, HEADLINE, Highlight, Kind, Page, Strike, Telling, Written,
+};
 use crate::run::Run;
 use crate::sheet;
 use crate::store::Db;
@@ -205,12 +207,12 @@ pub(crate) fn overview(run: &Run) -> Result<ResumeOverview, AppError> {
             .collect();
         let pages = db.all::<Page>()?;
         let general = db
-            .all::<Role>()?
+            .all::<Kind>()?
             .into_iter()
             .map(|k| ResumeKind {
                 page: pages
                     .iter()
-                    .find(|p| p.role.as_ref() == Some(&k.id))
+                    .find(|p| p.kind.as_ref() == Some(&k.id))
                     .map(|p| row(run, p, &print)),
                 id: k.id,
                 name: k.name,
@@ -374,7 +376,7 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
         let find = |id: &str| content.lines.iter().find(|l| l.id == id);
         let shown = |id: &str| content.shown.iter().any(|s| s.0 == id);
         let mut sections = Vec::new();
-        if let Some(headline) = find("headline").filter(|l| !l.out) {
+        if let Some(headline) = find(HEADLINE).filter(|l| !l.out) {
             sections.push(ResumePageSection {
                 title: "Headline".into(),
                 lines: vec![line(headline, None)],
@@ -398,7 +400,7 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
         let mut spare: Vec<&Written> = content
             .lines
             .iter()
-            .filter(|l| l.id != "headline" && !shown(&l.id))
+            .filter(|l| l.id != HEADLINE && !shown(&l.id))
             .collect();
         spare.sort_by_key(|l| l.rank);
         let change = page.change.as_ref().map(|change| {
@@ -419,6 +421,7 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
                 asked: change.asked.clone(),
                 working: change.working,
                 failed: change.failed.clone(),
+                note: change.note.clone(),
                 lines,
             }
         });
@@ -467,7 +470,7 @@ pub(crate) fn file(run: &Run, id: &str) -> Result<ResumeFile, AppError> {
     let page = run.db(|db| db.get::<Page>(id))?;
     Ok(ResumeFile {
         name: format!("{}.pdf", sheet::title(&page)),
-        data: STANDARD.encode(sheet::pdf(&page)?),
+        data: STANDARD.encode(sheet::kept(run, &page)?),
     })
 }
 
