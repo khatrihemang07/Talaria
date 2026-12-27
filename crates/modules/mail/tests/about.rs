@@ -243,3 +243,89 @@ fn a_hiring_system_counts_only_with_the_company_the_title_or_the_number() {
     let thread = json!({"threads": ["t10"]});
     assert_eq!(threads(&ask(&world, thread).unwrap()), ["t10"]);
 }
+
+#[test]
+fn a_conversation_moved_out_of_jobs_is_no_longer_given_also_when_named() {
+    let world = inbox();
+    start_reading(&world);
+    let asked = json!({"companies": ["Kestrel Labs"], "threads": ["t10"]});
+    assert_eq!(threads(&ask(&world, asked.clone()).unwrap()), ["t10"]);
+    let moved = world.act(
+        "move",
+        json!({"ids": ["t10"], "section": "reading", "only": true}),
+    );
+    assert!(ask(&world, asked.clone()).unwrap().is_empty());
+    world.undo(&moved).unwrap();
+    assert_eq!(threads(&ask(&world, asked).unwrap()), ["t10"]);
+}
+
+#[test]
+fn a_short_or_common_name_counts_only_as_the_records_own_company() {
+    let world = inbox();
+    start_reading(&world);
+    // Both stand in a sender's address.
+    for name in ["HR", "Jobs"] {
+        let asked = json!({ "companies": [name] });
+        assert!(ask(&world, asked).unwrap().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_hiring_systems_mail_of_another_company_is_not_taken_by_its_title() {
+    let world = world(
+        vec![mail(
+            10,
+            HIRING,
+            "Application received",
+            "Thanks for applying to Fernhill as Platform Engineer.",
+        )],
+        say_of(vec![(
+            "Platform Engineer",
+            applied(
+                "jobs/applications",
+                "applied",
+                "Fernhill",
+                "Platform Engineer",
+                "",
+            ),
+        )]),
+    );
+    start_reading(&world);
+    let other = json!({"companies": ["Umbra"], "titles": ["Platform Engineer"]});
+    assert!(ask(&world, other).unwrap().is_empty());
+    let longer = json!({"companies": ["Fernhill Labs"], "titles": ["Platform Engineer"]});
+    assert_eq!(threads(&ask(&world, longer).unwrap()), ["t10"]);
+}
+
+#[test]
+fn what_could_be_a_code_is_left_out_of_the_sentence() {
+    let proof = "Your application AB12345 was received.";
+    let world = world(
+        vec![mail(10, WORK, "Your application", proof)],
+        say_of(vec![(
+            "AB12345",
+            applied("jobs/applications", "applied", "", "", proof),
+        )]),
+    );
+    start_reading(&world);
+    let mails = ask(&world, json!({"companies": ["Kestrel Labs"]})).unwrap();
+    assert_eq!(mails[0]["sentence"], "Your application ••• was received.");
+}
+
+#[test]
+fn a_mail_held_in_doubt_is_never_handed_over() {
+    // Two numbers that could be the code. A day on, AI reads it without them.
+    let text = "Your OTP is 482913 or 771204. We have your application for Data Analyst.";
+    let world = world(
+        vec![mail(25 * 60, WORK, "Your application", text)],
+        say_of(vec![(
+            "Data Analyst",
+            applied("jobs/applications", "applied", "", "Data Analyst", ""),
+        )]),
+    );
+    start_reading(&world);
+    let record = world.conversation("t1500")["record"].clone();
+    assert_eq!(record["place"], "jobs/applications");
+    let asked = json!({"companies": ["Kestrel Labs"], "threads": ["t1500"]});
+    assert!(ask(&world, asked).unwrap().is_empty());
+}
