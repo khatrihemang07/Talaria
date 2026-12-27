@@ -139,7 +139,35 @@ describe('adding links', () => {
     await app.user.click(button('Add 2 jobs'));
     await screen.findByText('Added 2 jobs.');
     expect(named(app.engine, 'add')).toEqual([
-      { links: 'https://a.example/1 and https://b.example/2', review: true, resume: 'r2' },
+      {
+        links: 'https://a.example/1 and https://b.example/2',
+        review: true,
+        tailor: false,
+        resume: 'r2',
+      },
+    ]);
+  });
+
+  it('offers to tailor only while Resume could', async () => {
+    const app = await inApply({}, 390);
+    await form(app);
+    expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
+  });
+
+  it('tailors when asked, unless a resume of the user is chosen', async () => {
+    const app = await inApply({ apply: { tailoring: true } }, 390);
+    await form(app);
+    await app.user.type(pane().getByRole('textbox', { name: 'Links' }), 'https://a.example/1');
+    const resume = pane().getByRole('combobox', { name: 'Resume' });
+    expect(resume.querySelector('option')!.textContent).toBe('From Resume');
+    await app.user.click(pane().getByRole('switch', { name: 'Tailor the resume' }));
+    await app.user.selectOptions(resume, 'Frontend');
+    expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
+    await app.user.selectOptions(resume, '');
+    await app.user.click(button('Add 1 job'));
+    await screen.findByText('Added 1 job.');
+    expect(named(app.engine, 'add')).toEqual([
+      { links: 'https://a.example/1', review: false, tailor: true, resume: null },
     ]);
   });
 
@@ -414,6 +442,29 @@ describe('a job', () => {
     await done(app, 'open_browser', { id }, 'Open the page');
     expect(dialog()).toBeTruthy();
     expect(footer()).toContain('Try again');
+  });
+
+  it('says which resume goes and why, and opens it on the Mac', async () => {
+    const why = 'Not tailored. The page could not be written.';
+    const jobs = [
+      applyJob(
+        { id: 'review', stop: 'review', title: 'UI Engineer', company: 'Harbor Co' },
+        { resume: 'Frontend', resumeWhy: why, resumeFile: true, pages: [], answers: [] },
+      ),
+    ];
+    const app = await inApply({ apply: { jobs } });
+    await open(app, /UI Engineer at Harbor Co/);
+    expect(pane().getByText('Frontend')).toBeTruthy();
+    expect(pane().getByText(why)).toBeTruthy();
+    await app.user.click(button('Open the resume'));
+    await waitFor(() => expect(named(app.engine, 'resume_open')).toEqual([{ id: 'review' }]));
+    expect(dialog()).toBeTruthy();
+  });
+
+  it('names the resume on a phone, which cannot open it', async () => {
+    await at(/UI Engineer at Harbor Co/, { device: PHONE }, 390);
+    expect(pane().getByText('General')).toBeTruthy();
+    expect(pane().queryByRole('button', { name: 'Open the resume' })).toBeNull();
   });
 
   it('with a captcha says on a phone that it needs the Mac', async () => {

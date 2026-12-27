@@ -117,6 +117,7 @@ function add(data: ApplyData, { drafts }: ItemContext): ItemView {
   const key = (name: string) => `apply:${NEW}:${name}`;
   const text = drafts.get(key('links')) ?? '';
   const count = links(text).length;
+  const tailoring = !!data.list?.tailoring;
   const send: Action = {
     label: count ? `Add ${count === 1 ? '1 job' : `${count} jobs`}` : 'Add jobs',
     style: 'primary',
@@ -124,14 +125,19 @@ function add(data: ApplyData, { drafts }: ItemContext): ItemView {
     errorField: 'apply-links',
     check: () =>
       text.trim() ? null : { field: 'apply-links', message: 'Paste at least one link.' },
-    act: () => acts.add(text, !!drafts.get(key('review')), drafts.get(key('resume')) || null),
+    act: () => {
+      const resume = drafts.get(key('resume')) || null;
+      // A resume the user chose is sent as it is.
+      const tailor = tailoring && !resume && !!drafts.get(key('tailor'));
+      return acts.add(text, !!drafts.get(key('review')), tailor, resume);
+    },
   };
   return {
     title: 'Add links',
     meta: '',
     name: 'the new links',
-    body: { component: AddLinks, props: { resumes: data.profile?.resumes ?? [] } },
-    drafts: [key('links'), key('review'), key('resume')],
+    body: { component: AddLinks, props: { resumes: data.profile?.resumes ?? [], tailoring } },
+    drafts: [key('links'), key('review'), key('tailor'), key('resume')],
     hints: ['⌘↵ add'],
     actions: [send, { label: 'Cancel', close: true }],
   };

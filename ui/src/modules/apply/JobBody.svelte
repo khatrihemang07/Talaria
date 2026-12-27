@@ -119,8 +119,15 @@
     </div>
   {/if}
 
-  {#if job.resume}
-    <div><span class="label">Resume</span><p>{job.resume}</p></div>
+  {#if job.resume || job.resumeWhy}
+    <div>
+      <span class="label">Resume</span>
+      {#if job.resume}<p>{job.resume}</p>{/if}
+      {#if job.resumeWhy}<p class="sub">{job.resumeWhy}</p>{/if}
+      {#if job.resumeFile && canOpen}
+        <button type="button" class="btn" disabled={host.off} onclick={() => host.run({ label: 'Open the resume', stays: true, act: () => acts.openResume(row.id) })}>Open the resume</button>
+      {/if}
+    </div>
   {/if}
   <Answers answers={job.answers} consents={job.consents} open={review} />
   {#if job.pages.some((p) => p.picture)}

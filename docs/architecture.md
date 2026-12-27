@@ -27,7 +27,7 @@ A module implements `Module` and is registered in exactly one list. Modules neve
 
 ## Modules working together
 
-A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now.
+A module offers, another asks, and the engine carries it, only along a link the user turned on (ADR 0008). The giver lists the offer's name in `Manifest.offers`; the asker declares a `Take`: from whom, which offer, and which of its own toggle settings allows it. `ModuleInfo.links` tells the interface why a giver could give nothing now, and `ctx.offers().unavailable` tells the asker, from a thread of its own with no lock held. At launch the modules that offer something start first, since one that asks may ask as soon as it starts.
 
 `ctx.offers().ask(from, offer, input, limit, done)` returns at once, as `ctx.ai().ask` does. On a thread of its own the engine calls the giver's `offer` under the giver's lock, which only returns the work; the work runs with no lock held, may use the network and ends in an `Offered`: the answer, and what to do as it is handed over, such as recording it. Past `limit`, or if the switch was turned off meanwhile, nothing is handed over and that is not run. There is no API method for an offer.
 
