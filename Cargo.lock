@@ -3628,6 +3628,7 @@ dependencies = [
  "talaria-core",
  "talaria-link",
  "talaria-mail",
+ "talaria-resume",
  "talaria-sandbox",
  "tauri",
  "tauri-build",

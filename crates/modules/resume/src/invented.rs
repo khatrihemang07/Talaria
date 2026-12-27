@@ -95,6 +95,7 @@ fn highlight(
 }
 
 /// The highlights, in the order of [`lines`].
+#[allow(clippy::too_many_lines)] // Invented data.
 fn work(db: &Db) -> Result<Vec<String>, AppError> {
     db.put(&About {
         id: "about".into(),

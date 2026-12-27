@@ -56,16 +56,13 @@ pub(crate) fn applied(mut content: Content, edits: &[Edit]) -> Result<Content, A
         match (&edit.line, &edit.text) {
             (Some(id), text) => {
                 if let Some(line) = content.lines.iter_mut().find(|l| &l.id == id) {
-                    match text {
-                        Some(text) => {
-                            line.wordings = vec![text.clone()];
-                            line.pinned = true;
-                            line.out = false;
-                        }
-                        None => {
-                            line.out = true;
-                            line.pinned = false;
-                        }
+                    if let Some(text) = text {
+                        line.wordings = vec![text.clone()];
+                        line.pinned = true;
+                        line.out = false;
+                    } else {
+                        line.out = true;
+                        line.pinned = false;
                     }
                 }
             }
@@ -326,24 +323,20 @@ fn write(run: &Run, id: &str) -> Result<Vec<Edit>, AppError> {
             Some(line) => line.highlight.clone(),
             None => edit.highlight.clone(),
         };
-        let text = match &edit.text {
-            None => {
-                return line.filter(|l| l.id != "headline").map(|l| Edit {
-                    line: Some(l.id.clone()),
-                    highlight: None,
-                    text: None,
-                });
-            }
-            Some(text) => text,
+        let Some(text) = &edit.text else {
+            return line.filter(|l| l.id != "headline").map(|l| Edit {
+                line: Some(l.id.clone()),
+                highlight: None,
+                text: None,
+            });
         };
-        let text = match highlight.as_deref() {
-            Some(h) => draft::line_wordings(&material, &wants, of(h)?, &[text]).pop()?,
+        let text = if let Some(h) = highlight.as_deref() {
+            draft::line_wordings(&material, &wants, of(h)?, &[text]).pop()?
+        } else {
             // The headline, the summary and skill rows draw on all of the work.
-            None => {
-                line?;
-                let kept = draft::overall_text(&material, &wants, &stretched, months, text);
-                (kept == check::bold(text) && !kept.is_empty()).then_some(kept)?
-            }
+            line?;
+            let kept = draft::overall_text(&material, &wants, &stretched, months, text);
+            (kept == check::bold(text) && !kept.is_empty()).then_some(kept)?
         };
         Some(Edit {
             line: line.map(|l| l.id.clone()),

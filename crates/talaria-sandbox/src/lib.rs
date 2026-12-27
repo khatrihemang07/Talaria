@@ -1,5 +1,5 @@
-//! Mail with an invented mailbox and three sample modules, all invented data. Never part of a
-//! production build.
+//! Mail with an invented mailbox, Auto Apply and Resume on invented work, and a sample module, all
+//! invented data. Never part of a production build.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -11,7 +11,7 @@ use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, No
 
 mod contracts;
 mod money;
-mod resume;
+mod resume_ai;
 mod sample_ai;
 #[cfg(feature = "serve")]
 pub mod serve;
@@ -22,7 +22,7 @@ pub use sample_ai::SampleAi;
 /// The sample day.
 const TODAY: &str = "2026-12-26";
 const TIME: &str = "10:20";
-const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
+const FIRST_LAUNCH: [&str; 4] = ["mail", "apply", "money", "resume"];
 
 /// Modules that are real, and keep their contract in their own crate.
 pub const OWN_CRATE: [&str; 3] = ["mail", "apply", "resume"];
@@ -100,13 +100,21 @@ fn apply() -> talaria_apply::Apply {
     }))
 }
 
+/// Resume with invented work.
+fn resume() -> talaria_resume::Resume {
+    talaria_resume::Resume::new(talaria_resume::Setup::invented(talaria_resume::Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    }))
+}
+
 /// The sample modules, in the order they are shown. `data_dir` is the engine's.
 pub fn modules(data_dir: &Path) -> Vec<Box<dyn Module>> {
     vec![
         Box::new(mail(data_dir)),
         Box::new(apply()),
         Box::new(money::Money::default()),
-        Box::new(resume::Resume::default()),
+        Box::new(resume()),
     ]
 }
 

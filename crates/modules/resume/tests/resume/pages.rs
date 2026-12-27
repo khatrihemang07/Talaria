@@ -356,14 +356,16 @@ fn a_change_asked_in_words_is_checked_shown_and_kept_or_dropped() {
         ]}))
     });
     let say = json!({"id": id, "text": "Shorter"});
+    let drawn = world.query("drawing", json!({"id": id}))["svg"].clone();
     world.act("change_say", say.clone());
     let change =
         until(|| Some(world.page(&id)["change"].clone()).filter(|c| c["working"] == false));
     assert_eq!(change["lines"].as_array().unwrap().len(), 1);
     assert_eq!(change["lines"][0]["now"], "Built recipe search in C++");
-    let drawn = world.query("drawing", json!({"id": id}))["svg"].to_string();
-    assert!(drawn.contains("Built recipe search"));
+    // It is drawn as it would be; the page itself is as it was.
+    let proposed = world.query("drawing", json!({"id": id}))["svg"].clone();
     assert_eq!(lines(&world.page(&id)), before);
+    assert_ne!(proposed, drawn);
     world.id_act("change_drop", &id);
     assert_eq!(world.page(&id)["change"], Value::Null);
 

@@ -533,7 +533,7 @@ fn about_save(run: &Run, input: ResumeAbout) -> Result<Change, AppError> {
 fn skill_save(run: &Run, name: &str) -> Result<Change, AppError> {
     let name = required(name, 40, "Name the skill.")?;
     let id = check::norm(&name);
-    let (_, token) = changing(run, |changes| {
+    let ((), token) = changing(run, |changes| {
         if changes.db.find::<Skill>(&id)?.is_some() {
             return Err(AppError::validation("You have that skill listed."));
         }
@@ -563,7 +563,7 @@ fn skill_strike(run: &Run, name: &str, struck: bool) -> Result<Change, AppError>
         .stretched
         .into_iter()
         .find(|s| check::norm(&s.name) == id);
-    let (_, token) = changing(run, |changes| {
+    let ((), token) = changing(run, |changes| {
         if struck {
             let (from, why) = said
                 .as_ref()
@@ -590,7 +590,7 @@ fn skill_strike(run: &Run, name: &str, struck: bool) -> Result<Change, AppError>
 fn kind_save(run: &Run, input: ResumeKindInput) -> Result<Change, AppError> {
     let name = required(&input.name, 100, "Name the kind of role.")?;
     let added = input.id.is_none();
-    let (_, token) = changing(run, |changes| {
+    let ((), token) = changing(run, |changes| {
         let id = match &input.id {
             Some(id) => changes.db.get::<Role>(id)?.id,
             None => changes.db.new_id('k')?,
@@ -749,16 +749,15 @@ fn page_remove(run: &Run, id: &str) -> Result<Change, AppError> {
 }
 
 fn gap_dismiss(run: &Run, id: &str) -> Result<Change, AppError> {
-    let (name, token) = changing(run, |changes| {
-        let gap = views::gap(changes.db, id)?
+    let ((), token) = changing(run, |changes| {
+        views::gap(changes.db, id)?
             .ok_or_else(|| AppError::not_found("That is not listed any more."))?;
-        changes.put(&Dismissed { id: id.into() })?;
-        Ok(gap.name)
+        changes.put(&Dismissed { id: id.into() })
     })?;
     Ok(change(
         "It will not come back.",
         "Gap dismissed",
-        name,
+        "",
         None,
         Some(token),
     ))

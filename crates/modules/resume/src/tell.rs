@@ -230,7 +230,8 @@ struct Asking {
     before: HashMap<String, Highlight>,
     /// What the user said, in this telling and in the file.
     said: String,
-    repository: bool,
+    /// The repository read with it, as a folder.
+    repo: Option<String>,
     /// Numbers standing in the repository and its history.
     read: Vec<f64>,
 }
@@ -279,7 +280,7 @@ fn prepare(run: &Run, id: &str, attempt: u32) -> Result<Option<Asking>, AppError
         request,
         before,
         said,
-        repository: telling.repo.is_some(),
+        repo: telling.repo,
         read,
     }))
 }
@@ -334,9 +335,10 @@ fn tried(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Vec<String>>, 
         request,
         before,
         said,
-        repository,
+        repo,
         read,
     } = asking;
+    let repository = repo.is_some();
     let (answer, _): (Answer, _) = run.ask(id, request)?;
     run.db(|db| {
         let Some(mut telling) = current(db, id, attempt)? else {
@@ -348,6 +350,7 @@ fn tried(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Vec<String>>, 
                 numbers: [check::numbers(&said), read].concat(),
                 before: &before,
                 repository,
+                repo: repo.as_deref(),
             };
             let mut changes = Changes::new(db);
             let done = apply(&mut changes, &telling, answer, &sources)?;
@@ -355,6 +358,10 @@ fn tried(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Vec<String>>, 
             telling.answer = done.sentence(db, repository);
             telling.entries.clone_from(&done.entries);
             telling.changes = changes.list;
+            // A repository told on no entry belongs to the first it was found to be.
+            if repository && telling.entry.is_none() {
+                telling.entry = done.entries.first().cloned();
+            }
             if let Some(entry) = telling.entry.clone().filter(|_| repository)
                 && let Some(mut entry) = db.find::<Entry>(&entry)?
             {
@@ -377,6 +384,7 @@ struct Sources<'a> {
     numbers: Vec<f64>,
     before: &'a HashMap<String, Highlight>,
     repository: bool,
+    repo: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -491,7 +499,8 @@ fn entries(
                 end: None,
                 current: false,
                 link: String::new(),
-                repo: None,
+                // So that it can be read again.
+                repo: sources.repo.map(Into::into),
                 repo_read: None,
             },
         };
@@ -670,17 +679,16 @@ fn apply(
                 }
             }
         }
-        let entry = match &there {
-            Some(h) => h.entry.clone(),
-            None => {
-                let named = refs.get(&story.entry).unwrap_or(&story.entry);
-                match db.find::<Entry>(named)? {
-                    Some(entry) => entry.id,
-                    None => match &telling.entry {
-                        Some(id) if db.find::<Entry>(id)?.is_some() => id.clone(),
-                        _ => continue,
-                    },
-                }
+        let entry = if let Some(h) = &there {
+            h.entry.clone()
+        } else {
+            let named = refs.get(&story.entry).unwrap_or(&story.entry);
+            match db.find::<Entry>(named)? {
+                Some(entry) => entry.id,
+                None => match &telling.entry {
+                    Some(id) if db.find::<Entry>(id)?.is_some() => id.clone(),
+                    _ => continue,
+                },
             }
         };
         if there.is_none() {

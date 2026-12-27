@@ -11,6 +11,9 @@ pub(crate) use stand_in::{draw, fit};
 
 /// A plain layout with the same calls as `paper`: rows of so many letters, one A4 page.
 mod stand_in {
+    // It answers as `paper` will, whether or not this layout needs to.
+    #![allow(clippy::unused_self, clippy::unnecessary_wraps)]
+
     use std::fmt::Write;
 
     use crate::paper::{Choice, Line, PaperError, Placed, Sheet};

@@ -173,7 +173,7 @@ fn work(run: &Arc<Run>, to: &str, asked: &Asked) -> Result<Offered, AppError> {
             (page, true, Some(e.message))
         }
     };
-    let content = page.content.as_ref().cloned().unwrap_or_default();
+    let content = page.content.clone().unwrap_or_default();
     let drawn = sheet::draw(&sheet::sheet(&content)?).map_err(sheet::unfit)?;
     let struck: Vec<String> =
         run.db(|db| Ok(db.all::<Strike>()?.into_iter().map(|s| s.id).collect()))?;

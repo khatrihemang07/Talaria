@@ -2,6 +2,7 @@
 //! against the highlight it names and puts the page together.
 
 use std::collections::HashSet;
+use std::fmt::Write;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -217,7 +218,8 @@ fn overall(material: &Material, stretched: &[String], months: u32) -> Allowed {
     }
     let numbers_of = words.clone();
     for e in &material.entries {
-        words.push_str(&format!("\n{}\n{}\n{}", e.name, e.role, e.place));
+        // Writing to a String cannot fail.
+        let _ = write!(words, "\n{}\n{}\n{}", e.name, e.role, e.place);
     }
     for name in material.skills.iter().chain(stretched) {
         words.push('\n');
@@ -374,43 +376,9 @@ fn allowed_stretches(material: &Material, proposed: Vec<Stretch>) -> Vec<ResumeS
     out
 }
 
-/// Puts the page together from what AI wrote, keeping only what code allows. It is not yet fitted.
-pub(crate) fn assemble(
-    material: &Material,
-    wants: &[Want],
-    draft: Draft,
-    months: u32,
-    fallback: &str,
-) -> Content {
-    let mut content = Content {
-        name: material.about.name.clone(),
-        contacts: contacts(material),
-        print: material.print(),
-        ..Content::default()
-    };
-    let stretched = allowed_stretches(material, draft.stretched);
-    let names: Vec<String> = stretched.iter().map(|s| s.name.clone()).collect();
-
-    let mut headline = overall_text(material, wants, &names, months, &draft.headline);
-    if headline.is_empty() {
-        headline = fallback.to_string();
-    }
-    content.lines.push(plain_line("headline", vec![headline]));
-    let summary = overall_text(material, wants, &names, months, &draft.summary);
-    if !summary.is_empty() {
-        content.lines.push(plain_line("summary", vec![summary]));
-        content.sections.push(Part {
-            title: "Summary".into(),
-            blocks: vec![Group {
-                lines: vec!["summary".into()],
-                ..Group::default()
-            }],
-        });
-    }
-
-    // Lines, each against its own highlight.
+/// The proposed lines that hold, each against its own highlight.
+fn lines(material: &Material, wants: &[Want], mut proposed: Vec<Proposed>) -> Vec<Written> {
     let mut taken = HashSet::new();
-    let mut proposed = draft.lines;
     proposed.sort_by_key(|l| l.rank);
     let mut liked = HashSet::new();
     let mut written = Vec::new();
@@ -443,17 +411,27 @@ pub(crate) fn assemble(
         });
     }
 
-    // Skill rows: only what they have, or is stretched.
+    written
+}
+
+/// The rows of skills: only what they have, or is stretched.
+fn skill_rows(
+    material: &Material,
+    wants: &[Want],
+    stretched: &[String],
+    months: u32,
+    proposed: Vec<Row>,
+) -> Vec<String> {
     let mut rows = Vec::new();
     let mut said = HashSet::new();
-    for row in draft.skills {
+    for row in proposed {
         let names: Vec<String> = row
             .names
             .iter()
             .map(|n| n.trim().to_string())
             .filter(|n| {
                 let known = material.has_skill(n).is_some()
-                    || names.iter().any(|s| check::norm(s) == check::norm(n));
+                    || stretched.iter().any(|s| check::norm(s) == check::norm(n));
                 known && !material.is_struck(n) && said.insert(check::norm(n))
             })
             .collect();
@@ -469,6 +447,17 @@ pub(crate) fn assemble(
             };
         rows.push(format!("**{label}:** {}", names.join(", ")));
     }
+    rows
+}
+
+/// The sections in their order, with the lines and rows in them.
+fn place(
+    content: &mut Content,
+    material: &Material,
+    months: u32,
+    written: Vec<Written>,
+    rows: Vec<String>,
+) {
     let skills = Part {
         title: "Skills".into(),
         blocks: vec![Group {
@@ -529,6 +518,45 @@ pub(crate) fn assemble(
         );
     }
     content.lines.extend(written);
+}
+
+/// Puts the page together from what AI wrote, keeping only what code allows. It is not yet fitted.
+pub(crate) fn assemble(
+    material: &Material,
+    wants: &[Want],
+    draft: Draft,
+    months: u32,
+    fallback: &str,
+) -> Content {
+    let mut content = Content {
+        name: material.about.name.clone(),
+        contacts: contacts(material),
+        print: material.print(),
+        ..Content::default()
+    };
+    let stretched = allowed_stretches(material, draft.stretched);
+    let names: Vec<String> = stretched.iter().map(|s| s.name.clone()).collect();
+
+    let mut headline = overall_text(material, wants, &names, months, &draft.headline);
+    if headline.is_empty() {
+        headline = fallback.to_string();
+    }
+    content.lines.push(plain_line("headline", vec![headline]));
+    let summary = overall_text(material, wants, &names, months, &draft.summary);
+    if !summary.is_empty() {
+        content.lines.push(plain_line("summary", vec![summary]));
+        content.sections.push(Part {
+            title: "Summary".into(),
+            blocks: vec![Group {
+                lines: vec!["summary".into()],
+                ..Group::default()
+            }],
+        });
+    }
+
+    let written = lines(material, wants, draft.lines);
+    let rows = skill_rows(material, wants, &names, months, draft.skills);
+    place(&mut content, material, months, written, rows);
 
     content.wants = wants
         .iter()
@@ -570,8 +598,9 @@ pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
                 .filter(|l| l.id == "headline")
                 .filter_map(|l| l.wordings.first().map(String::as_str)),
         )
-        .map(|w| format!("{}\n", check::plain(w)))
-        .collect();
+        .map(check::plain)
+        .collect::<Vec<_>>()
+        .join("\n");
     content.stretched.retain(|s| check::names(&page, &s.name));
     for (want, met) in wants.iter().zip(&mut content.wants) {
         if !want.named || want.word.is_empty() {

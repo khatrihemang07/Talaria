@@ -90,6 +90,10 @@ fn a_repository_is_read_held_to_reading_and_what_it_finds_are_suggestions() {
         .as_str()
         .unwrap()
         .to_string();
+    // Told on no entry, the new one remembers its folder and can be read again.
+    let read = world.query("entry", json!({"id": id}));
+    assert_eq!(read["repo"], "~/Code/orchard");
+    assert!(read["repoRead"].is_string());
     let held = world.highlights(&id)[0].clone();
     assert_eq!(
         (&held["mark"], &held["details"]),

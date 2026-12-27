@@ -10,6 +10,8 @@ use talaria_core::{
     ErrorCode,
 };
 
+use crate::resume_ai;
+
 const REPLY: &str =
     "Hello,\n\nThank you for your message. This reply was made up by the Sandbox.\n\nSam";
 
@@ -43,7 +45,8 @@ fn usage(request: &AiRequest, priced: bool) -> AiUsage {
     }
 }
 
-/// Answers everything the same way after a moment. A model called `fail` fails.
+/// Answers after a moment: Resume in the shapes it asks for, anything else with the same reply.
+/// A model called `fail` fails.
 pub struct SampleAi {
     pace: Duration,
     keys: Mutex<BTreeMap<String, String>>,
@@ -164,8 +167,12 @@ impl AiRunner for SampleAi {
         report.version = Some("1.0.0".into());
         report.model = Some(model.map_or_else(|| "sample-small".into(), Clone::clone));
         report.usage = Some(usage(request, claude));
+        let value = resume_ai::answer(request);
         Ok(AiAnswer {
-            text: REPLY.into(),
+            text: value
+                .as_ref()
+                .map_or_else(|| REPLY.into(), ToString::to_string),
+            value,
             usage: report.usage.clone(),
             ..AiAnswer::default()
         })

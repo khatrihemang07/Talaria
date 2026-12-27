@@ -225,6 +225,8 @@ pub(crate) struct Heading {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+// Separate things that are each so or not.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Written {
     pub id: String,
     /// The entry it stands under, by name.

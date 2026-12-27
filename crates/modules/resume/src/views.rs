@@ -116,7 +116,7 @@ pub(crate) fn gaps(db: &Db) -> Result<Vec<ResumeGap>, AppError> {
             }
         }
     }
-    out.sort_by(|a, b| b.jobs.cmp(&a.jobs));
+    out.sort_by_key(|g| std::cmp::Reverse(g.jobs));
     Ok(out)
 }
 

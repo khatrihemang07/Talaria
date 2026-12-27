@@ -115,7 +115,7 @@ fn snapshot(engine: &Engine) -> Value {
 }
 
 #[test]
-fn first_launch_turns_on_three_modules_and_only_then() {
+fn first_launch_turns_on_every_module_and_only_then() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     let modules = call(&engine, "modules_list", Value::Null);
@@ -126,7 +126,7 @@ fn first_launch_turns_on_three_modules_and_only_then() {
         .iter()
         .map(|m| m["status"]["state"].clone())
         .collect();
-    assert_eq!(states, ["on", "on", "on", "off"]);
+    assert_eq!(states, ["on", "on", "on", "on"]);
     assert_eq!(call(&engine, "engine_info", Value::Null)["sandbox"], true);
     call(
         &engine,
@@ -461,31 +461,173 @@ fn the_monthly_limit_is_a_checked_setting() {
     );
 }
 
+/// The page once it is no longer being made.
+fn made(engine: &Engine, id: &Value) -> Value {
+    until(|| {
+        Some(query(engine, "resume", "page", json!({"id": id}))).filter(|p| p["state"] != "making")
+    })
+}
+
 #[test]
-fn resume_versions_and_the_default() {
+fn resume_starts_with_invented_work_and_pages() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
+    let seen = query(&engine, "resume", "overview", Value::Null);
+    assert_eq!(seen["entries"].as_array().unwrap().len(), 6);
+    assert_eq!(seen["suggested"], 1);
+    assert_eq!(seen["adding"].as_array().unwrap().len(), 3);
+    assert_eq!(seen["tailored"].as_array().unwrap().len(), 2);
+    assert_eq!(seen["tailoredThisWeek"], 2);
+    for row in seen["general"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| &k["page"])
+        .chain(seen["tailored"].as_array().unwrap())
+    {
+        assert_eq!(
+            (&row["state"], &row["stale"]),
+            (&json!("ready"), &json!(false)),
+            "{row}"
+        );
+        let id = json!({"id": row["id"]});
+        let page = query(&engine, "resume", "page", id.clone());
+        assert!(page["sections"].as_array().unwrap().len() > 4, "{page}");
+        assert!(
+            query(&engine, "resume", "file", id)["data"]
+                .as_str()
+                .unwrap()
+                .len()
+                > 100
+        );
+    }
+    let rows: Vec<Value> = seen["entries"].as_array().unwrap().clone();
+    let highlights: Vec<Value> = rows
+        .iter()
+        .flat_map(|e| {
+            query(&engine, "resume", "entry", json!({"id": e["id"]}))["highlights"]
+                .as_array()
+                .unwrap()
+                .clone()
+        })
+        .collect();
+    assert!(highlights.iter().any(|h| h["question"].is_string()));
+    assert!(
+        highlights
+            .iter()
+            .any(|h| h["estimate"]["accepted"] == false)
+    );
+    for mark in ["new", "suggested"] {
+        assert!(highlights.iter().any(|h| h["mark"] == mark), "{mark}");
+    }
+    let told = query(
+        &engine,
+        "resume",
+        "tellings",
+        json!({"entry": null, "before": null}),
+    );
+    assert_eq!(told["tellings"].as_array().unwrap().len(), 3);
+    // It comes back as it was after being turned off and on, and whole after its data is removed.
+    call(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "resume", "enabled": false}),
+    );
     call(
         &engine,
         "module_set_enabled",
         json!({"id": "resume", "enabled": true}),
     );
-    let list = query(&engine, "resume", "list", Value::Null);
-    assert_eq!(
-        each(&list["versions"], "name"),
-        ["General", "Product engineering"]
+    assert_eq!(query(&engine, "resume", "overview", Value::Null), seen);
+    call(&engine, "module_data_remove", json!({"id": "resume"}));
+    call(
+        &engine,
+        "module_set_enabled",
+        json!({"id": "resume", "enabled": true}),
     );
-    assert_eq!(list["versions"][0]["usedBy"], 8);
-    assert_eq!(list["versions"][1]["isDefault"], true);
-    let detail = query(&engine, "resume", "detail", json!({"id": "r1"}));
-    assert_eq!(detail["paper"]["title"], "Software engineer");
-    let outcome = act(&engine, "resume", "use_for_new", json!({"id": "r1"}));
-    assert_eq!(
-        figure(&home(&engine), "resume")["detail"],
-        "General is used for new applications"
+    let again = query(&engine, "resume", "overview", Value::Null);
+    assert_eq!(again["entries"].as_array().unwrap().len(), 6);
+}
+
+#[test]
+fn every_resume_flow_that_asks_ai_works_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let draft = json!({"id": null, "name": "Claude", "key": null,
+        "target": {"kind": "tool", "tool": "claude", "model": null, "token_file": null}});
+    call(&engine, "ai_connection_save", json!({"draft": draft}));
+    let told = |input: Value| {
+        act(&engine, "resume", "tell", input);
+        until(|| {
+            query(
+                &engine,
+                "resume",
+                "tellings",
+                json!({"entry": null, "before": null}),
+            )["tellings"]
+                .as_array()
+                .unwrap()
+                .last()
+                .cloned()
+                .filter(|t| t["state"] != "working")
+        })
+    };
+    let input = |text: &str, repo: Value| {
+        json!({"text": text, "entry": null, "highlight": null, "gap": null, "repo": repo,
+            "file": null})
+    };
+    let done = told(input(
+        "At Lanternfish I moved 30 reports to PostgreSQL. They load in 2 seconds.",
+        Value::Null,
+    ));
+    assert_eq!(done["answer"], "Added 1 highlight to Lanternfish.");
+    let done = told(input("", json!("~/Code/orchard")));
+    assert_eq!(done["state"], "done", "{done}");
+
+    let gap = query(&engine, "resume", "overview", Value::Null)["adding"][0]["id"].clone();
+    let mut answer = input("I wrote tests that run on every change.", Value::Null);
+    answer["gap"] = gap.clone();
+    assert_eq!(told(answer)["state"], "done");
+    let adding = query(&engine, "resume", "overview", Value::Null)["adding"].clone();
+    assert!(!adding.to_string().contains(gap.as_str().unwrap()));
+
+    act(
+        &engine,
+        "resume",
+        "tailor",
+        json!({"company": "", "title": "Backend Engineer",
+            "posting": "Globex wants Go, Java, Kafka and tests."}),
     );
-    undo(&engine, &outcome);
-    assert_eq!(query(&engine, "resume", "list", Value::Null), list);
+    let id = query(&engine, "resume", "overview", Value::Null)["tailored"][0]["id"].clone();
+    let page = made(&engine, &id);
+    assert_eq!(
+        (&page["state"], &page["company"]),
+        (&json!("ready"), &json!("Globex")),
+        "{page}"
+    );
+    assert_eq!(page["stretched"][0]["name"], "Java");
+    for asked in ["Make it shorter", "Take out the last line"] {
+        act(
+            &engine,
+            "resume",
+            "change_say",
+            json!({"id": id, "text": asked}),
+        );
+        let change = until(|| {
+            Some(query(&engine, "resume", "page", json!({"id": id}))["change"].clone())
+                .filter(|c| c["working"] == false)
+        });
+        assert_eq!(change["failed"], Value::Null, "{change}");
+        act(&engine, "resume", "change_keep", json!({"id": id}));
+    }
+    let general = query(&engine, "resume", "overview", Value::Null)["general"][1]["page"].clone();
+    act(
+        &engine,
+        "resume",
+        "make_again",
+        json!({"id": general["id"]}),
+    );
+    assert_eq!(made(&engine, &general["id"])["state"], "ready");
 }
 
 #[test]

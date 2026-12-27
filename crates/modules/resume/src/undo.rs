@@ -3,7 +3,7 @@
 use serde_json::Value;
 use talaria_core::AppError;
 
-use crate::model::{Delta, Entry, Highlight, Record};
+use crate::model::{Delta, Entry, Highlight, Preferred, Record};
 use crate::store::Db;
 
 /// Writes through to the database and notes each thing as it was and as it became.
@@ -75,7 +75,7 @@ fn content(kind: &str, value: Option<&Value>) -> Option<Value> {
 /// What a thing is called now, for saying that it was left alone.
 fn called(now: Option<&Value>, delta: &Delta) -> String {
     let value = now.or(delta.after.as_ref()).or(delta.before.as_ref());
-    ["title", "name", "text"]
+    ["title", "name"]
         .iter()
         .find_map(|key| value?.get(key)?.as_str().filter(|s| !s.is_empty()))
         .unwrap_or("something")
@@ -106,7 +106,9 @@ pub(crate) fn revert(db: &Db, changes: &[Delta]) -> Result<Vec<String>, AppError
                 });
         if same && !held && !orphan {
             db.set_raw(&delta.kind, &delta.id, delta.before.as_ref())?;
-        } else if content(&delta.kind, now.as_ref()) != content(&delta.kind, delta.before.as_ref())
+        } else if delta.kind != Preferred::KIND
+            // A wording is a page's text: it is not named.
+            && content(&delta.kind, now.as_ref()) != content(&delta.kind, delta.before.as_ref())
         {
             left.push(called(now.as_ref(), delta));
         }
