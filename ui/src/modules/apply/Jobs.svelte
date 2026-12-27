@@ -92,11 +92,10 @@
     if (!ordered || !movable(row)) return null;
     const peers = peersOf(row);
     const at = peers.findIndex((r) => r.id === row.id);
-    // With more rows on a later page, the last one shown is not the last.
-    const more = list.groups.find((g) => g.id === row.group)!.count > list.rows.filter((r) => r.group === row.group).length;
+    // The last one loaded goes no further down until the row after it is there to name.
     return {
       first: at === 0,
-      last: at === peers.length - 1 && !more,
+      last: at === peers.length - 1,
       up: (from: HTMLElement) => void move(row, at - 1, from),
       down: (from: HTMLElement) => void move(row, at + 1, from),
       grab: (e: PointerEvent & { currentTarget: HTMLElement }) => drag(row, e),
