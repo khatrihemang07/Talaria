@@ -134,7 +134,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         if parsed.handle
             && let Some(id) = parsed.upi.as_deref().filter(|id| !text::shared_id(id))
         {
-            row.guess(id);
+            row.guess(id, NAMING);
         }
         match parsed.upi {
             Some(id) if text::shared_id(&id) => handle = handle.or_else(|| brands::find(&id, true)),
@@ -147,6 +147,9 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         row.number = row.number.or(parsed.number);
         row.shop |= parsed.shop;
         row.refund |= parsed.refund;
+    }
+    if row.shop && row.what == What::Other && row.names.is_empty() {
+        row.what = What::Upi;
     }
     row.brand = brand_of(&row).or(handle);
     row.settle(own);
@@ -168,15 +171,20 @@ fn brand_of(row: &Row<'_>) -> Option<&'static Brand> {
     named.or_else(by_id).or_else(lender)
 }
 
-/// Fewest letters of a UPI handle that can name someone.
+/// Fewest letters of a UPI handle that can name someone, and of a name printed as an ID.
 const NAMING: usize = 4;
+const FEWEST: usize = 3;
 
 impl Row<'_> {
     /// A name out of a handle's letters.
-    fn guess(&mut self, id: &str) {
+    fn guess(&mut self, id: &str, fewest: usize) {
         let handle = id.split('@').next().unwrap_or_default();
+        if text::is_qr(handle) {
+            self.shop = true;
+            return;
+        }
         let letters: String = handle.chars().filter(|c| c.is_alphabetic()).collect();
-        if letters.chars().count() >= NAMING {
+        if letters.chars().count() >= fewest {
             let before = self.names.len();
             self.add(&letters.to_uppercase(), false, false, false);
             for name in &mut self.names[before..] {
@@ -251,6 +259,19 @@ impl Row<'_> {
     }
 
     fn add(&mut self, raw: &str, cut: bool, full: bool, stray: bool) {
+        match text::as_id(raw.trim()) {
+            _ if text::shared_id(raw) => return,
+            Some(text::Id::Qr(id)) => {
+                self.shop = true;
+                let id = id.to_lowercase();
+                if !self.ids.contains(&id) {
+                    self.ids.push(id);
+                }
+                return;
+            }
+            Some(text::Id::Own(local)) => return self.guess(local, FEWEST),
+            None => {}
+        }
         let Some(shown) = text::clean_name(raw, stray) else {
             return;
         };

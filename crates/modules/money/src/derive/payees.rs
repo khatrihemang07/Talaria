@@ -175,6 +175,8 @@ fn anchor(rows: &[Row<'_>], atoms: &mut Atoms) -> (Vec<usize>, Vec<Vec<usize>>) 
             }
         } else if let Some(upi) = upi {
             upi
+        } else if let Some(guess) = row.best() {
+            atoms.name(guess)
         } else {
             let label = row.label().to_lowercase().replace(' ', ":");
             atoms.add(format!("row:{label}"), Rank::Row)
@@ -185,20 +187,25 @@ fn anchor(rows: &[Row<'_>], atoms: &mut Atoms) -> (Vec<usize>, Vec<Vec<usize>>) 
     (anchors, seen)
 }
 
-/// Joins rows known only by a cut name to the one longer name it can mean.
+/// Joins rows known only by a cut name to the longer names it can mean, when those are one
+/// payee already or are all beginnings of one another.
 fn mend_cuts(rows: &[Row<'_>], atoms: &mut Atoms, anchors: &[usize]) {
-    let mut whole: BTreeMap<&str, usize> = BTreeMap::new();
+    // Every name a row may be meant by: its whole ones, or the cut one it goes by.
+    let mut named: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     let mut settled = HashSet::new();
     for (row, &anchor) in rows.iter().zip(anchors) {
-        if row.brand.is_none() {
-            for name in row.names.iter().filter(|n| !n.cut && !n.guess) {
-                whole.insert(&name.norm, anchor);
-                settled.insert(atoms.root(anchor));
-            }
+        if row.brand.is_some() {
+            continue;
+        }
+        for name in row.names.iter().filter(|n| !n.cut && !n.guess) {
+            named.entry(&name.norm).or_default().push(anchor);
+            settled.insert(atoms.root(anchor));
+        }
+        if let Some(cut) = row.best().filter(|best| best.cut) {
+            named.entry(&cut.norm).or_default().push(anchor);
         }
     }
-    // Each cut group's one meaning, or none when it has several.
-    let mut meant: BTreeMap<usize, Option<usize>> = BTreeMap::new();
+    let mut joins = Vec::new();
     for (row, &anchor) in rows.iter().zip(anchors) {
         let group = atoms.root(anchor);
         let Some(cut) = row.best().filter(|best| best.cut && row.brand.is_none()) else {
@@ -207,24 +214,26 @@ fn mend_cuts(rows: &[Row<'_>], atoms: &mut Atoms, anchors: &[usize]) {
         if settled.contains(&group) || cut.norm.chars().count() < SHORTEST_CUT_NAME {
             continue;
         }
-        let mut longer = whole
-            .range::<str, _>((Bound::Included(cut.norm.as_str()), Bound::Unbounded))
-            .take_while(|(name, _)| name.starts_with(&cut.norm));
-        let Some(first) = longer.next().map(|(_, &at)| atoms.root(at)) else {
-            continue;
-        };
-        let only = longer
-            .all(|(_, &at)| atoms.root(at) == first)
-            .then_some(first);
-        let entry = meant.entry(group).or_insert(only);
-        if *entry != only {
-            *entry = None;
+        let longer: Vec<(&str, &Vec<usize>)> = named
+            .range::<str, _>((Bound::Excluded(cut.norm.as_str()), Bound::Unbounded))
+            .take_while(|(name, _)| name.starts_with(&cut.norm))
+            .map(|(name, at)| (*name, at))
+            .collect();
+        let meant: Vec<usize> = longer
+            .iter()
+            .flat_map(|(_, at)| at.iter().copied())
+            .collect();
+        let roots: HashSet<usize> = meant.iter().map(|&at| atoms.root(at)).collect();
+        // Sorted, so all are beginnings of one another when each begins the next.
+        let one_name = longer
+            .windows(2)
+            .all(|pair| pair[1].0.starts_with(pair[0].0));
+        if one_name || roots.len() == 1 {
+            joins.extend(meant.into_iter().map(|at| (anchor, at)));
         }
     }
-    for (group, meaning) in meant {
-        if let Some(meaning) = meaning {
-            atoms.union(group, meaning);
-        }
+    for (cut, longer) in joins {
+        atoms.union(cut, longer);
     }
 }
 

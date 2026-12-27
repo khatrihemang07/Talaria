@@ -14,6 +14,8 @@ struct Raw {
     aggregators: Vec<String>,
     noise_notes: Vec<String>,
     noise_names: Vec<String>,
+    qr_ids: Vec<String>,
+    handles: Vec<String>,
     shared_ids: Vec<String>,
     business_ids: Vec<String>,
     business_words: Vec<String>,
@@ -27,6 +29,8 @@ struct Words {
     /// Each card bill marker as whole words.
     bills: RegexSet,
     noise_names: RegexSet,
+    qr_ids: RegexSet,
+    handles: RegexSet,
     shared_ids: RegexSet,
     business_ids: RegexSet,
     /// A PAN, a UPI ID, and a long number, plain, spaced or partly starred out.
@@ -46,6 +50,8 @@ fn words() -> &'static Words {
         Words {
             noise_notes: set(&raw.noise_notes),
             noise_names: set(&raw.noise_names),
+            qr_ids: set(&raw.qr_ids),
+            handles: set(&raw.handles),
             bills: set(&raw
                 .bill_payee
                 .iter()
@@ -92,6 +98,59 @@ pub(super) fn norm(name: &str) -> String {
         .collect()
 }
 
+/// What a name that is really a UPI ID, or its parts, turns out to be.
+pub(super) enum Id<'a> {
+    /// A QR code's: a shop, unnamed.
+    Qr(&'a str),
+    /// Someone's own: the part before the "@" may spell their name.
+    Own(&'a str),
+}
+
+pub(super) fn is_qr(id: &str) -> bool {
+    words().qr_ids.is_match(id)
+}
+
+/// Whether a printed name is a UPI ID: with its "@", with a space in its place, or the part
+/// before it alone, which has digits and no capitals.
+pub(super) fn as_id(name: &str) -> Option<Id<'_>> {
+    let mut parts = name.split_whitespace();
+    let (first, second, more) = (parts.next()?, parts.next(), parts.next());
+    let at = first.split_once('@');
+    let local = at.map_or(first, |(local, _)| local);
+    if second.is_none() && is_qr(local) {
+        return Some(Id::Qr(local));
+    }
+    let small = !name.chars().any(char::is_uppercase);
+    let digits = local.chars().filter(char::is_ascii_digit).count();
+    let is = match (second, more) {
+        (None, _) => at.is_some() || (small && digits >= 3),
+        (Some(handle), None) => {
+            let marked = local.contains(['.', '_']) || digits > 0;
+            small && marked && words().handles.is_match(handle)
+        }
+        _ => false,
+    };
+    is.then_some(Id::Own(local))
+}
+
+/// Words run together, as in `AsmitaRaoKulkarni`, taken apart. One capital inside a word is
+/// a way of writing, as in `PhonePe`; two or more are joins.
+fn split_words(word: &str) -> String {
+    let chars: Vec<char> = word.chars().collect();
+    let joins = |i: usize| i > 0 && chars[i].is_uppercase() && chars[i - 1].is_lowercase();
+    if (0..chars.len()).filter(|&i| joins(i)).count() < 2 {
+        return word.to_owned();
+    }
+    let mut split = String::new();
+    for (i, c) in chars.iter().enumerate() {
+        if joins(i) {
+            split.push(' ');
+        }
+        split.push(*c);
+    }
+    split
+}
+
 /// A printed name as it should be read, or nothing when it is no name. `stray` marks the card
 /// rows that carry a needless space after the eighth character.
 pub(super) fn clean_name(raw: &str, stray: bool) -> Option<String> {
@@ -126,7 +185,10 @@ pub(super) fn clean_name(raw: &str, stray: bool) -> Option<String> {
     let real = name.chars().any(char::is_alphabetic) && !words.noise_names.is_match(name);
     real.then(|| {
         if name.chars().any(char::is_lowercase) {
-            name.to_owned()
+            name.split(' ')
+                .map(split_words)
+                .collect::<Vec<_>>()
+                .join(" ")
         } else {
             title_case(name)
         }

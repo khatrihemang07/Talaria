@@ -167,3 +167,85 @@ fn a_shared_handle_still_says_which_brand_was_paid() {
     let derived = run(&[paid(1, "2026-03-04", 500, &upi("", "cred.club@okx", "a"))]);
     assert_eq!(name(&derived, 1), "Card bill");
 }
+
+fn neft(id: i64, name: &str) -> Held {
+    paid(
+        id,
+        "2026-03-04",
+        500,
+        &format!("NEFT-HARBN00000000-{name}-x-0"),
+    )
+}
+
+#[test]
+fn a_name_that_is_a_upi_id_gives_its_letters() {
+    let bare = |id, full| phonepe(paid(id, "2026-03-04", 500, &upi("", "", "a")), full);
+    let derived = run(&[
+        bare(1, "tarun4821 okbank"),
+        bare(2, "tarun4821@okbank"),
+        bare(3, "orla9911 okbank"),
+        phonepe(
+            paid(4, "2026-03-04", 500, &upi("QUILL ST", "q@okx", "a")),
+            "quill77 okbank",
+        ),
+        neft(5, "zed5150 okbank"),
+    ]);
+    let names: Vec<&str> = (1..=5).map(|id| name(&derived, id)).collect();
+    assert_eq!(names, ["Tarun", "Tarun", "Orla", "Quill St", "Zed"]);
+    assert_ne!(key(&derived, 1), key(&derived, 3));
+}
+
+#[test]
+fn a_name_run_together_is_split_into_words() {
+    for (printed, shown) in [
+        ("AsmitaRaoKulkarni", "Asmita Rao Kulkarni"),
+        ("PhonePe", "PhonePe"),
+        ("JioMart", "JioMart"),
+        ("McDonald's", "McDonald's"),
+        ("AsmitaRao", "AsmitaRao"),
+    ] {
+        assert_eq!(name(&run(&[neft(1, printed)]), 1), shown);
+    }
+}
+
+#[test]
+fn a_qr_code_is_no_name() {
+    let derived = run(&[
+        phonepe(
+            paid(1, "2026-03-04", 500, &upi("", "", "a")),
+            "paytmqr1a2b3c",
+        ),
+        paid(2, "2026-03-04", 500, &upi("Q12345678@ybl", "", "a")),
+        paid(
+            3,
+            "2026-03-04",
+            500,
+            &upi("paytmqr9z8y7x", "paytmqr9z8y7x@paytm", "a"),
+        ),
+    ]);
+    for id in 1..=3 {
+        let payee = &derived.payees[key(&derived, id)];
+        assert_eq!(
+            (payee.name.as_str(), payee.kind),
+            ("UPI payment", MoneyKind::Shop),
+            "{id}"
+        );
+    }
+    assert_ne!(key(&derived, 1), key(&derived, 2));
+}
+
+#[test]
+fn longer_names_that_are_beginnings_of_one_another_are_one_payee() {
+    let cut = |id, name| paid(id, "2026-03-04", 500, &upi(name, "", "a"));
+    let derived = run(&[
+        cut(1, "SUNRISEB"),
+        neft(2, "Sunrisebake"),
+        neft(3, "Sunrisebakery"),
+    ]);
+    assert_eq!(key(&derived, 1), key(&derived, 2));
+    assert_eq!(key(&derived, 1), key(&derived, 3));
+    assert_eq!(name(&derived, 1), "Sunrisebakery");
+    // All of them cut.
+    let derived = run(&[cut(1, "SUNRISEB"), cut(2, "SUNRISEBAKE")]);
+    assert_eq!(key(&derived, 1), key(&derived, 2));
+}
