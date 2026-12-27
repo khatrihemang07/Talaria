@@ -72,6 +72,6 @@ It has no settings.
 
 ## Dev server
 
-`make serve` answers `POST /call` with `{ "method": …, "params": … }` and serves `ui/dist`, on 127.0.0.1:47832. Success is status 200 with the result as JSON; failure is a 4xx or 5xx status with an `AppError` as JSON. Every call counts as this Mac's own.
+`make serve` answers `POST /call` with `{ "method": …, "params": … }` and serves `ui/dist-sandbox`, on 127.0.0.1:47832. Success is status 200 with the result as JSON; failure is a 4xx or 5xx status with an `AppError` as JSON. Every call counts as this Mac's own.
 
 A real `Link` stands in front of its engine, so the device methods work. It never runs Tailscale (access from browsers reports `not_installed`), and the pairing code shows the invented address 192.0.2.1, so a phone cannot find the dev server from it: pair phones with the Sandbox app. While a phone code shows, the link listens for phones on port 47421, or a free one if that is taken. `--reset` forgets paired devices too.
