@@ -128,7 +128,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "android")]
     identity::check(identity::package_of(&data_dir), SANDBOX)?;
 
-    let engine = Arc::new(host::engine(data_dir).map_err(|e| e.message)?);
+    let resources = app.path().resource_dir()?;
+    let engine = Arc::new(host::engine(data_dir, resources).map_err(|e| e.message)?);
     app.manage(Arc::clone(&engine));
 
     let settings = engine.settings();

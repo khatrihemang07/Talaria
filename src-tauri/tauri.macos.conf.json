@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../helpers/statement-reader/run.py": "statement-reader/run.py",
+      "../helpers/statement-reader/pyproject.toml": "statement-reader/pyproject.toml",
+      "../helpers/statement-reader/uv.lock": "statement-reader/uv.lock",
+      "../helpers/statement-reader/README.md": "statement-reader/README.md",
+      "../helpers/statement-reader/statement_reader/vocabulary.toml": "statement-reader/statement_reader/vocabulary.toml",
+      "../helpers/statement-reader/statement_reader/*.py": "statement-reader/statement_reader/",
+      "../helpers/statement-reader/statement_reader/checks/*.py": "statement-reader/statement_reader/checks/",
+      "../helpers/statement-reader/statement_reader/locate/*.py": "statement-reader/statement_reader/locate/",
+      "../helpers/statement-reader/statement_reader/metadata/*.py": "statement-reader/statement_reader/metadata/",
+      "../helpers/statement-reader/statement_reader/normalize/*.py": "statement-reader/statement_reader/normalize/",
+      "../helpers/statement-reader/statement_reader/open/*.py": "statement-reader/statement_reader/open/",
+      "../helpers/statement-reader/statement_reader/read/*.py": "statement-reader/statement_reader/read/",
+      "../helpers/statement-reader/statement_reader/segment/*.py": "statement-reader/statement_reader/segment/"
+    }
+  }
+}
