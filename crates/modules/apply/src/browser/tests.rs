@@ -210,7 +210,7 @@ impl Desk for Fake {
         Ok(())
     }
 
-    fn new_login(&self, _address: &str, length: usize) -> Result<Login, AppError> {
+    fn new_login(&self, _address: &str, length: usize, _: bool) -> Result<Login, AppError> {
         self.told().new_logins.push(length);
         let mut password = PASSWORD.to_owned();
         while password.len() < length {
@@ -288,13 +288,17 @@ impl Drop for Space {
     }
 }
 
+fn ego_program() -> PathBuf {
+    Path::new(&std::env::var("HOME").unwrap()).join(".local/bin/ego-browser")
+}
+
 /// An attempt driven by hand, with no AI.
 struct Hand {
     work: Work,
     desk: Arc<Fake>,
     printed: String,
     _space: Space,
-    _folder: Folder,
+    folder: Folder,
     site: Site,
 }
 
@@ -319,7 +323,7 @@ impl Hand {
             desk,
             printed: String::new(),
             _space: Space(brief.space),
-            _folder: folder,
+            folder,
             site,
         };
         hand.say(&["page"], "");
@@ -865,18 +869,17 @@ impl Hand {
             "const t = await useTaskSpace({});\nconsole.log('__TABS__' + (await t.tabs()).length);",
             json!(space_name(&self.work.brief.space))
         );
-        let out =
-            Command::new(Path::new(&std::env::var("HOME").unwrap()).join(".local/bin/ego-browser"))
-                .arg("nodejs")
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .and_then(|mut child| {
-                    child.stdin.take().unwrap().write_all(script.as_bytes())?;
-                    child.wait_with_output()
-                })
-                .unwrap();
+        let out = Command::new(ego_program())
+            .arg("nodejs")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                child.stdin.take().unwrap().write_all(script.as_bytes())?;
+                child.wait_with_output()
+            })
+            .unwrap();
         let said = format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
@@ -967,6 +970,7 @@ fn a_sign_in_with_a_mailed_code() {
 #[ignore = "drives ego-browser"]
 fn a_sign_in_with_a_mailed_link() {
     let mut hand = Hand::open("maillink", "maillink.html");
+    hand.work.local_links = true;
     let link = hand
         .site
         .page("maillink-form.html?token=Qx7Rm2Kp9Tz4Lv8Nc3Wd");
@@ -1005,6 +1009,117 @@ fn tabs_do_not_pile_up_and_a_closed_one_gives_way_to_its_opener() {
     let text = hand.must(&["page"], "");
     assert!(
         text.contains("The page it was on has closed") && text.contains("Second page"),
+        "{text}"
+    );
+}
+
+/// Runs a script in the attempt's space, as `task`.
+fn in_the_space(space: &str, script: &str) {
+    let script = format!(
+        "const task = await useTaskSpace({});\n{script}\n",
+        json!(space_name(space))
+    );
+    let mut child = Command::new(ego_program())
+        .arg("nodejs")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn refs_of_a_window_that_closed_are_not_used_on_its_opener() {
+    let mut hand = Hand::open("closing", "closing.html");
+    for command in ["next", "do"] {
+        hand.next("Open the window", "[]");
+        assert!(hand.printed.contains("The window"), "{}", hand.printed);
+        let button = hand.named("Press here");
+        let input = format!(r#"[{{"ref": {button}, "act": "click"}}]"#);
+        thread::sleep(Duration::from_secs(7));
+        let reply = if command == "next" {
+            hand.say(&["next", &button], "[]")
+        } else {
+            hand.say(&["do"], &input)
+        };
+        assert!(!reply.ok, "{}", reply.text);
+        assert!(reply.text.contains("has closed") || reply.text.contains("has changed"));
+        assert!(
+            reply.text.contains("Nothing pressed yet."),
+            "{}",
+            reply.text
+        );
+        // The page printed with the refusal is the one worked on from here.
+        hand.printed = reply.text;
+    }
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_window_that_opens_after_the_round_is_followed_by_the_next() {
+    let mut hand = Hand::open("late", "late.html");
+    hand.next("Show the sign-in shortly", "[]");
+    assert!(
+        !hand.printed.contains("The late window"),
+        "{}",
+        hand.printed
+    );
+    let button = hand.named("Press here");
+    thread::sleep(Duration::from_secs(4));
+    let reply = hand.say(&["next", &button], "[]");
+    assert!(!reply.ok, "{}", reply.text);
+    assert!(
+        reply.text.contains("The page has changed") && reply.text.contains("The late window"),
+        "{}",
+        reply.text
+    );
+}
+
+/// An ego-browser that holds the tab `p2` to be one the user opened.
+fn theirs(folder: &Path) -> Ego {
+    let stand = folder.join("ego-theirs");
+    let stub = r#"const useTaskSpace = async (name) => { const task = await globalThis.useTaskSpace(name); const tabs = task.tabs.bind(task); task.tabs = async () => (await tabs()).map((tab) => (tab.label === "p2" ? { ...tab, openedBy: "unknown" } : tab)); return task; };"#;
+    fs::write(folder.join("stub.js"), format!("{stub}\n")).unwrap();
+    let script = format!(
+        "#!/bin/sh\n{{ IFS= read -r cfg; printf '%s\\n' \"$cfg\"; cat '{}' -; }} | '{}' \"$@\"\n",
+        folder.join("stub.js").display(),
+        ego_program().display()
+    );
+    fs::write(&stand, script).unwrap();
+    fs::set_permissions(&stand, fs::Permissions::from_mode(0o700)).unwrap();
+    Ego::at(stand)
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_tab_the_user_opened_is_never_worked_on() {
+    let mut hand = Hand::open("theirs", "closing.html");
+    let other = hand.site.page("chain.html");
+    in_the_space(
+        "test-theirs",
+        &format!(
+            "const p = await task.newPage(); await p.goto({});",
+            json!(other)
+        ),
+    );
+    hand.work.ego = theirs(hand.folder.path());
+    let text = hand.must(&["page"], "");
+    assert!(
+        text.contains("The opener") && !text.contains("First page"),
+        "{text}"
+    );
+    in_the_space("test-theirs", r#"await task.page("p1").close();"#);
+    let text = hand.must(&["page"], "");
+    assert!(
+        text.contains("The opener") && !text.contains("First page"),
         "{text}"
     );
 }
@@ -1172,6 +1287,15 @@ impl Scripted {
         self.work.handle(&words, input)
     }
 
+    /// The next look comes with a picture.
+    fn pictured(&self) {
+        let file = self.folder.path().join("out.json");
+        let mut out: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        out["pictured"] = json!(true);
+        fs::write(&file, out.to_string()).unwrap();
+        fs::write(self.folder.path().join("seen.webp"), [1, 2, 3]).unwrap();
+    }
+
     /// Everything the browser was told.
     fn log(&self) -> String {
         fs::read_to_string(self.folder.path().join("log")).unwrap_or_default()
@@ -1313,6 +1437,113 @@ fn a_code_never_typed_is_not_written_down_as_why_a_job_stopped() {
     );
 }
 
+/// Reads a mail of these words, types with `do`, then shows a page that repeats `shown`.
+/// Gives what was written down of pages, steps and claims from then on.
+fn typed_and_written(words: &str, actions: Value, shown: &str) -> String {
+    let mail = mailed("m1", "a@example.com", "Your sign-in", words, None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    assert!(hand.run(&["page"], "").ok);
+    assert!(hand.run(&["do"], &actions.to_string()).ok);
+    hand.shows(shown, "textbox \"Code\" [ref=1]");
+    let before = hand.desk.told().seen.len();
+    let stopped = hand.run(&["stop", "closed", shown], "");
+    assert!(stopped.ok, "{}", stopped.text);
+    let told = hand.desk.told();
+    format!(
+        "{:?} {:?} {:?}",
+        &told.seen[before..],
+        told.steps,
+        told.claims
+    )
+}
+
+fn fill(value: &str) -> Value {
+    json!({"ref": 1, "act": "fill", "value": value})
+}
+
+#[test]
+fn a_code_written_in_groups_is_kept_out_when_typed_as_one() {
+    let written = typed_and_written(
+        "Your code is 482 913.",
+        json!([fill("482913")]),
+        "Sent to you: 482913, also written 482 913.",
+    );
+    assert!(
+        !written.contains("482913") && !written.contains("482 913"),
+        "{written}"
+    );
+}
+
+#[test]
+fn a_code_typed_one_box_at_a_time_is_kept_out() {
+    let boxes: Vec<Value> = "582014"
+        .chars()
+        .map(|digit| fill(&digit.to_string()))
+        .collect();
+    let written = typed_and_written("Your code is 582014.", json!(boxes), "You gave 582014.");
+    assert!(!written.contains("582014"), "{written}");
+}
+
+#[test]
+fn a_typed_code_of_capitals_alone_is_kept_out() {
+    let written = typed_and_written(
+        "Your passphrase is KWMTRZ.",
+        json!([fill("KWMTRZ")]),
+        "KWMTRZ was taken.",
+    );
+    assert!(!written.contains("KWMTRZ"), "{written}");
+}
+
+#[test]
+fn words_of_a_mail_that_were_not_typed_stay_on_pages_as_do_years_and_the_users_own() {
+    let written = typed_and_written(
+        "Welcome to Globex Careers, Sam, from 2026. Your code is 582014.",
+        json!([fill("Sam Example"), fill("Careers"), fill("2026"), {"ref": 1, "act": "fill", "value": "5"}]),
+        "Globex Careers 2026: Sam, 5 roles.",
+    );
+    assert!(
+        written.contains("Globex Careers 2026: Sam, 5 roles."),
+        "{written}"
+    );
+}
+
+#[test]
+fn no_picture_is_kept_of_boxes_that_hold_a_code() {
+    let mail = mailed("m1", "a@example.com", "Code", "Your code is 582014.", None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    assert!(hand.run(&["page"], "").ok);
+    let boxes: Vec<Value> = "582014"
+        .chars()
+        .map(|digit| fill(&digit.to_string()))
+        .collect();
+    assert!(hand.run(&["do"], &json!(boxes).to_string()).ok);
+    hand.pictured();
+    hand.run(&["stop", "closed", "Gone"], "");
+    assert_eq!(hand.desk.told().seen.last().unwrap().2, 0);
+}
+
+#[test]
+fn what_a_link_carries_by_name_is_kept_out_however_short() {
+    let link = "https://globex.example/v?code=8K2Q&otp=7319&next=home&user_token=ab12";
+    let mail = mailed(
+        "m1",
+        "a@example.com",
+        "Verify",
+        "Open it.",
+        Some(("Verify", link)),
+    );
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    hand.shows("Codes", "text \"8K2Q 7319 ab12 then home\" [ref=1]");
+    let opened = hand.run(&["open-link", link], "");
+    assert!(opened.ok, "{}", opened.text);
+    for hidden in ["8K2Q", "7319", "ab12"] {
+        assert!(!opened.text.contains(hidden), "{}", opened.text);
+    }
+}
+
 #[test]
 fn a_link_written_out_in_a_mail_is_opened_here() {
     let link = "https://globex.wd3.example/verify?t=Zq8vKp2mXw9rTb4nLc7d";
@@ -1363,6 +1594,33 @@ fn a_link_written_out_in_a_mail_is_opened_here() {
         told.claims
     );
     assert!(!written.contains("Zq8v"), "{written}");
+}
+
+#[test]
+fn a_link_to_this_mac_or_the_home_network_is_not_opened() {
+    let links = [
+        "http://localhost:8080/verify",
+        "https://LOCALHOST./verify",
+        "http://printer.local/verify",
+        "http://router/verify",
+        "http://127.0.0.1/verify",
+        "http://192.168.1.1/verify",
+        "http://2130706433/verify",
+        "http://0x7f.0.0.1/verify",
+        "http://127.1/verify",
+        "http://[::1]/verify",
+        "http://%6c%6fcalhost/verify",
+        "http://nas.home.arpa/verify",
+    ];
+    let mail = mailed("m1", "a@example.com", "Verify", &links.join("\n"), None);
+    let mut hand = Scripted::new(true, vec![mail]);
+    assert!(hand.run(&["mail", "m1"], "").ok);
+    for link in links {
+        let reply = hand.run(&["open-link", link], "");
+        assert!(!reply.ok, "{link}: {}", reply.text);
+        assert!(reply.text.starts_with("Nothing was opened"), "{link}");
+    }
+    assert!(!hand.log().contains("verify"), "{}", hand.log());
 }
 
 #[test]

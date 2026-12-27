@@ -147,6 +147,40 @@ fn tokens(text: &str) -> impl Iterator<Item = &str> {
         .filter(|w| !w.is_empty())
 }
 
+/// The words of a text as a code may stand in it: each without its dashes, the digits after
+/// letters and a dash, and digits written in groups taken together. With each, how it is written.
+fn words_of(text: &str) -> Vec<(String, String)> {
+    let words: Vec<&str> = tokens(text).collect();
+    let mut found = Vec::new();
+    for word in &words {
+        found.push((word.replace('-', ""), (*word).to_owned()));
+        if let Some((letters, digits)) = word.split_once('-')
+            && letters.bytes().all(|b| b.is_ascii_uppercase())
+        {
+            found.push((digits.to_owned(), digits.to_owned()));
+        }
+    }
+    let group = |w: &str| w.len() <= 5 && w.bytes().all(|b| b.is_ascii_digit());
+    for from in 0..words.len() {
+        let mut joined = String::new();
+        for to in from..words.len() {
+            if !group(words[to]) || joined.len() + words[to].len() > 12 {
+                break;
+            }
+            joined.push_str(words[to]);
+            if to > from {
+                found.push((joined.clone(), words[from..=to].join(" ")));
+            }
+        }
+    }
+    found
+}
+
+/// A year as forms ask for one, which a mail's footer holds too.
+fn near_year(word: &str) -> bool {
+    word.len() == 4 && ("2020"..="2035").contains(&word)
+}
+
 /// Whether a word is written as a code is: four to ten letters, digits or dashes, with a digit.
 fn is_code(word: &str) -> bool {
     (4..=10).contains(&word.len())
@@ -177,12 +211,21 @@ pub(super) struct Work {
     page: String,
     /// The label of the page that opened it.
     opener: Option<String>,
+    /// The tabs open as the last round ended: one not among them has opened since.
+    known: Vec<String>,
+    /// The label of the page printed last, whose refs the agent holds.
+    shown: String,
     /// The last page printed, whose refs the agent holds.
     snapshot: String,
     /// Passwords typed, kept out of everything printed or written down.
     secrets: Vec<String>,
     /// Codes typed and links opened from mail, kept out the same way, with what stands for each.
     mailed: Vec<(String, &'static str)>,
+    /// Lets a mail's link lead to this Mac, where the practice pages are.
+    #[cfg(test)]
+    pub local_links: bool,
+    /// The page and boxes a code from a mail was typed into.
+    coded: Option<(String, Vec<String>)>,
     /// Where codes and links come from. None unless the reach says.
     pub mails: Arc<dyn Mails>,
     pub patience: Patience,
@@ -247,9 +290,14 @@ impl Work {
             window: None,
             page: String::new(),
             opener: None,
+            known: Vec::new(),
+            shown: String::new(),
             snapshot: String::new(),
             secrets: Vec::new(),
             mailed: Vec::new(),
+            coded: None,
+            #[cfg(test)]
+            local_links: false,
             mails: Arc::new(codes::NoMails),
             patience: Patience::default(),
             read: Vec::new(),
@@ -293,6 +341,7 @@ impl Work {
         config["space"] = json!(space_name(&self.brief.space));
         config["page"] = json!(self.page);
         config["opener"] = json!(self.opener);
+        config["known"] = json!(self.known);
         if config.get("link").is_none() {
             config["link"] = json!(self.brief.link);
         }
@@ -310,9 +359,16 @@ impl Work {
         let mut out = out?;
         self.page.clone_from(&out.page);
         self.opener.clone_from(&out.opener);
+        self.known.clone_from(&out.tabs);
         self.snapshot.clone_from(&out.snapshot);
-        // A shown password would be in the picture.
-        if self.shows_a_secret(&out) {
+        // A shown password would be in the picture, and so would a code that boxes spell.
+        let spelled = self.coded.as_ref().is_some_and(|(url, boxes)| {
+            *url == out.url
+                && boxes
+                    .iter()
+                    .any(|target| snapshot::element(&out.snapshot, target).is_some())
+        });
+        if spelled || self.shows_a_secret(&out) {
             out.pictured = false;
             if let Some(path) = picture {
                 let _ = std::fs::remove_file(path);
@@ -321,8 +377,20 @@ impl Work {
         Ok(out)
     }
 
+    /// Refuses what was meant for another page than this one: its refs may name other things
+    /// here.
+    fn changed(&mut self, out: &Out) -> Option<Reply> {
+        (!self.shown.is_empty() && self.shown != out.page).then(|| {
+            no(format!(
+                "Nothing was done: The page has changed since it was last printed. This is the page now; use its refs.\n{}",
+                self.show(out, None)
+            ))
+        })
+    }
+
     /// The page as the agent is shown it.
-    fn show(&self, out: &Out, picture: Option<&PathBuf>) -> String {
+    fn show(&mut self, out: &Out, picture: Option<&PathBuf>) -> String {
+        self.shown.clone_from(&out.page);
         let mut text = String::new();
         for note in &out.notes {
             text.push_str(note);
@@ -333,8 +401,12 @@ impl Work {
             let _ = writeln!(text, "Picture: {} (open it with Read)", path.display());
         }
         if asks_who(out) && !posting::google(&out.url) {
+            let button = snapshot::google_button(&out.snapshot);
             text.push_str(match self.desk.login(&out.url).map(|l| l.password) {
                 Some(Some(_)) => "Saved for this site: a password. Use sign-in.\n",
+                Some(None) if !button => {
+                    "Saved for this site: a Google sign-in, but this page has no Google button.\n"
+                }
                 Some(None) => {
                     "Saved for this site: a Google sign-in. Click its Google button with next.\n"
                 }
@@ -381,7 +453,9 @@ impl Work {
     }
 
     /// Gives the page a round found to the desk to write down, with the picture it took at `file`.
-    fn write_down(&mut self, out: &Out, file: &PathBuf) -> Result<u32, AppError> {
+    /// `form` when the session holds the page to be one of the application, whatever it looks
+    /// like.
+    fn write_down(&mut self, out: &Out, file: &PathBuf, form: bool) -> Result<u32, AppError> {
         let picture = if out.pictured {
             std::fs::read(file).unwrap_or_default()
         } else {
@@ -397,7 +471,7 @@ impl Work {
         let text = self.scrub(&text);
         let (fields, buttons) = snapshot::controls(&out.snapshot);
         let number = self.desk.seen(Seen {
-            sign_in: only_signs_in(out),
+            sign_in: !form && only_signs_in(out),
             fields,
             buttons,
             address: self.scrub(&out.url),
@@ -410,10 +484,10 @@ impl Work {
     }
 
     /// Reads the page and writes it down.
-    fn record(&mut self) -> Result<(u32, Out), AppError> {
+    fn record(&mut self, form: bool) -> Result<(u32, Out), AppError> {
         let file = self.folder.join("seen.webp");
         let out = self.round(json!({"cmd": "look"}), Some(&file))?;
-        let number = self.write_down(&out, &file)?;
+        let number = self.write_down(&out, &file, form)?;
         Ok((number, out))
     }
 
@@ -436,7 +510,7 @@ impl Work {
             let _ = std::fs::remove_file(&file);
             return Ok(());
         }
-        self.write_down(&out, &file).map(drop)
+        self.write_down(&out, &file, false).map(drop)
     }
 
     /// The sentences of the last page written down that say the application went through.
@@ -485,11 +559,19 @@ impl Work {
                 ));
             }
         };
-        let mut actions = actions;
-        for action in &mut actions {
-            if matches!(action.act.as_str(), "fill" | "type") {
-                self.keep_mail_codes(action.value.as_str().unwrap_or_default());
+        // A look may have moved to another page since the last one was printed.
+        if !self.shown.is_empty() && self.shown != self.page {
+            let out = match self.round(json!({"cmd": "look"}), None) {
+                Ok(out) => out,
+                Err(error) => return self.trouble(&error),
+            };
+            if let Some(reply) = self.changed(&out) {
+                return reply;
             }
+        }
+        let mut actions = actions;
+        let coded = self.keep_typed(&actions);
+        for action in &mut actions {
             let Some(element) = snapshot::element(&self.snapshot, &action.target) else {
                 return no(format!(
                     "Nothing was done: {} is not on the page as last printed. Run page and use its refs.",
@@ -525,6 +607,12 @@ impl Work {
         }
         match self.round(json!({"cmd": "do", "actions": actions}), None) {
             Ok(out) => {
+                if let Some(why) = &out.refused {
+                    return no(format!("{why}\n{}", self.show(&out, None)));
+                }
+                if !coded.is_empty() {
+                    self.coded = Some((out.url.clone(), coded));
+                }
                 self.another_way();
                 said(self.show(&out, None))
             }
@@ -541,7 +629,9 @@ impl Work {
             .into_iter()
             .filter(|g| {
                 let answer = g.answer.as_deref().unwrap_or_default();
-                !tokens(answer).any(|word| self.mailed.iter().any(|(code, _)| code == word))
+                !words_of(answer)
+                    .iter()
+                    .any(|(_, word)| self.mailed.iter().any(|(code, _)| code == word))
             })
             .collect()
     }
@@ -563,10 +653,16 @@ impl Work {
                 }
             }
         };
-        let (number, out) = match self.record() {
+        // A page whose answers are to be sent is a form, and is written down as one before the
+        // desk rules on them.
+        let form = last && given.iter().any(|g| g.answer.is_some());
+        let (number, out) = match self.record(form) {
             Ok(seen) => seen,
             Err(error) => return self.trouble(&error),
         };
+        if let Some(reply) = self.changed(&out) {
+            return reply;
+        }
         let given = self.without_codes(given);
         let Some(element) = snapshot::element(&out.snapshot, &target) else {
             return no(format!(
@@ -577,7 +673,8 @@ impl Work {
         // An open required question stops the click at the desk; asking twice would add nothing.
         let open = given.iter().any(|g| g.required && g.answer.is_none());
         let answered = given.iter().any(|g| g.answer.is_some());
-        self.gave |= !only_signs_in(&out) && given.iter().any(|g| g.answer.is_some() && !g.consent);
+        self.gave |= (form || !only_signs_in(&out))
+            && given.iter().any(|g| g.answer.is_some() && !g.consent);
         if !given.is_empty() {
             let proposed = given.into_iter().map(Proposed::from).collect();
             let problems = match self.desk.answer(number, proposed) {
@@ -625,7 +722,7 @@ impl Work {
                     return no(format!("{why}\n{}", self.show(&out, None)));
                 }
                 if let Some(file) = &file
-                    && let Err(error) = self.write_down(&out, file)
+                    && let Err(error) = self.write_down(&out, file, false)
                 {
                     return self.trouble(&error);
                 }
@@ -666,17 +763,22 @@ impl Work {
         }
     }
 
-    /// The address that will get what is typed into a box: its frame's, or the page's.
-    fn address_of(&mut self, target: &str) -> Result<String, Reply> {
+    /// The address that will get what is typed into a box: its frame's, or the page's. With it,
+    /// whether the page has a Google button.
+    fn address_of(&mut self, target: &str) -> Result<(String, bool), Reply> {
         let out = self
             .round(json!({"cmd": "look"}), None)
             .map_err(|e| self.trouble(&e))?;
+        if let Some(reply) = self.changed(&out) {
+            return Err(reply);
+        }
         match snapshot::element(&out.snapshot, target) {
             // A frame without an address of its own, such as `about:blank`, is the page's.
-            Some(element) => Ok(element
-                .frame
-                .filter(|frame| frame.starts_with("http"))
-                .unwrap_or(out.url)),
+            Some(element) => {
+                let google = snapshot::google_button(&out.snapshot);
+                let frame = element.frame.filter(|frame| frame.starts_with("http"));
+                Ok((frame.unwrap_or(out.url), google))
+            }
             None => Err(no(format!(
                 "{target} is not on the page now.\n{}",
                 self.show(&out, None)
@@ -692,8 +794,8 @@ impl Work {
         let Some(password) = password else {
             return no("Name the password box's ref.");
         };
-        let address = match self.address_of(&password) {
-            Ok(address) => address,
+        let (address, google) = match self.address_of(&password) {
+            Ok(found) => found,
             Err(reply) => return reply,
         };
         if !posting::secure(&address) {
@@ -708,7 +810,11 @@ impl Work {
             );
         };
         let Some(secret) = login.password else {
-            return no("This site is signed in to with Google: click its Google button with next.");
+            return no(if google {
+                "This site is signed in to with Google: click its Google button with next."
+            } else {
+                "This site was signed in to with Google, and this page has no Google button: make the password sign-in with sign-up."
+            });
         };
         self.secrets.push(secret.clone());
         let mut boxes = Vec::new();
@@ -752,8 +858,8 @@ impl Work {
                 );
             }
         };
-        let address = match self.address_of(password) {
-            Ok(address) => address,
+        let (address, google) = match self.address_of(password) {
+            Ok(found) => found,
             Err(reply) => return reply,
         };
         if !posting::secure(&address) {
@@ -762,7 +868,7 @@ impl Work {
         if posting::google(&address) {
             return no(NOT_ON_GOOGLE);
         }
-        let login = match self.desk.new_login(&address, length) {
+        let login = match self.desk.new_login(&address, length, google) {
             Ok(login) => login,
             Err(error) => return self.trouble(&error),
         };
@@ -793,7 +899,7 @@ impl Work {
         let Some(site) = self.google.clone() else {
             return no("Nothing was saved: No Google button was clicked with next.");
         };
-        let out = match self.record() {
+        let out = match self.record(false) {
             Ok((_, out)) => out,
             Err(error) => return self.trouble(&error),
         };
@@ -816,7 +922,7 @@ impl Work {
         let [words] = rest else {
             return no("Say: not-sent \"<the error or the next step, as the page words it>\"");
         };
-        let out = match self.record() {
+        let out = match self.record(false) {
             Ok((_, out)) => out,
             Err(error) => return self.trouble(&error),
         };
@@ -855,26 +961,98 @@ impl Work {
             .filter(|part| part.len() >= 16);
         self.mailed
             .extend(tokens.map(|part| (part.to_owned(), "(link)")));
+        // What the link names as a secret, however short.
+        let named = link.split(['?', '&', '#']).skip(1).filter_map(|pair| {
+            let (name, value) = pair.split_once('=')?;
+            let name = name.to_ascii_lowercase();
+            let secret = ["code", "token", "otp", "key", "ticket"]
+                .iter()
+                .any(|s| name.contains(s));
+            (secret && value.len() >= 4).then(|| (value.to_owned(), "(link)"))
+        });
+        self.mailed.extend(named);
     }
 
-    /// The words of `text` that are codes in a mail read here, kept out from now on. What the
-    /// profile or resume says is the user's own.
-    fn keep_mail_codes(&mut self, text: &str) {
-        let own = format!("{}\n{}", self.brief.profile, self.brief.resume_text);
-        let codes: Vec<String> = tokens(text)
-            .filter(|word| is_code(word) && !tokens(&own).any(|o| o == *word))
-            .filter(|word| {
-                self.read.iter().any(|m| {
-                    tokens(&m.head.subject)
-                        .chain(tokens(&m.text))
-                        .any(|held| held == *word || held.replace('-', "").ends_with(*word))
-                })
-            })
-            .map(str::to_owned)
+    /// Keeps out a value typed or quoted that is a word of a mail read here and could be a code: it
+    /// has a digit or is all capitals. Also one the mail writes in groups. An ordinary word such as
+    /// "LinkedIn" is an answer like any other. What the profile or resume says is the user's own, and
+    /// a year near now is only a year. `true` when it was one.
+    fn keep_if_mailed(&mut self, value: &str) -> bool {
+        let written = value.trim_matches(|c: char| !c.is_alphanumeric());
+        let plain: String = written
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '-')
             .collect();
-        for code in codes {
-            self.keep_code(&code);
+        let is_it = |(word, _): &(String, String)| word.eq_ignore_ascii_case(&plain);
+        let own = format!("{}\n{}", self.brief.profile, self.brief.resume_text);
+        let coded =
+            plain.chars().any(|c| c.is_ascii_digit()) || !plain.chars().any(char::is_lowercase);
+        if !coded
+            || plain.chars().count() < 4
+            || near_year(&plain)
+            || words_of(&own).iter().any(is_it)
+        {
+            return false;
         }
+        let held: Vec<String> = self
+            .read
+            .iter()
+            .flat_map(|m| words_of(&format!("{}\n{}", m.head.subject, m.text)))
+            .filter(is_it)
+            .map(|(_, as_written)| as_written)
+            .collect();
+        if held.is_empty() {
+            return false;
+        }
+        for form in held.iter().map(String::as_str).chain([written, &plain]) {
+            self.keep_code(form);
+        }
+        true
+    }
+
+    /// The codes of a mail read here that `text` quotes, kept out from now on.
+    fn keep_mail_codes(&mut self, text: &str) {
+        for (plain, written) in words_of(text) {
+            if is_code(&plain) {
+                self.keep_if_mailed(&written);
+            }
+        }
+    }
+
+    /// What a `do` types: each value, and the one that boxes of one character spell together.
+    /// Gives the boxes that hold a code from a mail.
+    fn keep_typed(&mut self, actions: &[Action]) -> Vec<String> {
+        let mut boxes = Vec::new();
+        let (mut spelled, mut spelling) = (String::new(), Vec::new());
+        let typed = actions
+            .iter()
+            .filter(|a| matches!(a.act.as_str(), "fill" | "type" | "press"));
+        // One more, empty, ends the last run.
+        for (value, target) in typed
+            .map(|a| (a.value.as_str().unwrap_or_default(), Some(&a.target)))
+            .chain([("", None)])
+        {
+            let mut letters = value.chars();
+            match (letters.next(), letters.next()) {
+                (Some(c), None) if c.is_alphanumeric() => {
+                    spelled.push(c);
+                    spelling.extend(target.cloned());
+                    continue;
+                }
+                // A key such as Tab goes from one box to the next.
+                _ if target.is_some() && ["Tab", "ArrowRight"].contains(&value) => continue,
+                _ => {}
+            }
+            if self.keep_if_mailed(&spelled) {
+                boxes.append(&mut spelling);
+            }
+            spelled.clear();
+            spelling.clear();
+            if self.keep_if_mailed(value) && is_code(value) {
+                boxes.extend(target.cloned());
+            }
+        }
+        boxes
     }
 
     /// Why Mail gave nothing, for the agent and for the line of a job that stops.
@@ -960,6 +1138,18 @@ impl Work {
         }
     }
 
+    /// Whether a link leads where a mail may send the browser.
+    // Only the tests' way in reads anything of the work.
+    #[cfg_attr(not(test), allow(clippy::unused_self))]
+    fn opens(&self, url: &str) -> bool {
+        // The practice pages are on this Mac. No build of the app has this way in.
+        #[cfg(test)]
+        if self.local_links {
+            return codes::host(url).is_some();
+        }
+        codes::public(url)
+    }
+
     /// Opens a link that stands in a mail read here, in the job's page.
     fn open_link(&mut self, rest: &[String]) -> Reply {
         let [url] = rest else {
@@ -969,9 +1159,9 @@ impl Work {
             mail.links.iter().any(|link| link.url == *url)
                 || posting::links(&mail.text).contains(url)
         });
-        if !stands || codes::host(url).is_none() {
+        if !stands || !self.opens(url) {
             return no(
-                "Nothing was opened: only a web link of a mail you have read is opened. Read the mail with mail <id>, then give its link exactly as printed.",
+                "Nothing was opened: only a link to a public web address, in a mail you have read, is opened. Read the mail with mail <id>, then give its link exactly as printed.",
             );
         }
         // Kept out before it can be shown anywhere.
@@ -993,7 +1183,7 @@ impl Work {
         let written = if matches!(claim, Claim::Applied(_) | Claim::Unclear(_)) {
             self.record_if_new()
         } else {
-            self.record().map(drop)
+            self.record(false).map(drop)
         };
         if let Err(error) = written {
             self.desk.step(&error.message, true);

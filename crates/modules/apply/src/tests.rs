@@ -1068,7 +1068,7 @@ fn taking_an_import_back_keeps_the_account_made_since() {
     world.act("import", json!({"text": IMPORT}));
     let outcome = world.act("import_accept", Value::Null);
     world.attempt(|_, desk, _| {
-        desk.new_login("https://careers.initech.example/join", 8)
+        desk.new_login("https://careers.initech.example/join", 8, false)
             .unwrap();
         fill(desk, vec![name()]);
     });
@@ -1166,7 +1166,7 @@ fn activity_steps_and_errors_hold_no_answer_password_or_page_text() {
     world.attempt(|_, desk, _| {
         let login = desk.login("https://jobs.globex.example/signin").unwrap();
         let new = desk
-            .new_login("https://careers.globex.example/join", 16)
+            .new_login("https://careers.globex.example/join", 16, false)
             .unwrap();
         assert_eq!(new.password.as_deref(), Some("ZebraZeb@secret-77"));
         let form = page(desk, "page-text-marker");
@@ -1499,14 +1499,23 @@ fn a_site_signed_in_to_with_google_is_saved_and_offered_again_beside_its_passwor
         let password = |url: &str| desk.login(url).map(|l| l.password.is_some());
         let mut kept = kept.lock().unwrap();
         // An account made with a password earlier.
-        desk.new_login(at, 8).unwrap();
+        desk.new_login(at, 8, false).unwrap();
         kept.push(password(at));
         desk.signed_in_google(at).unwrap();
         desk.signed_in_google(at).unwrap();
         kept.push(password(at));
-        // Signing up where Google is what works makes no second account.
-        let again = desk.new_login(at, 8).unwrap();
+        // Signing up where the Google button is what works makes no second account.
+        let again = desk.new_login(at, 8, true).unwrap();
         kept.push(Some(again.password.is_some()));
+        // With no such button on the page the account is made, on a subdomain too.
+        let made = desk.new_login(at, 8, false).unwrap();
+        kept.push(Some(made.password.is_some()));
+        let below = "https://eu.careers.globex.example/join";
+        kept.push(Some(
+            desk.new_login(below, 8, false).unwrap().password.is_some(),
+        ));
+        // And the password of the very host comes before a Google sign-in of its parent.
+        kept.push(password(below));
         assert!(
             desk.signed_in_google("https://accounts.google.com/v3")
                 .is_err()
@@ -1520,7 +1529,7 @@ fn a_site_signed_in_to_with_google_is_saved_and_offered_again_beside_its_passwor
     world.over(&id);
     assert_eq!(
         *seen.lock().unwrap(),
-        [Some(true), Some(false), Some(false)]
+        [true, false, false, true, true, true].map(Some)
     );
     let logins = world.query("profile", Value::Null)["logins"].clone();
     let ours: Vec<&Value> = logins

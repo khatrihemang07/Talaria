@@ -29,17 +29,30 @@ const busy = (snapshot) => words(snapshot).length < 200 && /loading|please wait|
 
 const labels = async () => (await task.tabs()).map((tab) => tab.label).filter(Boolean);
 
+// The tabs of the job, oldest first: labels are numbered as tabs are opened. A tab the user opened
+// is theirs, never followed and never fallen back on.
+const ours = async () =>
+  (await task.tabs())
+    .filter((tab) => tab.label && tab.openedBy !== "unknown")
+    .map((tab) => tab.label)
+    .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+
 const gone = async () => !(await labels()).includes(page.label);
 
 // The page worked on has closed, as a sign-in window closes itself: go on with the one that opened
-// it, else the last. `false` when it is still there.
+// it, else the newest, else a new one for the job. `false` when it is still there.
 async function fallBack() {
-  const open_ = await labels();
-  if (open_.includes(page.label)) return false;
-  const label = open_.includes(opener) ? opener : open_.at(-1);
-  if (!label) throw new Error("every page has closed");
-  notes.push(label === opener ? "The page closed itself. This is the one that opened it." : "The page closed itself. This is the last one open.");
-  page = task.page(label);
+  if (!(await gone())) return false;
+  const open_ = await ours();
+  if (open_.length) {
+    const label = open_.includes(opener) ? opener : open_.at(-1);
+    notes.push(label === opener ? "The page closed itself. This is the one that opened it." : "The page closed itself. This is the last one open.");
+    page = task.page(label);
+  } else {
+    page = await task.newPage();
+    notes.push("The page closed itself. A new one was opened for the job.");
+    await open();
+  }
   opener = null;
   return true;
 }
@@ -173,10 +186,10 @@ async function unsent(work) {
 // window reports back to it. Any other is closed, so that they do not pile up.
 async function follow(before) {
   await sleep(300);
-  const fresh = (await task.tabs()).filter((tab) => tab.label && !before.includes(tab.label));
+  const fresh = (await ours()).filter((label) => !before.includes(label));
   if (!fresh.length) return;
   const old = page.label;
-  page = task.page(fresh.at(-1).label);
+  page = task.page(fresh.at(-1));
   opener = old;
   await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
   for (const tab of await task.tabs()) {
@@ -348,7 +361,7 @@ async function seen() {
     }
   }
   const snapshot = await full();
-  return { ok: true, page: page.label, opener, url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
+  return { ok: true, page: page.label, opener, tabs: await ours(), url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
 }
 
 async function open() {
@@ -368,14 +381,19 @@ async function round() {
     await task.finish({ keep: [] });
     return { ok: true };
   }
-  const open_ = await labels();
+  const open_ = await ours();
   const label = [CFG.page, CFG.opener].find((l) => open_.includes(l)) ?? open_.at(-1);
   page = label ? task.page(label) : await task.newPage();
   opener = label === CFG.opener ? null : CFG.opener;
-  // What was asked for was meant for a page that is no more.
-  const closed = Boolean(CFG.page) && open_.length > 0 && !open_.includes(CFG.page);
-  const refused = closed && ["press", "do", "type_login"].includes(CFG.cmd);
+  const closed = Boolean(CFG.page) && !open_.includes(CFG.page);
   if (closed) notes.push("The page it was on has closed. This is another one: use its refs.");
+  // A window can open after the round that made it open has ended.
+  const was = page.label;
+  const late = CFG.page && CFG.known?.length ? open_.filter((l) => l !== was && !CFG.known.includes(l)) : [];
+  if (late.length) await follow(CFG.known);
+  // What was asked for was meant for a page that is no more, or no longer in front.
+  const moved = closed || page.label !== was;
+  const refused = moved && ["press", "do", "type_login"].includes(CFG.cmd);
 
   // Before any navigation or click: these last for this round only.
   for (const name of ["geolocation", "notifications", "camera", "microphone"]) {
@@ -405,7 +423,7 @@ async function round() {
   }
   // A sign-in window that is still blank is left to the site: only the job's own page is sent to it.
   if (CFG.restart || (CFG.link && !opener && /^(about:blank|chrome:\/\/new)/.test(await page.url()))) await open();
-  if (refused) return { ...(await result()), refused: "Nothing was done: the page it was meant for has closed." };
+  if (refused) return { ...(await result()), refused: `Nothing was done: ${closed ? "the page it was meant for has closed" : "a new tab has opened since"}.` };
 
   if (CFG.cmd === "do") {
     for (const [i, action] of CFG.actions.entries()) {

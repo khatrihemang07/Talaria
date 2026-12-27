@@ -234,6 +234,25 @@ pub(crate) fn read(
     })
 }
 
+/// Whether a web address is out on the internet, by how it is written: not this Mac, a name of
+/// the home network or a bare address. A mail may not send the browser to those.
+pub(crate) fn public(url: &str) -> bool {
+    let Some(host) = host(url) else {
+        return false;
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let plain = host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_');
+    let Some((_, last)) = host.rsplit_once('.') else {
+        return false;
+    };
+    // A browser reads a name that ends in a number as an address, however it is written.
+    let numbered = last.bytes().all(|b| b.is_ascii_digit()) || last.starts_with("0x");
+    let home = ["local", "localhost", "internal", "lan"].contains(&last);
+    plain && !numbered && !home && !host.ends_with(".home.arpa")
+}
+
 /// The host of a web address, if it is written so that no browser could read it otherwise.
 pub(crate) fn host(url: &str) -> Option<&str> {
     let odd = |c: char| !c.is_ascii_graphic() || c == '\\';

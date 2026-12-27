@@ -683,12 +683,12 @@ fn a_password_is_only_for_a_safe_page() {
     world.attempt(|_, desk, _| {
         assert!(desk.login("http://jobs.globex.example/signin").is_none());
         assert!(
-            desk.new_login("http://careers.globex.example/join", 8)
+            desk.new_login("http://careers.globex.example/join", 8, false)
                 .is_err()
         );
         assert!(desk.login("https://jobs.globex.example/signin").is_some());
-        assert!(desk.new_login("http://127.0.0.1:9/join", 8).is_ok());
-        assert!(desk.new_login("http://localhost/join", 8).is_ok());
+        assert!(desk.new_login("http://127.0.0.1:9/join", 8, false).is_ok());
+        assert!(desk.new_login("http://localhost/join", 8, false).is_ok());
         desk.end(stop(ApplyStop::Code)).unwrap();
     });
     let id = world.add("globex", "a");

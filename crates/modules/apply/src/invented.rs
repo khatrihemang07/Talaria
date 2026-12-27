@@ -94,6 +94,31 @@ fn title_case(text: &str) -> String {
 }
 
 impl Invented {
+    /// Waits for the mail of the job's own site, and reads it as a session would.
+    fn site_mail(
+        &self,
+        link: &str,
+        since: i64,
+        patience: Patience,
+        halt: &Halt,
+    ) -> Outcome<codes::Mail> {
+        let mails = self.mails.as_ref();
+        match codes::recent(mails, since, patience, halt) {
+            Outcome::Given(list) => {
+                // The site's own among them, as a session picks it.
+                let site = codes::host(link).and_then(talaria_core::registered_domain);
+                let theirs = list
+                    .iter()
+                    .find(|mail| site.as_ref().is_some_and(|s| mail.sender.contains(s)));
+                theirs.map_or(Outcome::Nothing, |mail| {
+                    codes::read(mails, since, &mail.id, patience, halt)
+                })
+            }
+            Outcome::Missing(why) => Outcome::Missing(why),
+            Outcome::Nothing => Outcome::Nothing,
+        }
+    }
+
     /// Waits, unless told to stop. `false` when told.
     fn wait(&self, halt: &Halt, times: u32) -> bool {
         for _ in 0..times {
@@ -207,21 +232,7 @@ impl Reach for Invented {
                 every: self.step / 2,
                 ..Patience::default()
             };
-            let mails = self.mails.as_ref();
-            let found = match codes::recent(mails, asked, patience, halt) {
-                Outcome::Given(list) => {
-                    // The site's own among them, as a session picks it.
-                    let site = codes::host(&brief.link).and_then(talaria_core::registered_domain);
-                    let theirs = list
-                        .iter()
-                        .find(|mail| site.as_ref().is_some_and(|s| mail.sender.contains(s)));
-                    theirs.map_or(Outcome::Nothing, |mail| {
-                        codes::read(mails, asked, &mail.id, patience, halt)
-                    })
-                }
-                Outcome::Missing(line) => Outcome::Missing(line),
-                Outcome::Nothing => Outcome::Nothing,
-            };
+            let found = self.site_mail(&brief.link, asked, patience, halt);
             if halt.halted() {
                 return Ok(());
             }

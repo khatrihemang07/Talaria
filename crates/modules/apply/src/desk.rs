@@ -898,7 +898,7 @@ impl Desk for SessionDesk {
         })
     }
 
-    fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError> {
+    fn new_login(&self, address: &str, length: usize, google: bool) -> Result<Login, AppError> {
         if !posting::secure(address) {
             return Err(AppError::validation(UNSAFE));
         }
@@ -909,7 +909,7 @@ impl Desk for SessionDesk {
         // Kept before it is used.
         self.run.vault(|vault| {
             let login = vault
-                .new_login(&host, &company, length)
+                .new_login(&host, &company, length, google)
                 .map_err(AppError::validation)?;
             Ok(Login {
                 username: login.username,

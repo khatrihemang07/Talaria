@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>The opener</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>The opener</h1><label>Note <input></label><button type="button" id="press">Press here</button>
+<button type="button" id="open">Open the window</button><p id="said">Nothing pressed yet.</p>
+<script>
+document.getElementById('press').onclick = () => { document.getElementById('said').textContent = 'The opener was pressed.'; };
+document.getElementById('open').onclick = () => window.open('closing-window.html', 'w', `width=480,height=600,left=${screenX + 40},top=${screenY + 40}`);
+</script>

@@ -168,7 +168,8 @@ pub(crate) trait Desk: Send + Sync {
     /// Keeps that the site is signed in to with Google, ahead of any password saved for it.
     fn signed_in_google(&self, address: &str) -> Result<(), AppError>;
     /// The sign-in for a new account on that site, at least `length` long, saved before it is used.
-    fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError>;
+    /// `google` when the page has a Google button: a site signed in to that way then gets none.
+    fn new_login(&self, address: &str, length: usize, google: bool) -> Result<Login, AppError>;
 }
 
 /// Does the work. Never called with a lock held.

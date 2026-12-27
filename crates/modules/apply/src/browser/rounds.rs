@@ -31,7 +31,10 @@ impl Desk for Noted {
         self.0.lock().unwrap().1.push(page);
         Ok(1)
     }
-    fn answer(&self, _: u32, _: Vec<Proposed>) -> Result<Vec<String>, AppError> {
+    fn answer(&self, _: u32, proposed: Vec<Proposed>) -> Result<Vec<String>, AppError> {
+        if !proposed.is_empty() {
+            self.say("answer");
+        }
         Ok(Vec::new())
     }
     fn click(&self, _: u32, label: &str, _: bool) -> Result<Gate, AppError> {
@@ -58,7 +61,10 @@ impl Desk for Noted {
         self.say(format!("google {address}"));
         Ok(())
     }
-    fn new_login(&self, _: &str, _: usize) -> Result<Login, AppError> {
+    fn new_login(&self, _: &str, _: usize, google: bool) -> Result<Login, AppError> {
+        if google {
+            self.say("google button");
+        }
         self.say("new_login");
         Err(AppError::validation("none"))
     }
@@ -334,4 +340,97 @@ fn no_password_is_typed_on_googles_pages() {
         assert!(!ok && text.contains("Google's pages"), "{text}");
     }
     assert!(stand.desk.said().is_empty());
+}
+
+#[test]
+fn a_submit_with_answers_says_its_page_is_a_form_before_the_desk_rules() {
+    let look = email_and("Next", &json!({"password": true}));
+    for (command, answers, signs_in) in [
+        ("submit", EMAIL, false),
+        ("submit", "[]", true),
+        ("next", EMAIL, true),
+    ] {
+        let mut stand = Stand::new(look.clone(), look.clone());
+        stand.say(&[command, "2"], answers);
+        let seen = stand.desk.0.lock().unwrap().1[0].clone();
+        assert_eq!(seen.sign_in, signs_in, "{command} {answers}");
+    }
+}
+
+/// The pop-up `p2`, and the page `p1` that opened it, with the same refs for other things.
+fn two_pages() -> (Value, Value) {
+    let mut popup = asking(
+        "https://a.example/popup",
+        "root\n  textbox \"Email\" [ref=1]\n  button \"Next\" [ref=2]\n  textbox \"Password\" [ref=3]",
+    );
+    popup["page"] = json!("p2");
+    let opener = page(
+        "https://a.example/",
+        "root\n  textbox \"Password\" [ref=1]\n  button \"Submit application\" [ref=2]\n  textbox \"Name\" [ref=3]",
+    );
+    (popup, opener)
+}
+
+#[test]
+fn nothing_is_done_with_the_refs_of_a_page_that_has_closed() {
+    let (popup, opener) = two_pages();
+    for command in [
+        vec!["next", "2"],
+        vec!["submit", "2"],
+        vec!["sign-in", "1", "3"],
+        vec!["sign-up", "1", "3"],
+    ] {
+        let mut stand = Stand::new(popup.clone(), opener.clone());
+        assert!(stand.say(&["page"], "").0);
+        stand.shows(&opener);
+        let (ok, text) = stand.say(&command, EMAIL);
+        assert!(
+            !ok && text.contains("The page has changed"),
+            "{command:?}: {text}"
+        );
+        assert!(text.contains("Submit application"), "{text}");
+        let said = stand.desk.said();
+        assert!(said.iter().all(|s| s == "login"), "{command:?}: {said:?}");
+        assert!(!stand.work.sent);
+        // Now that it has been shown, its refs count.
+        assert!(stand.say(&["next", "2"], "[]").0);
+    }
+}
+
+#[test]
+fn do_refuses_the_refs_of_a_page_that_has_closed() {
+    let (popup, opener) = two_pages();
+    let fill = r#"[{"ref": 1, "act": "fill", "value": "Sam"}]"#;
+    // The browser says so, having found the page gone as the round began.
+    let mut refused = opener.clone();
+    refused["refused"] = json!("Nothing was done: the page it was meant for has closed.");
+    let mut stand = Stand::new(popup.clone(), opener.clone());
+    stand.say(&["page"], "");
+    stand.shows(&refused);
+    let (ok, text) = stand.say(&["do"], fill);
+    assert!(!ok && text.starts_with("Nothing was done"), "{text}");
+    // Or an earlier look, whose page was never shown, has already moved on.
+    let mut stand = Stand::new(popup, opener.clone());
+    stand.say(&["page"], "");
+    stand.shows(&opener);
+    stand.say(&["stop", "trouble", "slow"], "");
+    let (ok, text) = stand.say(&["do"], fill);
+    assert!(!ok && text.contains("The page has changed"), "{text}");
+}
+
+#[test]
+fn a_google_sign_in_with_no_button_on_the_page_says_so_and_keeps_no_account_back() {
+    let look = asking("https://a.example/", "root\n  textbox \"Password\" [ref=1]");
+    let mut stand = Stand::new(look.clone(), look);
+    *stand.desk.1.lock().unwrap() = Some(Login {
+        username: "sam@example.com".into(),
+        password: None,
+    });
+    let (_, text) = stand.say(&["page"], "");
+    let line = "Saved for this site: a Google sign-in, but this page has no Google button.";
+    assert!(text.contains(line), "{text}");
+    stand.say(&["sign-up", "-", "1"], "");
+    let said = stand.desk.said();
+    assert!(said.contains(&"new_login".into()), "{said:?}");
+    assert!(!said.contains(&"google button".into()), "{said:?}");
 }

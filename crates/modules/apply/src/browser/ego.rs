@@ -38,6 +38,8 @@ pub(super) struct Out {
     pub page: String,
     /// And of the one that opened it, while it is open.
     pub opener: Option<String>,
+    /// The labels of the job's tabs as the round ended.
+    pub tabs: Vec<String>,
     pub url: String,
     pub title: String,
     pub snapshot: String,
