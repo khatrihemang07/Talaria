@@ -53,7 +53,22 @@
     });
   });
   onDestroy(() => clearTimeout(timer));
-  onMount(() => field?.focus());
+  let form = $state<HTMLFormElement>();
+  /** A keyboard coming up shrinks the screen: what is typed stays above the button. */
+  function reveal() {
+    const at = document.activeElement;
+    // After the sheet has taken its new height.
+    if (at instanceof HTMLInputElement && form?.contains(at))
+      requestAnimationFrame(() => at.scrollIntoView({ block: 'nearest' }));
+  }
+  onMount(() => {
+    field?.focus();
+    const views: EventTarget[] = [window, ...(window.visualViewport ? [window.visualViewport] : [])];
+    for (const view of views) view.addEventListener('resize', reveal);
+    return () => {
+      for (const view of views) view.removeEventListener('resize', reveal);
+    };
+  });
 
   let sentence = $state<HTMLInputElement>();
   // The phone keyboard's Next only sends Enter, which would make the folder before its sentence.
@@ -77,7 +92,7 @@
   }
 </script>
 
-<form class="mf-new" onsubmit={create}>
+<form class="mf-new" bind:this={form} onfocusin={reveal} onsubmit={create}>
   <h3>A new folder</h3>
   <label><span class="label">Name</span><input class="field" maxlength="40" autocomplete="off" enterkeyhint="next" placeholder="Trips" aria-invalid={invalid && !name.trim() ? true : undefined} bind:value={name} bind:this={field} onkeydown={next} /></label>
   {#if invalid && !name.trim()}<p class="err" role="alert">Give it a name.</p>{/if}

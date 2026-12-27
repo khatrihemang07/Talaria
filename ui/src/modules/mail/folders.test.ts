@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeEngine, PHONE } from '../../test/fake-engine';
 import { type FakeFolders, fakeFolders, item } from '../../test/fake-folders';
 import { dialog, places, renderApp, settle } from '../../test/render';
@@ -481,5 +481,27 @@ describe('the styles', () => {
     expect(css('mail')).toMatch(
       /@media \(hover: none\), \(pointer: coarse\) \{\s*\.fmail \.f-find kbd \{\s*display: none/,
     );
+  });
+});
+
+describe('the first run on a phone', () => {
+  it('can still put a wrong one right', async () => {
+    const fake = fakeFolders({ on: false }, { device: PHONE });
+    const { user } = await renderApp({}, 390, fake.engine);
+    await user.click(screen.getAllByRole('button', { name: /^Mail/ })[0]!);
+    const banking = await screen.findByRole('region', { name: 'Banking' });
+    expect(within(banking).getByRole('button', { name: 'Change Water bill due' })).toBeTruthy();
+  });
+});
+
+describe('typing a new folder with a keyboard up', () => {
+  it('keeps the field being typed in clear of the button as the screen shrinks', async () => {
+    const { user, pane } = await settings('Folders');
+    await user.click(await pane().findByRole('button', { name: 'Add folder' }));
+    const name = pane().getByRole('textbox', { name: 'Name' });
+    const shown = vi.spyOn(name, 'scrollIntoView');
+    name.focus();
+    window.dispatchEvent(new Event('resize'));
+    await waitFor(() => expect(shown).toHaveBeenCalledWith({ block: 'nearest' }));
   });
 });
