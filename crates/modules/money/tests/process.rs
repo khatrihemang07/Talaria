@@ -178,7 +178,7 @@ fn without_uv_it_says_so() {
     let reader = ProcessReader::new(dir.path().into(), None);
     assert_eq!(
         reader.set_up(dir.path(), &AtomicBool::new(false)),
-        Err("uv was not found. Install it, then try again.".into())
+        Err("uv was not found. Install it, then restart Talaria.".into())
     );
 }
 

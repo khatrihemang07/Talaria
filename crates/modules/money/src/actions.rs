@@ -17,6 +17,8 @@ use crate::types::{
 };
 use crate::undo::Changes;
 
+const SAME_NAME: &str = "That is already its name.";
+
 fn gone() -> AppError {
     AppError::not_found("That transaction is not here any more.")
 }
@@ -146,6 +148,19 @@ pub(crate) fn rename_payee(run: &Run, input: MoneyRenameInput) -> Result<Change,
             .key_of(&input.id)
             .ok_or_else(|| AppError::not_found("That payee is not here any more."))?;
         let name = clean(&input.name, 60);
+        let now = book
+            .payees
+            .get(key)
+            .map(|p| p.name.as_str())
+            .unwrap_or_default();
+        let given = |k: &str| changes.store.data.choice(Key::Name(k)).is_some();
+        let renamed = given(key) || book.joined.iter().any(|j| j.1 == key && given(j.0));
+        if name.is_empty() && !renamed {
+            return Err(AppError::validation("It has no name of yours to take off."));
+        }
+        if !name.is_empty() && (name == now || name == mask(now, None)) {
+            return Err(AppError::validation(SAME_NAME));
+        }
         changes.choice(Key::Name(key), (!name.is_empty()).then_some(name.as_str()))?;
         // Taken off, a name given under a key this payee has taken over must go as well.
         if name.is_empty() {
@@ -180,6 +195,10 @@ pub(crate) fn note(run: &Run, input: MoneyNoteInput) -> Result<Change, AppError>
             return Err(AppError::validation(
                 "A note can be 500 characters at most.",
             ));
+        }
+        let before = changes.store.data.choice(Key::Note(item.id));
+        if text == before.unwrap_or_default() {
+            return Err(AppError::validation("The note is as it was."));
         }
         changes.choice(Key::Note(item.id), (!text.is_empty()).then_some(text))?;
         let title = if text.is_empty() {
@@ -309,6 +328,9 @@ pub(crate) fn rename_account(run: &Run, input: MoneyRenameInput) -> Result<Chang
         }
         if count::name_taken(changes.store, &name, Some(account.id)) {
             return Err(AppError::validation(count::TAKEN));
+        }
+        if name == account.name {
+            return Err(AppError::validation(SAME_NAME));
         }
         changes.choice(Key::Account(account.id), Some(&name))?;
         Ok(said("Renamed.", "Account renamed", mask(&name, None), None))

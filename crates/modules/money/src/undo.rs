@@ -234,6 +234,7 @@ fn revert(
     n: i64,
     step: Step,
     words: &mut Option<Vec<Password>>,
+    withdrawn: &mut Vec<String>,
 ) -> Result<String, AppError> {
     let gone = || AppError::not_found("That can no longer be undone.");
     let statement_of =
@@ -252,13 +253,18 @@ fn revert(
             let detail = about(store, &s);
             count::take_out(store, statement)?;
             s.state = State::Removed;
+            // What led up to the counting cannot be taken back once the statement is out.
+            for act in s.acts.drain(..) {
+                withdrawn.push(store.token(act)?);
+                store.forget_undo(act)?;
+            }
             store.put_statement(s)?;
             Ok(detail)
         }
         Step::Removed { statement } => {
             let s = statement_of(store, statement)?;
             if s.state != State::Removed {
-                return Err(refuse("That statement was added again since."));
+                return Err(AppError::not_found("That statement was added again since."));
             }
             count::recount(store, statement)?;
             Ok(statement_of(store, statement).map(|s| about(store, &s))?)
@@ -272,6 +278,11 @@ fn revert(
             password,
         } => {
             let mut s = statement_of(store, statement)?;
+            if !s.acts.contains(&n) {
+                return Err(AppError::not_found(
+                    "That file was added again since, so there is nothing to take back.",
+                ));
+            }
             if s.acts.last() != Some(&n) {
                 return Err(refuse(LATER));
             }
@@ -310,6 +321,7 @@ fn revert(
 }
 
 pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
+    let mut withdrawn = Vec::new();
     let (detail, forgotten) = run.with(|inner| {
         let (n, step) = inner
             .store
@@ -321,7 +333,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         };
         let mut words = None;
         let detail = inner.store.atomic(|store| {
-            let detail = revert(run, store, n, step, &mut words)?;
+            let detail = revert(run, store, n, step, &mut words, &mut withdrawn)?;
             store.forget_undo(n)?;
             Ok(detail)
         })?;
@@ -335,6 +347,10 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
             inner.typed.remove(&id);
             Ok(())
         })?;
+    }
+    for token in withdrawn {
+        // Without Activity there is no button to take away.
+        let _ = run.ctx.amend(&token, None, false);
     }
     run.wake();
     run.ctx.changed();

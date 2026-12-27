@@ -299,7 +299,7 @@ impl Reader for ProcessReader {
         let uv = self
             .uv
             .as_deref()
-            .ok_or("uv was not found. Install it, then try again.")?;
+            .ok_or("uv was not found. Install it, then restart Talaria.")?;
         let mut sync = command(uv, data);
         sync.env("UV_PROJECT_ENVIRONMENT", &environment)
             .args(["sync", "--frozen", "--no-dev", "--project"])
