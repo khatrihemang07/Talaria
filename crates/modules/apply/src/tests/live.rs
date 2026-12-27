@@ -184,6 +184,33 @@ fn live_says_what_is_waited_for_and_for_how_long() {
 }
 
 #[test]
+fn live_counts_pages_within_the_attempt() {
+    let world = World::ready();
+    let door = Door::default();
+    let held = door.clone();
+    let first = AtomicBool::new(true);
+    world.attempt(move |_, desk, halt| {
+        page(desk, "The posting");
+        page(desk, "The form");
+        // The first ends without a word, so a fresh one starts.
+        if first.swap(false, Ordering::SeqCst) {
+            page(desk, "Another");
+            return;
+        }
+        held.wait(halt);
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    door.arrived();
+    assert_eq!(live(&world)["page"]["number"], 2);
+    door.open();
+    let job = world.over(&id);
+    // The record keeps one count over every attempt.
+    assert_eq!(job["attempts"][0]["pages"][0]["number"], 4);
+}
+
+#[test]
 fn reading_the_posting_is_said_while_it_lasts() {
     let world = World::ready();
     let door = Door::default();
