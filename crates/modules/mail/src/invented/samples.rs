@@ -81,6 +81,7 @@ fn add(letters: &mut Vec<Letter>, now: i64, mail: Mail) {
             references,
             files: mail.files,
             ours: String::new(),
+            bulk: false,
         },
         body: Body {
             text,

@@ -601,10 +601,14 @@ pub fn serve(
     address
 }
 
+/// What a test answers a request with.
+pub type Script = Box<dyn FnMut(&AiRequest, &AiStop) -> Result<AiAnswer, AppError> + Send>;
+
 /// An AI that keeps what it was asked.
 #[derive(Default)]
 pub struct Recorder {
     pub asked: Mutex<Vec<AiRequest>>,
+    pub script: Mutex<Option<Script>>,
 }
 
 impl AiRunner for Recorder {
@@ -634,9 +638,12 @@ impl AiRunner for Recorder {
         _: &str,
         _: &AiTarget,
         request: &AiRequest,
-        _: &AiStop,
+        stop: &AiStop,
     ) -> Result<AiAnswer, AppError> {
         self.asked.lock().unwrap().push(request.clone());
+        if let Some(script) = self.script.lock().unwrap().as_mut() {
+            return script(request, stop);
+        }
         Ok(AiAnswer {
             text: "Tuesday at two suits me.".into(),
             record: Some(7),

@@ -2,6 +2,7 @@
 //! Undo.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use rusqlite::Connection;
 use talaria_core::{AppError, Change, ErrorCode};
@@ -11,7 +12,7 @@ use crate::record::{self, Record};
 use crate::run::Run;
 use crate::service::Letter;
 use crate::undo::{self, Step};
-use crate::{actions, ai, folders, marks, place, shelf, store, views};
+use crate::{actions, ai, folders, marks, place, shelf, store, talk, views};
 
 const MOST: usize = 200;
 const WORDS: usize = 2_000;
@@ -534,7 +535,49 @@ fn meant(words: &str) -> Meant {
     if drops { Meant::Drop } else { Meant::Note }
 }
 
-pub(crate) fn say(run: &Run, input: MailSayInput) -> Result<Change, AppError> {
+/// A company the user spoke against is offered to be ignored.
+fn offer(
+    db: &Connection,
+    address: &str,
+    thread: &str,
+    steps: &mut Vec<Step>,
+) -> rusqlite::Result<()> {
+    let r = place::blank(db, address, thread)?;
+    let company = r
+        .application
+        .as_ref()
+        .map(|a| a.company.clone())
+        .filter(|c| !c.is_empty())
+        .unwrap_or(r.who);
+    if !company.is_empty() {
+        mark(db, address, thread, steps, |r| r.offer = Some(company))?;
+    }
+    Ok(())
+}
+
+/// Does a deed to everything chosen, as the user's words asked for it.
+pub(crate) fn apply(
+    db: &Connection,
+    choice: &Choice,
+    deed: &Deed,
+    words: &str,
+    steps: &mut Vec<Step>,
+) -> rusqlite::Result<()> {
+    for chosen in &choice.chosen {
+        one(db, choice, chosen, deed, steps)?;
+    }
+    let lower = words.to_lowercase();
+    let against = AGAINST.iter().any(|w| lower.contains(w));
+    if let Some(last) = choice.chosen.last()
+        && matches!(deed, Deed::Drop(_))
+        && against
+    {
+        offer(db, &choice.address, &last.thread, steps)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn say(run: &Arc<Run>, input: MailSayInput) -> Result<Change, AppError> {
     let words = input.text.trim().to_string();
     if words.is_empty() {
         return Err(AppError::validation("Write something first."));
@@ -542,55 +585,46 @@ pub(crate) fn say(run: &Run, input: MailSayInput) -> Result<Change, AppError> {
     if words.chars().count() > WORDS {
         return Err(AppError::validation("That is too long."));
     }
-    let choice = choose(run, std::slice::from_ref(&input.id))?;
+    let ids = [input.id];
+    let choice = choose(run, &ids)?;
+    // Said of the newest of them.
+    let Some(last) = choice.chosen.last().map(|c| c.thread.clone()) else {
+        return Err(missing());
+    };
+    if run.memory(|m| m.asking.get(&last).is_some_and(|a| a.busy))? {
+        return Err(AppError::validation("Still answering."));
+    }
     let random = actions::random()?;
     let now = run.now();
-    let meant = meant(&words);
-    let lower = words.to_lowercase();
-    let against = AGAINST.iter().any(|w| lower.contains(w));
-    let changed = run.db(|db| {
+    let (deed, title, message) = match meant(&words) {
+        Meant::Done => (Some(Deed::Done), "Done", "Marked done."),
+        Meant::Drop => (
+            Some(Deed::Drop(words.clone())),
+            "Not doing it",
+            "Not doing it.",
+        ),
+        Meant::Note => (None, "Noted", "Kept as a note."),
+    };
+    let mut changed = run.db(|db| {
         let all = db.unchecked_transaction()?;
         let mut steps = Vec::new();
-        // Said of the newest of them.
-        let Some(last) = choice.chosen.last() else {
-            return Ok(None);
-        };
-        let n = record::say(&all, &choice.address, &last.thread, "you", &words, now)?;
+        let n = record::say(&all, &choice.address, &last, "you", &words, now)?;
         steps.push(Step::Said { n });
-        let (deed, title, message) = match meant {
-            Meant::Done => (Some(Deed::Done), "Done", "Marked done."),
-            Meant::Drop => (
-                Some(Deed::Drop(words.clone())),
-                "Not doing it",
-                "Not doing it.",
-            ),
-            Meant::Note => (None, "Noted", "Kept as a note."),
-        };
-        for chosen in &choice.chosen {
-            if let Some(deed) = &deed {
-                one(&all, &choice, chosen, deed, &mut steps)?;
-            }
-        }
-        if matches!(deed, Some(Deed::Drop(_))) && against {
-            let r = place::blank(&all, &choice.address, &last.thread)?;
-            let company = r
-                .application
-                .as_ref()
-                .map(|a| a.company.clone())
-                .filter(|c| !c.is_empty())
-                .unwrap_or(r.who);
-            if !company.is_empty() {
-                mark(&all, &choice.address, &last.thread, &mut steps, |r| {
-                    r.offer = Some(company);
-                })?;
-            }
+        if let Some(deed) = &deed {
+            apply(&all, &choice, deed, &words, &mut steps)?;
         }
         // A thread nothing is recorded of yet still shows its note.
-        let r = place::blank(&all, &choice.address, &last.thread)?;
+        let r = place::blank(&all, &choice.address, &last)?;
         record::put(&all, &choice.address, &r)?;
         let changed = finished(&all, &choice, message, title, steps, &random)?;
         all.commit()?;
-        Ok(Some(changed))
+        Ok(changed)
     })?;
-    changed.ok_or_else(missing)
+    if deed.is_none()
+        && let Some(token) = &changed.undo
+        && talk::ask(run, &ids, &choice, &words, token)?
+    {
+        changed.message = "Asking AI.".into();
+    }
+    Ok(changed)
 }

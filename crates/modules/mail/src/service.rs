@@ -78,6 +78,9 @@ pub(crate) struct Head {
     pub ours: String,
     pub references: String,
     pub files: Vec<Part>,
+    /// Sent to many: `List-Unsubscribe` or a bulk `Precedence`.
+    #[serde(default)]
+    pub bulk: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

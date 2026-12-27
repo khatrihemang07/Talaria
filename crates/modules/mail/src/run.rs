@@ -15,13 +15,14 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
-use talaria_core::{AppError, ItemRef, ModuleContext, Note};
+use talaria_core::{AiStop, AppError, ItemRef, ModuleContext, Note};
 
 use crate::ai::Asked;
 use crate::fetch::Job;
 use crate::service::Service;
 use crate::setup::Setup;
-use crate::{record, store, sync};
+use crate::talk::{Asking, Preview};
+use crate::{read, record, store, sync};
 
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -42,6 +43,11 @@ pub(crate) struct Memory {
     pub pictures: VecDeque<Job>,
     /// Waiting or being done.
     pub busy: HashSet<Job>,
+    /// The reading request under way.
+    pub reading: Option<AiStop>,
+    /// By conversation.
+    pub asking: HashMap<String, Asking>,
+    pub preview: Option<Preview>,
 }
 
 struct State {
@@ -159,8 +165,8 @@ impl Run {
         Ok(run)
     }
 
-    /// Starts the background work.
-    pub fn begin(self: &Arc<Self>) -> Result<(), AppError> {
+    /// Starts the background work; `seed` records the invented mail first.
+    pub fn begin(self: &Arc<Self>, seed: bool) -> Result<(), AppError> {
         // The invented mailbox is at hand, so it is there from the first look. This runs while the
         // module's lock is held, which is only right because a local service uses no network: a
         // remote one is never checked here, only by the worker.
@@ -168,10 +174,18 @@ impl Run {
         if checked {
             sync::check_now(self);
         }
+        #[cfg(feature = "invented")]
+        if seed {
+            // Before any thread reads what is not yet recorded.
+            crate::invented::records::place_all(self)?;
+        }
+        #[cfg(not(feature = "invented"))]
+        let _ = seed;
         self.spawn("sync", sync::worker(checked))?;
         self.spawn("outbox", crate::outbox::step)?;
         self.spawn("images", crate::fetch::images_step)?;
-        self.spawn("files", crate::fetch::files_step)
+        self.spawn("files", crate::fetch::files_step)?;
+        self.spawn("reading", read::worker())
     }
 
     /// Runs `step` again and again, after the wait it asks for or when something rings.
@@ -245,6 +259,12 @@ impl Run {
                 cancel.store(true, Ordering::SeqCst);
             }
             state.db = None;
+            let memory = &mut state.memory;
+            let asked = memory.asking.values_mut().filter_map(|a| a.stop.take());
+            let preview = memory.preview.take().and_then(|p| p.stop);
+            for stop in asked.chain(memory.reading.take()).chain(preview) {
+                stop.stop();
+            }
             state.memory = Memory::default();
         }
         self.ring();

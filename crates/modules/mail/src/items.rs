@@ -183,8 +183,6 @@ pub(crate) struct MailSorting {
 
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
-// Read by AI once it says what a folder would take.
-#[allow(dead_code)]
 pub(crate) struct MailFolderPreviewInput {
     pub name: String,
     pub about: String,
@@ -221,6 +219,7 @@ pub(crate) struct MailRecord {
     pub reason: String,
     pub ignored: bool,
     pub said: Vec<MailSaid>,
+    pub asking: MailAsking,
     /// The company the user is offered to ignore.
     pub offer_ignore: Option<String>,
     pub kept_from_ai: bool,
@@ -237,6 +236,15 @@ pub(crate) struct MailThing {
     pub steps: Vec<MailStep>,
     /// Its conversations, oldest first.
     pub conversations: Vec<String>,
+}
+
+/// Where the question last asked about a conversation stands.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub(crate) enum MailAsking {
+    Idle,
+    Busy,
+    Failed { reason: String },
 }
 
 /// Conversations or things; `id` for one, as before, or `ids` for several.

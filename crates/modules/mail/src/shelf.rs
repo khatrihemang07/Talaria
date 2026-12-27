@@ -8,15 +8,15 @@ use talaria_core::AppError;
 
 use crate::folders::{self, Folder};
 use crate::items::{
-    MailAiUse, MailBig, MailFolder, MailFolderView, MailInbox, MailItem, MailOverview, MailPreview,
-    MailRecord, MailSearch, MailSection, MailSectionItems, MailSender, MailSorted, MailSorting,
+    MailAiUse, MailBig, MailFolder, MailFolderView, MailInbox, MailItem, MailOverview, MailRecord,
+    MailSearch, MailSection, MailSectionItems, MailSender, MailSorted, MailSorting,
     MailSortingFolder, MailStep, MailThing,
 };
 use crate::record::{Need, Record};
 use crate::run::Run;
 use crate::service::Letter;
 use crate::store::{Kind, Phase};
-use crate::{place, record, store, views};
+use crate::{place, record, store, talk, views};
 
 const SECTION: usize = 100;
 const UNSURE: usize = 200;
@@ -366,8 +366,13 @@ impl<'a> Shelf<'a> {
     /// Conversations not read in their newest state.
     fn left(&self) -> u32 {
         let left = self.held.iter().filter(|(thread, letters)| {
+            // The user's own alone are never read.
+            let theirs =
+                place::theirs(letters, &self.address).is_some_and(|l| !l.id.starts_with("local-"));
             let newest = letters.iter().rev().find(|l| !l.id.starts_with("local-"));
-            newest.is_some_and(|newest| self.record(thread).is_none_or(|r| r.mail != newest.id))
+            theirs
+                && newest
+                    .is_some_and(|newest| self.record(thread).is_none_or(|r| r.mail != newest.id))
         });
         count(left.count())
     }
@@ -651,18 +656,24 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
         left: shelf.left(),
         folders,
         ai: MailAiUse {
-            requests: 0,
-            usd: None,
+            requests: run
+                .meta("ai_requests")?
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0),
+            usd: run.meta("ai_usd")?.and_then(|n| n.parse().ok()),
         },
     })
 }
 
-/// What a new folder would take. AI says, which is not built: nothing yet.
-pub(crate) fn preview() -> MailPreview {
-    MailPreview {
-        ready: true,
-        items: Vec::new(),
-    }
+/// The rows of these conversations, newest first.
+pub(crate) fn items_of(run: &Run, threads: &[String]) -> Result<Vec<MailItem>, AppError> {
+    let shelf = Shelf::load(run)?;
+    let units = shelf.units(true);
+    Ok(units
+        .iter()
+        .filter(|u| u.threads.iter().any(|t| threads.contains(t)))
+        .map(|u| shelf.item(u))
+        .collect())
 }
 
 /// The conversations of a thing, oldest first; none when the id names none.
@@ -721,6 +732,7 @@ pub(crate) fn beside(
         reason: r.reason.clone(),
         ignored,
         said,
+        asking: talk::asking(run, thread)?,
         offer_ignore: r.offer.clone().filter(|_| !ignored),
         kept_from_ai: kept,
         application: r.application.clone(),

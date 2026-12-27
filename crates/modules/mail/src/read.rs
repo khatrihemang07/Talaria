@@ -1,0 +1,1014 @@
+//! The worker that reads conversations: codes and rules on the Mac first, then what is left by AI,
+//! newest first, one request at a time. What comes back is checked against the mail.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
+
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use talaria_core::{
+    AiAccess, AiAnswer, AiFate, AiRequest, AiTrigger, AppError, ErrorCode, SettingValue,
+};
+
+use crate::codes::{self, Held};
+use crate::dates::{self, Date, WEEKDAYS};
+use crate::folders::{self, Folder};
+use crate::place::{self, Reading, Source, Step, ThingKey};
+use crate::record::{self, Application, Need, Record};
+use crate::run::{Run, backoff};
+use crate::service::Letter;
+use crate::{ai, compose, marks, rules, store, views};
+
+const INSTRUCTIONS: &str = include_str!("read_instructions.txt");
+/// Raised when the wording or the checks change.
+const VERSION: u32 = 1;
+pub(crate) const PURPOSE: &str = "read";
+/// The most mails and characters of one request, and the most of one mail.
+const MAILS: usize = 8;
+const CHARACTERS: usize = 20_000;
+const WORDS: usize = 3_000;
+/// How often a mail's request may fail before it is left unsure.
+const STRIKES: u32 = 3;
+const CODES: &str = "accounts/codes";
+const HOUR: i64 = 60 * 60;
+
+pub(crate) fn switched_on(run: &Run, key: &str) -> bool {
+    !matches!(run.ctx.settings().get(key), Some(SettingValue::Bool(false)))
+}
+
+/// The day of a moment, by the Mac's clock.
+pub(crate) fn day_of(run: &Run, seconds: i64) -> Date {
+    Date::parse(&run.local(seconds)).unwrap_or_else(|| Date::of(seconds.div_euclid(86_400)))
+}
+
+/// `Today is Saturday 26 December 2026, 10:20.` and who reads.
+pub(crate) fn now_line(run: &Run) -> String {
+    let now = run.local(run.now());
+    let time = now.get(11..16).unwrap_or_default();
+    let mut line = format!("Today is {}, {time}.", day_of(run, run.now()).long());
+    if let Some(SettingValue::Text(about)) = run.ctx.settings().get("about") {
+        let about = marked(&clean(about, 300));
+        if !about.is_empty() {
+            line = format!("{line} About the reader: {about}");
+        }
+    }
+    line
+}
+
+/// Without what shows nothing, on one line, cut to `most` characters.
+pub(crate) fn clean(text: &str, most: usize) -> String {
+    let shown: String = text
+        .chars()
+        .filter(|&c| !codes::unseen(c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars()
+        .take(most)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Nothing of a mail can close the marks around it or name a file.
+pub(crate) fn marked(text: &str) -> String {
+    text.replace('<', "‹").replace('@', "@\u{2060}")
+}
+
+/// The words of a mail that are given: what its reader sees, without what it quotes.
+pub(crate) fn given(letter: &Letter) -> String {
+    let words: String = ai::own_words(&letter.said())
+        .chars()
+        .filter(|&c| !codes::unseen(c) && (c == '\n' || !c.is_control()))
+        .take(WORDS)
+        .collect();
+    words.trim().to_string()
+}
+
+/// A conversation that is not read in its newest state.
+#[derive(Clone)]
+struct Due {
+    thread: String,
+    /// The newest mail Gmail has of it, and the newest somebody else sent.
+    newest: String,
+    theirs: String,
+    at: i64,
+}
+
+fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
+    let mut held: BTreeMap<String, Vec<Letter>> = BTreeMap::new();
+    for letter in store::heads(db)? {
+        if !letter.id.starts_with("local-") {
+            held.entry(letter.thread.clone()).or_default().push(letter);
+        }
+    }
+    let read: HashMap<String, String> = record::all(db, address)?
+        .into_iter()
+        .map(|r| (r.thread, r.mail))
+        .collect();
+    Ok(held
+        .into_iter()
+        .filter(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)))
+        .filter_map(|(thread, letters)| {
+            let newest = letters.last()?;
+            let theirs = place::theirs(&letters, address)?;
+            (read.get(&thread) != Some(&newest.id)).then(|| Due {
+                newest: newest.id.clone(),
+                theirs: theirs.id.clone(),
+                at: newest.at,
+                thread,
+            })
+        })
+        .collect())
+}
+
+/// The key of the bill a mail speaks of: the one still open when it says that it was paid.
+fn bill_key(
+    db: &Connection,
+    address: &str,
+    thing: &ThingKey,
+    state: &str,
+) -> rusqlite::Result<Option<String>> {
+    if state != "paid" {
+        return Ok(Some(thing.key.clone()));
+    }
+    let mut statement = db.prepare(
+        "SELECT key FROM thing WHERE address = ?1 AND kind = 'bill' AND state != 'paid'
+         AND substr(key, 1, length(?2) + 1) = ?2 || ':' ORDER BY rowid DESC LIMIT 1",
+    )?;
+    let mut rows = statement.query_map([address, &thing.key], |r| r.get(0))?;
+    rows.next().transpose()
+}
+
+/// The key of the application a mail speaks of. Two at one company are kept apart by their number
+/// or title; a mail with neither belongs to the only one there is.
+fn application_key(
+    db: &Connection,
+    address: &str,
+    a: &Application,
+) -> rusqlite::Result<Option<String>> {
+    let lower = |s: &str| s.to_lowercase().replace('|', " ");
+    let (company, title, number) = (lower(&a.company), lower(&a.title), lower(&a.number));
+    let mut statement =
+        db.prepare("SELECT key FROM thing WHERE address = ?1 AND kind = 'application'")?;
+    let keys = statement
+        .query_map([address], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let theirs: Vec<(&String, &str, &str)> = keys
+        .iter()
+        .filter_map(|key| {
+            let mut parts = key.split('|');
+            (parts.next()? == company).then(|| {
+                (
+                    key,
+                    parts.next().unwrap_or_default(),
+                    parts.next().unwrap_or_default(),
+                )
+            })
+        })
+        .collect();
+    let by_number = theirs.iter().find(|k| !number.is_empty() && k.2 == number);
+    let by_title = theirs
+        .iter()
+        .find(|k| !title.is_empty() && k.1 == title && (number.is_empty() || k.2.is_empty()));
+    if let Some(found) = by_number.or(by_title) {
+        return Ok(Some(found.0.clone()));
+    }
+    Ok(match theirs.as_slice() {
+        [only] if title.is_empty() && number.is_empty() => Some(only.0.clone()),
+        _ if title.is_empty() && number.is_empty() && !theirs.is_empty() => None,
+        _ => Some(format!("{company}|{title}|{number}")),
+    })
+}
+
+/// Reads what needs no AI. Gives back what is left for it, newest first.
+fn on_the_mac(run: &Run, address: &str) -> Result<Vec<Due>, AppError> {
+    let mut left = Vec::new();
+    let mut all = run.db(|db| due(db, address))?;
+    all.sort_by_key(|d| std::cmp::Reverse(d.at));
+    let mut changed = false;
+    for one in all {
+        if run.stopped() {
+            break;
+        }
+        let (letters, old, quiet) = run.db(|db| {
+            let letters = store::thread(db, &one.thread)?;
+            let old = record::one(db, address, &one.thread)?;
+            let sender = place::theirs(&letters, address).map(|l| l.head.from.address.clone());
+            let quiet = record::quiet(db, address, &sender.unwrap_or_default())?;
+            Ok((letters, old, quiet))
+        })?;
+        // The user's own answer to what was read asks for no reading.
+        if let Some(mut old) = old.filter(|r| r.mail == one.theirs && one.theirs != one.newest) {
+            old.mail.clone_from(&one.newest);
+            old.at = one.at.div_euclid(1000);
+            if old.need.as_ref().is_some_and(|n| n.why == "person") {
+                old.need = None;
+            }
+            run.db(|db| record::put(db, address, &old))?;
+            changed = true;
+            continue;
+        }
+        let Some(mail) = letters.iter().find(|l| l.id == one.theirs) else {
+            continue;
+        };
+        let reading = local(run, mail);
+        let reading = match reading {
+            Some(mut reading) => {
+                if let Some(thing) = reading.thing.take() {
+                    reading.thing = if thing.kind == "bill" {
+                        run.db(|db| bill_key(db, address, &thing, &reading.state))?
+                            .map(|key| ThingKey { key, ..thing })
+                    } else {
+                        Some(thing)
+                    };
+                }
+                Some(reading)
+            }
+            // Never to AI, so corrections and rules have said all there is to say.
+            None if quiet => Some(Reading {
+                source: Source::Rule,
+                ..Reading::default()
+            }),
+            None => None,
+        };
+        match reading {
+            Some(mut reading) => {
+                reading.mail = Some(one.newest.clone());
+                changed |= place::place(run, &one.thread, reading)?;
+            }
+            None => left.push(one),
+        }
+    }
+    if changed {
+        run.changed();
+    }
+    Ok(left)
+}
+
+/// What codes and rules say of a mail.
+fn local(run: &Run, mail: &Letter) -> Option<Reading> {
+    let said = mail.said();
+    let who = views::name_of(&mail.head.from).to_string();
+    if let Some(held) = codes::look(&mail.head.subject, &said) {
+        let (section, headline, code) = match held {
+            Held::Code(code) => (Some(CODES), "Your code", Some(code)),
+            Held::Link(kind) => (Some(CODES), kind, None),
+            Held::Doubt => (None, "", None),
+        };
+        return Some(Reading {
+            section: section.map(Into::into),
+            headline: headline.into(),
+            facts: code.map(|c| ("Code".into(), c)).into_iter().collect(),
+            who,
+            source: Source::Codes,
+            ..Reading::default()
+        });
+    }
+    let address = mail.head.from.address.to_lowercase();
+    let mut reading = rules::read(&rules::Mail {
+        subject: &mail.head.subject,
+        words: &ai::own_words(&said),
+        domain: address.rsplit_once('@').map_or("", |(_, d)| d),
+        day: day_of(run, mail.at.div_euclid(1000)),
+    })?;
+    reading.who = who;
+    Some(reading)
+}
+
+/// One mail as it is given.
+struct Asked {
+    due: Due,
+    subject: String,
+    name: String,
+    address: String,
+    bulk: bool,
+    at: String,
+    text: String,
+}
+
+fn batch(run: &Run, left: &[Due], most: usize) -> Result<(Vec<Asked>, bool), AppError> {
+    let mut out: Vec<Asked> = Vec::new();
+    let mut used = 0;
+    for due in left {
+        let Some(mail) = run.db(|db| store::one(db, &due.theirs))? else {
+            continue;
+        };
+        let text = given(&mail);
+        let size = text.chars().count();
+        if !out.is_empty() && used + size > CHARACTERS {
+            return Ok((out, true));
+        }
+        used += size;
+        out.push(Asked {
+            due: due.clone(),
+            subject: compose::one_line(&mail.head.subject),
+            name: views::name_of(&mail.head.from).to_string(),
+            address: mail.head.from.address.clone(),
+            bulk: mail.head.bulk,
+            at: run.local(mail.at.div_euclid(1000)),
+            text,
+        });
+        if out.len() == most {
+            return Ok((out, true));
+        }
+    }
+    Ok((out, false))
+}
+
+/// The places there are to name, with the user's sentences.
+fn places(folders: &[Folder]) -> Vec<(&Folder, String)> {
+    let shown = |parent: &str| -> Vec<&Folder> {
+        folders
+            .iter()
+            .filter(|f| f.parent == parent && f.merged.is_none() && !f.hidden)
+            .collect()
+    };
+    let mut out = Vec::new();
+    for top in shown("") {
+        let sections = shown(&top.id);
+        let all = if folders::has_sections(folders, &top.id) {
+            sections
+        } else {
+            vec![top]
+        };
+        for place in all.into_iter().filter(|f| f.form != "code") {
+            let about = if place.about.is_empty() {
+                &place.name
+            } else {
+                &place.about
+            };
+            out.push((
+                place,
+                about
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .replace('<', "‹"),
+            ));
+        }
+    }
+    out
+}
+
+fn schema(names: &[&str]) -> Value {
+    let text = json!({"type": "string"});
+    let item = json!({
+        "type": "object", "additionalProperties": false,
+        "properties": {
+            "n": {"type": "integer"},
+            "place": {"type": "string", "enum": names},
+            "headline": text, "detail": text, "summary": text, "who": text,
+            "facts": {"type": "array", "items": {
+                "type": "object", "properties": {"name": text, "value": text},
+                "required": ["name", "value"], "additionalProperties": false}},
+            "need": {"type": "object", "additionalProperties": false,
+                "properties": {
+                    "why": {"type": "string", "enum": ["none", "job", "money", "person", "news"]},
+                    "say": text, "by": text},
+                "required": ["why", "say", "by"]},
+            "state": text, "number": text, "company": text, "title": text, "proof": text,
+        },
+        "required": ["n", "place", "headline", "detail", "summary", "who", "facts", "need",
+                     "state", "number", "company", "title", "proof"],
+    });
+    json!({"type": "object", "properties": {"mails": {"type": "array", "items": item}},
+           "required": ["mails"], "additionalProperties": false})
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn request(run: &Run, asked: &[Asked], folders: &[Folder]) -> AiRequest {
+    let places = places(folders);
+    let list: String = places
+        .iter()
+        .map(|(f, about)| format!("{}: {about}\n", f.id))
+        .collect();
+    let mails: Vec<String> = asked
+        .iter()
+        .enumerate()
+        .map(|(n, m)| {
+            let bulk = if m.bulk { "\nBulk: yes" } else { "" };
+            format!(
+                "<mail n=\"{}\">\nFrom: {} ({})\nDate: {}\nSubject: {}{bulk}\n\n{}\n</mail>",
+                n + 1,
+                marked(&m.name),
+                m.address.replace('<', "‹"),
+                m.at,
+                marked(&m.subject),
+                marked(&m.text),
+            )
+        })
+        .collect();
+    let prompt = format!(
+        "{}\n\nPLACES\n{list}\nMAILS\n{}\n\nAnswer for every mail, by its n.",
+        now_line(run),
+        mails.join("\n\n")
+    );
+    let mut names: Vec<&str> = places.iter().map(|(f, _)| f.id.as_str()).collect();
+    names.push("unsure");
+    let mut request = AiRequest::new(AiAccess::Answer, PURPOSE, INSTRUCTIONS, prompt);
+    request.trigger = AiTrigger::Module;
+    request.prompt_version = VERSION;
+    request.schema = Some(schema(&names));
+    request.time_limit = Duration::from_mins(5);
+    request.facts = [
+        ("mails", asked.len() as f64),
+        ("characters", request.prompt.chars().count() as f64),
+    ]
+    .into();
+    request
+}
+
+/// The answer's JSON, also when a tool gave it as text.
+pub(crate) fn value_of(answer: &AiAnswer) -> Option<Value> {
+    answer
+        .value
+        .clone()
+        .or_else(|| serde_json::from_str(answer.text.trim()).ok())
+}
+
+/// The entry for each mail, in the order given; none unless there is exactly one for each.
+fn entries(answer: &AiAnswer, count: usize) -> Option<Vec<Value>> {
+    let value = value_of(answer)?;
+    let mails = value["mails"].as_array().filter(|m| m.len() == count)?;
+    let mut out: Vec<Option<Value>> = vec![None; count];
+    for mail in mails {
+        let n = usize::try_from(mail["n"].as_u64()?).ok()?.checked_sub(1)?;
+        let slot = out.get_mut(n)?;
+        if slot.replace(mail.clone()).is_some() {
+            return None;
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The numbers of a text, without commas, needless zeros or an empty fraction.
+fn numbers(text: &str) -> Vec<String> {
+    let text = codes::plain(text);
+    text.split(|c: char| !(c.is_ascii_digit() || c == ',' || c == '.'))
+        .flat_map(|run| {
+            let run = run.replace(',', "");
+            let run = run.trim_matches('.');
+            // `10.30` is one number; `1.2.3` are three.
+            if run.matches('.').count() > 1 {
+                run.split('.').map(String::from).collect()
+            } else {
+                vec![run.to_string()]
+            }
+        })
+        .filter(|n| !n.is_empty())
+        .map(|n| {
+            let (whole, part) = n.split_once('.').unwrap_or((&n, ""));
+            let whole = whole.trim_start_matches('0');
+            let part = part.trim_end_matches('0');
+            match part {
+                "" => whole.to_string(),
+                part => format!("{whole}.{part}"),
+            }
+        })
+        .collect()
+}
+
+/// A text as quotes are compared: lower case, one space, plain quote marks.
+fn quote(text: &str) -> String {
+    let text = codes::plain(text).to_lowercase().replace(['“', '”'], "\"");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What a mail holds, to check what is said of it.
+struct Holds {
+    text: String,
+    numbers: HashSet<String>,
+    dates: Vec<Date>,
+    day: Date,
+}
+
+impl Holds {
+    fn new(mail: &Asked) -> Self {
+        let all = format!("{}\n{}\n{}", mail.name, mail.subject, mail.text);
+        let day = Date::parse(&mail.at).unwrap_or_else(|| Date::of(0));
+        let mut numbers: HashSet<String> = numbers(&all).into_iter().collect();
+        let words = [
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "eleven", "twelve",
+        ];
+        let lower = all.to_lowercase();
+        for (n, word) in (1..).zip(words) {
+            if codes::has(&lower, word) {
+                numbers.insert(n.to_string());
+            }
+        }
+        let mut dates: Vec<Date> = dates::found(&all, day).iter().map(|f| f.date).collect();
+        dates.push(day);
+        Self {
+            text: quote(&all),
+            numbers,
+            dates,
+            day,
+        }
+    }
+
+    /// Whether every date and number of `said` is in the mail.
+    fn holds(&self, said: &str) -> bool {
+        let said = codes::plain(said);
+        let mut rest = String::new();
+        let mut from = 0;
+        for found in dates::found(&said, self.day) {
+            let same = |d: &Date| {
+                (d.month, d.day) == (found.date.month, found.date.day)
+                    && (!found.year_said || d.year == found.date.year)
+            };
+            if !self.dates.iter().any(same) {
+                return false;
+            }
+            rest.push_str(&said[from..found.at.start]);
+            rest.push(' ');
+            from = found.at.end;
+        }
+        rest.push_str(&said[from..]);
+        numbers(&rest).iter().all(|n| self.numbers.contains(n))
+    }
+
+    fn quotes(&self, said: &str) -> bool {
+        !said.is_empty() && self.text.contains(&quote(said))
+    }
+
+    /// The day something is asked by, if the mail gives it or says it.
+    fn by(&self, by: &str) -> Option<String> {
+        let date = Date::parse(by)?;
+        let days = date.days() - self.day.days();
+        let said = |word: &str| codes::has(&self.text, word);
+        let weekday = WEEKDAYS[date.weekday()].to_lowercase();
+        let in_days = (0..=60).contains(&days)
+            && ["days", "day"]
+                .iter()
+                .any(|d| self.text.contains(&format!("in {days} {d}")));
+        let held = self.dates.iter().any(|d| *d == date && days != 0)
+            || (days == 0
+                && (said("today")
+                    || said("tonight")
+                    || self.dates.iter().filter(|d| **d == date).count() > 1))
+            || (days == 1 && said("tomorrow"))
+            || ((0..=7).contains(&days) && said(&weekday))
+            || in_days;
+        let time = by.get(11..16).filter(|t| self.text.contains(*t));
+        held.then(|| match time {
+            Some(time) => format!("{}T{time}", date.iso()),
+            None => date.iso(),
+        })
+    }
+}
+
+fn steps(kind: &str, state: &str) -> Vec<Step> {
+    let names: &[&str] = match (kind, state) {
+        ("application", "rejected" | "closed") => &["Applied", "Rejected"],
+        ("application", "test") => &["Applied", "Test", "Interview", "Offer"],
+        ("application", _) => &["Applied", "Interview", "Offer"],
+        ("order", _) => &["Ordered", "Shipped", "Delivered"],
+        _ => &["Due", "Paid"],
+    };
+    let reached = match state {
+        "rejected" | "closed" | "delivered" | "paid" | "offer" => names.len(),
+        "test" | "shipped" => 2,
+        "interview" => names.len() - 1,
+        _ => 1,
+    };
+    names
+        .iter()
+        .enumerate()
+        .map(|(n, name)| Step {
+            name: (*name).into(),
+            at: String::new(),
+            done: n < reached,
+        })
+        .collect()
+}
+
+/// What AI said of one mail, with nothing the mail does not hold.
+fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
+    let holds = Holds::new(mail);
+    let text = |key: &str, most: usize| clean(said[key].as_str().unwrap_or_default(), most);
+    let kept = |value: String| {
+        if holds.holds(&value) {
+            value
+        } else {
+            String::new()
+        }
+    };
+    let section = said["place"]
+        .as_str()
+        .filter(|p| places(folders).iter().any(|(f, _)| f.id == *p));
+    let form = section
+        .and_then(|s| folders.iter().find(|f| f.id == s))
+        .map(|f| f.form.as_str());
+    let subject = clean(&mail.subject, 80);
+    let mut headline = text("headline", 80);
+    if headline.is_empty() || !holds.holds(&headline) {
+        headline.clone_from(&subject);
+    }
+    let mut detail = text("detail", 140);
+    if !holds.holds(&detail) {
+        detail = if headline == subject {
+            String::new()
+        } else {
+            subject.clone()
+        };
+    }
+    let facts: Vec<(String, String)> = said["facts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let of = |key: &str, most| clean(f[key].as_str().unwrap_or_default(), most);
+            (of("name", 30), of("value", 80))
+        })
+        // A code is read on the Mac or not at all.
+        .filter(|(name, value)| {
+            !name.is_empty() && !value.is_empty() && !name.eq_ignore_ascii_case("code")
+        })
+        .filter(|(name, value)| holds.holds(name) && holds.holds(value))
+        .take(4)
+        .collect();
+    let why = said["need"]["why"].as_str().unwrap_or_default();
+    let need =
+        (["job", "money", "person", "news"].contains(&why) && form != Some("offer")).then(|| {
+            let of = |key: &str| clean(said["need"][key].as_str().unwrap_or_default(), 40);
+            let mut say = of("say");
+            if say.is_empty() || !holds.holds(&say) {
+                say.clone_from(&headline);
+            }
+            Need {
+                why: why.into(),
+                say,
+                by: holds.by(&of("by")),
+            }
+        });
+    let state = text("state", 24).to_lowercase();
+    let held = |key: &str, most| {
+        Some(text(key, most))
+            .filter(|v| holds.quotes(v))
+            .unwrap_or_default()
+    };
+    let number = held("number", 40);
+    let who = text("who", 60);
+    let applying = section.is_some_and(|s| s == "jobs/applications" || s == "jobs/to-do");
+    let application = applying.then(|| {
+        let company = held("company", 60);
+        Application {
+            kind: "application".into(),
+            company: if company.is_empty() {
+                who.clone()
+            } else {
+                company
+            },
+            title: held("title", 100),
+            number: number.clone(),
+            sentence: held("proof", 300),
+        }
+    });
+    let day = (section == Some("travel/coming"))
+        .then(|| {
+            let dated = facts.iter().flat_map(|(_, v)| dates::found(v, holds.day));
+            dated.map(|f| f.date.iso()).max()
+        })
+        .flatten();
+    let shopping = section.is_some_and(|s| s.starts_with("shopping/") && s != "shopping/offers");
+    let domain = mail
+        .address
+        .rsplit_once('@')
+        .map_or("", |(_, d)| d)
+        .to_lowercase();
+    let thing = (shopping && !number.is_empty()).then(|| ThingKey {
+        kind: "order".into(),
+        key: format!("{domain}:{}", number.to_lowercase()),
+        title: format!("Order {number}"),
+        steps: steps("order", &state),
+    });
+    Reading {
+        section: section.map(Into::into),
+        headline,
+        detail,
+        summary: kept(text("summary", 320)),
+        facts,
+        who: kept(who),
+        need,
+        state,
+        thing,
+        application,
+        day,
+        source: Source::Ai,
+        version: VERSION,
+        mail: Some(mail.due.newest.clone()),
+    }
+}
+
+/// Places what was read of one mail.
+fn keep(
+    run: &Run,
+    address: &str,
+    mail: &Asked,
+    said: &Value,
+    folders: &[Folder],
+) -> Result<(), AppError> {
+    let mut reading = checked(said, mail, folders);
+    // The user has answered since.
+    if mail.due.newest != mail.due.theirs
+        && reading.need.as_ref().is_some_and(|n| n.why == "person")
+    {
+        reading.need = None;
+    }
+    if let Some(a) = reading
+        .application
+        .as_ref()
+        .filter(|a| !a.company.is_empty())
+        && let Some(key) = run.db(|db| application_key(db, address, a))?
+    {
+        let title = [&a.title, &a.number, &a.company]
+            .into_iter()
+            .find(|t| !t.is_empty())
+            .cloned()
+            .unwrap_or_default();
+        reading.thing = Some(ThingKey {
+            kind: "application".into(),
+            key,
+            title,
+            steps: steps("application", &reading.state),
+        });
+    }
+    place::place(run, &mail.due.thread, reading)?;
+    Ok(())
+}
+
+/// Leaves a mail unsure, with Gmail's snippet for a summary.
+fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
+    let snippet = run.db(|db| store::one(db, &mail.due.theirs))?;
+    place::place(
+        run,
+        &mail.due.thread,
+        Reading {
+            summary: snippet
+                .map(|l| clean(&l.head.snippet, 320))
+                .unwrap_or_default(),
+            version: VERSION,
+            mail: Some(mail.due.newest.clone()),
+            ..Reading::default()
+        },
+    )?;
+    Ok(())
+}
+
+/// Adds to the figures of what sorting used.
+fn used(run: &Run, answer: &AiAnswer) -> Result<(), AppError> {
+    let count: u32 = run
+        .meta("ai_requests")?
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    run.set_meta("ai_requests", Some(&(count + 1).to_string()))?;
+    if let Some(usd) = answer.usage.as_ref().and_then(|u| u.usd) {
+        let before: f64 = run
+            .meta("ai_usd")?
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0.0);
+        run.set_meta("ai_usd", Some(&(before + usd).to_string()))?;
+    }
+    Ok(())
+}
+
+/// Says in Activity how much was read, at most once an hour.
+fn noted(run: &Run) -> Result<(), AppError> {
+    let count: u32 = run
+        .meta("read_count")?
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    let last: Option<i64> = run.meta("read_noted")?.and_then(|n| n.parse().ok());
+    if count == 0 || last.is_some_and(|last| run.now() - last < HOUR) {
+        return Ok(());
+    }
+    run.set_meta("read_count", None)?;
+    run.set_meta("read_noted", Some(&run.now().to_string()))?;
+    let mails = if count == 1 { "mail" } else { "mails" };
+    run.note("read", &format!("Read {count} {mails}"), "", None, false);
+    run.changed();
+    Ok(())
+}
+
+#[derive(Default)]
+struct Reader {
+    /// How many mails go into the next request; halved when one fails.
+    limit: usize,
+    /// Requests that failed in a row.
+    failures: u32,
+    resume: Option<Instant>,
+    /// Failures of one mail alone, by conversation and mail.
+    strikes: HashMap<(String, String), u32>,
+    /// A mail whose request the service did not answer: it counts once another is answered,
+    /// for then the fault was not the service's.
+    suspects: HashSet<(String, String)>,
+    /// What there was to see when there was nothing to do.
+    seen: Option<(u64, bool, bool)>,
+}
+
+fn key(due: &Due) -> (String, String) {
+    (due.thread.clone(), due.newest.clone())
+}
+
+impl Reader {
+    fn pause(&mut self, run: &Run) {
+        self.failures = self.failures.saturating_add(1);
+        let first = run.setup.pace.retry;
+        let wait = backoff(first, self.failures - 1, first.saturating_mul(900));
+        self.resume = Some(Instant::now() + wait);
+    }
+
+    /// One pass. `true` when there may be more to do at once.
+    fn step(&mut self, run: &Arc<Run>) -> Result<bool, AppError> {
+        let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
+            return Ok(false);
+        };
+        let on = switched_on(run, "reading");
+        let ready = on && run.ctx.ai().ready().is_ok();
+        let changes = run.db(|db| Ok(db.total_changes()))?;
+        let loaded = run.meta("loaded")?.as_deref() == Some("1");
+        let waiting = self.resume.is_some_and(|at| Instant::now() < at);
+        if self.seen == Some((changes, ready, loaded)) {
+            return Ok(false);
+        }
+        let mut left = on_the_mac(run, &address)?;
+        if left.is_empty() {
+            noted(run)?;
+        }
+        if left.is_empty() || !ready {
+            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded));
+            return Ok(false);
+        }
+        if waiting {
+            self.seen = None;
+            return Ok(false);
+        }
+        // What failed alone goes last.
+        left.sort_by_key(|d| {
+            let strikes = self.strikes.get(&key(d)).copied().unwrap_or(0);
+            (
+                strikes,
+                self.suspects.contains(&key(d)),
+                std::cmp::Reverse(d.at),
+            )
+        });
+        let most = if self.limit == 0 { MAILS } else { self.limit };
+        let (asked, full) = batch(run, &left, most)?;
+        // During the first load only full requests go: the rest may still fill them.
+        if asked.is_empty() || (!loaded && !full && most == MAILS) {
+            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded));
+            return Ok(false);
+        }
+        self.seen = None;
+        let folders = run.db(|db| {
+            folders::start(db, &address)?;
+            folders::all(db, &address)
+        })?;
+        let Some(answer) = ask(run, request(run, &asked, &folders))? else {
+            return Ok(false);
+        };
+        let entries = answer.as_ref().ok().and_then(|a| entries(a, asked.len()));
+        let record = answer.as_ref().ok().and_then(|a| a.record);
+        if let Ok(answer) = &answer {
+            used(run, answer)?;
+        }
+        if let Some(entries) = entries {
+            for (mail, said) in asked.iter().zip(&entries) {
+                keep(run, &address, mail, said, &folders)?;
+                self.strikes.remove(&key(&mail.due));
+                self.suspects.remove(&key(&mail.due));
+            }
+            for suspect in self.suspects.drain() {
+                *self.strikes.entry(suspect).or_default() += 1;
+            }
+            self.failures = 0;
+            self.resume = None;
+            self.limit = (most * 2).min(MAILS);
+            if let Some(record) = record {
+                run.ctx.ai().fate(record, AiFate::Used);
+            }
+            let count: u32 = run
+                .meta("read_count")?
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(0);
+            let count = count + u32::try_from(asked.len()).unwrap_or(0);
+            run.set_meta("read_count", Some(&count.to_string()))?;
+            run.changed();
+            return Ok(true);
+        }
+        if let Some(record) = record {
+            run.ctx.ai().fate(record, AiFate::Dropped);
+        }
+        let reason = match &answer {
+            Ok(_) => "The answer could not be used.".to_string(),
+            Err(e) => e.message.clone(),
+        };
+        run.note("read", "Mails could not be read", &reason, None, true);
+        self.pause(run);
+        if let [mail] = asked.as_slice() {
+            let strikes = self.strikes.entry(key(&mail.due)).or_default();
+            if answer.is_ok() {
+                *strikes += 1;
+            } else {
+                self.suspects.insert(key(&mail.due));
+            }
+        } else {
+            self.limit = asked.len() / 2;
+        }
+        // Those that failed three times stay unsure.
+        for mail in &asked {
+            if self
+                .strikes
+                .get(&key(&mail.due))
+                .is_some_and(|&s| s >= STRIKES)
+            {
+                give_up(run, mail)?;
+                self.strikes.remove(&key(&mail.due));
+                self.limit = MAILS;
+                run.changed();
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// Asks and waits. `None` when it was given up: Mail stopped or reading was turned off.
+fn ask(run: &Arc<Run>, request: AiRequest) -> Result<Option<Result<AiAnswer, AppError>>, AppError> {
+    let (sender, answers) = channel();
+    let asked = run.ctx.ai().ask(request, move |answer| {
+        // Nobody listens when it was given up.
+        let _ = sender.send(answer);
+    });
+    let stop = match asked {
+        Ok(stop) => stop,
+        Err(e) => return Ok(Some(Err(e))),
+    };
+    run.memory(|m| m.reading = Some(stop.clone()))?;
+    loop {
+        match answers.recv_timeout(Duration::from_millis(50)) {
+            Ok(answer) => return Ok(Some(answer)),
+            Err(RecvTimeoutError::Timeout) => {
+                if run.stopped() || !switched_on(run, "reading") {
+                    stop.stop();
+                    return Ok(None);
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Ok(Some(Err(AppError::new(
+                    ErrorCode::Ai,
+                    "AI did not answer.",
+                ))));
+            }
+        }
+    }
+}
+
+pub(crate) fn worker() -> impl FnMut(&Arc<Run>) -> Duration + Send {
+    let mut reader = Reader::default();
+    move |run| {
+        let tick = Duration::from_secs(1).min(run.setup.pace.retry);
+        match reader.step(run) {
+            Ok(true) => Duration::from_millis(1),
+            Ok(false) => tick,
+            // Mail is stopping, or what it holds cannot be read just now.
+            Err(_) => {
+                reader.pause(run);
+                tick
+            }
+        }
+    }
+}
+
+/// Forgets that a sender's mail was read without AI, so that it is read now.
+pub(crate) fn unread_of(db: &Connection, address: &str, sender: &str) -> rusqlite::Result<()> {
+    for mut r in record::all(db, address)? {
+        let skipped = r.version == 0 && r.headline.is_empty() && r.how != "user";
+        if r.sender == sender && skipped && !r.mail.is_empty() {
+            r.mail = String::new();
+            record::put(db, address, &r)?;
+        }
+    }
+    Ok(())
+}
+
+/// The newest of a record's mails that could be given to AI, if any may be.
+pub(crate) fn may_give(
+    db: &Connection,
+    address: &str,
+    r: Option<&Record>,
+    letters: &[Letter],
+) -> rusqlite::Result<bool> {
+    if r.is_some_and(|r| r.section.as_deref() == Some(CODES)) {
+        return Ok(false);
+    }
+    for letter in letters.iter().filter(|l| !l.mine(address)) {
+        if record::quiet(db, address, &letter.head.from.address)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

@@ -241,6 +241,9 @@ pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, F
             ours,
             references: line("References"),
             files: reading.files,
+            bulk: !line("List-Unsubscribe").is_empty()
+                || ["bulk", "list", "junk"]
+                    .contains(&line("Precedence").to_ascii_lowercase().as_str()),
         },
         body: Body {
             text,

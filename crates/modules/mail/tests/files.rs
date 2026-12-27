@@ -319,6 +319,9 @@ fn private_addresses_are_never_fetched() {
 fn connect_ai(world: &World) {
     let target = json!({"kind": "tool", "tool": "claude", "model": null, "token_file": null});
     let draft = json!({"id": null, "name": "Sample", "target": target, "key": null});
+    // Only what the user asks for: no reading in the background.
+    let off = json!({"id": "mail", "key": "reading", "value": false});
+    world.call("module_setting_set", off);
     world.call("ai_connection_save", json!({ "draft": draft }));
 }
 

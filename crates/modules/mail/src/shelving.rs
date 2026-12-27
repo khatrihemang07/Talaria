@@ -11,7 +11,7 @@ use crate::items::{
 use crate::run::Run;
 use crate::tidy::{self, address};
 use crate::undo::{self, Step};
-use crate::{actions, record};
+use crate::{actions, read, record};
 
 const NAME: usize = 40;
 const ABOUT: usize = 200;
@@ -423,6 +423,9 @@ pub(crate) fn keep_from_ai(run: &Run, input: MailKeepInput) -> Result<Change, Ap
         let before = record::quiet(db, address, &of)?;
         if before != input.on {
             undo::quiet(db, address, &of, input.on)?;
+            if !input.on {
+                read::unread_of(db, address, &of)?;
+            }
             steps.push(Step::Quiet {
                 address: of.clone(),
                 on: before,

@@ -11,8 +11,10 @@ use talaria_core::{
 
 mod actions;
 mod ai;
+mod codes;
 mod compose;
 mod contracts;
+mod dates;
 mod fetch;
 mod files;
 mod folders;
@@ -29,7 +31,9 @@ mod outbox;
 mod parse;
 mod place;
 mod quota;
+mod read;
 mod record;
+mod rules;
 mod run;
 mod send;
 mod service;
@@ -38,6 +42,7 @@ mod shelf;
 mod shelving;
 mod store;
 mod sync;
+mod talk;
 mod tidy;
 mod types;
 mod undo;
@@ -79,9 +84,9 @@ impl Mail {
             .ok_or_else(|| AppError::validation("Mail is turned off."))
     }
 
-    fn open(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+    fn open(&mut self, ctx: ModuleContext, seed: bool) -> Result<(), AppError> {
         let run = Run::open(self.setup.clone(), ctx)?;
-        run.begin()?;
+        run.begin(seed)?;
         self.run = Some(run);
         Ok(())
     }
@@ -96,7 +101,7 @@ impl Mail {
         run.service.sign_out();
         run::erase(run.ctx.data_dir(), true)?;
         self.run = None;
-        self.open(run.ctx.clone())?;
+        self.open(run.ctx.clone(), false)?;
         Ok(actions::change(
             "Google account disconnected.",
             "Disconnected",
@@ -165,6 +170,16 @@ impl Module for Mail {
                         ),
                     },
                 )),
+                setting(
+                    "reading",
+                    "Read mail with AI to sort it",
+                    SettingControl::Toggle { default: true },
+                ),
+                setting(
+                    "icons",
+                    "Show senders' icons",
+                    SettingControl::Toggle { default: true },
+                ),
                 writing(setting(
                     "tone",
                     "Writing tone",
@@ -180,11 +195,23 @@ impl Module for Mail {
             ],
             contract: CONTRACT,
             undo_survives_restart: true,
-            ai_purposes: vec![AiPurpose {
-                id: "reply",
-                label: "Replies",
-                light: false,
-            }],
+            ai_purposes: vec![
+                AiPurpose {
+                    id: "reply",
+                    label: "Replies",
+                    light: false,
+                },
+                AiPurpose {
+                    id: read::PURPOSE,
+                    label: "Sorting mail",
+                    light: true,
+                },
+                AiPurpose {
+                    id: talk::PURPOSE,
+                    label: "Questions about mail",
+                    light: false,
+                },
+            ],
             quiet_acts: &[
                 "opened",
                 "check_now",
@@ -211,12 +238,9 @@ impl Module for Mail {
         if fresh {
             run::erase(ctx.data_dir(), false)?;
         }
-        self.open(ctx)?;
-        #[cfg(feature = "invented")]
-        if fresh {
-            invented::records::place_all(self.running()?)?;
-        }
-        Ok(())
+        #[cfg(not(feature = "invented"))]
+        let fresh = false;
+        self.open(ctx, fresh)
     }
 
     fn stop(&mut self) -> Result<(), AppError> {
@@ -252,10 +276,7 @@ impl Module for Mail {
             "list" => output(views::list(run, read::<MailListInput>(input)?)?),
             "search" => output(shelf::search(run, &read::<MailSearchInput>(input)?.text)?),
             "sorting" => output(shelf::sorting(run)?),
-            "folder_preview" => {
-                read::<MailFolderPreviewInput>(input)?;
-                output(shelf::preview())
-            }
+            "folder_preview" => output(talk::preview(run, read::<MailFolderPreviewInput>(input)?)?),
             "conversation" => output(views::conversation(run, &read::<MailIdInput>(input)?.id)?),
             "file_part" => output(fetch::part(run, read::<MailFilePartInput>(input)?)?),
             _ => Err(AppError::not_found(format!(

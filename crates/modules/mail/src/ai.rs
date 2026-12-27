@@ -89,7 +89,7 @@ pub(crate) fn standing(
 }
 
 /// A mail without what it quotes of earlier ones.
-fn own_words(text: &str) -> String {
+pub(crate) fn own_words(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
         let trimmed = line.trim();

@@ -263,6 +263,24 @@ fn keep(
         new.section = Some(next);
     }
     record::put(db, address, &new)?;
+    // What is over asks for nothing that was asked before.
+    if let Some(thing) = &new.thing
+        && [
+            "paid",
+            "delivered",
+            "refunded",
+            "rejected",
+            "closed",
+            "cancelled",
+        ]
+        .contains(&new.state.as_str())
+    {
+        db.execute(
+            "UPDATE record SET need = NULL
+             WHERE address = ?1 AND thing = ?2 AND thread != ?3 AND at <= ?4",
+            params![address, thing, new.thread, new.at],
+        )?;
+    }
     if let Some(thing) = &new.thing {
         gather(db, address, thing)?;
     }
@@ -364,6 +382,19 @@ pub(crate) fn arrived(db: &Connection, address: &str, thread: &str) -> rusqlite:
     new.section = Some(section.into());
     new.how = "rule".into();
     record::put(db, address, &new)
+}
+
+/// Nothing is left for the user to do with a conversation, as far as Gmail shows.
+pub(crate) fn dealt_with(db: &Connection, address: &str, thread: &str) -> rusqlite::Result<()> {
+    if let Some(mut held) = record::one(db, address, thread)?
+        && held.need.is_some()
+        && !held.dropped
+        && !held.done
+    {
+        held.done = true;
+        record::put(db, address, &held)?;
+    }
+    Ok(())
 }
 
 /// Moves what the day has moved on: a trip that is over.

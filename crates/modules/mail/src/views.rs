@@ -14,7 +14,7 @@ use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, compose, files, html, marks, parse, send, shelf};
+use crate::{ai, codes, compose, files, html, marks, parse, send, shelf};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -135,7 +135,16 @@ pub(crate) fn about(letters: &[Letter], me: &str) -> String {
         .find(|l| !l.mine(me))
         .map_or_else(|| who(letters, me), |l| name_of(&l.head.from).to_string());
     let subject = letters.first().map(|l| l.head.subject.as_str());
-    format!("{from}, {}", subject.unwrap_or_default())
+    let subject = subject.unwrap_or_default();
+    // Activity keeps this: no code goes with it.
+    let holds = letters
+        .iter()
+        .any(|l| codes::look(&l.head.subject, &l.said()).is_some());
+    if holds {
+        format!("{from}, {}", codes::masked(subject))
+    } else {
+        format!("{from}, {subject}")
+    }
 }
 
 fn moment(run: &Run, at: i64) -> String {
