@@ -295,16 +295,35 @@ fn organisation(domain: &str) -> Option<String> {
     Some(registered)
 }
 
-/// A header without its comments; `None` when it cannot be told where they end. Quoted text could
-/// hold anything, and Google writes none in an ordinary mail.
+/// A header without its comments and quoted values; `None` when it cannot be told where they end.
+/// Google quotes a value with a sign like `/` or `=` in it, such as a signature or a return
+/// address. Such a value is accepted whole and says nothing here; any other quote is not believed.
 fn uncommented(header: &str) -> Option<String> {
-    if header.contains(['"', '\\']) {
-        return None;
-    }
     let mut depth = 0_u32;
     let mut out = String::new();
-    for c in header.chars() {
+    let mut chars = header.chars();
+    while let Some(c) = chars.next() {
         match c {
+            '\\' => return None,
+            '"' => {
+                if depth > 0 || !out.ends_with('=') {
+                    return None;
+                }
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        c if c.is_ascii_graphic() && !matches!(c, ';' | '(' | ')' | '\\') => {}
+                        _ => return None,
+                    }
+                }
+                if !matches!(
+                    chars.clone().next(),
+                    None | Some(' ' | '\t' | '\r' | '\n' | ';')
+                ) {
+                    return None;
+                }
+                out.push('"');
+            }
             '(' => depth += 1,
             ')' => {
                 depth = depth.checked_sub(1)?;

@@ -714,6 +714,16 @@ fn only_what_google_says_of_a_mail_is_believed() {
             "dmarc",
             &[&format!("mx.google.com; dmarc=pass header.from={d}")],
         ),
+        // As Google writes a value with a sign in it.
+        claimed(
+            "signs",
+            &[&format!(
+                "mx.google.com;\r\n       dkim=pass header.i=@{d} header.s=s1 header.b=\"Q/ab+c1=\";\r\n       \
+                 spf=pass (google.com: domain of b+1-me=mail.example@{d} designates 192.0.2.1 as \
+                 permitted sender) smtp.mailfrom=\"b+1-me=mail.example@{d}\";\r\n       \
+                 dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from={d}"
+            )],
+        ),
     ];
     let cases: &[(&str, Vec<String>)] = &[
         ("none", vec![]),
@@ -773,6 +783,22 @@ fn only_what_google_says_of_a_mail_is_believed() {
             )],
         ),
         (
+            "quoted-domain",
+            vec![format!("mx.google.com; dmarc=pass header.from=\"{d}\"")],
+        ),
+        (
+            "quote-left-open",
+            vec![format!(
+                "mx.google.com; dmarc=pass header.from={d} header.b=\"ab"
+            )],
+        ),
+        (
+            "quote-run-on",
+            vec![format!(
+                "mx.google.com; spf=pass smtp.mailfrom=\"a\"@evil.example; dmarc=pass header.from={d}"
+            )],
+        ),
+        (
             "unclosed",
             vec![format!("mx.google.com; dmarc=pass header.from={d} (p=NONE")],
         ),
@@ -791,8 +817,8 @@ fn only_what_google_says_of_a_mail_is_believed() {
     let (mails, _) = rig.mails(&[BANK], 0, &[]);
     let mut got = ids(&mails);
     got.sort_unstable();
-    assert_eq!(got, ["dkim", "dkim-d", "dmarc", "good"]);
-    assert_eq!(rig.senders()[0]["mails"], 4);
+    assert_eq!(got, ["dkim", "dkim-d", "dmarc", "good", "signs"]);
+    assert_eq!(rig.senders()[0]["mails"], 5);
     for (id, _) in cases {
         assert_eq!(rig.file(id, "2", &[BANK]), json!({"gone": true}), "{id}");
     }
