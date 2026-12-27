@@ -80,7 +80,12 @@ pub(crate) enum MailReading {
 }
 
 #[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct MailSorted {
+    /// AI has not been let start reading.
+    pub not_started: bool,
+    /// The user had it on and turned it off.
+    pub turned_off: bool,
     /// The user turned it on.
     pub on: bool,
     /// Conversations not read in their newest state.
@@ -199,6 +204,10 @@ pub(crate) struct MailAiUse {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MailSorting {
+    /// AI has not been let start reading.
+    pub not_started: bool,
+    /// The user had it on and turned it off.
+    pub turned_off: bool,
     pub on: bool,
     pub left: u32,
     pub folders: Vec<MailSortingFolder>,
@@ -213,7 +222,15 @@ pub(crate) struct MailSorting {
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MailFolderPreviewInput {
+    /// A folder that is there, with a new sentence.
+    #[specta(optional)]
+    #[serde(default)]
+    pub id: Option<String>,
+    #[specta(optional)]
+    #[serde(default)]
     pub name: String,
+    #[specta(optional)]
+    #[serde(default)]
     pub about: String,
     #[specta(optional)]
     #[serde(default)]
@@ -255,6 +272,8 @@ pub(crate) struct MailRecord {
     /// The company the user is offered to ignore.
     pub offer_ignore: Option<String>,
     pub kept_from_ai: bool,
+    /// AI gave up on its newest mail.
+    pub unreadable: bool,
     pub application: Option<Application>,
     /// What one would likely ask about it; none for a sender kept from AI.
     pub questions: Vec<String>,

@@ -53,6 +53,7 @@ fn read(messages: Vec<Message>, script: Script) -> World {
     world.connect();
     world.ready();
     world.act("sorting_on", Value::Null);
+    world.act("sorting_start", Value::Null);
     until(|| (world.query("overview", Value::Null)["sorting"]["left"] == 0).then_some(()));
     world
 }
@@ -259,6 +260,7 @@ fn the_overview_says_whether_ai_reads_and_if_not_why() {
     world.start();
     world.connect();
     world.ready();
+    world.act("sorting_start", Value::Null);
     let reading = |world: &World| world.query("overview", Value::Null)["reading"].clone();
     assert_eq!(reading(&world)["state"], "no_connection");
     let preview = json!({"name": "Garden", "about": "seeds"});

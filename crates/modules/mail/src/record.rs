@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
+use rusqlite::{Connection, ErrorCode as Sqlite, OpenFlags, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+use talaria_core::{AppError, ErrorCode};
 
 pub(crate) const FILE: &str = "record.db";
 const VERSION: i64 = 1;
@@ -57,25 +58,57 @@ CREATE TABLE IF NOT EXISTS flag (
 
 /// Makes the file sound and ready, then attaches it to `db`. A damaged one is moved aside, and
 /// `true` says so.
-pub(crate) fn attach(db: &Connection, dir: &Path) -> rusqlite::Result<bool> {
+pub(crate) fn attach(db: &Connection, dir: &Path) -> Result<bool, AppError> {
     let path = dir.join(FILE);
+    // Made by a later version: left as it is, for that version to open.
+    if version_of(&path).is_some_and(|v| v > VERSION) {
+        return Err(AppError::new(
+            ErrorCode::Prerequisite,
+            "Mail's records were made by a newer Talaria. Update Talaria to open them.",
+        ));
+    }
+    let failed = |e| crate::run::unreadable(e);
     let damaged = match prepare(&path) {
         Ok(()) => false,
         Err(e) => {
             if !path.exists() || !damaged_by(&e) {
-                return Err(e);
+                return Err(failed(e));
             }
+            let aside = free_name(dir, &format!("{FILE}.damaged"));
             for suffix in ["", "-wal", "-shm"] {
-                let name = format!("{FILE}{suffix}");
-                let _ = fs::rename(dir.join(&name), dir.join(format!("{name}.damaged")));
+                let _ = fs::rename(
+                    dir.join(format!("{FILE}{suffix}")),
+                    dir.join(format!("{aside}{suffix}")),
+                );
             }
-            prepare(&path)?;
+            prepare(&path).map_err(failed)?;
             true
         }
     };
-    db.execute("ATTACH DATABASE ?1 AS rec", [path.to_string_lossy()])?;
-    db.query_row("PRAGMA rec.secure_delete = ON", [], |_| Ok(()))?;
+    db.execute("ATTACH DATABASE ?1 AS rec", [path.to_string_lossy()])
+        .map_err(failed)?;
+    db.query_row("PRAGMA rec.secure_delete = ON", [], |_| Ok(()))
+        .map_err(failed)?;
     Ok(damaged)
+}
+
+/// A name in `dir` that nothing has, so that no file set aside or copied overwrites another.
+fn free_name(dir: &Path, name: &str) -> String {
+    let mut free = name.to_string();
+    let mut n = 1;
+    while dir.join(&free).exists() {
+        n += 1;
+        free = format!("{name}-{n}");
+    }
+    free
+}
+
+/// The version a file says it is, where it can be read.
+fn version_of(path: &Path) -> Option<i64> {
+    // Read only, a file in WAL mode with nothing beside it does not open.
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
+    let db = Connection::open_with_flags(path, flags).ok()?;
+    db.query_row("PRAGMA user_version", [], |r| r.get(0)).ok()
 }
 
 fn prepare(path: &Path) -> rusqlite::Result<()> {
@@ -84,30 +117,44 @@ fn prepare(path: &Path) -> rusqlite::Result<()> {
     db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if sound != "ok" || (version != 0 && version != VERSION) {
+    if sound != "ok" || !(0..=VERSION).contains(&version) {
         return Err(rusqlite::Error::InvalidQuery);
     }
-    db.execute_batch(SCHEMA)?;
+    let made: i64 = db.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name = 'record'",
+        [],
+        |r| r.get(0),
+    )?;
+    // An older file is copied, then brought up to date in one change.
+    if made > 0 && version < VERSION {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        let copy = dir.join(free_name(dir, &format!("{FILE}.v{version}")));
+        db.execute("VACUUM INTO ?1", [copy.to_string_lossy()])?;
+        crate::store::private(&copy);
+    }
+    // Nothing is written to a file that is up to date, so that one another holds for a moment
+    // still opens.
+    let change = db.unchecked_transaction()?;
+    change.execute_batch(SCHEMA)?;
     // Columns a file made before them does not have.
     for (name, kind) in [
         ("moment", "TEXT NOT NULL DEFAULT ''"),
         ("questions", "TEXT NOT NULL DEFAULT '[]'"),
         ("direction", "TEXT NOT NULL DEFAULT ''"),
     ] {
-        let has: i64 = db.query_row(
+        let has: i64 = change.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('record') WHERE name = ?1",
             [name],
             |r| r.get(0),
         )?;
         if has == 0 {
-            db.execute_batch(&format!("ALTER TABLE record ADD COLUMN {name} {kind}"))?;
+            change.execute_batch(&format!("ALTER TABLE record ADD COLUMN {name} {kind}"))?;
         }
     }
-    // Written only when new, so that a file another holds for a moment still opens.
-    if version == 0 {
-        db.pragma_update(None, "user_version", VERSION)?;
+    if version != VERSION {
+        change.pragma_update(None, "user_version", VERSION)?;
     }
-    Ok(())
+    change.commit()
 }
 
 /// Whether the file itself is at fault. One that is busy, or that there is no room to write,
@@ -116,7 +163,7 @@ fn damaged_by(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::InvalidQuery)
         || matches!(
             e.sqlite_error_code(),
-            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+            Some(Sqlite::DatabaseCorrupt | Sqlite::NotADatabase)
         )
 }
 
@@ -458,6 +505,36 @@ pub(crate) fn all_said(
         out.entry(row.get(0)?).or_default().push(row.get(1)?);
     }
     Ok(out)
+}
+
+/// Takes the code out of every record that `good` does not keep it for, of one address or all.
+pub(crate) fn drop_codes(
+    db: &Connection,
+    address: Option<&str>,
+    good: impl Fn(Option<&str>, &str, i64) -> bool,
+) -> rusqlite::Result<()> {
+    let mut statement = db.prepare(
+        "SELECT address, thread, facts, section, state, at FROM record
+         WHERE facts LIKE '%\"code\"%' AND (?1 IS NULL OR address = ?1)",
+    )?;
+    let mut rows = statement.query([address])?;
+    let mut gone = Vec::new();
+    while let Some(r) = rows.next()? {
+        let section: Option<String> = r.get(3)?;
+        let state: String = r.get(4)?;
+        if !good(section.as_deref(), &state, r.get(5)?) {
+            let mut facts: Vec<(String, String)> = json(r.get(2)?);
+            facts.retain(|(label, _)| !label.eq_ignore_ascii_case("code"));
+            gone.push((r.get::<_, String>(0)?, r.get::<_, String>(1)?, text(&facts)));
+        }
+    }
+    for (address, thread, facts) in gone {
+        db.execute(
+            "UPDATE record SET facts = ?3 WHERE address = ?1 AND thread = ?2",
+            [address, thread, facts],
+        )?;
+    }
+    Ok(())
 }
 
 /// Keeps a line of the talk and gives its number, by which Undo takes it back.

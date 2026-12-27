@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
-use talaria_core::AppError;
+use talaria_core::{AppError, ComingUp, Figure, FreshRow, HomeContribution, ItemRef};
 
 use crate::dates::{Date, WEEKDAYS};
 use crate::folders::{self, Folder};
@@ -25,10 +25,13 @@ const FOUND: usize = 100;
 const PAGE: usize = 50;
 const WEEK: i64 = 7 * 24 * 60 * 60;
 /// How long a code is given.
-const CODE_GOOD: i64 = 30 * 60;
-/// How long a parcel's password is, while the parcel is not there.
-const PARCEL_GOOD: i64 = 2 * 24 * 60 * 60;
-const CODES: &str = "accounts/codes";
+pub(crate) use crate::views::{CODE_GOOD, PARCEL_GOOD};
+/// Days after which news, and warnings of a sign-in or of credit, no longer need the user.
+const NEWS: i64 = 7;
+/// Days after which a person or a task that named no day no longer does.
+const UNDATED: i64 = 21;
+/// Days past its day after which a bill is no longer chased.
+const OWED: i64 = 45;
 
 #[derive(Debug, Clone)]
 struct Thing {
@@ -259,16 +262,44 @@ impl<'a> Shelf<'a> {
         self.ignored.contains(&company)
     }
 
-    /// What a record still asks of the user. Money stays owed after its day; the rest is over.
+    /// What a record still asks of the user. Money of a bill stays owed after its day; the rest
+    /// passes.
     fn open_need<'r>(&self, record: &'r Record) -> Option<&'r Need> {
         let need = record.need.as_ref()?;
-        let passed = need.why != "money"
-            && need
-                .by
-                .as_deref()
-                .is_some_and(|by| by.get(..10).unwrap_or(by) < self.today.as_str());
-        (!record.done && !record.dropped && !record.trashed && !passed && !self.is_ignored(record))
-            .then_some(need)
+        (!record.done
+            && !record.dropped
+            && !record.trashed
+            && !self.passed(record, need)
+            && !self.is_ignored(record))
+        .then_some(need)
+    }
+
+    /// Whether the time of a need is over.
+    fn passed(&self, record: &Record, need: &Need) -> bool {
+        let Some(today) = Date::parse(&self.today).map(Date::days) else {
+            return false;
+        };
+        let by = need.by.as_deref().and_then(Date::parse).map(Date::days);
+        let age = Date::parse(&self.run.local(record.at)).map_or(0, |d| today - d.days());
+        let section = record.section.as_deref();
+        let said = format!("{} {}", record.headline, need.say).to_lowercase();
+        let failed = ["fail", "declin"].iter().any(|w| said.contains(w));
+        let signin = section == Some("accounts/signins");
+        // A bill or a payment that failed; other money is a warning.
+        let bill = need.why == "money"
+            && !signin
+            && (section == Some("banking/to-pay") || by.is_some() || failed);
+        if bill {
+            return by.is_some_and(|by| today - by > OWED);
+        }
+        if by.is_some_and(|by| by < today) {
+            return true;
+        }
+        match need.why.as_str() {
+            _ if signin => age > NEWS,
+            "news" | "money" => age > NEWS,
+            _ => by.is_none() && age > UNDATED,
+        }
     }
 
     fn need(&self, unit: &Unit) -> Option<&Need> {
@@ -337,7 +368,7 @@ impl<'a> Shelf<'a> {
             .filter(|r| {
                 // A parcel on its way carries the password its delivery asks for.
                 let good = match section.as_deref() {
-                    Some(CODES) => CODE_GOOD,
+                    Some(s) if folders::holds_codes(&self.folders, s) => CODE_GOOD,
                     Some("shopping/arriving") if r.state != "delivered" => PARCEL_GOOD,
                     _ => return false,
                 };
@@ -636,6 +667,8 @@ pub(crate) fn overview(run: &Run) -> Result<MailOverview, AppError> {
     Ok(MailOverview {
         mailbox: views::mailbox(run)?,
         sorting: MailSorted {
+            not_started: not_started(run, &shelf.address)?,
+            turned_off: turned_off(run, &shelf.address)?,
             on: shelf.sorted,
             left: shelf.left(),
         },
@@ -643,6 +676,68 @@ pub(crate) fn overview(run: &Run) -> Result<MailOverview, AppError> {
         folders,
         reading: reading(run)?,
     })
+}
+
+fn not_started(run: &Run, address: &str) -> Result<bool, AppError> {
+    run.db(|db| Ok(record::flag(db, address, read::STARTED)?.is_none()))
+}
+
+/// What Home shows while sorting is on: what needs the user, and what is coming.
+pub(crate) fn home(run: &Run) -> Result<Option<HomeContribution>, AppError> {
+    let shelf = Shelf::load(run)?;
+    if !shelf.sorted {
+        return Ok(None);
+    }
+    let units = shelf.units(true);
+    let mut needs: Vec<&Unit> = units.iter().filter(|u| shelf.need(u).is_some()).collect();
+    needs.sort_by_key(|u| Reverse(u.at));
+    let newest: Vec<MailItem> = needs.iter().take(3).map(|u| shelf.item(u)).collect();
+    let names: Vec<&str> = newest.iter().map(|i| i.who.as_str()).collect();
+    let detail = match needs.len() {
+        0 => "Nothing needs you.".into(),
+        n if n > 3 => format!("From {} and {} more", names.join(", "), n - 3),
+        _ => format!("From {}", names.join(", ")),
+    };
+    let today = Date::parse(&shelf.today).map_or(0, Date::days);
+    let mut coming: Vec<ComingUp> = needs
+        .iter()
+        .filter_map(|u| {
+            let date = Date::parse(shelf.need(u)?.by.as_deref()?)?;
+            (0..=14).contains(&(date.days() - today)).then(|| ComingUp {
+                date: date.iso(),
+                title: shelf.item(u).headline,
+                item: Some(ItemRef::new("mail", u.id())),
+            })
+        })
+        .collect();
+    coming.sort_by(|a, b| a.date.cmp(&b.date));
+    Ok(Some(HomeContribution {
+        figures: vec![Figure {
+            value: needs.len().to_string(),
+            unit: "need you".into(),
+            detail: Some(detail),
+            bar: None,
+            link: None,
+        }],
+        fresh: Some((
+            "Needs you".into(),
+            newest
+                .iter()
+                .map(|i| FreshRow {
+                    item: ItemRef::new("mail", i.id.as_str()),
+                    title: i.who.clone(),
+                    subtitle: i.headline.clone(),
+                    when: i.at.clone(),
+                })
+                .collect(),
+        )),
+        coming_up: coming,
+        ..HomeContribution::default()
+    }))
+}
+
+fn turned_off(run: &Run, address: &str) -> Result<bool, AppError> {
+    run.db(|db| Ok(record::flag(db, address, "sorting")?.as_deref() == Some("off")))
 }
 
 /// Whether AI reads now.
@@ -834,6 +929,8 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
         .collect();
     let unsure_count = count(unsure.len());
     Ok(MailSorting {
+        not_started: not_started(run, &shelf.address)?,
+        turned_off: turned_off(run, &shelf.address)?,
         on,
         left: shelf.left(),
         folders,
@@ -926,6 +1023,10 @@ pub(crate) fn beside(
         asking: talk::asking(run, thread)?,
         offer_ignore: r.offer.clone().filter(|_| !ignored),
         kept_from_ai: kept,
+        unreadable: run.db(|db| {
+            let key = format!("unreadable:{thread}");
+            Ok(record::flag(db, &shelf.address, &key)?.is_some())
+        })?,
         application: r.application.clone(),
         questions: if kept {
             Vec::new()

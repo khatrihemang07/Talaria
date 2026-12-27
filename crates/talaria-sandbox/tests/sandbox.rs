@@ -156,10 +156,11 @@ fn home_shows_the_approved_sample_day() {
         waiting(&home, "money").unwrap()["subtitle"],
         "Kestrel Coffee, 6.40"
     );
-    assert_eq!(figure(&home, "mail")["value"], "26");
+    assert_eq!(figure(&home, "mail")["value"], "12");
+    assert_eq!(figure(&home, "mail")["unit"], "need you");
     assert_eq!(
         figure(&home, "mail")["detail"],
-        "From Inkwell, Priya Raman, Saffron Tree Cards and 23 more"
+        "From Priya Raman, Saffron Tree Cards, Swiftparcel and 9 more"
     );
     assert_eq!(figure(&home, "apply")["value"], "7");
     assert_eq!(figure(&home, "apply")["unit"], "applied this week");
@@ -171,10 +172,15 @@ fn home_shows_the_approved_sample_day() {
         each(&money["bar"]["segments"], "display"),
         ["820.00", "236.20", "134.40", "94.00"]
     );
-    assert_eq!(home["fresh"][0]["heading"], "New mail");
+    assert_eq!(home["fresh"][0]["heading"], "Needs you");
     assert_eq!(
         each(&home["fresh"][0]["rows"], "title"),
-        ["Inkwell", "Priya Raman, Daniel Okoro", "Saffron Tree Cards"]
+        ["Priya Raman", "Saffron Tree Cards", "Swiftparcel"]
+    );
+    let coming = home["comingUp"].to_string();
+    assert!(
+        coming.contains("Pay ₹18,240 by 5 January"),
+        "a need of the next 14 days: {coming}"
     );
     assert_eq!(
         each(&home["activity"], "at"),

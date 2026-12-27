@@ -162,6 +162,13 @@ pub(crate) fn arrived(message: &Value, fetch: &Fetch) -> Result<Option<Arrived>,
     }))
 }
 
+/// Whether a message was sent to many: `List-Unsubscribe` or a bulk `Precedence`.
+pub(crate) fn sent_to_many(message: &Value) -> bool {
+    let line = |name| compose::one_line(header(&message["payload"], name));
+    !line("List-Unsubscribe").is_empty()
+        || ["bulk", "list", "junk"].contains(&line("Precedence").to_ascii_lowercase().as_str())
+}
+
 /// One message as held; `None` for a draft, spam or what is in the trash.
 pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, Fault> {
     let labels: Vec<String> = message["labelIds"]
@@ -241,9 +248,7 @@ pub(crate) fn letter(message: &Value, fetch: &Fetch) -> Result<Option<Letter>, F
             ours,
             references: line("References"),
             files: reading.files,
-            bulk: !line("List-Unsubscribe").is_empty()
-                || ["bulk", "list", "junk"]
-                    .contains(&line("Precedence").to_ascii_lowercase().as_str()),
+            bulk: sent_to_many(message),
         },
         body: Body {
             text,

@@ -347,6 +347,11 @@ pub(crate) fn remove(db: &Connection, address: &str, id: &str) -> rusqlite::Resu
     Ok(())
 }
 
+/// Whether a place is marked as the one that holds codes. Its safeguards go by the mark.
+pub(crate) fn holds_codes(folders: &[Folder], id: &str) -> bool {
+    folders.iter().any(|f| f.id == id && f.form == "code")
+}
+
 /// Whether a folder has sections, so that mail cannot lie in it directly.
 pub(crate) fn has_sections(folders: &[Folder], id: &str) -> bool {
     folders.iter().any(|f| f.parent == id && f.merged.is_none())

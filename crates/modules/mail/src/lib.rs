@@ -98,6 +98,8 @@ impl Mail {
         let Some(address) = run.known_address() else {
             return Err(AppError::validation("No Google account is connected."));
         };
+        // Records outlive the connection; a code in one does not.
+        run.db(|db| record::drop_codes(db, None, |_, _, _| false))?;
         run.stop();
         run.service.sign_out();
         run::erase(run.ctx.data_dir(), true)?;

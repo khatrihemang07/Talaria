@@ -16,6 +16,7 @@ use crate::{actions, read, record};
 const NAME: usize = 40;
 const ABOUT: usize = 200;
 const MOST: usize = 100;
+const CODES_STAY: &str = "The codes section stays where it is. It can be renamed and hidden.";
 
 /// Why a change to folders was refused, or that the database failed.
 enum No {
@@ -136,6 +137,7 @@ fn slug(name: &str) -> String {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One refusal after another.
 pub(crate) fn save(run: &Run, input: MailFolderSaveInput) -> Result<Change, AppError> {
     let name = input.name.trim().to_string();
     let about = input.about.trim().to_string();
@@ -167,6 +169,18 @@ pub(crate) fn save(run: &Run, input: MailFolderSaveInput) -> Result<Change, AppE
         });
         if taken {
             return Err(No::Refused("Another one there has that name."));
+        }
+        // The mark of the codes section can neither be given nor taken.
+        let marked = input
+            .id
+            .as_ref()
+            .is_some_and(|id| folders::holds_codes(&all, id));
+        if input
+            .form
+            .as_deref()
+            .is_some_and(|f| (f == "code") != marked)
+        {
+            return Err(No::Refused(CODES_STAY));
         }
         let (folder, title) = if let Some(id) = &input.id {
             let mut folder = live(&all, id)?;
@@ -252,6 +266,13 @@ pub(crate) fn merge(run: &Run, input: MailFolderMergeInput) -> Result<Change, Ap
             .filter(|f| f.parent == from.id && f.merged.is_none())
             .cloned()
             .collect();
+        if [&from, &into]
+            .into_iter()
+            .chain(&sections)
+            .any(|f| f.form == "code")
+        {
+            return Err(No::Refused(CODES_STAY));
+        }
         if folders::has_sections(&all, &into.id) {
             if sections.is_empty() {
                 return Err(No::Refused("Choose one of its sections."));
@@ -287,6 +308,9 @@ pub(crate) fn order(run: &Run, input: MailFolderOrderInput) -> Result<Change, Ap
     change(run, |db, address, steps| {
         let all = folders::all(db, address)?;
         let mut folder = live(&all, &input.id)?;
+        if folder.form == "code" {
+            return Err(No::Refused(CODES_STAY));
+        }
         let parent = input.parent.clone().unwrap_or_default();
         if !parent.is_empty() {
             let holds = live(&all, &parent)?;
@@ -351,6 +375,9 @@ pub(crate) fn remove(run: &Run, input: MailFolderRemoveInput) -> Result<Change, 
             .find(|f| f.id == input.id)
             .cloned()
             .ok_or(No::Refused("There is no such folder."))?;
+        if folder.form == "code" {
+            return Err(No::Refused(CODES_STAY));
+        }
         if folder.merged.is_none() {
             let used = record::all(db, address)?
                 .iter()
@@ -461,9 +488,23 @@ pub(crate) fn sorting_off(run: &Run) -> Result<Change, AppError> {
                 key: "sorting".into(),
                 before: record::flag(db, address, "sorting")?,
             });
-            record::set_flag(db, address, "sorting", None)?;
+            record::set_flag(db, address, "sorting", Some("off"))?;
         }
         Ok(done("Sorting turned off", ""))
+    })
+}
+
+/// Lets AI start reading: nothing is sent to it before.
+pub(crate) fn sorting_start(run: &Run) -> Result<Change, AppError> {
+    change(run, |db, address, steps| {
+        if record::flag(db, address, read::STARTED)?.is_none() {
+            steps.push(Step::Flag {
+                key: read::STARTED.into(),
+                before: None,
+            });
+            record::set_flag(db, address, read::STARTED, Some("yes"))?;
+        }
+        Ok(done("Started reading mail", ""))
     })
 }
 
@@ -486,6 +527,8 @@ pub(crate) fn read_again(run: &Run, only: Option<&str>) -> Result<Change, AppErr
                 });
                 r.version = 0;
                 record::put(db, address, &r)?;
+                // Asked for by the user: it may be sent again.
+                record::set_flag(db, address, &format!("sent:{}", r.thread), None)?;
             }
         }
         let detail = choice.as_ref().map_or("", |c| c.about.as_str());

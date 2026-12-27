@@ -94,6 +94,8 @@ pub(crate) fn place_all(run: &Run) -> Result<(), AppError> {
                 )?;
             }
         }
+        // Reading was let start long ago.
+        record::set_flag(db, &address, crate::read::STARTED, Some("yes"))?;
         // One sender the user keeps from AI.
         crate::undo::quiet(db, &address, "frontdesk@willowclinic.example", true)
     })?;

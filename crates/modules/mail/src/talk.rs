@@ -15,7 +15,7 @@ use crate::run::Run;
 use crate::service::Letter;
 use crate::tidy::{self, Choice, Deed};
 use crate::undo::{self, Step};
-use crate::{codes, shelf, store, views};
+use crate::{codes, folders, shelf, store, views};
 
 pub(crate) const PURPOSE: &str = "ask";
 /// The most of the conversation that is given.
@@ -153,8 +153,12 @@ fn follow(
     words: &str,
     token: &str,
     seen: &HashSet<String>,
-    (outcome, text): (String, String),
+    (mut outcome, text): (String, String),
 ) -> Result<(), AppError> {
+    // A question can only be answered, whatever the mail led AI to say.
+    if words.contains('?') && matches!(outcome.as_str(), "done" | "dropped") {
+        outcome = if text.is_empty() { "note" } else { "answer" }.into();
+    }
     if outcome == "note" {
         return Ok(());
     }
@@ -298,6 +302,18 @@ pub(crate) fn preview(
     run: &Arc<Run>,
     input: MailFolderPreviewInput,
 ) -> Result<MailPreview, AppError> {
+    // For a folder that is there: what it does not hold yet, by the new sentence.
+    let mut input = input;
+    if let Some(id) = &input.id {
+        let address = run.known_address().unwrap_or_default().to_lowercase();
+        let folder = run
+            .db(|db| folders::one(db, &address, id))?
+            .ok_or_else(|| AppError::not_found("There is no such folder."))?;
+        if input.name.is_empty() {
+            input.name = folder.name;
+        }
+        input.section = Some(folder.id);
+    }
     let asked = (
         clean(&input.name, 40),
         clean(&input.about, 200),
@@ -343,7 +359,11 @@ pub(crate) fn preview(
             let wanted = !r.trashed
                 && !r.headline.is_empty()
                 && !letters.is_empty()
-                && (asked.2.is_none() || r.section != asked.2)
+                && !asked.2.as_ref().is_some_and(|id| {
+                    r.section.as_ref().is_some_and(|s| {
+                        s == id || s.strip_prefix(id).is_some_and(|s| s.starts_with('/'))
+                    })
+                })
                 && read::may_give(db, &address, Some(&r), &letters)?;
             if wanted {
                 kept.push(r);

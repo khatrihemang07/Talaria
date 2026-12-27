@@ -593,11 +593,20 @@ fn not_sent(
         .collect())
 }
 
+/// How long a code is given.
+pub(crate) const CODE_GOOD: i64 = 30 * 60;
+/// How long a parcel's password is, while the parcel is not there.
+pub(crate) const PARCEL_GOOD: i64 = 2 * 24 * 60 * 60;
+
 pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
     let Some(me) = run.known_address() else {
         return Ok(HomeContribution::default());
     };
     let threads = conversations(run)?;
+    if let Some(mut sorted) = shelf::home(run)? {
+        sorted.waiting = not_sent(run, &threads)?;
+        return Ok(sorted);
+    }
     let unread: Vec<_> = threads.iter().filter(|(_, l)| unread_in_inbox(l)).collect();
     // One name for each: who wrote last.
     let names: Vec<_> = unread

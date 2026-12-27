@@ -437,6 +437,14 @@ impl Service for Google {
         Ok((ids, answer["nextPageToken"].as_str().map(Into::into)))
     }
 
+    fn bulk(&self, id: &str) -> Result<Option<bool>, Fault> {
+        let path = format!(
+            "messages/{}?format=metadata&metadataHeaders=List-Unsubscribe&metadataHeaders=Precedence",
+            percent(id)
+        );
+        Ok(found(self.0.get(&path))?.map(|message| gmail::sent_to_many(&message)))
+    }
+
     fn thread(&self, id: &str) -> Result<Option<Vec<Letter>>, Fault> {
         let path = format!("threads/{}?format=full", percent(id));
         let Some(answer) = found(self.0.get(&path))? else {

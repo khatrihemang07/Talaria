@@ -217,8 +217,9 @@ fn keep(
     let at = read.at.div_euclid(1000);
     folders::start(db, address)?;
     let old = blank(db, address, thread)?;
-    // Of an older state than the one already read.
-    if !old.mail.is_empty() && at < old.at {
+    // Of an older state than the one already read. When that mail is gone from Gmail, this is
+    // the newest state there is.
+    if at < old.at && letters.iter().any(|l| l.id == old.mail) {
         return Ok(true);
     }
     let folders = folders::all(db, address)?;
@@ -292,22 +293,17 @@ fn keep(
         new.section = Some(next);
     }
     record::put(db, address, &new)?;
-    // What is over asks for nothing that was asked before.
-    if let Some(thing) = &new.thing
-        && [
-            "paid",
-            "delivered",
-            "refunded",
-            "rejected",
-            "closed",
-            "cancelled",
-        ]
-        .contains(&new.state.as_str())
-    {
+    // It was read, so it is not one that could not be.
+    record::set_flag(db, address, &format!("unreadable:{thread}"), None)?;
+    // What is over asks for nothing that was asked before, whichever of the two was read first.
+    if let Some(thing) = &new.thing {
         db.execute(
-            "UPDATE record SET need = NULL
-             WHERE address = ?1 AND thing = ?2 AND thread != ?3 AND at <= ?4",
-            params![address, thing, new.thread, new.at],
+            "UPDATE record SET need = NULL, questions = '[]'
+             WHERE address = ?1 AND thing = ?2 AND need IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM record AS over WHERE over.address = ?1 AND over.thing = ?2
+                 AND over.thread != record.thread AND over.at >= record.at AND over.state IN
+                 ('paid', 'delivered', 'refunded', 'rejected', 'closed', 'cancelled'))",
+            params![address, thing],
         )?;
     }
     if let Some(thing) = &new.thing {

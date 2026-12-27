@@ -327,6 +327,33 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
     Ok(())
 }
 
+/// Fetches the headers of one mail that is held without knowing whether it was sent to many,
+/// at loading's pace and apart from it.
+pub(crate) fn headers_step(run: &Arc<Run>) -> Duration {
+    let tick = Duration::from_secs(1).min(run.setup.pace.retry);
+    let later = run.setup.pace.retry.saturating_mul(30);
+    if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
+        return tick;
+    }
+    let Ok(Some(id)) = run.db(|db| Ok(store::unmarked(db)?.into_iter().next())) else {
+        return tick;
+    };
+    let wait = run.service.room();
+    if !wait.is_zero() {
+        return wait;
+    }
+    match run.service.bulk(&id) {
+        Ok(bulk) => {
+            let kept = run.db(|db| store::mark_bulk(db, &id, bulk.unwrap_or(false)));
+            if kept.is_err() {
+                return later;
+            }
+            Duration::from_millis(1)
+        }
+        Err(_) => later,
+    }
+}
+
 /// A full load found no trace of these, though they are not old: trashed or deleted in Gmail.
 fn gone(run: &Run, seen: &BTreeSet<String>) -> Result<(), AppError> {
     let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {

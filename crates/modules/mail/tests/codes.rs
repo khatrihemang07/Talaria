@@ -204,6 +204,7 @@ fn world(messages: Vec<Message>) -> World {
     world.call("ai_connection_save", json!({ "draft": draft }));
     world.connect();
     world.ready();
+    world.act("sorting_start", Value::Null);
     world
 }
 

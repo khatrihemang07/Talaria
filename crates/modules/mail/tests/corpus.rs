@@ -334,6 +334,7 @@ fn world(mails: &[Mail]) -> World {
     world.call("ai_connection_save", json!({ "draft": draft }));
     world.connect();
     world.ready();
+    world.act("sorting_start", Value::Null);
     until(|| (world.query("overview", Value::Null)["sorting"]["left"] == 0).then_some(()));
     world.act("sorting_on", Value::Null);
     world

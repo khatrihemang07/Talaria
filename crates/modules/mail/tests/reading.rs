@@ -93,7 +93,9 @@ fn read(messages: Vec<Message>, script: Script) -> World {
     connect_ai(&world);
     world.connect();
     world.ready();
+    world.act("sorting_start", Value::Null);
     world.act("sorting_on", Value::Null);
+    world.act("sorting_start", Value::Null);
     world
 }
 
@@ -147,6 +149,7 @@ fn a_conversation_is_given_as_the_contract_says_and_placed() {
     connect_ai(&world);
     world.connect();
     world.ready();
+    world.act("sorting_start", Value::Null);
     world.act("sorting_on", Value::Null);
     settled(&world);
     let request = asked(&world).remove(0);
@@ -293,9 +296,9 @@ fn an_answer_that_is_not_for_the_mails_asked_is_tried_in_halves_then_given_up() 
         ];
         let world = read(messages, bad(how));
         settled(&world);
-        // Both, then each alone three times.
+        // Both, then each alone: no mail a fourth time.
         let sizes: Vec<usize> = asked(&world).iter().map(|r| blocks(r).len()).collect();
-        assert_eq!(sizes.len(), 7, "{how}: {sizes:?}");
+        assert_eq!(sizes.len(), 5, "{how}: {sizes:?}");
         assert_eq!(sizes[0], 2, "{how}");
         assert!(sizes[1..].iter().all(|&s| s == 1), "{how}: {sizes:?}");
         let shown = record(&world, "t1");
@@ -319,6 +322,7 @@ fn no_more_than_eight_mails_and_twenty_thousand_characters_go_at_once() {
     *world.ai.script.lock().unwrap() = Some(say_of(Vec::new()));
     connect_ai(&world);
     world.act("sorting_on", Value::Null);
+    world.act("sorting_start", Value::Null);
     settled(&world);
     let sizes: Vec<usize> = asked(&world).iter().map(|r| blocks(r).len()).collect();
     // Newest first: eight short; one short and seven of 2,800 characters; the last two.
@@ -421,6 +425,7 @@ fn a_quiet_sender_is_placed_by_rules_only() {
     ]);
     *world.ai.script.lock().unwrap() = Some(say_of(Vec::new()));
     world.act("sorting_on", Value::Null);
+    world.act("sorting_start", Value::Null);
     world.act(
         "keep_from_ai",
         json!({"address": "alerts@copperleaf.example", "on": true}),
@@ -456,6 +461,7 @@ fn it_waits_while_ai_is_off_or_failing_and_goes_on() {
         }
     }));
     world.act("sorting_on", Value::Null);
+    world.act("sorting_start", Value::Null);
     // No connection: nothing is asked and nothing is given up.
     thread::sleep(Duration::from_millis(200));
     assert_eq!(left(&world), 2);
@@ -758,7 +764,7 @@ fn a_question_is_answered_from_the_conversation_and_the_talk() {
         said(&world)[1],
         json!({"who": "talaria", "text": "Bring <b>gloves</b>."})
     );
-    assert_eq!(asking(&world)["state"], "idle");
+    until(|| (asking(&world)["state"] == "idle").then_some(()));
     let request = asked(&world).pop().unwrap();
     assert_eq!(request.purpose, "ask");
     assert_eq!(request.access, AiAccess::Answer);
@@ -1037,6 +1043,7 @@ fn during_the_first_load_only_full_requests_go() {
     connect_ai(&world);
     world.connect();
     world.ready();
+    world.act("sorting_start", Value::Null);
     settled(&world);
     let sizes: Vec<usize> = asked(&world).iter().map(|r| blocks(r).len()).collect();
     assert_eq!(sizes, [8, 4]);

@@ -50,6 +50,7 @@ fn read(messages: Vec<Message>, said: Value) -> World {
     world.connect();
     world.ready();
     world.act("sorting_on", Value::Null);
+    world.act("sorting_start", Value::Null);
     settled(&world);
     world
 }

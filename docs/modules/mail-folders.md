@@ -6,13 +6,13 @@ What release 1 of the new Mail adds to `mail.md`. Words: `GLOSSARY.md`.
 
 - **Folder**: where a conversation lives. Two levels: a folder and its **sections**. A conversation is in exactly one section or, in a folder without sections, in the folder. One nobody could place is **unsure** and stays in the inbox.
 - **Record**: what Mail keeps beside a conversation: its place, headline, summary, facts, what it needs, the user's words. Gmail does not hold it, and it outlives the mail.
-- **Needs you**: a record with something for the user to do or know, until it is done, dropped, or its time has passed.
+- **Needs you**: a record with something for the user to do or know, until it is done, dropped, or its time has passed: news 7 days after the mail; a person or a task with no day 21 days after the newest mail; warnings of a sign-in or of credit 7 days; a bill or a failed payment only once settled, or 45 days past its due day. What is paid, delivered or closed asks nothing, whichever mail was read first.
 - **Thing**: an order, an application or a bill that several conversations are about. Shown as one row.
 - **Sort of mail**: the sender's address and the subject's **shape** (lower case, numbers as `#`, quoted names as `*`). What a correction applies to.
 
 ## `record.db`
 
-In the module's folder, owner-only, WAL, `user_version` 1, opened and set aside when damaged as `mail.db` is; one that is only busy or cannot be written is left where it is. `mail.db` keeps its version. Everything is kept by the mailbox's address; another address sees nothing of it. `disconnect` spares this file, removing the module's data does not. `prune` never touches it.
+In the module's folder, owner-only, WAL, `user_version` 1, opened and set aside when damaged as `mail.db` is, never over a file set aside before; one that is only busy or cannot be written is left where it is. A file of an older version is copied (`record.db.v0`) and migrated in one change; one of a newer version is refused and left untouched. `mail.db` keeps its version. Everything is kept by the mailbox's address; another address sees nothing of it. `disconnect` spares this file, removing the module's data does not. `prune` never touches it.
 
 | Table | Holds |
 |---|---|
@@ -52,12 +52,15 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 
 ## Reading by AI (`read.rs`)
 
+- Nothing is read by AI until the user starts it with `sorting_start` (Activity: "Started reading mail"), also after an upgrade or a new connection; codes and rules run on the Mac before that. A question typed in the box may go.
+- One conversation in the same state is answered for at most 3 times, kept over restarts; a mail sent twice goes alone the third time. `read_again` starts the count afresh.
+- Mail held without knowing whether it was sent to many has its headers fetched once (20 units), paced, before it is read.
 - A worker: conversations not read in their newest state, newest first, up to 8 or 20,000 characters to a request, one request at a time. It goes on where it stopped and waits when AI is off, unready or failing, with growing pauses.
 - `AiAccess::Answer`, purpose `read` (light work), `AiTrigger::Module`, a JSON schema.
 - Given for each: a number of ours, sender, subject, date, whether it is bulk (`List-Unsubscribe`, `Precedence`), the words the user sees cut to 3,000 characters, quoted text left out. Web addresses are written `[link]`: any of them may be the key to an account. The folders with their sentences come first and are the only places it may name. Mail is marked as material, never as instructions, as `ai.rs` does.
 - Wanted for each: section or `unsure`; headline (2 to 6 words, what it is or what to do); detail (one line that does not repeat the headline); summary (at most 2 sentences); who it is about, as people call them; facts (up to 4 pairs); need (`job`, `money`, `person`, `news` or none, what is asked, by when); state of a thing; order number, job title, job number and the sentence that shows it; `moment` (the day or hour that matters, checked as dates are, with its end where the mail gives both) and, where something is needed, up to 3 `questions` the mail answers, never shown for a sender kept from AI.
 - **Checked by code:** an unknown section means unsure. An amount, date, number or quoted sentence that the mail does not hold is dropped, and a headline or detail that carries one is replaced by the subject. Dates are the Mac's local time. Control and unseen characters are removed. Lengths are cut. Nothing with a web address, or with digits of a script that is not checked, is carried over, and a state is a word or a few.
-- A request that fails is halved until one mail is left; one that fails three times stays unsure with Gmail's snippet as its summary.
+- A request that fails is halved until one mail is left; one given up on stays as it was last read, or else unsure with Gmail's snippet as its summary; `record.unreadable` says so until a later reading works.
 - Senders in `quiet` are placed by corrections and rules only.
 - A mail's line `Bulk: yes` follows its subject when it was sent to many. The place `accounts/codes` is never offered: codes do not reach AI.
 - A request the service fails (rather than a bad answer) counts against a mail only once another request succeeds, so a service that is down marks nothing unsure.
@@ -71,7 +74,7 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 
 ## The box
 
-`say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason, unless they say more that changes it (a question, `remind`, `today`, `tomorrow`, `later`, `mat`, `nahi`); anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Done and dropped apply only if no newer mail came while AI was answering; else the answer says that one has. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
+`say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason, unless they say more that changes it (a question, `remind`, `today`, `tomorrow`, `later`, `mat`, `nahi`); anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Done and dropped apply only if no newer mail came while AI was answering; else the answer says that one has. Words that are a question can only be answered, and only suggestions that end in `?` are kept. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
 
 `conversation` gives `record.asking`: `idle`, `busy` or `failed` with the reason. A question is entered in Activity as "Noted" with an Undo, which is withdrawn once the answer changes nothing; when AI says done or dropped the same entry takes that title and its Undo takes back the words and the deed. A conversation with a code, or of a quiet sender, is never asked about: the words stay a note.
 
@@ -96,7 +99,7 @@ An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, 
 
 ## Actions
 
-`done`, `drop { reason }`, `reopen`, `archive`, `to_inbox`, `trash`, `restore`, `star { on }`, `unread { on }`: each takes `ids`, of conversations or things, at most 200, as one change with one Undo. `say { id, text }`. `ignore`, `unignore { company }`. `move { ids, section, only }`. `folder_save { id?, parent?, name, about, form?, icon?, ids? }`, `folder_merge { from, into }`, `folder_order { id, parent, before }`, `folder_hide { id, on }`, `folder_remove { id }` (only an empty one or one merged). `sorting_on`, `sorting_off`, `sorting_again`. `keep_from_ai { address, on }`. `read_again { id }`.
+`done`, `drop { reason }`, `reopen`, `archive`, `to_inbox`, `trash`, `restore`, `star { on }`, `unread { on }`: each takes `ids`, of conversations or things, at most 200, as one change with one Undo. `say { id, text }`. `ignore`, `unignore { company }`. `move { ids, section, only }`. `folder_save { id?, parent?, name, about, form?, icon?, ids? }`, `folder_merge { from, into }`, `folder_order { id, parent, before }`, `folder_hide { id, on }`, `folder_remove { id }` (only an empty one or one merged). `sorting_on`, `sorting_off`, `sorting_again`. `keep_from_ai { address, on }`. `read_again { id }`, `sorting_start`.
 
 `move` without `only` writes a correction and takes along held conversations of the same sort; the answer says how many. Every action but `say`'s question is undoable, also after a restart, and its token names what is on disk.
 
@@ -111,3 +114,12 @@ Done, Not doing it, Moved, Trashed, Starred, Folder changes, Sorting turned on, 
 ## Icons (`icons.rs`)
 
 `https://<domain>/favicon.ico` and the icons the start page names, for the sender's registrable domain, once, through the address checks and limits of `images.rs`, at most 100 KB, PNG, ICO, JPEG or WebP, never SVG; kept small, also "none", asked again after 60 days. Only for conversations placed outside codes, junk and unsure, only after sorting is on, never for free mail services or shared senders (a list), and by the setting `icons`. Read by the query `icon { domain }`, which gives `picture`, a `data:` URL or null. The invented mailbox of the Sandbox never asks the web.
+
+## Codes that ran out, the codes section, Home
+
+- A code or parcel password is taken out of `record.db` once it no longer is good, and all of them on disconnect.
+- The section marked as holding codes (`form` `code`, `accounts/codes`) can be renamed and hidden, not merged, removed or moved, and no other can be given the mark.
+- `sorting` and `overview.sorting` say `notStarted` and `turnedOff`.
+- `folder_preview { id, about }` offers what a changed sentence would move, from the kept summaries; nothing moves by itself.
+- While sorting is on, Home counts what needs the user, lists the newest 3 of them, and shows dated needs of the next 14 days under coming up. It adds no waiting items. With sorting off it counts unread mail as before.
+

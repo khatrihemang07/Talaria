@@ -145,6 +145,27 @@ pub(crate) fn heads(db: &Connection) -> rusqlite::Result<Vec<Letter>> {
     )
 }
 
+/// Mails held since before it was kept whether each was sent to many.
+pub(crate) fn unmarked(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare(
+        "SELECT id FROM mail WHERE head NOT LIKE '%\"bulk\":%' AND id NOT LIKE 'local-%'
+         ORDER BY at DESC",
+    )?;
+    let found = statement.query_map([], |r| r.get(0))?;
+    found.collect()
+}
+
+pub(crate) fn mark_bulk(db: &Connection, id: &str, bulk: bool) -> rusqlite::Result<()> {
+    if let Some(mut mail) = one(db, id)? {
+        mail.head.bulk = bulk;
+        db.execute(
+            "UPDATE mail SET head = ?2 WHERE id = ?1",
+            params![id, text(&mail.head)],
+        )?;
+    }
+    Ok(())
+}
+
 /// Keeps a mail, under the number of the load that brought it.
 pub(crate) fn put(db: &Connection, letter: &Letter, load: i64) -> rusqlite::Result<()> {
     db.execute(

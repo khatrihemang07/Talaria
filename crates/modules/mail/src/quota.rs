@@ -13,6 +13,10 @@ pub(crate) const CONVERSATION: u32 = 120;
 
 /// What a request costs, by Google's list; the path is what follows `users/me/`.
 pub(crate) fn cost(path: &str, posts: bool) -> u32 {
+    // Headers alone.
+    if path.starts_with("messages/") && path.contains("format=metadata") {
+        return 20;
+    }
     let path = path.split('?').next().unwrap_or_default();
     match path {
         "history" => 2,

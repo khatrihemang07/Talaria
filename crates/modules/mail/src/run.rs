@@ -120,7 +120,7 @@ pub(crate) fn unreadable(e: rusqlite::Error) -> AppError {
 impl Run {
     pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
         let (db, damaged) = store::open(ctx.data_dir()).map_err(unreadable)?;
-        let records_damaged = record::attach(&db, ctx.data_dir()).map_err(unreadable)?;
+        let records_damaged = record::attach(&db, ctx.data_dir())?;
         // What was being sent when Talaria quit is looked for before it is sent again.
         db.execute(
             "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
@@ -188,6 +188,7 @@ impl Run {
         self.spawn("images", crate::fetch::images_step)?;
         self.spawn("files", crate::fetch::files_step)?;
         self.spawn("reading", read::worker())?;
+        self.spawn("headers", crate::sync::headers_step)?;
         self.spawn("icons", icons::step)
     }
 

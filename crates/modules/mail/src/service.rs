@@ -162,6 +162,8 @@ pub(crate) trait Service: Send + Sync {
     }
     /// A page of the conversations of the last 30 days, and the next page.
     fn list(&self, page: Option<&str>) -> Result<(Vec<String>, Option<String>), Fault>;
+    /// Whether a mail was sent to many, by its headers alone; `None` when there is none.
+    fn bulk(&self, id: &str) -> Result<Option<bool>, Fault>;
     /// A whole conversation, without drafts, spam and trash; `None` when there is none.
     fn thread(&self, id: &str) -> Result<Option<Vec<Letter>>, Fault>;
     /// `None` when the history that far back is gone.

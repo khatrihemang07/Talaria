@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use talaria_core::{
     AiAccess, AiAnswer, AiFate, AiRequest, AiTrigger, AppError, ErrorCode, SettingValue,
@@ -25,6 +25,8 @@ const INSTRUCTIONS: &str = include_str!("read_instructions.txt");
 /// Raised when the wording or the checks change.
 const VERSION: u32 = 2;
 pub(crate) const PURPOSE: &str = "read";
+/// The mark, kept by address, that the user let AI start reading.
+pub(crate) const STARTED: &str = "started";
 /// The most mails and characters of one request, and the most of one mail.
 const MAILS: usize = 8;
 const CHARACTERS: usize = 20_000;
@@ -94,6 +96,8 @@ struct Due {
     /// The newest mail Gmail has of it, and the newest somebody else sent.
     newest: String,
     theirs: String,
+    /// Who sent that one.
+    sender: String,
     at: i64,
 }
 
@@ -114,6 +118,7 @@ fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
             (read.get(&thread) != Some(&newest.id)).then(|| Due {
                 newest: newest.id.clone(),
                 theirs: theirs.id.clone(),
+                sender: theirs.head.from.address.clone(),
                 at: newest.at,
                 thread,
             })
@@ -121,22 +126,46 @@ fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
         .collect())
 }
 
-/// The key of the bill a mail speaks of: the one still open when it says that it was paid.
+/// How long after its bill a payment can have been made.
+const SETTLES: i64 = 45 * 24 * HOUR;
+
+/// The key of the bill a mail speaks of: the one still open when it says that it was paid, and
+/// for a bill the payment of it that was read before it.
 fn bill_key(
     db: &Connection,
     address: &str,
     thing: &ThingKey,
     state: &str,
+    at: i64,
 ) -> rusqlite::Result<Option<String>> {
-    if state != "paid" {
-        return Ok(Some(thing.key.clone()));
+    if state == "paid" {
+        let mut statement = db.prepare(
+            "SELECT key FROM thing WHERE address = ?1 AND kind = 'bill' AND state != 'paid'
+             AND substr(key, 1, length(?2) + 1) = ?2 || ':' AND EXISTS (
+                 SELECT 1 FROM record WHERE address = ?1 AND thing = thing.id AND at <= ?3)
+             ORDER BY rowid DESC LIMIT 1",
+        )?;
+        let mut rows =
+            statement.query_map(params![address, thing.key, at], |r| r.get::<_, String>(0))?;
+        return Ok(rows.next().transpose()?.or_else(|| Some(thing.key.clone())));
     }
-    let mut statement = db.prepare(
-        "SELECT key FROM thing WHERE address = ?1 AND kind = 'bill' AND state != 'paid'
-         AND substr(key, 1, length(?2) + 1) = ?2 || ':' ORDER BY rowid DESC LIMIT 1",
+    // A key without its month is a payment whose bill was not known.
+    let Some((bare, month)) = thing.key.rsplit_once(':') else {
+        return Ok(Some(thing.key.clone()));
+    };
+    let paid: i64 = db.query_row(
+        "SELECT COUNT(*) FROM thing JOIN record
+             ON record.address = thing.address AND record.thing = thing.id
+         WHERE thing.address = ?1 AND thing.kind = 'bill' AND thing.key = ?2
+         AND record.at >= ?3 AND record.at <= ?3 + ?4",
+        params![address, bare, at, SETTLES],
+        |r| r.get(0),
     )?;
-    let mut rows = statement.query_map([address, &thing.key], |r| r.get(0))?;
-    rows.next().transpose()
+    Ok(Some(if paid > 0 && month.contains('-') {
+        bare.into()
+    } else {
+        thing.key.clone()
+    }))
 }
 
 /// The key of the application a mail speaks of. Two at one company are kept apart by their number
@@ -196,12 +225,9 @@ fn on_the_mac(
         }
         // Codes and rules have nothing to say of it: not looked through again.
         let known = for_ai.contains(&key(&one));
-        let (letters, old, quiet) = run.db(|db| {
-            let letters = store::thread(db, &one.thread)?;
+        let (old, quiet) = run.db(|db| {
             let old = record::one(db, address, &one.thread)?;
-            let sender = place::theirs(&letters, address).map(|l| l.head.from.address.clone());
-            let quiet = record::quiet(db, address, &sender.unwrap_or_default())?;
-            Ok((letters, old, quiet))
+            Ok((old, record::quiet(db, address, &one.sender)?))
         })?;
         // The user's own answer to what was read asks for no reading.
         if let Some(mut old) = old.filter(|r| r.mail == one.theirs && one.theirs != one.newest) {
@@ -214,19 +240,21 @@ fn on_the_mac(
             changed = true;
             continue;
         }
-        let Some(mail) = letters.iter().find(|l| l.id == one.theirs) else {
-            continue;
-        };
         if known && !quiet {
             left.push(one);
             continue;
         }
+        let Some(mail) = run.db(|db| store::one(db, &one.theirs))? else {
+            continue;
+        };
+        let mail = &mail;
         let reading = local(run, mail);
         let reading = match reading {
             Some(mut reading) => {
                 if let Some(thing) = reading.thing.take() {
                     reading.thing = if thing.kind == "bill" {
-                        run.db(|db| bill_key(db, address, &thing, &reading.state))?
+                        let at = mail.at.div_euclid(1000);
+                        run.db(|db| bill_key(db, address, &thing, &reading.state, at))?
                             .map(|key| ThingKey { key, ..thing })
                     } else {
                         Some(thing)
@@ -318,10 +346,37 @@ struct Asked {
     text: String,
 }
 
-fn batch(run: &Run, left: &[Due], most: usize) -> Result<(Vec<Asked>, bool), AppError> {
+/// How often the newest state of a conversation has been answered for.
+fn sent(db: &Connection, address: &str, due: &Due) -> rusqlite::Result<u32> {
+    let kept = record::flag(db, address, &format!("sent:{}", due.thread))?;
+    Ok(kept
+        .as_deref()
+        .and_then(|k| k.split_once(' '))
+        .filter(|(mail, _)| *mail == due.newest)
+        .and_then(|(_, n)| n.parse().ok())
+        .unwrap_or(0))
+}
+
+fn count_sent(db: &Connection, address: &str, due: &Due) -> rusqlite::Result<()> {
+    let n = sent(db, address, due)? + 1;
+    let key = format!("sent:{}", due.thread);
+    record::set_flag(db, address, &key, Some(&format!("{} {n}", due.newest)))
+}
+
+fn batch(
+    run: &Run,
+    address: &str,
+    left: &[Due],
+    most: usize,
+) -> Result<(Vec<Asked>, bool), AppError> {
     let mut out: Vec<Asked> = Vec::new();
     let mut used = 0;
     for due in left {
+        let before = run.db(|db| sent(db, address, due))?;
+        // What was sent twice and is still not read goes alone, so that no other spoils it.
+        if before >= STRIKES - 1 && !out.is_empty() {
+            continue;
+        }
         let Some(mail) = run.db(|db| store::one(db, &due.theirs))? else {
             continue;
         };
@@ -340,7 +395,15 @@ fn batch(run: &Run, left: &[Due], most: usize) -> Result<(Vec<Asked>, bool), App
             at: run.local(mail.at.div_euclid(1000)),
             text,
         });
-        if out.len() == most {
+        if before >= STRIKES {
+            // Never a fourth time.
+            if let Some(last) = out.pop() {
+                give_up(run, &last)?;
+                run.changed();
+            }
+            continue;
+        }
+        if out.len() == most || before >= STRIKES - 1 {
             return Ok((out, true));
         }
     }
@@ -804,7 +867,7 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         .into_iter()
         .flatten()
         .map(|q| clean(q.as_str().unwrap_or_default(), 80))
-        .filter(|q| !q.is_empty() && holds.holds(q))
+        .filter(|q| q.ends_with('?') && holds.holds(q))
         .take(3)
         .collect();
     let direction = (section == Some("banking/payments"))
@@ -870,6 +933,26 @@ fn keep(
 
 /// Leaves a mail unsure, with Gmail's snippet for a summary.
 fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
+    let address = run.known_address().unwrap_or_default().to_lowercase();
+    let kept = run.db(|db| {
+        let Some(mut old) = record::one(db, &address, &mail.due.thread)?
+            .filter(|r| !r.headline.is_empty() || !r.summary.is_empty() || r.section.is_some())
+        else {
+            return Ok(false);
+        };
+        old.mail.clone_from(&mail.due.newest);
+        old.at = mail.due.at.div_euclid(1000);
+        old.version = VERSION;
+        record::put(db, &address, &old)?;
+        Ok(true)
+    })?;
+    let unreadable = || {
+        let key = format!("unreadable:{}", mail.due.thread);
+        run.db(|db| record::set_flag(db, &address, &key, Some("yes")))
+    };
+    if kept {
+        return unreadable();
+    }
     let snippet = run.db(|db| store::one(db, &mail.due.theirs))?;
     place::place(
         run,
@@ -883,7 +966,20 @@ fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
             ..Reading::default()
         },
     )?;
-    Ok(())
+    unreadable()
+}
+
+/// Takes the codes and parcel passwords that have run out from the records.
+fn purge(run: &Run, address: &str) -> Result<(), AppError> {
+    let now = run.now();
+    run.db(|db| {
+        let folders = folders::all(db, address)?;
+        record::drop_codes(db, Some(address), |section, state, at| {
+            let code = section.is_some_and(|s| folders::holds_codes(&folders, s));
+            let parcel = section == Some("shopping/arriving") && state != "delivered";
+            code && now - at <= views::CODE_GOOD || parcel && now - at <= views::PARCEL_GOOD
+        })
+    })
 }
 
 /// Adds to the figures of what sorting used.
@@ -935,6 +1031,8 @@ struct Reader {
     suspects: HashSet<(String, String)>,
     /// Mails that are left to AI.
     for_ai: HashSet<(String, String)>,
+    /// The minute codes were last looked through.
+    purged: Option<i64>,
     /// What there was to see when there was nothing to do.
     seen: Option<(u64, bool, bool)>,
 }
@@ -957,8 +1055,14 @@ impl Reader {
         let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
             return Ok(false);
         };
+        let minute = run.now().div_euclid(60);
+        if self.purged != Some(minute) {
+            purge(run, &address)?;
+            self.purged = Some(minute);
+        }
         let on = switched_on(run, "reading");
-        let ready = on && run.ctx.ai().ready().is_ok();
+        let started = run.db(|db| Ok(record::flag(db, &address, STARTED)?.is_some()))?;
+        let ready = on && started && run.ctx.ai().ready().is_ok();
         let changes = run.db(|db| Ok(db.total_changes()))?;
         let loaded = run.meta("loaded")?.as_deref() == Some("1");
         let waiting = self.resume.is_some_and(|at| Instant::now() < at);
@@ -973,6 +1077,9 @@ impl Reader {
             self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded));
             return Ok(false);
         }
+        // Not before it is known whether each was sent to many.
+        let unmarked: HashSet<String> = run.db(store::unmarked)?.into_iter().collect();
+        left.retain(|d| !unmarked.contains(&d.theirs));
         if waiting {
             self.seen = None;
             return Ok(false);
@@ -987,7 +1094,7 @@ impl Reader {
             )
         });
         let most = if self.limit == 0 { MAILS } else { self.limit };
-        let (asked, full) = batch(run, &left, most)?;
+        let (asked, full) = batch(run, &address, &left, most)?;
         // During the first load only full requests go: the rest may still fill them.
         if asked.is_empty() || (!loaded && !full && most == MAILS) {
             self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded));
@@ -1005,6 +1112,11 @@ impl Reader {
         let record = answer.as_ref().ok().and_then(|a| a.record);
         if let Ok(answer) = &answer {
             used(run, answer)?;
+            run.db(|db| {
+                asked
+                    .iter()
+                    .try_for_each(|mail| count_sent(db, &address, &mail.due))
+            })?;
         }
         if let Some(entries) = entries {
             for (mail, said) in asked.iter().zip(&entries) {
@@ -1135,7 +1247,10 @@ pub(crate) fn may_give(
     r: Option<&Record>,
     letters: &[Letter],
 ) -> rusqlite::Result<bool> {
-    if r.is_some_and(|r| r.section.as_deref() == Some(CODES)) {
+    let folders = folders::all(db, address)?;
+    if r.and_then(|r| r.section.as_deref())
+        .is_some_and(|s| folders::holds_codes(&folders, s))
+    {
         return Ok(false);
     }
     for letter in letters.iter().filter(|l| !l.mine(address)) {

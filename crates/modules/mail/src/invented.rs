@@ -171,6 +171,15 @@ impl Service for Invented {
         Ok((ids.into_iter().skip(from).take(PAGE).collect(), next))
     }
 
+    fn bulk(&self, id: &str) -> Result<Option<bool>, Fault> {
+        let state = self.state();
+        Ok(state
+            .letters
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.head.bulk))
+    }
+
     fn thread(&self, id: &str) -> Result<Option<Vec<Letter>>, Fault> {
         let found: Vec<_> = self
             .state()

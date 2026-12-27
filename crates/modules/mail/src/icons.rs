@@ -161,7 +161,8 @@ fn next(run: &Run) -> Result<Option<String>, AppError> {
         }
         let mut statement = db.prepare(
             "SELECT DISTINCT domain FROM record WHERE address = ?1 AND trashed = 0
-             AND section IS NOT NULL AND section NOT IN ('accounts/codes', 'jobs/junk')
+             AND section IS NOT NULL AND section != 'jobs/junk' AND section NOT IN (
+                 SELECT id FROM folder WHERE folder.address = ?1 AND form = 'code')
              ORDER BY at DESC",
         )?;
         let domains = statement
