@@ -22,6 +22,8 @@ export type ApplyAnswerInput = {
 	answers: ApplyGiven[],
 };
 
+export type ApplyAsks = "apply_again";
+
 export type ApplyAttempt = {
 	number: number,
 	at: string,
@@ -186,6 +188,7 @@ export type ApplyJob = {
 	pageOpen: boolean,
 	attempts: ApplyAttempt[],
 	messages: ApplyMessage[],
+	reading: boolean,
 };
 
 export type ApplyLimits = {
@@ -264,6 +267,7 @@ export type ApplyMessage = {
 	at: string,
 	you: boolean,
 	text: string,
+	asks: ApplyAsks | null,
 };
 
 export type ApplyMissing = "profile" | "resume" | "import" | "browser" | "ai";

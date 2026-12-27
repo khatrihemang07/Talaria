@@ -594,6 +594,8 @@ pub(crate) struct ApplyJob {
     /// Newest first.
     pub attempts: Vec<ApplyAttempt>,
     pub messages: Vec<ApplyMessage>,
+    /// A message waits to be read, or is being read.
+    pub reading: bool,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -669,6 +671,15 @@ pub(crate) struct ApplyMessage {
     pub at: String,
     pub you: bool,
     pub text: String,
+    /// What this question of the agent's asks leave for, only while it can still be answered.
+    pub asks: Option<ApplyAsks>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApplyAsks {
+    /// A second application.
+    ApplyAgain,
 }
 
 /// What an answer rests on.

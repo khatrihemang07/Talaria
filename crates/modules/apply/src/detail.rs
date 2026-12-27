@@ -176,6 +176,7 @@ impl Story {
                     at: run.local(at),
                     you,
                     text,
+                    asks: None,
                 });
                 continue;
             }
@@ -510,6 +511,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             page_open: job.page_open,
             attempts: attempts(run, &job, &lines, (&before, &after), story.attempts),
             messages: story.messages,
+            reading: false,
         })
     })
 }
