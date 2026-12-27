@@ -72,6 +72,11 @@ impl Live {
         self.picture = Some(picture.to_vec());
     }
 
+    /// The picture of the whole filled page is kept: what was seen of it is not needed.
+    pub fn filled(&mut self) {
+        self.after = None;
+    }
+
     /// The session is on this page now. Gives the picture from after of the one it left.
     pub fn turn_to(&mut self, page: u32) -> Option<(u32, Vec<u8>)> {
         if self.page == page {
@@ -141,7 +146,7 @@ pub(crate) fn settle(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite
     // Nobody is shown the page of an attempt that is over.
     memory.live.picture = None;
     if let Some((page, picture)) = memory.live.after.take() {
-        store::save_picture_after(db, id, page, &picture)?;
+        store::keep_picture_after(db, id, page, &picture)?;
     }
     if let Some(job) = job {
         let hold = memory.hold.as_ref().map(|h| h.reason.as_str());

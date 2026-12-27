@@ -11,7 +11,7 @@ use crate::codeline;
 use crate::guard::{self, Click};
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
-use crate::reach::{Brief, Claim, Desk, Doing, Gate, Login, Proposed, Ruling, Seen};
+use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Login, Proposed, Ruling, Seen};
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
 use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
@@ -787,28 +787,84 @@ impl Ending<'_> {
 }
 
 impl Desk for SessionDesk {
+    fn arrived(&self, page: Arrival) -> Result<Gate, AppError> {
+        let now = self.run.moment(self.job);
+        let gate = self.on(|db, memory, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            // The same page, looked at again, keeps its first picture.
+            let last = record.pages[record.attempt_pages..].last().map(|(_, p)| p);
+            let again = !page.moved
+                && (record.arrived.as_ref().is_some_and(|(_, a)| *a == page.address)
+                    || record.arrived.is_none()
+                        && last.is_some_and(|p| {
+                            p.address == page.address && p.title == page.title
+                        }));
+            if !page.picture.is_empty() {
+                memory.live.show(&page.picture);
+            }
+            if again {
+                return Ok(Gate::Go);
+            }
+            let number = record.newest + 1;
+            if let Some((left, after)) = memory.live.turn_to(number) {
+                store::keep_picture_after(db, job.id, left, &after)?;
+            }
+            if !page.picture.is_empty() {
+                store::save_picture(db, job.id, number, &page.picture)?;
+            }
+            let event = Event::Arrived {
+                number,
+                title: page.title,
+                address: page.address,
+            };
+            store::add(db, job.id, now, &event)?;
+            Ok(Gate::Go)
+        })?;
+        self.run.changed();
+        Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
+    }
+
     fn seen(&self, page: Seen) -> Result<u32, AppError> {
         let now = self.run.moment(self.job);
         let number = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
-            let newest = record.pages.last().map_or(0, |(_, p)| p.number);
-            // The same page again is the one written down, unless a click came between. An
-            // attempt writes its own pages down.
+            // The same page again is the one written down, unless a click came between or the
+            // session got to it anew. An attempt writes its own pages down.
             let here = record.pages[record.attempt_pages..].last().map(|(_, p)| p);
+            let got_to = record
+                .arrived
+                .as_ref()
+                .filter(|(_, address)| *address == page.address)
+                .map(|(number, _)| *number);
             let same = here.filter(|p| {
-                p.text == page.text
+                got_to.is_none()
+                    && p.text == page.text
                     && p.address == page.address
                     && p.sign_in == page.sign_in
                     && !(record.clicked && record.unread_since_click())
                     && (p.picture || page.picture.is_empty())
             });
-            let number = same.map_or_else(|| newest + 1, |p| p.number);
+            let number = got_to
+                .or_else(|| same.map(|p| p.number))
+                .unwrap_or(record.newest + 1);
             if let Some((left, after)) = memory.live.turn_to(number) {
-                store::save_picture_after(db, job.id, left, &after)?;
+                store::keep_picture_after(db, job.id, left, &after)?;
             }
             let picture = !page.picture.is_empty();
             if picture {
-                store::save_picture(db, job.id, number, &page.picture)?;
+                // A page that was pictured before, also under an earlier number, has been
+                // filled since.
+                let filled = record.arrivals.contains(&number)
+                    || same.is_none()
+                        && here.is_some_and(|p| {
+                            p.address == page.address && p.title == page.title
+                        });
+                if filled {
+                    store::save_picture_after(db, job.id, number, &page.picture)?;
+                    memory.live.filled();
+                } else {
+                    store::save_picture(db, job.id, number, &page.picture)?;
+                }
                 memory.live.show(&page.picture);
             }
             if same.is_none() {
@@ -1037,8 +1093,14 @@ impl Desk for SessionDesk {
                 .iter()
                 .any(|g| holds(&g.question) || holds(&g.value));
         let _ = self.on(|db, memory, job| {
-            let record = store::record(db, job.id, &job.company)?;
-            let text = scrubbed(&what.text, &secrets(&record, &passwords));
+            if let Some(picture) = what.picture.as_ref().filter(|p| !shows && !p.is_empty()) {
+                memory.live.acted(picture.clone());
+            }
+            // Answers stay: what was put in is what this is about.
+            let text = scrubbed(&what.text, &passwords);
+            if text.is_empty() {
+                return Ok(());
+            }
             let given = what
                 .given
                 .iter()
@@ -1048,9 +1110,6 @@ impl Desk for SessionDesk {
                     value: scrubbed(&g.value, &passwords),
                 })
                 .collect();
-            if let Some(picture) = what.picture.as_ref().filter(|p| !shows && !p.is_empty()) {
-                memory.live.acted(picture.clone());
-            }
             if what.kind == ApplyDoingKind::Words {
                 memory.live.words = Some(text.clone());
             }

@@ -165,6 +165,11 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
         }
         touch(db, id)?;
     }
+    // Its pictures were taken at clicks, once a page was filled.
+    db.execute_batch(
+        "INSERT OR IGNORE INTO picture_after SELECT job, page, data FROM picture;
+         DELETE FROM picture;",
+    )?;
     summarise(db)
 }
 
@@ -565,6 +570,12 @@ pub(crate) enum Event {
     /// A new session begins.
     Attempt,
     Page(Page),
+    /// A page as the session got to it. The [`Page`] written down on it takes its number.
+    Arrived {
+        number: u32,
+        title: String,
+        address: String,
+    },
     Answer(Answer),
     /// A required question that has no answer yet.
     Asked(Asked),
@@ -617,6 +628,9 @@ pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite
     Ok(id)
 }
 
+/// What earlier versions wrote for every button but the last: it says nothing.
+pub(crate) const MOVED: &str = "Moved on.";
+
 /// What a job's events come to.
 #[derive(Debug, Default)]
 pub(crate) struct Record {
@@ -627,6 +641,14 @@ pub(crate) struct Record {
     /// What waits for an answer, with the number of the event that first asked.
     pub open: Vec<(i64, String, Asked)>,
     pub pages: Vec<(i64, Page)>,
+    /// Every address a page was at, got to or written down, in order.
+    pub visited: Vec<String>,
+    /// The highest number a page of the job has.
+    pub newest: u32,
+    /// The page got to and not yet written down: its number and address.
+    pub arrived: Option<(u32, String)>,
+    /// The numbers of the pages that were got to.
+    pub arrivals: HashSet<u32>,
     /// `(when, what, whether it was trouble)`.
     pub steps: Vec<(i64, String, bool)>,
     /// A last click may have gone through.
@@ -717,8 +739,22 @@ impl Record {
                 self.attempt_pages = self.pages.len();
                 self.step = None;
                 self.trouble = None;
+                self.arrived = None;
             }
-            Event::Page(page) => self.pages.push((at, page)),
+            Event::Page(page) => {
+                self.newest = self.newest.max(page.number);
+                self.visited.push(page.address.clone());
+                self.arrived = None;
+                self.pages.push((at, page));
+            }
+            Event::Arrived {
+                number, address, ..
+            } => {
+                self.newest = self.newest.max(number);
+                self.arrivals.insert(number);
+                self.visited.push(address.clone());
+                self.arrived = Some((number, address));
+            }
             Event::Answer(answer) => {
                 let meaning = profile::key(&answer.question, company);
                 // An email typed to sign in answers nothing the application asks.
@@ -756,11 +792,13 @@ impl Record {
                 self.clicked = false;
             }
             Event::Click(label) => {
+                self.arrived = None;
                 self.click = Some(label);
                 self.clicked = true;
                 self.before_click = self.pages.len();
             }
             Event::NotSent(_) => self.clicked = false,
+            Event::Step { text, .. } if text == MOVED => {}
             Event::Step { text, trouble } => {
                 if trouble {
                     self.trouble = Some(text.clone());
@@ -768,6 +806,11 @@ impl Record {
                 self.step = Some(text.clone());
                 self.steps.push((at, text, trouble));
             }
+            // The agent's words say nothing of where a job stands.
+            Event::Doing {
+                kind: ApplyDoingKind::Words,
+                ..
+            } => {}
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());
@@ -840,6 +883,21 @@ pub(crate) fn picture(db: &Connection, job: i64, page: u32) -> rusqlite::Result<
 }
 
 /// The picture of a page after the session had acted on it.
+/// Keeps a picture from after, unless there is one of the page already: the one of the whole
+/// filled form is not given up for what shows of it later.
+pub(crate) fn keep_picture_after(
+    db: &Connection,
+    job: i64,
+    page: u32,
+    data: &[u8],
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO picture_after VALUES (?1, ?2, ?3)",
+        params![job, page, data],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn save_picture_after(
     db: &Connection,
     job: i64,
@@ -864,6 +922,13 @@ pub(crate) fn picture_after(
         |r| r.get(0),
     )
     .optional()
+}
+
+/// The pages of a job that have a picture from their arrival.
+pub(crate) fn pages_before(db: &Connection, job: i64) -> rusqlite::Result<HashSet<u32>> {
+    db.prepare("SELECT page FROM picture WHERE job = ?1")?
+        .query_map([job], |r| r.get(0))?
+        .collect()
 }
 
 /// The pages of a job that have a picture from after.
