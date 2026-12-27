@@ -1,6 +1,7 @@
 //! What `money.db` holds. Only what the statements printed and what the user chose.
 
 use serde::{Deserialize, Serialize};
+use talaria_core::Asker;
 
 use crate::reader::Answer;
 use crate::types::{MoneyAccountKind, MoneyColour, MoneyIcon};
@@ -79,6 +80,9 @@ pub(crate) struct Statement {
     /// It waited for a password and is being read with one now.
     #[serde(default)]
     pub trying: bool,
+    /// Who last asked for something to be done with it, for the entries that follow.
+    #[serde(default)]
+    pub asker: Option<Asker>,
     pub reason: String,
     /// The user's changes to it that can still be taken back, oldest first.
     #[serde(default)]
@@ -204,11 +208,17 @@ pub(crate) struct Upload {
 }
 record!(Upload, "upload", id);
 
-/// The entry of a statement counted by itself, kept with the counting until Activity has it.
+/// What Activity is still to be told of a change made by itself, kept with that change until
+/// Activity has it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Pending {
     pub n: i64,
     pub detail: String,
     pub token: String,
+    #[serde(default)]
+    pub asker: Option<Asker>,
+    /// Not a statement counted, but the entry of a password that did not open its file.
+    #[serde(default)]
+    pub wrong: bool,
 }
 record!(Pending, "pending", n);

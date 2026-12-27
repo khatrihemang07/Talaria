@@ -288,6 +288,7 @@ fn keep(
         forced: false,
         wrong: false,
         trying: false,
+        asker: None,
         reason: String::new(),
         acts: Vec::new(),
     })?;

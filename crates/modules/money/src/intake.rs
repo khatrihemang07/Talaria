@@ -171,6 +171,7 @@ fn keep(run: &Run, store: &mut Store, name: &str, whole: &Whole) -> Result<(), A
         forced: false,
         wrong: false,
         trying: false,
+        asker: run.ctx.asker(),
         reason: String::new(),
         acts: Vec::new(),
     })

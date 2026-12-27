@@ -82,6 +82,7 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
     let change = run.with(|inner| {
         let before = stopped(&inner.store, &input.id, State::Password)?;
         let mut keep = None;
+        let asker = run.ctx.asker();
         let change = inner.store.atomic(|store| {
             let mut made = Made::nothing();
             let saved = passwords::load(&run.dir)?;
@@ -96,6 +97,7 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
             s.state = State::Waiting;
             s.wrong = false;
             s.trying = true;
+            s.asker.clone_from(&asker);
             store.put_statement(s)?;
             let token = made.keep(store, &before)?;
             Ok(change(
@@ -107,7 +109,15 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
             ))
         })?;
         let secret = input.password.clone();
-        inner.typed.insert(before.id, Typed { secret, keep });
+        let token = change.undo.clone().unwrap_or_default();
+        inner.typed.insert(
+            before.id,
+            Typed {
+                secret,
+                keep,
+                token,
+            },
+        );
         Ok(change)
     })?;
     run.wake();

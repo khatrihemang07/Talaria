@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use talaria_core::{AppError, ItemRef, ModuleContext, Note};
+use talaria_core::{AppError, Asker, ItemRef, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
@@ -72,6 +72,8 @@ pub(crate) struct Typed {
     pub secret: String,
     /// The number to keep it under, once it has opened the file.
     pub keep: Option<u64>,
+    /// The undo token of typing it, by which its entry is found.
+    pub token: String,
 }
 
 pub(crate) struct Run {
@@ -155,9 +157,9 @@ pub(crate) fn about(store: &Store, statement: &Statement) -> String {
 
 /// An entry for something the queue or an action did by itself.
 pub(crate) enum Notice {
-    Said(Note),
-    /// Of a statement counted by itself, with its undo.
-    Counted(Pending),
+    Said(Note, Option<Asker>),
+    /// Of a change made by itself that is kept until Activity has it.
+    Kept(Pending),
 }
 
 /// The entry for a statement that has just counted, kept until it is written.
@@ -173,9 +175,11 @@ pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
         n,
         detail,
         token: store.token(n)?,
+        asker: store.data.statements.get(&id).and_then(|s| s.asker.clone()),
+        wrong: false,
     };
     store.put_pending(pending.clone())?;
-    Ok(Notice::Counted(pending))
+    Ok(Notice::Kept(pending))
 }
 
 fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
@@ -247,7 +251,7 @@ impl Run {
             .pending
             .values()
             .cloned()
-            .map(Notice::Counted)
+            .map(Notice::Kept)
             .collect();
         let (alive, gone) = mpsc::channel::<()>();
         let run = Arc::new(Self {
@@ -295,25 +299,56 @@ impl Run {
         self.bell.notify_all();
     }
 
-    /// Writes entries to Activity. One of a counted statement that cannot be written now is
-    /// tried again at the next start.
+    /// Writes entries to Activity. One that cannot be written now is tried again at the next
+    /// start.
     pub fn record(&self, notices: Vec<Notice>) {
         for notice in notices {
+            // Without Activity there is nothing to say it in.
             match notice {
-                // Without Activity there is nothing to say it in.
-                Notice::Said(note) => drop(self.ctx.record(note)),
-                Notice::Counted(pending) => {
-                    let note = Note {
-                        kind: "statement".into(),
-                        title: "Statement counted".into(),
-                        detail: pending.detail,
-                        item: None,
-                        failed: false,
-                    };
-                    if self.ctx.record_undoable(note, &pending.token).is_ok() {
+                Notice::Said(note, None) => drop(self.ctx.record(note)),
+                Notice::Said(note, Some(asker)) => {
+                    drop(self.ctx.record_for(&asker, note, None));
+                }
+                Notice::Kept(pending) => {
+                    if self.write(&pending) {
                         let _ = self.with(|inner| inner.store.written(pending.n));
                     }
                 }
+            }
+        }
+    }
+
+    fn write(&self, pending: &Pending) -> bool {
+        if pending.wrong {
+            let title = Some("Password did not open it");
+            return matches!(self.ctx.amend(&pending.token, title, false), Ok(true));
+        }
+        let note = Note {
+            kind: "statement".into(),
+            title: "Statement counted".into(),
+            detail: pending.detail.clone(),
+            item: None,
+            failed: false,
+        };
+        let token = pending.token.as_str();
+        match &pending.asker {
+            Some(asker) => self.ctx.record_for(asker, note, Some(token)).is_ok(),
+            None => self.ctx.record_undoable(note, token).is_ok(),
+        }
+    }
+
+    /// The entry of the action that typed a password is there only once that action has
+    /// returned, and a file can be tried sooner than that. Waits for it, on the queue's thread.
+    fn await_entry(&self, notices: &[Notice]) {
+        for notice in notices {
+            let Notice::Kept(pending) = notice else {
+                continue;
+            };
+            for _ in 0..200 {
+                if !pending.wrong || self.stopped.load(Ordering::Relaxed) || self.write(pending) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
             }
         }
     }
@@ -476,10 +511,15 @@ impl Run {
             inner.stuck.insert(job.id, why.clone());
             let detail = format!("{}: {why}", mask(&job.name, None));
             let said = failure("A file was not kept", &detail, None);
-            Ok(vec![Notice::Said(said)])
+            let asker = inner.store.data.statements.get(&job.id);
+            Ok(vec![Notice::Said(
+                said,
+                asker.and_then(|s| s.asker.clone()),
+            )])
         });
         let _ = fs::remove_file(&job.unlocked);
         if let Ok(notices) = notices {
+            self.await_entry(&notices);
             self.record(notices);
         }
         self.ctx.changed();
@@ -537,14 +577,33 @@ fn settle(
         },
     };
     if let Some(reason) = failed {
+        let asker = statement.asker.clone();
         statement.state = State::Failed;
         statement.reason.clone_from(&reason);
         store.put_statement(statement)?;
         let detail = format!("{}: {reason}", mask(&job.name, None));
         let said = failure("A file was not read", &detail, Some(job.id));
-        return Ok((vec![Notice::Said(said)], words));
+        return Ok((vec![Notice::Said(said, asker)], words));
     }
     let read = statement.state == State::Waiting;
+    // The one typed did not open it: its entry says so, and there is nothing to take back.
+    let mut wrong = None;
+    if statement.wrong
+        && let Some(typed) = &job.typed
+        && let Some((n, _)) = store.undo_step(&typed.token)?
+    {
+        statement.acts.retain(|act| *act != n);
+        store.forget_undo(n)?;
+        let pending = Pending {
+            n,
+            detail: String::new(),
+            token: typed.token.clone(),
+            asker: None,
+            wrong: true,
+        };
+        store.put_pending(pending.clone())?;
+        wrong = Some(Notice::Kept(pending));
+    }
     store.put_statement(statement)?;
     // A password just kept is tried on every other file waiting for one.
     if job.typed.as_ref().is_some_and(|t| t.keep.is_some()) && words.is_some() {
@@ -553,7 +612,7 @@ fn settle(
     if read && count::advance(store, job.id, now)? {
         return Ok((vec![counted(store, job.id)?], words));
     }
-    Ok((Vec::new(), words))
+    Ok((wrong.into_iter().collect(), words))
 }
 
 /// The passwords file as it is to be once the password at `at` has opened a file: a typed one
