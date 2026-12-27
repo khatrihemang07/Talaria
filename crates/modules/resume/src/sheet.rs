@@ -232,18 +232,20 @@ pub(crate) fn strike(content: &mut Content, struck: &[String]) -> bool {
         line.wordings.retain(|w| !w.is_empty());
         line.out |= line.wordings.is_empty();
     }
-    let before = content.stretched.len();
-    content.stretched.retain(|s| {
-        !struck
+    let (out, kept): (Vec<_>, Vec<_>) = content.stretched.drain(..).partition(|s| {
+        struck
             .iter()
             .any(|x| check::norm(x) == check::norm(&s.name))
     });
+    content.stretched = kept;
+    let any_out = !out.is_empty();
+    content.struck.extend(out);
     for want in &mut content.wants {
         if want.met == ResumeMet::Stretched && named(&want.text) {
             want.met = ResumeMet::Gap;
         }
     }
-    gone || content.stretched.len() < before
+    gone || any_out
 }
 
 /// The sheet as it stands, for drawing: the lines and wordings it lists, so that a page does not

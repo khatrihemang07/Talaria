@@ -135,6 +135,54 @@ fn a_change_that_no_longer_fits_is_refused_and_nothing_changes() {
 }
 
 #[test]
+fn a_change_that_pushes_a_line_off_the_page_says_which() {
+    let world = World::filled();
+    let job = world.overview()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for n in 1..=20 {
+        world.add(
+            &job,
+            &format!("Task {n}"),
+            &format!("Ran task number {n} by hand"),
+            &[],
+        );
+    }
+    let (id, page) = world.general();
+    let long: String = format!("{LONG}. ").repeat(2).chars().take(590).collect();
+    let mut said = false;
+    for line in line_ids(&page).iter().filter(|l| l.starts_with('l')) {
+        let before = world.page(&id);
+        let Ok(saved) = world.try_act("line_save", json!({"id": id, "line": line, "text": long}))
+        else {
+            break;
+        };
+        let now = world.page(&id);
+        let kept = line_ids(&now);
+        let gone: Vec<String> = before["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|s| s["title"] != "Headline")
+            .flat_map(|s| s["lines"].as_array().unwrap())
+            .filter(|l| !kept.iter().any(|k| l["id"] == k.as_str()))
+            .map(|l| l["text"].as_str().unwrap().to_string())
+            .collect();
+        let message = saved["message"].as_str().unwrap();
+        if gone.is_empty() {
+            assert_eq!(message, "Saved.", "{now}");
+            continue;
+        }
+        said = true;
+        assert!(message.contains("no longer fit"), "{message}");
+        let start: String = gone[0].replace("**", "").chars().take(20).collect();
+        assert!(message.contains(&start), "{message} {gone:?}");
+    }
+    assert!(said, "long lines push others off a full page");
+}
+
+#[test]
 fn each_request_for_a_page_takes_two_minutes_at_most() {
     let world = World::filled();
     world.tailor("A posting.");

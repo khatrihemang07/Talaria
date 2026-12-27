@@ -259,6 +259,61 @@ fn an_address_copies_as_it_was_typed() {
 }
 
 #[test]
+fn a_long_contact_copies_as_typed_and_stays_on_the_page() {
+    // Over a row's worth of the old limit, and one wider than a row at the usual size.
+    let long = "linkedin.com/in/sam-carter-example-with-a-very-long-profile-name-for-testing-48219";
+    let longer = format!("example.com/{}-end", "invented-part-".repeat(8));
+    let endless = format!("example.com/{}", "a".repeat(180));
+    assert!(long.len() > 80 && longer.len() > 120);
+    let mut sheet = one_line("x");
+    sheet.contacts = ["sam@example.com", long, &longer, &endless, "+1 555 0100"]
+        .iter()
+        .map(|text| Contact {
+            text: (*text).to_owned(),
+            url: None,
+        })
+        .collect();
+    let drawn = draw(&sheet).unwrap();
+    assert_eq!(drawn.pages(), 1);
+    let pdf = drawn.pdf("t", "a").unwrap();
+    let Some(text) = extracted(&pdf) else { return };
+    assert!(!text.contains('\u{200b}'), "{text:?}");
+    assert!(text.contains(long), "{text:?}");
+    assert!(text.contains(&longer), "{text:?}");
+    // One too long for any row is cut into rows, with nothing added but the breaks.
+    let joined: String = text.split_whitespace().collect();
+    assert!(joined.contains(&endless), "{text:?}");
+    let right = drawn.width() - 35.0;
+    let boxes = boxes(&pdf);
+    assert!(!boxes.is_empty());
+    for (left, edge) in boxes {
+        assert!(left >= 35.0 && edge <= right, "{left} {edge}");
+    }
+}
+
+/// The left and right edge of every word of the PDF, as `pdftotext` finds them.
+fn boxes(pdf: &[u8]) -> Vec<(f64, f64)> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("p.pdf");
+    std::fs::write(&file, pdf).unwrap();
+    let out = Command::new("pdftotext")
+        .args(["-bbox"])
+        .arg(&file)
+        .arg("-")
+        .output()
+        .unwrap();
+    let edge = |word: &str, name: &str| -> f64 {
+        let from = word.split(name).nth(1).unwrap();
+        from.split('"').next().unwrap().parse().unwrap()
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .split("<word ")
+        .skip(1)
+        .map(|w| (edge(w, "xMin=\""), edge(w, "xMax=\"")))
+        .collect()
+}
+
+#[test]
 fn ligatures_extract_as_letters() {
     let drawn = draw(&one_line(
         "The office workflow filters fifty affluent files",

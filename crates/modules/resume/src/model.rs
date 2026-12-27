@@ -225,6 +225,10 @@ pub(crate) struct Content {
     pub shown: Vec<(String, usize)>,
     pub wants: Vec<ResumeWant>,
     pub stretched: Vec<ResumeStretched>,
+    /// Stretched skills struck since it was made: no longer on it, and still listed beside it so
+    /// that they can be allowed again.
+    #[serde(default)]
+    pub struck: Vec<ResumeStretched>,
     pub remarks: Vec<String>,
     pub gaps: Vec<Gap>,
     /// A mark of the highlights and entries it was written from.

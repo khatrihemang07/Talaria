@@ -6,9 +6,6 @@ use super::{Head, Sheet};
 
 /// Longer words than this get places where they may be broken, so that none leaves the page.
 const LONG_WORD: usize = 40;
-/// The same for a contact, about what a row holds: an address copied from the page must be the
-/// one typed.
-const LONG_CONTACT: usize = 80;
 /// How many characters stand between two such places.
 const BREAK_EVERY: usize = 20;
 /// No link longer than this is followed.
@@ -110,7 +107,8 @@ fn marked(text: &str) -> Vec<Run> {
     runs
 }
 
-/// Gives very long words places to break at.
+/// Gives very long words places to break at. The places are characters, which are copied with the
+/// text, so this is not for a contact: the template fits those.
 fn breakable(runs: Vec<Run>, longest: usize) -> Vec<Run> {
     let mut length = 0;
     runs.into_iter()
@@ -207,7 +205,7 @@ pub(super) fn page(
             .contacts
             .iter()
             .map(|c| Contact {
-                runs: runs(&c.text, LONG_CONTACT),
+                runs: marked(&clean(&c.text)),
                 url: link(c.url.as_ref()),
             })
             .filter(|c| !c.runs.is_empty())

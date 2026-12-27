@@ -39,6 +39,52 @@
 
 #let side = if look == "refined" { center } else { left }
 
+// A contact is never broken by adding to it, as it is copied from the page. One wider than the
+// row stands on its own row, set smaller until it fits, down to `smallest`. One still too wide is
+// cut into rows, after a mark of an address where one is near.
+#let smallest = 7pt
+
+#let cut(text, most) = {
+  let rest = text.clusters()
+  let rows = ()
+  while rest.len() > most {
+    let at = range(most, int(most / 2), step: -1).find(i => rest.at(i - 1) in ("/", "-", ".", "?", "&", "=", "_"))
+    if at == none { at = most }
+    rows.push(rest.slice(0, at).join())
+    rest = rest.slice(at)
+  }
+  rows.push(rest.join())
+  rows
+}
+
+#let contacts(list, usual) = context layout(room => {
+  let dot = [#h(0.4em)#text(fill: faint)[·]#h(0.15em) ]
+  let out = []
+  let after-wide = false
+  for (i, c) in list.enumerate() {
+    let body = rich(c.runs)
+    let wide = measure(text(size: usual, body)).width
+    let own = wide > room.width
+    if i > 0 { out += if own or after-wide { linebreak() } else { dot } }
+    after-wide = own
+    if not own {
+      out += box(linked(c.url, body))
+      continue
+    }
+    // A little under the row's width, as rounding must not wrap it.
+    let fitted = usual * (room.width / wide) * 0.99
+    if fitted >= smallest {
+      out += box(linked(c.url, text(size: fitted, body)))
+    } else {
+      let all = c.runs.map(((_, t)) => t).join()
+      let at-smallest = measure(text(size: smallest, body)).width
+      let most = calc.max(1, int(all.clusters().len() * (room.width / at-smallest) * 0.9))
+      out += linked(c.url, text(size: smallest, cut(all, most).map(t => box(t)).join(linebreak())))
+    }
+  }
+  out
+})
+
 // Name, headline, contacts.
 #{
   set align(side)
@@ -49,8 +95,7 @@
   }
   if d.contacts.len() > 0 {
     v(5pt * k)
-    let dot = [#h(0.4em)#text(fill: faint)[·]#h(0.15em) ]
-    block(width: 100%, text(size: size - 0.5pt, fill: soft, d.contacts.map(c => box(linked(c.url, rich(c.runs)))).join(dot)))
+    block(width: 100%, text(size: size - 0.5pt, fill: soft, contacts(d.contacts, size - 0.5pt)))
   }
 }
 

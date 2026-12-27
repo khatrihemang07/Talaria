@@ -160,6 +160,20 @@ fn a_skill_stretches_only_from_one_they_have_and_never_into_their_work() {
         (&without["stale"], &without["wants"][0]["met"]),
         (&json!(false), &json!("gap"))
     );
+    // It stays listed on the page, so that it can be allowed again from there.
+    assert_eq!(without["stretched"][0]["name"], "Java", "{without}");
+    assert_eq!(without["stretched"][0]["struck"], true);
+    world.act("skill_strike", json!({"name": "Java", "struck": false}));
+    let allowed = world.page(&id);
+    assert_eq!(allowed["stretched"][0]["struck"], false, "{allowed}");
+    assert_eq!(
+        allowed["stretched"][0]["why"],
+        "Allowed again. It may be listed when this is made again."
+    );
+    let skills = world.query("skills", Value::Null);
+    assert_eq!(skills["stretched"][0]["why"], "Close", "{skills}");
+    world.act("skill_strike", json!({"name": "Java", "struck": true}));
+    assert_eq!(world.page(&id)["stretched"][0]["struck"], true);
     world.undo(&struck);
     assert!(lines(&world.page(&id)).join("\n").contains("C++, Java"));
     world.act("skill_strike", json!({"name": "Java", "struck": true}));
