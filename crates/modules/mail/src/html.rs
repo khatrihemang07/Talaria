@@ -1274,6 +1274,24 @@ pub struct Link {
     pub url: String,
 }
 
+/// Where a page says its icons are, as written.
+pub(crate) fn icon_links(html: &str) -> Vec<String> {
+    pieces(cut(html))
+        .into_iter()
+        .filter_map(|piece| match piece {
+            Piece::Tag(tag) if tag.name == "link" && !tag.closing => {
+                let rel = tag.get("rel")?.to_ascii_lowercase();
+                rel.split_whitespace()
+                    .any(|r| r == "icon" || r == "apple-touch-icon")
+                    .then(|| tag.get("href"))?
+                    .map(|href| decoded(href).trim().to_string())
+            }
+            _ => None,
+        })
+        .filter(|href: &String| !href.is_empty())
+        .collect()
+}
+
 /// The words of an HTML mail as its reader sees them: not what its inline styles hide.
 pub fn text_of(html: &str) -> String {
     read(html).0

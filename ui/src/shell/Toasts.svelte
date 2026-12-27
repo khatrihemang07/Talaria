@@ -158,6 +158,9 @@
           {@const undo = toast.undo}
           <button type="button" onclick={undo}>Undo</button>
         {/if}
+        {#if toast.also}
+          <button type="button" onclick={toast.also.run}>{toast.also.label}</button>
+        {/if}
         <!-- On a phone a swipe does it; a screen reader still needs the button. -->
         <button type="button" class="dismiss" class:sr={app.mode === 'phone'} tabindex={app.mode === 'phone' ? -1 : undefined} aria-label="Dismiss" onclick={() => app.toasts.dismiss()}>
           <Icon name="close" />

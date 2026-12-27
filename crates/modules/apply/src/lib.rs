@@ -132,10 +132,12 @@ impl Module for Apply {
                 AiPurpose {
                     id: "read",
                     label: "Reading postings",
+                    light: false,
                 },
                 AiPurpose {
                     id: "apply",
                     label: "Filling forms",
+                    light: false,
                 },
                 AiPurpose {
                     id: "message",

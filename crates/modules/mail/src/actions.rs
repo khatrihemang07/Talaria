@@ -12,16 +12,21 @@ use talaria_core::api::read;
 use talaria_core::{AppError, Change, ErrorCode, ItemRef};
 
 use crate::fetch::{self, Job};
+use crate::items::{MailDropInput, MailFlagInput, MailIdsInput, MailTakeInput};
+#[cfg(feature = "steps")]
+use crate::place;
 use crate::run::{Run, wall};
 use crate::service::{Body, Head, Letter, Part, SignIn};
 use crate::store::{self, Entry, Kind, Payload, Phase};
+use crate::tidy::Deed;
 use crate::types::{
     MailConnectInput, MailFileInput, MailIdInput, MailPerson, MailReplyInput, MailSendInput,
     MailWriteReplyInput,
 };
-use crate::{ai, compose, files, parse, send, views};
+use crate::{ai, compose, files, parse, send, shelving, tidy, undo, views};
 
 const TEXT_LIMIT: usize = 100_000;
+pub(crate) const NOTHING: &str = "Nothing to archive.";
 
 pub(crate) fn change(message: &str, title: &str, detail: String) -> Change {
     Change {
@@ -92,8 +97,42 @@ fn sender(run: &Run) -> Result<String, AppError> {
 pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
     let changed = match name {
         "opened" => opened(run, &read::<MailIdInput>(value)?.id),
-        "archive" => file_away(run, &read::<MailIdInput>(value)?.id, false),
-        "to_inbox" => file_away(run, &read::<MailIdInput>(value)?.id, true),
+        "archive" => file_or(run, read(value)?, false),
+        "to_inbox" => file_or(run, read(value)?, true),
+        "done" => tidy::deed(run, &read::<MailIdsInput>(value)?.ids, &Deed::Done),
+        "drop" => {
+            let input: MailDropInput = read(value)?;
+            let reason = input.reason.trim().chars().take(2_000).collect();
+            tidy::deed(run, &input.ids, &Deed::Drop(reason))
+        }
+        "reopen" => tidy::deed(run, &read::<MailIdsInput>(value)?.ids, &Deed::Reopen),
+        "trash" => tidy::deed(run, &read::<MailIdsInput>(value)?.ids, &Deed::Trash),
+        "restore" => tidy::deed(run, &read::<MailIdsInput>(value)?.ids, &Deed::Restore),
+        "star" => {
+            let input: MailFlagInput = read(value)?;
+            tidy::deed(run, &input.ids, &Deed::Star(input.on))
+        }
+        "unread" => {
+            let input: MailFlagInput = read(value)?;
+            tidy::deed(run, &input.ids, &Deed::Unread(input.on))
+        }
+        "say" => tidy::say(run, read(value)?),
+        "move" => tidy::move_to(run, read(value)?),
+        "ignore" => shelving::ignore(run, read(value)?, true),
+        "unignore" => shelving::ignore(run, read(value)?, false),
+        "folder_save" => shelving::save(run, read(value)?),
+        "folder_merge" => shelving::merge(run, read(value)?),
+        "folder_order" => shelving::order(run, read(value)?),
+        "folder_hide" => shelving::hide(run, read(value)?),
+        "folder_remove" => shelving::remove(run, read(value)?),
+        "sorting_on" => shelving::sorting_on(run),
+        "sorting_off" => shelving::sorting_off(run),
+        "sorting_start" => shelving::sorting_start(run),
+        "sorting_again" => shelving::read_again(run, None),
+        "keep_from_ai" => shelving::keep_from_ai(run, read(value)?),
+        "read_again" => shelving::read_again(run, Some(&read::<MailIdInput>(value)?.id)),
+        #[cfg(feature = "steps")]
+        "test_place" => test_place(run, read(value)?),
         "reply" => reply(run, read(value)?),
         "send" => send(run, read(value)?),
         "send_again" => send_again(run, &read::<MailIdInput>(value)?.id),
@@ -127,6 +166,46 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
     };
     run.ring();
     changed
+}
+
+/// One conversation as before, or many as one change.
+fn file_or(run: &Run, input: MailTakeInput, to_inbox: bool) -> Result<Change, AppError> {
+    let deed = if to_inbox {
+        Deed::ToInbox
+    } else {
+        Deed::Archive
+    };
+    match (input.id, input.ids) {
+        // One conversation is filed in one call to Gmail.
+        (Some(id), None) => {
+            tidy::still_there(run, &id)?;
+            let changed = file_away(run, &id, to_inbox)?;
+            tidy::put_away(run, &id, !to_inbox)?;
+            Ok(changed)
+        }
+        // An empty section has nothing to archive, however often it is asked.
+        (None, Some(ids)) if ids.is_empty() && !to_inbox => {
+            Ok(change(NOTHING, "Nothing to archive", String::new()))
+        }
+        (None, Some(ids)) => tidy::deed(run, &ids, &deed),
+        _ => Err(AppError::validation("Choose a conversation first.")),
+    }
+}
+
+/// A reading given by a test, which codes, rules and AI give otherwise.
+#[cfg(feature = "steps")]
+#[derive(serde::Deserialize)]
+struct TestPlace {
+    id: String,
+    reading: place::Reading,
+}
+
+#[cfg(feature = "steps")]
+fn test_place(run: &Run, input: TestPlace) -> Result<Change, AppError> {
+    if !place::place(run, &input.id, input.reading)? {
+        return Err(gone());
+    }
+    Ok(change("Placed.", "Placed", String::new()))
 }
 
 /// Marks a conversation read and begins fetching its images.
@@ -232,6 +311,11 @@ fn file_away(run: &Run, id: &str, to_inbox: bool) -> Result<Change, AppError> {
 
 pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     let late = || AppError::not_found("That can no longer be undone.");
+    if token.starts_with("u:") {
+        let undone = undo::apply(run, token);
+        run.ring();
+        return undone;
+    }
     let (kind, id) = token.split_once(':').ok_or_else(late)?;
     let change_back = match kind {
         "archive" | "inbox" => {
@@ -244,6 +328,8 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
                 ..Payload::default()
             };
             move_thread(run, id, kind == "archive", &payload)?;
+            // What it asked comes back with it.
+            tidy::put_away(run, id, kind != "archive")?;
             about("Undone.", "Undone", payload.about, id)
         }
         "send" => hold(run, id)?,
@@ -314,6 +400,7 @@ fn hold(run: &Run, id: &str) -> Result<Change, AppError> {
             thread,
             about: detail,
         } => {
+            ai::given_back(run, id)?;
             // Offered until the engine has marked it undone.
             run.ctx
                 .amend(&format!("send:{id}"), Some("Taken back"), true)?;
@@ -501,6 +588,9 @@ fn reply(run: &Run, input: MailReplyInput) -> Result<Change, AppError> {
         ai: ai::taken(run, &id, written, &text)?,
     };
     let (local, ..) = queue(run, &me, mail)?;
+    if let Some(written) = written {
+        ai::queued(run, &id, written, &local)?;
+    }
     Ok(Change {
         undo: Some(format!("send:{local}")),
         ..about(&message, "Sending a reply", detail_about, &id)

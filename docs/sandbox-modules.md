@@ -12,7 +12,8 @@ Every module is turned on at first launch.
 
 What Mail does is in `docs/modules/mail.md`; its queries and actions are those of the real module. No prerequisite. In the Sandbox:
 
-- The account is `sam@example.com` (Sam Carter), connected at first launch, with about 65 conversations.
+- The account is `sam@example.com` (Sam Carter), connected at first launch, with about 83 conversations.
+- Sorting is on. The mailbox is shaped like the approved prototype's: about 40 mails today and 150 within 30 days, orders, applications, bills, payments, trips, codes (one still good), junk, offers, newsletters and a long conversation, with senders' icons drawn for it and no network. Invented records stand in for what AI, codes and rules would have read, and made-up answers for its questions. Folders, records and their actions are in `docs/modules/mail-folders.md`.
 - Sending waits the real 10 seconds and then works, except to `fail@example.com`, which is refused.
 - `disconnect` and `connect` work without Google: `connect` takes any text but a Web application client, opens no browser and succeeds after about 2 seconds.
 - Web images are built-in pictures; nothing is fetched. Saved attachments go into `Documents/Talaria` inside the Sandbox's own data folder, not the user's Documents.

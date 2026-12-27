@@ -184,10 +184,18 @@ impl Module for Writer {
             settings: Vec::new(),
             contract: "",
             undo_survives_restart: false,
-            ai_purposes: vec![talaria_core::AiPurpose {
-                id: "test",
-                label: "Tests",
-            }],
+            ai_purposes: vec![
+                talaria_core::AiPurpose {
+                    id: "test",
+                    label: "Tests",
+                    light: false,
+                },
+                talaria_core::AiPurpose {
+                    id: "sort",
+                    label: "Sorting",
+                    light: true,
+                },
+            ],
             quiet_acts: &[],
             offers: &[],
             takes: &[],
@@ -426,7 +434,7 @@ fn connections_are_listed_in_order_and_the_first_is_the_default() {
         connections[0],
         json!({
             "id": first, "name": "Home server", "hasKey": true, "isDefault": true,
-            "status": {"state": "untested"},
+            "status": {"state": "untested"}, "lightModel": null,
             "target": {"kind": "endpoint", "address": ADDRESS, "model": "small"},
         })
     );
@@ -1674,4 +1682,56 @@ fn requests_are_listed_newest_first_a_page_at_a_time() {
                "fate": null, "edited": null})
     );
     assert_eq!(w.activity().len(), 2, "reading records nothing");
+}
+
+impl World {
+    /// The model asked for one request of this purpose.
+    fn model_asked(&self, purpose: &'static str) -> Option<String> {
+        let request = AiRequest::new(talaria_core::AiAccess::Answer, purpose, "Do.", "This.");
+        self.ctx().ai().ask(request, drop).unwrap();
+        let run = self.started();
+        reply(&run, Reply::Answer("done"));
+        match run.target {
+            AiTarget::Endpoint { model, .. } => Some(model),
+            AiTarget::Tool { model, .. } => model,
+        }
+    }
+}
+
+#[test]
+fn light_work_is_asked_of_a_connections_model_for_it() {
+    let (w, id) = World::writing();
+    assert_eq!(w.model_asked("sort").as_deref(), Some("small"));
+    let named = |id: &str, light: Value| {
+        let mut draft = edit(id, draft("Home server", ADDRESS, None));
+        draft["light_model"] = light;
+        draft
+    };
+    let view = w.save(named(&id, json!("tiny")));
+    assert_eq!(view["connections"][0]["lightModel"], "tiny");
+    assert_eq!(w.model_asked("sort").as_deref(), Some("tiny"));
+    assert_eq!(w.model_asked("test").as_deref(), Some("small"));
+    // An edit that says nothing about it keeps it, and an empty one removes it.
+    w.save(edit(&id, draft("Home server", ADDRESS, None)));
+    assert_eq!(w.model_asked("sort").as_deref(), Some("tiny"));
+    let view = w.save(named(&id, json!("")));
+    assert_eq!(view["connections"][0]["lightModel"], Value::Null);
+    assert_eq!(w.model_asked("sort").as_deref(), Some("small"));
+}
+
+#[test]
+fn claude_does_light_work_with_its_small_model_unless_told_otherwise() {
+    let w = world();
+    let view = w.save(tool("Claude", "claude", None));
+    let id = view["connections"][0]["id"].as_str().unwrap().to_owned();
+    w.turn("writer", true).unwrap();
+    assert_eq!(w.model_asked("test"), None);
+    assert_eq!(w.model_asked("sort").as_deref(), Some("haiku"));
+    // The record keeps what was really asked.
+    let asked = w.call("ai_requests", json!({ "before": null }));
+    assert_eq!(asked["requests"][0]["model"], "haiku");
+    let mut draft = edit(&id, tool("Claude", "claude", None));
+    draft["light_model"] = json!("sonnet");
+    w.save(draft);
+    assert_eq!(w.model_asked("sort").as_deref(), Some("sonnet"));
 }

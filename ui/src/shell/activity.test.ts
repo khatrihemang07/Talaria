@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { ActivityEntry } from '../lib/client/bindings';
 import type { FakeOptions } from '../test/fake-engine';
-import { dialog, places, renderApp, settle } from '../test/render';
+import { places, renderApp, settle } from '../test/render';
 
 const log: Partial<ActivityEntry>[] = [
   {
@@ -146,7 +146,8 @@ describe('the Activity page', () => {
   it('opens an item', async () => {
     const app = await page();
     await app.user.click(screen.getByRole('button', { name: /^Reply sent/ }));
-    expect(dialog('Lunch on Friday?')).toBeTruthy();
+    const mail = await screen.findByRole('region', { name: 'Open mail' });
+    expect(await within(mail).findByRole('heading', { name: 'Lunch on Friday?' })).toBeTruthy();
   });
 
   it('updates as things happen, keeping what was loaded', async () => {

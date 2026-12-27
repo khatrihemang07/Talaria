@@ -1,9 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dialog, places, renderApp, waitingList } from '../test/render';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import { dialog, mailInDialog, places, renderApp as renderReal, waitingList } from '../test/render';
 import { drag, sized } from '../test/touch';
 import type { ModalController } from './modal-controller.svelte';
 import { PageTurner } from './turn.svelte';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 let unsize: () => void;
 beforeEach(() => {

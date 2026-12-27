@@ -42,7 +42,7 @@
   let mainWidth = $state(0);
   let mainHeight = $state(0);
   const width = $derived(sidebarWidth(
-    { width: app.settings.sidebarWidth, collapsed: app.settings.sidebarCollapsed },
+    { width: app.settings.sidebarWidth, collapsed: app.sidebarCollapsed },
     app.mode === 'tablet',
   ));
   const ready = $derived(!app.loading && !app.error);
@@ -70,7 +70,7 @@
     const classes = document.body.classList;
     classes.toggle('is-phone', app.mode === 'phone');
     classes.toggle('is-tablet', app.mode === 'tablet');
-    classes.toggle('is-mini', app.settings.sidebarCollapsed && app.mode !== 'phone');
+    classes.toggle('is-mini', app.sidebarCollapsed && app.mode !== 'phone');
     classes.toggle('is-narrow', app.screen === 'home' && app.settings.figuresCollapsed);
     classes.toggle('is-behind', app.mode === 'phone' && !!app.find('settings'));
   });
@@ -206,15 +206,16 @@
 <div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
   {#if app.mode !== 'phone'}<Sidebar />{/if}
   <main id="main" bind:clientWidth={mainWidth} bind:clientHeight={mainHeight}>
-    {#if !phone}<Band {mainWidth} {mainHeight} />{/if}
+    {#if !phone && !app.fills}<Band {mainWidth} {mainHeight} />{/if}
     <div
       id="scroll"
-      class:under={under && !phone}
+      class:under={under && !phone && !app.fills}
+      class:fills={app.fills}
       bind:this={scroller}
       onscroll={(e) => (under = e.currentTarget.scrollTop > 2)}
     >
       <!-- On a phone the header scrolls away with the content. -->
-      {#if phone}<Band {mainWidth} {mainHeight} />{/if}
+      {#if phone && !app.fills}<Band {mainWidth} {mainHeight} />{/if}
       <div id="col">
         {#if ready}
           {#if app.offline && app.isCompanion}

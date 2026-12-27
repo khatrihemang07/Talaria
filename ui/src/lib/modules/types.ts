@@ -19,10 +19,6 @@ export type Row = {
   unread?: boolean;
   /** Show the unread dot column. */
   dot?: boolean;
-  /** The start of what it says, shown after `sub` where there is room. */
-  snippet?: string;
-  /** It has files. */
-  files?: boolean;
   /** Something is wrong with it, in two words. */
   flag?: string;
 };
@@ -81,8 +77,11 @@ export type ItemRead<T = unknown> = {
 /** A dialog a module draws itself, such as a column's menu or something to watch. */
 export type PanelSpec = {
   label: string;
-  /** `menu` sits under the button that opened it; the others are dialogs, sheets on a phone. */
-  kind: 'menu' | 'modal' | 'wide';
+  /**
+   * `menu` sits under the button that opened it; `drawer` comes in from the left of a phone; the
+   * others are dialogs, sheets on a phone.
+   */
+  kind: 'menu' | 'modal' | 'wide' | 'drawer';
   component: Panel['component'];
   props?: Record<string, unknown>;
   /** A menu's width, so that it opens wholly on screen. */
@@ -99,6 +98,8 @@ export type ScreenHost = {
   phone: boolean;
   /** Changes are off: the Mac is away, or this device is behind it. */
   off: boolean;
+  /** Why changes are off, or empty. */
+  offReason: string;
   onEngine: boolean;
   /** Today and the time, as the engine has them. */
   now: { date: string; time: string };
@@ -124,12 +125,39 @@ export type ScreenHost = {
    * screen. Returns how to withdraw it, so an `$effect` can hand it back as its cleanup.
    */
   wayBack(run: () => void): () => void;
-  /** Ask for a change and say how it went, with Undo where there is one. */
-  act(name: string, input: unknown): Promise<boolean>;
+  /**
+   * Ask for a change and say how it went, with Undo where there is one; `undone` is told once it
+   * has been taken back.
+   */
+  act(name: string, input: unknown, undone?: () => void): Promise<boolean>;
   query(name: string, input: unknown): Promise<unknown>;
   panel(spec: PanelSpec, anchor?: Element | null): void;
   openSettings(subpage?: string): void;
   confirm(title: string, text: string, yes: string, run: () => void): void;
+  /** Say what just happened. */
+  notify(message: string): void;
+  /** One more thing to do on the message that is up, beside its Undo. */
+  offer(label: string, run: () => void): void;
+  /** Something lies over the screen, so keys are not the screen's. */
+  covered: boolean;
+  /** A change was just made: a second press must not land on what moved under it. */
+  guarded: boolean;
+  /** What Back does inside the screen; false from it means there is nothing left to close. */
+  backStep(step: (() => boolean) | null): void;
+  /**
+   * For a screen that shows an item itself: read it, and those around it, as the dialog would.
+   * `open` then gives what was read, what it offers and what its body is given.
+   */
+  want(id: string, around?: string[]): void;
+  /** `left` is told when an action finished with the item. */
+  item(id: string, left?: () => () => void): ScreenItem;
+};
+
+export type ScreenItem = {
+  read: ItemRead;
+  view: ItemView | null;
+  host: BodyHost;
+  run(action: Action): void;
 };
 
 /** A panel is also told how to leave. */
@@ -313,6 +341,16 @@ export type UiModule<Data = unknown> = {
   list(data: Data, filter: string, context?: ListContext): ListView;
   /** Draws the list itself, under the notice `list` gives. */
   screen?: Component<{ host: ScreenHost }>;
+  /**
+   * Its screen takes the window: the sidebar is a strip of icons while it shows, there are no
+   * hills, and it scrolls in its own panes.
+   */
+  fills?: true;
+  /**
+   * It shows its items on its own screen, not in the dialog: the view that does. `main`: the item
+   * was opened to do its main thing.
+   */
+  show?: (id: string, main: boolean) => Record<string, unknown>;
   /** Buttons in the header of its own screen. With them it draws its own way to add. */
   tools?: Component<{ host: ScreenHost }>;
   /** An item's full page, beside the dialog. */
@@ -351,6 +389,8 @@ export type UiModule<Data = unknown> = {
   /** `short` is the word on a phone's New button. */
   newItems?: { id: string; label: string; short?: string }[];
   emptyData: Data;
+  /** The drafts of its kept on this device, so that a reload does not lose them. */
+  keeps?: (key: string) => boolean;
 };
 
 export function defineModule<Data>(module: UiModule<Data>): UiModule {

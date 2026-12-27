@@ -16,6 +16,8 @@ use talaria_core::AppError;
 use crate::service::{Arrived, Body, Fault, Head, History, Letter, Part, Service, SignIn};
 use crate::{compose, parse};
 
+mod icons;
+pub(crate) mod records;
 mod samples;
 
 /// The account of the invented mailbox.
@@ -154,6 +156,7 @@ impl Service for Invented {
         let mut threads: Vec<(i64, &str)> = state
             .letters
             .iter()
+            .filter(|l| !l.has("TRASH"))
             .map(|l| (l.at, l.thread.as_str()))
             .collect();
         threads.sort_by(|a, b| b.cmp(a));
@@ -168,12 +171,21 @@ impl Service for Invented {
         Ok((ids.into_iter().skip(from).take(PAGE).collect(), next))
     }
 
+    fn bulk(&self, id: &str) -> Result<Option<bool>, Fault> {
+        let state = self.state();
+        Ok(state
+            .letters
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.head.bulk))
+    }
+
     fn thread(&self, id: &str) -> Result<Option<Vec<Letter>>, Fault> {
         let found: Vec<_> = self
             .state()
             .letters
             .iter()
-            .filter(|l| l.thread == id)
+            .filter(|l| l.thread == id && !l.has("TRASH"))
             .cloned()
             .collect();
         Ok((!found.is_empty()).then_some(found))
@@ -210,12 +222,15 @@ impl Service for Invented {
         Ok(())
     }
 
-    fn mark_read(&self, messages: &[String]) -> Result<(), Fault> {
+    fn label_mails(&self, mails: &[String], add: &[&str], remove: &[&str]) -> Result<(), Fault> {
         let mut state = self.state();
         let mut threads = BTreeSet::new();
         for letter in &mut state.letters {
-            if messages.contains(&letter.id) {
-                letter.labels.retain(|l| l != "UNREAD");
+            if mails.contains(&letter.id) {
+                letter
+                    .labels
+                    .retain(|l| !remove.contains(&l.as_str()) && !add.contains(&l.as_str()));
+                letter.labels.extend(add.iter().map(|l| (*l).to_string()));
                 threads.insert(letter.thread.clone());
             }
         }
@@ -223,6 +238,14 @@ impl Service for Invented {
             state.touch(&thread);
         }
         Ok(())
+    }
+
+    fn trash(&self, thread: &str) -> Result<(), Fault> {
+        self.label_thread(thread, &["TRASH"], &[])
+    }
+
+    fn untrash(&self, thread: &str) -> Result<(), Fault> {
+        self.label_thread(thread, &[], &["TRASH"])
     }
 
     /// Whoever waits for mail has it at once.

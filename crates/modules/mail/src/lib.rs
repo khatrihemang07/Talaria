@@ -11,35 +11,51 @@ use talaria_core::{
 
 mod actions;
 mod ai;
+mod codes;
 mod compose;
 mod contracts;
+mod dates;
 mod fetch;
 mod files;
+mod folders;
 mod gmail;
 mod google;
 mod handover;
 mod html;
+mod icons;
 mod images;
 #[cfg(feature = "invented")]
 mod invented;
+mod items;
+mod marks;
 mod outbox;
 mod parse;
+mod place;
 mod quota;
+mod read;
+mod record;
+mod rules;
 mod run;
 mod send;
 mod service;
 mod setup;
+mod shelf;
+mod shelving;
 mod store;
 mod sync;
+mod talk;
+mod tidy;
 mod types;
+mod undo;
 mod views;
 
 pub use contracts::MAIL as CONTRACT;
 #[cfg(feature = "steps")]
 pub use setup::Steps;
-pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup};
+pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup, Sites};
 pub use types::{ACTS, QUERIES, types};
 
+use items::{MailFolderInput, MailFolderPreviewInput, MailIconInput, MailSearchInput};
 use run::Run;
 use types::{MailFilePartInput, MailIdInput, MailListInput};
 
@@ -69,9 +85,9 @@ impl Mail {
             .ok_or_else(|| AppError::validation("Mail is turned off."))
     }
 
-    fn open(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+    fn open(&mut self, ctx: ModuleContext, seed: bool) -> Result<(), AppError> {
         let run = Run::open(self.setup.clone(), ctx)?;
-        run.begin()?;
+        run.begin(seed)?;
         self.run = Some(run);
         Ok(())
     }
@@ -82,11 +98,13 @@ impl Mail {
         let Some(address) = run.known_address() else {
             return Err(AppError::validation("No Google account is connected."));
         };
+        // Records outlive the connection; a code in one does not.
+        run.db(|db| record::drop_codes(db, None, |_, _, _| false))?;
         run.stop();
         run.service.sign_out();
-        run::erase(run.ctx.data_dir())?;
+        run::erase(run.ctx.data_dir(), true)?;
         self.run = None;
-        self.open(run.ctx.clone())?;
+        self.open(run.ctx.clone(), false)?;
         Ok(actions::change(
             "Google account disconnected.",
             "Disconnected",
@@ -155,6 +173,16 @@ impl Module for Mail {
                         ),
                     },
                 )),
+                setting(
+                    "reading",
+                    "Read mail with AI to sort it",
+                    SettingControl::Toggle { default: true },
+                ),
+                setting(
+                    "icons",
+                    "Show senders' icons",
+                    SettingControl::Toggle { default: true },
+                ),
                 writing(setting(
                     "tone",
                     "Writing tone",
@@ -170,10 +198,23 @@ impl Module for Mail {
             ],
             contract: CONTRACT,
             undo_survives_restart: true,
-            ai_purposes: vec![AiPurpose {
-                id: "reply",
-                label: "Replies",
-            }],
+            ai_purposes: vec![
+                AiPurpose {
+                    id: "reply",
+                    label: "Replies",
+                    light: false,
+                },
+                AiPurpose {
+                    id: read::PURPOSE,
+                    label: "Sorting mail",
+                    light: true,
+                },
+                AiPurpose {
+                    id: talk::PURPOSE,
+                    label: "Questions about mail",
+                    light: false,
+                },
+            ],
             quiet_acts: &[
                 "opened",
                 "check_now",
@@ -184,6 +225,8 @@ impl Module for Mail {
                 "discard_unsent",
                 // Recorded once the file is there.
                 "file_save",
+                #[cfg(feature = "steps")]
+                "test_place",
             ],
             offers: &[handover::OFFER],
             takes: &[],
@@ -193,10 +236,14 @@ impl Module for Mail {
     fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
         self.stop()?;
         #[cfg(feature = "invented")]
-        if !std::mem::replace(&mut self.started, true) && self.setup.invented_mailbox() {
-            run::erase(ctx.data_dir())?;
+        let fresh = !std::mem::replace(&mut self.started, true) && self.setup.invented_mailbox();
+        #[cfg(feature = "invented")]
+        if fresh {
+            run::erase(ctx.data_dir(), false)?;
         }
-        self.open(ctx)
+        #[cfg(not(feature = "invented"))]
+        let fresh = false;
+        self.open(ctx, fresh)
     }
 
     fn stop(&mut self) -> Result<(), AppError> {
@@ -226,8 +273,18 @@ impl Module for Mail {
     fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
         let run = self.running()?;
         match name {
+            "overview" => output(shelf::overview(run)?),
+            "inbox" => output(shelf::inbox(run)?),
+            "folder" => {
+                let input: MailFolderInput = read(input)?;
+                output(shelf::folder(run, &input)?)
+            }
             "list" => output(views::list(run, read::<MailListInput>(input)?)?),
+            "search" => output(shelf::search(run, &read::<MailSearchInput>(input)?.text)?),
+            "sorting" => output(shelf::sorting(run)?),
+            "folder_preview" => output(talk::preview(run, read::<MailFolderPreviewInput>(input)?)?),
             "conversation" => output(views::conversation(run, &read::<MailIdInput>(input)?.id)?),
+            "icon" => output(icons::get(run, &read::<MailIconInput>(input)?.domain)?),
             "file_part" => output(fetch::part(run, read::<MailFilePartInput>(input)?)?),
             _ => Err(AppError::not_found(format!(
                 "Mail has nothing called {name}."

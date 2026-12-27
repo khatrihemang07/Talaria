@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../test/fake-engine';
-import { dialog, places, renderApp, settle } from '../test/render';
+import { dialog, mailRow, places, renderApp, settle } from '../test/render';
 
 const names = () =>
   within(places())
@@ -149,11 +149,11 @@ describe('back', () => {
   it('closes the top layer, then goes Home, then lets the app be left', async () => {
     const { user } = await renderApp({}, 390);
     await user.click(within(places()).getByRole('button', { name: 'Mail' }));
-    await user.click(screen.getByRole('button', { name: /Lunch on Friday/ }));
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    await user.click(mailRow(/Lunch on Friday/));
+    expect(screen.getByRole('region', { name: 'Open mail' })).toBeTruthy();
 
     expect(window.talaria?.handleBack()).toBe(true);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Open mail' })).toBeNull());
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Mail');
 
     expect(window.talaria?.handleBack()).toBe(true);
