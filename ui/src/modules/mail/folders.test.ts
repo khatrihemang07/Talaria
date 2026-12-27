@@ -1,6 +1,8 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { fakeEngine } from '../../test/fake-engine';
+import { fakeEngine, PHONE } from '../../test/fake-engine';
 import { type FakeFolders, fakeFolders, item } from '../../test/fake-folders';
 import { dialog, places, renderApp, settle } from '../../test/render';
 import { registry } from '..';
@@ -431,6 +433,53 @@ describe('a mail AI gave up on', () => {
       expect(engine.calls.some((c) => (c.params as { name?: string })?.name === 'read_again')).toBe(
         true,
       ),
+    );
+  });
+});
+
+describe('on a phone', () => {
+  async function drawer() {
+    const fake = fakeFolders({ on: true }, { device: PHONE });
+    const app = await renderApp({}, 390, fake.engine);
+    await app.user.click(screen.getAllByRole('button', { name: /^Mail/ })[0]!);
+    await app.user.click(await screen.findByRole('button', { name: 'Folders' }));
+    return { ...app, ...fake, inside: () => within(dialog('Folders')) };
+  }
+
+  it('has Manage folders in the drawer, and Back first closes the choices open in it', async () => {
+    const { user, inside } = await drawer();
+    await user.click(inside().getByRole('button', { name: 'Manage folders' }));
+    const manage = () => within(dialog('Manage folders'));
+    const open = await manage().findByRole('button', { name: 'Move or merge Arriving' });
+    await settle();
+    await user.click(open);
+    await manage().findByRole('group', { name: 'Move to folder' });
+    window.talaria!.handleBack();
+    await waitFor(() =>
+      expect(manage().queryByRole('group', { name: 'Move to folder' })).toBeNull(),
+    );
+    window.talaria!.handleBack();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+// What a page without layout cannot show.
+describe('the styles', () => {
+  const css = (name: string) => readFileSync(`src/lib/design/${name}.css`, 'utf8');
+
+  it("keep a new folder's button in view above the keyboard", () => {
+    expect(css('mail-folders')).toMatch(
+      /\.mf-new > \.actions \{[^}]*position: sticky;[^}]*bottom:/,
+    );
+  });
+
+  it('keep Turn on sorting clear of a toast', () => {
+    expect(css('mail-folders')).toMatch(/\.mf-firstfoot \{[^}]*bottom: min\([^;]*--toast-h/);
+  });
+
+  it('show no key to press on a touch screen', () => {
+    expect(css('mail')).toMatch(
+      /@media \(hover: none\), \(pointer: coarse\) \{\s*\.fmail \.f-find kbd \{\s*display: none/,
     );
   });
 });

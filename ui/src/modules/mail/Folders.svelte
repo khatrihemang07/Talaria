@@ -94,6 +94,16 @@
     void act(acts.folderOrder(f.id, null, before), `${by < 0 ? 'up' : 'down'}-${f.id}`);
   }
 
+  // Back closes the open choices before the dialog. In Settings it is the pages that step back.
+  $effect(() => {
+    if (plain || !open) return;
+    host.backStep(() => {
+      open = '';
+      return true;
+    });
+    return () => host.backStep(null);
+  });
+
   async function choose(key: string) {
     open = open === key ? '' : key;
     await tick();

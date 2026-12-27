@@ -211,6 +211,18 @@
   padding: 14px;
   flex: none;
 }
+/* In view above the keyboard while the fields are typed in. */
+.mf-new > .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -14px -14px;
+  padding: 8px 14px 14px;
+  background: var(--soft);
+  border-radius: 0 0 12px 12px;
+}
+.mf-new input {
+  scroll-margin-bottom: 72px;
+}
 .mf-new h3 {
   margin: 0;
 }
@@ -321,7 +333,8 @@
 }
 .mf-firstfoot {
   position: sticky;
-  bottom: 0;
+  /* A toast stands at the foot too: none takes no room. */
+  bottom: min(var(--toast-h, 0px) * 100, var(--toast-h, 0px) + 20px);
   display: flex;
   justify-content: flex-end;
   padding: 14px 0 16px;

@@ -193,7 +193,11 @@ describe('a reply written by AI', () => {
 describe('without events', () => {
   it('asks again while AI is writing or answering', () => {
     const open = (writing: string, asking = 'idle') =>
-      mail.arriving!({ messages: [], writing: { state: writing }, record: { asking: { state: asking } } });
+      mail.arriving!({
+        messages: [],
+        writing: { state: writing },
+        record: { asking: { state: asking } },
+      });
     expect(open('busy')).toBe(true);
     expect(open('ready', 'busy')).toBe(true);
     expect(open('ready')).toBe(false);

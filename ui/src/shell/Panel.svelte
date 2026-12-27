@@ -12,7 +12,13 @@
   const menu = $derived(spec.kind === 'menu');
   // Set on the host itself: a spread would read the getters once and lose what changes.
   const host = $derived(
-    Object.assign(screenHost(app, layer.module), { close: () => app.close(layer) }),
+    Object.assign(screenHost(app, layer.module), {
+      close: () => app.close(layer),
+      // What Back does inside this dialog, not on the screen under it.
+      backStep: (step: (() => boolean) | null) => {
+        layer.stepBack = step ?? undefined;
+      },
+    }),
   );
 
   let element = $state<HTMLElement>();

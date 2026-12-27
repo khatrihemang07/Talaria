@@ -418,6 +418,12 @@ body.is-phone .sbody .group.google > .howto {
   padding: 0 6px;
   border-radius: 5px;
 }
+/* No key to press where a finger does the pressing. */
+@media (hover: none), (pointer: coarse) {
+  .fmail .f-find kbd {
+    display: none;
+  }
+}
 .fmail .f-label {
   font-size: max(12px, calc(12px * var(--ts)));
   font-weight: 600;

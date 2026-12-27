@@ -92,6 +92,9 @@
   {/each}
   {#if overview?.sorting.on}
     <button type="button" class="f-nav f-addnew" onclick={() => screen.manage(true)}><Icon name="plus" /><span>Add folder</span></button>
+    {#if host.phone}
+      <button type="button" class="f-nav f-addnew" onclick={() => screen.manage()}><Icon name="gear" /><span>Manage folders</span></button>
+    {/if}
   {/if}
   <div class="f-rule"></div>
   {#each LISTS as [id, name, icon] (id)}
