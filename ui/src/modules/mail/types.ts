@@ -162,6 +162,9 @@ export type MailImages = "none" | "loading" | "loaded" | "partly";
 export type MailInbox = {
 	waiting: number,
 	unreadYet: MailItem[],
+	unsorted: number,
+	unsortedYet: MailItem[],
+	hidden: number,
 	needs: MailItem[],
 	unsure: MailItem[],
 	more: number,
@@ -248,7 +251,7 @@ export type MailPerson = {
 	address: string,
 };
 
-export type MailPlace = "all" | "unread" | "starred" | "sent";
+export type MailPlace = "all" | "unread" | "starred" | "sent" | "waiting" | "unsorted" | "unsure";
 
 export type MailPreview = {
 	ready: boolean,
