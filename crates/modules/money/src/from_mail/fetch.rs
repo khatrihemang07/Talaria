@@ -2,7 +2,6 @@
 //! time. No lock is held while Mail is asked, and what is still to do is in the database, so
 //! that quitting at any moment loses and doubles nothing.
 
-use std::collections::{BTreeMap, VecDeque};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -14,12 +13,14 @@ use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, Note};
 
 use super::answers::{self, Handed, Mails, Senders};
+use super::kept::{had, keep_mails, keep_senders, since};
+use super::queue::{Job, Look, Post};
 use super::{FROM, OFFER};
 use crate::intake;
-use crate::model::{Looked, Sender, State, Wanted};
+use crate::model::{Sender, State, Wanted};
 use crate::run::{Inner, Run};
 use crate::store::Store;
-use crate::types::{MoneyBack, MoneyMailBusy, MoneyReaderState, MoneySenderState};
+use crate::types::{MoneyMailBusy, MoneyReaderState, MoneySenderState};
 
 const EVERY: i64 = 6 * 60 * 60;
 /// Files from Mail wait for the reader only while fewer than this do.
@@ -40,133 +41,6 @@ const TICK: Duration = Duration::from_secs(2);
 /// A setting is stored just after the module hears of it.
 const STORED: Duration = Duration::from_millis(100);
 const LOOK_AROUND: Duration = Duration::from_secs(2);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Job {
-    /// Look for senders, and then at those already on where `then_fetch`.
-    Find {
-        then_fetch: bool,
-    },
-    /// Look at every sender that is on.
-    All,
-    Look(Look),
-}
-
-/// One look at a sender's mails.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Look {
-    pub address: String,
-    /// Mail has named them all.
-    listed: bool,
-    /// Which asking for this look it is: one asked anew takes the place of the one before.
-    nth: u64,
-    /// How often each mail's file could not be had in this look.
-    tried: BTreeMap<String, u32>,
-}
-
-impl Job {
-    fn about_the_same(&self, other: &Job) -> bool {
-        match (self, other) {
-            (Job::Find { .. }, Job::Find { .. }) | (Job::All, Job::All) => true,
-            (Job::Look(a), Job::Look(b)) => a.address == b.address,
-            _ => false,
-        }
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Post {
-    jobs: VecDeque<Job>,
-    looks: u64,
-    /// This start has had its first look.
-    begun: bool,
-    /// Why Mail could not give now, and why the last ask failed.
-    pub unready: Option<String>,
-    pub failed: Option<String>,
-    failures: u32,
-    paused_until: i64,
-    pub busy: Option<MoneyMailBusy>,
-}
-
-impl Post {
-    pub fn add(&mut self, mut job: Job) {
-        if let Job::Find { then_fetch } = &mut job {
-            *then_fetch |= self.jobs.contains(&Job::Find { then_fetch: true });
-        }
-        self.jobs.retain(|j| !j.about_the_same(&job));
-        self.jobs.push_back(job);
-    }
-
-    /// Looks at one sender anew.
-    pub fn look(&mut self, address: String) {
-        self.looks += 1;
-        self.add(Job::Look(Look {
-            address,
-            nth: self.looks,
-            ..Look::default()
-        }));
-    }
-
-    fn looking(&self, address: &str) -> bool {
-        self.jobs
-            .iter()
-            .any(|j| matches!(j, Job::Look(l) if l.address == address))
-    }
-
-    fn finding(&self) -> bool {
-        self.jobs.iter().any(|j| matches!(j, Job::Find { .. }))
-    }
-
-    /// Where this very job stands, if nothing has taken its place.
-    fn place(&self, job: &Job) -> Option<usize> {
-        self.jobs.iter().position(|j| match (j, job) {
-            (Job::Look(a), Job::Look(b)) => a.nth == b.nth,
-            _ => j.about_the_same(job),
-        })
-    }
-
-    fn done(&mut self, job: &Job) {
-        if let Some(at) = self.place(job) {
-            self.jobs.remove(at);
-        }
-    }
-
-    /// Behind the others: one that failed holds none of them up.
-    fn behind(&mut self, job: &Job) {
-        if let Some(job) = self.place(job).and_then(|at| self.jobs.remove(at)) {
-            self.jobs.push_back(job);
-        }
-    }
-
-    fn change(&mut self, job: &Job, change: impl FnOnce(&mut Look)) {
-        if let Some(at) = self.place(job)
-            && let Some(Job::Look(look)) = self.jobs.get_mut(at)
-        {
-            change(look);
-        }
-    }
-
-    /// What the user asks for is done now, whatever failed before, and shows as under way at
-    /// once.
-    pub fn now(&mut self, doing: MoneyMailBusy) {
-        self.busy = Some(doing);
-        self.failures = 0;
-        self.paused_until = 0;
-        self.failed = None;
-    }
-}
-
-/// The moment, in seconds, from which a sender's mails are wanted.
-pub(super) fn since(sender: &Sender, now: i64) -> i64 {
-    let months = |n: i64| now - n * 2_630_016;
-    match sender.back {
-        MoneyBack::New => sender.on_at,
-        MoneyBack::Three => months(3),
-        MoneyBack::Six => months(6),
-        MoneyBack::Twelve => months(12),
-        MoneyBack::All => 0,
-    }
-}
 
 /// What each sender whose look is over has brought since it was last said.
 fn brought(store: &mut Store, post: &Post) -> Result<Vec<Note>, AppError> {
@@ -648,122 +522,4 @@ enum Next {
     Wait,
     List(Value),
     File(Wanted),
-}
-
-/// One file of a mail has been kept, or is of no use. With its last, the mail is looked at.
-fn had(store: &mut Store, address: &str, id: &str, new: bool) -> Result<(), AppError> {
-    let Some(mut mail) = store.data.wanted.get(id).cloned() else {
-        return Ok(());
-    };
-    if !mail.files.is_empty() {
-        mail.files.remove(0);
-    }
-    if mail.files.is_empty() {
-        store.remove_wanted(id)?;
-        store.put_looked(Looked {
-            id: id.into(),
-            sender: address.into(),
-        })?;
-    } else {
-        store.put_wanted(mail)?;
-    }
-    if new && let Some(mut sender) = store.data.senders.get(address).cloned() {
-        sender.fetched = sender.fetched.saturating_add(1);
-        sender.brought = sender.brought.saturating_add(1);
-        store.put_sender(sender)?;
-    }
-    Ok(())
-}
-
-/// Keeps what Mail listed; how many of them were not known before. A shorter time chosen
-/// while they were listed leaves the older ones out.
-fn keep_mails(
-    store: &mut Store,
-    address: &str,
-    mails: Vec<answers::Mail>,
-    passed: Vec<String>,
-    now: i64,
-) -> Result<usize, AppError> {
-    let sender = store.data.senders.get(address);
-    let Some(from) = sender.map(|s| since(s, now)) else {
-        return Ok(0);
-    };
-    let known = |store: &Store, id: &str| {
-        store.data.looked.contains_key(id) || store.data.wanted.contains_key(id)
-    };
-    let mut new = 0;
-    for mail in mails {
-        if known(store, &mail.id) || mail.at < from {
-            continue;
-        }
-        new += 1;
-        if mail.files.is_empty() {
-            store.put_looked(Looked {
-                id: mail.id,
-                sender: address.into(),
-            })?;
-        } else {
-            store.put_wanted(Wanted {
-                id: mail.id,
-                sender: address.into(),
-                at: mail.at,
-                files: mail.files,
-            })?;
-        }
-    }
-    // Those that can never be offered are not read again.
-    for id in passed {
-        if !known(store, &id) {
-            new += 1;
-            store.put_looked(Looked {
-                id,
-                sender: address.into(),
-            })?;
-        }
-    }
-    Ok(new)
-}
-
-/// What a search found, beside what was decided before.
-fn keep_senders(store: &mut Store, found: Vec<answers::Sender>) -> Result<(), AppError> {
-    let undecided: Vec<String> = store
-        .data
-        .senders
-        .values()
-        .filter(|s| s.state == MoneySenderState::New)
-        .filter(|s| !found.iter().any(|f| f.address == s.address))
-        .map(|s| s.address.clone())
-        .collect();
-    for address in undecided {
-        store.remove_sender(&address)?;
-    }
-    for f in found {
-        let mut sender = store
-            .data
-            .senders
-            .get(&f.address)
-            .cloned()
-            .unwrap_or_else(|| Sender {
-                address: f.address.clone(),
-                name: String::new(),
-                mails: 0,
-                without_file: 0,
-                from: None,
-                to: None,
-                subject: String::new(),
-                state: MoneySenderState::New,
-                back: MoneyBack::Twelve,
-                on_at: 0,
-                fetched: 0,
-                brought: 0,
-            });
-        sender.name = f.name;
-        sender.mails = f.mails;
-        sender.without_file = f.without_file;
-        sender.from = f.from;
-        sender.to = f.to;
-        sender.subject = f.subject;
-        store.put_sender(sender)?;
-    }
-    Ok(())
 }

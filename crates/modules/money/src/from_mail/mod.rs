@@ -3,11 +3,13 @@
 
 mod answers;
 mod fetch;
+mod kept;
+mod queue;
 
 use talaria_core::{AppError, Change};
 
 pub(crate) use answers::File;
-pub(crate) use fetch::{Job, Post};
+pub(crate) use queue::{Job, Post};
 
 use crate::model::Sender;
 use crate::run::Run;
@@ -103,7 +105,7 @@ pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
 /// Keeps how a sender is to be from now on, and drops what it then no longer wants.
 pub(crate) fn apply(store: &mut Store, sender: Sender, now: i64) -> Result<(), AppError> {
     let from = if sender.state == MoneySenderState::On {
-        fetch::since(&sender, now)
+        kept::since(&sender, now)
     } else {
         i64::MAX
     };
