@@ -1,5 +1,12 @@
 /* Resume: the list's way in, telling, highlights, entries and the page. */
 
+/* Among words a spinner needs a box of its own, or it is drawn as a stroke. */
+:is(.r-start, .r-log, .r-coming, .r-repo, .r-change, .r-main, .r-side) :is(p, small, span) > .spin {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
 /* ---------- the list ---------- */
 .item[data-key^="resume:"] .meta {
   white-space: pre-line;
