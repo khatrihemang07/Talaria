@@ -25,8 +25,9 @@ struct Words {
     noise_names: RegexSet,
     shared_ids: RegexSet,
     business_ids: RegexSet,
-    /// A PAN, then a long number, plain, spaced or partly starred out.
+    /// A PAN, a UPI ID, and a long number, plain, spaced or partly starred out.
     pan: Option<Regex>,
+    id: Option<Regex>,
     number: Option<Regex>,
 }
 
@@ -44,7 +45,8 @@ fn words() -> &'static Words {
             shared_ids: set(&raw.shared_ids),
             business_ids: set(&raw.business_ids),
             pan: Regex::new("(?i)[a-z]{5}[0-9]{4}[a-z]").ok(),
-            number: Regex::new(r"(?i)[x*]*\d(?:[ -]?[x*]*\d){7,}").ok(),
+            id: Regex::new(r"\S*@\S*").ok(),
+            number: Regex::new(r"(?i)[x*]*\d(?:[ -]?[x*]*\d){7,}|[x*]*\d{6,}").ok(),
             raw,
         }
     })
@@ -53,11 +55,14 @@ fn words() -> &'static Words {
 /// Longer names and notes than this are cut: nothing real is.
 const LONGEST: usize = 80;
 
-/// `text` with no PAN and no long number, of which the last four digits stay.
+/// `text` with no PAN, no UPI ID and no long number, of which the last four digits stay.
 pub(super) fn mask(text: &str) -> String {
     let mut text = text.replace('\u{fffd}', "");
     if let Some(pan) = &words().pan {
         text = pan.replace_all(&text, "").into_owned();
+    }
+    if let Some(id) = &words().id {
+        text = id.replace_all(&text, "").into_owned();
     }
     let Some(number) = &words().number else {
         return text;
@@ -109,9 +114,7 @@ pub(super) fn clean_name(raw: &str, stray: bool) -> Option<String> {
     }
     let name = parts.join(" ");
     let name = name.trim_matches(|c: char| c.is_ascii_punctuation() || c == ' ');
-    let real = name.chars().any(char::is_alphabetic)
-        && !name.contains('@')
-        && !words.noise_names.is_match(name);
+    let real = name.chars().any(char::is_alphabetic) && !words.noise_names.is_match(name);
     real.then(|| {
         if name.chars().any(char::is_lowercase) {
             name.to_owned()

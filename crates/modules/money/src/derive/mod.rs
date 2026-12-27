@@ -106,7 +106,8 @@ pub(crate) struct Payee {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Derived {
     pub lines: HashMap<i64, Line>,
-    /// By key. A key stays the same when more statements arrive; where two turn out to be one
+    /// By key. A key is opaque: it tells nothing of the name or UPI ID it stands for. It stays
+    /// the same when more statements arrive; where two turn out to be one
     /// payee, choices made under either still hold, the newer key's first.
     pub payees: HashMap<String, Payee>,
     /// Keys that now belong to another payee, to that payee's key.

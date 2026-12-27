@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Bound;
 
+use sha2::{Digest, Sha256};
+
 use super::rows::{Name, Row};
 use super::{MoneyKind, text};
 
@@ -280,7 +282,7 @@ pub(super) fn group(rows: &[Row<'_>]) -> Grouped {
             }
         }
     }
-    let joined = votes
+    let joined: Vec<(String, String)> = votes
         .into_iter()
         .filter(|((rank, _), to)| *rank != Rank::Row || to.len() == 1)
         .filter_map(|((_, atom), to)| {
@@ -291,11 +293,27 @@ pub(super) fn group(rows: &[Row<'_>]) -> Grouped {
         })
         .collect();
 
+    // Atoms hold names and UPI IDs, so none leaves here.
     Grouped {
-        keys,
-        groups,
-        joined,
+        keys: keys.iter().map(|key| opaque(key)).collect(),
+        groups: groups
+            .into_iter()
+            .map(|(key, g)| (opaque(&key), g))
+            .collect(),
+        joined: joined
+            .into_iter()
+            .map(|(old, key)| (opaque(&old), opaque(&key)))
+            .collect(),
     }
+}
+
+/// The key as it is given out: the same for the same atom, and telling nothing of it.
+fn opaque(atom: &str) -> String {
+    let digest = Sha256::digest(atom.as_bytes());
+    digest
+        .iter()
+        .take(8)
+        .fold(String::from("p"), |key, byte| key + &format!("{byte:02x}"))
 }
 
 /// What the rows of one payee say about it.
@@ -338,16 +356,8 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
             super::printed::What::Charge | super::printed::What::Interest
         ) && rows[*i].held.out
     };
-    let by_id = || {
-        ids.iter()
-            .max_by_key(|id| id.len())
-            .map(|id| text::mask(id))
-    };
     Group {
-        read: best
-            .or_else(by_id)
-            .or_else(|| first.map(Row::label))
-            .unwrap_or_default(),
+        read: best.or_else(|| first.map(Row::label)).unwrap_or_default(),
         kind,
         known: (nameless && of.iter().any(charged)).then_some("other"),
     }

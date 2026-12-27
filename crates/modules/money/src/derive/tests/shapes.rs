@@ -165,3 +165,73 @@ fn a_payment_that_speaks_of_charges_is_not_the_banks_charge() {
     );
     assert_eq!(named("NEFT CHARGES"), "Bank charge");
 }
+
+#[test]
+fn nothing_given_out_holds_a_upi_id_a_phone_or_a_long_number() {
+    let held = [
+        paid(
+            1,
+            "2026-03-04",
+            500,
+            &upi("ASHA KUM", "9876501234@okx", "call 98765 01234"),
+        ),
+        paid(
+            2,
+            "2026-03-04",
+            500,
+            &upi("", "9812345670@okx", "pay ref 481516"),
+        ),
+        paid(
+            3,
+            "2026-03-04",
+            500,
+            &upi("TARUN VE", "tarun.velk@okx", "to tarun.velk@okx now"),
+        ),
+        paid(
+            4,
+            "2026-03-04",
+            500,
+            "NEFT-HARBN00000000-Orla 314159 Fenwick-x-0",
+        ),
+        paid(
+            5,
+            "2026-03-04",
+            500,
+            "Orla 9123456780@okx UPI/Orla F/9123456780@okx/rent/Cedar/000000000000/AXL0000",
+        ),
+        on(
+            CARD,
+            paid(6, "2026-03-04", 500, "LUMEN 271828182845 SPRINGFIELD IN"),
+        ),
+    ];
+    let derived = run(&held);
+    let mut given: Vec<&str> = Vec::new();
+    for line in derived.lines.values() {
+        given.extend(line.payee.as_deref());
+        given.extend(line.message.as_deref());
+    }
+    for (key, payee) in &derived.payees {
+        given.extend([key.as_str(), &payee.name, &payee.read]);
+    }
+    for (old, new) in &derived.joined {
+        given.extend([old.as_str(), new.as_str()]);
+    }
+    let taken = [
+        "9876501234",
+        "98765 01234",
+        "9812345670",
+        "481516",
+        "tarun.velk",
+        "314159",
+        "9123456780",
+        "271828",
+        "@",
+    ];
+    for text in given {
+        for secret in taken {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
+    }
+    let opaque = |key: &str| key.len() == 17 && key.starts_with('p');
+    assert!(derived.payees.keys().all(|key| opaque(key)));
+}
