@@ -76,6 +76,54 @@ export type ItemRead<T = unknown> = {
   live?: boolean;
 };
 
+/** A dialog a module draws itself, such as a column's menu or something to watch. */
+export type PanelSpec = {
+  label: string;
+  /** `menu` sits under the button that opened it; the others are dialogs, sheets on a phone. */
+  kind: 'menu' | 'modal' | 'wide';
+  component: Panel['component'];
+  props?: Record<string, unknown>;
+};
+
+/**
+ * What a module's own screen, header buttons, bar and panels are given. Everything is read through
+ * it, so that a panel stays up to date while it is open.
+ */
+export type ScreenHost = {
+  data<T>(): T;
+  /** The layout is a phone's. */
+  phone: boolean;
+  /** Changes are off: the Mac is away, or this device is behind it. */
+  off: boolean;
+  onEngine: boolean;
+  /** Today and the time, as the engine has them. */
+  now: { date: string; time: string };
+  /**
+   * The screen's own view: what it filters, sorts and folds. It is given to `load`, and stays
+   * while the user is elsewhere.
+   */
+  view<T>(): T | undefined;
+  setView(patch: Record<string, unknown>, options?: { keepPages?: boolean }): void;
+  /** What is kept while the user is elsewhere and is no part of what is asked for. */
+  draft(key: string): string | undefined;
+  setDraft(key: string, value: string | undefined): void;
+  showMore(): void;
+  /** Show an item in the dialog, stepping through `keys` if given. */
+  open(id: string, options?: { keys?: string[]; main?: boolean }): void;
+  openPage(id: string): void;
+  /** Leave a full page for the list. */
+  back(): void;
+  /** Ask for a change and say how it went, with Undo where there is one. */
+  act(name: string, input: unknown): Promise<boolean>;
+  query(name: string, input: unknown): Promise<unknown>;
+  panel(spec: PanelSpec, anchor?: Element | null): void;
+  openSettings(subpage?: string): void;
+  confirm(title: string, text: string, yes: string, run: () => void): void;
+};
+
+/** A panel is also told how to leave. */
+export type PanelHost = ScreenHost & { close(): void };
+
 export type Problem = { field: string | null; message: string };
 
 export type Drafts = {
@@ -99,6 +147,9 @@ export type Action = {
   run?: () => void;
   /** Show another item. */
   open?: { module: string; id: string };
+  /** Show an item's full page. */
+  page?: { module: string; id: string };
+  panel?: PanelSpec;
   /** Close the modal. */
   close?: boolean;
   /** Stop an incomplete form before it reaches the engine. */
@@ -150,6 +201,8 @@ export type BodyHost = {
   draft(key: string): string | undefined;
   setDraft(key: string, value: string | undefined): void;
   run(action: Action): void;
+  /** The module's screen, for a body that does more than its actions. */
+  screen: ScreenHost;
   /** Ask before doing something that may not be what it seems. */
   confirm(title: string, text: string, yes: string, run: () => void): void;
   /** Say what just happened, with Undo if it can be taken back. */
@@ -231,11 +284,22 @@ export type UiModule<Data = unknown> = {
   /** Read the module's data through `module_query`. */
   load(
     query: (name: string, input?: unknown) => Promise<unknown>,
-    view?: { filter: string; pages: number },
+    view?: { filter: string; pages: number; state?: unknown },
   ): Promise<Data>;
   /** The engine does the filtering and the paging, so changing either reads again. */
   queried?: boolean;
   list(data: Data, filter: string, context?: ListContext): ListView;
+  /** Draws the list itself, under the notice `list` gives. */
+  screen?: Component<{ host: ScreenHost }>;
+  /** Buttons in the header of its own screen. With them it draws its own way to add. */
+  tools?: Component<{ host: ScreenHost }>;
+  /** An item's full page, beside the dialog. */
+  page?: {
+    title(data: Data, id: string, read?: ItemRead): string;
+    component: Component<{ id: string; read: ItemRead; host: BodyHost }>;
+  };
+  /** Something going on, shown above every other screen. `shown` is the item on a full page. */
+  bar?(data: Data, shown: string | null): Panel | null;
   /** Read one item when it is shown. `item` is then given what was read. */
   open?(query: (name: string, input?: unknown) => Promise<unknown>, id: string): Promise<unknown>;
   /** A form that shows what the engine holds, so `open` reads it as it would an item. */

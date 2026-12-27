@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-tod="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="darkreader-lock">
+<title>Talaria: Auto Apply prototype</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="font.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="apply.css">
+</head>
+<body>
+<div id="review" role="toolbar" aria-label="Prototype controls"></div>
+<div id="stage">
+  <div id="device">
+    <div id="app">
+      <aside id="side" aria-label="Sidebar">
+        <div class="stop" id="stop"></div>
+        <nav id="nav" aria-label="Places"></nav>
+        <div class="foot" id="foot"></div>
+      </aside>
+      <main id="main">
+        <div class="band" id="band"><svg class="scene" aria-hidden="true" preserveAspectRatio="none"></svg><div class="bin"></div></div>
+        <div id="scroll"><div id="col"></div></div>
+        <div id="nowbar" hidden></div>
+      </main>
+      <nav id="tabs" aria-label="Places"></nav>
+    </div>
+    <div id="layers"></div>
+    <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+    <div id="say" class="sr" aria-live="polite"></div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="art.js"></script>
+<script src="ui.js"></script>
+<script src="list.js"></script>
+<script src="table.js"></script>
+<script src="job.js"></script>
+<script src="run.js"></script>
+<script>start();</script>
+</body>
+</html>

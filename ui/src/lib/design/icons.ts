@@ -31,6 +31,8 @@ export const ICONS = {
   scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M7 12h10"/>',
   activity: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   keys: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.1M11 10h.1M15 10h.1M8 14h8"/>',
+  filter: '<path d="M4 6h16l-6 7v5l-4 2v-7z"/>',
+  pause: '<path d="M8 6v12M16 6v12"/>',
   near: '<path d="M5 9.5c2.5-3 4.5-3 7 0s4.5 3 7 0M5 16c2.5-3 4.5-3 7 0s4.5 3 7 0"/>',
 } as const;
 

@@ -1,15 +1,20 @@
 /** The fake engine's Auto Apply, with invented jobs: every state and every reason to stop. */
 import type {
   ApplyAnswer,
+  ApplyAttempt,
+  ApplyColumn,
+  ApplyDoing,
   ApplyFact,
-  ApplyFilter,
   ApplyGiven,
   ApplyJob,
   ApplyLimits,
   ApplyList,
+  ApplyListInput,
+  ApplyLive,
   ApplyProfile,
   ApplyQuestion,
   ApplyRow,
+  ApplyStage,
   ApplyStop,
   ApplyWaiting,
 } from '../modules/apply/types';
@@ -42,9 +47,18 @@ const WAITS: ApplyStop[] = [
   'trouble',
 ];
 
-export const applyRow = (partial: Partial<ApplyRow> & Pick<ApplyRow, 'id'>): ApplyRow => {
+type RowParts = Partial<ApplyRow> & Pick<ApplyRow, 'id'>;
+
+const stageOf = (r: Pick<ApplyRow, 'state' | 'stop' | 'waits' | 'again'>): ApplyStage => {
+  if (r.again || r.state === 'ready') return 'ready';
+  if (r.state === 'queued' || r.state === 'running') return 'queued';
+  if (r.state === 'applied') return 'applied';
+  return r.waits ? 'needs_you' : 'over';
+};
+
+export const applyRow = (partial: RowParts): ApplyRow => {
   const stop = partial.stop ?? null;
-  return {
+  const row: ApplyRow = {
     title: 'Software Engineer',
     company: 'Northwind',
     place: 'Pune',
@@ -52,10 +66,26 @@ export const applyRow = (partial: Partial<ApplyRow> & Pick<ApplyRow, 'id'>): App
     state: stop ? 'stopped' : 'queued',
     stop,
     waits: !!stop && WAITS.includes(stop),
+    stage: 'queued',
+    group: '',
     line: 'Waiting its turn',
+    number: '482',
+    added: '2026-12-26T09:00',
     at: '2026-12-26T09:42',
+    applied: null,
+    again: false,
+    review: false,
+    tailor: false,
+    resume: null,
+    pay: null,
+    experience: null,
+    fit: null,
+    attempts: 0,
+    seconds: null,
+    usd: null,
     ...partial,
   };
+  return { ...row, stage: stageOf(row) };
 };
 
 export const applyJob = (partial: Parameters<typeof applyRow>[0], detail: Detail = {}): Job => ({
@@ -64,6 +94,7 @@ export const applyJob = (partial: Parameters<typeof applyRow>[0], detail: Detail
 });
 
 export const applyAnswer = (partial: Partial<ApplyAnswer> = {}): ApplyAnswer => ({
+  consent: false,
   id: 'an1',
   question: 'Full name',
   value: 'Sam Quill',
@@ -95,6 +126,58 @@ const ANSWERS: ApplyAnswer[] = [
 const DESCRIPTION =
   'We are looking for an engineer to build the tools our warehouse teams use every day. You will work with a small team, own what you ship and talk to the people who use it.';
 
+export const applyDoing = (partial: Partial<ApplyDoing> = {}): ApplyDoing => ({
+  at: '2026-12-26T09:40',
+  seconds: 12,
+  text: 'Filled First name, Email and 4 more',
+  kind: 'filled',
+  given: [{ question: 'Full name', value: 'Sam Quill' }],
+  ...partial,
+});
+
+export const applyAttempt = (partial: Partial<ApplyAttempt> = {}): ApplyAttempt => ({
+  number: 1,
+  at: '2026-12-26T09:40',
+  seconds: 142,
+  usd: 0.12,
+  state: 'stopped',
+  stop: 'review',
+  line: 'Filled two pages and waited.',
+  byUser: false,
+  pages: [
+    {
+      number: 1,
+      title: 'About you',
+      site: 'jobs.northwind.example',
+      at: '2026-12-26T09:40',
+      before: true,
+      after: true,
+      doing: [applyDoing()],
+      answers: ANSWERS.slice(0, 2),
+    },
+    {
+      number: 2,
+      title: 'Questions',
+      site: 'jobs.northwind.example',
+      at: '2026-12-26T09:41',
+      before: true,
+      after: true,
+      doing: [applyDoing({ seconds: 80, text: 'Chose India', given: [] })],
+      answers: [
+        ...ANSWERS.slice(2),
+        applyAnswer({
+          id: 'an5',
+          question: 'I agree to the processing of my data for this application.',
+          value: 'Yes',
+          consent: true,
+          page: 2,
+        }),
+      ],
+    },
+  ],
+  ...partial,
+});
+
 const detail = (extra: Detail = {}): Detail => ({
   link: 'https://jobs.northwind.example/roles/482',
   addedAt: '2026-12-26T09:00',
@@ -105,32 +188,51 @@ const detail = (extra: Detail = {}): Detail => ({
   resumeFile: true,
   rule: null,
   confirmation: null,
-  description: DESCRIPTION,
-  answers: ANSWERS,
-  consents: ['I agree to the processing of my data for this application.'],
-  pages: [
-    {
-      number: 1,
-      title: 'About you',
-      site: 'jobs.northwind.example',
-      at: '2026-12-26T09:40',
-      picture: true,
-    },
-    {
-      number: 2,
-      title: 'Questions',
-      site: 'jobs.northwind.example',
-      at: '2026-12-26T09:41',
-      picture: true,
-    },
+  reference: null,
+  route: [
+    { site: 'linkedin.example', address: 'https://www.linkedin.example/jobs/482' },
+    { site: 'jobs.northwind.example', address: 'https://jobs.northwind.example/roles/482' },
   ],
-  steps: [
-    { at: '2026-12-26T09:40', text: 'Opened the posting', trouble: false },
-    { at: '2026-12-26T09:41', text: 'Filled the first page', trouble: false },
+  timeline: [
+    { at: '2026-12-26T09:00', text: 'You added it' },
+    { at: '2026-12-26T09:40', text: 'Started' },
   ],
+  posting: {
+    site: 'jobs.northwind.example',
+    summary: DESCRIPTION,
+    duties: ['Build tools for the warehouse teams'],
+    must: ['Two years of TypeScript'],
+    nice: ['Some Rust'],
+    skills: ['TypeScript'],
+    company: 'Northwind ships parts.',
+    differences: ['LinkedIn says three years.'],
+    original: 'We are looking for an engineer.',
+  },
+  facts: [
+    { name: 'pay', value: '18 to 22 lakh', quote: 'CTC 18-22 LPA' },
+    { name: 'experience', value: '2 years', quote: '2+ years' },
+  ],
+  watch: [{ name: 'bond', value: '12 months', quote: 'A one year bond applies.' }],
+  fit: [{ need: 'TypeScript', how: 'met', why: 'Two projects use it.' }],
+  told: [{ question: 'Notice period', value: '30 days' }],
+  others: 0,
+  attempts: [applyAttempt()],
+  messages: [],
   pageOpen: true,
   ...extra,
 });
+
+/** A job with nothing read or tried yet. */
+const unread: Detail = {
+  attempts: [],
+  posting: null,
+  facts: [],
+  watch: [],
+  fit: [],
+  told: [],
+  route: [],
+  timeline: [],
+};
 
 export function applyJobs(): Job[] {
   return [
@@ -142,7 +244,9 @@ export function applyJobs(): Job[] {
         company: 'Lumen Labs',
         line: 'Filling page 2',
       },
-      detail(),
+      detail({
+        attempts: [applyAttempt({ state: 'running', stop: null, line: 'Filling page 2' })],
+      }),
     ),
     applyJob(
       {
@@ -162,7 +266,7 @@ export function applyJobs(): Job[] {
         company: 'Copperfield',
         line: 'Needs 1 answer from you',
       },
-      detail({ answers: [] }),
+      detail({ attempts: [] }),
     ),
     applyJob(
       {
@@ -213,15 +317,12 @@ export function applyJobs(): Job[] {
         line: 'The date field would not take a date',
       },
       detail({
-        steps: [
-          { at: '2026-12-26T09:12', text: 'The date field refused the date', trouble: true },
-          { at: '2026-12-26T09:20', text: 'Tried again from the posting', trouble: false },
-        ],
+        attempts: [applyAttempt({ stop: 'stuck', line: 'The date field refused the date' })],
       }),
     ),
     applyJob(
       { id: 'pick1', stop: 'pick', title: 'QA Engineer', company: 'Orchard', line: 'Pick which' },
-      detail({ answers: [], pages: [], steps: [], consents: [] }),
+      detail({ attempts: [] }),
     ),
     applyJob(
       {
@@ -231,7 +332,7 @@ export function applyJobs(): Job[] {
         company: 'Orchard',
         line: 'Pick which',
       },
-      detail({ answers: [], pages: [] }),
+      detail({ attempts: [] }),
     ),
     applyJob(
       {
@@ -243,11 +344,35 @@ export function applyJobs(): Job[] {
         site: 'careers.kite.example',
         line: 'Claude did not answer',
       },
-      detail({ answers: [], pages: [], steps: [], consents: [], description: '', pageOpen: false }),
+      detail({ ...unread, pageOpen: false }),
+    ),
+    applyJob(
+      {
+        id: 'ready',
+        state: 'ready',
+        title: '',
+        company: '',
+        place: '',
+        site: 'careers.alder.example',
+        number: '9001',
+        line: 'Not started',
+      },
+      detail({ ...unread, pageOpen: false }),
+    ),
+    applyJob(
+      {
+        id: 'halted',
+        state: 'ready',
+        again: true,
+        title: 'QA Lead',
+        company: 'Bramble',
+        line: 'You stopped it on page 2, nothing sent',
+      },
+      detail(),
     ),
     applyJob(
       { id: 'queued', title: '', company: '', place: '', site: 'boards.example.org' },
-      detail({ answers: [], pages: [], steps: [], consents: [], description: '', pageOpen: false }),
+      detail({ ...unread, pageOpen: false }),
     ),
     applyJob(
       {
@@ -272,7 +397,7 @@ export function applyJobs(): Job[] {
         line: 'No longer taking applications',
         at: '2026-12-24T11:00',
       },
-      detail({ answers: [], pages: [] }),
+      detail({ attempts: [] }),
     ),
     applyJob(
       {
@@ -283,7 +408,7 @@ export function applyJobs(): Job[] {
         line: 'Asks for 8 years',
         at: '2026-12-23T11:00',
       },
-      detail({ answers: [], pages: [], rule: 'You have at least 8 years of experience.' }),
+      detail({ attempts: [], rule: 'You have at least 8 years of experience.' }),
     ),
     applyJob(
       {
@@ -294,7 +419,7 @@ export function applyJobs(): Job[] {
         line: 'Takes no more for now',
         at: '2026-12-22T11:00',
       },
-      detail({ answers: [], pages: [] }),
+      detail({ attempts: [] }),
     ),
     applyJob(
       {
@@ -305,7 +430,7 @@ export function applyJobs(): Job[] {
         line: 'You have applied before',
         at: '2026-12-21T11:00',
       },
-      detail({ answers: [], pages: [] }),
+      detail({ attempts: [] }),
     ),
     applyJob(
       {
@@ -316,7 +441,7 @@ export function applyJobs(): Job[] {
         line: 'You are not applying',
         at: '2026-12-20T11:00',
       },
-      detail({ answers: [], pages: [] }),
+      detail({ attempts: [] }),
     ),
   ];
 }
@@ -447,6 +572,8 @@ export type FakeApply = {
   tailoring?: boolean;
   /** Rows to a page. */
   page?: number;
+  /** Instead of what the running job is doing. */
+  live?: Partial<ApplyLive>;
 };
 
 const invalid = (message: string) => ({ code: 'validation', message, details: null });
@@ -456,14 +583,51 @@ const missingJob = () => ({
   details: null,
 });
 
-const OVER = (r: ApplyRow) => r.state === 'stopped' && !r.waits;
-const IN: Record<ApplyFilter, (r: ApplyRow) => boolean> = {
-  all: () => true,
-  needs_you: (r) => r.waits,
-  queued: (r) => r.state === 'queued',
-  applied: (r) => r.state === 'applied',
-  over: OVER,
+const TODAY = '2026-12-26';
+const dayOf = (at: string) => at.slice(0, 10);
+const addDays = (date: string, n: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const ORDER: ApplyStage[] = ['needs_you', 'ready', 'queued', 'applied', 'over'];
+
+const fieldOf = (r: ApplyRow, column: ApplyColumn): string => {
+  if (column === 'job') return r.company;
+  if (column === 'state') return r.stop ?? r.state;
+  if (column === 'place') return r.place;
+  if (column === 'site') return r.site;
+  if (column === 'line') return r.line;
+  if (column === 'added') return r.added;
+  if (column === 'applied') return r.applied ?? '';
+  if (column === 'updated') return r.at;
+  return String((r as unknown as Record<string, unknown>)[column] ?? '');
 };
+
+function passes(
+  r: ApplyRow,
+  input: ApplyListInput,
+  but: { stage?: boolean; day?: boolean; column?: ApplyColumn } = {},
+) {
+  if (!but.stage && input.stage && r.stage !== input.stage) return false;
+  if (
+    !but.day &&
+    input.day &&
+    dayOf(input.stage === 'applied' ? (r.applied ?? '') : r.at) !== input.day
+  )
+    return false;
+  const words = (input.search ?? '').toLowerCase();
+  if (
+    words &&
+    !`${r.title} ${r.company} ${r.place} ${r.site} ${r.number}`.toLowerCase().includes(words)
+  )
+    return false;
+  return (input.filters ?? []).every((f) => {
+    if (f.column === but.column) return true;
+    const value = fieldOf(r, f.column);
+    if (f.values?.length && !f.values.includes(value)) return false;
+    if (f.from && dayOf(value) < f.from) return false;
+    if (f.to && dayOf(value) > f.to) return false;
+    return !f.text || value.toLowerCase().includes(f.text.toLowerCase());
+  });
+}
 
 export function fakeApply(options: FakeApply = {}) {
   let jobs = options.jobs ?? applyJobs();
@@ -477,38 +641,133 @@ export function fakeApply(options: FakeApply = {}) {
     if (!job) throw missingJob();
     return job;
   };
-  const rank = (r: ApplyRow) =>
-    r.state === 'running' ? 0 : r.waits ? 1 : r.state === 'queued' ? 2 : 3;
-  const sorted = () => [...jobs].sort((a, b) => rank(a.row) - rank(b.row)).map((j) => j.row);
+  const sorted = () => jobs.map((j) => j.row);
   const rowsOf = (ids: string[]) =>
     ids.flatMap((id) => jobs.filter((j) => j.row.id === id).map((j) => j.row));
   const openFor = (id: string): ApplyQuestion[] =>
     asked.filter((q) => q.jobs.includes(id)).map((q) => ({ ...q, jobs: rowsOf(q.jobs) }));
 
-  function list(input: { filter?: ApplyFilter; before?: string | null }): ApplyList {
-    const rows = sorted().filter(IN[input.filter ?? 'all']);
+  function list(input: ApplyListInput): ApplyList {
+    const all = sorted();
+    const found = all.filter((r) => passes(r, input));
+    const grouping = input.group ?? 'stage';
+    const keyOf = (r: ApplyRow) =>
+      grouping === 'none' ? '' : grouping === 'date' ? dayOf(r.at) : r.stage;
+    const ids = [...new Set(found.map(keyOf))].sort((a, b) =>
+      grouping === 'stage'
+        ? ORDER.indexOf(a as ApplyStage) - ORDER.indexOf(b as ApplyStage)
+        : b.localeCompare(a),
+    );
+    const groups = ids.map((id) => ({ id, count: found.filter((r) => keyOf(r) === id).length }));
+    const ordered = ids.flatMap((id) => {
+      if (input.folded?.includes(id)) return [];
+      const rows = found.filter((r) => keyOf(r) === id);
+      const by = input.sort?.by;
+      if (by)
+        rows.sort(
+          (a, b) => fieldOf(a, by).localeCompare(fieldOf(b, by)) * (input.sort!.down ? -1 : 1),
+        );
+      return rows.map((r) => ({ ...r, group: id }));
+    });
     const size = options.page ?? 50;
     const from = input.before ? Number(input.before) : 0;
-    const count = (test: (r: ApplyRow) => boolean) => jobs.filter((j) => test(j.row)).length;
+    const count = (stage: ApplyStage) => all.filter((r) => r.stage === stage).length;
+    const week = input.week ?? TODAY;
+    const monday = addDays(week, -((new Date(`${week}T00:00:00Z`).getUTCDay() + 6) % 7));
+    const running = all.find((r) => r.state === 'running');
     return {
-      needsYou: count(IN.needs_you),
-      queued: count(IN.queued),
-      running: count((r) => r.state === 'running'),
-      applied: count(IN.applied),
-      appliedThisWeek: count(IN.applied),
+      stages: {
+        ready: count('ready'),
+        queued: count('queued'),
+        needsYou: count('needs_you'),
+        applied: count('applied'),
+        over: count('over'),
+      },
+      week: {
+        days: Array.from({ length: 7 }, (_, i) => {
+          const date = addDays(monday, i);
+          return {
+            date,
+            count: all.filter((r) => passes(r, { ...input, day: date })).length,
+          };
+        }),
+        earlier: true,
+        later: addDays(monday, 7) <= TODAY,
+      },
+      now: running
+        ? {
+            id: running.id,
+            title: running.title,
+            company: running.company,
+            site: running.site,
+            seconds: 42,
+            line: running.line,
+          }
+        : null,
+      appliedThisWeek: count('applied'),
       questions: asked.length,
       paused,
       held: options.held ?? null,
       missing: options.missing ?? [],
       tailoring: !!options.tailoring,
-      rows: rows.slice(from, from + size),
-      next: rows.length > from + size ? String(from + size) : null,
+      matched: found.length,
+      groups,
+      rows: ordered.slice(from, from + size),
+      next: ordered.length > from + size ? String(from + size) : null,
+    };
+  }
+
+  function choices(column: ApplyColumn, input: ApplyListInput) {
+    const counts = new Map<string, number>();
+    for (const r of sorted().filter((x) => passes(x, input, { column }))) {
+      const value = fieldOf(r, column);
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    return { choices: [...counts].map(([value, count]) => ({ value, count })) };
+  }
+
+  const pictureNumber = 1;
+  function live(): ApplyLive {
+    const running = sorted().find((r) => r.state === 'running') ?? null;
+    return {
+      job: running ? { ...running, usd: 0.04 } : null,
+      seconds: 42,
+      words: running ? 'The second page asks where you live.' : null,
+      doing: running
+        ? [applyDoing(), applyDoing({ seconds: 30, text: 'Chose India', given: [] })]
+        : [],
+      page: running ? { number: 2, title: 'Questions', site: running.site } : null,
+      picture: running ? pictureNumber : 0,
+      clicked: false,
+      queued: sorted().filter((r) => r.state === 'queued').length,
+      paused,
+      ended: null,
+      ...options.live,
     };
   }
 
   function query(name: string, input: unknown): unknown {
-    const q = (input ?? {}) as { id: string; page: number };
+    const q = (input ?? {}) as { id: string; page: number; text: string };
     if (name === 'list') return list(q as never);
+    if (name === 'choices') {
+      const asked_ = input as { column: ApplyColumn; list: ApplyListInput };
+      return choices(asked_.column, asked_.list);
+    }
+    if (name === 'check') {
+      const seen = new Set<string>();
+      const lines = q.text.split('\n').filter((l) => l.trim());
+      return {
+        lines: lines.map((line) => {
+          const link = line.match(/https?:\/\/[^\s<>"']+/)?.[0];
+          const old = jobs.find((j) => j.detail.link === link && j.row.id === 'done');
+          const kind = !link ? 'not_a_link' : old ? 'here' : seen.has(link) ? 'twice' : 'new';
+          if (link) seen.add(link);
+          return { text: link ?? line, kind, job: old?.row ?? null };
+        }),
+      };
+    }
+    if (name === 'live') return live();
+    if (name === 'live_picture') return { picture: pictureNumber, data: PICTURE };
     if (name === 'profile') return profile;
     if (name === 'questions')
       return { questions: asked.map((x) => ({ ...x, jobs: rowsOf(x.jobs) })) };
@@ -526,9 +785,12 @@ export function fakeApply(options: FakeApply = {}) {
 
   function move(id: string, to: Partial<ApplyRow>) {
     const job = find(id);
-    job.row = applyRow({ ...job.row, ...to });
+    const waits = 'stop' in to ? undefined : job.row.waits;
+    const { waits: _, ...rest } = job.row;
+    job.row = applyRow({ ...rest, ...(waits === undefined ? {} : { waits }), ...to });
   }
-  const queue = (id: string) => move(id, { state: 'queued', stop: null, line: 'Waiting its turn' });
+  const queue = (id: string) =>
+    move(id, { state: 'queued', stop: null, waits: false, again: false, line: 'Waiting its turn' });
   const named = (id: string) => find(id).row.company || find(id).row.site;
 
   let history = 0;
@@ -555,18 +817,59 @@ export function fakeApply(options: FakeApply = {}) {
       });
     };
     switch (name) {
+      case 'start': {
+        const ids = (input as { ids: string[] }).ids;
+        const chosen = jobs.filter((j) =>
+          ids.length ? ids.includes(j.row.id) : j.row.state === 'ready' && !j.row.again,
+        );
+        for (const j of chosen)
+          move(j.row.id, { state: 'queued', again: false, line: 'Waiting its turn' });
+        return done(chosen.length === 1 ? 'Queued.' : `${chosen.length} jobs queued.`);
+      }
+      case 'reorder': {
+        const { id, before } = input as { id: string; before: string | null };
+        const moved = find(id);
+        jobs = jobs.filter((j) => j !== moved);
+        const at = before ? jobs.findIndex((j) => j.row.id === before) : jobs.length;
+        jobs.splice(at, 0, moved);
+        return done('');
+      }
+      case 'change': {
+        const c = input as { id: string; review: boolean; tailor: boolean; resume: string | null };
+        move(c.id, { review: c.review, tailor: c.tailor, resume: c.resume });
+        find(c.id).detail = { ...find(c.id).detail, review: c.review };
+        return done('');
+      }
+      case 'stop':
+        move(i.id, {
+          state: 'ready',
+          again: true,
+          stop: null,
+          line: 'You stopped it, nothing sent',
+        });
+        return done('Stopped.');
+      case 'company_save':
+        move(i.id, { company: i.company });
+        return done('Company name corrected.');
       case 'add': {
         const links = i.links.match(/https?:\/\/[^\s<>"']+/g) ?? [];
         if (!links.length) throw invalid('There is no link in that.');
         for (const link of links) {
+          const started = (input as { start: boolean }).start;
           jobs.push(
             applyJob(
-              { id: `new${++made}`, title: '', company: '', site: new URL(link).host },
-              detail({ link, answers: [], pages: [], steps: [], consents: [], description: '' }),
+              {
+                id: `new${++made}`,
+                state: started ? 'queued' : 'ready',
+                title: '',
+                company: '',
+                site: new URL(link).host,
+              },
+              detail({ ...unread, link }),
             ),
           );
         }
-        return done(links.length === 1 ? 'Added 1 job.' : `Added ${links.length} jobs.`);
+        return done(links.length === 1 ? 'Added 1 link.' : `Added ${links.length} links.`);
       }
       case 'answer': {
         const ids = i.answers.map((a) => a.id);
