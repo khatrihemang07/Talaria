@@ -1377,6 +1377,19 @@ fn an_added_invented_link_ends_as_its_words_say() {
         json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null, "start": true}),
     );
     until(|| (world.query("list", Value::Null)["stages"]["queued"] == 0).then_some(()));
+    // The invented postings vary: a company's own version, a bond, a need that is not met, and
+    // one that says little.
+    let of = |company: &str| {
+        let row = world.query("list", json!({"search": company}))["rows"][0].clone();
+        world.job(row["id"].as_str().unwrap())
+    };
+    let own = of("northwind");
+    assert!(!own["posting"]["differences"].as_array().unwrap().is_empty());
+    assert!(own["posting"]["summary"].as_str().unwrap().len() > 40);
+    assert_eq!(of("lumen harbor")["watch"][0]["name"], "bond");
+    let fit = of("lumen harbor")["fit"].to_string();
+    assert!(fit.contains("missing"), "{fit}");
+    assert_eq!(of("sundial")["facts"].as_array().unwrap().len(), 1);
     // The slow one played itself out, a thing at a time.
     let slow = world.query("list", json!({"search": "juniper"}))["rows"][0].clone();
     assert_eq!(slow["state"], "applied", "{slow}");

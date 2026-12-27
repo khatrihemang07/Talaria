@@ -264,7 +264,7 @@ fn a_row_says_the_specific_thing() {
     );
     assert_eq!(
         world.row(&two)["line"],
-        "Asks: “Are you willing to relocate?” and 1 more"
+        "2 questions: “Are you willing to relocate?”"
     );
     assert_eq!(world.row(&three)["line"], "“This position is closed”");
 }

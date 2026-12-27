@@ -15,9 +15,11 @@ use crate::codes::{self, Mails, Outcome, Patience};
 use crate::drawing;
 use crate::live;
 use crate::logins::{Saved, Signup, write_private};
+use crate::invented_reading;
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
-use crate::reach::{Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen};
+use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen};
+use crate::reading;
 use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
@@ -133,6 +135,7 @@ impl Invented {
         !halt.halted()
     }
 
+    /// Gets to a page, does nothing on it yet, and writes it down as it stands filled.
     fn page(
         brief: &Brief,
         desk: &dyn Desk,
@@ -140,19 +143,25 @@ impl Invented {
         text: &str,
         filled: u32,
     ) -> Result<u32, AppError> {
-        let number = desk.seen(Seen {
+        let kind = u32::try_from(title.len()).unwrap_or_default();
+        Self::arrive(brief, desk, title, kind)?;
+        desk.seen(Seen {
             address: brief.link.clone(),
             title: title.into(),
             text: text.into(),
-            picture: drawing::page(
-                u32::try_from(title.len()).unwrap_or_default(),
-                filled,
-                false,
-            ),
+            picture: drawing::page(kind, filled, false),
             ..Seen::default()
-        })?;
-        did(desk, ApplyDoingKind::Read, title, &[], None);
-        Ok(number)
+        })
+    }
+
+    fn arrive(brief: &Brief, desk: &dyn Desk, title: &str, kind: u32) -> Result<(), AppError> {
+        desk.arrived(Arrival {
+            address: brief.link.clone(),
+            title: title.into(),
+            picture: drawing::page(kind, 0, false),
+            moved: true,
+        })
+        .map(drop)
     }
 
     /// Gets the site's code from Mail and enters it. `false` when the attempt ends here.
@@ -202,15 +211,15 @@ impl Invented {
         let shot = |kind, filled| Some(drawing::page(kind, filled, false));
         let says = |words| did(desk, K::Words, words, &[], None);
         let form = |title: &str, kind| {
+            Self::arrive(brief, desk, title, kind)?;
             desk.seen(Seen {
                 address: brief.link.clone(),
                 title: title.into(),
                 text: title.into(),
-                picture: drawing::page(kind, 0, false),
                 ..Seen::default()
             })
         };
-        says("I'll read the posting first.");
+        says("I'll open the posting and find the way to apply.");
         let posting = form("Reading the posting", 0)?;
         if !self.wait(halt, 2) {
             return Ok(());
@@ -219,8 +228,8 @@ impl Invented {
         if !self.wait(halt, 2) {
             return Ok(());
         }
-        desk.click(posting, "Apply now", false)?;
-        did(desk, K::Clicked, "Clicked Apply now", &[], None);
+                desk.click(posting, "Apply now", false)?;
+        did(desk, K::Clicked, "Pressed Apply now", &[], None);
         let details = form("Your details", 1)?;
         says("The form starts with your details.");
         for (filled, text, given) in [
@@ -245,7 +254,7 @@ impl Invented {
             ],
         )?;
         desk.click(details, "Next", false)?;
-        did(desk, K::Clicked, "Clicked Next", &[], None);
+        did(desk, K::Clicked, "Pressed Continue", &[], None);
         let more = form("A few questions", 2)?;
         says("A few questions about your work follow.");
         if !self.wait(halt, 3) {
@@ -339,7 +348,7 @@ impl Reach for Invented {
         Vec::new()
     }
 
-    fn read(&self, brief: &Brief, _: &dyn Desk, halt: &Halt) -> Result<Posting, AppError> {
+    fn read(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<Posting, AppError> {
         if !self.wait(halt, 1) {
             return Ok(Posting::default());
         }
@@ -360,13 +369,19 @@ impl Reach for Invented {
             "{company} is hiring a {title} in Pune. You will work with Go and PostgreSQL. {}",
             years.as_ref().map_or("Freshers welcome.", |(_, s)| s)
         );
+        let rule = years.as_ref().map_or("", |(_, s)| s);
+        let site = posting::site(&brief.link);
+        let reading = invented_reading::of(&company, &title, &site, title.len(), rule);
+        did(desk, ApplyDoingKind::Read, "Read the posting", &[], None);
         Ok(Posting {
             title,
             company,
             place: "Pune, India".into(),
             years,
             closed: link.contains("closed"),
-            description,
+            page: format!("{description}\n{}", reading.original),
+            description: reading.original.clone(),
+            reading: Some(reading),
             ..Posting::default()
         })
     }
@@ -377,12 +392,19 @@ impl Reach for Invented {
         if link.contains("slow") {
             return self.play(brief, desk, halt);
         }
-        Self::page(brief, desk, "Reading the posting", &brief.description, 0)?;
+        use ApplyDoingKind as K;
+        let first = Self::page(brief, desk, "Reading the posting", &brief.description, 0)?;
         if !self.wait(halt, 1) {
             return Ok(());
         }
-        desk.click(1, "Apply now", false)?;
+        desk.click(first, "Apply now", false)?;
+        did(desk, K::Clicked, "Pressed Apply now", &[], None);
+        let words = "The form starts with your details.";
+        did(desk, K::Words, words, &[], None);
         let form = Self::page(brief, desk, "Filling your details", "Your details", 2)?;
+        let details = [("Full name", "Sam Rivers"), ("Email", "sam@example.com")];
+        did(desk, K::Filled, "Filled Full name and Email", &details, None);
+        did(desk, K::Uploaded, "Uploaded your resume", &[], None);
         desk.answer(
             form,
             vec![
@@ -400,6 +422,7 @@ impl Reach for Invented {
         }
         let asked = (self.now)();
         desk.click(form, "Next", false)?;
+        did(desk, K::Clicked, "Pressed Continue", &[], None);
         if link.contains("code") && !self.by_code(brief, desk, asked, halt)? {
             return Ok(());
         }
@@ -423,6 +446,7 @@ impl Reach for Invented {
                 None,
             ));
         }
+        did(desk, K::Filled, "Filled Notice period", &[("Notice period", "30 days")], None);
         desk.answer(more, proposed)?;
         if !self.wait(halt, 1) {
             return Ok(());
@@ -720,6 +744,10 @@ impl Writer<'_> {
         )
     }
 
+    fn says(&self, at: i64, words: &str) -> rusqlite::Result<()> {
+        self.did(at, ApplyDoingKind::Words, words, &[])
+    }
+
     fn page(&mut self, at: i64, title: &str, text: &str) -> rusqlite::Result<()> {
         self.page += 1;
         let kind = u32::try_from(title.len()).unwrap_or_default();
@@ -747,6 +775,8 @@ impl Writer<'_> {
     /// A new attempt, up to the posting read.
     fn reading(&mut self, from: i64) -> rusqlite::Result<()> {
         self.add(from, &Event::Attempt)?;
+        let board = format!("Opening the posting on {}", posting::site(&self.job.link));
+        self.did(from + 1, ApplyDoingKind::Read, &board, &[])?;
         self.page(from + 4, "Reading the posting", "The posting.")?;
         self.did(from + 9, ApplyDoingKind::Read, "Read the posting", &[])
     }
@@ -779,11 +809,13 @@ impl Writer<'_> {
 
     /// The form's first page, filled.
     fn filling(&mut self, from: i64) -> rusqlite::Result<()> {
+        self.did(from + 11, ApplyDoingKind::Clicked, "Pressed Apply now", &[])?;
         self.page(from + 14, "Filling your details", "Your details")?;
+        self.says(from + 17, "The form starts with your details.")?;
         self.did(
             from + 22,
             ApplyDoingKind::Filled,
-            "Filled Full name and 3 more",
+            "Filled Full name, Notice period and 2 more",
             &[("Full name", "Sam Rivers"), ("Notice period", "30 days")],
         )?;
         self.answer(from + 22, "Full name", "Sam Rivers", ApplyBasis::Stated)?;
@@ -818,6 +850,7 @@ impl Writer<'_> {
             "Uploaded your resume",
             &[],
         )?;
+        self.says(from + 31, "Uploaded the resume, the rest of the form is filled.")?;
         let after = drawing::page(1, 4, false);
         store::save_picture_after(self.db, self.job.id, self.page, &after)
     }
@@ -891,7 +924,7 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             w.reading(again)?;
             w.filling(again)?;
             w.asked(again + 40, SHARED, &["Yes", "No"])?;
-            let line = format!("Asks: “{SHARED}”");
+            let line = format!("“{SHARED}”");
             w.ended(
                 again + 60,
                 ApplyState::Stopped,
@@ -1010,7 +1043,6 @@ fn tailored(db: &Connection, folder: &Path, job: &mut Job) -> rusqlite::Result<(
 fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
     let at = now - sample.ago;
     let applied = sample.state == ApplyState::Applied;
-    let queued = sample.state == ApplyState::Queued;
     let stop = sample.stop;
     // One without a company is a link whose posting was not read yet.
     let unread = sample.company.is_empty();
@@ -1075,13 +1107,37 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         again,
         company_set: false,
         reached: None,
-        pay: (!unread && !queued && sample.title.len().is_multiple_of(3))
-            .then(|| "12 to 16 LPA".into()),
-        experience: (!unread && !queued && sample.title.len().is_multiple_of(2))
-            .then(|| "1 to 3 years".into()),
+        pay: None,
+        experience: None,
         fit: None,
         sum: Sum::default(),
     }
+}
+
+/// Keeps what an invented posting says. A few were found on a job board, and the company's own
+/// page says more.
+fn posting_of(db: &Connection, job: &mut Job, sample: &Sample) -> rusqlite::Result<()> {
+    let rule = job.rule.clone().unwrap_or_default();
+    let site = posting::site(&job.link);
+    let seed = usize::try_from(job.id).unwrap_or_default();
+    let own = matches!(
+        sample.company,
+        "Northwind" | "Kettle and Kin" | "Fieldnote" | "Juniper Post" | "Bluefern"
+    );
+    let reading = if own {
+        invented_reading::theirs(sample.company, sample.title, &site, seed)
+    } else {
+        invented_reading::of(sample.company, sample.title, &site, seed, &rule)
+    };
+    reading.mark(job);
+    store::set_description(db, job.id, &reading.original)?;
+    let kept = reading::Kept {
+        reading: Some(reading),
+        company_asked: true,
+        tries: 0,
+    };
+    reading::keep(db, job.id, &kept)?;
+    store::save(db, job)
 }
 
 /// Fills an empty database with the sample day.
@@ -1115,13 +1171,9 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 job.why = format!("Code sent to s…@example.com at {time}");
             }
             store::insert(db, &mut job)?;
-            let rule = job.rule.clone().unwrap_or_default();
-            if !unread {
-                let description = format!(
-                    "{} is hiring a {} in Pune. You will work with Go and PostgreSQL. {rule}",
-                    sample.company, sample.title
-                );
-                store::set_description(db, job.id, &description)?;
+            // One that waits for its turn has not been read.
+            if !unread && job.state != ApplyState::Queued {
+                posting_of(db, &mut job, &sample)?;
             }
             // The one up for review goes with a resume Resume made for it.
             if stop == Some(ApplyStop::Review) {

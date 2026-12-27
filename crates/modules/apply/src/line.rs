@@ -144,8 +144,9 @@ fn stopped(job: &Job, stop: ApplyStop, lines: &Lines) -> String {
     match stop {
         S::Questions => match sum.open.as_slice() {
             [] => stock(),
-            [one] => format!("Asks: {}", quoted(one)),
-            [first, more @ ..] => format!("Asks: {} and {} more", quoted(first), more.len()),
+            [one] => quoted(one),
+            // The count first: a table cuts a long line at its end.
+            [first, ..] => format!("{} questions: {}", sum.open.len(), quoted(first)),
         },
         S::Review => match sum.answered {
             0 => "Filled, waiting for you to look".into(),

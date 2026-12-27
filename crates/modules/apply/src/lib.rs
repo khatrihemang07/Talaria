@@ -22,6 +22,8 @@ mod drawing;
 mod guard;
 #[cfg(feature = "invented")]
 mod invented;
+#[cfg(feature = "invented")]
+mod invented_reading;
 mod line;
 mod list;
 mod live;
