@@ -14,7 +14,7 @@ use crate::types::{
     MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyKind, MoneyMonthState,
     MoneyRow, MoneyWay,
 };
-use crate::{monthly, standin};
+use crate::{derive, monthly};
 
 mod months;
 
@@ -22,9 +22,9 @@ pub(crate) const UNSORTED: &str = "unsorted";
 /// ₹200: at most this, out, to a payee nobody placed, is small.
 const SMALL: i64 = 20_000;
 
-/// The one call to working out payees. `derive::derive` takes its place.
+/// The one call to working out payees.
 fn work_out(held: &[Held], own: &[Own], choices: &Choices) -> Derived {
-    standin::derive(held, own, choices)
+    derive::derive(held, own, choices)
 }
 
 pub(crate) struct Item {

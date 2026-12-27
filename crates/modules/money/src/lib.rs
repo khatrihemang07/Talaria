@@ -12,8 +12,6 @@ mod actions;
 mod book;
 mod contracts;
 mod count;
-// The stand-in reads little of what the seam carries.
-#[allow(dead_code, clippy::doc_markdown)]
 mod derive;
 mod intake;
 #[cfg(feature = "invented")]
@@ -25,7 +23,6 @@ mod reader;
 mod run;
 mod same;
 mod setup;
-mod standin;
 mod statements;
 mod store;
 mod text;
