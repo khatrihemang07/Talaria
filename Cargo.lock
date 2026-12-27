@@ -3709,6 +3709,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "talaria-resume"
+version = "0.6.2"
+dependencies = [
+ "base64 0.23.1",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "talaria-ai",
+ "talaria-core",
+ "tempfile",
+]
+
+[[package]]
 name = "talaria-sandbox"
 version = "0.6.2"
 dependencies = [
@@ -3721,6 +3736,7 @@ dependencies = [
  "talaria-core",
  "talaria-link",
  "talaria-mail",
+ "talaria-resume",
  "tempfile",
 ]
 

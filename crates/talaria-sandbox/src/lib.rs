@@ -25,7 +25,7 @@ const TIME: &str = "10:20";
 const FIRST_LAUNCH: [&str; 3] = ["mail", "apply", "money"];
 
 /// Modules that are real, and keep their contract in their own crate.
-pub const OWN_CRATE: [&str; 2] = ["mail", "apply"];
+pub const OWN_CRATE: [&str; 3] = ["mail", "apply", "resume"];
 
 /// What the sample modules had done before today.
 fn past() -> Vec<(&'static str, &'static str, Note)> {
@@ -203,9 +203,9 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
         (
             "resume",
             "Resume",
-            resume::types(Types::default()),
-            resume::QUERIES,
-            resume::ACTS,
+            talaria_resume::types(Types::default()),
+            talaria_resume::QUERIES,
+            talaria_resume::ACTS,
         ),
     ]
     .into_iter()

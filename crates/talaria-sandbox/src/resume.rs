@@ -5,7 +5,6 @@ use serde_json::Value;
 use specta::{Type, Types};
 use talaria_core::{AppError, Change, Figure, HomeContribution, Manifest, Module, ModuleContext};
 
-use crate::contracts;
 use crate::support::{self, Journal};
 
 pub const QUERIES: &[(&str, &str, &str)] = &[
@@ -130,7 +129,7 @@ impl Resume {
 impl Module for Resume {
     fn manifest(&self) -> Manifest {
         Manifest {
-            contract: contracts::RESUME,
+            contract: talaria_resume::CONTRACT,
             undo_survives_restart: false,
             ai_purposes: Vec::new(),
             quiet_acts: &[],

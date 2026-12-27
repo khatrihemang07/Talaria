@@ -1,0 +1,27 @@
+[package]
+name = "talaria-resume"
+description = "Resume: keeps what the user did and writes one-page resumes from it. Depends on talaria-core and nothing else of Talaria's."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+invented = []
+
+[dependencies]
+talaria-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+base64.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+talaria-ai.workspace = true
+
+[lints]
+workspace = true

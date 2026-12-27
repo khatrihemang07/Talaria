@@ -2,6 +2,3 @@
 
 /// The contract of `money/types.ts`.
 pub const MONEY: &str = "54e14d71819e";
-
-/// The contract of `resume/types.ts`.
-pub const RESUME: &str = "4e6b6ffa107c";
