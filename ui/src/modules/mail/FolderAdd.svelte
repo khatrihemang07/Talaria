@@ -6,7 +6,8 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { acts, queries } from './adapter';
-  import { guard, mails, send } from './folder-kit.svelte';
+  import { guard, send } from './folder-kit.svelte';
+  import Ticks from './Ticks.svelte';
   import type { MailItem } from './types';
 
   let { host, done }: { host: ScreenHost; done: (made: boolean) => void } = $props();
@@ -74,19 +75,7 @@
   {#if invalid && !name.trim()}<p class="err" role="alert">Give it a name.</p>{/if}
   <label><span class="label">What goes in it</span><input class="field" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Flights to Goa and hotel stays" bind:value={about} /></label>
   {#if current.length}
-    <div class="mf-preview">
-      <b role="status">{mails(chosen.length)} would move</b>
-      <ul>
-        {#each current as m (m.id)}
-          <li>
-            <label>
-              <input type="checkbox" checked={!left[m.id]} onchange={(e) => (left = { ...left, [m.id]: !e.currentTarget.checked })} />
-              <span><b>{m.who}</b><small>{m.headline}</small></span>
-            </label>
-          </li>
-        {/each}
-      </ul>
-    </div>
+    <Ticks items={current} bind:left />
   {:else}
     <p class="sub" role="status">
       {#if looking}Looking for mail that would move

@@ -10,6 +10,7 @@
   import { grow } from '../../shell/grow';
   import { acts } from './adapter';
   import FolderAdd from './FolderAdd.svelte';
+  import FolderOffer from './FolderOffer.svelte';
   import { type Folder, folderIcon, folderTree, guard, mails, send } from './folder-kit.svelte';
 
   let { host, close, plain = false }: { host: ScreenHost; close?: () => void; plain?: boolean } = $props();
@@ -20,6 +21,8 @@
   let adding = $state(false);
   /** The folder or section whose choices of where to go are open. */
   let open = $state('');
+  /** The folder whose sentence was just changed, and to what. */
+  let offer = $state<{ id: string; about: string } | null>(null);
   let element = $state<HTMLElement>();
   const once = guard();
   const off = $derived(host.off || once.busy);
@@ -69,8 +72,12 @@
     if (value === of[field]) return;
     const next = { id: of.id, name: of.name, about: of.about, [field]: value };
     const done = await send(host, acts.folderSave(next));
-    if (done) await read();
-    else input.value = of[field];
+    if (!done) input.value = of[field];
+    else {
+      // A section's sentence is not changed here.
+      if (field === 'about') offer = { id: of.id, about: value };
+      await read();
+    }
   }
   function keyed(e: KeyboardEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }, was: string) {
     if (e.key === 'Enter') e.currentTarget.blur();
@@ -102,7 +109,9 @@
       .flatMap((g) =>
         f.sections.length || !g.sections.length
           ? [{ id: g.id, name: g.name }]
-          : g.sections.map((s) => ({ id: s.id, name: `${g.name}, ${s.name}` })),
+          : g.sections
+              .filter((s) => s.id !== CODES)
+              .map((s) => ({ id: s.id, name: `${g.name}, ${s.name}` })),
       );
   }
   function merge(f: Folder, into: { id: string; name: string }) {
@@ -185,6 +194,11 @@
           <input class="field mf-name" data-f="name-{f.id}" aria-label="Folder name" maxlength="40" autocomplete="off" enterkeyhint="done" value={f.name} readonly={host.off} onchange={(e) => save(f, 'name', e.currentTarget)} onkeydown={(e) => keyed(e, f.name)} />
         </div>
         <textarea class="field mf-about" rows="1" aria-label="What goes in {f.name}" maxlength="200" value={f.about} use:grow={f.about} readonly={host.off} onchange={(e) => save(f, 'about', e.currentTarget)} onkeydown={(e) => keyed(e, f.about)}></textarea>
+        {#if offer?.id === f.id}
+          {#key offer.about}
+            <FolderOffer {host} folder={f} about={offer.about} done={() => { offer = null; void read(); void refocus(`name-${f.id}`); }} />
+          {/key}
+        {/if}
         {#if f.sections.length}
           <ul class="mf-sections">
             {#each f.sections as s (s.id)}
@@ -204,10 +218,10 @@
                         <button type="button" class="btn" disabled={off} onclick={() => sectionTo(f, s, g)}>{g.name}</button>
                       {/each}
                     </div>
-                    {#if f.sections.length > 1}
+                    {#if f.sections.some((t) => t.id !== s.id && t.id !== CODES)}
                       <div role="group" aria-label="Merge into">
                         <b>Merge into</b>
-                        {#each f.sections.filter((t) => t.id !== s.id) as t (t.id)}
+                        {#each f.sections.filter((t) => t.id !== s.id && t.id !== CODES) as t (t.id)}
                           <button type="button" class="btn" disabled={off} onclick={() => sectionInto(f, s, t)}>{t.name}</button>
                         {/each}
                       </div>

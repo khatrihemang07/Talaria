@@ -4,7 +4,7 @@
   import Icon from '../../lib/design/Icon.svelte';
   import Ask from './Ask.svelte';
   import { aboutOf } from './about';
-  import { allItems, type Conversation, conversation, type Item } from './adapter';
+  import { acts, allItems, type Conversation, conversation, type Item } from './adapter';
   import Big from './Big.svelte';
   import Decide from './Decide.svelte';
   import Face from './Face.svelte';
@@ -19,6 +19,10 @@
   let { screen }: { screen: Screen } = $props();
   const host = $derived(screen.host);
   const key = $derived(screen.selected);
+  const readAgain = (of: string) => {
+    const { name, input } = acts.readAgain(of);
+    void host.act(name, input);
+  };
   const group = $derived(key?.startsWith('group:') ? key.slice(6) : null);
   const id = $derived(key && !group ? key : null);
   const item = $derived(screen.item(id));
@@ -144,6 +148,10 @@
             <p>{about.detail}</p>
           {/if}
           {#if about.withheld}<p class="f-aside">{about.withheld}</p>{/if}
+          {#if c?.record?.unreadable}
+            <p class="f-aside">AI could not read this mail.</p>
+            <button type="button" class="f-verb" disabled={host.off || !reads} onclick={() => readAgain(about.id)}>Read again</button>
+          {/if}
         </div>
         {#if about.facts.length}
           <dl class="f-facts">
