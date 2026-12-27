@@ -120,7 +120,7 @@ describe('the fake engine’s Transactions', () => {
     expect(sender(true, 'three')).toMatchObject({ message: 'Sender turned on.', undo: true });
     expect(sender(true, 'six').message).toBe("Sender's time changed.");
     expect(() => sender(true, 'six')).toThrow(
-      expect.objectContaining({ message: 'It is already so.' }),
+      expect.objectContaining({ message: 'It already goes back that far. Choose another time.' }),
     );
     expect(sender(false, 'six').message).toBe('Sender turned off.');
     expect(written.map((w) => [w.title, w.detail, !!w.token])).toEqual([

@@ -165,7 +165,8 @@ export const SAID = {
   everythingElse: 'Everything else',
   needsPassword: 'A statement needs a password',
   mailFirst: 'Turn on Get statements from Mail first.',
-  alreadySo: 'It is already so.',
+  sameTime: 'It already goes back that far. Choose another time.',
+  alreadyOff: 'That sender is already off.',
   noSender: 'That sender is not here any more.',
   senderOn: 'Sender turned on',
   senderOff: 'Sender turned off',
@@ -1417,7 +1418,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           const found = state.mail.senders.find((s) => s.address === p.address);
           if (!found) throw missing(SAID.noSender);
           const to = p.on ? 'on' : 'off';
-          if (found.state === to && found.back === p.back) throw invalid(SAID.alreadySo);
+          if (found.state === to && found.back === p.back)
+            throw invalid(p.on ? SAID.sameTime : SAID.alreadyOff);
           const title =
             found.state === to ? SAID.senderTime : p.on ? SAID.senderOn : SAID.senderOff;
           return change(() => {
