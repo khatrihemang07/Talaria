@@ -208,14 +208,20 @@ export const mail = defineModule<MailData>({
   open: conversation,
   shown: acts.opened,
   // Events say when these change; asking again covers a browser that has none.
-  arriving: (value) =>
-    (value as Conversation).messages.some(
-      (m) =>
-        m.images === 'loading' ||
-        m.delivery.state === 'waiting' ||
-        m.delivery.state === 'sending' ||
-        m.files.some((f) => f.state.state === 'fetching'),
-    ),
+  arriving: (value) => {
+    const { messages, writing, record } = value as Conversation;
+    return (
+      writing.state === 'busy' ||
+      record?.asking.state === 'busy' ||
+      messages.some(
+        (m) =>
+          m.images === 'loading' ||
+          m.delivery.state === 'waiting' ||
+          m.delivery.state === 'sending' ||
+          m.files.some((f) => f.state.state === 'fetching'),
+      )
+    );
+  },
   list,
   item: (data, id, context) => (id === NEW ? compose(data, context) : thread(data, id, context)),
   entries: (data) =>

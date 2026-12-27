@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { mailRow, places, renderApp } from '../../test/render';
+import { mail } from './index';
 
 async function reply(options: FakeOptions = {}) {
   const app = await renderApp({ modules: ['mail'], ...options });
@@ -186,5 +187,15 @@ describe('a reply written by AI', () => {
     app.engine.writing('m1', { state: 'off' });
     await waitFor(() => expect(app.pane.queryByRole('button', { name: 'Write again' })).toBeNull());
     expect(app.field().value).toBe('Friday is lovely.');
+  });
+});
+
+describe('without events', () => {
+  it('asks again while AI is writing or answering', () => {
+    const open = (writing: string, asking = 'idle') =>
+      mail.arriving!({ messages: [], writing: { state: writing }, record: { asking: { state: asking } } });
+    expect(open('busy')).toBe(true);
+    expect(open('ready', 'busy')).toBe(true);
+    expect(open('ready')).toBe(false);
   });
 });
