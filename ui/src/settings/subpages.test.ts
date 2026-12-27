@@ -1,6 +1,6 @@
 /** Long pages: summary rows that open subpages, and the ways back. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { applyWaiting } from '../test/fake-apply';
 import type { FakeOptions } from '../test/fake-engine';
 import { dialog, renderApp } from '../test/render';
@@ -29,7 +29,7 @@ describe('a summary row', () => {
       'Auto Apply',
       [
         /^Profile, \d+ facts, 1 to settle, 1 to fill$/,
-        /^Limits, Up to 3 years, India, remote$/,
+        /^Limits, Up to 3 years, India, remote, graduated 2025$/,
         /^Resumes, 2, usual: General$/,
         /^Sign-ins, 1 site$/,
       ],
@@ -38,6 +38,18 @@ describe('a summary row', () => {
   ])('on %s says what its subpage holds', async (page, rows) => {
     await open(page);
     for (const name of rows) await waitFor(() => expect(row(name)).toBeTruthy());
+  });
+
+  const unlimited = { maxYears: null, places: [], remote: true, graduationYear: null };
+  it.each([
+    [{ ...unlimited, graduationYear: 2025 }, 'Remote, graduated 2025'],
+    [{ ...unlimited, remote: false }, 'No remote'],
+    [unlimited, 'None set'],
+  ])('says of the limits %o: %s', async (limits, said) => {
+    await open('Auto Apply', { modules: ['apply'], apply: { profile: { limits } } });
+    await waitFor(() =>
+      expect(row(/^Limits, /).getAttribute('aria-label')).toBe(`Limits, ${said}`),
+    );
   });
 
   it('says Not connected, before the rest of the Mail page', async () => {
@@ -198,6 +210,60 @@ describe('search', () => {
         true,
       ),
     );
+  });
+});
+
+describe('what search found', () => {
+  const find = async (app: Awaited<ReturnType<typeof open>>, words: string, hit: RegExp) => {
+    await app.user.type(settings().getByRole('searchbox'), words);
+    await app.user.click(settings().getByRole('button', { name: hit }));
+  };
+  const marked = (name: string) =>
+    dialog('Settings').querySelector(`.sbody [data-set="${name}"]`)!.classList.contains('marked');
+
+  it('is lit up, the engine too, and not again on coming back', async () => {
+    const app = await open('Appearance');
+    await find(app, 'engine', /^Engine.*Devices/);
+    await waitFor(() => expect(marked('Engine')).toBe(true));
+    await app.user.click(settings().getByRole('button', { name: 'Appearance' }));
+    await app.user.click(settings().getByRole('button', { name: 'Devices' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(marked('Engine')).toBe(false);
+  });
+
+  it('leaves nothing lit for later when it is a whole subpage', async () => {
+    const app = await open('Appearance');
+    await find(app, 'usage', /^Usage.*AI/);
+    await app.user.click(settings().getByRole('button', { name: 'Back to AI' }));
+    await app.user.click(await settings().findByRole('button', { name: /^Usage, / }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(marked('Usage')).toBe(false);
+  });
+});
+
+describe('a half filled AI form', () => {
+  it('is scrolled to on a fresh visit, not on coming back from a subpage', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    onTestFinished(() => {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+    const forms = () => scrolled.filter((e) => e.matches('[data-ai="form"]')).length;
+    const settle = () => new Promise((r) => setTimeout(r, 30));
+
+    const app = await open('AI', ALL, 900);
+    await app.user.click(await settings().findByRole('button', { name: 'Add connection' }));
+    await app.user.click(row(/^Usage/));
+    await app.user.click(settings().getByRole('button', { name: 'Back to AI' }));
+    await settle();
+    expect(forms()).toBe(0);
+    expect(document.activeElement).toBe(row(/^Usage/));
+
+    await app.user.click(settings().getByRole('button', { name: 'Appearance' }));
+    await app.user.click(settings().getByRole('button', { name: 'AI' }));
+    await waitFor(() => expect(forms()).toBe(1));
   });
 });
 

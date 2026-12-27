@@ -8,6 +8,7 @@
   import LinkRow from '../../settings/LinkRow.svelte';
   import Row from '../../settings/Row.svelte';
   import { SETTING } from '../../shell/setting-names';
+  import { modulePane } from '../../shell/settings-index';
   import { useApp } from '../../shell/store.svelte';
   import { acts, type ApplyData } from './adapter';
   import { changer } from './change.svelte';
@@ -17,7 +18,7 @@
   import WaitingImport from './WaitingImport.svelte';
   import { summaries } from './words';
 
-  let { sub, rest }: { sub: string | null; rest?: Snippet } = $props();
+  let { subpage, rest }: { subpage: string | null; rest?: Snippet } = $props();
   const app = useApp();
   // One for each part, so that a refusal is said beside what was refused.
   const pausing = changer(app);
@@ -45,7 +46,7 @@
     input.value = '';
     if (text === null || !(await importing.run(acts.import(text)))) return;
     // What came in waits on the page, to be read through.
-    if (data.profile?.waiting) app.settingsPane = 'module:apply';
+    if (data.profile?.waiting) app.settingsPane = modulePane('apply');
   }
 
   function removeLogin(event: MouseEvent & { currentTarget: HTMLElement }, id: string, site: string) {
@@ -61,19 +62,19 @@
 
 {#if !data.list || !profile}
   <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
-  {#if !sub}{@render rest?.()}{/if}
-{:else if sub === 'profile'}
+  {#if !subpage}{@render rest?.()}{/if}
+{:else if subpage === 'profile'}
   <Profile {profile} change={profiling} />
   <div class="actions">
     <button type="button" class="btn" disabled={importing.off} onclick={() => chooser?.click()}>Import a profile</button>
     <input class="sr" type="file" accept=".json,application/json" tabindex="-1" aria-label="Profile file" bind:this={chooser} onchange={(e) => chosen(e.currentTarget)} />
   </div>
   {#if importing.refused}<p class="err" role="alert">{importing.refused}</p>{/if}
-{:else if sub === 'limits'}
+{:else if subpage === 'limits'}
   <Limits limits={profile.limits} change={limiting} />
-{:else if sub === 'resumes'}
+{:else if subpage === 'resumes'}
   <Resumes resumes={profile.resumes} change={resuming} />
-{:else if sub === 'logins'}
+{:else if subpage === 'logins'}
   <div class="group" data-set={SETTING.applyLogins}>
     <h3 class="sr">Sign-ins</h3>
     <p class="sub">
@@ -106,7 +107,7 @@
   {#if profile.waiting}<WaitingImport waiting={profile.waiting} change={importing} />{/if}
   <div class="group">
     {#each PARTS as [part, name] (part)}
-      <LinkRow to="module:apply/{part}" {name} summary={summary![part]} />
+      <LinkRow to={modulePane('apply', part)} {name} summary={summary![part]} />
     {/each}
   </div>
 {/if}

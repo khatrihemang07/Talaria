@@ -7,6 +7,7 @@
   import { SETTING } from '../shell/setting-names';
   import { PROBLEMS } from '../shell/tailscale';
   import { useApp } from '../shell/store.svelte';
+  import { found } from './mark';
   import Row from './Row.svelte';
 
   const app = useApp();
@@ -74,7 +75,7 @@
 {:else}
   {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{/if}
   <div class="group">
-    <div class="set" data-set={SETTING.engine}>
+    <div class="set" data-set={SETTING.engine} {@attach found(app, SETTING.engine)}>
       <span class="tile grey" aria-hidden="true"><Icon name="mac" /></span>
       <div class="l"><b>{mac}</b><small>The engine. {link} {readiness}</small></div>
     </div>

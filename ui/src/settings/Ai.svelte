@@ -10,6 +10,7 @@
   import AiForm from './AiForm.svelte';
   import AiUsage from './AiUsage.svelte';
   import LinkRow from './LinkRow.svelte';
+  import { found } from './mark';
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
@@ -27,13 +28,13 @@
     if (ai.period === 'all') return count ? `${counted(count, 'request')} in all` : 'No requests yet';
     return count ? `${counted(count, 'request')} this month` : 'No requests this month';
   });
-  const MARKED_FOR = 2200;
   let page = $state<HTMLElement>();
 
   onMount(() => {
     void ai.load().then(async () => {
-      // A form left half filled is where the user was.
-      if (ai.form && !app.settingsMark) {
+      // A form left half filled is where the user was, unless they are on their way back from a
+      // subpage, whose row they left.
+      if (ai.form && !app.settingsMark && !app.settingsReturned) {
         await tick();
         page?.querySelector('[data-ai="form"]')?.scrollIntoView?.({ block: 'start' });
       }
@@ -46,20 +47,7 @@
     page?.querySelector<HTMLElement>(`[data-ai="${which}"]`)?.focus();
   }
 
-  /** Arriving from search or from a module: show where the setting is. */
-  const mark = (name: string) => (group: HTMLElement) => {
-    if (app.settingsMark !== name) return;
-    group.classList.add('marked');
-    group.scrollIntoView({ block: 'center' });
-    group.querySelector<HTMLElement>('button, select')?.focus({ preventScroll: true });
-    const timer = setTimeout(() => {
-      app.settingsMark = null;
-    }, MARKED_FOR);
-    return () => {
-      clearTimeout(timer);
-      group.classList.remove('marked');
-    };
-  };
+  const mark = (name: string) => found(app, name);
 
   async function add(tool: AiTool) {
     const id = await ai.add(tool);

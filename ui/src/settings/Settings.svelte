@@ -8,6 +8,7 @@
   import PlaceIcon from '../shell/PlaceIcon.svelte';
   import {
     corePanes,
+    modulePane,
     paneName,
     parsePane,
     resolvePane,
@@ -47,6 +48,16 @@
   }
   /** The pane on top. */
   const shown = () => element?.querySelector<HTMLElement>('.spane:not(.under)');
+  // A mark belongs to the pane it was made for: left behind, it would light up on the way back.
+  let marking: { pane: string; mark: string | null } | null = null;
+  $effect(() => {
+    const now = pane;
+    const mark = app.settingsMark;
+    untrack(() => {
+      if (marking && now !== marking.pane && mark === marking.mark) app.settingsMark = null;
+      marking = { pane: now, mark };
+    });
+  });
   // Into a subpage the focus goes to its Back; coming out, by any way, to the row that was left.
   let left = '';
   $effect(() => {
@@ -54,10 +65,11 @@
     untrack(() => {
       const was = left;
       left = now;
+      app.settingsReturned = !!parsePane(was).sub && parsePane(was).page === now;
       if (!was) return;
       if (phone && !now) return focus(`[data-nav="${parsePane(was).page}"]`);
       const into = !!parsePane(now).sub;
-      const out = parsePane(was).sub && parsePane(was).page === now;
+      const out = app.settingsReturned;
       if (!into && !out) return;
       void tick().then(() => {
         const at = document.activeElement;
@@ -125,7 +137,7 @@
     {#if !app.noEngine && app.modules.length}
       <h4>Modules</h4>
       <div class="group">
-        {#each app.modules as m (m.id)}{@render navButton(`module:${m.id}`, m.name, m.id)}{/each}
+        {#each app.modules as m (m.id)}{@render navButton(modulePane(m.id), m.name, m.id)}{/each}
       </div>
     {/if}
   {/if}
@@ -139,7 +151,7 @@
     {:else if at.page === 'ai'}<Ai sub={at.sub} />
     {:else if at.page === 'devices'}<Devices />
     {:else if at.page === 'data'}<Data />
-    {:else}<ModulePage id={at.page.slice('module:'.length)} sub={at.sub} />{/if}
+    {:else}<ModulePage id={at.page.slice('module:'.length)} subpage={at.sub} />{/if}
   </div>
 {/snippet}
 

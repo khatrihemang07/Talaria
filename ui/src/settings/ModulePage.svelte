@@ -11,7 +11,7 @@
   import Row from './Row.svelte';
   import { useSaved } from './saved.svelte';
 
-  let { id, sub = null }: { id: string; sub?: string | null } = $props();
+  let { id, subpage = null }: { id: string; subpage?: string | null } = $props();
   const app = useApp();
   const saved = useSaved();
 
@@ -28,7 +28,7 @@
   let failed = $state('');
 
   $effect(() => {
-    if (!on || sub) return;
+    if (!on || subpage) return;
     untrack(async () => {
       try {
         values = await app.client.call('module_settings_get', { id });
@@ -152,7 +152,7 @@
 {#if info}
 <div class="pagebody" bind:this={page}>
   {#if app.offline}<p class="sub" role="status">{app.offlineReason}</p>{:else if off}<p class="sub" role="status">{app.updateLine(app.nameOf(id))}</p>{/if}
-  {#if !sub}
+  {#if !subpage}
     <div class="group">
       <Row name={moduleRow(info.name)} help={info.description}>
         {#snippet control()}
@@ -167,7 +167,7 @@
   {#if on && failed}<p class="err" role="alert">{failed}</p>{/if}
   {#if on && app.ui(id)?.settings}
     {@const Own = app.ui(id)!.settings!}
-    <Own {sub} {rest} />
+    <Own {subpage} {rest} />
   {:else}
     {@render rest()}
   {/if}

@@ -27,6 +27,9 @@ export function parsePane(pane: string): { page: string; sub: string | null } {
   return { page, sub };
 }
 
+export const modulePane = (id: string, subpage?: string) =>
+  `module:${id}${subpage ? `/${subpage}` : ''}`;
+
 const pageName = (app: App, page: string) =>
   page.startsWith('module:')
     ? app.nameOf(page.slice('module:'.length))
@@ -89,14 +92,12 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
     : app.modules.flatMap((m) => {
         // A module that is off shows only its switch.
         const on = m.status.state !== 'off';
-        const rows: { name: string; sub?: string }[] = [
+        const rows: { name: string; subpage?: string }[] = [
           { name: moduleRow(m.name) },
           ...(on ? (app.ui(m.id)?.settingsRows ?? []) : []),
           ...(on ? m.settings.map((s) => ({ name: s.label })) : []),
         ];
-        return rows.map(
-          ({ name, sub }) => [`module:${m.id}${sub ? `/${sub}` : ''}`, name] as const,
-        );
+        return rows.map(({ name, subpage }) => [modulePane(m.id, subpage), name] as const);
       });
   return [...core, ...modules].map(([pane, name]) => ({
     pane,

@@ -4,7 +4,7 @@
   import Switch from '../lib/design/Switch.svelte';
   import type { CoreSettings } from '../lib/client/bindings';
   import FigureEditor from '../home/FigureEditor.svelte';
-  import type { TextSize } from '../shell/fit';
+  import { TEXT_SIZE_OPTIONS, type TextSize } from '../shell/fit';
   import { useApp } from '../shell/store.svelte';
   import { type Light, LIGHTS } from '../shell/landscape';
   import { SETTING } from '../shell/setting-names';
@@ -18,12 +18,6 @@
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ];
-  const SIZES: { value: TextSize; label: string }[] = [
-    { value: 'small', label: 'Small' },
-    { value: 'standard', label: 'Standard' },
-    { value: 'large', label: 'Large' },
-    { value: 'extra_large', label: 'Extra large' },
-  ];
   const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   const pick = (light: Light) => set(SETTING.light, { scene: light });
 </script>
@@ -36,7 +30,7 @@
   </Row>
   <Row name={SETTING.textSize} help="On this device, on top of the system’s text size" column>
     {#snippet control()}
-      <Segmented label="Text size" extra="pairs" options={SIZES} value={app.textSize} onchange={(v) => set(SETTING.textSize, { textSize: v as TextSize })} />
+      <Segmented label="Text size" extra="pairs" options={TEXT_SIZE_OPTIONS} value={app.textSize} onchange={(v) => set(SETTING.textSize, { textSize: v as TextSize })} />
     {/snippet}
   </Row>
   <Row name={SETTING.light} help="The view across the top of each screen" column>

@@ -130,6 +130,8 @@ export class App {
   layers = $state.raw<Layer[]>([]);
   settingsPane = $state('general');
   settingsMark = $state<string | null>(null);
+  /** The page of settings shown was come back to from one of its subpages. */
+  settingsReturned = false;
   editingFigures = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
   connecting = $state(false);

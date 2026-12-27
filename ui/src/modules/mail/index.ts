@@ -266,7 +266,7 @@ export const mail = defineModule<MailData>({
   queried: true,
   settings: MailSettings,
   subpages: { google: SETTING.google },
-  settingsRows: [{ name: SETTING.google, sub: 'google' }],
+  settingsRows: [{ name: SETTING.google, subpage: 'google' }],
   load,
   open: conversation,
   shown: acts.opened,

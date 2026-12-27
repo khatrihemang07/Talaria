@@ -7,11 +7,12 @@
   import { openLink } from '../../lib/client/open-link';
   import LinkRow from '../../settings/LinkRow.svelte';
   import { SETTING } from '../../shell/setting-names';
+  import { modulePane } from '../../shell/settings-index';
   import { whenSeen } from '../../shell/dates';
   import { messageOf, useApp } from '../../shell/store.svelte';
   import { acts, type MailData } from './adapter';
 
-  let { sub, rest }: { sub: string | null; rest?: Snippet } = $props();
+  let { subpage, rest }: { subpage: string | null; rest?: Snippet } = $props();
   const app = useApp();
   const box = $derived((app.moduleData('mail') as MailData).mailbox);
   const kind = $derived(box?.status.state);
@@ -86,7 +87,7 @@
   }
 </script>
 
-{#if sub === 'google'}
+{#if subpage === 'google'}
   <div class="group google" data-set={SETTING.google} bind:this={panel}>
     <h3 class="sr">Google account</h3>
     {#if !box}
@@ -160,7 +161,7 @@
   </div>
 {:else}
   <div class="group" bind:this={panel}>
-    <LinkRow to="module:mail/google" name={SETTING.google} summary={standing} />
+    <LinkRow to={modulePane('mail', 'google')} name={SETTING.google} summary={standing} />
     {#if fetching}
       <div class="actions spaced">
         <button type="button" class="btn" disabled={off || working} onclick={() => change(acts.checkNow())}>Check now</button>

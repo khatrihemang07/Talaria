@@ -81,8 +81,6 @@ export const conflictValue = (value: string) => ({
   used: USED.test(value),
 });
 
-export { counted };
-
 /** The limits in one line, or nothing when none is set and remote jobs are fine. */
 export function limitsLine({ maxYears, places, remote, graduationYear }: ApplyLimits): string {
   if (maxYears === null && !places.length && remote && graduationYear === null) return '';
@@ -107,7 +105,7 @@ export function summaries({ facts, conflicts, gaps, limits, resumes, logins }: A
     ]
       .filter(Boolean)
       .join(', '),
-    limits: limitsLine({ ...limits, graduationYear: null }) || 'None set',
+    limits: limitsLine(limits) || 'None set',
     resumes: resumes.length
       ? [resumes.length, usual ? `usual: ${usual.name}` : ''].filter(Boolean).join(', ')
       : 'None yet',

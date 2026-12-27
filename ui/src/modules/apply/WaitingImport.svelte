@@ -1,10 +1,11 @@
 <!-- A profile brought from elsewhere, to be read through before anything uses it. -->
 <script lang="ts">
   import { useApp } from '../../shell/store.svelte';
+  import { counted } from '../../shell/words';
   import { acts } from './adapter';
   import type { Changer } from './change.svelte';
   import type { ApplyWaiting } from './types';
-  import { byGroup, conflictValue, counted, limitsLine } from './words';
+  import { byGroup, conflictValue, limitsLine } from './words';
 
   let { waiting, change }: { waiting: ApplyWaiting; change: Changer } = $props();
   const app = useApp();

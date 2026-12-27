@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { useApp } from '../shell/store.svelte';
+  import { found } from './mark';
   import { useSaved } from './saved.svelte';
 
   let {
@@ -20,27 +21,12 @@
 
   const app = useApp();
   const saved = useSaved();
-  const MARKED_FOR = 2200;
   let row = $state<HTMLElement>();
-  let marked = $state(false);
 
   function pressSwitch(event: MouseEvent) {
     if ((event.target as Element).closest('button, input, select, textarea, a')) return;
     row?.querySelector<HTMLElement>(':scope > [role="switch"]')?.click();
   }
-
-  // Arriving from search: show where the setting is.
-  onMount(() => {
-    if (app.settingsMark !== name) return;
-    marked = true;
-    row?.scrollIntoView({ block: 'center' });
-    row?.querySelector<HTMLElement>('button, input, select, textarea')?.focus({ preventScroll: true });
-    const timer = setTimeout(() => {
-      marked = false;
-      app.settingsMark = null;
-    }, MARKED_FOR);
-    return () => clearTimeout(timer);
-  });
 </script>
 
 {#snippet said()}
@@ -49,7 +35,7 @@
 
 <!-- Pressing the row presses its switch, which stays the one control for keyboards and readers. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="set" class:col={column} class:marked data-set={name} bind:this={row} onclick={pressSwitch}>
+<div class="set" class:col={column} data-set={name} bind:this={row} onclick={pressSwitch} {@attach found(app, name)}>
   <div class="l">
     <b>{name}</b>
     {#if help}<small>{help}</small>{/if}

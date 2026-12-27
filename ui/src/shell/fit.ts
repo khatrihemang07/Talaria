@@ -11,6 +11,14 @@ export const TEXT_SIZES: Record<TextSize, number> = {
   extra_large: 1.2,
 };
 
+/** The sizes as they are offered, smallest first. */
+export const TEXT_SIZE_OPTIONS: { value: TextSize; label: string }[] = [
+  { value: 'small', label: 'Small' },
+  { value: 'standard', label: 'Standard' },
+  { value: 'large', label: 'Large' },
+  { value: 'extra_large', label: 'Extra large' },
+];
+
 /** An older Mac sends no size, and an unknown one means nothing here. */
 export const textSizeOf = (value: unknown): TextSize =>
   Object.hasOwn(TEXT_SIZES, String(value)) ? (value as TextSize) : 'standard';

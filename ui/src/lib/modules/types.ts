@@ -241,14 +241,14 @@ export type UiModule<Data = unknown> = {
   /** Something in what was read is still on its way, so it is worth reading again soon. */
   arriving?(value: unknown): boolean;
   /**
-   * Draws the module's settings page, or the subpage `sub` of it. `rest` draws the settings the
+   * Draws the module's settings page, or the `subpage` of it. `rest` draws the settings the
    * engine describes, which the page places where they belong.
    */
-  settings?: Component<{ sub: string | null; rest?: Snippet }>;
+  settings?: Component<{ subpage: string | null; rest?: Snippet }>;
   /** The names of its subpages by id. */
   subpages?: Record<string, string>;
   /** The rows `settings` draws, and the subpage of each, so that settings search finds them. */
-  settingsRows?: { name: string; sub?: string }[];
+  settingsRows?: { name: string; subpage?: string }[];
   /** Ids beginning `new:` are the module's forms for adding something. */
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */

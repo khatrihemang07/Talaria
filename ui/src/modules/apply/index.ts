@@ -43,14 +43,14 @@ const questionsRow = (count: number): Row => ({
   sub: 'Answer once, and every job that waits goes on',
 });
 
-const MISSING: Record<ApplyMissing, { text: string; label?: string; sub?: string }> = {
+const MISSING: Record<ApplyMissing, { text: string; label?: string; subpage?: string }> = {
   import: { text: 'A profile you brought over waits to be checked.', label: 'Check it' },
   profile: {
     text: 'Add your profile before the first job.',
     label: 'Set up profile',
-    sub: 'profile',
+    subpage: 'profile',
   },
-  resume: { text: 'Add a resume before the first job.', label: 'Add a resume', sub: 'resumes' },
+  resume: { text: 'Add a resume before the first job.', label: 'Add a resume', subpage: 'resumes' },
   browser: { text: 'ego-browser is not ready on your Mac. Jobs wait until it is.' },
   ai: { text: 'Add a Claude connection in Settings, AI. Jobs wait until then.' },
 };
@@ -79,8 +79,8 @@ function list(data: ApplyData, name: string, _context?: ListContext): ListView {
 
   const missing = ORDER.find((m) => l?.missing.includes(m));
   if (missing) {
-    const { text, label, sub } = MISSING[missing];
-    view.notice = { text, ...(label ? { action: { label, settings: sub ?? true } } : {}) };
+    const { text, label, subpage } = MISSING[missing];
+    view.notice = { text, ...(label ? { action: { label, settings: subpage ?? true } } : {}) };
   } else if (l?.paused) {
     view.notice = {
       text: 'Paused. Nothing is applied until you resume.',
@@ -310,10 +310,10 @@ export const apply = defineModule<ApplyData>({
   },
   settingsRows: [
     { name: SETTING.applyPause },
-    { name: SETTING.applyProfile, sub: 'profile' },
-    { name: SETTING.applyLimits, sub: 'limits' },
-    { name: SETTING.applyResumes, sub: 'resumes' },
-    { name: SETTING.applyLogins, sub: 'logins' },
+    { name: SETTING.applyProfile, subpage: 'profile' },
+    { name: SETTING.applyLimits, subpage: 'limits' },
+    { name: SETTING.applyResumes, subpage: 'resumes' },
+    { name: SETTING.applyLogins, subpage: 'logins' },
   ],
   load,
   open,
