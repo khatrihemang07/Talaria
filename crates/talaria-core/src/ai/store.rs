@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use toml::{Table, Value};
 
-use super::types::{AiChoice, AiTarget};
+use super::types::{AiChoice, AiTarget, AiTool};
 use crate::settings::{Store, table_mut};
 use crate::{AppError, ErrorCode};
 
@@ -17,12 +17,41 @@ const CONNECTIONS: &str = "connections";
 const DEFAULT: &str = "default";
 const MODULES: &str = "modules";
 /// The keys an [`AiTarget`] is written with.
-const TARGET: [&str; 5] = ["kind", "address", "model", "tool", "token_file"];
+const TARGET: [&str; 6] = [
+    "kind",
+    "address",
+    "model",
+    "tool",
+    "token_file",
+    LIGHT_MODEL,
+];
+pub(crate) const LIGHT_MODEL: &str = "light_model";
+/// What Claude is asked for light work unless the user says otherwise: the tool's own name for its
+/// small model, which stays current as models change.
+const CLAUDE_LIGHT: &str = "haiku";
 
 pub(crate) struct Saved {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) target: AiTarget,
+    /// Absent in files from before there was light work.
+    pub(crate) light_model: Option<String>,
+}
+
+impl Saved {
+    /// The target as light work asks it.
+    pub(crate) fn light(&self) -> AiTarget {
+        let mut target = self.target.clone();
+        match (&mut target, &self.light_model) {
+            (AiTarget::Endpoint { model, .. }, Some(light)) => model.clone_from(light),
+            (AiTarget::Tool { model, .. }, Some(light)) => *model = Some(light.clone()),
+            (AiTarget::Tool { tool, model, .. }, None) if *tool == AiTool::Claude => {
+                *model = Some(CLAUDE_LIGHT.into());
+            }
+            _ => {}
+        }
+        target
+    }
 }
 
 /// The connections as they are stored now.
@@ -111,6 +140,9 @@ fn saved(value: &Value) -> Option<Saved> {
         id: text("id").filter(|id| !id.is_empty())?.into(),
         name: text("name").filter(|name| !name.is_empty())?.into(),
         target: AiTarget::deserialize(value.clone()).ok()?,
+        light_model: text(LIGHT_MODEL)
+            .filter(|m| !m.is_empty())
+            .map(Into::into),
     })
 }
 

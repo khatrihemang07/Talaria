@@ -30,6 +30,15 @@ fn note(title: &str, detail: &str) -> Note {
     }
 }
 
+/// Whether two targets reach the same service.
+fn same_service(a: &AiTarget, b: &AiTarget) -> bool {
+    match (a, b) {
+        (AiTarget::Endpoint { address: a, .. }, AiTarget::Endpoint { address: b, .. }) => a == b,
+        (AiTarget::Tool { tool: a, .. }, AiTarget::Tool { tool: b, .. }) => a == b,
+        _ => false,
+    }
+}
+
 /// What a change does to a connection's saved key.
 #[derive(Clone, Copy)]
 enum KeyChange<'a> {
@@ -71,6 +80,7 @@ impl Engine {
                     has_key: false,
                     status: runs.status(&c.id),
                     is_default: default == Some(c.id.as_str()),
+                    light_model: c.light_model.clone(),
                 })
                 .collect();
             let modules = self
@@ -168,7 +178,10 @@ impl Engine {
             let store = lock(&self.store);
             let book = Book::read(&store);
             let before = match &draft.id {
-                Some(id) => Some(book.find(id)?.target.clone()),
+                Some(id) => {
+                    let found = book.find(id)?;
+                    Some((found.target.clone(), found.light_model.clone()))
+                }
                 None => None,
             };
             let lower = name.to_lowercase();
@@ -204,6 +217,15 @@ impl Engine {
                 "Only Claude can use a different account. Remove the token file.",
             ));
         }
+        let (before, kept_light) = before.unzip();
+        let light_model = match draft.light_model.as_deref().map(str::trim) {
+            // Kept only while it is the same service: another one knows other models.
+            None => kept_light
+                .flatten()
+                .filter(|_| before.as_ref().is_some_and(|b| same_service(b, &target))),
+            Some("") => None,
+            Some(named) => self.checked_model(&target, named)?,
+        };
         let id = draft.id.clone().unwrap_or_else(|| new_id(&ids));
         let has_key = before.is_some() && self.ai.runner.has_key(&id);
         let key = match (address(&target), draft.key.as_deref().map(str::trim)) {
@@ -224,8 +246,11 @@ impl Engine {
             }
             (None, _) => KeyChange::remove_if(has_key),
         };
-        let written = Table::try_from(&target)
+        let mut written = Table::try_from(&target)
             .map_err(|e| AppError::io("Settings could not be saved.", e))?;
+        if let Some(light) = light_model {
+            written.insert(store::LIGHT_MODEL.into(), light.into());
+        }
         let redirected = before
             .as_ref()
             .is_some_and(|b| address(b) != address(&target));
@@ -241,6 +266,19 @@ impl Engine {
         }
         self.ai.forget(&id);
         Ok(())
+    }
+
+    /// A model's name as `check` tidies it.
+    fn checked_model(&self, target: &AiTarget, typed: &str) -> Result<Option<String>, AppError> {
+        let mut asked = target.clone();
+        match &mut asked {
+            AiTarget::Endpoint { model, .. } => *model = typed.into(),
+            AiTarget::Tool { model, .. } => *model = Some(typed.into()),
+        }
+        Ok(match self.ai.runner.check(&asked)? {
+            AiTarget::Endpoint { model, .. } => Some(model),
+            AiTarget::Tool { model, .. } => model,
+        })
     }
 
     /// Changes a connection's key, then `settings`; the key is put back if they cannot be saved.

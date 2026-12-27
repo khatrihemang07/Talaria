@@ -173,6 +173,7 @@ impl Module for Mail {
             ai_purposes: vec![AiPurpose {
                 id: "reply",
                 label: "Replies",
+                light: false,
             }],
             quiet_acts: &[
                 "opened",
