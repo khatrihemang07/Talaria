@@ -1799,8 +1799,17 @@ fn see_more_presses_nothing_that_could_lead_away_or_send() {
         .unwrap()
         .round(config, folder.path(), &Halt::default())
         .unwrap();
-    assert!(out.main.contains("An ordinary fold, opened."), "{}", out.main);
-    for pressed in ["inside a link", "inside a form", "that submits", "after the address moved"] {
+    assert!(
+        out.main.contains("An ordinary fold, opened."),
+        "{}",
+        out.main
+    );
+    for pressed in [
+        "inside a link",
+        "inside a form",
+        "that submits",
+        "after the address moved",
+    ] {
         assert!(!out.main.contains(pressed), "{pressed}: {}", out.main);
     }
     assert!(out.url.ends_with("/folds.html"), "{}", out.url);
