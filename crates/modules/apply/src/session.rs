@@ -20,6 +20,9 @@ Run `./talaria-apply` from your folder. Do not open a browser yourself, write br
 - `./talaria-apply signed-in google` once Google has let you in: it saves the site as a Google sign-in.
 - `./talaria-apply done applied "<words>"` or `done unclear "<words>"`; `./talaria-apply stop <reason> "<why>"`. The words are one line of the page, copied exactly; do not join two.
 
+# Saying what you do
+The user may be watching. Before you work on each page, and when something unexpected happens, write one short plain sentence for them, then run your command: "Uploaded the resume, now filling My Information." or "The site wants an account first." Words a person would use: no refs, commands or technical terms, no answer values, and never a password, a code or anything from a mail.
+
 # Working
 - One command tells you a lot: read what it printed before running another. Do not run `page` to check what you were just shown.
 - The text can miss what is visible (a tab, an overlay, a picture-like layout, a canvas, a tick). Before you conclude that you are blocked, that something is missing or that a click did nothing, run `page --picture` and Read the picture.

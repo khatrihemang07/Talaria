@@ -11,6 +11,7 @@ use talaria_core::AppError;
 
 use super::ego::{Done, Ego, Out};
 use super::snapshot::{self, Element};
+use super::voice::Voice;
 use super::words::{self, Act, Deed};
 use crate::codes::{self, Mail, Mails, Outcome, Patience};
 use crate::desk::{UNSAFE, secret_box};
@@ -162,7 +163,7 @@ fn tokens(text: &str) -> impl Iterator<Item = &str> {
 
 /// The words of a text as a code may stand in it: each without its dashes, the digits after
 /// letters and a dash, and digits written in groups taken together. With each, how it is written.
-fn words_of(text: &str) -> Vec<(String, String)> {
+pub(super) fn words_of(text: &str) -> Vec<(String, String)> {
     let words: Vec<&str> = tokens(text).collect();
     let mut found = Vec::new();
     for word in &words {
@@ -195,7 +196,7 @@ fn near_year(word: &str) -> bool {
 }
 
 /// Whether a word is written as a code is: four to ten letters, digits or dashes, with a digit.
-fn is_code(word: &str) -> bool {
+pub(super) fn is_code(word: &str) -> bool {
     (4..=10).contains(&word.len())
         && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         && word.bytes().any(|b| b.is_ascii_digit())
@@ -220,6 +221,8 @@ pub(super) struct Work {
     pub resume: Option<PathBuf>,
     /// Where the browser window goes. Only tests set it.
     pub window: Option<Value>,
+    /// What the agent's words must not say.
+    pub voice: Voice,
     /// The small picture of what the last round saw; empty when it may show a secret.
     glance: Vec<u8>,
     /// The page asks who is there: nothing put into it is told.
@@ -302,6 +305,7 @@ impl Work {
     ) -> Self {
         let host = posting::site(&brief.link);
         Self {
+            voice: Voice::default(),
             glance: Vec::new(),
             signing: false,
             url: String::new(),
@@ -340,6 +344,20 @@ impl Work {
             down: None,
             used: false,
         }
+    }
+
+    /// Keeps the voice up to date on what must not be said.
+    fn teach(&self) {
+        let hidden = self
+            .hidden()
+            .map(|(secret, stands)| (secret.to_owned(), stands.to_owned()))
+            .collect();
+        let mails = self
+            .read
+            .iter()
+            .map(|m| format!("{}\n{}", m.head.subject, m.text))
+            .collect();
+        self.voice.learn(hidden, mails);
     }
 
     /// What is kept out, and what stands for it.
@@ -1459,6 +1477,8 @@ impl Work {
         // A mail is shown as it is, a password aside.
         if command == "mail" {
             let mut reply = self.mail(rest);
+            // Before the session can say anything of it.
+            self.teach();
             for secret in self.secrets.iter().filter(|s| !s.is_empty()) {
                 reply.text = reply.text.replace(secret, "(password)");
             }
@@ -1479,6 +1499,7 @@ impl Work {
             _ => no(USAGE),
         };
         reply.text = self.scrub(&reply.text);
+        self.teach();
         reply
     }
 }
