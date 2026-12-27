@@ -87,7 +87,7 @@ describe('the list', () => {
     await inApply();
     const of = (title: string) => screen.getByText(title).closest<HTMLElement>('.item')!;
     expect(of('Data Engineer').textContent).toContain('Stuck');
-    expect(within(of('Data Engineer')).getByRole('button', { name: /^Tell it: / })).toBeTruthy();
+    expect(within(of('Data Engineer')).getByRole('button', { name: /^Look: / })).toBeTruthy();
     expect(of('QA Lead').textContent).toContain('Stopped by you');
     expect(within(of('Frontend Engineer')).queryAllByRole('button')).toHaveLength(1);
   });
@@ -287,7 +287,7 @@ describe('the list', () => {
 
   it('steps through the jobs that wait from a row button', async () => {
     const app = await inApply();
-    await app.user.click(screen.getByRole('button', { name: /^Tell it: Data Engineer/ }));
+    await app.user.click(screen.getByRole('button', { name: /^Look: Data Engineer/ }));
     await screen.findByRole('dialog', { name: 'Data Engineer' });
     expect(dialog().querySelector('.pos')!.textContent).toMatch(/of 10$/);
   });
@@ -313,7 +313,7 @@ describe('the list', () => {
       applyJob({ id, stop: 'stuck', title: `Job ${id}`, company: 'Acme' }),
     );
     const app = await inApply({ apply: { jobs, page: 3 } });
-    await app.user.click(screen.getByRole('button', { name: /^Tell it: Job a/ }));
+    await app.user.click(screen.getByRole('button', { name: /^Look: Job a/ }));
     await screen.findByRole('dialog', { name: 'Job a' });
     const position = () => dialog().querySelector('.pos')!.textContent;
     await app.user.keyboard('j');
@@ -1523,5 +1523,94 @@ describe('What a real posting says', () => {
       true,
     );
     expect(repeats('Only for 2026 graduates.', '“4+ years of experience”')).toBe(false);
+  });
+});
+
+describe('what a tester met on a phone', () => {
+  const phone = { device: PHONE };
+
+  it("opens a row's options as a sheet, with the toast inside it", async () => {
+    const app = await inApply(phone, 390);
+    await app.user.click(screen.getAllByRole('button', { name: /^Options: / })[0]!);
+    expect(dialog().classList.contains('menu')).toBe(true);
+    expect(dialog().querySelector('.grab')).toBeTruthy();
+    expect(dialog().querySelector('.toasts.inline')).toBeTruthy();
+  });
+
+  it('never says nothing matches from the answer to another question', async () => {
+    const app = await inApply(phone, 390);
+    // Ready with nothing in it, then Queued asked for while the Mac is slow to answer.
+    await app.user.type(screen.getByRole('searchbox', { name: 'Search jobs' }), 'zzz');
+    await screen.findByRole('heading', { name: 'No jobs match' });
+    const release = app.engine.hold('module_query');
+    await app.user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
+    expect(screen.queryByRole('heading', { name: 'No jobs match' })).toBeNull();
+    expect(screen.getByText('Reading your jobs')).toBeTruthy();
+    release();
+    await waitFor(() => expect(titles().length).toBeGreaterThan(5));
+  });
+
+  it('keeps what was sent in the form until the answer takes its place', async () => {
+    const app = await inApply();
+    await open(app, /^2 questions/);
+    await app.user.click(pane().getByRole('radio', { name: 'Yes' }));
+    const release = app.engine.hold('module_query');
+    await app.user.click(button('Send answers'));
+    await waitFor(() => expect(named(app.engine, 'answer')).toHaveLength(1));
+    expect(pane().getByRole<HTMLInputElement>('textbox', { name: /notice/ }).value).toBe('15 days');
+    expect(pane().getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
+    release();
+    await screen.findByText('Answers sent.');
+  });
+
+  it('counts the questions as no item of another list', async () => {
+    const app = await inApply();
+    await open(app, /^2 questions/);
+    expect(dialog().querySelector('.pos')!.textContent).toBe('');
+  });
+
+  it('fades a sheet under its header once scrolled', async () => {
+    const app = await inApply(phone, 390);
+    await app.user.click(screen.getByRole('button', { name: 'Sort and filter' }));
+    const body = dialog().querySelector<HTMLElement>('.mbody')!;
+    body.scrollTop = 40;
+    fireEvent.scroll(body);
+    expect(body.classList.contains('under')).toBe(true);
+  });
+
+  it('puts the keyboard away on its Search key', async () => {
+    const app = await inApply(phone, 390);
+    const box = screen.getByRole('searchbox', { name: 'Search jobs' });
+    await app.user.type(box, 'quill{Enter}');
+    expect(document.activeElement).not.toBe(box);
+  });
+
+  it('draws cards where the table has no room', async () => {
+    const measure = (name: 'clientWidth' | 'offsetWidth', of: (e: HTMLElement) => number) =>
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockImplementation(function (this: HTMLElement) {
+        return of(this);
+      });
+    const room = measure('clientWidth', (e) => (e.className.startsWith('fitruler') ? 560 : 0));
+    const need = measure('offsetWidth', (e) =>
+      e.parentElement?.className.startsWith('fitruler') ? 744 : 0,
+    );
+    await inApply({}, 844);
+    await waitFor(() => expect(screen.queryByRole('table')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Sort and filter' })).toBeTruthy();
+    room.mockRestore();
+    need.mockRestore();
+  });
+
+  it('opens a picture larger, in a sheet', async () => {
+    const app = await inApply(phone, 390);
+    await open(app, /UI Engineer at Harbor Co/);
+    await app.user.click(button('Open full page'));
+    await screen.findByRole('tablist');
+    await app.user.click(screen.getByRole('tab', { name: 'Attempts' }));
+    await app.user.click(
+      await screen.findByRole('button', { name: 'Enlarge the picture of page 2, after filling' }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'Page 2, after filling' });
+    expect(sheet.querySelector('.mbody.zoom img')).toBeTruthy();
   });
 });

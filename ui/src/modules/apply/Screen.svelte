@@ -6,7 +6,7 @@
   import Jobs from './Jobs.svelte';
   import Strips from './Strips.svelte';
   import Toolbar from './Toolbar.svelte';
-  import { listInput, viewOf } from './view';
+  import { em, listInput, USEFUL, viewOf } from './view';
 
   let { host }: { host: ScreenHost } = $props();
   const data = $derived(host.data<ApplyData>());
@@ -17,10 +17,17 @@
   const none = $derived(
     !!list && !stale && Object.values(list.stages).every((n) => n === 0),
   );
+  /** The room there is, and what a table needs to be worth having, in its own type. */
+  let room = $state(0);
+  let needed = $state(0);
+  const cards = $derived(host.phone || (room > 0 && needed > room));
   /** Said to a screen reader, such as where a moved job landed. */
   let said = $state('');
 </script>
 
+<div class="fitruler" aria-hidden="true" bind:clientWidth={room}>
+  <div style="width:{em(USEFUL)}" bind:offsetWidth={needed}></div>
+</div>
 {#if !list}
   <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your jobs'}</p>
 {:else if none}
@@ -36,11 +43,11 @@
   </div>
 {:else}
   <Strips {host} {list} {view} />
-  <Toolbar {host} {view} />
+  <Toolbar {host} {view} {cards} />
   {#if stale && host.off}
     <p class="quiet" role="status">That is not in the saved copy.</p>
   {/if}
-  <Jobs {host} {data} {view} say={(words) => (said = words)} />
+  <Jobs {host} {data} {view} {stale} {cards} say={(words) => (said = words)} />
   {#if list.next}
     <div class="more"><button type="button" class="btn" disabled={host.off} onclick={() => host.showMore()}>Show more</button></div>
   {/if}

@@ -20,6 +20,10 @@
   const FIRST = COLUMNS.filter((c) => SHOWN.includes(c.id));
   const rest = COLUMNS.filter((c) => !SHOWN.includes(c.id));
 
+  const OWN = 'Each group’s own order';
+  const chosen = $derived(view.sort ? COLUMNS.find((c) => c.id === view.sort!.by) : undefined);
+  const words = $derived(chosen ? `${chosen.label}, ${chosen.order[view.sort!.down ? 1 : 0]}` : OWN);
+
   function sorted(value: string) {
     const [by, down] = value.split(':');
     host.setView({ sort: by ? { by: by as ApplyColumn, down: down === '1' } : null });
@@ -42,12 +46,16 @@
     <div class="groupby"><span class="sub">Group</span><Segmented label="Group" options={GROUPS} value={view.group} onchange={(group) => host.setView({ group, folded: {} })} /></div>
     <label class="fsel">
       <span class="label">Sort</span>
-      <select class="field" value={sort} onchange={(e) => sorted(e.currentTarget.value)}>
-        <option value="">Each group’s own order</option>
-        {#each COLUMNS as c (c.id)}
-          {#each c.order as words, i (words)}<option value="{c.id}:{i}">{c.label}, {words}</option>{/each}
-        {/each}
-      </select>
+      <!-- A select cuts its words; what is chosen is written over it, where it wraps. -->
+      <span class="over-select">
+        <span class="field" aria-hidden="true"><span class="grow">{words}</span><Icon name="down" /></span>
+        <select aria-label="Sort" value={sort} onchange={(e) => sorted(e.currentTarget.value)}>
+          <option value="">{OWN}</option>
+          {#each COLUMNS as c (c.id)}
+            {#each c.order as way, i (way)}<option value="{c.id}:{i}">{c.label}, {way}</option>{/each}
+          {/each}
+        </select>
+      </span>
     </label>
     <div class="folds">
       {#each FIRST as c (c.id)}{@render fold(c)}{/each}
