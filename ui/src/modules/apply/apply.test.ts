@@ -421,6 +421,34 @@ describe('the full page', () => {
     await waitFor(() => expect(document.activeElement?.textContent).toContain('UI Engineer'));
   });
 
+  it('says an applied job’s confirmation once, with its reference, and opens the posting', async () => {
+    const said = 'Thank you. We have received your application.';
+    const jobs = [
+      applyJob(
+        { id: 'a', state: 'applied', title: 'UI', company: 'Acme', line: `“${said}”` },
+        {
+          confirmation: said,
+          reference: 'REF-204',
+          timeline: [{ at: '2026-12-26T09:42', text: `Sent: “${said}”` }],
+          link: 'https://jobs.acme.example/1',
+        },
+      ),
+    ];
+    const app = await inApply({ apply: { jobs } });
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    await page(app, /UI at Acme/);
+    expect(document.body.textContent!.split(said)).toHaveLength(2);
+    expect(screen.getByText('REF-204')).toBeTruthy();
+    expect(screen.getByText('Sent, and the site confirmed it')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Open the posting' }));
+    expect(opened).toHaveBeenCalledWith(
+      'https://jobs.acme.example/1',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    opened.mockRestore();
+  });
+
   it('corrects the company', async () => {
     const app = await inApply();
     await page(app, /UI Engineer at Harbor Co/);

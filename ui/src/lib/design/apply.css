@@ -277,6 +277,18 @@ body:not(.is-phone) .head .backbtn.ofpage {
   margin-right: -4px;
 }
 
+/* A quoted sentence backs what stands above it, so it is said quietly. */
+.facts2 q {
+  display: block;
+  font-weight: 450;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.watch blockquote {
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+
 /* ---------- the table's screen ---------- */
 
 /* The sticky headings reach the top, so the fade under the header would cut them. */
@@ -1269,6 +1281,7 @@ body.is-phone .card2 > .standing {
 }
 .psec h3 {
   font-size: var(--fs);
+  margin-top: 8px;
 }
 .cofact {
   display: flex;
