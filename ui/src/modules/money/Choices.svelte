@@ -25,12 +25,12 @@
 
 <h2 class="tx-choices-title">{title}</h2>
 <div class="tx-choices">
-  {#each options as o (o.value)}
+  {#each options as o, i (o.value)}
     <button
       type="button"
       class="nav"
       aria-pressed={o.value === value}
-      data-first={o.value === value || undefined}
+      data-first={(value ? o.value === value : i === 0) || undefined}
       onclick={() => {
         host.close();
         choose(o.value);

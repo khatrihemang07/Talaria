@@ -1740,6 +1740,50 @@ body.is-phone .tx-detail section.tx-sec {
   text-align: left;
   min-height: 48px;
 }
+.tx-blank .actions {
+  justify-content: center;
+}
+.tx-strip.tx-senders {
+  padding-right: 4px;
+}
+.tx-mend {
+  align-self: flex-start;
+  margin: 0 0 8px;
+}
+.tx-mailstate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.tx-mailstate .spin {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+body.is-phone .group > .tx-mend {
+  margin-left: 14px;
+}
+body.is-phone .tx-mailstate {
+  padding: 12px 14px;
+}
+.tx-sender .l small {
+  display: block;
+}
+.tx-back {
+  margin: 4px 0 0 -8px;
+}
+.tx-off summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--fs2);
+}
+body.is-phone .tx-off summary {
+  padding: 0 14px;
+}
 .tx-stop,
 .tx-add {
   display: flex;

@@ -7,7 +7,10 @@
   import FailedList from './FailedList.svelte';
   import FailedPanel from './FailedPanel.svelte';
   import { plural } from './format';
+  import { fetching } from './mail-words';
+  import { reading as asking } from './reading.svelte';
   import { uploadsOf } from './uploads.svelte';
+  import type { MoneyMail } from './types';
   import Waiting from './Waiting.svelte';
 
   let { host }: { host: ScreenHost } = $props();
@@ -17,6 +20,18 @@
   const uploads = $derived(uploadsOf(app));
   const stops = $derived(overview.stops);
   const reader = $derived(overview.reader);
+  // Only while the link is on is there anything to ask of it.
+  const asked = asking<MoneyMail>(
+    () => (overview.fromMail ? 'mail' : null),
+    () => host.data(),
+    () => host.query('mail', null),
+  );
+  const fromMail = $derived(overview.fromMail && asked.value?.busy === 'fetching' ? asked.value : null);
+  $effect(() => {
+    if (!fromMail || host.off) return;
+    const timer = setInterval(() => void app.refresh(), 2000);
+    return () => clearInterval(timer);
+  });
   const share = $derived((reading.done / (reading.done + reading.waiting + 1)) * 100);
   const bad = $derived(uploads.refused.length + reading.failed.length);
   const see = () =>
@@ -43,6 +58,16 @@
     <span class="grow">
       <b>Sending {s.file}</b>
       <small>Part {s.part} of {s.parts}{s.left ? `. ${plural(s.left, 'file')} after this one.` : ''}</small>
+    </span>
+  </div>
+{/if}
+
+{#if fromMail}
+  <div class="tx-note surface" role="status">
+    <span class="ic" aria-hidden="true"><span class="spin"></span></span>
+    <span class="grow">
+      <b>Getting statements from Mail</b>
+      <small>{fetching(fromMail)}</small>
     </span>
   </div>
 {/if}

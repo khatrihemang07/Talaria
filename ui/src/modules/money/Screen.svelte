@@ -7,8 +7,10 @@
   import { type MoneyData, NEW } from './adapter';
   import { goBack } from './go';
   import List from './List.svelte';
+  import { hasMail, openMail, unavailable } from './mail-link';
   import Monthly from './Monthly.svelte';
   import Overview from './Overview.svelte';
+  import SendersLine from './SendersLine.svelte';
   import Status from './Status.svelte';
   import { hideTip } from './tip';
   import { addFiles, uploadsOf } from './uploads.svelte';
@@ -78,6 +80,8 @@
     focus();
   }
 
+  /** Why Mail could not give, where it is a module here. */
+  const why = $derived(hasMail(app) ? unavailable(app) : null);
   const empty = $derived(
     !!overview && overview.empty && !overview.stops.length && !overview.reading.now && !uploads.sending,
   );
@@ -90,12 +94,24 @@
     <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
   {:else}
     <Status {host} />
+    {#if view.place === 'overview' && overview.newSenders}
+      <SendersLine count={overview.newSenders} {host} />
+    {/if}
     {#if empty}
       <div class="tx-blank surface">
         <span class="tx-big" aria-hidden="true"><Icon name="file" /></span>
         <h2>No statements yet</h2>
         <p>Add your bank and card statements as PDF, XLS, XLSX or CSV files. Your spending shows here as soon as the first one is in.</p>
-        <button type="button" class="btn primary" disabled={host.off} onclick={() => host.open(NEW)}>Add statement files</button>
+        <div class="actions">
+          <button type="button" class="btn primary" disabled={host.off} onclick={() => host.open(NEW)}>Add statement files</button>
+          {#if hasMail(app) && !why}
+            <button type="button" class="btn" onclick={() => host.openSettings('mail')}>Get statements from Mail</button>
+          {/if}
+        </div>
+        {#if why}
+          <p class="sub">Statements can also come from Mail. {why}</p>
+          <button type="button" class="btn" onclick={() => openMail(app)}>Open Mail’s settings</button>
+        {/if}
       </div>
     {:else if overview.empty}
       <p class="quiet">Your spending shows here once a statement is in.</p>
