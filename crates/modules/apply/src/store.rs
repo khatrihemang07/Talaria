@@ -312,6 +312,9 @@ pub(crate) struct Job {
     /// Ready because the user stopped it: never started with the rest.
     #[serde(default)]
     pub again: bool,
+    /// The employer's own address of the posting, once an attempt got there from another site.
+    #[serde(default)]
+    pub reached: Option<String>,
     /// The user said which company it is, and no reading changes that.
     #[serde(default)]
     pub company_set: bool,

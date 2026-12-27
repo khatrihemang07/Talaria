@@ -193,6 +193,16 @@ pub(crate) trait Desk: Send + Sync {
         let _ = page;
         Ok(Gate::Go)
     }
+    /// Whether the employer's own version of the posting is to be read from the page at this
+    /// address; yes once for a job.
+    fn wants_version(&self, address: &str) -> bool {
+        let _ = address;
+        false
+    }
+    /// Keeps what the employer's page says. It may come after the attempt has ended.
+    fn version(&self, posting: Posting) {
+        let _ = posting;
+    }
     /// Writes down a page before anything is done on it, and returns its number.
     fn seen(&self, page: Seen) -> Result<u32, AppError>;
     /// Writes down answers. Returns what is wrong with each one refused, or left for the user.

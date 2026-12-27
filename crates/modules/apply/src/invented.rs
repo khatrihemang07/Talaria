@@ -1073,6 +1073,7 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         order: 0,
         again,
         company_set: false,
+        reached: None,
         pay: (!unread && !queued && sample.title.len().is_multiple_of(3))
             .then(|| "12 to 16 LPA".into()),
         experience: (!unread && !queued && sample.title.len().is_multiple_of(2))

@@ -190,6 +190,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         order: 0,
         again: false,
         company_set: false,
+        reached: None,
         pay: None,
         experience: None,
         fit: None,

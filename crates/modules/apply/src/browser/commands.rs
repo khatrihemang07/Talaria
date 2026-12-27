@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use talaria_core::AppError;
 
 use super::ego::{Done, Ego, Out};
+use super::read::Source;
 use super::snapshot::{self, Element};
 use super::voice::Voice;
 use super::words::{self, Act, Deed};
@@ -136,6 +137,9 @@ fn only_signs_in(out: &Out) -> bool {
     )
 }
 
+/// A page with fewer words than this holds no description of a job.
+const DESCRIBES: usize = 80;
+
 /// What tells one page of a form from the next, also under one address: its title, the names
 /// of its fields and its buttons. What a field says is wrong with it is no new page.
 fn signature(out: &Out) -> (String, String, Vec<String>, Vec<String>) {
@@ -221,6 +225,8 @@ pub(super) struct Work {
     pub resume: Option<PathBuf>,
     /// Where the browser window goes. Only tests set it.
     pub window: Option<Value>,
+    /// Reads the employer's own page beside the session.
+    pub reader: Option<Arc<dyn Fn(Source) + Send + Sync>>,
     /// What the agent's words must not say.
     pub voice: Voice,
     /// The small picture of what the last round saw; empty when it may show a secret.
@@ -305,6 +311,7 @@ impl Work {
     ) -> Self {
         let host = posting::site(&brief.link);
         Self {
+            reader: None,
             voice: Voice::default(),
             glance: Vec::new(),
             signing: false,
@@ -607,6 +614,7 @@ impl Work {
             }
             Err(error) => return Some(self.trouble(&error)),
         }
+        self.read_theirs(out);
         let host = posting::site(&out.url);
         if !host.is_empty() && host != self.host {
             let theirs = posting::employers(&out.url) && host != posting::site(&self.brief.link);
@@ -624,6 +632,23 @@ impl Work {
             self.host = host;
         }
         None
+    }
+
+    /// Hands a page that describes the job to be read, when it is the employer's and the first.
+    fn read_theirs(&self, out: &Out) {
+        let Some(reader) = &self.reader else {
+            return;
+        };
+        if out.clean.split_whitespace().count() < DESCRIBES || !self.desk.wants_version(&out.url) {
+            return;
+        }
+        reader(Source {
+            title: self.scrub(&out.title),
+            address: self.scrub(&out.url),
+            page: self.scrub(&out.main),
+            clean: self.scrub(&out.clean),
+            data: out.data.clone(),
+        });
     }
 
     /// What was put in, when it may be told: nothing on a sign-in page, no secret, and nothing

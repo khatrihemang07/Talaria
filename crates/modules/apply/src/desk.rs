@@ -11,9 +11,10 @@ use crate::codeline;
 use crate::guard::{self, Click};
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
-use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Login, Proposed, Ruling, Seen};
+use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Login, Posting, Proposed, Ruling, Seen};
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
+use crate::theirs;
 use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// The longest step or reason kept.
@@ -815,13 +816,38 @@ impl Desk for SessionDesk {
             let event = Event::Arrived {
                 number,
                 title: page.title,
-                address: page.address,
+                address: page.address.clone(),
             };
             store::add(db, job.id, now, &event)?;
+            // After a last click there is nothing left to hold back.
+            if !record.clicked
+                && let Some(why) = theirs::reached(db, memory, job, &page.address, now)?
+            {
+                return Ok(Gate::Refused(why));
+            }
             Ok(Gate::Go)
         })?;
         self.run.changed();
         Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
+    }
+
+    fn wants_version(&self, address: &str) -> bool {
+        let wanted = self.on(|db, _, job| theirs::wanted(db, job, address));
+        matches!(wanted, Ok(Some(true)))
+    }
+
+    fn version(&self, posting: Posting) {
+        let now = self.run.moment(self.job);
+        // Also once the attempt is over: only a job that is gone or tried anew has no use for it.
+        let _ = self.run.with(|db, memory| {
+            let job = store::job(db, self.job)?;
+            match job.filter(|j| !j.removed && j.attempt == self.session) {
+                Some(mut job) => theirs::keep(db, memory, &mut job, &posting, now),
+                None => Ok(()),
+            }
+        });
+        self.run.flush();
+        self.run.changed();
     }
 
     fn seen(&self, page: Seen) -> Result<u32, AppError> {

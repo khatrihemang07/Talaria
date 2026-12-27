@@ -38,6 +38,7 @@ mod steer;
 mod store;
 #[cfg(test)]
 mod tests;
+mod theirs;
 mod tool;
 mod types;
 mod views;

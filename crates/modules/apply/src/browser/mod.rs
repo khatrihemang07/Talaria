@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -122,6 +123,30 @@ fn ask_about(
     let mut posting = read::posting(read, source);
     posting.usd = usd;
     Ok(posting)
+}
+
+/// Reads the employer's page on a thread of its own, so that filling does not wait for it. It
+/// stops with the attempt when the user stops or removes the job.
+fn beside(
+    ctx: &ModuleContext,
+    brief: &Brief,
+    desk: &Arc<dyn Desk>,
+    halt: &Halt,
+) -> Arc<dyn Fn(Source) + Send + Sync> {
+    let (ctx, brief, desk, halt) = (ctx.clone(), brief.clone(), desk.clone(), halt.clone());
+    Arc::new(move |source| {
+        let (ctx, brief, desk, halt) = (ctx.clone(), brief.clone(), desk.clone(), halt.clone());
+        thread::spawn(move || {
+            let job = format!("{} at {}", brief.title, brief.company);
+            let first = &brief.description;
+            // Without it the first version stands: nothing to tell anyone.
+            if let Ok(posting) = ask_about(&ctx, &brief, &source, (&job, first), &halt)
+                && !halt.halted()
+            {
+                desk.version(posting);
+            }
+        });
+    })
 }
 
 /// The resume under a name a recruiter can file: "Sam Example Resume.pdf".
@@ -339,6 +364,7 @@ impl Reach for Browser {
         );
         work.window.clone_from(&self.window);
         work.mails = Arc::new(self.ctx.clone());
+        work.reader = Some(beside(&self.ctx, brief, &desk, halt));
         let (voice, told) = (work.voice.clone(), desk.clone());
         let server = Server::start(work, &self.program)
             .map_err(|e| AppError::io("The session could not be prepared.", e))?;

@@ -2,6 +2,8 @@
 
 use serde_json::{Value, json};
 
+use std::sync::Mutex;
+
 use super::*;
 use crate::reach::{Arrival, Doing, Posting};
 use crate::reading::Reading;
@@ -680,4 +682,109 @@ fn a_reading_gives_the_sections_the_facts_and_what_the_row_says() {
     assert_eq!(job["posting"]["summary"], "Builds services.");
     assert_eq!(job["watch"][0]["name"], "bond");
     assert_eq!(job["facts"].as_array().unwrap().len(), 2);
+}
+
+const BOARD: &str = "https://www.linkedin.example/jobs/view/1";
+const OWN: &str = "https://careers.umbra.example/roles/backend";
+
+fn landed(desk: &dyn Desk, address: &str) -> Gate {
+    let got = Arrival {
+        address: address.into(),
+        title: "Backend".into(),
+        picture: vec![1],
+        moved: true,
+    };
+    desk.arrived(got).unwrap()
+}
+
+#[test]
+fn a_job_that_leads_to_one_already_sent_stops_before_it_is_filled() {
+    let world = World::ready();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let gates = held.clone();
+    world.attempt(move |_, desk, _| {
+        let gate = landed(desk, OWN);
+        let go = gate == Gate::Go;
+        gates.lock().unwrap().push(gate);
+        if go {
+            fill(desk, vec![name()]);
+        }
+    });
+    *world.fake.read.lock().unwrap() = Arc::new(|_| Posting {
+        title: "Backend".into(),
+        company: "Umbra".into(),
+        description: "Umbra hires.".into(),
+        ..Posting::default()
+    });
+    let first = world.add("umbra", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&first), "applied");
+    let outcome = world.act(
+        "add",
+        json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
+    );
+    assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
+    let second = until(|| (held.lock().unwrap().len() == 2).then_some(()));
+    let _ = second;
+    let rows = world.query("list", json!({"stage": "over"}))["rows"].clone();
+    assert_eq!(rows[0]["stop"], "already_applied", "{rows}");
+    assert_eq!(rows[0]["line"], "The same posting as Backend at Umbra");
+    let gates = held.lock().unwrap();
+    assert!(matches!(gates[1], Gate::Refused(_)), "{gates:?}");
+}
+
+#[test]
+fn the_companys_own_version_leads_and_says_where_it_differs() {
+    let world = World::ready();
+    let version = |company: &str, years: &str, original: &str| Reading {
+        site: company.into(),
+        summary: original.into(),
+        facts: vec![ApplyNoted {
+            name: "experience".into(),
+            value: years.into(),
+            quote: None,
+        }],
+        original: original.into(),
+        ..Reading::default()
+    };
+    let board = version("linkedin.example", "1+ years", "The board's words.");
+    let theirs = Reading {
+        differences: vec!["The company asks for 3 years; the job board says 1".into()],
+        ..version("careers.umbra.example", "3+ years", "The company's words.")
+    };
+    *world.fake.read.lock().unwrap() = Arc::new(move |_| Posting {
+        title: "Backend".into(),
+        company: "Talent Partners".into(),
+        description: "The board's words.".into(),
+        reading: Some(board.clone()),
+        ..Posting::default()
+    });
+    world.attempt(move |_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        assert!(desk.wants_version(OWN));
+        assert!(!desk.wants_version(OWN), "asked for once");
+        desk.version(Posting {
+            company: "Umbra".into(),
+            description: "The company's words.".into(),
+            reading: Some(theirs.clone()),
+            same_job: true,
+            ..Posting::default()
+        });
+        fill(desk, vec![name()]);
+    });
+    world.act(
+        "add",
+        json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
+    );
+    world.run();
+    let id = until(|| {
+        let rows = world.query("list", json!({"stage": "applied"}))["rows"].clone();
+        rows[0]["id"].as_str().map(str::to_owned)
+    });
+    let job = world.job(&id);
+    assert_eq!(job["row"]["company"], "Umbra");
+    assert_eq!(job["row"]["experience"], "3+ years");
+    assert_eq!(job["posting"]["site"], "careers.umbra.example");
+    assert_eq!(job["posting"]["original"], "The company's words.");
+    assert_eq!(job["posting"]["differences"].as_array().unwrap().len(), 1);
 }
