@@ -1017,6 +1017,20 @@ body.is-phone .sbody .group.google > .howto {
   gap: 10px;
   padding: 0 6px;
 }
+/* A long amount takes a line of its own before it squeezes the name away. */
+.fmail .f-row.due .f-hit {
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.fmail .f-row.due .f-two {
+  flex: 1 1 7em;
+}
+.fmail .f-row.due .f-amt {
+  margin-left: auto;
+}
+.fmail .f-row.due .f-two .f-head {
+  white-space: normal;
+}
 .fmail .f-row.due .f-slot {
   width: auto;
   padding-right: 4px;
@@ -2164,20 +2178,6 @@ body.is-phone #scroll.fills > #col > .banner {
 }
 .fmail.phone .f-row.due .f-col {
   flex-direction: row;
-}
-/* A long amount takes a line of its own before it squeezes the name away. */
-.fmail.phone .f-row.due .f-hit {
-  flex-wrap: wrap;
-  column-gap: 8px;
-}
-.fmail.phone .f-row.due .f-two {
-  flex: 1 1 7em;
-}
-.fmail.phone .f-row.due .f-amt {
-  margin-left: auto;
-}
-.fmail.phone .f-row.due .f-two .f-head {
-  white-space: normal;
 }
 .fmail.phone .f-row.due .f-due {
   display: block;
