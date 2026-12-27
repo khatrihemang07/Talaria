@@ -10,6 +10,9 @@ import type { App } from './store.svelte';
 /** A double or held press must never act on the item that has just arrived. */
 export const PRESS_GUARD = 400;
 
+/** For an item on a screen: asked before it is finished with, and then told once it is. */
+type Leaving = () => () => void;
+
 export const keyOf = (ref: ItemRef) => `${ref.module}:${ref.id}`;
 export const refOf = (key: string): ItemRef => {
   const at = key.indexOf(':');
@@ -264,7 +267,7 @@ export class ModalController {
   }
 
   /** What a body is given. One not in the dialog, such as a full page, says which item is its. */
-  host(of: () => string | null = () => this.key): BodyHost {
+  host(of: () => string | null = () => this.key, left?: Leaving): BodyHost {
     const controller = this;
     return {
       get screen() {
@@ -272,7 +275,7 @@ export class ModalController {
       },
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
-      run: (action) => void this.run(action, of()),
+      run: (action) => void this.run(action, of(), undefined, left),
       confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
@@ -313,7 +316,7 @@ export class ModalController {
    * Run an action on an item: the one in the modal, or a row on the screen behind it.
    * A reversible change lets the next item take its place; Undo puts it back where it was.
    */
-  async run(action: Action, key: string | null = this.key, view = this.view(key)) {
+  async run(action: Action, key: string | null = this.key, view = this.view(key), left?: Leaving) {
     if (action.again ? this.turning : this.busy || this.guarded) return;
     if (action.close) return this.close();
     if (action.open) return this.open(action.open);
@@ -361,6 +364,8 @@ export class ModalController {
     const { name, input } = action.act();
     const wasWaiting = (this.app.home?.waiting ?? []).some((w) => keyOf(w.item) === key);
 
+    // Asked before anything changes, while what comes next can still be told.
+    const gone = !action.stays ? left?.() : undefined;
     this.busy = true;
     let message = '';
     let undo: UndoToken | null = null;
@@ -393,11 +398,14 @@ export class ModalController {
           clear();
         }
       },
-      inModal || inline || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
+      inModal || inline || this.app.page
+        ? (error) => this.#refused(error, action.errorField)
+        : undefined,
     );
     this.busy = false;
     if (!done) return;
     haptic('done');
+    gone?.();
     if (wasWaiting && !action.stays) this.app.noteHandled({ module, message, undo });
 
     this.wantsMain = false;

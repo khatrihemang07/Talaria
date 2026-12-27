@@ -34,3 +34,6 @@ export const changes = (engine: ReturnType<typeof fakeEngine>) =>
   );
 /** Longer than the double-press guard. */
 export const settle = () => new Promise((r) => setTimeout(r, 450));
+/** The button that opens a mail's row, which others may name too. */
+export const mailRow = (name: RegExp) =>
+  screen.getAllByRole('button', { name }).find((button) => button.hasAttribute('data-item'))!;

@@ -97,6 +97,8 @@ export type ScreenHost = {
   phone: boolean;
   /** Changes are off: the Mac is away, or this device is behind it. */
   off: boolean;
+  /** Why changes are off, or empty. */
+  offReason: string;
   onEngine: boolean;
   /** Today and the time, as the engine has them. */
   now: { date: string; time: string };
@@ -117,8 +119,11 @@ export type ScreenHost = {
   openPage(id: string): void;
   /** Leave a full page for the list. */
   back(): void;
-  /** Ask for a change and say how it went, with Undo where there is one. */
-  act(name: string, input: unknown): Promise<boolean>;
+  /**
+   * Ask for a change and say how it went, with Undo where there is one; `undone` is told once it
+   * has been taken back.
+   */
+  act(name: string, input: unknown, undone?: () => void): Promise<boolean>;
   query(name: string, input: unknown): Promise<unknown>;
   panel(spec: PanelSpec, anchor?: Element | null): void;
   openSettings(subpage?: string): void;
@@ -127,12 +132,17 @@ export type ScreenHost = {
   notify(message: string): void;
   /** Something lies over the screen, so keys are not the screen's. */
   covered: boolean;
+  /** A change was just made: a second press must not land on what moved under it. */
+  guarded: boolean;
+  /** What Back does inside the screen; false from it means there is nothing left to close. */
+  backStep(step: (() => boolean) | null): void;
   /**
    * For a screen that shows an item itself: read it, and those around it, as the dialog would.
    * `open` then gives what was read, what it offers and what its body is given.
    */
   want(id: string, around?: string[]): void;
-  item(id: string): ScreenItem;
+  /** `left` is told when an action finished with the item. */
+  item(id: string, left?: () => () => void): ScreenItem;
 };
 
 export type ScreenItem = {

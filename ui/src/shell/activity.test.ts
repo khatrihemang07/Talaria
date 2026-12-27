@@ -146,7 +146,8 @@ describe('the Activity page', () => {
   it('opens an item', async () => {
     const app = await page();
     await app.user.click(screen.getByRole('button', { name: /^Reply sent/ }));
-    expect(dialog('Lunch on Friday?')).toBeTruthy();
+    const mail = await screen.findByRole('region', { name: 'Open mail' });
+    expect(await within(mail).findByRole('heading', { name: 'Lunch on Friday?' })).toBeTruthy();
   });
 
   it('updates as things happen, keeping what was loaded', async () => {

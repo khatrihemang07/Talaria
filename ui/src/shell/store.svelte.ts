@@ -138,6 +138,8 @@ export class App {
   /** The page of settings shown was come back to from one of its subpages. */
   settingsReturned = false;
   editingFigures = $state(false);
+  /** What Back closes inside the screen shown, if anything. */
+  screenBack: (() => boolean) | null = null;
   /** The sidebar was opened while a screen takes the window. */
   peek = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
@@ -461,7 +463,12 @@ export class App {
   }
 
   /** A change asked for from a module's own screen, said when done. */
-  async change(module: string, name: string, input: unknown): Promise<boolean> {
+  async change(
+    module: string,
+    name: string,
+    input: unknown,
+    undone?: () => void,
+  ): Promise<boolean> {
     if (this.locked(module)) {
       this.toasts.show(this.updateLine(this.nameOf(module)));
       return false;
@@ -469,7 +476,10 @@ export class App {
     return this.attempt(async () => {
       const { message, undo } = await this.client.call('module_act', { module, name, input });
       await this.refresh();
-      if (message) this.toasts.show(message, undo ? () => void this.undoToken(undo) : undefined);
+      const back = async (token: UndoToken) => {
+        if (await this.undoToken(token)) undone?.();
+      };
+      if (message) this.toasts.show(message, undo ? () => void back(undo) : undefined);
     });
   }
 
@@ -584,7 +594,8 @@ export class App {
       // Inside an item a form closes first, whatever the device.
       const steps = this.mode === 'phone' || top.kind === 'item';
       if (!stepped && !(steps && top.stepBack?.())) this.close(top);
-    } else if (this.editingFigures) this.editingFigures = false;
+    } else if (this.screenBack?.()) return true;
+    else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
     else if (this.page) void this.leavePage();

@@ -2,13 +2,14 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
-import { renderApp, waitingList } from '../../test/render';
+import { mailRow, places, renderApp } from '../../test/render';
 
 async function reply(options: FakeOptions = {}) {
   const app = await renderApp({ modules: ['mail'], ...options });
-  await app.user.click(waitingList().getByRole('button', { name: /^Reply to Ada Vale/ }));
-  await app.user.click(await screen.findByRole('button', { name: 'Reply' }));
-  const pane = within(await screen.findByRole('dialog'));
+  await app.user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+  await app.user.click(mailRow(/Lunch on Friday/));
+  const pane = within(await screen.findByRole('region', { name: 'Open mail' }));
+  await app.user.click(await pane.findByRole('button', { name: 'Reply' }));
   const field = () =>
     pane.getByRole('textbox', { name: /reply|Written by AI/i }) as HTMLTextAreaElement;
   await waitFor(() => expect(field()).toBeTruthy());

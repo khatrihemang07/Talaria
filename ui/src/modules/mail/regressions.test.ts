@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine } from '../../test/fake-engine';
 import { ME, mailMessage, mailThread, person } from '../../test/fake-mail';
-import { changes, places, renderApp, settle } from '../../test/render';
+import { changes, mailRow, places, renderApp, settle } from '../../test/render';
 import { drawing, KEY, recover, settle as settled } from './safety';
 
 afterEach(() => vi.restoreAllMocks());
@@ -15,17 +15,23 @@ async function inMail(options: FakeOptions = {}, width = 1440, engine = fakeEngi
   await app.user.click(within(places()).getByRole('button', { name: /^Mail/ }));
   return app;
 }
-const dialog = () => screen.getByRole('dialog');
+/** The form of a new mail is a dialog; an open mail stands in the screen. */
+const dialog = () =>
+  screen.queryByRole('dialog') ?? screen.getByRole('region', { name: 'Open mail' });
 const pane = () => within(dialog());
-const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+const closed = () =>
+  waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Open mail' })).toBeNull();
+  });
 const named = (app: App, name: string) =>
   changes(app.engine).filter((c) => (c.params as { name: string }).name === name);
 const button = (name: string) => pane().getByRole('button', { name });
 const box = () =>
   pane().getByRole('textbox', { name: /Your reply|Written by AI/ }) as HTMLTextAreaElement;
 async function open(app: App, name = /Lunch on Friday/) {
-  await app.user.click(screen.getByRole('button', { name }));
-  await screen.findByRole('dialog');
+  await app.user.click(mailRow(name));
+  await screen.findByRole('region', { name: 'Open mail' });
 }
 async function startReply(app: App) {
   await open(app);
@@ -77,15 +83,13 @@ describe('Return never sends', () => {
 
   it('keeps a reopened new mail unsent too', async () => {
     const app = await inMail();
-    await app.user.click(screen.getByRole('button', { name: 'New' }));
-    await app.user.click(screen.getByRole('menuitem', { name: 'Write a mail' }));
+    await app.user.click(screen.getByRole('button', { name: 'Write a mail' }));
     await app.user.type(pane().getByRole('textbox', { name: 'To' }), 'a@example.com');
     await app.user.type(pane().getByRole('textbox', { name: 'Message' }), 'Half');
     await app.user.click(button('Close'));
     await closed();
     await settle();
-    await app.user.click(screen.getByRole('button', { name: 'New' }));
-    await app.user.click(screen.getByRole('menuitem', { name: 'Write a mail' }));
+    await app.user.click(screen.getByRole('button', { name: 'Write a mail' }));
     const message = () => pane().getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
     await waitFor(() => expect(document.activeElement).toBe(message()));
     expect(message().selectionStart).toBe(4);
@@ -195,8 +199,7 @@ describe('a refusal is seen', () => {
 
   it('puts the address error under To', async () => {
     const app = await inMail();
-    await app.user.click(screen.getByRole('button', { name: 'New' }));
-    await app.user.click(screen.getByRole('menuitem', { name: 'Write a mail' }));
+    await app.user.click(screen.getByRole('button', { name: 'Write a mail' }));
     await app.user.type(pane().getByRole('textbox', { name: 'To' }), 'nobody');
     await app.user.type(pane().getByRole('textbox', { name: 'Message' }), 'Hi');
     await settle();
@@ -232,7 +235,7 @@ describe('a new mail of one’s own that did not go', () => {
     const app = await inMail({ mail: { threads: [own(delivery)] } });
     await open(app, /My plans/);
     await pane().findByRole('button', { name: 'Edit' });
-    const offered = [...dialog().querySelectorAll('.mbody button, .mf button')]
+    const offered = [...dialog().querySelectorAll('.f-mail button, .f-foot button')]
       .map((b) => b.textContent?.trim())
       .filter((t) => t && !/^You/.test(t));
     expect(offered).toEqual([again, 'Edit', 'Discard']);

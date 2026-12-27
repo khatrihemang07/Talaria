@@ -3,10 +3,13 @@ import type {
   Mailbox,
   MailConversation,
   MailFile,
+  MailItem,
   MailList,
   MailMessage,
+  MailOverview,
   MailPerson,
-  MailRow,
+  MailRecord,
+  MailThing,
   MailTone,
   MailWriting,
 } from '../modules/mail/types';
@@ -59,7 +62,67 @@ export function mailThread(id: string, from: string, subject: string): MailConve
   };
 }
 
+/** What was read of a conversation, and where it lies: what it says of itself unless told. */
+export type FakeRecord = Partial<
+  Pick<
+    MailItem,
+    'headline' | 'detail' | 'who' | 'need' | 'amount' | 'big' | 'state' | 'code' | 'domain'
+  >
+> &
+  Partial<
+    Pick<
+      MailRecord,
+      'summary' | 'facts' | 'said' | 'done' | 'dropped' | 'reason' | 'offerIgnore' | 'keptFromAi'
+    >
+  > & {
+    section?: string | null;
+    /** An order or application it is part of. */
+    thing?: Omit<MailThing, 'conversations'>;
+  };
+
+/** The starting folders and their sections: id, name, icon, then id, name, form, folded. */
+type Start = [string, string, string, [string, string, string, boolean?][]];
+export const FOLDERS: Start[] = [
+  [
+    'jobs',
+    'Jobs',
+    'briefcase',
+    [
+      ['to-do', 'To do', 'mail'],
+      ['applications', 'Applications', 'thing'],
+      ['alerts', 'Alerts', 'offer', true],
+    ],
+  ],
+  [
+    'banking',
+    'Banking',
+    'bank',
+    [
+      ['to-pay', 'To pay', 'bill'],
+      ['payments', 'Payments', 'payment'],
+      ['statements', 'Statements', 'mail'],
+      ['offers', 'Offers', 'offer', true],
+    ],
+  ],
+  [
+    'shopping',
+    'Shopping',
+    'bag',
+    [
+      ['arriving', 'Arriving', 'thing'],
+      ['delivered', 'Delivered', 'thing'],
+      ['offers', 'Offers', 'offer', true],
+    ],
+  ],
+  ['accounts', 'Accounts', 'key', [['codes', 'Codes', 'code']]],
+  ['people', 'People', 'people', []],
+];
+
 export type FakeMail = {
+  /** Sorting is on unless said not to be. */
+  sorting?: boolean;
+  /** By conversation id; without one a conversation is unsure. */
+  records?: Record<string, FakeRecord>;
   ai?: boolean;
   mailbox?: Partial<Mailbox>;
   /** Instead of the three short mails. */
@@ -116,37 +179,215 @@ export function fakeMail(options: FakeMail = {}) {
   };
   const nameIn = (t: MailConversation) => t.messages.find((m) => !m.mine)?.from.name ?? 'You';
 
-  const row = (t: MailConversation): MailRow => {
+  const records: Record<string, FakeRecord> = structuredClone(options.records ?? {});
+  const sorted = options.sorting ?? true;
+  const starred = new Set<string>();
+  const trashed = new Set<string>();
+  const recordOf = (t: MailConversation) => (sorted ? records[t.id] : undefined);
+  const placeOf = (t: MailConversation) => recordOf(t)?.section ?? null;
+  const failed = (t: MailConversation) =>
+    t.messages.some((m) => ['failed', 'held'].includes(m.delivery.state));
+  const needOf = (t: MailConversation) => {
+    const r = recordOf(t);
+    return r?.need && !r.done && !r.dropped ? r.need : null;
+  };
+  const held = () => threads.filter((t) => !trashed.has(t.id));
+  /** Conversations of one thing are one row, shown by the newest. */
+  const units = (list: MailConversation[]) => {
+    const seen = new Map<string, MailConversation[]>();
+    for (const t of list) {
+      const key = recordOf(t)?.thing?.id ?? t.id;
+      seen.set(key, [...(seen.get(key) ?? []), t]);
+    }
+    return [...seen].map(([id, of]) => ({ id, of }));
+  };
+  const item = ({ id, of }: { id: string; of: MailConversation[] }): MailItem => {
+    const t = of[0]!;
+    const r = recordOf(t);
     const last = t.messages.at(-1)!;
+    const from = t.messages.find((m) => !m.mine)?.from.address ?? '';
     return {
-      id: t.id,
-      who: nameIn(t),
-      subject: t.subject,
-      snippet: last.snippet,
+      id,
+      thing: r?.thing?.id ?? null,
+      who: r?.who ?? nameIn(t),
+      domain: r?.domain ?? from.split('@')[1] ?? '',
+      headline: r?.headline ?? t.subject,
+      detail: r?.detail ?? last.snippet,
       at: last.at,
-      unread: t.unread,
-      inInbox: t.inInbox,
-      count: t.messages.length,
-      files: t.messages.some((m) => m.files.length > 0),
-      unsent: t.messages.some((m) => ['failed', 'held'].includes(m.delivery.state)),
+      unread: of.some((x) => x.unread),
+      starred: of.some((x) => starred.has(x.id)),
+      files: of.some((x) => x.messages.some((m) => m.files.length > 0)),
+      count: of.reduce((n, x) => n + x.messages.length, 0),
+      need: of.map(needOf).find((n) => n) ?? null,
+      amount: r?.amount ?? null,
+      big: r?.big ?? null,
+      steps: r?.thing?.steps ?? null,
+      state: r?.thing?.state ?? r?.state ?? '',
+      code: r?.code ?? null,
+      place: placeOf(t),
+      done: !!r?.done,
+      dropped: !!r?.dropped,
+      unsent: of.some(failed),
+      ignored: false,
     };
   };
+  const items = (list: MailConversation[]) => units(list).map(item);
+  const within = (section: string) => held().filter((t) => placeOf(t) === section);
+
+  function overview(): MailOverview {
+    const connected = mailbox.status.state !== 'disconnected';
+    return {
+      mailbox,
+      sorting: { on: sorted, left: 0 },
+      needs: items(held()).filter((i) => i.need).length,
+      folders:
+        sorted && connected
+          ? FOLDERS.map(([id, name, icon, parts]) => {
+              const sections = parts.map(([part, label, form, folded]) => ({
+                id: `${id}/${part}`,
+                name: label,
+                about: '',
+                form,
+                folded: !!folded,
+                hidden: false,
+                count: items(within(`${id}/${part}`)).length,
+                fresh: within(`${id}/${part}`).filter((t) => t.unread).length,
+              }));
+              const all = items(
+                held().filter((t) => placeOf(t) === id || placeOf(t)?.startsWith(`${id}/`)),
+              );
+              return {
+                id,
+                name,
+                about: `What belongs in ${name}`,
+                icon,
+                form: 'mail',
+                folded: false,
+                hidden: false,
+                count: all.length,
+                fresh: all.filter((i) => i.unread).length,
+                line: all[0]?.headline ?? '',
+                senders: all.slice(0, 6).map((i) => ({ who: i.who, domain: i.domain })),
+                sections,
+              };
+            })
+          : [],
+    };
+  }
+
+  function folder(id: string) {
+    const found = FOLDERS.find((f) => f[0] === id);
+    if (!found) throw missing();
+    const [, name, , parts] = found;
+    const sections = parts.length
+      ? parts.map(
+          ([part, label, form, folded]) => [`${id}/${part}`, label, form, !!folded] as const,
+        )
+      : [[id, name, 'mail', false] as const];
+    return {
+      id,
+      name,
+      about: `What belongs in ${name}`,
+      sections: sections.map(([section, label, form, folded]) => ({
+        id: section,
+        name: label,
+        about: '',
+        form,
+        folded,
+        items: items(within(section)),
+        more: 0,
+      })),
+    };
+  }
+
+  function inbox() {
+    const all = mailbox.status.state === 'disconnected' ? [] : held();
+    const needs = items(all).filter((i) => i.need || i.unsent);
+    const unsure = items(all.filter((t) => t.inInbox && !placeOf(t))).filter(
+      (i) => !needs.some((n) => n.id === i.id),
+    );
+    return { needs, unsure, more: 0 };
+  }
 
   function list(input: Record<string, string>): MailList {
-    const filter = input.filter ?? 'inbox';
+    const place = input.place ?? 'all';
     const shown =
       mailbox.status.state === 'disconnected'
         ? []
-        : threads.filter(
-            (t) => filter === 'all' || (t.inInbox && (filter !== 'unread' || t.unread)),
+        : held().filter((t) =>
+            place === 'unread'
+              ? t.unread
+              : place === 'starred'
+                ? starred.has(t.id)
+                : place === 'sent'
+                  ? t.messages.some((m) => m.mine)
+                  : true,
           );
     const at = Number(input.before ?? 0);
     const size = options.page ?? 50;
     return {
       mailbox,
       unread: threads.filter((t) => t.inInbox && t.unread).length,
-      rows: shown.slice(at, at + size).map(row),
+      rows: [],
+      items: items(shown.slice(at, at + size)),
       next: shown.length > at + size ? String(at + size) : null,
+    };
+  }
+
+  function search(text: string) {
+    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+    const found = held().filter((t) => {
+      const r = recordOf(t);
+      const hay = [
+        t.subject,
+        r?.headline,
+        r?.summary,
+        ...(r?.said ?? []).map((x) => x.text),
+        ...t.messages.map((m) => `${m.from.name} ${m.text}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return words.length > 0 && words.every((w) => hay.includes(w));
+    });
+    return { items: items(found), more: 0 };
+  }
+
+  /** A conversation, or all of a thing's, with what was read of it. */
+  function conversation(id: string): MailConversation {
+    const of = threads.filter(
+      (t) => !trashed.has(t.id) && (t.id === id || recordOf(t)?.thing?.id === id),
+    );
+    const t = of.at(-1);
+    if (!t) throw missing();
+    const r = recordOf(t);
+    if (!r) return t;
+    const record: MailRecord = {
+      headline: r.headline ?? t.subject,
+      detail: r.detail ?? '',
+      summary: r.summary ?? '',
+      facts: r.facts ?? [],
+      who: r.who ?? nameIn(t),
+      sender: t.messages[0]!.from.address,
+      need: r.need ?? null,
+      state: r.state ?? '',
+      place: r.section ?? null,
+      how: 'ai',
+      done: !!r.done,
+      dropped: !!r.dropped,
+      reason: r.reason ?? '',
+      ignored: false,
+      said: r.said ?? [],
+      asking: { state: 'idle' },
+      offerIgnore: r.offerIgnore ?? null,
+      keptFromAi: !!r.keptFromAi,
+      application: null,
+    };
+    return {
+      ...t,
+      id,
+      messages: of.flatMap((x) => x.messages),
+      record,
+      thing: r.thing ? { ...r.thing, conversations: of.map((x) => x.id) } : null,
     };
   }
 
@@ -166,15 +407,102 @@ export function fakeMail(options: FakeMail = {}) {
   };
   const quiet = (message = '') => ({ message, token: '', undo: null });
 
-  function act(name: string, input: Record<string, string>) {
+  /** The conversations these ids name, a thing's among them. */
+  const named = (ids: string[]) =>
+    ids.flatMap((id) => {
+      const of = threads.filter((t) => t.id === id || recordOf(t)?.thing?.id === id);
+      return of.length ? of : [find(id)];
+    });
+  /** One change to several, taken back as one. */
+  function each(ids: string[], message: string, change: (t: MailConversation) => () => void) {
+    const undos = named(ids).map(change);
+    return {
+      message,
+      token: ids.join(),
+      undo: () => {
+        for (const undo of undos.reverse()) undo();
+      },
+    };
+  }
+  const settled = (t: MailConversation, patch: FakeRecord) => {
+    const was = records[t.id];
+    records[t.id] = { ...was, ...patch };
+    const left = move(t, false, '').undo;
+    return () => {
+      if (was) records[t.id] = was;
+      else delete records[t.id];
+      left();
+    };
+  };
+  const set = (from: Set<string>, id: string, on: boolean) => {
+    const was = from.has(id);
+    const put = (there: boolean) => (there ? from.add(id) : from.delete(id));
+    put(on);
+    return () => void put(was);
+  };
+
+  // biome-ignore lint/suspicious/noExplicitAny: each action has its own input.
+  function act(name: string, input: any) {
+    const ids: string[] = input?.ids ?? (input?.id ? [input.id] : []);
+    const who = () => (ids.length === 1 ? nameIn(named(ids)[0]!) : `${ids.length}`);
     switch (name) {
       case 'opened':
         find(input.id!).unread = false;
         return quiet();
       case 'archive':
-        return move(find(input.id!), false, `Archived ${nameIn(find(input.id!))}.`);
+        return each(ids, `Archived ${who()}.`, (t) => move(t, false, '').undo);
       case 'to_inbox':
-        return move(find(input.id!), true, 'Moved to the inbox.');
+        return each(ids, 'Moved to the inbox.', (t) => move(t, true, '').undo);
+      case 'done':
+        return each(ids, 'Done.', (t) => settled(t, { done: true }));
+      case 'drop':
+        return each(ids, 'Not doing it.', (t) =>
+          settled(t, { dropped: true, reason: input.reason }),
+        );
+      case 'reopen':
+        return each(ids, 'Put back.', (t) => {
+          const was = records[t.id];
+          records[t.id] = { ...was, done: false, dropped: false };
+          return () => {
+            records[t.id] = was!;
+          };
+        });
+      case 'trash':
+        return each(ids, 'Trashed.', (t) => set(trashed, t.id, true));
+      case 'restore':
+        return each(ids, 'Restored.', (t) => set(trashed, t.id, false));
+      case 'star':
+        return each(ids, input.on ? 'Starred.' : 'Star removed.', (t) =>
+          set(starred, t.id, input.on),
+        );
+      case 'unread':
+        return each(ids, input.on ? 'Marked unread.' : 'Marked read.', (t) => {
+          const was = t.unread;
+          t.unread = input.on;
+          return () => {
+            t.unread = was;
+          };
+        });
+      case 'move':
+        return each(ids, 'Moved.', (t) => {
+          const was = records[t.id];
+          records[t.id] = { ...was, section: input.section };
+          return () => {
+            if (was) records[t.id] = was;
+            else delete records[t.id];
+          };
+        });
+      case 'say': {
+        const t = find(input.id);
+        const was = records[t.id];
+        records[t.id] = {
+          ...was,
+          said: [...(was?.said ?? []), { who: 'you', text: input.text }],
+        };
+        return quiet('Noted.');
+      }
+      case 'ignore':
+        return quiet(`Ignoring ${input.company}.`);
       case 'reply': {
         const t = find(input.id!);
         const sent = mailMessage({
@@ -192,7 +520,7 @@ export function fakeMail(options: FakeMail = {}) {
       case 'send': {
         if (!/@/.test(input.to!)) throw invalid('Enter a full email address.');
         const id = `local-${++count}`;
-        const to = input.to!.split(',').map((a) => person('', a.trim()));
+        const to = (input.to as string).split(',').map((a) => person('', a.trim()));
         const sent = mailMessage({
           id,
           from: person('Sam Quill', ME),
@@ -261,8 +589,15 @@ export function fakeMail(options: FakeMail = {}) {
       message.delivery = { state: 'held' };
       done.delete(thread.id);
     },
+    records,
+    starred,
     query(name: string, input: Record<string, string>): unknown {
-      if (name === 'conversation') return find(input.id!);
+      if (name === 'conversation') return conversation(input.id!);
+      if (name === 'overview') return overview();
+      if (name === 'inbox') return inbox();
+      if (name === 'folder') return folder(input.id!);
+      if (name === 'search') return search(input.text!);
+      if (name === 'icon') return { picture: null };
       if (name === 'file_part') {
         const bytes = options.bytes ?? 'Invented file';
         const offset = Number(input.offset);
@@ -272,7 +607,8 @@ export function fakeMail(options: FakeMail = {}) {
           next: end < bytes.length ? end : null,
         };
       }
-      return list(input);
+      if (name === 'list') return list(input);
+      throw { code: 'not_found', message: `No query ${name}.`, details: null };
     },
     waiting: () =>
       threads

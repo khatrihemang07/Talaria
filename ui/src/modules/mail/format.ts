@@ -59,11 +59,7 @@ export function without(summary: string, shown: string[]): string {
 }
 
 /** The facts worth a line of their own. A code is shown only from the item's `code`. */
-export function factsOf(
-  facts: [string, string][],
-  shown: string[],
-  most = 4,
-): [string, string][] {
+export function factsOf(facts: [string, string][], shown: string[], most = 4): [string, string][] {
   return facts
     .filter(([label, value]) => !/code|password|otp/i.test(label) && !says(value, shown))
     .slice(0, most);

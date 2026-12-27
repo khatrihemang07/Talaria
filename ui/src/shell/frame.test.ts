@@ -72,8 +72,8 @@ describe('the header on a phone', () => {
 
 describe('filters on a phone', () => {
   it('are one radio group of chips, and the chosen one is brought into view', async () => {
-    const { user } = await renderApp({}, 390);
-    await user.click(tab('Mail'));
+    const { user } = await renderApp({ payment: true }, 390);
+    await user.click(tab('Transactions'));
     const group = screen.getByRole('radiogroup', { name: 'Show' });
     const row = group.parentElement!;
     const [all, unread] = within(group).getAllByRole('radio');

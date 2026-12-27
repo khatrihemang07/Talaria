@@ -33,9 +33,8 @@ describe('an engine that has gone quiet', () => {
     const banner = await screen.findByText(/Showing what was last known/);
     expect(banner.closest('.banner')?.textContent).toContain('less than a minute ago');
 
-    const fresh = screen.getByRole('button', { name: 'New' }) as HTMLButtonElement;
+    const fresh = screen.getByRole('button', { name: 'Write a mail' }) as HTMLButtonElement;
     expect(fresh.disabled).toBe(true);
-    expect(fresh.title).toBe('Changes are off until the engine answers.');
 
     engine.recover();
     await waitFor(() => expect(screen.queryByText(/Showing what was last known/)).toBeNull(), {

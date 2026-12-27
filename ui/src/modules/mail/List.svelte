@@ -1,0 +1,113 @@
+<!-- The middle: the chosen place's header and what is in it. -->
+<script lang="ts">
+  import Icon from '../../lib/design/Icon.svelte';
+  import { modulePane } from '../../shell/settings-index';
+  import { useApp } from '../../shell/store.svelte';
+  import { acts, folderOf } from './adapter';
+  import FirstRun from './FirstRun.svelte';
+  import Folder from './Folder.svelte';
+  import { folderIcon } from './folder-kit.svelte';
+  import Inbox from './Inbox.svelte';
+  import Items from './Items.svelte';
+  import Search from './Search.svelte';
+  import { standing } from './states';
+  import type { Screen } from './view.svelte';
+
+  let { screen, beside }: { screen: Screen; beside: boolean } = $props();
+  const app = useApp();
+  const host = $derived(screen.host);
+  const data = $derived(screen.data);
+  const place = $derived(screen.place);
+  const stands = $derived(standing(data, host.onEngine));
+  const id = $derived(folderOf(place));
+  const folder = $derived(data.overview?.folders.find((f) => f.id === id));
+  const NAMES: Record<string, [string, 'inbox' | 'star' | 'unread' | 'send' | 'mail' | 'search']> = {
+    inbox: ['Inbox', 'inbox'],
+    starred: ['Starred', 'star'],
+    unread: ['Unread', 'unread'],
+    sent: ['Sent', 'send'],
+    all: ['All mail', 'mail'],
+    search: ['Search', 'search'],
+  };
+  const name = $derived(id ? (folder?.name ?? data.folder?.name ?? 'Folder') : NAMES[place]![0]);
+  const icon = $derived(id ? folderIcon(folder?.icon ?? '') : NAMES[place]![1]);
+  /** What is shown is not yet what was asked for. */
+  const stale = $derived(data.place !== place);
+  const firstRun = $derived(
+    place === 'inbox' && !!data.overview && !data.overview.sorting.on && !stands.none && !stands.unfetched && !host.off,
+  );
+  const EMPTY: Record<string, [string, string]> = {
+    starred: ['Nothing starred', 'Star a mail to keep it here.'],
+    unread: ['Nothing unread', 'You have read everything.'],
+    sent: ['Nothing in Sent', 'It will show here when there is something.'],
+    all: ['No mail', 'Nothing has arrived or been sent in 30 days.'],
+  };
+
+  function more(event: MouseEvent) {
+    screen.menu(event.currentTarget as Element, [
+      {
+        label: 'Mark all read',
+        run: () => {
+          const ids = screen.order().filter((x) => screen.item(x)?.unread);
+          if (ids.length) screen.markUnread(ids.slice(0, 200), false);
+          else host.notify('Nothing is unread here.');
+        },
+      },
+      { label: 'Check now', run: () => void host.act(acts.checkNow().name, null) },
+      ...(data.overview?.sorting.on ? [{ label: 'Manage folders', run: () => screen.manage() }] : []),
+      ...(host.phone ? [] : [{ label: 'Keys', run: () => app.open({ kind: 'shortcuts' }) }]),
+      { label: 'Mail settings', run: () => app.openSettings(modulePane('mail')) },
+    ]);
+  }
+  function connect() {
+    host.openSettings('google');
+  }
+</script>
+
+<div class="f-list" class:selecting={screen.selecting || screen.picked.length > 0} bind:this={screen.list} data-scroller>
+  {#if !firstRun}
+    <header class="f-lhead" data-tauri-drag-region="deep">
+      {#if host.phone}
+        <button type="button" class="ibtn" aria-label="Folders" aria-expanded={screen.drawer} onclick={() => (screen.drawer = !screen.drawer)}><Icon name="menu" /></button>
+      {:else}
+        <span class="f-hicon"><Icon name={icon} /></span>
+      {/if}
+      <h2>{name}</h2>
+      <span class="f-digest">{id && id !== 'banking' && id !== 'shopping' ? (folder?.line ?? '') : ''}</span>
+      {#if host.phone}
+        <button type="button" class="ibtn" aria-label="Search" onclick={() => screen.go('search')}><Icon name="search" /></button>
+      {/if}
+      <button type="button" class="ibtn" aria-label={screen.selecting ? 'Stop selecting' : 'Select'} title={screen.selecting ? 'Stop selecting' : 'Select'} aria-pressed={screen.selecting} onclick={() => { screen.selecting = !screen.selecting; if (!screen.selecting) screen.picked = []; }}><Icon name="check" /></button>
+      {#if beside}
+        <button type="button" class="ibtn" aria-label={screen.hidden ? 'Show the summary' : 'Hide the summary'} title={screen.hidden ? 'Show the summary' : 'Hide the summary'} onclick={() => (screen.hidden = !screen.hidden)}><Icon name="panel" /></button>
+      {/if}
+      <button type="button" class="ibtn" aria-label="More" title="More" onclick={more}><Icon name="more" /></button>
+    </header>
+  {/if}
+  <div class="f-body">
+    {#if stands.none}
+      <div class="empty">
+        <h2>{stands.empty.title}</h2>
+        <p>{stands.empty.text}</p>
+        {#if stands.empty.action}<button type="button" class="btn" onclick={connect}>{stands.empty.action.label}</button>{/if}
+      </div>
+    {:else if firstRun}
+      <FirstRun {host} />
+    {:else if stands.unfetched && !data.inbox?.needs.length && !data.inbox?.unsure.length}
+      <div class="empty"><h2>{stands.empty.title}</h2><p>{stands.empty.text}</p></div>
+    {:else if place === 'search'}
+      <Search {screen} />
+    {:else if stale || !data.overview}
+      <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your mail'}</p>
+    {:else if id}
+      <Folder {screen} />
+    {:else if place === 'inbox'}
+      <Inbox {screen} />
+    {:else if data.items.length}
+      <div class="f-group"><Items {screen} items={data.items} /></div>
+      {#if data.next}<div class="f-end"><button type="button" class="f-quiet" disabled={host.off} onclick={() => host.showMore()}>Show more</button></div>{/if}
+    {:else}
+      <div class="empty"><h2>{EMPTY[place]?.[0]}</h2><p>{EMPTY[place]?.[1]}</p></div>
+    {/if}
+  </div>
+</div>

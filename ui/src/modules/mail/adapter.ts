@@ -5,31 +5,52 @@ import type {
   MailActs,
   Mailbox,
   MailConversation,
-  MailFilter,
+  MailFolderView,
+  MailInbox,
+  MailItem,
   MailList,
+  MailOverview,
+  MailPlace,
   MailQueries,
-  MailRow,
+  MailSearch,
   MailTone,
 } from './types';
 
 export type Conversation = MailConversation;
 export type Message = MailConversation['messages'][number];
 export type Tone = MailTone;
+export type Item = MailItem;
+/** What the screen shows: the inbox, `folder:<id>`, `all`, `unread`, `starred`, `sent`, `search`. */
+export type View = { place?: string; q?: string; open?: string };
+
 export type MailData = {
-  /** The filter these rows were read with. */
-  filter: MailFilter;
+  /** What these were read for. */
+  place: string;
+  q: string;
   mailbox: Mailbox | null;
-  /** Unread conversations in the inbox. */
-  unread: number;
-  rows: MailRow[];
+  overview: MailOverview | null;
+  inbox: MailInbox | null;
+  folder: MailFolderView | null;
+  /** All mail, Unread, Starred or Sent. */
+  items: MailItem[];
   next: string | null;
+  found: MailSearch | null;
 };
 
-export const FILTERS: Record<string, MailFilter> = {
-  Inbox: 'inbox',
-  Unread: 'unread',
-  'All mail': 'all',
+export const NOTHING: MailData = {
+  place: 'inbox',
+  q: '',
+  mailbox: null,
+  overview: null,
+  inbox: null,
+  folder: null,
+  items: [],
+  next: null,
+  found: null,
 };
+
+export const PLACES = ['all', 'unread', 'starred', 'sent'] as const;
+export const folderOf = (place: string) => (place.startsWith('folder:') ? place.slice(7) : null);
 
 const ask = <K extends keyof MailQueries>(query: Query, name: K, input: MailQueries[K]['input']) =>
   query(name, input) as Promise<MailQueries[K]['result']>;
@@ -40,18 +61,51 @@ export const sentBy = (token: string) => token.slice(token.indexOf(':') + 1);
 
 export async function load(
   query: Query,
-  view: { filter: string; pages: number } = { filter: '', pages: 1 },
+  view: { pages: number; state?: unknown } = { pages: 1 },
 ): Promise<MailData> {
-  const filter = FILTERS[view.filter] ?? 'inbox';
-  let page: MailList = await ask(query, 'list', { filter });
-  const rows = [...page.rows];
-  for (let n = 1; n < view.pages && page.next; n++) {
-    page = await ask(query, 'list', { filter, before: page.next });
-    rows.push(...page.rows);
-  }
+  const state = (view.state ?? {}) as View;
+  const place = state.place ?? 'inbox';
+  const q = place === 'search' ? (state.q ?? '').trim() : '';
+  const overview = await queries.overview(query);
   // Disconnected, or its data removed: nothing about that mail is kept here either.
-  if (page.mailbox.status.state === 'disconnected') forget();
-  return { filter, mailbox: page.mailbox, unread: page.unread, rows, next: page.next };
+  if (overview.mailbox.status.state === 'disconnected') forget();
+  const data: MailData = { ...NOTHING, place, q, mailbox: overview.mailbox, overview };
+  // Always, so that the command menu has something to offer from anywhere.
+  data.inbox = await ask(query, 'inbox', null);
+  const folder = folderOf(place);
+  if (folder) {
+    // Removed or merged since.
+    data.folder = await ask(query, 'folder', { id: folder }).catch((error) => {
+      if ((error as { code?: string }).code === 'not_found') return null;
+      throw error;
+    });
+  } else if (q) {
+    data.found = await ask(query, 'search', { text: q });
+  } else if ((PLACES as readonly string[]).includes(place)) {
+    const list = { place: place as MailPlace };
+    let page: MailList = await ask(query, 'list', list);
+    data.items = [...(page.items ?? [])];
+    for (let n = 1; n < view.pages && page.next; n++) {
+      page = await ask(query, 'list', { ...list, before: page.next });
+      data.items.push(...(page.items ?? []));
+    }
+    data.next = page.next;
+  }
+  return data;
+}
+
+/** Every item read, each once. */
+export function allItems(data: MailData): MailItem[] {
+  const seen = new Map<string, MailItem>();
+  for (const item of [
+    ...(data.inbox?.needs ?? []),
+    ...(data.inbox?.unsure ?? []),
+    ...(data.folder?.sections.flatMap((s) => s.items) ?? []),
+    ...data.items,
+    ...(data.found?.items ?? []),
+  ])
+    if (!seen.has(item.id)) seen.set(item.id, item);
+  return [...seen.values()];
 }
 
 export const conversation = (query: Query, id: string) => ask(query, 'conversation', { id });

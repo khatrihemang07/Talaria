@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { dialog, places, renderApp, settle, waitingList } from '../test/render';
+import { dialog, mailRow, places, renderApp, settle, waitingList } from '../test/render';
 
 type User = Awaited<ReturnType<typeof renderApp>>['user'];
 
@@ -153,14 +153,17 @@ describe('searching settings', () => {
 });
 
 describe('an item opened from new mail', () => {
-  it('returns focus to that row on closing', async () => {
+  it('opens in Mail, and returns focus to its row on closing', async () => {
     const { user } = await renderApp({ fresh: true });
-    const row = () =>
+    await user.click(
       within(screen.getByRole('region', { name: 'New mail' })).getByRole('button', {
         name: /Ben Orr/,
-      });
-    await user.click(row());
+      }),
+    );
+    const mail = await screen.findByRole('region', { name: 'Open mail' });
+    await within(mail).findByRole('heading', { name: 'Draft contract' });
+    await waitFor(() => expect(document.activeElement).toBe(mail));
     await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.activeElement).toBe(row()));
+    await waitFor(() => expect(document.activeElement).toBe(mailRow(/Draft contract/)));
   });
 });

@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { ME, mailFile, mailMessage, mailThread, person } from '../../test/fake-mail';
-import { changes, places, renderApp, settle } from '../../test/render';
+import { changes, mailRow, places, renderApp, settle } from '../../test/render';
 import { forgetSaving } from './saving.svelte';
 
 afterEach(() => {
@@ -19,12 +19,14 @@ async function inMail(options: FakeOptions = {}, width = 1440, engine = fakeEngi
   await app.user.click(within(places()).getByRole('button', { name: /^Mail/ }));
   return app;
 }
-const row = (name: RegExp) => screen.getByRole('button', { name });
-const dialog = () => screen.getByRole('dialog');
+const row = mailRow;
+/** The form of a new mail is a dialog; an open mail stands in the screen. */
+const dialog = () =>
+  screen.queryByRole('dialog') ?? screen.getByRole('region', { name: 'Open mail' });
 const pane = () => within(dialog());
 async function open(app: App, name = /Lunch on Friday/) {
   await app.user.click(row(name));
-  await screen.findByRole('dialog');
+  await screen.findByRole('region', { name: 'Open mail' });
 }
 const named = (engine: ReturnType<typeof fakeEngine>, name: string) =>
   changes(engine)
@@ -254,22 +256,24 @@ describe('a mail that tries something', () => {
 });
 
 describe('the list', () => {
-  it('asks the engine for each filter and for the next page', async () => {
+  it('asks the engine for each place and for the next page', async () => {
     const read = mailThread('m2', 'Ben Orr', 'Draft contract');
     read.unread = false;
     const threads = [mailThread('m1', 'Ada Vale', 'Lunch on Friday?'), read];
     const app = await inMail({ mail: { threads, page: 1 } });
+    await app.user.click(screen.getByRole('button', { name: 'All mail' }));
+    await waitFor(() => expect(row(/Lunch on Friday/)).toBeTruthy());
     expect(screen.queryByRole('button', { name: /Draft contract/ })).toBeNull();
     await app.user.click(screen.getByRole('button', { name: 'Show more' }));
-    await screen.findByRole('button', { name: /Draft contract/ });
+    await waitFor(() => expect(row(/Draft contract/)).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
-    await app.user.click(screen.getByRole('radio', { name: 'Unread' }));
+    await app.user.click(screen.getByRole('button', { name: 'Unread' }));
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: /Draft contract/ })).toBeNull(),
     );
     expect(app.engine.calls).toContainEqual({
       method: 'module_query',
-      params: { module: 'mail', name: 'list', input: { filter: 'unread' } },
+      params: { module: 'mail', name: 'list', input: { place: 'unread' } },
     });
   });
 
@@ -277,9 +281,12 @@ describe('the list', () => {
     const t = interview();
     t.messages[2]!.files = [mailFile()];
     t.messages[1]!.delivery = { state: 'failed', reason: 'Refused.' };
-    await inMail({ mail: { threads: [t] } });
+    const app = await inMail({ mail: { threads: [t] } });
+    expect(row(/Interview on Tuesday/).closest('.f-row')?.textContent).toContain('Not sent');
+    await app.user.click(screen.getByRole('button', { name: 'All mail' }));
+    await waitFor(() => expect(row(/Interview on Tuesday/).textContent).toContain('Has files.'));
     const item = row(/Interview on Tuesday/);
-    expect(item.textContent).toContain('Priya Raman (3)');
+    expect(item.textContent).toContain('Priya Raman3');
     expect(item.textContent).toContain('Has files.');
     expect(item.textContent).toContain('Not sent');
   });
@@ -506,8 +513,7 @@ describe('replying', () => {
   });
 
   async function write(app: App, to: string, subject: string, body: string) {
-    await app.user.click(screen.getByRole('button', { name: 'New' }));
-    await app.user.click(screen.getByRole('menuitem', { name: 'Write a mail' }));
+    await app.user.click(screen.getByRole('button', { name: 'Write a mail' }));
     await app.user.type(pane().getByRole('textbox', { name: 'To' }), to);
     await app.user.type(pane().getByRole('textbox', { name: 'Subject' }), subject);
     await app.user.type(pane().getByRole('textbox', { name: 'Message' }), body);
@@ -573,7 +579,7 @@ describe('replying', () => {
     await write(await inMail({}, 1440, engine), TO, 'Plans', 'See you');
     document.body.innerHTML = '';
     const app = await inMail({}, 1440, engine);
-    await app.user.click(screen.getByRole('radio', { name: 'All mail' }));
+    await app.user.click(screen.getByRole('button', { name: 'All mail' }));
     await open(app, /Plans/);
     await app.user.click(await pane().findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(form()).toEqual([TO, 'Plans', 'See you']));
@@ -584,7 +590,7 @@ describe('replying', () => {
     await write(await inMail({}, 1440, engine), TO, 'Plans', 'See you');
     document.body.innerHTML = '';
     const app = await inMail({}, 1440, engine);
-    await app.user.click(screen.getByRole('radio', { name: 'All mail' }));
+    await app.user.click(screen.getByRole('button', { name: 'All mail' }));
     await open(app, /Plans/);
     expect(pane().queryByRole('button', { name: 'Reply' })).toBeNull();
     await app.user.click(await pane().findByRole('button', { name: 'Undo' }));
@@ -627,7 +633,7 @@ describe('replying', () => {
     await open(app);
     await pane().findByText('Hello, this is Ada Vale.');
     await app.user.keyboard('e');
-    await waitFor(() => expect(named(app.engine, 'archive')).toEqual([{ id: 'm1' }]));
+    await waitFor(() => expect(named(app.engine, 'archive')).toEqual([{ ids: ['m1'] }]));
   });
 
   it('is not offered while signed out', async () => {
