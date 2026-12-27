@@ -138,6 +138,8 @@ export class App {
   /** The page of settings shown was come back to from one of its subpages. */
   settingsReturned = false;
   editingFigures = $state(false);
+  /** The sidebar was opened while a screen takes the window. */
+  peek = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
   connecting = $state(false);
   /** Why pairing from the address bar failed. */
@@ -825,6 +827,7 @@ export class App {
       if (scroller)
         this.#scroll[this.screen] = wasPage ? (this.#under?.top ?? 0) : scroller.scrollTop;
       this.screen = place;
+      this.peek = false;
       this.editingFigures = false;
     }
     void this.refresh();
@@ -889,8 +892,33 @@ export class App {
     document.querySelector<HTMLElement>('[data-f="activity"]')?.focus({ preventScroll: true });
   }
 
+  /** The module shown takes the window, as its screen asks. */
+  get fills(): boolean {
+    return (
+      this.mode !== 'phone' &&
+      !this.noEngine &&
+      !this.outdated &&
+      !this.page &&
+      this.isOn(this.screen) &&
+      !!this.ui(this.screen)?.fills
+    );
+  }
+  get sidebarCollapsed(): boolean {
+    return this.fills ? !this.peek : this.settings.sidebarCollapsed;
+  }
   toggleSidebar() {
-    void this.set({ sidebarCollapsed: !this.settings.sidebarCollapsed });
+    // While a screen takes the window the sidebar opens for this visit only.
+    if (this.fills) this.peek = !this.peek;
+    else void this.set({ sidebarCollapsed: !this.settings.sidebarCollapsed });
+  }
+
+  /** An item on its module's own screen. */
+  async showItem(module: string, id: string) {
+    const show = this.ui(module)?.show;
+    if (!show) return;
+    this.closeAll();
+    this.setView(module, show(id), true);
+    await this.go(module);
   }
 
   /* ---------- layers ---------- */

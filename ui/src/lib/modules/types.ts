@@ -123,6 +123,23 @@ export type ScreenHost = {
   panel(spec: PanelSpec, anchor?: Element | null): void;
   openSettings(subpage?: string): void;
   confirm(title: string, text: string, yes: string, run: () => void): void;
+  /** Say what just happened. */
+  notify(message: string): void;
+  /** Something lies over the screen, so keys are not the screen's. */
+  covered: boolean;
+  /**
+   * For a screen that shows an item itself: read it, and those around it, as the dialog would.
+   * `open` then gives what was read, what it offers and what its body is given.
+   */
+  want(id: string, around?: string[]): void;
+  item(id: string): ScreenItem;
+};
+
+export type ScreenItem = {
+  read: ItemRead;
+  view: ItemView | null;
+  host: BodyHost;
+  run(action: Action): void;
 };
 
 /** A panel is also told how to leave. */
@@ -304,6 +321,16 @@ export type UiModule<Data = unknown> = {
   list(data: Data, filter: string, context?: ListContext): ListView;
   /** Draws the list itself, under the notice `list` gives. */
   screen?: Component<{ host: ScreenHost }>;
+  /**
+   * Its screen takes the window: off a phone the sidebar is a strip of icons while it shows,
+   * there are no hills, and it scrolls in its own panes.
+   */
+  fills?: true;
+  /**
+   * It shows its items on its own screen, not in the dialog: the view that does. The dialog is
+   * still used to step through what is waiting.
+   */
+  show?: (id: string) => Record<string, unknown>;
   /** Buttons in the header of its own screen. With them it draws its own way to add. */
   tools?: Component<{ host: ScreenHost }>;
   /** An item's full page, beside the dialog. */

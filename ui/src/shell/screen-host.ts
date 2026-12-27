@@ -1,9 +1,11 @@
 /** What a module's own screen, header buttons, bar and panels are given. */
 import type { PanelSpec, ScreenHost } from '../lib/modules/types';
+import { keyOf } from './modal-controller.svelte';
 import { modulePane } from './settings-index';
 import type { App } from './store.svelte';
 
 export function screenHost(app: App, module: string): ScreenHost {
+  const key = (id: string) => keyOf({ module, id });
   return {
     data: <T>() => app.moduleData(module) as T,
     get phone() {
@@ -41,5 +43,26 @@ export function screenHost(app: App, module: string): ScreenHost {
     },
     openSettings: (subpage) => app.openSettings(modulePane(module, subpage)),
     confirm: (title, text, yes, run) => app.confirm(title, text, yes, run),
+    notify: (message) => app.toasts.show(message),
+    get covered() {
+      return app.layers.length > 0;
+    },
+    want: (id, around = []) => {
+      // An open dialog reads for itself; once it has gone the screen reads again.
+      if (!app.modal.queue) app.reads.want(key(id), around.map(key));
+    },
+    item: (id) => {
+      const of = key(id);
+      return {
+        get read() {
+          return app.reads.get(of) ?? { state: 'loading' as const };
+        },
+        get view() {
+          return app.modal.view(of);
+        },
+        host: app.modal.host(() => of),
+        run: (action) => void app.modal.run(action, of),
+      };
+    },
   };
 }

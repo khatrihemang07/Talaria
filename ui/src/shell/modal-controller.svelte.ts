@@ -140,6 +140,13 @@ export class ModalController {
         : given?.includes(key)
           ? { list: 'all', keys: given, at: given.indexOf(key) }
           : this.#queueFor(key, options.list);
+    const ui = this.app.ui(ref.module);
+    // Home's waiting list is stepped through in the dialog; anything else shows where it lives.
+    const waited = queue.list === 'wait' && (options.list === 'wait' || this.app.screen === 'home');
+    if (ui?.show && !ref.id.startsWith('new:') && !waited && this.app.isOn(ref.module)) {
+      void this.app.showItem(ref.module, ref.id);
+      return;
+    }
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -341,6 +348,8 @@ export class ModalController {
     }
     if (action.again) return this.#send(action, module, view);
     const inModal = this.key === key;
+    /** Shown on the module's own screen, where a refusal can be said beside its field. */
+    const inline = !inModal && !!this.app.ui(module)?.show;
     const before = this.queue;
     const index = before?.keys.indexOf(key) ?? -1;
     const list =
@@ -380,11 +389,11 @@ export class ModalController {
           });
         } else {
           await this.app.refresh();
-          if (action.spends && this.key === key) await this.app.reads.again(key);
+          if (action.spends && (this.key === key || inline)) await this.app.reads.again(key);
           clear();
         }
       },
-      inModal || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
+      inModal || inline || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
     );
     this.busy = false;
     if (!done) return;

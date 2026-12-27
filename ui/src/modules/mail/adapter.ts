@@ -79,4 +79,39 @@ export const acts = {
   connect: (client: string) => act('connect', { client }),
   connectCancel: () => act('connect_cancel', null),
   disconnect: () => act('disconnect', null),
+
+  done: (ids: string[]) => act('done', { ids }),
+  drop: (ids: string[], reason: string) => act('drop', { ids, reason }),
+  reopen: (ids: string[]) => act('reopen', { ids }),
+  archiveAll: (ids: string[]) => act('archive', { ids }),
+  backToInbox: (ids: string[]) => act('to_inbox', { ids }),
+  trash: (ids: string[]) => act('trash', { ids }),
+  restore: (ids: string[]) => act('restore', { ids }),
+  star: (ids: string[], on: boolean) => act('star', { ids, on }),
+  unread: (ids: string[], on: boolean) => act('unread', { ids, on }),
+  say: (id: string, text: string) => act('say', { id, text }),
+  ignore: (company: string) => act('ignore', { company }),
+  unignore: (company: string) => act('unignore', { company }),
+  move: (ids: string[], section: string, only = false) => act('move', { ids, section, only }),
+  folderSave: (input: MailActs['folder_save']['input']) => act('folder_save', input),
+  folderMerge: (from: string, into: string) => act('folder_merge', { from, into }),
+  folderOrder: (id: string, parent: string | null, before: string | null) =>
+    act('folder_order', { id, parent, before }),
+  folderHide: (id: string, on: boolean) => act('folder_hide', { id, on }),
+  folderRemove: (id: string) => act('folder_remove', { id }),
+  sortingOn: () => act('sorting_on', null),
+  sortingAgain: () => act('sorting_again', null),
+  keepFromAi: (address: string, on: boolean) => act('keep_from_ai', { address, on }),
+  readAgain: (id: string) => act('read_again', { id }),
+};
+
+/** Mail's queries, for any of its screens. `host.query` is such a `query`. */
+export const queries = {
+  overview: (query: Query) => ask(query, 'overview', null),
+  sorting: (query: Query) => ask(query, 'sorting', null),
+  folderPreview: (query: Query, input: MailQueries['folder_preview']['input']) =>
+    ask(query, 'folder_preview', input),
+  /** A sender's icon as a `data:` URL, if there is one. */
+  icon: (query: Query, domain: string) =>
+    query('icon', { domain }) as Promise<{ picture: string | null }>,
 };
