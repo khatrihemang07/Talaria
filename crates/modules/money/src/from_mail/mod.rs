@@ -1,0 +1,174 @@
+//! Statements from Mail (ADR 0019): what is shown of it and what the user does. The asking
+//! itself is in `fetch`.
+
+mod answers;
+mod fetch;
+
+use talaria_core::{AppError, Change};
+
+pub(crate) use answers::File;
+pub(crate) use fetch::{Job, Post};
+
+use crate::mask::mask;
+use crate::model::Sender;
+use crate::run::Run;
+use crate::types::{MoneyMail, MoneyMailBusy, MoneySender, MoneySenderInput, MoneySenderState};
+use crate::undo::Step;
+
+/// What Mail calls its offer.
+pub(crate) const FROM: &str = "mail";
+pub(crate) const OFFER: &str = "statements";
+/// The setting of ours that allows it.
+pub(crate) const SETTING: &str = "mail_statements";
+
+fn allowed(run: &Run) -> bool {
+    run.ctx.offers().allowed(FROM, OFFER)
+}
+
+fn must_be_allowed(run: &Run) -> Result<(), AppError> {
+    if allowed(run) {
+        Ok(())
+    } else {
+        Err(AppError::validation(
+            "Turn on Get statements from Mail first.",
+        ))
+    }
+}
+
+pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
+    let allowed = allowed(run);
+    run.with(|inner| {
+        let data = &inner.store.data;
+        let mut senders: Vec<MoneySender> = data
+            .senders
+            .values()
+            .map(|s| MoneySender {
+                address: mask(&s.address, None),
+                name: s.name.clone(),
+                state: s.state,
+                back: s.back,
+                mails: s.mails,
+                from: s.from.clone(),
+                to: s.to.clone(),
+                subject: s.subject.clone(),
+                without_file: s.without_file,
+                fetched: s.fetched,
+                left: data
+                    .wanted
+                    .values()
+                    .filter(|w| w.sender == s.address)
+                    .map(|w| u32::try_from(w.files.len()).unwrap_or(u32::MAX))
+                    .fold(0, u32::saturating_add),
+            })
+            .collect();
+        let rank = |s: MoneySenderState| match s {
+            MoneySenderState::On => 0,
+            MoneySenderState::New => 1,
+            MoneySenderState::Off => 2,
+        };
+        senders.sort_by(|a, b| {
+            (rank(a.state), b.mails, &a.address).cmp(&(rank(b.state), a.mails, &b.address))
+        });
+        let post = &inner.post;
+        Ok(MoneyMail {
+            allowed,
+            trouble: post
+                .unready
+                .clone()
+                .or_else(|| post.failed.clone())
+                .filter(|_| allowed),
+            busy: post.busy.filter(|_| allowed),
+            checked: inner.store.meta("mail_checked")?,
+            senders,
+        })
+    })
+}
+
+/// Looks for senders again, or for what is new. Quiet: what comes of it is recorded then.
+pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
+    must_be_allowed(run)?;
+    run.with(|inner| {
+        inner.post.now(if job == Job::Find {
+            MoneyMailBusy::Finding
+        } else {
+            MoneyMailBusy::Fetching
+        });
+        inner.post.add(job);
+        Ok(())
+    })?;
+    run.post_wake();
+    Ok(())
+}
+
+/// Turns a sender on or off, or changes how far back.
+pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppError> {
+    must_be_allowed(run)?;
+    let now = (run.setup.clock.now)();
+    let change = run.with(|inner| {
+        let before: Sender = inner
+            .store
+            .data
+            .senders
+            .values()
+            .find(|s| s.address == input.address || mask(&s.address, None) == input.address)
+            .cloned()
+            .ok_or_else(|| AppError::not_found("That sender is not here any more."))?;
+        let state = if input.on {
+            MoneySenderState::On
+        } else {
+            MoneySenderState::Off
+        };
+        if before.state == state && before.back == input.back {
+            return Err(AppError::validation("It is already so."));
+        }
+        let mut after = before.clone();
+        after.state = state;
+        after.back = input.back;
+        if state == MoneySenderState::On && before.state != MoneySenderState::On {
+            after.on_at = now;
+        }
+        let title = match (before.state == state, input.on) {
+            (true, _) => "Sender's time changed",
+            (false, true) => "Sender turned on",
+            (false, false) => "Sender turned off",
+        };
+        let who = if before.name.is_empty() {
+            mask(&before.address, None)
+        } else {
+            before.name.clone()
+        };
+        let token = inner.store.atomic(|store| {
+            let name = format!("last:sender:{}", before.address);
+            let last = store.meta(&name)?;
+            let n = store.keep_undo(&Step::Sender {
+                address: before.address.clone(),
+                state: before.state,
+                back: before.back,
+                on_at: before.on_at,
+                last,
+            })?;
+            store.set_meta(&name, &n.to_string())?;
+            store.put_sender(after.clone())?;
+            if !input.on {
+                store.drop_wanted(&before.address)?;
+            }
+            store.token(n)
+        })?;
+        if input.on {
+            inner.post.now(MoneyMailBusy::Fetching);
+            inner.post.add(Job::Look {
+                address: before.address.clone(),
+                listed: false,
+            });
+        }
+        Ok(Change {
+            message: format!("{title}."),
+            undo: Some(token),
+            title: title.into(),
+            detail: who,
+            item: None,
+        })
+    })?;
+    run.post_wake();
+    Ok(change)
+}

@@ -11,6 +11,7 @@ use crate::model::{Before, Category, State};
 use crate::passwords::{self, Password};
 use crate::run::{Run, about};
 use crate::store::Store;
+use crate::types::{MoneyBack, MoneySenderState};
 
 /// One thing the user chose, before and after a change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +65,14 @@ pub(crate) enum Step {
         added: Vec<(u64, String)>,
         /// A password it kept.
         password: Option<u64>,
+    },
+    /// How a sender stood before it was turned on or off, and the change before that.
+    Sender {
+        address: String,
+        state: MoneySenderState,
+        back: MoneyBack,
+        on_at: i64,
+        last: Option<String>,
     },
     /// A statement counted by itself.
     Counted {
@@ -227,6 +236,40 @@ fn revert_things(
     Ok(())
 }
 
+/// Puts a sender back as it was before it was turned on or off.
+fn revert_sender(
+    store: &mut Store,
+    n: i64,
+    address: &str,
+    (state, back, on_at): (MoneySenderState, MoneyBack, i64),
+    last: Option<&str>,
+) -> Result<String, AppError> {
+    let name = format!("last:sender:{address}");
+    if store.meta(&name)? != Some(n.to_string()) {
+        return Err(refuse(LATER));
+    }
+    let mut sender = store
+        .data
+        .senders
+        .get(address)
+        .cloned()
+        .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+    sender.state = state;
+    sender.back = back;
+    sender.on_at = on_at;
+    let who = sender.name.clone();
+    store.put_sender(sender)?;
+    if state != MoneySenderState::On {
+        store.drop_wanted(address)?;
+    }
+    store.set_meta(&name, last.unwrap_or(""))?;
+    Ok(if who.is_empty() {
+        "A sender".into()
+    } else {
+        who
+    })
+}
+
 /// Takes one change back and says what it was about.
 fn revert(
     run: &Run,
@@ -240,6 +283,13 @@ fn revert(
     let statement_of =
         |store: &Store, id: u64| store.data.statements.get(&id).cloned().ok_or_else(gone);
     match step {
+        Step::Sender {
+            address,
+            state,
+            back,
+            on_at,
+            last,
+        } => revert_sender(store, n, &address, (state, back, on_at), last.as_deref()),
         Step::Things(things) => {
             revert_things(run, store, n, &things, words)?;
             let what = things.first().map_or("Something you chose", |t| t.0.what());
