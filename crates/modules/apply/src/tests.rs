@@ -1337,8 +1337,18 @@ fn an_added_invented_link_ends_as_its_words_say() {
         engine: Some(engine),
     };
     let list = world.query("list", Value::Null);
+    let stages = list["stages"].as_object().unwrap();
+    let all: u64 = stages.values().filter_map(Value::as_u64).sum();
+    assert_eq!(all, 60);
+    assert_eq!(stages["ready"], 3);
+    let stopped = world.query("list", json!({"search": "kitewell"}))["rows"][0].clone();
+    assert_eq!(stopped["again"], true);
+    let twice = world.query("list", json!({"search": "bluefern web"}))["rows"][0].clone();
+    let twice = world.job(twice["id"].as_str().unwrap());
+    assert_eq!(twice["attempts"].as_array().unwrap().len(), 2);
     assert!(list["stages"]["needsYou"].as_u64().unwrap() > 8);
     assert_eq!(list["questions"], 3);
+    assert_eq!(list["appliedThisWeek"], 7);
     assert_eq!(list["missing"], json!([]));
     let links = ["backend", "question", "captcha", "closed", "senior"]
         .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
@@ -1347,6 +1357,17 @@ fn an_added_invented_link_ends_as_its_words_say() {
         json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null, "start": true}),
     );
     until(|| (world.query("list", Value::Null)["stages"]["queued"] == 0).then_some(()));
+    // The slow one played itself out, a thing at a time.
+    let slow = world.query("list", json!({"search": "juniper"}))["rows"][0].clone();
+    assert_eq!(slow["state"], "applied", "{slow}");
+    let slow = world.job(slow["id"].as_str().unwrap());
+    let done = did(&slow);
+    for kind in ["words", "read", "clicked", "filled", "uploaded", "sent"] {
+        assert!(done.contains(&format!("\"{kind}\"")), "{kind}: {done}");
+    }
+    let picture = json!({"id": slow["row"]["id"], "page": 2, "after": true});
+    let picture = world.query("picture", picture)["data"].clone();
+    assert!(picture.as_str().unwrap().starts_with("UklGR"));
     let rows = world.query("list", json!({"search": "newco"}))["rows"].clone();
     let stop = |word: &str| {
         let row = rows

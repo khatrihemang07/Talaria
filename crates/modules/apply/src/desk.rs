@@ -470,9 +470,15 @@ fn secret_box(question: &str) -> bool {
         "one time",
         "verification code",
         "security code",
+        "enter code",
+        "enter the code",
+        "digit code",
+        "sign-in code",
+        "login code",
     ]
     .iter()
     .any(|word| question.contains(word))
+        || question.trim_end_matches([':', '*', ' ']) == "code"
         || question
             .split(|c: char| !c.is_alphanumeric())
             .any(|word| word == "otp")
