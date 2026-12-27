@@ -8,9 +8,11 @@
 //! 3. The two projects with the best ranked lines then get their best one, while there is room.
 //! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
-//! 5. A wording whose last row would be nearly empty gives way to the next that does not. A line
-//!    that does not fit is tried in its shorter wordings, and up to two weaker lines may be
-//!    shortened to make room for it.
+//! 5. A bullet is used in a wording that fills three quarters of its last row, a row of one too.
+//!    Where none does, or none that does has room, the fullest come next. A wording of several
+//!    rows that ends on a few words is used only where a line has no other. A line that does not
+//!    fit is tried in its other wordings, and up to two weaker lines may be shortened to make
+//!    room for it.
 //! 6. Spacing alone takes up the last bit, or saves it, by the same rule as [`draw`](super::draw),
 //!    so that drawing the sheet given back gives the same page.
 //!
@@ -23,8 +25,10 @@ use super::data::Look;
 use super::page::{Drawn, draw_with};
 use super::{Choice, Line, PaperError, Placed, Sheet, world};
 
-/// Under this share of the width, a last row is nearly empty.
-const SHORT_ROW: f64 = 0.3;
+/// The share of the width a bullet's last row should use at least.
+pub(crate) const SHORT_ROW: f64 = 0.75;
+/// Under this share, the last row of a wording of several rows is nearly empty.
+const WIDOW: f64 = 0.3;
 /// Normal spacing, the closest one, and the wider ones tried in turn.
 const NORMAL: f64 = 1.0;
 const CLOSE: f64 = 0.82;
@@ -284,23 +288,29 @@ impl Fitter<'_> {
         let placed: BTreeMap<&str, &Placed> =
             drawn.lines().iter().map(|p| (p.id.as_str(), p)).collect();
         for (i, choice) in self.choices.iter().enumerate() {
-            let mut good = Vec::new();
-            let mut poor = Vec::new();
+            let (mut good, mut poor, mut widows) = (Vec::new(), Vec::new(), Vec::new());
             for index in 0..choice.wordings.len() {
                 let Some(p) = placed.get(format!("\u{1}{i}/{index}").as_str()) else {
                     return Err(PaperError("a wording was not drawn".into()));
                 };
                 let size = Size { index, height: p.h };
-                if p.rows <= 1 || p.last_row >= SHORT_ROW {
+                let widow = p.rows > 1 && p.last_row < WIDOW;
+                if widow {
+                    widows.push((p.last_row, size));
+                } else if !choice.bullet || p.last_row >= SHORT_ROW {
                     good.push(size);
                 } else {
                     poor.push((p.last_row, size));
                 }
             }
+            // The fullest last row first, among those that fill too little.
+            let fullest = |mut all: Vec<(f64, Size)>| {
+                all.sort_by(|a, b| b.0.total_cmp(&a.0));
+                all.into_iter().map(|(_, s)| s)
+            };
+            good.extend(fullest(poor));
             if good.is_empty() {
-                // All end on a few words: the fullest last row first.
-                poor.sort_by(|a, b| b.0.total_cmp(&a.0));
-                good = poor.into_iter().map(|(_, s)| s).collect();
+                good.extend(fullest(widows));
             }
             self.wordings.push(good);
         }

@@ -484,6 +484,88 @@ fn a_line_that_repeats_another_makes_room() {
     assert_eq!(world.ai.requests("write").len(), 1);
 }
 
+/// Answers `fill` with `texts`, each for the asked line that starts like it.
+fn filled_with(world: &World, texts: &'static [&'static str]) {
+    world.ai.on("fill", move |request| {
+        let asked = read(request, "lines");
+        let answers: Vec<Value> = asked
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|line| {
+                let start = &line["text"].as_str().unwrap()[..5];
+                let same = texts.iter().filter(move |t| t.starts_with(start));
+                same.map(|t| json!({"id": line["id"], "text": t, "names": []}))
+            })
+            .collect();
+        Ok(json!({ "lines": answers }))
+    });
+}
+
+#[test]
+fn a_line_that_fills_too_little_of_its_row_is_asked_for_once_more() {
+    const FULL: &str =
+        "Rewrote the invoice import in Go and Postgres, cutting each run from 40 minutes to 6";
+    let world = World::filled();
+    filled_with(
+        &world,
+        &[
+            FULL,
+            // Says more than the highlight does.
+            "Built search over 2,000 recipes with C++ that 5,000 cooks have come to use every day",
+        ],
+    );
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains(FULL), "{text}");
+    assert!(!text.contains("5,000"), "{text}");
+    assert!(text.contains("Built search over 2,000 recipes with C++"));
+    let requests = world.ai.requests("fill");
+    assert_eq!(requests.len(), 1);
+    let asked = read(&requests[0], "lines");
+    assert_eq!(asked.as_array().unwrap().len(), 2, "{asked}");
+    assert!(asked[0]["room"].as_u64().unwrap() > 20, "{asked}");
+    assert!(asked[0]["highlight"]["did"].is_string(), "{asked}");
+    // What is read over is what stands on the page.
+    assert!(marked(&world.ai.requests("judge")[0], "lines").unwrap().contains(FULL));
+}
+
+#[test]
+fn a_rewording_that_loses_a_number_is_refused() {
+    let world = World::filled();
+    filled_with(
+        &world,
+        &["Rewrote the invoice import in Go and Postgres, so that the team no longer waits on it"],
+    );
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains("from 40 minutes to 6"), "{text}");
+}
+
+#[test]
+fn their_own_words_are_not_filled_and_a_failed_filling_leaves_the_page() {
+    let world = World::filled();
+    world.ai.answer("fill", json!("no"));
+    let (id, page) = world.general();
+    assert_eq!(page["state"], "ready", "{page}");
+    let search = page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .find(|l| l["text"].as_str().unwrap().starts_with("Built search"))
+        .unwrap()["id"]
+        .clone();
+    world.act(
+        "line_save",
+        json!({"id": id, "line": search, "text": "Built recipe search"}),
+    );
+    world.id_act("make_again", &id);
+    assert!(lines(&world.made(&id)).contains(&"Built recipe search".to_string()));
+    let asked = read(world.ai.requests("fill").last().unwrap(), "lines");
+    assert!(!asked.to_string().contains("Built recipe search"), "{asked}");
+}
+
 #[test]
 fn a_summary_that_says_too_much_is_asked_for_again() {
     let world = World::filled();

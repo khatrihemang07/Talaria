@@ -38,8 +38,9 @@ speaking), no em dashes, no first person.
 must each tell something the other does not; never split or reword one thing to fill space. With \
 much to tell, write about 20 lines, more than fit: they are chosen by rank, 0 being best. With \
 little, write fewer and tell them fully.
-- long is up to two rows and tells the whole of it; short says the same in one. Each names the id \
-of its highlight.
+- long is two full rows, 205 to 222 characters, and tells the whole of it; short says the same in \
+one full row, 92 to 108 characters. Rows are to be full. Where a highlight tells too little for \
+that without padding, write it shorter. Each names the id of its highlight.
 - Bold only as **this**, sparingly: the result and the key technology.
 - headline: the kind of role and the strongest two or three things, in one row. Never claim a job \
 title they did not hold at an employer.

@@ -13,6 +13,7 @@ mod fit;
 mod page;
 mod world;
 
+pub(crate) use fit::SHORT_ROW;
 pub use fit::{Fitted, fit, fit_in_look};
 pub use page::{Drawn, draw};
 

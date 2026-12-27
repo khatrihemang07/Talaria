@@ -9,7 +9,7 @@ use talaria_core::{AppError, ErrorCode};
 use crate::check;
 use crate::draft;
 use crate::model::{Content, HEADLINE, Page, SUMMARY};
-use crate::paper::{Block, Choice, Contact, Head, PaperError, Section, Sheet, fit};
+use crate::paper::{Block, Choice, Contact, Head, PaperError, SHORT_ROW, Section, Sheet, fit};
 use crate::run::Run;
 use crate::store::private;
 use crate::types::{ResumeEntryKind, ResumeMet};
@@ -97,6 +97,20 @@ pub(crate) fn settle(content: &mut Content) -> Result<bool, AppError> {
     let fitted = fit(&sheet, &choices).map_err(unfit)?;
     content.shown = fitted.used;
     Ok(fitted.drawn.pages() <= 1)
+}
+
+/// The shown bullets that fill too little of their last row: the line, how many rows it takes and
+/// the share of the last one it uses.
+pub(crate) fn loose(content: &Content) -> Result<Vec<(String, usize, f64)>, AppError> {
+    let (sheet, choices) = parts(content);
+    let drawn = fit(&sheet, &choices).map_err(unfit)?.drawn;
+    let bullet = |id: &str| choices.iter().any(|c| c.bullet && c.id == id);
+    Ok(drawn
+        .lines()
+        .iter()
+        .filter(|p| p.last_row < SHORT_ROW && bullet(&p.id))
+        .map(|p| (p.id.clone(), p.rows, p.last_row))
+        .collect())
 }
 
 /// Gives up as little as makes it one page: shorter wordings, then the lines of older jobs, then

@@ -10,6 +10,7 @@ use talaria_core::{AppError, ErrorCode, ItemRef, Note};
 use crate::ask::{self, data, flag, list, object, text};
 use crate::check;
 use crate::draft::{self, Draft};
+use crate::fill;
 use crate::material::Material;
 use crate::model::{Content, HEADLINE, Kind, Page, SUMMARY};
 use crate::run::Run;
@@ -346,6 +347,13 @@ fn write(
     }
     draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
+    let loose = fill::to_ask(&material, &content)?;
+    if !loose.is_empty() {
+        if !note(run, id, attempt, "Filling out lines")? {
+            return Ok(None);
+        }
+        fill::lines(run, id, &material, wants, &mut content, loose);
+    }
     if !note(run, id, attempt, "Reading it over")? {
         return Ok(None);
     }

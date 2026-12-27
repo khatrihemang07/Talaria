@@ -74,7 +74,7 @@ fn sheet() -> Sheet {
     }
 }
 
-const LONG: &str = "Rebuilt the order pipeline around an event log, so that a failed step is retried on its own and the whole order is never processed twice by any of the services downstream";
+const LONG: &str = "Rebuilt the order pipeline around an event log, so that a failed step is retried on its own and the whole order is never processed twice by any of the services downstream, or lost on the way there";
 const SHORT: &str = "Rebuilt the order pipeline around an event log with safe retries";
 
 /// `n` choices spread over the four entries, rank in order.
@@ -495,6 +495,63 @@ fn a_wording_that_ends_on_a_few_words_gives_way() {
     };
     let fitted = fit(&sheet(), &[choice]).unwrap();
     assert_eq!(fitted.used, [("w".to_owned(), 1)]);
+}
+
+/// A bullet grown until it takes `rows` rows and its last one uses between `from` and `to`.
+fn filling(rows: usize, from: f64, to: f64) -> String {
+    let mut text = String::from("Rebuilt the order pipeline");
+    loop {
+        text.push_str(" and on");
+        let drawn = draw(&one_line(&text)).unwrap();
+        let p = drawn.lines().iter().find(|p| p.id == "x").unwrap();
+        assert!(p.rows <= rows, "stepped over {from} to {to}");
+        if p.rows == rows && p.last_row >= from && p.last_row <= to {
+            return text;
+        }
+    }
+}
+
+fn used_of(wordings: &[&String], bullet: bool, pinned: u32) -> Vec<(String, usize)> {
+    let mut all = vec![Choice {
+        id: "w".into(),
+        place: (1, 0),
+        wordings: wordings.iter().map(|w| (*w).clone()).collect(),
+        rank: 0,
+        pinned: false,
+        bullet,
+    }];
+    // Pinned lines of one row, so that the room shrinks row by row.
+    all.extend((0..pinned).map(|i| Choice {
+        id: format!("p{i}"),
+        place: (1, 0),
+        wordings: vec![format!("{SHORT}.")],
+        rank: 100 + i,
+        pinned: true,
+        bullet: true,
+    }));
+    let fitted = fit(&sheet(), &all).unwrap();
+    let mut used = fitted.used;
+    used.retain(|u| u.0 == "w" && fitted.drawn.pages() == 1);
+    used
+}
+
+#[test]
+fn a_bullet_fills_three_quarters_of_its_last_row() {
+    let (sixty, eighty) = (filling(1, 0.55, 0.65), filling(1, 0.78, 0.9));
+    let w = |index| [("w".to_owned(), index)];
+    assert_eq!(used_of(&[&sixty, &eighty], true, 0), w(1));
+    // Other lines only keep from ending on a few words.
+    assert_eq!(used_of(&[&sixty, &eighty], false, 0), w(0));
+    // Where none reaches it, the fullest.
+    let forty = filling(1, 0.35, 0.45);
+    assert_eq!(used_of(&[&forty, &sixty], true, 0), w(1));
+}
+
+#[test]
+fn a_shorter_wording_still_serves_where_the_full_one_has_no_room() {
+    let (long, short) = (filling(2, 0.8, 0.95), filling(1, 0.35, 0.45));
+    let squeezed = (20..70).any(|n| used_of(&[&long, &short], true, n) == [("w".to_owned(), 1)]);
+    assert!(squeezed);
 }
 
 #[test]
