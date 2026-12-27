@@ -31,6 +31,8 @@ A module offers, another asks, and the engine carries it, only along a link the 
 
 `ctx.offers().ask(from, offer, input, limit, done)` returns at once, as `ctx.ai().ask` does. On a thread of its own the engine calls the giver's `offer` under the giver's lock, which only returns the work; the work runs with no lock held, may use the network and ends in an `Offered`: the answer, and what to do as it is handed over, such as recording it. Past `limit`, or if the switch was turned off meanwhile, nothing is handed over and that is not run. There is no API method for an offer.
 
+A giver may also say that something new came, never what: `ctx.offers().news(offer)`, which may be called holding the giver's own lock (ADR 0014). On a thread of its own, holding no lock but each asker's in turn, the engine calls `Module::news(from, offer)` of every module the user allowed to take it; what is said again before it was delivered is delivered once. An asker hears it once also when it starts and when the switch is turned on. It does nothing slow there, and asks by itself.
+
 ## One API
 
 `talaria_core::api::dispatch(engine, caller, method, params)` is the whole API, and `METHODS` beside it lists every method. A `Caller` says who is asking: a paired device's id (none for the engine's own), its name, and for a companion the number it gave the change. `Caller::here(engine)` is the engine's own device.
