@@ -113,12 +113,12 @@ const CATEGORIES = () => [
   category('family', 'Family', 'orange', 'heart'),
   category('home', 'Home and bills', 'blue', 'house'),
   category('groceries', 'Groceries', 'green', 'basket'),
-  category('eating', 'Eating out', 'gold', 'fork'),
+  category('eating_out', 'Eating out', 'gold', 'fork'),
   category('travel', 'Travel and transport', 'teal', 'train'),
   category('shopping', 'Shopping', 'pink', 'bag'),
   category('friends', 'Friends and others', 'violet', 'people'),
   category('loans', 'Loans', 'red', 'bank', false),
-  category('invest', 'Investments', 'indigo', 'rising', false),
+  category('investments', 'Investments', 'indigo', 'rising', false),
   category('other', 'Other', 'grey', 'dots'),
   category('unsorted', 'Not sorted', 'grey', 'question'),
 ];
@@ -183,14 +183,14 @@ function seed(options: FakeMoneyOptions): State {
   payee('dad', 'Mohan Raman', 'person', 'family');
   payee('market', 'Corner Market', 'shop', 'groceries');
   payee('basket', 'Green Basket', 'shop', 'groceries');
-  payee('juniper', 'Cafe Juniper', 'shop', 'eating');
-  payee('tiffin', 'Tiffin House', 'shop', 'eating');
+  payee('juniper', 'Cafe Juniper', 'shop', 'eating_out');
+  payee('tiffin', 'Tiffin House', 'shop', 'eating_out');
   payee('metro', 'Metro Card', 'shop', 'travel');
   payee('cab', 'Citycab', 'shop', 'travel');
   payee('loom', 'Loom and Thread', 'shop', 'shopping');
   payee('cedar', 'Cedar Electronics', 'shop', 'shopping');
   payee('emi', 'Northway Loan', 'bank', 'loans', 'NORTHWAY LOAN EMI');
-  payee('sip', 'Meridian Mutual Fund', 'bank', 'invest', 'MERIDIAN MF SIP');
+  payee('sip', 'Meridian Mutual Fund', 'bank', 'investments', 'MERIDIAN MF SIP');
   payee('charges', 'Harbour Bank charges', 'bank', 'other');
   const people: [string, string, number][] = [
     ['suresh', 'Suresh Pillai', 19500],

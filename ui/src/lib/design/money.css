@@ -90,7 +90,6 @@ body:not(.is-phone) .head:has(.tx-tools) {
   line-height: 1.15;
   letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 .tx-figure.small {
   font-size: max(12px, calc(26px * var(--ts)));
@@ -416,6 +415,7 @@ body:not(.is-phone) .head:has(.tx-tools) {
 }
 .tx-main .figrow {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
@@ -504,6 +504,9 @@ body:not(.is-phone) .head:has(.tx-tools) {
   display: grid;
   grid-template-columns: repeat(12, minmax(28px, 1fr));
   height: 100%;
+  /* Room for the words under the last column. */
+  padding: 0 6px;
+  width: 100%;
 }
 .tx-chart .col {
   display: flex;
@@ -1066,6 +1069,16 @@ body:not(.is-phone) .head:has(.tx-tools) {
   min-width: 0;
 }
 @container list (max-width: 540px) {
+  .tx-filters {
+    gap: 4px;
+  }
+  .tx-chip {
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .tx-chip > svg:last-child:not(:first-child) {
+    display: none;
+  }
   .tx-row {
     grid-template-columns: 28px minmax(0, 1fr) 30px auto;
   }
@@ -1820,6 +1833,7 @@ body.is-phone .tx-note .btn {
   margin-left: auto;
 }
 body.is-phone .tx-chart .scroll {
+  scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
 body.is-phone .tx-chart .scroll::-webkit-scrollbar {
@@ -1831,7 +1845,11 @@ body.is-phone .tx-keys {
 body.is-phone .tx-chart {
   flex-basis: 240px;
 }
+body.is-phone .tx-chart .col {
+  scroll-snap-align: start;
+}
 body.is-phone .tx-chart .cols {
+  padding: 0;
   grid-template-columns: repeat(12, minmax(48px, 1fr));
 }
 body.is-phone .tx-minis.labels {
@@ -1922,7 +1940,11 @@ body.is-phone .picking {
   padding-bottom: 80px;
 }
 body.is-phone .dialog.menu:has(.tx-picker, .tx-choices) {
-  width: 100%;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: none;
+  margin: 0;
   max-height: 80%;
 }
 /* The bar of what is ticked takes the New button's place. */

@@ -223,7 +223,7 @@ describe('Transactions', () => {
     await waitFor(() =>
       expect(within(pane()).getByRole('button', { name: /^Category: Eating out/ })).toBeTruthy(),
     );
-    expect(acts(app, 'categorise')[0]).toMatchObject({ category: 'eating', payee: false });
+    expect(acts(app, 'categorise')[0]).toMatchObject({ category: 'eating_out', payee: false });
     expect(text(pane())).toContain('Chosen for this payment alone.');
     await undo(app);
     await waitFor(() => expect(pill()).toBeTruthy());
@@ -489,11 +489,11 @@ describe('settings', () => {
     await app.user.click(within(panel()).getByRole('button', { name: 'Remove category' }));
     await app.user.selectOptions(
       within(panel()).getByRole('combobox', { name: 'Move its payees to' }),
-      'eating',
+      'eating_out',
     );
     await app.user.click(within(panel()).getByRole('button', { name: 'Remove Groceries' }));
     await waitFor(() =>
-      expect(acts(app, 'category_remove')).toEqual([{ id: 'groceries', to: 'eating' }]),
+      expect(acts(app, 'category_remove')).toEqual([{ id: 'groceries', to: 'eating_out' }]),
     );
   });
 
