@@ -5,6 +5,7 @@
   import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
   import Choose from './Choose.svelte';
+  import NotRead from './NotRead.svelte';
   import { dayShort, plural, rupees } from './format';
   import { openStatement, stopKey } from './stops';
   import type { MoneyStop } from './types';
@@ -29,8 +30,13 @@
     tried = trying;
   });
   // No longer a stop, as once it opened or was dealt with elsewhere: on to the next.
+  let seen = false;
   $effect(() => {
-    if (!gone) return;
+    if (stop) seen = true;
+  });
+  $effect(() => {
+    // One that was never here says so and stays.
+    if (!gone || !seen) return;
     const shown = `money:stop:${untrack(() => id)}`;
     // Not from within the effect: a refresh reads and changes what it would then follow.
     const timer = setTimeout(async () => {
@@ -73,7 +79,7 @@
 </script>
 
 {#if !stop}
-  <p class="quiet" role="status">{read.state === 'offline' ? 'That is not in the saved copy.' : (read.reason ?? 'Reading')}</p>
+  <NotRead {read} />
 {:else}
   <div class="tx-stop">
     {#if stop.row.kind === 'password'}

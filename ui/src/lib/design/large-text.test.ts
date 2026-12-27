@@ -46,4 +46,29 @@ describe('what Android draws larger', () => {
     for (const css of [lists, sheet('platform')])
       expect(rules(css).some((r) => r.on === '.minis span')).toBe(false);
   });
+
+  const shell = ['overlays', 'companion', 'platform', 'responsive'].map(sheet).join('');
+
+  it('wraps a dialog’s header, so that Close is never pushed off', () => {
+    const header = rules(sheet('overlays')).find((r) => r.on === '.mh')!;
+    expect(header.body).toContain('flex-wrap: wrap');
+  });
+
+  it('puts an activity row’s date above its words', () => {
+    const date = rules(shell).find((r) => r.on === ':root[data-large] .activity .meta')!;
+    expect(date.body).toContain('order: -1');
+  });
+
+  it('grows a face with its initials', () => {
+    for (const size of ['', '.s', '.l', '.xl']) {
+      const face = rules(money).find((r) => r.on === `.tx-face${size}`)!;
+      expect(face.body, size).toContain('var(--zoom');
+    }
+  });
+
+  // fit.ts measures against this box, so its width must not come from the figure.
+  it('gives the amount in a detail the whole width to be measured against', () => {
+    const amount = rules(money).find((r) => r.on === '.tx-dfig')!;
+    expect(amount.body).toContain('align-self: stretch');
+  });
 });

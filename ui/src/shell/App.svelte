@@ -181,6 +181,8 @@
     // Where a line holds few words, layouts stack. CSS cannot tell: the system's text size does
     // not move what it reckons in em.
     document.documentElement.toggleAttribute('data-large', app.zoom >= 1.5);
+    // For what is drawn round words and must grow with them, such as initials in a circle.
+    style.setProperty('--zoom', String(app.zoom));
   }
 
   function resized() {
