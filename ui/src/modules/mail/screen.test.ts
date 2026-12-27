@@ -314,6 +314,20 @@ describe('a phone', () => {
     screen.getByRole('heading', { level: 2, name: 'Inbox' });
   });
 
+  it('pushes the drawer back with a swipe to the left, not with a scroll', async () => {
+    const app = await phone();
+    await app.user.click(screen.getByRole('button', { name: 'Folders' }));
+    const drawer = screen.getByRole('dialog', { name: 'Folders' });
+    const push = (dx: number, dy: number) => {
+      fireEvent.touchStart(drawer, { touches: [{ clientX: 250, clientY: 300 }] });
+      fireEvent.touchEnd(drawer, { changedTouches: [{ clientX: 250 + dx, clientY: 300 + dy }] });
+    };
+    push(-80, 200);
+    screen.getByRole('dialog', { name: 'Folders' });
+    push(-150, 10);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('turns to the next mail on a level swipe, never on a scroll', async () => {
     const app = await phone();
     await app.user.click(mailRow(/A note/));
