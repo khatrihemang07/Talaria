@@ -70,14 +70,16 @@ function liveAnswers(){
   RUN.steps.slice(0, RUN.i + 1).forEach(function(s){ var o = s[3]; if(o && o.rows) pages[o.page] = (pages[o.page] || []).concat(rowsOf(o)); });
   return pages.map(function(rows, i){ return {page:names[i], rows:rows}; }).filter(Boolean);
 }
-function heard(text){
+/* does: [the action, the agent's sentence, what it says in the messages once done] */
+function heard(text, does){
   if(!RUN) return;
   var m = text.match(/notice.*?(\d+\s*(days?|months?|weeks?))/i);
   if(m) RUN.notice = m[1];
   var next = RUN.steps[RUN.i + 1], at = next ? Math.min(next[0], RUN.t + 1) : RUN.t + 1;
   var f = cur()[2];
   RUN.steps.splice(RUN.i + 1, 0, [at, 'Read your message: “' + cut(text, 60) + '”', f, {say:'Read your message, carrying on with it in mind'}]);
-  for(var k = RUN.i + 2; k < RUN.steps.length; k++) RUN.steps[k] = [Math.max(RUN.steps[k][0], at + (k - RUN.i - 1) * 1.5), RUN.steps[k][1], RUN.steps[k][2], RUN.steps[k][3]];
+  if(does) RUN.steps.splice(RUN.i + 2, 0, [at + 1.5, does[0], Object.assign({}, f, {press:true}), {say:does[1], tell:does[2]}]);
+  for(var k = RUN.i + (does ? 3 : 2); k < RUN.steps.length; k++) RUN.steps[k] = [Math.max(RUN.steps[k][0], at + (k - RUN.i - 1) * 1.5), RUN.steps[k][1], RUN.steps[k][2], RUN.steps[k][3]];
 }
 function holdBeforeSubmit(){
   if(!RUN) return;
@@ -136,13 +138,16 @@ function tick(){
     return;
   }
   var dt = Math.min(1, (now - RUN.last) / 1000) * S.speed; RUN.last = now; RUN.t += dt;
-  var moved = false;
+  var moved = false, told_ = false;
   while(RUN.i < RUN.steps.length - 1 && RUN.t >= RUN.steps[RUN.i + 1][0]){
     RUN.i++; moved = true;
+    if(cur()[3] && cur()[3].tell){ RUN.job.messages.push({who:'agent', text:cur()[3].tell, at:clock(), ts:NOW}); told_ = true; }
     if(cur()[3] && cur()[3].end){ RUN.t = cur()[0]; finish(cur()[3].end); refresh(); return; }
   }
   /* the posting has been read: the job gets its title and company */
   if(moved && !RUN.job.read && /^Read the posting/.test(cur()[1])){ read(RUN.job); refresh(); return; }
+  /* a new message redraws whatever shows it */
+  if(told_){ refresh(); return; }
   by('[data-live="time"]').forEach(function(e){ e.textContent = runTime(); });
   by('[data-live="cost"]').forEach(function(e){ e.textContent = runCost(); });
   if(!moved) return;

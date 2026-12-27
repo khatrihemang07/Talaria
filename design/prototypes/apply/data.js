@@ -184,7 +184,7 @@ function mailFrom(j, subject, line, later, min){
   var off = Math.max(0, j.day - (later || 0)), at = min == null ? j.min + 3 : min;
   if(off === 0) at = Math.min(at, NOW);
   return {id:j.id + '-' + slug(subject), from:j.company + ' Careers', address:'careers@' + slug(j.company).split('-')[0] + '.example.com', subject:subject, line:line,
-    at:off === 0 ? hhmm(at) : off === 1 ? 'Yesterday' : shortDate(off), body:['Hi Sam,', line, j.company + ' hiring team']};
+    ts:-off * 1440 + at, at:off === 0 ? hhmm(at) : off === 1 ? 'Yesterday' : shortDate(off), body:['Hi Sam,', line, j.company + ' hiring team']};
 }
 /* what a job heard back: its state, and its mails newest first */
 function heard_(j, t, line, sentence, later){
@@ -238,17 +238,30 @@ function sampleJobs(){
     attempt(t, {say:'Your profile has no expected salary, so I stopped to ask you', day:1, min:h('17:42'), sec:90, usd:0.19, result:'Stopped to ask you 1 question', tone:'wait', stop:'form3', done:1, how:{page:'question', fill:1, press:false}, last:'Asked: what salary do you expect?'}),
     attempt(t, {day:0, min:h('9:05'), sec:104, usd:0.22})];
   heard_(push(job({id:'applied', company:'Northwind', title:'UI Engineer', kind:'applied', day:1, min:h('15:20')})), 'interview', 'Interview Tue 29 Dec, 15:00', 'We would like to talk with you on Tue 29 Dec at 15:00.');
-  heard_(push(job({id:'asks', company:'Fabrikam', title:'Web Engineer', kind:'applied', day:0, min:h('8:40')})), 'asks', 'Take the HackerRank test by Wed 30 Dec', 'Please complete the HackerRank test by Wed 30 Dec.');
-  heard_(push(job({company:'Coho Winery', title:'Software Engineer', kind:'applied', day:2, min:h('10:15')})), 'asks', 'Answer their offer by Thu 31 Dec', 'We are glad to offer you the role, please reply by Thu 31 Dec.');
-  heard_(push(job({company:'Tailspin', title:'Mobile Engineer', kind:'applied', day:3, min:h('11:00')})), 'rejected', 'Rejected after 2 days: “We will not be moving forward”', 'We will not be moving forward with your application.', 2);
-  heard_(push(job({company:'Adatum', title:'UI Engineer', kind:'applied', day:1, min:h('12:10')})), 'received', 'Their mail: “Your application is with our team”', 'Your application is with our team.');
+  var ak = push(job({id:'asks', company:'Fabrikam', title:'Web Engineer', kind:'applied', day:0, min:h('8:40')}));
+  heard_(ak, 'asks', 'Take the HackerRank test by Wed 30 Dec', 'Please complete the HackerRank test by Wed 30 Dec.');
+  ak.messages = [
+    {who:'you', text:'What did you send?', at:'09:05', ts:h('9:05')},
+    {who:'agent', text:'Your product resume and 13 answers. You told them 18 lakh a year and 30 days notice.', at:'09:05', ts:h('9:05')},
+    {who:'you', text:'Is the test timed?', at:'09:50', ts:h('9:50'), aboutMail:true},
+    {who:'agent', text:'Their mail does not say. It only asks you to complete it by Wed 30 Dec.', at:'09:50', ts:h('9:50'), aboutMail:true}];
+  heard_(push(job({id:'offer', company:'Coho Winery', title:'Software Engineer', kind:'applied', day:2, min:h('10:15')})), 'asks', 'Answer their offer by Thu 31 Dec', 'We are glad to offer you the role, please reply by Thu 31 Dec.');
+  heard_(push(job({id:'rejected', company:'Tailspin', title:'Mobile Engineer', kind:'applied', day:3, min:h('11:00')})), 'rejected', 'Rejected after 2 days: “We will not be moving forward”', 'We will not be moving forward with your application.', 2);
+  heard_(push(job({id:'received', company:'Adatum', title:'UI Engineer', kind:'applied', day:1, min:h('12:10')})), 'received', 'Their mail: “Your application is with our team”', 'Your application is with our team.');
   /* a mail that could mean several jobs at one company */
   var mb = push(job({id:'maybe', company:'Graphic Design Institute', title:'Frontend Engineer', kind:'applied', day:0, min:h('8:10')}));
   heard_(push(job({company:'Graphic Design Institute', title:'Design Engineer', kind:'applied', day:6, min:h('14:00')})), 'rejected', 'Rejected after 3 days: “We will not be moving forward”', 'We will not be moving forward with your application.', 3);
   heard_(push(job({company:'Graphic Design Institute', title:'Web Developer', kind:'applied', day:5, min:h('11:00')})), 'received', 'Their mail: “We have your application”', 'We have your application.');
   mb.mails = [mailFrom(mb, 'We have your application', 'Thank you, we have your application.', 0, mb.min + 2)];
   mb.maybe = {mail:mailFrom(mb, 'About your application', 'After reading it, we have decided not to take your application further.', 0, h('10:05')),
-    why:'The mail names no job. Of your 3 applications there, only this one has had no answer.'};
+    why:'The mail names no job. Of your 3 applications there, only this one has had no answer.',
+    reply:{t:'rejected', line:'Rejected: “We will not take your application further”'}, line:'A mail from them is probably about this job'};
+  /* the same doubt, but this mail asks for something by a day */
+  var mc = push(job({id:'maybe2', company:'Southridge Video', title:'Backend Engineer', kind:'applied', day:4, min:h('14:20')}));
+  push(job({id:'other2', company:'Southridge Video', title:'Platform Engineer', kind:'applied', day:4, min:h('14:05')}));
+  mc.maybe = {mail:mailFrom(mc, 'Choose a time to talk', 'Please choose a time for a first call by Tue 29 Dec.', 4, h('9:40')),
+    why:'The mail names no job. It speaks of server work, and you sent 2 applications there on one day.',
+    reply:{t:'asks', line:'Choose a time for a call by Tue 29 Dec'}, line:'Probably for this job: choose a call time by Tue 29 Dec'};
   /* sent a month ago and nothing since */
   push(job({id:'silent', company:'Wide World Importers', title:'Product Engineer', kind:'applied', day:31, min:h('11:20')}));
   var cl = push(job({id:'closed', company:'Proseware', title:'Mobile Engineer', kind:'closed', day:0, min:h('9:31')}));
@@ -296,7 +309,6 @@ function sampleJobs(){
 }
 function sampleMails(){
   return [
-    {id:'m1', from:'Trey Research Careers', address:'careers@trey.example.com', subject:'Thank you for applying', at:'Yesterday', unread:true, body:['Hi Sam,','We have received your application for Data Engineer. Our team reads every application and will write within two weeks.','Trey Research hiring team']},
     {id:'m2', from:'Priya Nair', address:'priya@example.com', subject:'Saturday lunch', at:'09:15', unread:true, body:['Are you still on for Saturday? The place by the river has a table at one.','Priya']},
     {id:'m3', from:'Litware accounts', address:'no-reply@litware.example.com', subject:'Your verification code', at:'09:12', unread:false, body:['Your code is 482 913. It works for 20 minutes.']},
     {id:'m4', from:'Northwind Careers', address:'careers@northwind.example.com', subject:'We have your application', at:'22 Dec', unread:false, body:['Thank you for applying for UI Engineer.','Northwind']},
