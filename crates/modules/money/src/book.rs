@@ -81,6 +81,8 @@ pub(crate) struct Book {
     pub payees: HashMap<String, Payee>,
     /// What a payee is called outside: its key can hold account numbers.
     handles: HashMap<String, String>,
+    /// Keys that now belong to another payee, to that payee's.
+    pub joined: HashMap<String, String>,
     pub accounts: Vec<Account>,
     pub categories: Vec<MoneyCategory>,
     pub months: BTreeMap<i32, Sums>,
@@ -338,6 +340,7 @@ impl Book {
             at,
             payees: derived.payees,
             handles,
+            joined: derived.joined,
             accounts: accounts(data),
             categories: categories(data),
             months,

@@ -86,13 +86,13 @@ pub(crate) fn first_categories() -> Vec<Category> {
     use MoneyColour as C;
     use MoneyIcon as I;
     [
-        ("family", "Family", C::Pink, I::Heart, true),
+        ("family", "Family", C::Orange, I::Heart, true),
         ("home", "Home and bills", C::Blue, I::House, true),
         ("groceries", "Groceries", C::Green, I::Basket, true),
-        ("eating_out", "Eating out", C::Orange, I::Fork, true),
+        ("eating_out", "Eating out", C::Gold, I::Fork, true),
         ("travel", "Travel and transport", C::Teal, I::Train, true),
-        ("shopping", "Shopping", C::Violet, I::Bag, true),
-        ("friends", "Friends and others", C::Gold, I::People, true),
+        ("shopping", "Shopping", C::Pink, I::Bag, true),
+        ("friends", "Friends and others", C::Violet, I::People, true),
         ("loans", "Loans", C::Red, I::Bank, false),
         ("investments", "Investments", C::Indigo, I::Rising, false),
         ("other", "Other", C::Grey, I::Dots, true),

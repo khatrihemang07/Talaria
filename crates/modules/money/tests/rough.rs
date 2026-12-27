@@ -17,7 +17,7 @@ fn small(reference: &str) -> String {
     harbour(
         "2026-11-01",
         "2026-11-30",
-        &[("2026-11-03", "ZORBA TRADERS", -5, reference)],
+        &[("2026-11-03", "POS 412345/ZORBA TRADERS", -5, reference)],
     )
 }
 
@@ -172,7 +172,7 @@ fn five_thousand_transactions_are_quick() {
         .map(|n| format!("2026-{:02}-{:02}", 1 + n % 11, 1 + n % 28))
         .collect();
     let names: Vec<String> = (0..5000)
-        .map(|n| format!("ZORBA STORE {}", n % 300))
+        .map(|n| format!("POS 412345/ZORBA STORE {}", n % 300))
         .collect();
     let references: Vec<String> = (0..5000)
         .map(|n| format!("{}", 700_000_000_000_u64 + n))

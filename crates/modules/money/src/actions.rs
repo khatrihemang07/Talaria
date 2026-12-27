@@ -141,6 +141,12 @@ pub(crate) fn rename_payee(run: &Run, input: MoneyRenameInput) -> Result<Change,
             &format!("name:{key}"),
             (!name.is_empty()).then_some(name.as_str()),
         )?;
+        // Taken off, a name given under a key this payee has taken over must go as well.
+        if name.is_empty() {
+            for (old, _) in book.joined.iter().filter(|j| j.1 == key) {
+                changes.choice(&format!("name:{old}"), None)?;
+            }
+        }
         let now = if name.is_empty() {
             book.payees
                 .get(key)

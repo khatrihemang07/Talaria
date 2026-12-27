@@ -11,9 +11,24 @@ use serde_json::{Value, json};
 use talaria_core::ErrorCode;
 
 const NOVEMBER: [Line; 3] = [
-    ("2026-11-03", "ZORBA TRADERS", -450, "600000000001"),
-    ("2026-11-09", "QUILL PAPER CO", -1200, "600000000002"),
-    ("2026-11-28", "LUMEN SYSTEMS PAY", 90_000, "600000000003"),
+    (
+        "2026-11-03",
+        "POS 412345/ZORBA TRADERS",
+        -450,
+        "600000000001",
+    ),
+    (
+        "2026-11-09",
+        "POS 412345/QUILL PAPER CO",
+        -1200,
+        "600000000002",
+    ),
+    (
+        "2026-11-28",
+        "NEFT-AB00001-LUMEN SYSTEMS PAY",
+        90_000,
+        "600000000003",
+    ),
 ];
 
 fn november() -> String {
@@ -54,7 +69,12 @@ fn a_statement_of_a_known_account_counts_by_itself_and_activity_can_take_it_out(
         &harbour(
             "2026-10-01",
             "2026-10-31",
-            &[("2026-10-05", "ZORBA TRADERS", -100, "500000000001")],
+            &[(
+                "2026-10-05",
+                "POS 412345/ZORBA TRADERS",
+                -100,
+                "500000000001",
+            )],
         ),
     );
     w.add("nov.pdf", &november());
@@ -97,11 +117,16 @@ fn a_transaction_in_two_statements_counts_once_and_keeps_both_texts() {
             &[
                 (
                     "2026-11-09",
-                    "UPI/QUILL PAPER CO/LONGER TEXT",
+                    "POS 412345/QUILL PAPER CO/LONGER TEXT",
                     -1200,
                     "600000000002",
                 ),
-                ("2026-12-02", "ZORBA TRADERS", -450, "600000000009"),
+                (
+                    "2026-12-02",
+                    "POS 412345/ZORBA TRADERS",
+                    -450,
+                    "600000000009",
+                ),
             ],
         ),
     );
@@ -125,8 +150,8 @@ fn a_transaction_in_two_statements_counts_once_and_keeps_both_texts() {
 fn two_look_alikes_on_one_statement_stay_two() {
     let w = World::new();
     let twice: [Line; 2] = [
-        ("2026-11-03", "ZORBA TRADERS", -50, ""),
-        ("2026-11-03", "ZORBA TRADERS", -50, ""),
+        ("2026-11-03", "POS 412345/ZORBA TRADERS", -50, ""),
+        ("2026-11-03", "POS 412345/ZORBA TRADERS", -50, ""),
     ];
     w.first("a.pdf", &harbour("2026-11-01", "2026-11-15", &twice));
     assert_eq!(w.month("2026-11")["spent"], 10_000);
@@ -144,7 +169,12 @@ fn a_different_reference_is_a_different_payment_however_alike() {
         &harbour(
             "2026-11-01",
             "2026-11-15",
-            &[("2026-11-03", "ZORBA TRADERS", -50, "111111111111")],
+            &[(
+                "2026-11-03",
+                "POS 412345/ZORBA TRADERS",
+                -50,
+                "111111111111",
+            )],
         ),
     );
     w.add(
@@ -152,7 +182,12 @@ fn a_different_reference_is_a_different_payment_however_alike() {
         &harbour(
             "2026-11-01",
             "2026-11-20",
-            &[("2026-11-03", "ZORBA TRADERS", -50, "222222222222")],
+            &[(
+                "2026-11-03",
+                "POS 412345/ZORBA TRADERS",
+                -50,
+                "222222222222",
+            )],
         ),
     );
     assert_eq!(w.month("2026-11")["spent"], 10_000);
@@ -205,7 +240,7 @@ fn a_payment_apps_name_needs_the_same_amount_and_a_day_at_most() {
             ("2026-11-11", "Paid to Two Days Out", -1200, "600000000002"),
             (
                 "2026-11-27",
-                "Received from Day Before Ltd",
+                "Received from Day Before Depot",
                 90_000,
                 "600000000003",
             ),
@@ -216,7 +251,10 @@ fn a_payment_apps_name_needs_the_same_amount_and_a_day_at_most() {
         .iter()
         .map(|r| r["face"]["name"].as_str().unwrap().to_lowercase())
         .collect();
-    assert_eq!(names, ["day before ltd", "quill paper co", "zorba traders"]);
+    assert_eq!(
+        names,
+        ["day before depot", "quill paper co", "zorba traders"]
+    );
 }
 
 #[test]
@@ -255,7 +293,12 @@ fn a_locked_file_waits_for_its_password_and_may_keep_it() {
             harbour(
                 "2026-12-01",
                 "2026-12-05",
-                &[("2026-12-02", "ZORBA TRADERS", -10, "700000000001"),]
+                &[(
+                    "2026-12-02",
+                    "POS 412345/ZORBA TRADERS",
+                    -10,
+                    "700000000001"
+                ),]
             )
         ),
     );
@@ -302,7 +345,12 @@ fn figures_that_do_not_add_up_stop_it() {
         "7788",
         "2026-12-01",
         "2026-12-10",
-        &[("2026-12-02", "ZORBA TRADERS", -500, "800000000001")],
+        &[(
+            "2026-12-02",
+            "POS 412345/ZORBA TRADERS",
+            -500,
+            "800000000001",
+        )],
     );
     bad["summary"] = json!({"total_debit_paise": 62_000});
     bad["checks"] = json!([{"name": "summary_totals", "outcome": "failed"}]);
@@ -336,7 +384,7 @@ fn nothing_to_check_against_stops_it_too() {
         "7788",
         "2026-12-01",
         "2026-12-10",
-        &[("2026-12-02", "ZORBA TRADERS", -5, "")],
+        &[("2026-12-02", "POS 412345/ZORBA TRADERS", -5, "")],
     );
     plain["checks"] = json!([{"name": "balance_chain", "outcome": "skipped"}]);
     w.add("plain.csv", &answer(vec![plain]));
@@ -356,7 +404,7 @@ fn an_account_can_be_said_to_be_one_already_here() {
             "XXXX9911",
             "2026-12-01",
             "2026-12-10",
-            &[("2026-12-02", "ZORBA TRADERS", -5, "")],
+            &[("2026-12-02", "POS 412345/ZORBA TRADERS", -5, "")],
         )]),
     );
     let stop = w.stops()[0].clone();
@@ -384,7 +432,7 @@ fn accepting_an_account_moves_on_every_statement_waiting_for_it() {
         &harbour(
             "2026-12-01",
             "2026-12-10",
-            &[("2026-12-02", "ZORBA TRADERS", -5, "")],
+            &[("2026-12-02", "POS 412345/ZORBA TRADERS", -5, "")],
         ),
     );
     assert_eq!(w.stops().len(), 2);
@@ -524,7 +572,7 @@ fn a_file_that_names_no_bank_and_no_number_is_asked_about_each_time() {
         "",
         "2026-12-01",
         "2026-12-10",
-        &[("2026-12-02", "ZORBA TRADERS", -5, "")],
+        &[("2026-12-02", "POS 412345/ZORBA TRADERS", -5, "")],
     );
     bare["account"] = json!({"issuer": null, "kind": null, "mask": null});
     w.add("export.csv", &answer(vec![bare]));

@@ -26,11 +26,11 @@ fn half_a_year() -> World {
         let reference = |k: usize| format!("9000000{n}{k:04}");
         let (r1, r2, r3) = (reference(1), reference(2), reference(3));
         let mut lines: Vec<Line> = vec![
-            (&rent, "ZORBA LANDLORD", -20_000, &r1),
-            (&shop, "QUILL GROCERS", -2_000, &r2),
+            (&rent, "POS 412345/ZORBA LANDLORD", -20_000, &r1),
+            (&shop, "POS 412345/QUILL GROCERS", -2_000, &r2),
         ];
         if n == 5 {
-            lines.push((&extra, "BRIGHT GADGETS", -15_000, &r3));
+            lines.push((&extra, "POS 412345/BRIGHT GADGETS", -15_000, &r3));
         }
         let content = harbour(&first, &last, &lines);
         if n == 0 {
@@ -100,7 +100,7 @@ fn a_month_is_open_once_every_savings_account_reaches_its_end() {
         &harbour(
             "2026-11-01",
             "2026-11-30",
-            &[("2026-11-03", "ZORBA TRADERS", -5, "")],
+            &[("2026-11-03", "POS 412345/ZORBA TRADERS", -5, "")],
         ),
     );
     w.first(
@@ -126,7 +126,7 @@ fn a_month_is_open_once_every_savings_account_reaches_its_end() {
             "XXXX2041",
             "2026-11-01",
             "2026-11-18",
-            &[("2026-11-05", "ZORBA TRADERS", -5, "")],
+            &[("2026-11-05", "POS 412345/ZORBA TRADERS", -5, "")],
         )]),
     );
     let month = w.month("2026-11");
@@ -149,7 +149,7 @@ fn an_account_long_silent_holds_no_month_up() {
             "XXXX2041",
             "2026-07-01",
             "2026-07-31",
-            &[("2026-07-05", "ZORBA TRADERS", -5, "")],
+            &[("2026-07-05", "POS 412345/ZORBA TRADERS", -5, "")],
         )]),
     );
     w.first(
@@ -157,7 +157,7 @@ fn an_account_long_silent_holds_no_month_up() {
         &harbour(
             "2026-07-01",
             "2026-11-30",
-            &[("2026-11-03", "ZORBA TRADERS", -5, "")],
+            &[("2026-11-03", "POS 412345/ZORBA TRADERS", -5, "")],
         ),
     );
     assert_eq!(w.month("2026-07")["state"], "open");
@@ -187,11 +187,11 @@ fn the_list_is_filtered_searched_and_paged_by_whole_days() {
     // Sixty rows a day: a page takes two whole days.
     for date in &dates {
         for _ in 0..60 {
-            lines.push((date, "ZORBA TRADERS", -10, ""));
+            lines.push((date, "POS 412345/ZORBA TRADERS", -10, ""));
         }
     }
-    lines.push(("2026-11-01", "QUILL PAPER CO", -1_499, ""));
-    lines.push(("2026-11-01", "LUMEN SYSTEMS PAY", 5_000, ""));
+    lines.push(("2026-11-01", "POS 412345/QUILL PAPER CO", -1_499, ""));
+    lines.push(("2026-11-01", "NEFT-AB00001-LUMEN SYSTEMS PAY", 5_000, ""));
     w.first("nov.pdf", &harbour("2026-11-01", "2026-11-30", &lines));
 
     let page = w.list(json!({}));
@@ -267,8 +267,8 @@ fn small_payments_are_marked() {
             "2026-11-01",
             "2026-11-30",
             &[
-                ("2026-11-03", "ZORBA TRADERS", -200, ""),
-                ("2026-11-04", "QUILL PAPER CO", -201, ""),
+                ("2026-11-03", "POS 412345/ZORBA TRADERS", -200, ""),
+                ("2026-11-04", "POS 412345/QUILL PAPER CO", -201, ""),
             ],
         ),
     );
@@ -356,17 +356,17 @@ fn what_comes_on_any_day_or_often_is_not_monthly() {
             "2026-09-01",
             "2026-11-30",
             &[
-                ("2026-09-02", "ANY DAY TRADERS", -500, "1"),
-                ("2026-10-14", "ANY DAY TRADERS", -500, "2"),
-                ("2026-11-27", "ANY DAY TRADERS", -500, "3"),
-                ("2026-09-05", "OFTEN STORES", -10, "4"),
-                ("2026-09-06", "OFTEN STORES", -10, "5"),
-                ("2026-09-07", "OFTEN STORES", -10, "6"),
-                ("2026-10-05", "OFTEN STORES", -10, "7"),
-                ("2026-11-05", "OFTEN STORES", -10, "8"),
-                ("2026-09-30", "MONTH END RENT CO", -900, "9"),
-                ("2026-10-31", "MONTH END RENT CO", -900, "10"),
-                ("2026-11-29", "MONTH END RENT CO", -900, "11"),
+                ("2026-09-02", "POS 412345/ANY DAY TRADERS", -500, "1"),
+                ("2026-10-14", "POS 412345/ANY DAY TRADERS", -500, "2"),
+                ("2026-11-27", "POS 412345/ANY DAY TRADERS", -500, "3"),
+                ("2026-09-05", "POS 412345/OFTEN STORES", -10, "4"),
+                ("2026-09-06", "POS 412345/OFTEN STORES", -10, "5"),
+                ("2026-09-07", "POS 412345/OFTEN STORES", -10, "6"),
+                ("2026-10-05", "POS 412345/OFTEN STORES", -10, "7"),
+                ("2026-11-05", "POS 412345/OFTEN STORES", -10, "8"),
+                ("2026-09-30", "POS 412345/MONTH END RENT CO", -900, "9"),
+                ("2026-10-31", "POS 412345/MONTH END RENT CO", -900, "10"),
+                ("2026-11-29", "POS 412345/MONTH END RENT CO", -900, "11"),
             ],
         ),
     );
@@ -383,7 +383,7 @@ fn a_loan_account_counts_nowhere() {
         &harbour(
             "2026-11-01",
             "2026-11-30",
-            &[("2026-11-05", "EMI TO LENDER", -4000, "1")],
+            &[("2026-11-05", "ACH D- EMI TO LENDER", -4000, "1")],
         ),
     );
     w.first(
@@ -401,12 +401,66 @@ fn a_loan_account_counts_nowhere() {
         )]),
     );
     let month = w.month("2026-11");
+    assert_eq!((&month["spent"], &month["moneyIn"]), (&json!(0), &json!(0)));
+    assert_eq!(month["beside"][0]["category"], "loans");
     assert_eq!(
-        (&month["spent"], &month["moneyIn"]),
-        (&json!(400_000), &json!(0))
+        month["beside"][0]["amount"], 400_000,
+        "what left the bank for the loan"
     );
     assert_eq!(w.row("Northway Loan")["way"], "loan");
     assert_eq!(w.row("Northway Loan")["category"], Value::Null);
     let one = w.query("transaction", json!({"id": w.row("LENDER")["id"]}));
     assert_eq!(one["account"], "Harbour Bank, ending 7788");
+}
+
+#[test]
+fn a_month_says_how_many_monthly_payments_were_seen() {
+    let w = half_a_year();
+    let month = w.month("2026-11");
+    assert_eq!(
+        (&month["monthlySeen"], &month["monthlyOf"]),
+        (&json!(2), &json!(2))
+    );
+    // December has nothing yet: both are still to come.
+    w.add(
+        "dec.pdf",
+        &harbour(
+            "2026-12-01",
+            "2026-12-10",
+            &[("2026-12-03", "POS 412345/ZORBA LANDLORD", -20_000, "1")],
+        ),
+    );
+    let month = w.month("2026-12");
+    assert_eq!(
+        (&month["monthlySeen"], &month["monthlyOf"]),
+        (&json!(1), &json!(2))
+    );
+}
+
+#[test]
+fn the_categories_are_marked_as_designed_and_in_order() {
+    let w = World::new();
+    let categories = w.overview()["categories"].clone();
+    let said: Vec<String> = categories
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| format!("{} {} {}", c["id"], c["colour"], c["icon"]).replace('"', ""))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "family orange heart",
+            "home blue house",
+            "groceries green basket",
+            "eating_out gold fork",
+            "travel teal train",
+            "shopping pink bag",
+            "friends violet people",
+            "loans red bank",
+            "investments indigo rising",
+            "other grey dots",
+            "unsorted grey question",
+        ]
+    );
 }
