@@ -177,7 +177,7 @@ fn stopped(job: &Job, stop: ApplyStop, lines: &Lines) -> String {
         },
         // The rule about a place is in our own words, the others in the posting's.
         S::NotEligible => match &job.rule {
-            Some(rule) if rule.starts_with("The job is in ") => rule.clone(),
+            Some(rule) if job.rule_ours => rule.clone(),
             Some(rule) => quoted(rule),
             None => stock(),
         },

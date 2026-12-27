@@ -154,9 +154,18 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
-        let Ok(Some(job)) = job(db, id) else {
+        let Ok(Some(mut job)) = job(db, id) else {
             continue;
         };
+        // Version 1 kept no more than the words of its own sentence about a place.
+        if job
+            .rule
+            .as_deref()
+            .is_some_and(|r| r.starts_with("The job is in "))
+        {
+            job.rule_ours = true;
+            save(db, &job)?;
+        }
         for text in &job.told {
             let message = Event::Message {
                 you: true,
@@ -281,6 +290,9 @@ pub(crate) struct Job {
     pub unmade: Option<String>,
     #[serde(default)]
     pub rule: Option<String>,
+    /// The rule is in our own words, so it is not quoted.
+    #[serde(default)]
+    pub rule_ours: bool,
     #[serde(default)]
     pub confirmation: Option<String>,
     /// Whether the posting was read.

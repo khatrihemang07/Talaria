@@ -193,6 +193,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         company_set: false,
         reached: Vec::new(),
         same_as: None,
+        rule_ours: false,
         twice: false,
         pay: None,
         experience: None,
@@ -666,17 +667,23 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
 
 /// Puts back the places of those that still wait.
 fn undo_order(run: &Run, was: &[(i64, i64)]) -> Result<Change, AppError> {
-    run.with(|db, _| {
+    let restored = run.with(|db, _| {
+        let mut restored = false;
         for &(id, order) in was {
             if let Some(mut job) = store::job(db, id)?
+                && !job.removed
                 && matches!(job.state, ApplyState::Ready | ApplyState::Queued)
             {
                 job.order = order;
                 store::save(db, &job)?;
+                restored = true;
             }
         }
-        Ok(())
+        Ok(restored)
     })?;
+    if !restored {
+        return Err(late());
+    }
     Ok(change("Undone.", "Undone", "Reordered"))
 }
 

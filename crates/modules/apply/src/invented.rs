@@ -1125,6 +1125,7 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         company_set: false,
         reached: Vec::new(),
         same_as: None,
+        rule_ours: false,
         twice: false,
         pay: None,
         experience: None,

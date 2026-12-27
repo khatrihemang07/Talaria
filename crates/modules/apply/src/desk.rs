@@ -755,6 +755,7 @@ impl Ending<'_> {
                     not_yet("The user wants to apply anyway. Go on.")
                 } else if quoted {
                     self.job.rule = Some(why.trim().into());
+                    self.job.rule_ours = false;
                     self.stop(kind)
                 } else {
                     not_yet("Quote, word for word, the sentence on the page that rules it out.")

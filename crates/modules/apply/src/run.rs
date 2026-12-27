@@ -384,7 +384,18 @@ pub(crate) fn stuck(
 }
 
 /// Why a posting is not for the user, if it is not.
-pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
+/// Why a posting is not for the user: a sentence, and whether it is our own rather than the
+/// posting's.
+pub(crate) struct Rule {
+    pub said: String,
+    pub ours: bool,
+}
+
+pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<Rule> {
+    let quoted_as = |said: &String| Rule {
+        said: said.clone(),
+        ours: false,
+    };
     let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
     let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
@@ -392,16 +403,16 @@ pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -
         && *years > max
         && quoted(sentence)
     {
-        return Some(sentence.clone());
+        return Some(quoted_as(sentence));
     }
     if let (Some(year), Some((years, sentence))) = (limits.graduation_year, &posting.graduation)
         && !years.is_empty()
         && !years.contains(&year)
         && quoted(sentence)
     {
-        return Some(sentence.clone());
+        return Some(quoted_as(sentence));
     }
-    elsewhere(posting, limits)
+    elsewhere(posting, limits).map(|said| Rule { said, ours: true })
 }
 
 /// One name for a country that goes by several.
@@ -542,7 +553,8 @@ fn read_posting(
     if !job.anyway
         && let Some(rule) = ruled_out(posting, &store::profile(db)?.limits)
     {
-        job.rule = Some(rule);
+        job.rule = Some(rule.said);
+        job.rule_ours = rule.ours;
         stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
         return Ok(false);
     }

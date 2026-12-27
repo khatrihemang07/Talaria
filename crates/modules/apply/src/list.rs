@@ -176,6 +176,8 @@ fn value(column: ApplyColumn, row: &ApplyRow) -> String {
     use ApplyColumn as C;
     match column {
         C::Job => row.company.clone(),
+        // Ready because the user stopped it is told from one not started.
+        C::State if row.again => "stopped_by_you".into(),
         C::State => row.stop.map_or_else(|| name(row.state), name),
         C::Place => row.place.clone(),
         C::Pay => row.pay.clone().unwrap_or_default(),
@@ -400,7 +402,8 @@ fn week(input: &ApplyListInput, today: i64, items: &[Item]) -> ApplyWeek {
     let from = monday(input.week.as_deref().and_then(days).unwrap_or(today));
     let dates: Vec<String> = (from..from + 7).map(date).collect();
     let mut counts: HashMap<&str, u32> = HashMap::new();
-    let (mut earlier, mut later) = (false, false);
+    // From a week that is over, one can always go forward again.
+    let (mut earlier, mut later) = (false, from < monday(today));
     for item in items.iter().filter(|i| matches(input, &i.row, None)) {
         let on = counts_on(&item.row, input.stage);
         *counts.entry(on).or_insert(0) += 1;

@@ -164,6 +164,7 @@ impl Reach for Fake {
         self.cleaned.lock().unwrap().push(brief.description.clone());
         Ok(Some(Posting {
             reading: Some(reading),
+            usd: Some(0.02),
             ..Posting::default()
         }))
     }
