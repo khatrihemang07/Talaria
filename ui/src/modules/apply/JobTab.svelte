@@ -57,7 +57,7 @@
     {#if job.fit.length}
       <section class="psec" aria-label="How you fit">
         <h2>How you fit</h2>
-        <p class="sub">{met('met')} met, {met('partly')} partly, {met('missing')} missing. For your information: this never stops a job.</p>
+        <p class="sub">{met('met')} met, {met('partly')} partly, {met('missing')} missing. Only your limits stop a job, never this.</p>
         <ul class="fit">
           {#each job.fit as f, i (i)}
             <li class={f.how}><Icon name={HOW[f.how][0]} /><span><b>{HOW[f.how][1]}:</b>{' '}{f.need}{#if f.why}<small>{f.why}</small>{/if}</span></li>
