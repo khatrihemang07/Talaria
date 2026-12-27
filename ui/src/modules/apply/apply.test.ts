@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
+import { notedValue, quoted, repeats } from './words';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 
@@ -547,7 +548,7 @@ describe('the full page', () => {
     expect(screen.getByText('Usual answer')).toBeTruthy();
     expect(screen.getByText('Ticked')).toBeTruthy();
     expect(screen.getByText('Chose India')).toBeTruthy();
-    await app.user.click(screen.getByRole('button', { name: 'About you' }));
+    await app.user.click(screen.getByRole('button', { name: /About you$/ }));
     expect(screen.getByText('Sam Quill', { selector: '.answers .sel' })).toBeTruthy();
   });
 
@@ -1495,5 +1496,32 @@ describe('Home', () => {
     expect(screen.getByRole('complementary', { name: 'Figures' }).textContent).toContain(
       '1 applied this week',
     );
+  });
+});
+
+describe('What a real posting says', () => {
+  it('gives a sentence only where it adds something, and only once', () => {
+    const fact = (name: string, value: string, quote: string | null) => ({ name, value, quote });
+    const line = 'Pune, India. Reposted 20 hours ago. Over 100 people applied';
+    expect(
+      quoted([
+        fact('office', 'On site', 'On-site'),
+        fact('place', 'Pune, India', line),
+        fact('applicants', 'Over 100', line),
+        fact('experience', '3 years', 'You have 3 years of experience.'),
+      ]).map((f) => f.quote),
+    ).toEqual([null, line, null, 'You have 3 years of experience.']);
+  });
+
+  it('reads its own data as a person would write it', () => {
+    expect(notedValue('2026-10-15')).toBe('15 October 2026');
+    expect(notedValue('full time')).toBe('Full time');
+  });
+
+  it('knows a rule that the line above has quoted', () => {
+    expect(repeats('4+ years of experience.', '“4+ years of experience”, your limit is 3')).toBe(
+      true,
+    );
+    expect(repeats('Only for 2026 graduates.', '“4+ years of experience”')).toBe(false);
   });
 });

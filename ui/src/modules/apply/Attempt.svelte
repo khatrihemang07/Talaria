@@ -41,7 +41,7 @@
         {#each attempt.pages as p (p.number)}
           <button type="button" class="pg" aria-pressed={p.number === page?.number} onclick={() => (chosen = p.number)}>
             <Thumb {id} page={p} {host} />
-            <span>{p.title || p.site}</span>
+            <span class="cap" title={p.title || p.site}>{p.number}. {p.title || p.site}</span>
           </button>
         {/each}
       </div>

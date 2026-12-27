@@ -1429,6 +1429,14 @@ body.is-phone .pages2 {
   text-align: center;
   overflow-wrap: anywhere;
 }
+/* A page's own title can be as long as a posting's: two lines tell pages apart. */
+.pg .cap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 .pg[aria-pressed="true"] {
   background: var(--sel);
   box-shadow: inset 0 0 0 2px var(--accent);
