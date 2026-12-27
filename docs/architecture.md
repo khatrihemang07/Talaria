@@ -104,7 +104,7 @@ Every error crossing the API is `{ code, message, details? }`. `message` is writ
 
 ## Interface
 
-`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content only. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
+`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content, and may instead draw a screen, a full page for one item and a bar of its own, as Auto Apply does with its table, job page and live bar. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
 
 ## Settings
 

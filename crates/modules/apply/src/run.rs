@@ -5,6 +5,7 @@
 //! write nothing afterwards: what it leaves behind is recovered at the next start, exactly as after
 //! a crash.
 
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -25,6 +26,7 @@ use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
+use crate::theirs;
 use crate::tidy;
 use crate::types::{ApplyMissing, ApplyState, ApplyStop};
 
@@ -51,6 +53,9 @@ pub(crate) struct Memory {
     pub resume_ready: Option<bool>,
     /// The attempt under way.
     pub live: Live,
+    /// The readings of an employer's version under way, by the job and the attempt that asked:
+    /// one may outlast its attempt, and the job's last click waits for it.
+    pub readings: HashSet<(i64, u32)>,
     /// The way to stop the cleaning of an old job's text, while one is cleaned.
     pub cleaning: Option<Halt>,
     /// No more old jobs are cleaned until Talaria starts again.
@@ -165,6 +170,7 @@ pub(crate) fn stop(
     job.why = String::new();
     job.again = false;
     job.by_user = false;
+    job.same_as = None;
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
@@ -378,7 +384,18 @@ pub(crate) fn stuck(
 }
 
 /// Why a posting is not for the user, if it is not.
-fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
+/// Why a posting is not for the user: a sentence, and whether it is our own rather than the
+/// posting's.
+pub(crate) struct Rule {
+    pub said: String,
+    pub ours: bool,
+}
+
+pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<Rule> {
+    let quoted_as = |said: &String| Rule {
+        said: said.clone(),
+        ours: false,
+    };
     let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
     let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
@@ -386,16 +403,16 @@ fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<St
         && *years > max
         && quoted(sentence)
     {
-        return Some(sentence.clone());
+        return Some(quoted_as(sentence));
     }
     if let (Some(year), Some((years, sentence))) = (limits.graduation_year, &posting.graduation)
         && !years.is_empty()
         && !years.contains(&year)
         && quoted(sentence)
     {
-        return Some(sentence.clone());
+        return Some(quoted_as(sentence));
     }
-    elsewhere(posting, limits)
+    elsewhere(posting, limits).map(|said| Rule { said, ours: true })
 }
 
 /// One name for a country that goes by several.
@@ -499,18 +516,30 @@ fn read_posting(
             },
         )
     };
+    let sent = |j: &Job| j.applied.is_some() || j.sum.click.is_some();
     let twin = store::all_jobs(db)?.into_iter().find(|j| {
-        let sent = j.applied.is_some();
-        j.id != job.id && (sent || !j.removed && j.id < job.id && j.read) && id(j, &j.company_key())
+        j.id != job.id
+            && !job.twice
+            && (sent(j) || !j.removed && j.id < job.id && j.read)
+            && id(j, &j.company_key())
     });
     if let Some(twin) = twin {
-        let kind = if twin.applied.is_some() {
+        let kind = if sent(&twin) {
             ApplyStop::AlreadyApplied
         } else {
             ApplyStop::NotApplying
         };
         stopped_by_itself(db, memory, job, kind, now)?;
-        job.why = format!("The same posting as {}", twin.about());
+        job.same_as = Some(twin.key());
+        job.why = if sent(&twin) {
+            format!(
+                "The same posting as {}. {}",
+                twin.about(),
+                theirs::MAYBE_TWICE
+            )
+        } else {
+            format!("The same posting as {}", twin.about())
+        };
         store::save(db, job)?;
         return Ok(false);
     }
@@ -524,7 +553,8 @@ fn read_posting(
     if !job.anyway
         && let Some(rule) = ruled_out(posting, &store::profile(db)?.limits)
     {
-        job.rule = Some(rule);
+        job.rule = Some(rule.said);
+        job.rule_ours = rule.ours;
         stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
         return Ok(false);
     }
@@ -895,7 +925,17 @@ impl Run {
                     store::save(db, job)?;
                     return Ok(false);
                 }
-                Asked::Given(made) => job.made = Some(*made),
+                Asked::Given(made) => {
+                    // The posting was judged before there was a resume that stretches anything.
+                    if let Some(mut kept) = reading::kept(db, job.id)?
+                        && let Some(read) = &mut kept.reading
+                    {
+                        read.cap(&made.stretched);
+                        read.mark(job);
+                        reading::keep(db, job.id, &kept)?;
+                    }
+                    job.made = Some(*made);
+                }
                 Asked::Failed(why) => {
                     if store::profile(db)?.resumes.is_empty() {
                         stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;

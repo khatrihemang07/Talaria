@@ -15,7 +15,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
 | From Resume | A PDF for a job, its text and its stretched skills, only once "Use resumes from Resume" is on. Resume is given the job's company, title and posting. See below |
-| Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection. Reading a posting sends the profile's lines without name, contact, birth date, pay and other sensitive ones |
+| Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection. Reading a posting sends the profile's lines without name, contact, birth date, pay and other sensitive ones, and the text of the resume the job would go with, which the form-filling session is sent too |
 | Waiting items | One for all open questions together, and one for each job that waits for something else |
 | Home | Jobs applied to this week |
 | Tells the user | Home, and one notification on the Mac when nothing more can run and something waits |
@@ -24,16 +24,22 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 ## One job
 
 1. **Added.** Links are found in any text, and added to start at once or to wait in Ready. Nothing is read then: only the very same address counts as already here. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`; a job the user approved, answered or retried, or that has had an attempt, is left out of that. Two links that differ only by a route in the fragment (`#/`, `#!`) are two postings.
-2. **Read.** Talaria opens the posting, opens what its main part folds away ("see more"; never anything that applies, signs in or leads elsewhere), and takes the page without menus, lists of links and other jobs, with the page's `JobPosting` data when it has some. AI without tools notes title, company, place, its country (only when the text or a well-known city says it), years, graduation years and whether it is closed, the posting in sections, its facts (pay, place, dates and the like), what to watch for and how the profile meets what it asks. A sentence it quotes must be on the page, or the rule, fact or warning is dropped; a fact the page's data states needs none. Code compares them with the limits. A place rules a job out only when its country is known and neither the city nor the country is wanted, and never a remote job when remote is wanted. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
+2. **Read.** Talaria opens the posting, opens what its main part folds away ("see more"; never anything that applies, signs in or leads elsewhere), and takes the page without menus, lists of links and other jobs, with the page's `JobPosting` data when it has some. AI without tools notes title, company, place, its country (only when the text or a well-known city says it), years, graduation years and whether it is closed, the posting in sections, its facts (pay, place, dates and the like), what to watch for and how the profile meets what it asks. A sentence it quotes must be on the page, or the rule, fact or warning is dropped; a fact the page's data states needs none. The fit is judged from the profile and the resume: a stretched skill is met in part at most, and "missing" only means neither says so. Code compares them with the limits. A place rules a job out only when its country is known and neither the city nor the country is wanted, and never a remote job when remote is wanted. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
 3. **Filled.** A job that passes the limits gets its resume (below), and then one Claude session uses only `talaria-apply`.
 4. **Sent, or stopped.**
+
+### The same application twice
+
+Every page an attempt gets to is kept for the job when its address can say which posting it is: a sign-in page, a short link or a page every job there shares never does. A job is compared, on its link and on every such address, with each other job that was sent, may have been (a last click was made) or waits for review: the same address and role, or the same company and job number. This runs on every page it gets to and once more before every last click, and stops the job naming the other one. "Apply anyway" still sends it, saying it may be the second application.
+
+Undo gives no approval back, and a change of options is not undone once an attempt has begun since.
 
 ### The company's own page
 
 When an attempt first gets from another site to the employer's page (no job board, form service or Google):
 
-- A job that is then the same as one sent or waiting for review stops before anything is filled, naming it: by address and title, or by company and job number.
-- A page that describes the job (80 words or more) is read the same way, once, beside the session, which does not wait for it. It leads: its sections and words, its facts first, and where it differs from what was read first is said in plain words. The first version is kept. The session is given the version it started with.
+- A page that describes the job (80 words or more) is read the same way, once, beside the session, which does not wait for it. It leads: its sections and words, its facts first, and where it differs from what was read first is said in plain words. The first version is kept. The session is given the version it started with. Folded parts are opened as the page is got to, never on one the session is already at work on.
+- It decides the limits too, by the same checks and quoted sentence: a job that breaks one stops as `not_eligible` before it is sent, unless the user said to apply anyway. A last click waits for this reading, also when the attempt that asked for it is over. It counts as asked only once it was kept or AI failed at it; one let go by stopping the job is asked for again.
 - The company's name follows that reading, unless the user set it.
 
 Jobs of earlier versions have their stored text read into sections once, one at a time, when nothing runs; no page is opened. A job that fails twice is left as it is.

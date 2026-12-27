@@ -5,12 +5,14 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::AppError;
 
 use super::commands::Work;
 use super::ego::Ego;
+use crate::codes::{Head, Mail, Mails};
 use crate::reach::{Brief, Claim, Desk, Doing, Gate, Halt, Login, Proposed, Ruling, Seen};
 
 #[derive(Default)]
@@ -56,6 +58,9 @@ impl Desk for Noted {
         self.say(format!("step {text}"));
     }
     fn doing(&self, what: Doing) {
+        if what.picture.is_some() {
+            self.say("pictured");
+        }
         if !what.text.is_empty() {
             let given: Vec<String> = what
                 .given
@@ -493,4 +498,82 @@ fn nothing_typed_on_a_sign_in_page_is_told() {
         r#"[{"ref": 1, "act": "fill", "value": "sam@example.com"}]"#,
     );
     assert_eq!(done(&stand), ["Filled Email []"]);
+}
+
+/// One mail with a code in it.
+struct Code;
+
+impl Mails for Code {
+    fn allowed(&self) -> bool {
+        true
+    }
+    fn recent(&self, _: i64, _: Duration, _: &Halt) -> Result<Vec<Head>, AppError> {
+        Ok(vec![head()])
+    }
+    fn read(&self, _: i64, _: &str, _: Duration, _: &Halt) -> Result<Option<Mail>, AppError> {
+        Ok(Some(Mail {
+            head: head(),
+            text: "Your sign-in code is 5820.".into(),
+            links: Vec::new(),
+        }))
+    }
+}
+
+fn head() -> Head {
+    Head {
+        id: "m1".into(),
+        sender: "no-reply@example.com".into(),
+        subject: "Your code".into(),
+        at: 0,
+    }
+}
+
+/// A stand-in that also writes the small picture a round asks for.
+fn pictured(look: Value) -> Stand {
+    let stand = Stand::new(look.clone(), look);
+    let at = |name: &str| stand.folder.path().join(name);
+    let script = format!(
+        "#!/bin/sh\ncfg=$(cat)\npath=$(printf '%s' \"$cfg\" | head -1 | sed -n 's/.*\"glance\":\"\\([^\"]*\\)\".*/\\1/p')\n[ -n \"$path\" ] && printf PICTURE > \"$path\"\ncat '{}'\n",
+        at("look").display()
+    );
+    fs::write(at("ego"), script).unwrap();
+    stand
+}
+
+#[test]
+fn a_code_from_a_mail_is_in_no_picture_also_one_box_to_a_character() {
+    let boxes = "root\n  textbox \"Code 1\" [ref=1]\n  textbox \"Code 2\" [ref=2]\n  textbox \"Code 3\" [ref=3]\n  textbox \"Code 4\" [ref=4]";
+    for actions in [
+        r#"[{"ref": 1, "act": "fill", "value": "5"}, {"ref": 2, "act": "fill", "value": "8"}, {"ref": 3, "act": "fill", "value": "2"}, {"ref": 4, "act": "fill", "value": "0"}]"#,
+        r#"[{"ref": 1, "act": "fill", "value": "5820"}]"#,
+    ] {
+        let mut stand = pictured(page("https://a.example/", boxes));
+        stand.work.mails = Arc::new(Code);
+        stand.say(&["page"], "");
+        let (ok, text) = stand.say(&["mail", "m1"], "");
+        assert!(ok, "{text}");
+        let before = stand
+            .desk
+            .said()
+            .iter()
+            .filter(|s| *s == "pictured")
+            .count();
+        let (ok, text) = stand.say(&["do"], actions);
+        assert!(ok, "{text}");
+        let after = stand
+            .desk
+            .said()
+            .iter()
+            .filter(|s| *s == "pictured")
+            .count();
+        assert_eq!(after, before, "{actions}: a picture of the code was kept");
+    }
+}
+
+#[test]
+fn a_stand_in_picture_is_kept_when_there_is_no_code() {
+    let mut stand = pictured(page("https://a.example/", FORM));
+    stand.say(&["page"], "");
+    stand.say(&["do"], r#"[{"ref": 1, "act": "fill", "value": "Sam"}]"#);
+    assert!(stand.desk.said().contains(&"pictured".to_string()));
 }

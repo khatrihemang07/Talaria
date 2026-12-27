@@ -46,7 +46,8 @@
 
   let paper = $state<HTMLElement>();
   let paperHeight = $state(0);
-  let large = $state(false);
+  const large = $derived(host.draft(OPEN) === `large:${page.id}`);
+  const enlarge = (on: boolean) => host.setDraft(OPEN, on ? `large:${page.id}` : undefined);
 
   /** A finger between lines, or just off one, means the nearest. */
   function nearest(event: MouseEvent) {
@@ -96,19 +97,23 @@
 </script>
 
 <div class="r-sheet" bind:this={root} tabindex="-1" style="--paper-height:{paperHeight}px">
+  {#if phone && large}
+    <button type="button" class="btn r-unzoom" aria-label="Close the large page" onclick={() => enlarge(false)}>Close</button>
+  {/if}
   <div class="r-pan" data-pan={large || undefined}>
     <!-- The keyboard has the line buttons; this is a finger's way between them. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="r-paper" class:large style="aspect-ratio:{width} / {height}" bind:this={paper} bind:clientHeight={paperHeight} onclick={nearest}>
       <img {src} alt="{pageTitle(page)}, one page" draggable="false" />
       {#if phone}
-        <button type="button" class="r-zoom" aria-pressed={large} aria-label={large ? 'Show the whole page' : 'Show the page larger'} onclick={() => (large = !large)}></button>
+        <button type="button" class="r-zoom" aria-pressed={large} aria-label={large ? 'Show the whole page' : 'Show the page larger'} onclick={() => enlarge(!large)}></button>
         {#if box}<span class="r-hit open" style={place(box)} aria-hidden="true"></span>{/if}
       {:else}
         {#each boxes as b (b.line)}
           <button
             type="button"
             class="r-hit"
+            data-opener
             class:open={open === b.line}
             style={place(b)}
             data-line={b.line}
@@ -126,7 +131,7 @@
       <ul class="r-spares" aria-label="Lines on the page">
         {#each boxes as b (b.line)}
           <li>
-            <button type="button" data-line={b.line} onclick={() => show(b.line)}>
+            <button type="button" data-opener data-line={b.line} onclick={() => show(b.line)}>
               <span><Rich text={lines.get(b.line)!.text} /><small>{lines.get(b.line)!.under}</small></span>
               <Icon name="chevron" />
             </button>

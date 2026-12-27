@@ -104,7 +104,7 @@ fn ask_about(
     (job, first): (&str, &str),
     halt: &Halt,
 ) -> Result<Posting, AppError> {
-    let prompt = read::prompt(source, &brief.profile, job, first);
+    let prompt = read::prompt(source, &brief.profile, &brief.resume_text, job, first);
     let mut request = AiRequest::new(AiAccess::Answer, "read", read::INSTRUCTIONS, prompt);
     request.job = Some(brief.job.clone());
     request.attempt = brief.attempt;
@@ -121,6 +121,9 @@ fn ask_about(
             AppError::validation("AI's reading of the posting could not be understood.")
         })?;
     let mut posting = read::posting(read, source);
+    if let Some(reading) = &mut posting.reading {
+        reading.cap(&brief.stretched);
+    }
     posting.usd = usd;
     Ok(posting)
 }
@@ -140,10 +143,11 @@ fn beside(
             let job = format!("{} at {}", brief.title, brief.company);
             let first = &brief.description;
             // Without it the first version stands: nothing to tell anyone.
-            if let Ok(posting) = ask_about(&ctx, &brief, &source, (&job, first), &halt)
-                && !halt.halted()
-            {
-                desk.version(posting);
+            match ask_about(&ctx, &brief, &source, (&job, first), &halt) {
+                // Stopped by the user: nothing was learnt, and it may be asked for again.
+                _ if halt.halted() => desk.no_version(),
+                Ok(posting) => desk.version(posting),
+                Err(_) => desk.version_failed(),
             }
         });
     })

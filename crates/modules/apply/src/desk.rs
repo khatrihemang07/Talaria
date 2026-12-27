@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use talaria_core::AppError;
@@ -48,6 +50,10 @@ pub(crate) struct SessionDesk {
 }
 
 const GONE: &str = "This session is over. Stop.";
+const STILL: &str = "Talaria is still reading the company's version of the posting. Wait (sleep \
+                     15), then run the same command again.";
+/// How long a last click waits for that in one go.
+const PATIENCE: Duration = Duration::from_mins(1);
 pub(crate) const UNSAFE: &str = "Nothing was typed: a password is only typed on an https page.";
 
 impl SessionDesk {
@@ -87,6 +93,31 @@ impl SessionDesk {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Before what may be a last click: waits for the employer's version, which may rule the
+    /// job out. `false` when it is still being read after a while.
+    fn version_read(&self, label: &str, last: bool) -> Result<bool, AppError> {
+        let under_way = |m: &mut Memory| m.readings.iter().any(|(id, _)| *id == self.job);
+        let reading = || matches!(self.run.memory(under_way), Ok(true));
+        if !reading() {
+            return Ok(true);
+        }
+        let sends = self.on(|db, _, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            Ok(last || guard::last_label(label, record.attempt_answered, record.answered() > 0))
+        })?;
+        if sends != Some(true) {
+            return Ok(true);
+        }
+        let from = Instant::now();
+        while reading() {
+            if from.elapsed() > PATIENCE {
+                return Ok(false);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(true)
     }
 
     fn done(&self, stuck: usize) {
@@ -724,6 +755,7 @@ impl Ending<'_> {
                     not_yet("The user wants to apply anyway. Go on.")
                 } else if quoted {
                     self.job.rule = Some(why.trim().into());
+                    self.job.rule_ours = false;
                     self.stop(kind)
                 } else {
                     not_yet("Quote, word for word, the sentence on the page that rules it out.")
@@ -810,6 +842,7 @@ impl Desk for SessionDesk {
                 return Ok(Gate::Go);
             }
             let number = record.newest + 1;
+            let title: String = page.title.chars().take(LINE).collect();
             if let Some((left, after)) = memory.live.turn_to(number) {
                 store::keep_picture_after(db, job.id, left, &after)?;
             }
@@ -818,7 +851,7 @@ impl Desk for SessionDesk {
             }
             let event = Event::Arrived {
                 number,
-                title: page.title,
+                title,
                 address: page.address.clone(),
             };
             store::add(db, job.id, now, &event)?;
@@ -835,16 +868,39 @@ impl Desk for SessionDesk {
     }
 
     fn wants_version(&self, address: &str) -> bool {
-        let wanted = self.on(|db, _, job| theirs::wanted(db, job, address));
+        let wanted = self.on(|db, memory, job| {
+            let under_way = memory.readings.iter().any(|(id, _)| *id == job.id);
+            let wanted = !under_way && theirs::wanted(db, job, address)?;
+            if wanted {
+                memory.readings.insert((job.id, self.session));
+            }
+            Ok(wanted)
+        });
         matches!(wanted, Ok(Some(true)))
+    }
+
+    fn no_version(&self) {
+        let _ = self
+            .run
+            .memory(|m| m.readings.remove(&(self.job, self.session)));
+    }
+
+    fn version_failed(&self) {
+        let _ = self.run.with(|db, memory| {
+            memory.readings.remove(&(self.job, self.session));
+            theirs::asked(db, self.job)
+        });
     }
 
     fn version(&self, posting: Posting) {
         let now = self.run.moment(self.job);
         // Also once the attempt is over: only a job that is gone or tried anew has no use for it.
         let _ = self.run.with(|db, memory| {
+            // Under the lock that keeps what it says, so that no click slips between.
+            memory.readings.remove(&(self.job, self.session));
+            // Of this attempt or an earlier one, it says the same of the job.
             let job = store::job(db, self.job)?;
-            match job.filter(|j| !j.removed && j.attempt == self.session) {
+            match job.filter(|j| !j.removed) {
                 Some(mut job) => theirs::keep(db, memory, &mut job, &posting, now),
                 None => Ok(()),
             }
@@ -968,9 +1024,12 @@ impl Desk for SessionDesk {
     }
 
     fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError> {
+        if !self.version_read(label, last)? {
+            return Ok(Gate::Refused(STILL.into()));
+        }
         let now = self.run.moment(self.job);
         let wrong: Vec<String> = self.state().wrong.iter().map(|(_, n)| n.clone()).collect();
-        let gate = self.on(|db, _, job| {
+        let gate = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let last =
                 last || guard::last_label(label, record.attempt_answered, record.answered() > 0);
@@ -991,6 +1050,12 @@ impl Desk for SessionDesk {
                      form, or clear it, and give the answer again (null for one left blank).",
                     wrong.join("\n- ")
                 );
+                return Ok((Gate::Refused(why), false));
+            }
+            // Once more, under the lock: another job may have been sent since this one got
+            // where it is.
+            if last && let Some(other) = theirs::twin(db, job)? {
+                let why = theirs::stop_as(db, memory, job, &other, now)?;
                 return Ok((Gate::Refused(why), false));
             }
             // Written down, and on disk, before the click is made.

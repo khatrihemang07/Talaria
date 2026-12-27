@@ -203,6 +203,11 @@ pub(crate) trait Desk: Send + Sync {
     fn version(&self, posting: Posting) {
         let _ = posting;
     }
+    /// The reading of the employer's version was let go, as when the user stops the job: it may
+    /// be asked for again.
+    fn no_version(&self) {}
+    /// It was read and could not be understood, or AI failed: it is not asked for again.
+    fn version_failed(&self) {}
     /// Writes down a page before anything is done on it, and returns its number.
     fn seen(&self, page: Seen) -> Result<u32, AppError>;
     /// Writes down answers. Returns what is wrong with each one refused, or left for the user.

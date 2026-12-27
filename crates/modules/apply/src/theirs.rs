@@ -16,6 +16,11 @@ pub(crate) fn away(job: &Job, address: &str) -> bool {
     posting::employers(address) && posting::site(address) != posting::site(&job.link)
 }
 
+/// The most addresses kept of a job.
+const ADDRESSES: usize = 20;
+/// The job has been sent, or waits to be looked at before it is.
+pub(crate) const MAYBE_TWICE: &str = "Apply anyway may send a second application";
+
 fn id<'a>(job: &'a Job, address: &'a str, company: &'a str) -> posting::Id<'a> {
     posting::Id {
         address,
@@ -25,48 +30,71 @@ fn id<'a>(job: &'a Job, address: &'a str, company: &'a str) -> posting::Id<'a> {
     }
 }
 
-/// Another job that was sent, or waits to be looked at before it is, and is this one.
-fn twin(db: &Connection, job: &Job) -> rusqlite::Result<Option<Job>> {
-    let Some(reached) = job.reached.as_deref() else {
+/// Every address that says which posting a job is: its link's, and all it got to.
+fn addresses(job: &Job) -> Vec<String> {
+    [posting::address(&job.link), job.address.clone()]
+        .into_iter()
+        .chain(job.reached.iter().cloned())
+        .filter(|a| posting::identifies(a))
+        .collect()
+}
+
+/// A last click was made, or may have been.
+fn sent(job: &Job) -> bool {
+    job.applied.is_some() || job.sum.click.is_some()
+}
+
+/// Another job that was or may have been sent, or waits to be looked at before it is, and is
+/// this one: compared on every address either of them got to.
+pub(crate) fn twin(db: &Connection, job: &Job) -> rusqlite::Result<Option<Job>> {
+    if job.twice {
         return Ok(None);
-    };
+    }
     let company = job.company_key();
+    let mine = addresses(job);
     Ok(store::all_jobs(db)?.into_iter().find(|other| {
-        let sent = other.applied.is_some();
         let waits = !other.removed && other.stop == Some(ApplyStop::Review);
+        if other.id == job.id || !sent(other) && !waits {
+            return false;
+        }
         let theirs = other.company_key();
-        let same = |address: &str| {
-            // A sign-in page has one address for every job: a title must say which.
-            !job.title.is_empty()
-                && !other.title.is_empty()
-                && posting::same(&id(job, reached, &company), &id(other, address, &theirs))
-        };
-        other.id != job.id
-            && (sent || waits)
-            && (same(&other.address) || other.reached.as_deref().is_some_and(same))
+        let their_addresses = addresses(other);
+        // A title must say which: many jobs may share one page on the way.
+        !job.title.is_empty()
+            && !other.title.is_empty()
+            && mine.iter().any(|a| {
+                their_addresses
+                    .iter()
+                    .any(|b| posting::same(&id(job, a, &company), &id(other, b, &theirs)))
+            })
     }))
 }
 
 /// Stops a job that turned out to be another one. What it says when it did.
-fn stop_as(
+pub(crate) fn stop_as(
     db: &Connection,
     memory: &mut Memory,
     job: &mut Job,
     other: &Job,
     now: i64,
 ) -> rusqlite::Result<String> {
-    let kind = if other.applied.is_some() {
+    let kind = if sent(other) {
         ApplyStop::AlreadyApplied
     } else {
         ApplyStop::NotApplying
     };
     run::stopped_by_itself(db, memory, job, kind, now)?;
-    job.why = format!("The same posting as {}", other.about());
+    job.same_as = Some(other.key());
+    job.why = format!("The same posting as {}. {MAYBE_TWICE}", other.about());
     store::save(db, job)?;
-    Ok(format!("{}. Nothing is filled for this one.", job.why))
+    Ok(format!(
+        "This is the same posting as {}. Nothing is sent for this one.",
+        other.about()
+    ))
 }
 
-/// The attempt got to the employer's page. Says why the job stops there, when it does.
+/// The attempt got to a page. Its address is kept for the job, and compared with what every
+/// other job got to. Says why the job stops there, when it does.
 pub(crate) fn reached(
     db: &Connection,
     memory: &mut Memory,
@@ -74,12 +102,15 @@ pub(crate) fn reached(
     address: &str,
     now: i64,
 ) -> rusqlite::Result<Option<String>> {
-    if job.reached.is_some() || !away(job, address) {
+    if posting::google(address) || !posting::identifies(address) {
         return Ok(None);
     }
-    job.reached = Some(posting::address(address));
-    if !job.company_set && job.company.is_empty() {
-        job.company = posting::company_of(address).unwrap_or_default();
+    let address = posting::address(address);
+    if !job.reached.contains(&address) && job.reached.len() < ADDRESSES {
+        job.reached.push(address.clone());
+    }
+    if away(job, &address) && !job.company_set && job.company.is_empty() {
+        job.company = posting::company_of(&address).unwrap_or_default();
     }
     store::save(db, job)?;
     match twin(db, job)? {
@@ -88,12 +119,12 @@ pub(crate) fn reached(
     }
 }
 
-/// Whether the employer's version is still to be read. It is asked for once.
+/// Whether the employer's version is still to be read from this page. It is asked for once.
 pub(crate) fn wanted(db: &Connection, job: &Job, address: &str) -> rusqlite::Result<bool> {
-    if !away(job, address) {
+    if !away(job, address) || !posting::identifies(address) {
         return Ok(false);
     }
-    let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
+    let kept = reading::kept(db, job.id)?.unwrap_or_default();
     let other = kept
         .reading
         .as_ref()
@@ -101,9 +132,14 @@ pub(crate) fn wanted(db: &Connection, job: &Job, address: &str) -> rusqlite::Res
     if kept.company_asked || !other {
         return Ok(false);
     }
-    kept.company_asked = true;
-    reading::keep(db, job.id, &kept)?;
     Ok(true)
+}
+
+/// The employer's version counts as asked for: it was read, or could not be.
+pub(crate) fn asked(db: &Connection, job: i64) -> rusqlite::Result<()> {
+    let mut kept = reading::kept(db, job)?.unwrap_or_default();
+    kept.company_asked = true;
+    reading::keep(db, job, &kept)
 }
 
 /// Keeps what the employer's page says, ahead of what was read first. Nothing is kept of a page
@@ -118,6 +154,7 @@ pub(crate) fn keep(
     if let Some(usd) = posting.usd {
         store::add(db, job.id, now, &Event::Spent(usd))?;
     }
+    asked(db, job.id)?;
     let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
     let (Some(first), Some(theirs), true) =
         (kept.reading.take(), &posting.reading, posting.same_job)
@@ -139,15 +176,18 @@ pub(crate) fn keep(
     kept.reading = Some(reading);
     reading::keep(db, job.id, &kept)?;
     store::save(db, job)?;
-    if job.state != ApplyState::Running {
+    let running = job.state == ApplyState::Running;
+    if running {
+        let read = Event::Doing {
+            kind: ApplyDoingKind::Read,
+            text: "Read the company's own version of the posting".into(),
+            given: Vec::new(),
+        };
+        store::add(db, job.id, now, &read)?;
+    }
+    if rule_out(db, memory, job, posting, now)? || !running {
         return Ok(());
     }
-    let read = Event::Doing {
-        kind: ApplyDoingKind::Read,
-        text: "Read the company's own version of the posting".into(),
-        given: Vec::new(),
-    };
-    store::add(db, job.id, now, &read)?;
     // Its number may only now show that it was sent before; nothing is filled yet.
     let record = store::record(db, job.id, &job.company)?;
     if record.answers.is_empty()
@@ -158,4 +198,28 @@ pub(crate) fn keep(
         stop_as(db, memory, job, &other, now)?;
     }
     Ok(())
+}
+
+/// The employer's version decides the limits too, by the same checks and quoted sentence as the
+/// first: a job that breaks one stops before it is sent, unless the user said to apply anyway.
+fn rule_out(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    posting: &Posting,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    let open = matches!(job.state, ApplyState::Running | ApplyState::Queued) || job.waits();
+    if job.anyway || !open || store::record(db, job.id, &job.company)?.clicked {
+        return Ok(false);
+    }
+    let Some(rule) = run::ruled_out(posting, &store::profile(db)?.limits) else {
+        return Ok(false);
+    };
+    halt(memory, job.id);
+    job.rule = Some(rule.said);
+    job.rule_ours = rule.ours;
+    run::stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
+    store::save(db, job)?;
+    Ok(true)
 }

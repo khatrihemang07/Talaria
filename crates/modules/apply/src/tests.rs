@@ -20,6 +20,7 @@ use crate::{Apply, Clock, Setup};
 
 mod desk;
 mod fixes;
+mod listing;
 mod resumes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.
@@ -54,6 +55,8 @@ fn local(seconds: i64) -> String {
 type Attempt = dyn Fn(&Brief, &dyn Desk, &Halt) + Send + Sync;
 type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
 
+type Meanwhile = (std::thread::ThreadId, Box<dyn FnOnce() + Send>);
+
 struct Fake {
     read: Mutex<Arc<Read>>,
     attempt: Mutex<Arc<Attempt>>,
@@ -66,6 +69,11 @@ struct Fake {
     faults: Mutex<VecDeque<AppError>>,
     /// Resume, as it answers.
     giver: Arc<resumes::Shared>,
+    /// Run once, the next time this thread reads the clock: something that happens between
+    /// two steps of an act.
+    meanwhile: Mutex<Option<Meanwhile>>,
+    /// The desk of every attempt, so that a test can speak for one that is over.
+    desks: Mutex<Vec<Arc<dyn Desk>>>,
     /// What an old job's text is cleaned into, and the texts that were given.
     cleans: Mutex<Option<crate::reading::Reading>>,
     cleaned: Mutex<Vec<String>>,
@@ -156,6 +164,7 @@ impl Reach for Fake {
         self.cleaned.lock().unwrap().push(brief.description.clone());
         Ok(Some(Posting {
             reading: Some(reading),
+            usd: Some(0.02),
             ..Posting::default()
         }))
     }
@@ -163,6 +172,7 @@ impl Reach for Fake {
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
         self.ran.lock().unwrap().push(brief.link.clone());
         let attempt = self.attempt.lock().unwrap().clone();
+        self.desks.lock().unwrap().push(desk.clone());
         attempt(brief, desk.as_ref(), halt);
         self.fault()
     }
@@ -191,8 +201,18 @@ fn setup(fake: &Arc<Fake>) -> Setup {
         fake.clone(),
         Clock {
             now: {
-                let now = fake.now.clone();
-                Arc::new(move || now.load(Ordering::SeqCst))
+                let fake = fake.clone();
+                Arc::new(move || {
+                    let due = fake
+                        .meanwhile
+                        .lock()
+                        .unwrap()
+                        .take_if(|(thread, _)| *thread == std::thread::current().id());
+                    if let Some((_, happens)) = due {
+                        happens();
+                    }
+                    fake.now.load(Ordering::SeqCst)
+                })
             },
             local: Arc::new(local),
         },
@@ -298,6 +318,8 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
+            meanwhile: Mutex::default(),
+            desks: Mutex::default(),
             cleans: Mutex::default(),
             cleaned: Mutex::default(),
             patience: Mutex::new(Duration::from_mins(10)),
@@ -1358,7 +1380,13 @@ fn an_added_invented_link_ends_as_its_words_say() {
     };
     let list = world.query("list", Value::Null);
     let stages = list["stages"].as_object().unwrap();
-    let all: u64 = stages.values().filter_map(Value::as_u64).sum();
+    // Every stage, without the count of those Start all takes.
+    let all: u64 = stages
+        .iter()
+        .filter(|(name, _)| *name != "startable")
+        .filter_map(|(_, n)| n.as_u64())
+        .sum();
+    assert_eq!(stages["startable"], 2);
     assert_eq!(all, 60);
     assert_eq!(stages["ready"], 3);
     let stopped = world.query("list", json!({"search": "kitewell"}))["rows"][0].clone();
@@ -1651,3 +1679,4 @@ fn a_site_signed_in_to_with_google_is_saved_and_offered_again_beside_its_passwor
     assert_eq!(ours.len(), 2, "{logins}");
     assert_eq!(ours.iter().filter(|l| l["google"] == true).count(), 1);
 }
+mod review;

@@ -59,13 +59,26 @@ export function backHistory(app: Back, win: Window = window) {
   return { hold, stop: () => win.removeEventListener('popstate', popped) };
 }
 
-/** Keeps sheets and fields above an on-screen keyboard: publishes its height as `--keyboard`. */
+/** Shorter than this by more, and it is a keyboard rather than a browser's bar coming and going. */
+const KEYBOARD = 150;
+
+/**
+ * Keeps sheets and fields above an on-screen keyboard: publishes its height as `--keyboard`, and
+ * marks the page with `data-keyboard` while it is up. Android shrinks the page itself, so there the
+ * height is nothing and only the mark tells.
+ */
 export function trackKeyboard(win: Window = window): () => void {
   const view = win.visualViewport;
   if (!view) return () => {};
+  const root = win.document.documentElement;
+  /** The most seen at each width, which turning the device changes. */
+  const tallest = new Map<number, number>();
   const update = () => {
     const covered = Math.max(0, win.innerHeight - view.height - view.offsetTop);
-    win.document.documentElement.style.setProperty('--keyboard', `${Math.round(covered)}px`);
+    root.style.setProperty('--keyboard', `${Math.round(covered)}px`);
+    const most = Math.max(tallest.get(win.innerWidth) ?? 0, win.innerHeight);
+    tallest.set(win.innerWidth, most);
+    root.toggleAttribute('data-keyboard', most - view.height > KEYBOARD);
   };
   view.addEventListener('resize', update);
   view.addEventListener('scroll', update);
@@ -73,5 +86,6 @@ export function trackKeyboard(win: Window = window): () => void {
   return () => {
     view.removeEventListener('resize', update);
     view.removeEventListener('scroll', update);
+    root.removeAttribute('data-keyboard');
   };
 }
