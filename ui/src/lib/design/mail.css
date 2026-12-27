@@ -2332,6 +2332,17 @@ body.is-phone #scroll.fills > #col > .banner {
 body.is-phone:has(.fmail .f-panel.reader) #tabs {
   display: none;
 }
+/* What a mail is answered with stays in reach beside what was just done. */
+body.is-phone:has(.fmail .f-panel.reader .f-foot) .toasts:not(.inline) {
+  bottom: calc(77px + max(var(--bar, 0px), var(--keyboard), var(--safe-bottom)));
+}
+/* With the tabs gone, a module's bar is the lowest, and keeps clear of the phone's own buttons. */
+body.is-phone:has(.fmail .f-panel.reader) .modulebars {
+  padding-bottom: var(--safe-bottom);
+}
+body.is-phone:has(.modulebars) .fmail.phone .f-foot {
+  padding-bottom: 10px;
+}
 
 /* the places, in from the left */
 .dialog.drawer {
