@@ -1,14 +1,78 @@
 <!-- What holds a statement back: a password, an account to accept, or figures that do not add up. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
+  import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
   import { dayShort, plural, rupees } from './format';
-  import { stopKey } from './stops';
-  import type { MoneyStop } from './types';
+  import { openStatement, stopKey } from './stops';
+  import type { MoneyHoldings, MoneyStop } from './types';
 
-  let { read, host }: { read: ItemRead<MoneyStop>; host: BodyHost } = $props();
-  const stop = $derived(read.value);
-  const id = $derived(stop?.row.id ?? '');
+  let { read, id, host }: { read: ItemRead<MoneyStop>; id: string; host: BodyHost } = $props();
+  const app = useApp();
+  /** The stop last read, still shown while a password is tried on it. */
+  let last = $state.raw<MoneyStop>();
+  $effect.pre(() => {
+    if (read.value) last = read.value;
+  });
+  const stop = $derived(read.value ?? (read.state === 'missing' ? last : undefined));
+  /** Gone from the stops while the dialog shows it: being read, or dealt with. */
+  const gone = $derived(read.state === 'missing');
+  const key = $derived(`money:stop:${id}`);
+  $effect(() => {
+    const row = read.value?.row;
+    if (row) untrack(() => host.setDraft(stopKey(id, 'was'), JSON.stringify(row)));
+  });
+
+  /** Whether the engine is done with it, asked until it is. */
+  async function settled(of: string) {
+    const overview = app.moduleData('money') as MoneyData;
+    const reading = overview.overview?.reading;
+    if (!reading) return false;
+    if (!reading.now && !reading.waiting) return true;
+    const holdings = (await host.screen.query('holdings', null)) as MoneyHoldings;
+    return holdings.statements.some((s) => s.id === of) || reading.failed.some((f) => f.id === of);
+  }
+  $effect(() => {
+    if (!gone || host.off) return;
+    const of = untrack(() => id);
+    const shown = untrack(() => key);
+    let timer: ReturnType<typeof setTimeout>;
+    let live = true;
+    const ask = async () => {
+      // A neighbouring page of the dialog only shows what it has.
+      if (app.modal.key !== shown) return;
+      await app.refresh();
+      // Read after the refresh: back as a stop, or settled.
+      const back = await host.screen.query('stop', { id: of }).then(Boolean, () => false);
+      if (!live) return;
+      if (!back && (await settled(of))) {
+        const stops = (app.moduleData('money') as MoneyData).overview?.stops ?? [];
+        const waits = (k: string) => stops.some((s) => `money:stop:${s.id}` === k);
+        for (const name of ['password', 'keep', 'was']) host.setDraft(stopKey(of, name), undefined);
+        app.modal.finish(shown, waits);
+      } else if (live) timer = setTimeout(ask, 700);
+    };
+    // Not from within the effect: asking reads and changes what it would then follow.
+    timer = setTimeout(ask, 100);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  });
+
+  let field = $state<HTMLInputElement>();
+  // A wrong password leaves the box ready for another try.
+  $effect(() => {
+    if (read.value?.wrong && field) {
+      field.focus();
+      field.select();
+    }
+  });
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!gone && !host.off) host.run(openStatement(id, { get: host.draft, set: host.setDraft }));
+  }
   const accounts = $derived(host.screen.data<MoneyData>().overview?.accounts ?? []);
   const draft = (name: string) => host.draft(stopKey(id, name));
   const keep = (name: string, value: string) => host.setDraft(stopKey(id, name), value);
@@ -30,15 +94,18 @@
 {:else}
   <div class="tx-stop">
     {#if stop.row.kind === 'password'}
-      {#if stop.wrong}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
-      <label for="stop-password">Statement password</label>
-      <input id="stop-password" use:ready class="field" type="password" autocomplete="off" data-first value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || undefined} />
-      {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
-      <label class="keep">
-        <input type="checkbox" checked={draft('keep') !== 'no'} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
-        <span>Keep it for later files</span>
-      </label>
-      <p class="sub">It stays in one file on your Mac that only you can read, and is never shown again.</p>
+      <form class="tx-password" onsubmit={submit}>
+        {#if stop.wrong && !gone}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
+        <label for="stop-password">Statement password</label>
+        <input id="stop-password" bind:this={field} use:ready class="field" type="password" autocomplete="off" data-first readonly={gone} value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || (stop.wrong && !gone) || undefined} />
+        {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
+        <p class="sub" role="status">{#if gone}<span class="spin" aria-hidden="true"></span> Opening…{/if}</p>
+        <label class="keep">
+          <input type="checkbox" checked={draft('keep') !== 'no'} disabled={gone} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
+          <span>Keep it for later files</span>
+        </label>
+        <p class="sub">It stays in one file on your Mac that only you can read, and is never shown again.</p>
+      </form>
     {:else if stop.row.kind === 'account'}
       <p>{plural(stop.transactions, 'payment')} in this file. Say whose they are.</p>
       {#each stop.accounts as account (account.id)}

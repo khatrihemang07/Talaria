@@ -89,6 +89,11 @@
   const select = (row: MoneyRow) => {
     if (wide) host.setDraft(SELECTED, row.id);
   };
+  // The button goes with the empty list: the search box takes the keyboard.
+  function everything() {
+    document.getElementById('tx-search')?.focus({ preventScroll: true });
+    host.setView(EVERYTHING);
+  }
   function done() {
     selecting = false;
     checked.clear();
@@ -201,7 +206,7 @@
           <div class="tx-none">
             <b>Nothing matches</b>
             <p class="sub">{view.search ? 'Try a shorter word, a payee or an amount.' : 'Try another month or remove a filter.'}</p>
-            <button type="button" class="btn" onclick={() => host.setView(EVERYTHING)}>Show everything</button>
+            <button type="button" class="btn" onclick={everything}>Show everything</button>
           </div>
         {/if}
         {#each list.days as day (day.date)}

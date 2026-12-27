@@ -355,9 +355,10 @@ describe('adding files', () => {
       file('Huge.pdf', 21 * 1024 * 1024),
       file('Harbour-Bank-Nov-2026.pdf'),
     );
-    await waitFor(() =>
-      expect(screen.getByText(/You already added this file, on 3 December/)).toBeTruthy(),
-    );
+    // Several are one row, with each in its list.
+    await waitFor(() => expect(screen.getByText('3 files could not be added')).toBeTruthy());
+    await app.user.click(screen.getByRole('button', { name: 'See them' }));
+    expect(screen.getByText(/You already added this file, on 3 December/)).toBeTruthy();
     expect(screen.getByText('Not a statement file. Add a PDF, XLS, XLSX or CSV.')).toBeTruthy();
     expect(screen.getByText('Too large. A file can be up to 20 MB.')).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'Dismiss Photo.png' }));
@@ -376,6 +377,25 @@ describe('adding files', () => {
     await app.user.click(screen.getByRole('button', { name: 'Dismiss Scan.pdf' }));
     await waitFor(() => expect(screen.queryByText('Scan.pdf')).toBeNull());
     expect(acts(app, 'leave_out')).toEqual([{ id: 'f1' }]);
+  });
+
+  it('counts many failed files in one row, with each in a list', async () => {
+    const failed = ['Scan.pdf', 'Photo.pdf', 'Notes.csv'].map((file, i) => ({
+      id: `f${i}`,
+      file,
+      reason: 'This is not a statement.',
+    }));
+    const app = await open({ money: { failed } });
+    expect(screen.getByText('3 files could not be added')).toBeTruthy();
+    expect(screen.queryByText('Scan.pdf')).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'See them' }));
+    const panel = () => dialog('Files that could not be added');
+    await app.user.click(within(panel()).getByRole('button', { name: 'Dismiss Scan.pdf' }));
+    await waitFor(() => expect(within(panel()).queryByText('Scan.pdf')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Dismiss Photo.pdf'),
+    );
+    expect(acts(app, 'leave_out')).toEqual([{ id: 'f0' }]);
   });
 
   it('takes files dropped on the window', async () => {
@@ -403,25 +423,57 @@ describe('adding files', () => {
 });
 
 describe('a stopped statement', () => {
-  it('asks for the password, and says when it did not open', async () => {
-    const app = await open();
-    await app.user.click(screen.getByRole('button', { name: /^Enter password/ }));
+  const box = (item: Element) =>
+    within(item as HTMLElement).getByLabelText('Statement password') as HTMLInputElement;
+  async function locked(app: App) {
+    await app.user.click(screen.getByRole('button', { name: 'Go through them' }));
     const item = () => dialog('A statement needs a password');
-    await waitFor(() => expect(within(item()).getByLabelText('Statement password')).toBeTruthy());
-    await app.user.type(within(item()).getByLabelText('Statement password'), 'wrong');
-    await app.user.click(within(item()).getByRole('button', { name: 'Open statement' }));
-    await waitFor(() => expect(text(item())).toContain('That password did not open it.'));
-    await app.user.clear(within(item()).getByLabelText('Statement password'));
-    await app.user.type(within(item()).getByLabelText('Statement password'), 'open sesame');
+    await waitFor(() => expect(box(item())).toBeTruthy());
+    return item;
+  }
+
+  it('stays on a wrong password, says so and keeps the box focused', async () => {
+    const app = await open();
+    const item = await locked(app);
+    await app.user.type(box(item()), 'wrong{Enter}');
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: 'Opening…' })).toBeTruthy(),
+    );
+    expect(acts(app, 'password')).toMatchObject([{ password: 'wrong', keep: true }]);
+    expect(text(item())).toContain('1 of 3');
+    app.engine.money.finishReading();
+    await waitFor(() => expect(text(item())).toContain('That password did not open it.'), {
+      timeout: 3000,
+    });
+    expect(document.activeElement).toBe(box(item()));
+    expect(text(item())).toContain('1 of 3');
+  });
+
+  it('goes to the next once it opened, and on until none is left', async () => {
+    const app = await open();
+    const item = await locked(app);
+    await app.user.type(box(item()), 'open sesame');
     await app.user.click(within(item()).getByRole('button', { name: 'Open statement' }));
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /^Enter password/ })).toBeNull(),
+      expect(within(item()).getByRole('button', { name: 'Opening…' })).toBeTruthy(),
     );
-    expect(acts(app, 'password').at(-1)).toMatchObject({ keep: true });
+    app.engine.money.finishReading();
+    const account = () => dialog('A statement is about a new account');
+    await waitFor(() => expect(text(account())).toContain('1 of 2'), { timeout: 3000 });
+    await settle();
+    await app.user.click(within(account()).getByRole('button', { name: 'Accept account' }));
+    const figures = () => dialog('A statement does not add up');
+    await waitFor(() =>
+      expect(within(figures()).getByRole('button', { name: 'Leave it out' })).toBeTruthy(),
+    );
+    await settle();
+    await app.user.click(within(figures()).getByRole('button', { name: 'Leave it out' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Go through them' })).toBeNull();
   });
 
   it('has the keyboard in the password box once the statement is read', async () => {
-    const app = await open();
+    const app = await open({ money: { stops: ['password'] } });
     const release = app.engine.hold('module_query');
     await app.user.click(screen.getByRole('button', { name: /^Enter password/ }));
     const item = () => dialog('A statement needs a password');
@@ -433,7 +485,7 @@ describe('a stopped statement', () => {
   });
 
   it('accepts a new account, renamed', async () => {
-    const app = await open();
+    const app = await open({ money: { stops: ['account'] } });
     await app.user.click(screen.getByRole('button', { name: /^Look/ }));
     const item = () => dialog('A statement is about a new account');
     await waitFor(() => expect(within(item()).getByRole('textbox', { name: 'Name' })).toBeTruthy());
@@ -448,7 +500,7 @@ describe('a stopped statement', () => {
   });
 
   it('shows the figures that are off, to count anyway or leave out', async () => {
-    const app = await open();
+    const app = await open({ money: { stops: ['figures'] } });
     await app.user.click(screen.getByRole('button', { name: /^See figures/ }));
     const item = () => dialog('A statement does not add up');
     await waitFor(() => expect(text(item())).toContain('₹42,180.00'));
@@ -456,6 +508,23 @@ describe('a stopped statement', () => {
     expect(within(item()).getByRole('button', { name: 'Count it anyway' })).toBeTruthy();
     await app.user.click(within(item()).getByRole('button', { name: 'Leave it out' }));
     await waitFor(() => expect(acts(app, 'leave_out')).toEqual([{ id: 'st-figs' }]));
+  });
+
+  it('says in one row what many are, in every place', async () => {
+    const app = await open({ money: { held: 20 } });
+    for (const name of ['Overview', 'Transactions', 'Every month']) {
+      await place(app, name);
+      const row = screen.getByText('20 statements need you').closest<HTMLElement>('.tx-note')!;
+      expect(text(row)).toContain('7 passwords, 7 new accounts, 6 do not add up');
+      expect(within(row).getAllByRole('button')).toHaveLength(1);
+    }
+  });
+
+  it('says what one is, with its own button', async () => {
+    await open({ money: { stops: ['password'] } });
+    expect(screen.getByText('A statement needs a password')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Enter password/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Go through them' })).toBeNull();
   });
 
   it('is opened from Home', async () => {
@@ -671,5 +740,36 @@ describe('the Every month card', () => {
   it('says how many were seen', async () => {
     await open();
     expect(text(region('Every month'))).toMatch(/\d of \d seen in November/);
+  });
+});
+
+describe('the keyboard after a button goes', () => {
+  async function list() {
+    const app = await open();
+    await place(app, 'Transactions');
+    await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
+    return app;
+  }
+
+  it('has the category after "This was not a transfer"', async () => {
+    const app = await list();
+    await app.user.click(
+      within(region('Transactions')).getAllByRole('button', { name: /^Card bill/ })[0]!,
+    );
+    const pane = () => region('Selected payment');
+    await app.user.click(
+      await within(pane()).findByRole('button', { name: 'This was not a transfer' }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Category: /),
+    );
+  });
+
+  it('is in search after "Show everything"', async () => {
+    const app = await list();
+    const box = screen.getByRole('searchbox', { name: 'Search all transactions' });
+    await app.user.type(box, 'zzz');
+    await app.user.click(await screen.findByRole('button', { name: 'Show everything' }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
   });
 });

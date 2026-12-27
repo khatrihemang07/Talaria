@@ -33,6 +33,8 @@ export type FakeMoneyOptions = {
   reader?: MoneyReader;
   /** Which statements are held back. All three unless said. */
   stops?: ('password' | 'account' | 'figures')[];
+  /** This many statements held back, the kinds taking turns. */
+  held?: number;
   /** A file being read, and how many after it. */
   reading?: { now: string; waiting: number };
   failed?: { id: string; file: string; reason: string }[];
@@ -76,6 +78,8 @@ type State = {
   reading: { now: string | null; waiting: number; done: number };
   reader: MoneyReader;
   queue: string[];
+  /** A password typed, being tried: the statement waits to be read. */
+  trying: { stop: MoneyStop; password: string; keep: boolean }[];
 };
 
 export const TODAY = '2026-12-26';
@@ -315,6 +319,11 @@ function seed(options: FakeMoneyOptions): State {
       },
     ),
   ].filter((s) => (options.stops ?? ['password', 'account', 'figures']).includes(s.row.kind));
+  for (let n = 0; stops.length < (options.held ?? 0); n++) {
+    const like = stops[n % 3]!;
+    const id = `${like.row.id}-${n}`;
+    stops.push({ ...like, row: { ...like.row, id, detail: `Harbour-${n + 1}.pdf` } });
+  }
 
   const statements: MoneyStatement[] = [];
   for (let m = FIRST; m <= NOW; m = shift(m, 1))
@@ -349,6 +358,7 @@ function seed(options: FakeMoneyOptions): State {
     reading: { now: options.reading?.now ?? null, waiting: options.reading?.waiting ?? 0, done: 0 },
     reader: options.reader ?? { state: 'ready', reason: null },
     queue: [],
+    trying: [],
   };
 }
 
@@ -800,6 +810,28 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   return {
     /** The file being read is done, and the next starts. A `name` with "not" fails. */
     finishReading() {
+      // A locked file being tried answers first.
+      const tried = state.trying.shift();
+      if (tried) {
+        const { stop, password, keep } = tried;
+        state.reading.waiting = Math.max(0, state.reading.waiting - 1);
+        if (password !== 'open sesame') state.stops.unshift({ ...stop, wrong: true });
+        else {
+          const file = stop.row.detail.split(',')[0]!;
+          state.statements.unshift({
+            id: stop.row.id,
+            file,
+            about: 'Harbour Card',
+            from: day(NOW, 1),
+            to: day(NOW, 24),
+            transactions: 3,
+            added: 3,
+            on: TODAY,
+          });
+          if (keep) state.passwords.push({ id: `pw${++extra}`, name: file, opened: file });
+        }
+        return;
+      }
       const name = state.reading.now;
       if (!name) return;
       if (/not/i.test(name))
@@ -854,19 +886,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         case 'set_up_again':
           state.reader = { state: 'setting_up', reason: null };
           return quiet();
-        case 'password': {
-          if (p.password !== 'open sesame') throw invalid('That password did not open it.');
+        case 'password':
+          // As the engine does it: taken at once, and tried by the reader a moment later.
           return change(() => {
-            state.stops = state.stops.filter((s) => s.row.id !== p.id);
-            if (p.keep)
-              state.passwords.push({
-                id: `pw${++extra}`,
-                name: 'Harbour-Card-Dec.pdf',
-                opened: 'Harbour-Card-Dec.pdf',
-              });
-            return 'Statement opened.';
+            const stop = state.stops.find((x) => x.row.id === p.id);
+            if (!stop) throw missing();
+            state.stops = state.stops.filter((x) => x !== stop);
+            state.trying.push({ stop, password: p.password, keep: p.keep });
+            state.reading.waiting++;
+            return 'Reading it.';
           });
-        }
         case 'accept_account':
           return change(() => {
             for (const a of p.accounts)

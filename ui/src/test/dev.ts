@@ -27,9 +27,23 @@ const engine = fakeEngine({
     placed: asked.has('placed'),
     ...(asked.has('nostops') ? { stops: [] } : {}),
     ...(asked.has('reading') ? { reading: { now: 'Harbour-Card-Dec.pdf', waiting: 2 } } : {}),
+    ...(asked.has('held') ? { held: Number(asked.get('held')) } : {}),
+    ...(asked.has('failed')
+      ? {
+          failed: Array.from({ length: Number(asked.get('failed')) }, (_, i) => ({
+            id: `f${i}`,
+            file: `Scan-${i + 1}.pdf`,
+            reason: 'This is not a statement.',
+          })),
+        }
+      : {}),
   },
 });
 Object.assign(window, { engine });
+// A password tried is answered a moment later, as by the reader.
+setInterval(() => {
+  if (!asked.has('reading')) engine.money.finishReading();
+}, 1500);
 
 mount(App, {
   target: document.getElementById('root')!,

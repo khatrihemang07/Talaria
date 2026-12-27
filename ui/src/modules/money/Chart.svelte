@@ -99,7 +99,7 @@
             {#if on && c.spent}<span class="value" style:bottom="{share(c.spent)}%">{rupees(c.spent)}</span>{/if}
           </span>
           <span class="m" aria-hidden="true">{shortMonth(c.month)}</span>
-          <span class="part-note" aria-hidden="true">{c.state === 'partly' ? (wide < 56 ? 'part' : 'partly in') : ''}</span>
+          <span class="part-note" aria-hidden="true">{c.state === 'partly' ? 'partly in' : ''}</span>
         </button>
       {/each}
     </div>
