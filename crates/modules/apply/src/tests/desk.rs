@@ -490,6 +490,11 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
         Value::Null
     );
 
+    assert_the_record(&world, &id, &job);
+}
+
+/// What the job's page keeps of the session above.
+fn assert_the_record(world: &World, id: &str, job: &Value) {
     assert_eq!(job["reference"], "AB-10293");
     assert_eq!(job["route"][0]["site"], "jobs.globex.example");
     assert_eq!(

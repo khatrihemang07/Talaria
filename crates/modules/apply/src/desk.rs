@@ -628,6 +628,18 @@ impl Ending<'_> {
         Ok(())
     }
 
+    /// Stops for a check only the user can do, saying what it asks and where.
+    fn check(&mut self) -> rusqlite::Result<Ruling> {
+        let ruling = self.stop(ApplyStop::Captcha)?;
+        if !self.said.trim().is_empty() {
+            let at = self.record.pages.last();
+            let at = at.map_or("the posting", |(_, p)| &p.title);
+            let line = format!("A check at “{at}”: {}", self.said);
+            self.saying(ApplyStop::Captcha, line)?;
+        }
+        Ok(ruling)
+    }
+
     fn page(&self) -> &str {
         self.record.pages.last().map_or("", |(_, p)| &p.text)
     }
@@ -761,19 +773,7 @@ impl Ending<'_> {
                 }
                 Ok(ruling)
             }
-            S::Captcha => {
-                let ruling = self.stop(kind)?;
-                if !self.said.trim().is_empty() {
-                    let at = self
-                        .record
-                        .pages
-                        .last()
-                        .map_or("the posting", |(_, p)| &p.title);
-                    let line = format!("A check at “{at}”: {}", self.said);
-                    self.saying(kind, line)?;
-                }
-                Ok(ruling)
-            }
+            S::Captcha => self.check(),
             S::Questions | S::Review | S::AlreadyApplied => self.stop(kind),
         }
     }
