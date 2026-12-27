@@ -127,7 +127,10 @@ impl Engine {
             ai: hub,
             first_launch,
         };
-        for slot in engine.slots.iter().filter(|_| engine.device.can_be_engine) {
+        // Those that offer something start first: one that asks may ask as soon as it starts.
+        let mut order: Vec<_> = engine.slots.iter().collect();
+        order.sort_by_key(|slot| slot.manifest.offers.is_empty());
+        for slot in order.into_iter().filter(|_| engine.device.can_be_engine) {
             let enabled = lock(&engine.store)
                 .table(slot.manifest.id)
                 .and_then(|t| t.get("enabled"))
