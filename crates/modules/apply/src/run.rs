@@ -16,6 +16,8 @@ use talaria_core::{AppError, ErrorCode, ItemRef, ModuleContext, Note};
 
 use crate::desk::SessionDesk;
 use crate::guard;
+use crate::line;
+use crate::live::{self, Live};
 use crate::logins::Vault;
 use crate::posting;
 use crate::reach::{Brief, Halt, Posting, Reach};
@@ -45,6 +47,8 @@ pub(crate) struct Memory {
     pub hold: Option<Hold>,
     /// Whether Resume could give one; `None` while the link is off or before the first look.
     pub resume_ready: Option<bool>,
+    /// The attempt under way.
+    pub live: Live,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -153,6 +157,7 @@ pub(crate) fn stop(
     job.state = ApplyState::Stopped;
     job.stop = Some(stop);
     job.why = String::new();
+    job.again = false;
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
@@ -191,6 +196,15 @@ pub(crate) fn stopped_by_itself(
         kind
     };
     stop(db, memory, job, kind, now)?;
+    let sentence = match kind {
+        ApplyStop::Closed => guard::closed_sentence(page),
+        ApplyStop::AlreadyApplied => guard::applied_before_sentence(page),
+        _ => None,
+    };
+    if let Some(sentence) = sentence {
+        job.why = format!("“{sentence}”");
+        store::save(db, job)?;
+    }
     note(
         memory,
         job,
@@ -210,6 +224,7 @@ pub(crate) fn applied(
     job.state = ApplyState::Applied;
     job.stop = None;
     job.why = String::new();
+    job.again = false;
     job.at = now;
     job.applied = Some(now);
     job.confirmation = Some(words.into());
@@ -287,12 +302,16 @@ pub(crate) fn recover(
     if job.state != ApplyState::Running {
         return Ok(());
     }
-    if store::record(db, job.id, &job.company)?.clicked {
-        stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)
+    let record = store::record(db, job.id, &job.company)?;
+    if record.clicked {
+        stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)?;
     } else {
         job.state = ApplyState::Queued;
-        store::save(db, job)
+        store::save(db, job)?;
     }
+    // The attempt ran until the last thing it wrote.
+    let why = "Talaria closed before it was done, so it was queued again";
+    live::end(db, job, Some(why), record.last_at, false)
 }
 
 /// A fault of one page: one fresh attempt, then the job's trouble.
@@ -330,13 +349,21 @@ pub(crate) fn stuck(
         stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)
     } else if !record.open.is_empty() {
         stopped_by_itself(db, memory, job, ApplyStop::Questions, now)
-    } else if job.fresh {
-        stopped_by_itself(db, memory, job, ApplyStop::Stuck, now)
     } else {
+        let at = record.pages.last().map_or("the posting", |(_, p)| &p.title);
+        let said = if why.trim().is_empty() {
+            format!("Stuck at {at}")
+        } else {
+            format!("Stuck at {at}: {why}")
+        };
+        if job.fresh {
+            stopped_by_itself(db, memory, job, ApplyStop::Stuck, now)?;
+            job.why = said;
+            return store::save(db, job);
+        }
         job.fresh = true;
         job.state = ApplyState::Queued;
-        let at = record.pages.last().map_or("the posting", |(_, p)| &p.title);
-        job.before.push(format!("Stuck at {at}: {why}"));
+        job.before.push(said);
         // The fresh one starts from the posting.
         memory.closing.push(job.space());
         store::save(db, job)
@@ -422,7 +449,9 @@ fn read_posting(
 ) -> rusqlite::Result<bool> {
     job.read = true;
     job.title.clone_from(&posting.title);
-    job.company.clone_from(&posting.company);
+    if !job.company_set {
+        job.company.clone_from(&posting.company);
+    }
     job.place.clone_from(&posting.place);
     job.number.clone_from(&posting.number);
     if !posting.address.is_empty() {
@@ -433,6 +462,10 @@ fn read_posting(
     store::save(db, job)?;
     if posting.closed {
         stopped_by_itself(db, memory, job, ApplyStop::Closed, now)?;
+        if let Some(sentence) = guard::closed_sentence(&posting.description) {
+            job.why = format!("“{sentence}”");
+            store::save(db, job)?;
+        }
         return Ok(false);
     }
     let company = job.company_key();
@@ -704,8 +737,7 @@ impl Run {
             let next = store::jobs(db)?
                 .into_iter()
                 .filter(|j| j.state == ApplyState::Queued)
-                // One whose turn failed lets the others go first.
-                .min_by_key(|j| j.faults);
+                .min_by_key(line::turn);
             let Some(mut job) = next else {
                 return Ok(None);
             };
@@ -716,6 +748,7 @@ impl Run {
             job.page_open = false;
             store::save(db, &job)?;
             store::add(db, job.id, now, &Event::Attempt)?;
+            memory.live.begin(job.id, job.attempt);
             let halt = Halt::default();
             memory.running = Some((job.id, halt.clone()));
             let brief = brief(self, db, &job)?;
@@ -751,6 +784,9 @@ impl Run {
                 Err(e) => return self.trouble(id, session, &e),
             };
             let goes_on = self.on_job(id, session, |db, memory, job| {
+                if let Some(usd) = posting.usd {
+                    store::add(db, job.id, now, &Event::Spent(usd))?;
+                }
                 read_posting(db, memory, job, &posting, now)
             });
             if !matches!(goes_on, Ok(Some(true))) {
@@ -992,6 +1028,7 @@ impl Run {
         };
         let all = db.unchecked_transaction().map_err(unreadable)?;
         let done = work(&all, memory).map_err(unreadable)?;
+        live::settle(&all, memory, self.now()).map_err(unreadable)?;
         all.commit().map_err(unreadable)?;
         Ok(done)
     }

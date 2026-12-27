@@ -1,0 +1,235 @@
+//! Steering the queue: starting, ordering, changing and stopping jobs.
+
+use talaria_core::{AppError, Change};
+
+use crate::actions::{self, Undo, about, change, counted, halt, try_at_once};
+use crate::line;
+use crate::run::{self, Run};
+use crate::store::{self, Event, Job};
+use crate::types::{
+    ApplyChangeInput, ApplyCompanyInput, ApplyReorderInput, ApplyStartInput, ApplyState, ApplyStop,
+};
+use crate::views;
+
+/// The longest company name taken.
+const NAME: usize = 200;
+
+/// Whether a job still waits for its turn, or to be started.
+fn waiting(job: &Job) -> bool {
+    matches!(job.state, ApplyState::Ready | ApplyState::Queued)
+}
+
+pub(crate) fn start(run: &Run, input: &ApplyStartInput) -> Result<Change, AppError> {
+    let now = run.now();
+    run.memory(try_at_once)?;
+    let (started, paused) = run.with(|db, memory| {
+        let jobs = store::jobs(db)?;
+        let mut chosen: Vec<Job> = if input.ids.is_empty() {
+            jobs.into_iter()
+                .filter(|j| j.state == ApplyState::Ready && !j.again)
+                .collect()
+        } else {
+            let asked: Vec<Job> = jobs
+                .into_iter()
+                .filter(|j| input.ids.contains(&j.key()))
+                .collect();
+            if asked.len() < input.ids.len() || asked.iter().any(|j| j.state != ApplyState::Ready) {
+                return Ok((Err("Only a job that is ready can be started."), false));
+            }
+            asked
+        };
+        chosen.sort_by_key(Job::rank);
+        for job in &mut chosen {
+            // What an attempt the user stopped left open is asked anew.
+            if job.again {
+                store::add(db, job.id, now, &Event::Cleared)?;
+            }
+            job.state = ApplyState::Queued;
+            job.again = false;
+            job.stop = None;
+            job.why = String::new();
+            job.fresh = false;
+            job.faults = 0;
+            job.at = now;
+            job.order = store::next_order(db)?;
+            store::save(db, job)?;
+        }
+        for one in &chosen {
+            if let Some(job) = store::job(db, one.id)?
+                && job.state == ApplyState::Queued
+            {
+                run::rivals(db, memory, &job, now)?;
+            }
+        }
+        let paused = store::meta(db, "paused")?.is_some();
+        Ok((Ok(chosen), paused))
+    })?;
+    let started = started.map_err(AppError::validation)?;
+    let jobs = counted(started.len(), "job");
+    let mut message = match started.len() {
+        0 => return Err(AppError::validation("There is nothing to start.")),
+        _ => format!("Started {jobs}."),
+    };
+    if paused {
+        message.push_str(" The queue is paused.");
+    }
+    Ok(match started.as_slice() {
+        [one] => about(message, "Started", one),
+        _ => change(message, "Started", jobs),
+    })
+}
+
+pub(crate) fn reorder(run: &Run, input: &ApplyReorderInput) -> Result<Change, AppError> {
+    let moved = views::one(run, &input.id)?;
+    if !waiting(&moved) {
+        return Err(AppError::validation(
+            "Only a job that is ready or in line can be moved.",
+        ));
+    }
+    let token = run.with(|db, _| {
+        let mut stage: Vec<Job> = store::jobs(db)?
+            .into_iter()
+            .filter(|j| j.state == moved.state)
+            .collect();
+        stage.sort_by_key(line::turn);
+        let places: Vec<i64> = {
+            let mut ranks: Vec<i64> = stage.iter().map(Job::rank).collect();
+            ranks.sort_unstable();
+            ranks
+        };
+        let was: Vec<(i64, i64)> = stage.iter().map(|j| (j.id, j.order)).collect();
+        let Some(from) = stage.iter().position(|j| j.id == moved.id) else {
+            return Ok(None);
+        };
+        let job = stage.remove(from);
+        let to = match &input.before {
+            None => stage.len(),
+            Some(before) => match stage.iter().position(|j| j.key() == *before) {
+                Some(at) => at,
+                None => return Ok(None),
+            },
+        };
+        stage.insert(to, job);
+        for (job, place) in stage.iter_mut().zip(places) {
+            job.order = place;
+            // The user's order comes before a turn that failed.
+            job.faults = 0;
+            store::save(db, job)?;
+        }
+        store::keep_undo(db, &Undo::Order { was }).map(Some)
+    })?;
+    let token =
+        token.ok_or_else(|| AppError::validation("A job is moved among those of its stage."))?;
+    Ok(Change {
+        undo: Some(format!("u{token}")),
+        ..about("Moved.", "Reordered", &moved)
+    })
+}
+
+/// Sets the options of a job that has not been started on.
+pub(crate) fn options(run: &Run, input: ApplyChangeInput) -> Result<Change, AppError> {
+    let before = views::one(run, &input.id)?;
+    if !waiting(&before) {
+        return Err(AppError::validation(
+            "Only a job that is ready or in line can be changed.",
+        ));
+    }
+    if let Some(resume) = &input.resume
+        && !run
+            .db(store::profile)?
+            .resumes
+            .iter()
+            .any(|r| r.id == *resume)
+    {
+        return Err(AppError::not_found("That resume is not here."));
+    }
+    let now = run.now();
+    let mut job = before.clone();
+    // A resume the user chose is sent as it is.
+    let tailor = input.tailor && input.resume.is_none();
+    let other_resume = job.resume != input.resume || job.tailor != tailor;
+    // What was approved is what was seen.
+    job.approved &= !other_resume && job.review == input.review;
+    if other_resume {
+        job.made = None;
+        job.unmade = None;
+    }
+    job.review = input.review;
+    job.tailor = tailor;
+    job.resume = input.resume;
+    job.at = now;
+    let token = run.with(|db, _| {
+        store::save(db, &job)?;
+        let undo = Undo::Options {
+            id: before.id,
+            before: Box::new(before.clone()),
+        };
+        store::keep_undo(db, &undo)
+    })?;
+    Ok(Change {
+        undo: Some(format!("u{token}")),
+        ..about("Saved.", "Changed", &job)
+    })
+}
+
+pub(crate) fn company_save(run: &Run, input: &ApplyCompanyInput) -> Result<Change, AppError> {
+    let company = input.company.trim();
+    if company.is_empty() || company.chars().count() > NAME {
+        return Err(AppError::validation("Write the company's name."));
+    }
+    let mut job = views::one(run, &input.id)?;
+    let now = run.now();
+    job = run.with(|db, _| {
+        // Read again under the lock: a session may be writing to it.
+        if let Some(fresh) = store::job(db, job.id)? {
+            job = fresh;
+        }
+        job.company = company.into();
+        job.company_set = true;
+        job.at = now;
+        store::save(db, &job)?;
+        Ok(job)
+    })?;
+    Ok(about("Saved.", "Company corrected", &job))
+}
+
+/// Ends one job's turn. It waits to be started again, unless a last click may have been made:
+/// then it may have been sent, and it waits for the user's word like any such job.
+pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
+    let number = views::number(id)?;
+    let now = run.now();
+    let stopped = run.with(|db, memory| {
+        let Some(mut job) = store::job(db, number)?.filter(|j| !j.removed) else {
+            return Ok(None);
+        };
+        if !matches!(job.state, ApplyState::Running | ApplyState::Queued) {
+            return Ok(None);
+        }
+        // Read under the same lock a click is written under, so none slips between.
+        let clicked = store::record(db, job.id, &job.company)?.clicked;
+        halt(memory, job.id);
+        job.approved = false;
+        if clicked {
+            run::stop(db, memory, &mut job, ApplyStop::Unclear, now)?;
+            job.why = "You stopped it after the last click, so it may have been sent".into();
+        } else {
+            job.state = ApplyState::Ready;
+            job.stop = None;
+            job.why = String::new();
+            job.again = true;
+            job.at = now;
+            job.page_open = false;
+            memory.closing.push(job.space());
+        }
+        store::save(db, &job)?;
+        Ok(Some((job, clicked)))
+    })?;
+    let (job, clicked) = stopped
+        .ok_or_else(|| AppError::validation("That job is not running or in line any more."))?;
+    let message = if clicked {
+        "Stopped. The last click was made, so it may have been sent."
+    } else {
+        "Stopped. It waits until you start it again."
+    };
+    Ok(actions::about(message, "Stopped", &job))
+}

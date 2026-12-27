@@ -165,6 +165,7 @@ fn posting(read: Read, page: &str, title: String, address: String) -> Posting {
         number: read.number.filter(|n| !n.trim().is_empty()),
         description: page.trim().to_owned(),
         address,
+        usd: None,
     }
 }
 
@@ -331,6 +332,7 @@ impl Reach for Browser {
         request.schema = Some(schema());
         request.time_limit = Duration::from_mins(3);
         let answer = ask(&self.ctx, request, halt)?;
+        let usd = answer.usage.as_ref().and_then(|u| u.usd);
         let read = answer
             .value
             .and_then(|value| serde_json::from_value(value).ok())
@@ -338,7 +340,9 @@ impl Reach for Browser {
             .ok_or_else(|| {
                 AppError::validation("AI's reading of the posting could not be understood.")
             })?;
-        Ok(posting(read, &page, title, address))
+        let mut posting = posting(read, &page, title, address);
+        posting.usd = usd;
+        Ok(posting)
     }
 
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
@@ -377,6 +381,11 @@ impl Reach for Browser {
         request.bounds = Some(bounds(self.ctx.data_dir()));
         let answered = ask(&self.ctx, request, halt);
         let work = server.finish();
+        if let Ok(answer) = &answered
+            && let Some(usd) = answer.usage.as_ref().and_then(|u| u.usd)
+        {
+            desk.spent(usd);
+        }
 
         // What becomes of a halted job is the queue's to say.
         if halt.halted() {

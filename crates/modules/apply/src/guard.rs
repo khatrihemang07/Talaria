@@ -323,34 +323,48 @@ pub(crate) fn confirmed(text: &str) -> bool {
     confirmations(text).next().is_some()
 }
 
+const CLOSED: [&str; 10] = [
+    "no longer accepting",
+    "no longer available",
+    "no longer open",
+    "not accepting applications",
+    "has been filled",
+    "applications are closed",
+    "is now closed",
+    "job is closed",
+    "position is closed",
+    "has expired",
+];
+
+const APPLIED_BEFORE: [&str; 3] = [
+    "already applied",
+    "already submitted",
+    "already received your application",
+];
+
 /// Whether a page says, in words of its own, why nothing more can be sent there.
 pub(crate) fn says_closed(page: &str) -> bool {
-    holds(
-        page,
-        &[
-            "no longer accepting",
-            "no longer available",
-            "no longer open",
-            "not accepting applications",
-            "has been filled",
-            "applications are closed",
-            "is now closed",
-            "job is closed",
-            "position is closed",
-            "has expired",
-        ],
-    )
+    holds(page, &CLOSED)
 }
 
 pub(crate) fn says_applied_before(page: &str) -> bool {
-    holds(
-        page,
-        &[
-            "already applied",
-            "already submitted",
-            "already received your application",
-        ],
-    )
+    holds(page, &APPLIED_BEFORE)
+}
+
+/// The sentence that says it is closed, as written.
+pub(crate) fn closed_sentence(page: &str) -> Option<&str> {
+    sentence(page, &CLOSED)
+}
+
+/// The sentence that says it was applied to before, as written.
+pub(crate) fn applied_before_sentence(page: &str) -> Option<&str> {
+    sentence(page, &APPLIED_BEFORE)
+}
+
+fn sentence<'a>(page: &'a str, phrases: &[&str]) -> Option<&'a str> {
+    page.split(['\n', '.', '!', '?'])
+        .map(str::trim)
+        .find(|s| holds(s, phrases))
 }
 
 fn holds(page: &str, phrases: &[&str]) -> bool {
