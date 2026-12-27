@@ -6,6 +6,9 @@ use super::{Head, Sheet};
 
 /// Longer words than this get places where they may be broken, so that none leaves the page.
 const LONG_WORD: usize = 40;
+/// The same for a contact, about what a row holds: an address copied from the page must be the
+/// one typed.
+const LONG_CONTACT: usize = 80;
 /// How many characters stand between two such places.
 const BREAK_EVERY: usize = 20;
 /// No link longer than this is followed.
@@ -108,12 +111,12 @@ fn marked(text: &str) -> Vec<Run> {
 }
 
 /// Gives very long words places to break at.
-fn breakable(runs: Vec<Run>) -> Vec<Run> {
+fn breakable(runs: Vec<Run>, longest: usize) -> Vec<Run> {
     let mut length = 0;
     runs.into_iter()
         .map(|(bold, text)| {
             let mut out = String::with_capacity(text.len());
-            let long = text.split(' ').any(|w| w.chars().count() > LONG_WORD);
+            let long = text.split(' ').any(|w| w.chars().count() > longest);
             for c in text.chars() {
                 length = if c == ' ' { 0 } else { length + 1 };
                 if long && length > BREAK_EVERY && length % BREAK_EVERY == 1 {
@@ -127,7 +130,7 @@ fn breakable(runs: Vec<Run>) -> Vec<Run> {
 }
 
 fn runs(text: &str) -> Vec<Run> {
-    breakable(marked(&clean(text)))
+    breakable(marked(&clean(text)), LONG_WORD)
 }
 
 /// The text as a reader sees it, without markers.
@@ -203,7 +206,7 @@ pub(super) fn page(
             .contacts
             .iter()
             .map(|c| Contact {
-                runs: runs(&c.text),
+                runs: breakable(marked(&clean(&c.text)), LONG_CONTACT),
                 url: link(c.url.as_ref()),
             })
             .filter(|c| !c.runs.is_empty())

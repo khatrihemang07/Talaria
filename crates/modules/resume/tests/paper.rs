@@ -237,6 +237,24 @@ fn odd_characters_and_long_words_stay_on_the_page() {
 }
 
 #[test]
+fn an_address_copies_as_it_was_typed() {
+    let address = "example.com/in/sam-carter-example-482190731";
+    assert_eq!(address.len(), 43);
+    let mut sheet = one_line("x");
+    sheet.contacts = vec![Contact {
+        text: address.into(),
+        url: None,
+    }];
+    let pdf = draw(&sheet).unwrap().pdf("t", "a").unwrap();
+    if let Some(text) = extracted(&pdf) {
+        assert!(text.contains(address), "{text:?}");
+    }
+    // One longer than a row still breaks, and stays on the page.
+    sheet.contacts[0].text = "a".repeat(400);
+    assert_eq!(draw(&sheet).unwrap().pages(), 1);
+}
+
+#[test]
 fn ligatures_extract_as_letters() {
     let drawn = draw(&one_line(
         "The office workflow filters fifty affluent files",
