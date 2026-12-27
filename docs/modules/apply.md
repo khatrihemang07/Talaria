@@ -28,13 +28,18 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 3. **Filled.** A job that passes the limits gets its resume (below), and then one Claude session uses only `talaria-apply`.
 4. **Sent, or stopped.**
 
+### The same application twice
+
+Every page an attempt gets to is kept for the job when its address can say which posting it is: a sign-in page, a short link or a page every job there shares never does. A job is compared, on its link and on every such address, with each other job that was sent, may have been (a last click was made) or waits for review: the same address and role, or the same company and job number. This runs on every page it gets to and once more before every last click, and stops the job naming the other one. "Apply anyway" still sends it, saying it may be the second application.
+
+Undo gives no approval back, and a change of options is not undone once an attempt has begun since.
+
 ### The company's own page
 
 When an attempt first gets from another site to the employer's page (no job board, form service or Google):
 
-- A job that is then the same as one sent or waiting for review stops before anything is filled, naming it: by address and title, or by company and job number. Every page is compared until the posting itself is reached; a sign-in page, a short link or a page every job there shares never says which posting it is.
 - A page that describes the job (80 words or more) is read the same way, once, beside the session, which does not wait for it. It leads: its sections and words, its facts first, and where it differs from what was read first is said in plain words. The first version is kept. The session is given the version it started with. Folded parts are opened as the page is got to, never on one the session is already at work on.
-- It decides the limits too, by the same checks and quoted sentence: a job that breaks one stops as `not_eligible` before it is sent, unless the user said to apply anyway. A last click waits for this reading.
+- It decides the limits too, by the same checks and quoted sentence: a job that breaks one stops as `not_eligible` before it is sent, unless the user said to apply anyway. A last click waits for this reading, also when the attempt that asked for it is over. It counts as asked only once it was kept or AI failed at it; one let go by stopping the job is asked for again.
 - The company's name follows that reading, unless the user set it.
 
 Jobs of earlier versions have their stored text read into sections once, one at a time, when nothing runs; no page is opened. A job that fails twice is left as it is.

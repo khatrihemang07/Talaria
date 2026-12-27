@@ -1380,7 +1380,13 @@ fn an_added_invented_link_ends_as_its_words_say() {
     };
     let list = world.query("list", Value::Null);
     let stages = list["stages"].as_object().unwrap();
-    let all: u64 = stages.values().filter_map(Value::as_u64).sum();
+    // Every stage, without the count of those Start all takes.
+    let all: u64 = stages
+        .iter()
+        .filter(|(name, _)| *name != "startable")
+        .filter_map(|(_, n)| n.as_u64())
+        .sum();
+    assert_eq!(stages["startable"], 2);
     assert_eq!(all, 60);
     assert_eq!(stages["ready"], 3);
     let stopped = world.query("list", json!({"search": "kitewell"}))["rows"][0].clone();
