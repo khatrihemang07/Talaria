@@ -475,7 +475,8 @@ pub(crate) struct MoneyPayee {
     pub payments: u32,
     /// What it costs a month and since when, such as "Every month, around the 3rd".
     pub monthly: Option<String>,
-    /// The last 12 months.
+    /// The last 12 months: of what was paid, less money back. Of what was received, where the
+    /// payee was never paid, or where this is inside a transaction that is money in.
     pub columns: Vec<MoneyColumn>,
     /// The newest 30. The rest are in `transactions` with this payee.
     pub latest: Vec<MoneyRow>,

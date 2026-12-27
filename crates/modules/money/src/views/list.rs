@@ -203,7 +203,15 @@ pub(crate) fn ordinal(day: u32) -> String {
     format!("{day}{end}")
 }
 
-fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<MoneyPayee> {
+/// `incoming` is whether the money in of one transaction is being looked at; None for the payee
+/// alone, where the months show what was received only if nothing was ever paid.
+fn payee_of(
+    book: &Book,
+    key: &str,
+    until: i32,
+    noted: &HashSet<u64>,
+    incoming: Option<bool>,
+) -> Option<MoneyPayee> {
     let payee = book.payees.get(key)?;
     let mine: Vec<&Item> = book
         .items
@@ -211,6 +219,7 @@ fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<
         .filter(|i| i.line.payee.as_deref() == Some(key))
         .collect();
     let mut by_month = HashMap::<i32, i64>::new();
+    let mut in_by_month = HashMap::<i32, i64>::new();
     let mut paid = 0_i64;
     let mut received = 0_i64;
     for item in &mine {
@@ -218,11 +227,18 @@ fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<
         *in_month = in_month.saturating_add(item.net());
         match item.line.way {
             Way::Out => paid = paid.saturating_add(item.amount),
-            Way::In | Way::Refund => received = received.saturating_add(item.amount),
+            Way::In | Way::Refund => {
+                received = received.saturating_add(item.amount);
+                let came = in_by_month.entry(item.month).or_default();
+                *came = came.saturating_add(item.amount);
+            }
             _ => {}
         }
     }
     let payments = mine.iter().filter(|i| i.line.way == Way::Out).count();
+    if incoming.unwrap_or(payments == 0) {
+        by_month = in_by_month;
+    }
     Some(MoneyPayee {
         face: book.payee_face(key),
         was: (payee.name != payee.read).then(|| mask(&payee.read, None)),
@@ -249,7 +265,7 @@ pub(crate) fn payee(run: &Run, id: &str) -> Result<MoneyPayee, AppError> {
         let book = inner.book();
         let noted = noted(&inner.store.data);
         book.key_of(id)
-            .and_then(|key| payee_of(&book, key, until, &noted))
+            .and_then(|key| payee_of(&book, key, until, &noted, None))
             .ok_or_else(|| AppError::not_found("That payee is not here any more."))
     })
 }
@@ -303,11 +319,10 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             transfer,
             can_unlink: item.line.way == Way::Transfer,
             only_this: item.line.only_this,
-            payee: item
-                .line
-                .payee
-                .as_deref()
-                .and_then(|key| payee_of(&book, key, until, &noted)),
+            payee: item.line.payee.as_deref().and_then(|key| {
+                let incoming = item.line.way == Way::In;
+                payee_of(&book, key, until, &noted, Some(incoming))
+            }),
         })
     })
 }

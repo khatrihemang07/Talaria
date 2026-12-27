@@ -26,8 +26,11 @@
   const categories = $derived(host.data<MoneyData>().overview?.categories ?? []);
   const colour = $derived(colourOf(find(categories, payee.category)?.colour));
   const month = $derived(host.data<MoneyData>().monthly?.month ?? null);
-  /** What it costs a time where it repeats, else all that was paid. */
-  const amount = $derived(payee.monthly ? (payee.latest[0]?.amount ?? payee.paid) : payee.paid);
+  /** Someone who only pays the user: the months and the figures are of what came in. */
+  const incoming = $derived(payee.payments === 0 && payee.received > 0);
+  const inAll = $derived(incoming ? payee.received : payee.paid);
+  /** What it costs a time where it repeats, else all of it. */
+  const amount = $derived(payee.monthly ? (payee.latest[0]?.amount ?? inAll) : inAll);
 
   const category = (anchor: HTMLElement) =>
     host.panel(
@@ -51,13 +54,13 @@
     <Face face={payee.face} {categories} category={payee.category} size="l" />
     <Name face={payee.face} was={payee.was} {host} />
     <p class="tx-dfig">{rupees(amount, true)}</p>
-    <p class="sub">{payee.monthly ?? `${plural(payee.payments, 'payment')} in all`}</p>
+    <p class="sub">{payee.monthly ?? (incoming ? 'Money in, in all' : `${plural(payee.payments, 'payment')} in all`)}</p>
     <Pill way="out" category={payee.category} {categories} big change={category} disabled={host.off} />
   </header>
   <section class="tx-sec" aria-label="Month by month">
     <header class="tx-ch">
       <h3>Month by month</h3>
-      <span class="sub">{rupees(payee.paid)} in all</span>
+      <span class="sub">{rupees(inAll)} {incoming ? 'received ' : ''}in all</span>
     </header>
     <Minis name="{payee.face.name} by month" columns={payee.columns} on={month} {colour} labels />
   </section>
