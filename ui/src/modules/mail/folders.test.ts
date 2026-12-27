@@ -74,6 +74,21 @@ describe('the first run', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('moves only the one, and teaches nothing, when asked to', async () => {
+    const { user, acts } = await firstRun();
+    await user.click(
+      within(await card('Banking')).getByRole('button', { name: 'Change Water bill due' }),
+    );
+    const move = within(dialog('Move to'));
+    await user.click(move.getByRole('switch', { name: 'Only this one' }));
+    expect(dialog('Move to').textContent).toContain('stays where it is');
+    await user.click(await move.findByRole('button', { name: 'Shopping, Arriving' }));
+    expect(acts).toEqual([
+      { name: 'move', input: { ids: ['b1'], section: 'shopping/arriving', only: true } },
+    ]);
+    await screen.findByText('Moved to Arriving.');
+  });
+
   it('turns sorting on before all is read', async () => {
     const { user, acts } = await firstRun({ left: 30 });
     await card('Banking');

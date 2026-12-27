@@ -1974,6 +1974,12 @@ body.is-phone .sbody .group.google > .howto {
   min-width: 0;
 }
 
+/* A tablet, or a phone on its side: below the status bar, above what stands at the foot. */
+body:not(.is-phone) #scroll.fills {
+  padding-top: var(--safe-top);
+  padding-bottom: max(var(--safe-bottom), var(--keyboard));
+}
+
 /* a phone: one column, a mail a page over it, the places a drawer */
 body.is-phone #scroll.fills {
   padding-top: var(--safe-top);
@@ -2296,6 +2302,8 @@ body.is-phone #scroll.fills > #col > .banner {
 .fmail.phone .f-acts {
   order: -1;
   margin: 0;
+  /* Large text puts them under each other. */
+  flex-wrap: wrap;
 }
 .fmail.phone .f-acts .f-done,
 .fmail.phone .f-acts .f-verb {
