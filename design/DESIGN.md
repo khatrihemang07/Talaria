@@ -111,16 +111,22 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 
 | Part | Rules |
 |---|---|
-| Row | Who (with the count), then subject and the start of the mail on one line, cut with an ellipsis; time, a file mark, "Not sent" in the danger colour. On a phone the subject and the start take a line each. Rows are all one height. |
-| Filters | Inbox, Unread, All mail. "Show more" asks for the next page. |
-| Conversation | The newest mail is open; older ones are one-line rows that open. An open mail says who, to whom and when. "Open in Gmail" is a quiet link after the mail, and in the command menu. The dialog takes up to 86% of the window. |
+| Layout | Mail fills the window: Talaria's sidebar becomes the icon strip, no hills. Folders (212), the list, and at the right (320) the summary of the selected mail, which can be hidden. Return or a press on its words opens the mail in that same place at 56%; Escape brings the summary back. Under 1000 of free width the summary goes and a mail opens over the list. |
+| Row | A face or logo, a headline of 2 to 6 words in weight 600, the detail in grey. Unread is weight and a dot, nothing else. To do rows have two lines, what is due, and one button that says what fits: Reply, It was me, Open, Mark paid, Done. Other rows have one line in fixed columns. |
+| Faces | A sender's logo in a rounded square, else letters in one; only people are round. |
+| Inbox | To do first, then Not sure where this goes, then a row for each folder that names its senders. |
+| Folder | Its sections in the user's order, each in the form that suits it: bill, payment, thing with its steps, code, mail; offers folded to one row with Archive all. Banking begins with the amount to pay and the week's spending. |
+| Summary | Who, the one fact that matters large, then only what that does not say: summary, facts, steps, questions to ask. At its foot Done, Not doing it and the box "Ask, or say what you decided". |
+| First run | A start screen that says what is read, by what, and what never is; then how the mail would be sorted, corrected where it stands, and Turn on sorting. |
+| Phone | A search field with the folders in a drawer behind it and a pencil beside it. A mail is a page: summary first, its words within the first screen, Reply by the thumb, sideways for the next. |
+| Conversation | The newest mail is open; older ones are one-line rows that open. An open mail says who, to whom and when. "Open in Gmail" is a quiet link after the mail, and in the command menu. |
 | A mail's own design | Drawn in its own box, never styled by Talaria nor styling it, made smaller to fit. White by day; in dark mode as the mail allows. A plain-text mail is in Talaria's type. |
 | Images | Until one arrives, a calm box of its size; afterwards its description. Never a broken picture. |
 | Files | Name, size, state and Save. Where it went is said under the name. |
 | Reply | Who it goes to; "Reply to all" only when that changes anyone; tone, "What should it say?" and "Write with AI" only with AI. The user's words and AI's are kept apart. The field stays above the footer. |
 | Sending | The mail stays in its conversation: Waiting with Undo (also after a reload and on another device), Sending, a still line saying why it is queued, or Not sent with Try again and Discard. A mail taken back reads "Not sent. You took it back." with Edit, Send and Discard. Undo and Edit put the words back in the box, once, and never over what is being written. |
 | Could not fetch | A first load that failed says so, with Try again. Never an empty inbox. |
-| Settings | A Google account row saying how the account stands, then Check now and Check for mail, then a "Writing" group with About you and Writing tone. |
+| Settings | A Google account row saying how the account stands, then Check now and Check for mail, then Folders and Reading mail (subpages), then a "Writing" group with About you and Writing tone. |
 | Google account | A subpage of Mail's settings: the steps, a file button whose file is never shown, connecting, connected with the last check, signed out, the permission link, and disconnect with a confirmation. Connecting is done on the Mac. |
 
 ## Auto Apply

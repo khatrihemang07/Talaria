@@ -1,6 +1,6 @@
 # Mail
 
-A small Gmail client: read, reply, write, archive and save attachments, with a reply written by AI when asked. It is not a full mail program: no forwarding, labels, sending of attachments, search in Gmail, notifications or second mailbox.
+A Gmail client that sorts mail into the user's folders, says what each mail wants, and reads, replies, writes, archives and saves attachments. Folders, records and reading by AI are in [mail-folders.md](mail-folders.md). Not yet: older mail, search in Gmail, forwarding, sending of attachments, labels. Not meant: notifications or a second mailbox.
 
 ## Decisions
 
@@ -18,7 +18,7 @@ A small Gmail client: read, reply, write, archive and save attachments, with a r
 
 ## The list
 
-One row per conversation, 50 to a page, newest first. Filters: Inbox (first), Unread (in the inbox), All mail.
+Without sorting, one plain list, newest first. With it, see mail-folders.md. All mail, Unread, Starred and Sent are lists of 50 to a page.
 
 ## Changes
 
