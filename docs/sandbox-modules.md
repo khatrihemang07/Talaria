@@ -18,6 +18,7 @@ What Mail does is in `docs/modules/mail.md`; its queries and actions are those o
 - `disconnect` and `connect` work without Google: `connect` takes any text but a Web application client, opens no browser and succeeds after about 2 seconds.
 - Web images are built-in pictures; nothing is fetched. Saved attachments go into `Documents/Talaria` inside the Sandbox's own data folder, not the user's Documents.
 - Replies by AI go to the Sandbox's sample AI once a connection is set up.
+- What it hands to Transactions is mail of its own, not shown in Mail: six monthly statements from `estatement@harbourbank.example`, three from `statements@harbourcard.example` whose files need the password, a bill with only a link, a mail that says statement and is none, and a look-alike of the bank that fails the check.
 
 Settings: `frequency`, `about`, `tone`.
 

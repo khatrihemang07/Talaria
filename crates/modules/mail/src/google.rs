@@ -20,7 +20,8 @@ use crate::parse::percent;
 use crate::quota::{self, Meter};
 use crate::service::{Arrived, Fault, History, Letter, Part, Service, SignIn};
 use crate::setup::{Endpoints, Opener};
-use crate::{actions, files, gmail};
+use crate::statements::{Found, Wanted};
+use crate::{actions, files, gmail, statements};
 
 const SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
 const SECRETS: &str = "google.json";
@@ -615,6 +616,48 @@ impl Service for Google {
                 self.attachment(message, &now)
             }
             other => other,
+        }
+    }
+
+    fn room_for(&self, units: u32) -> Duration {
+        self.0.meter.room(units)
+    }
+
+    fn statement_ids(
+        &self,
+        wanted: &Wanted,
+        page: Option<&str>,
+    ) -> Result<(Vec<String>, Option<String>), Fault> {
+        let mut path = format!(
+            "messages?maxResults=500&q={}",
+            percent(&statements::query(wanted))
+        );
+        if let Some(page) = page {
+            path.push_str("&pageToken=");
+            path.push_str(&percent(page));
+        }
+        let answer = self.0.get(&path)?;
+        let ids = answer["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|m| named(&m["id"]))
+            .collect::<Result<_, _>>()?;
+        Ok((ids, answer["nextPageToken"].as_str().map(Into::into)))
+    }
+
+    fn statement_mail(&self, id: &str, whole: bool) -> Result<Option<Found>, Fault> {
+        let form = if whole {
+            "full"
+        } else {
+            "metadata&metadataHeaders=From&metadataHeaders=Subject\
+             &metadataHeaders=Authentication-Results"
+        };
+        let path = format!("messages/{}?format={form}", percent(id));
+        match found(self.0.get(&path)) {
+            // What it says of an id that is not one.
+            Err(Fault::Refused(400)) => Ok(None),
+            answer => Ok(answer?.as_ref().and_then(statements::found)),
         }
     }
 }
