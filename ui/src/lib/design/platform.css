@@ -79,7 +79,7 @@ body:not(.is-phone) #scroll {
   padding-bottom: var(--safe-bottom);
 }
 .toasts {
-  bottom: calc(20px + var(--safe-bottom) + var(--keyboard));
+  bottom: calc(20px + var(--bar, 0px) + var(--safe-bottom) + var(--keyboard));
 }
 .modal {
   max-height: min(82vh, calc(100vh - 9vh - 16px - var(--keyboard)));
@@ -117,7 +117,7 @@ body.is-phone .mf {
 }
 /* Above the tabs, or above the keyboard where that reaches higher. */
 body.is-phone .toasts:not(.inline) {
-  bottom: calc(8px + max(var(--tabs, 0px), var(--keyboard)));
+  bottom: calc(8px + var(--bar, 0px) + max(var(--tabs, 0px), var(--keyboard)));
 }
 body.is-phone .settings {
   padding-top: var(--safe-top);

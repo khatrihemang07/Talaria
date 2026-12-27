@@ -2,6 +2,7 @@
   import { modulePane } from './settings-index';
   import ItemRow from '../home/ItemRow.svelte';
   import type { ListAction } from '../lib/modules/types';
+  import { screenHost } from './screen-host';
   import { useApp } from './store.svelte';
 
   let { id }: { id: string } = $props();
@@ -58,6 +59,7 @@
     </div>
   </div>
 {:else if view}
+  {@const Own = ui?.screen}
   {#if view.summary}
     {@const Summary = view.summary.component}
     <div class="budgetslot"><Summary {...view.summary.props} /></div>
@@ -69,6 +71,9 @@
       {#if action}<button type="button" class="btn" disabled={!action.settings && (app.offline || locked)} onclick={() => run(action)}>{action.label}</button>{/if}
     </div>
   {/if}
+  {#if Own}
+    <Own host={screenHost(app, id)} />
+  {:else}
   {#each view.sections as section (section.label)}
     <section aria-label={section.label}>
       {#if section.heading}<div class="sh"><h2>{section.heading}</h2></div>{/if}
@@ -95,6 +100,7 @@
   {/if}
   {#if view.more && !view.loading}
     <div class="more"><button type="button" class="btn" disabled={app.offline} onclick={() => app.showMore(id)}>Show more</button></div>
+  {/if}
   {/if}
 {:else}
   <div class="empty">

@@ -71,7 +71,7 @@
       if (!element?.isConnected || element.inert) return;
       if (document.activeElement === document.body) element.focus({ preventScroll: true });
       if (modal.wantsMain && document.activeElement === element)
-        element.querySelector<HTMLElement>(MAIN)?.focus({ preventScroll: true });
+        element.querySelector<HTMLElement>(`[data-first], ${MAIN}`)?.focus({ preventScroll: true });
     });
   });
 

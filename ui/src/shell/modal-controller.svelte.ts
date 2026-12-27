@@ -4,6 +4,7 @@ import { ApiError } from '../lib/client/client';
 import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
 import { haptic } from './host';
 import { complete, type ListName, type Queue, restore, step } from './queue';
+import { screenHost } from './screen-host';
 import type { App } from './store.svelte';
 
 /** A double or held press must never act on the item that has just arrived. */
@@ -96,11 +97,14 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
-  open(ref: ItemRef, options: { list?: ListName; main?: boolean } = {}) {
+  open(ref: ItemRef, options: { list?: ListName; main?: boolean; keys?: string[] } = {}) {
     const key = keyOf(ref);
+    const given = options.keys?.map((id) => keyOf({ module: ref.module, id }));
     const queue: Queue = ref.id.startsWith('new:')
       ? { list: 'form', keys: [key], at: 0 }
-      : this.#queueFor(key, options.list);
+      : given?.includes(key)
+        ? { list: 'all', keys: given, at: given.indexOf(key) }
+        : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -191,12 +195,16 @@ export class ModalController {
     };
   }
 
-  host(): BodyHost {
+  /** What a body is given. One not in the dialog, such as a full page, says which item is its. */
+  host(of: () => string | null = () => this.key): BodyHost {
     const controller = this;
     return {
+      get screen() {
+        return screenHost(controller.app, refOf(of() ?? '').module);
+      },
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
-      run: (action) => void this.run(action),
+      run: (action) => void this.run(action, of()),
       confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
@@ -206,7 +214,7 @@ export class ModalController {
         this.problem = null;
       },
       get off() {
-        const key = controller.key;
+        const key = of();
         return controller.app.offline || (!!key && controller.app.locked(refOf(key).module));
       },
       get keyHints() {
@@ -229,7 +237,7 @@ export class ModalController {
       get android() {
         return controller.app.device.platform === 'android';
       },
-      module: () => this.#asking(refOf(this.key ?? '').module),
+      module: () => this.#asking(refOf(of() ?? '').module),
     };
   }
 
@@ -241,6 +249,14 @@ export class ModalController {
     if (this.busy || this.guarded) return;
     if (action.close) return this.close();
     if (action.open) return this.open(action.open);
+    if (action.page) {
+      action.run?.();
+      return void this.app.openPage(action.page);
+    }
+    if (action.panel && key) {
+      screenHost(this.app, refOf(key).module).panel(action.panel);
+      return;
+    }
     if (action.run) {
       action.run();
       if (action.focus) {
@@ -298,7 +314,7 @@ export class ModalController {
           });
         } else await this.app.refresh();
       },
-      inModal ? (error) => this.#refused(error, action.errorField) : undefined,
+      inModal || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
     );
     this.busy = false;
     if (!done) return;

@@ -215,7 +215,7 @@ body.is-phone #scroll.enter > :is(.band, .chiprow, #col) {
 .fab {
   position: absolute;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--bar, 0px));
   min-height: 56px;
   max-width: calc(100vw - 32px);
   padding: 4px 20px 4px 16px;

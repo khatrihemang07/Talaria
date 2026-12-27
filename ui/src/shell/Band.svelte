@@ -7,6 +7,7 @@
   import type { Box } from './landscape';
   import Landscape from './Landscape.svelte';
   import { newMenu } from './new-menu';
+  import { screenHost } from './screen-host';
 
   let { mainWidth, mainHeight }: { mainWidth: number; mainHeight: number } = $props();
   const app = useApp();
@@ -15,6 +16,8 @@
   const activity = $derived(app.screen === 'activity');
   const home = $derived(!activity && (app.screen === 'home' || !app.places.includes(app.screen)));
   const ui = $derived(home ? undefined : app.ui(app.screen));
+  const page = $derived(app.page);
+  const Tools = $derived(page || !ready || !app.isOn(app.screen) ? undefined : ui?.tools);
   const view = $derived(
     ui &&
       app.isOn(app.screen) &&
@@ -37,6 +40,8 @@
   const title = $derived(
     app.noEngine || app.outdated
       ? 'Talaria'
+      : page && ui?.page
+        ? ui.page.title(app.moduleData(app.screen), page.id, app.reads.get(`${page.module}:${page.id}`))
       : activity
         ? 'Activity'
         : home
@@ -44,9 +49,9 @@
           : app.nameOf(app.screen),
   );
   const count = $derived(
-    !ready ? '' : home ? (waiting ? `${waiting} waiting` : '') : (view?.count ?? ''),
+    !ready || page ? '' : home ? (waiting ? `${waiting} waiting` : '') : (view?.count ?? ''),
   );
-  const filters = $derived(ready ? view?.filters : undefined);
+  const filters = $derived(ready && !page ? view?.filters : undefined);
   const filter = $derived(app.filters[app.screen] || filters?.[0] || '');
   const options = $derived((filters ?? []).map((f) => ({ value: f, label: f })));
   const wrap = $derived(mainWidth > 0 && mainWidth < 960);
@@ -143,6 +148,12 @@
   </button>
 {/snippet}
 
+{#snippet pageBack()}
+  <button type="button" class="ibtn backbtn" aria-label="Back to {app.nameOf(app.screen)}" data-f="back" onclick={() => app.leavePage()}>
+    <Icon name="back" />
+  </button>
+{/snippet}
+
 {#snippet searchButton()}
   <button type="button" class="ibtn" id="searchbtn" aria-label="Search and commands" onclick={() => app.open({ kind: 'find', seed: '', target: null })}>
     <Icon name="search" />
@@ -153,7 +164,7 @@
 {#if phone}
   <div class="topbar" class:under class:on={titleGone} style:margin-bottom={barHeight ? `-${barHeight}px` : null} bind:this={bar} bind:offsetHeight={barHeight}>
     <!-- On the phone Back stays in the bar, where scrolling cannot take it away. -->
-    {#if activity}{@render backButton()}{/if}
+    {#if activity}{@render backButton()}{:else if page}{@render pageBack()}{/if}
     <!-- The h1 below says this to a screen reader. -->
     <b aria-hidden="true">{home && !app.noEngine && !app.outdated ? 'Today' : title}</b>
     {@render searchButton()}
@@ -167,6 +178,8 @@
     <header class="head">
       {#if activity && !phone}
         {@render backButton()}
+      {:else if page && !phone}
+        {@render pageBack()}
       {/if}
       <h1>{title}</h1>
       {#if count}<span class="count">{count}</span>{/if}
@@ -184,15 +197,19 @@
           <Segmented label="Show" extra="filter" {options} value={filter} onchange={(v) => app.setFilter(app.screen, v)} />
         {/if}
       {/if}
+      {#if phone && Tools}
+        <div class="tools"><Tools host={screenHost(app, app.screen)} /></div>
+      {/if}
       {#if !phone}
         <div class="tools">
+          {#if Tools}<Tools host={screenHost(app, app.screen)} />{/if}
           {#if showFigures}
             <button type="button" class="ibtn" aria-label="Show figures" title="Show figures" data-f="showfigs" disabled={app.offline} onclick={() => app.setFiguresCollapsed(false)}>
               <Icon name="panel" />
             </button>
           {/if}
           {@render searchButton()}
-          {#if app.newItems.length}
+          {#if app.newItems.length && !Tools}
             <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? app.offlineReason : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
               <Icon name="plus" /><span>New</span>
             </button>
