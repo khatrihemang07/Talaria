@@ -217,6 +217,7 @@ fn stopped(job: &Job, stop: ApplyStop, lines: &Lines) -> String {
             format!("{} says you applied before", job.company)
         }
         S::Closed => format!("The posting on {} is closed", posting::site(&job.link)),
+        S::NoWay => format!("No way to apply was found on {}", posting::site(&job.link)),
         S::Code | S::CompanyLimit | S::AlreadyApplied | S::NotApplying => stock(),
     }
 }

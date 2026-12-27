@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use crate::line;
 use crate::run::Memory;
 use crate::store::{self, Ended, Event, Job};
-use crate::types::ApplyState;
+use crate::types::{ApplyBusyWith, ApplyState};
 
 /// What is held about the attempt under way. Pictures of it are never written down, but for the
 /// last of each page after the session acted on it.
@@ -30,6 +30,12 @@ pub(crate) struct Live {
     pub ended: Option<i64>,
     /// When the attempt began, by the engine's clock and by one that only goes forward.
     since: Option<(i64, Instant)>,
+    /// What AI has cost this attempt so far, as far as it is not written down.
+    pub usd: Option<f64>,
+    /// What is waited for.
+    pub busy: ApplyBusyWith,
+    /// When something new was last shown: a doing, words or a page.
+    shown: Option<Instant>,
 }
 
 impl Live {
@@ -38,10 +44,28 @@ impl Live {
         *self = Self {
             open: Some((job, session)),
             since: Some((now, Instant::now())),
+            shown: Some(Instant::now()),
             taken: self.taken,
             ended: self.ended,
             ..Self::default()
         };
+    }
+
+    /// Whether this is the attempt under way.
+    pub fn is_of(&self, job: i64, session: u32) -> bool {
+        self.open == Some((job, session))
+    }
+
+    /// Something new was just shown.
+    pub fn showed(&mut self) {
+        self.shown = Some(Instant::now());
+    }
+
+    /// How long ago that was.
+    pub fn quiet(&self) -> u32 {
+        self.shown.map_or(0, |at| {
+            u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX)
+        })
     }
 
     /// The job under way and how long its attempt has taken. A clock that is set, or stands

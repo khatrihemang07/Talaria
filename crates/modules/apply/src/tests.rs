@@ -18,9 +18,11 @@ use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Rul
 use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
 
+mod closed;
 mod desk;
 mod fixes;
 mod listing;
+mod live;
 mod resumes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.
@@ -1395,8 +1397,12 @@ fn an_added_invented_link_ends_as_its_words_say() {
     assert_eq!(list["questions"], 3);
     assert_eq!(list["appliedThisWeek"], 7);
     assert_eq!(list["missing"], json!([]));
-    let links = ["backend", "question", "captcha", "closed", "senior"]
-        .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
+    let none = world.query("list", json!({"search": "wexmoor"}))["rows"][0].clone();
+    assert_eq!(none["stop"], "no_way", "{none}");
+    let links = [
+        "backend", "question", "captcha", "closed", "senior", "noway",
+    ]
+    .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
     world.act(
         "add",
         json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null, "start": true}),
@@ -1441,6 +1447,72 @@ fn an_added_invented_link_ends_as_its_words_say() {
     assert_eq!(stop("captcha"), (json!("stopped"), json!("captcha")));
     assert_eq!(stop("closed"), (json!("stopped"), json!("closed")));
     assert_eq!(stop("senior"), (json!("stopped"), json!("not_eligible")));
+    assert_eq!(stop("noway"), (json!("stopped"), json!("no_way")));
+}
+
+/// The Sandbox's slow job says what it costs so far and what is waited for.
+#[cfg(feature = "invented")]
+#[test]
+fn the_invented_run_gives_a_running_cost_and_what_is_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    };
+    let device = Device {
+        version: "0".into(),
+        sandbox: true,
+        device_name: "Test Mac".into(),
+        platform: Platform::Macos,
+        can_be_engine: true,
+        capabilities: std::collections::BTreeSet::new(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
+    };
+    let apply = Apply::new(Setup::invented(clock).pace(Duration::from_millis(60)));
+    let engine = Engine::new(dir.path(), vec![Box::new(apply)], device).unwrap();
+    let params = json!({"id": "apply", "enabled": true});
+    api::dispatch(
+        &engine,
+        &Caller::here(&engine),
+        "module_set_enabled",
+        params,
+    )
+    .unwrap();
+    let world = World {
+        dir,
+        fake: World::empty().fake,
+        engine: Some(engine),
+    };
+    world.act("pause", Value::Null);
+    world.fact("Full name", "Sam Rivers");
+    let pdf = STANDARD.encode("%PDF-1.4\nSam built services in Go at Acme.");
+    world.act(
+        "resume_add",
+        json!({"name": "Backend", "about": "backend", "data": pdf}),
+    );
+    world.add("juniper", "slow");
+    world.run();
+    let mut waited = std::collections::BTreeSet::new();
+    let mut costs = Vec::new();
+    until(|| {
+        let live = world.query("live", Value::Null);
+        if let Some(what) = live["busy"]["what"].as_str() {
+            waited.insert(what.to_string());
+        }
+        if let Some(usd) = live["usd"].as_f64() {
+            costs.push(usd);
+        }
+        (!live["ended"].is_null()).then_some(())
+    });
+    assert!(
+        waited.contains("page") && waited.contains("thinking"),
+        "{waited:?}"
+    );
+    assert!(costs.first() < costs.last(), "{costs:?}");
 }
 
 #[test]

@@ -15,9 +15,9 @@ use crate::resumes::Made;
 use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
 use crate::types::{
-    ApplyAnswer, ApplyAttempt, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop, ApplyJob,
-    ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage, ApplyPicture,
-    ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
+    ApplyAnswer, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop,
+    ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage,
+    ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
 };
 use crate::views;
 
@@ -536,6 +536,8 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             queued: list::count(jobs.iter().filter(|j| j.state == ApplyState::Queued)),
             paused: lines.paused,
             ended,
+            usd: None,
+            busy: None,
         };
         let Some(job) = running else {
             return Ok(live);
@@ -550,7 +552,17 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             .rposition(|(_, _, e)| matches!(e, Event::Attempt))
             .unwrap_or(0);
         let began = job.sum.attempt_at.unwrap_or(job.at);
+        live.busy = Some(ApplyBusy {
+            what: memory.live.busy,
+            seconds: memory.live.quiet(),
+        });
+        live.usd = memory.live.usd;
+        // The record numbers pages over every attempt; here they are counted within this one.
+        let mut first = None;
         for (_, at, event) in &events[from..] {
+            if let Event::Spent(usd) = event {
+                live.usd = Some(live.usd.unwrap_or(0.0) + usd);
+            }
             live.doing.extend(doing(run, *at, began, event));
             let at = match event {
                 Event::Page(p) => Some((p.number, &p.title, &p.address)),
@@ -562,8 +574,9 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
                 _ => None,
             };
             if let Some((number, title, address)) = at {
+                let first = *first.get_or_insert(number);
                 live.page = Some(ApplyPlace {
-                    number,
+                    number: number.saturating_sub(first) + 1,
                     title: title.clone(),
                     site: posting::site(address),
                 });

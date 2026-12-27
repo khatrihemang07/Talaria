@@ -35,7 +35,7 @@ use self::read::{Source, plain};
 use self::serve::{Folder, Server};
 use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Reach, Ruling};
 use crate::session;
-use crate::types::{ApplyDoingKind, ApplyMissing};
+use crate::types::{ApplyBusyWith, ApplyDoingKind, ApplyMissing};
 
 /// How long one application may take.
 const SESSION: Duration = Duration::from_mins(30);
@@ -331,6 +331,7 @@ impl Reach for Browser {
             "Opening the posting on {}",
             crate::posting::site(&brief.link)
         ));
+        desk.busy(ApplyBusyWith::Page);
         let (source, picture) = self.read_page(brief, halt)?;
         let got = desk.arrived(Arrival {
             address: source.address.clone(),
@@ -342,6 +343,7 @@ impl Reach for Browser {
         if let Gate::Refused(why) = got {
             return Err(AppError::validation(why));
         }
+        desk.busy(ApplyBusyWith::Reading);
         tell("Reading what it asks for");
         let posting = ask_about(&self.ctx, brief, &source, ("", ""), halt)?;
         tell("Read the posting");
@@ -394,7 +396,8 @@ impl Reach for Browser {
         request.folder = Some(folder.path().to_owned());
         request.time_limit = SESSION;
         request.bounds = Some(bounds(self.ctx.data_dir()));
-        request.listener = Some(AiListener::new(move |words| {
+        let counted = desk.clone();
+        let listener = AiListener::new(move |words| {
             if let Some(sentence) = voice.sentence(words) {
                 told.doing(Doing {
                     kind: ApplyDoingKind::Words,
@@ -403,13 +406,15 @@ impl Reach for Browser {
                     picture: None,
                 });
             }
-        }));
+        });
+        // A session that is stopped or fails gives no answer, only what was heard of it.
+        request.listener = Some(listener.with_usage(move |usage| counted.spending(usage.usd)));
         let answered = ask(&self.ctx, request, halt);
         let work = server.finish();
         if let Ok(answer) = &answered
             && let Some(usd) = answer.usage.as_ref().and_then(|u| u.usd)
         {
-            desk.spent(usd);
+            desk.spending(Some(usd));
         }
 
         // What becomes of a halted job is the queue's to say.

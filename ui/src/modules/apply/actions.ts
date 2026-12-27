@@ -106,6 +106,7 @@ export function actionsFor(
       // says that this may be a second application.
       return job.same ? only(DONE, anyway) : only(DONE);
     case 'company_limit':
+    case 'no_way':
       return only(DONE, again);
     case 'not_applying':
       // Trying again would only stop at its twin once more.

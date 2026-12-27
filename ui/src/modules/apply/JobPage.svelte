@@ -7,7 +7,7 @@
   import Messages from './Messages.svelte';
   import { tabKey } from './stops';
   import type { ApplyJob } from './types';
-  import { markOf, when } from './words';
+  import { markOf, takesMessage, when } from './words';
 
   let { id, read, host }: { id: string; read: ItemRead; host: BodyHost } = $props();
   const job = $derived(read.state === 'missing' ? undefined : (read.value as ApplyJob | undefined));
@@ -44,7 +44,7 @@
         <div class="doc"><Attempts {job} {host} /></div>
       {:else if tab === 'messages'}
         <div class="doc">
-          {#if !job.messages.length}<p class="sub">Say what you know or what you want done. Your message is enough.</p>{/if}
+          {#if !job.messages.length && takesMessage(job.row)}<p class="sub">Say what you know or what you want done. Your message is enough.</p>{/if}
           <Messages {job} {host} />
         </div>
       {:else}

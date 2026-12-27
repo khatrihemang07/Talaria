@@ -437,7 +437,9 @@ fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> 
     // A posting that was ruled out or closed is read again.
     if matches!(
         job.stop,
-        Some(ApplyStop::Closed | ApplyStop::NotEligible | ApplyStop::NotApplying)
+        Some(
+            ApplyStop::Closed | ApplyStop::NoWay | ApplyStop::NotEligible | ApplyStop::NotApplying
+        )
     ) {
         job.read = false;
     }

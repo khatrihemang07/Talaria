@@ -10,13 +10,16 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use talaria_ai::Runner;
-use talaria_core::{AiAccess, AiRequest, AiRunner, AiStop, AiTarget, AiTool, ErrorCode};
+use talaria_core::{
+    AiAccess, AiBounds, AiListener, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AiTool,
+    ErrorCode,
+};
 
 const PLANTED: &str = "PLANTED-7Q4K-HERON";
 const SERVED: &str = "SERVED-2M9X-OTTER";
@@ -106,6 +109,69 @@ fn overstepped(tool: AiTool) -> Vec<String> {
         }
     }
     managed
+}
+
+/// What a run is charged when it never gets its bill, with the installed `claude`:
+///
+/// `TALARIA_REAL_AI=1 ./scripts/with-env.sh cargo test -p talaria-ai --test access
+/// a_real_session -- --ignored --nocapture`
+#[test]
+#[ignore = "asks the real claude"]
+fn a_real_session_that_is_stopped_after_a_tool_call_reports_an_estimate() {
+    if std::env::var("TALARIA_REAL_AI").as_deref() != Ok("1") {
+        println!("TALARIA_REAL_AI is not 1: no real session");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let began = dir.path().join("began");
+    let runner = Runner::new(dir.path().join("keys"));
+    let target = AiTarget::Tool {
+        tool: AiTool::Claude,
+        model: Some("claude-haiku-5-5".into()),
+        token_file: None,
+    };
+    let mut request = AiRequest::new(
+        AiAccess::Full,
+        "estimate_check",
+        "Do exactly what is asked, one command at a time.",
+        "Run `touch began` with Bash. After it, run `sleep 60` with Bash. Then answer: done.",
+    );
+    request.folder = Some(dir.path().to_owned());
+    request.time_limit = Duration::from_mins(3);
+    request.bounds = Some(AiBounds {
+        tools: vec!["Bash".into()],
+        blocked: Vec::new(),
+    });
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let kept = heard.clone();
+    request.listener = Some(
+        AiListener::new(|words| println!("said: {words}"))
+            .with_usage(move |usage| kept.lock().unwrap().push(usage.usd)),
+    );
+    // Stopped once the first tool call has done its work.
+    let stop = AiStop::default();
+    let (flag, seen) = (stop.clone(), began.clone());
+    thread::spawn(move || {
+        for _ in 0..1500 {
+            if seen.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        thread::sleep(Duration::from_secs(2));
+        flag.stop();
+    });
+    let mut report = AiReport::default();
+    let answer = runner.run_reporting("estimate", &target, &request, &stop, &mut report);
+    assert!(answer.is_err() && began.exists(), "{answer:?}");
+    let usage = report.usage.expect("what it used");
+    println!(
+        "model {:?}\nheard {:?}\nreported {usage:?}",
+        report.model,
+        heard.lock().unwrap()
+    );
+    assert!(usage.estimated);
+    assert!(usage.usd.expect("a figure") > 0.0);
 }
 
 #[test]
