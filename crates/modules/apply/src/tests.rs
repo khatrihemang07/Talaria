@@ -141,7 +141,7 @@ impl Reach for Fake {
         self.lacks.lock().unwrap().clone()
     }
 
-    fn read(&self, brief: &Brief, _halt: &Halt) -> Result<Posting, AppError> {
+    fn read(&self, brief: &Brief, _: &dyn Desk, _halt: &Halt) -> Result<Posting, AppError> {
         let read = self.read.lock().unwrap().clone();
         Ok(read(brief))
     }

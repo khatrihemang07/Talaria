@@ -579,24 +579,22 @@ pub(crate) struct ApplyPosting {
 
 /// `name` is a fixed key the interface words: pay, experience, place, office, kind, posted,
 /// closes, contact, applicants, process; to watch: bond, shifts, travel, fee, unpaid, other.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub(crate) struct ApplyNoted {
     pub name: String,
     pub value: String,
     pub quote: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub(crate) struct ApplyNeed {
     pub need: String,
     pub how: ApplyNeedMet,
     pub why: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-// Made once a posting is read into its needs.
-#[allow(dead_code)]
 pub(crate) enum ApplyNeedMet {
     Met,
     Partly,

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS picture (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
 CREATE TABLE IF NOT EXISTS picture_after (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
+CREATE TABLE IF NOT EXISTS reading (job INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
 -- The jobs whose summary is to be worked out again before the transaction ends.
 CREATE TEMP TABLE IF NOT EXISTS touched (job INTEGER PRIMARY KEY);

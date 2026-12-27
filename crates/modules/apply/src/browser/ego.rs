@@ -47,6 +47,10 @@ pub(super) struct Out {
     pub text: String,
     /// The words of its main part.
     pub main: String,
+    /// The same without menus, lists of other jobs and offers.
+    pub clean: String,
+    /// The page's `JobPosting` data, when it has some.
+    pub data: Value,
     /// What the snapshot leaves out about form fields.
     pub fields: Vec<String>,
     /// It shows a password box.

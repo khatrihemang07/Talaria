@@ -10,6 +10,7 @@ use crate::line::{self, Lines};
 use crate::list;
 use crate::posting;
 use crate::profile::{self, Sensitive};
+use crate::reading::{self, Reading};
 use crate::resumes::Made;
 use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
@@ -345,6 +346,20 @@ fn route(record: &Record) -> Vec<ApplyHop> {
     hops
 }
 
+/// What a job's row says, for a job whose posting was never read into its facts.
+fn marked(job: &Job) -> Vec<ApplyNoted> {
+    [("pay", &job.pay), ("experience", &job.experience)]
+        .into_iter()
+        .filter_map(|(name, value)| {
+            Some(ApplyNoted {
+                name: name.into(),
+                value: value.clone()?,
+                quote: None,
+            })
+        })
+        .collect()
+}
+
 /// The number a confirmation gives the application, when it names one.
 fn reference(confirmation: &str) -> Option<String> {
     let trim = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
@@ -448,6 +463,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let resume_file = resume.is_some() && going.as_ref().is_some_and(|g| g.file(run).exists());
         let resume_why = resume_why(&job, going.as_ref());
         let description = store::description(db, job.id)?;
+        let reading = reading::kept(db, job.id)?.and_then(|k| k.reading);
         let story = Story::of(run, &job, store::events(db, job.id)?);
         let before = store::pages_before(db, job.id)?;
         let after = store::pages_after(db, job.id)?;
@@ -465,23 +481,18 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             reference: job.confirmation.as_deref().and_then(reference),
             route: route(&record),
             timeline: story.timeline,
-            posting: (!description.is_empty()).then(|| ApplyPosting {
-                site: posting::site(&job.address),
-                original: description,
-                ..ApplyPosting::default()
-            }),
-            facts: [("pay", &job.pay), ("experience", &job.experience)]
-                .into_iter()
-                .filter_map(|(name, value)| {
-                    Some(ApplyNoted {
-                        name: name.into(),
-                        value: value.clone()?,
-                        quote: None,
-                    })
+            posting: reading.as_ref().map(Reading::shown).or_else(|| {
+                (!description.is_empty()).then(|| ApplyPosting {
+                    site: posting::site(&job.address),
+                    original: description.clone(),
+                    ..ApplyPosting::default()
                 })
-                .collect(),
-            watch: Vec::new(),
-            fit: Vec::new(),
+            }),
+            facts: reading
+                .as_ref()
+                .map_or_else(|| marked(&job), |r| r.facts.clone()),
+            watch: reading.as_ref().map(|r| r.watch.clone()).unwrap_or_default(),
+            fit: reading.as_ref().map(|r| r.fit.clone()).unwrap_or_default(),
             told: record
                 .applying()
                 .filter(|a| told(&a.question))

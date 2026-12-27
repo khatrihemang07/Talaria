@@ -29,6 +29,7 @@ mod logins;
 mod posting;
 mod profile;
 mod reach;
+mod reading;
 mod resumes;
 mod run;
 mod session;

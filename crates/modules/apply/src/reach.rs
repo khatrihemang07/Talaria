@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use talaria_core::AppError;
 
+use crate::reading::Reading;
 use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// Asks work to stop. Clones share one flag.
@@ -67,13 +68,32 @@ pub(crate) struct Posting {
     /// The graduation years it takes, with the sentence that says so.
     pub graduation: Option<(Vec<u32>, String)>,
     pub closed: bool,
+    /// The sentence that says it is closed.
+    pub closed_quote: Option<String>,
     /// The company's own number for it.
     pub number: Option<String>,
     pub description: String,
+    /// The whole page, when it held more than the description: what a sentence is quoted from.
+    pub page: String,
     /// The address the link led to.
     pub address: String,
+    /// The posting in its sections.
+    pub reading: Option<Reading>,
+    /// Whether it describes the job asked about; only for a company's own page.
+    pub same_job: bool,
     /// What AI cost to read it, in dollars, where that was said.
     pub usd: Option<f64>,
+}
+
+impl Posting {
+    /// What its sentences are quoted from.
+    pub fn text(&self) -> &str {
+        if self.page.is_empty() {
+            &self.description
+        } else {
+            &self.page
+        }
+    }
 }
 
 /// A page as it was read.
@@ -218,8 +238,8 @@ pub(crate) trait Desk: Send + Sync {
 pub(crate) trait Reach: Send + Sync {
     /// What is missing before anything can run: the browser, AI.
     fn missing(&self) -> Vec<crate::types::ApplyMissing>;
-    /// Opens the posting and reads it.
-    fn read(&self, brief: &Brief, halt: &Halt) -> Result<Posting, AppError>;
+    /// Opens the posting and reads it, telling the desk what it does.
+    fn read(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<Posting, AppError>;
     /// Makes one attempt and returns when its session is over. How it went is on the desk.
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError>;
     /// Shows the job's page to the user.

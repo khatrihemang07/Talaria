@@ -21,6 +21,7 @@ use crate::live::{self, Live};
 use crate::logins::Vault;
 use crate::posting;
 use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
@@ -372,7 +373,7 @@ pub(crate) fn stuck(
 
 /// Why a posting is not for the user, if it is not.
 fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
-    let page = squash(&posting.description);
+    let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
     let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
     if let (Some(max), Some((years, sentence))) = (limits.max_years, &posting.years)
@@ -459,10 +460,17 @@ fn read_posting(
     }
     job.at = now;
     store::set_description(db, job.id, &posting.description)?;
+    if let Some(reading) = &posting.reading {
+        reading.mark(job);
+        let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
+        kept.reading = Some(reading.clone());
+        reading::keep(db, job.id, &kept)?;
+    }
     store::save(db, job)?;
     if posting.closed {
         stopped_by_itself(db, memory, job, ApplyStop::Closed, now)?;
-        if let Some(sentence) = guard::closed_sentence(&posting.description) {
+        let said = guard::closed_sentence(posting.text()).or(posting.closed_quote.as_deref());
+        if let Some(sentence) = said {
             job.why = format!("“{sentence}”");
             store::save(db, job)?;
         }
@@ -774,7 +782,8 @@ impl Run {
 
     fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
         if !read {
-            let posting = self.reach.read(&brief, halt);
+            let desk = SessionDesk::new(self.clone(), id, session, &brief);
+            let posting = self.reach.read(&brief, &desk, halt);
             if halt.halted() {
                 return;
             }

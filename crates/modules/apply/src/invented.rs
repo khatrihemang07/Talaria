@@ -339,7 +339,7 @@ impl Reach for Invented {
         Vec::new()
     }
 
-    fn read(&self, brief: &Brief, halt: &Halt) -> Result<Posting, AppError> {
+    fn read(&self, brief: &Brief, _: &dyn Desk, halt: &Halt) -> Result<Posting, AppError> {
         if !self.wait(halt, 1) {
             return Ok(Posting::default());
         }

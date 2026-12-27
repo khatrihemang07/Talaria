@@ -3,8 +3,9 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::reach::{Arrival, Doing};
-use crate::types::{ApplyDoingKind, ApplyGave};
+use crate::reach::{Arrival, Doing, Posting};
+use crate::reading::Reading;
+use crate::types::{ApplyDoingKind, ApplyGave, ApplyNeed, ApplyNeedMet, ApplyNoted};
 
 impl World {
     /// Adds links without starting them, and gives their ids in that order.
@@ -635,4 +636,48 @@ fn the_pictures_of_version_1_are_from_after_filling() {
     world.engine = Some(open(world.dir.path(), &world.fake));
     let form = &pages(&world.job(&id))[0];
     assert_eq!((&form["before"], &form["after"]), (&json!(false), &json!(true)));
+}
+
+#[test]
+fn a_reading_gives_the_sections_the_facts_and_what_the_row_says() {
+    let world = World::ready();
+    let noted = |name: &str, value: &str| ApplyNoted {
+        name: name.into(),
+        value: value.into(),
+        quote: Some(format!("{value}.")),
+    };
+    let need = |how| ApplyNeed {
+        need: "Go".into(),
+        how,
+        why: "Your resume says so".into(),
+    };
+    let reading = Reading {
+        summary: "Builds services.".into(),
+        duties: vec!["Keep them running".into()],
+        original: "We are hiring.".into(),
+        facts: vec![noted("pay", "12 LPA"), noted("experience", "1+ years")],
+        watch: vec![noted("bond", "One year")],
+        fit: vec![need(ApplyNeedMet::Met), need(ApplyNeedMet::Missing)],
+        ..Reading::default()
+    };
+    *world.fake.read.lock().unwrap() = Arc::new(move |_| Posting {
+        title: "one".into(),
+        company: "globex".into(),
+        description: "We are hiring.".into(),
+        page: "We are hiring. Applications closed on Friday.".into(),
+        closed: true,
+        closed_quote: Some("Applications closed on Friday.".into()),
+        reading: Some(reading.clone()),
+        ..Posting::default()
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    let job = world.over(&id);
+    assert_eq!(job["row"]["pay"], "12 LPA");
+    assert_eq!(job["row"]["experience"], "1+ years");
+    assert_eq!(job["row"]["fit"], json!({"met": 1, "of": 2}));
+    assert_eq!(job["row"]["line"], "“Applications closed on Friday.”");
+    assert_eq!(job["posting"]["summary"], "Builds services.");
+    assert_eq!(job["watch"][0]["name"], "bond");
+    assert_eq!(job["facts"].as_array().unwrap().len(), 2);
 }
