@@ -249,3 +249,61 @@ fn a_typed_password_is_tried_before_the_files_that_wait() {
         ["locked.pdf", "0.pdf", "locked.pdf", "1.pdf", "2.pdf"]
     );
 }
+
+/// The names suggested for the accounts of the one stop.
+fn suggested(w: &World) -> Vec<String> {
+    let stop = w.query("stop", json!({"id": w.stops()[0]["id"]}));
+    stop["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn several_accounts_of_one_bank_can_be_accepted_as_suggested() {
+    let w = World::new();
+    let of = |issuer: &str, kind: &str, mask: &str| {
+        section(issuer, kind, mask, "2026-11-01", "2026-11-30", &[])
+    };
+    w.add(
+        "all.pdf",
+        &answer(vec![
+            of("Harbour Bank", "savings", "XXXX7788"),
+            of("Harbour Bank", "loan", "XXXX1111"),
+            of("Harbour Bank", "loan", "XXXX2222"),
+            of("Harbour Bank", "loan", "XXXX3333"),
+        ]),
+    );
+    assert_eq!(
+        suggested(&w),
+        [
+            "Harbour Bank",
+            "Harbour Bank Loan 1111",
+            "Harbour Bank Loan 2222",
+            "Harbour Bank Loan 3333",
+        ]
+    );
+    w.accept();
+    assert_eq!(w.overview()["stops"], json!([]));
+
+    let card = |mask: &str| answer(vec![of("Harbour", "credit_card", mask)]);
+    w.add("card.pdf", &card("XXXX5310"));
+    assert_eq!(suggested(&w), ["Harbour Card"], "the only one");
+    w.accept();
+    w.add("second.pdf", &card("XXXX5311"));
+    assert_eq!(suggested(&w), ["Harbour Card 5311"]);
+    w.accept();
+    // Two more whose numbers end alike: a number tells them apart.
+    w.add(
+        "two.pdf",
+        &answer(vec![
+            of("Harbour", "credit_card", "XXXX119999"),
+            of("Harbour", "credit_card", "XXXX229999"),
+        ]),
+    );
+    assert_eq!(suggested(&w), ["Harbour Card 9999", "Harbour Card 9999 2"]);
+    w.accept();
+    assert_eq!(w.stops(), Vec::<serde_json::Value>::new());
+}

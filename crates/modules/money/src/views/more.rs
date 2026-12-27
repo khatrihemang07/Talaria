@@ -340,18 +340,19 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
         let row = stop_row(inner, s).ok_or_else(gone)?;
         let sections: &[Section] = s.answer.as_ref().map_or(&[], |a| &a.statements);
         let accounts = if s.state == State::Account {
-            unknown(&inner.store, s)
+            let new: Vec<&Section> = unknown(&inner.store, s)
                 .iter()
+                .map(|group| &sections[group[0]])
+                .collect();
+            new.iter()
+                .zip(count::suggested(&inner.store, &new))
                 .zip(0..)
-                .map(|(group, n)| {
-                    let section = &sections[group[0]];
-                    MoneyNewAccount {
-                        id: Id::NewAccount(n).to_string(),
-                        name: mask(&count::suggested(&inner.store, section), None),
-                        kind: count::kind_of(section),
-                        ending: count::visible_digits(section)
-                            .map(|d| d[d.len().saturating_sub(4)..].to_string()),
-                    }
+                .map(|((section, name), n)| MoneyNewAccount {
+                    id: Id::NewAccount(n).to_string(),
+                    name: mask(&name, None),
+                    kind: count::kind_of(section),
+                    ending: count::visible_digits(section)
+                        .map(|d| d[d.len().saturating_sub(4)..].to_string()),
                 })
                 .collect()
         } else {
