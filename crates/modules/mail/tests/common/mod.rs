@@ -368,15 +368,30 @@ impl Google {
                 self.touch(id);
                 ok(json!({}))
             }
+            ("POST", ["threads", id, way @ ("trash" | "untrash")]) => {
+                for message in self.messages.iter_mut().filter(|m| m.thread == *id) {
+                    message.labels.retain(|l| l != "TRASH");
+                    if *way == "trash" {
+                        message.labels.push("TRASH".into());
+                    }
+                }
+                self.touch(id);
+                ok(json!({}))
+            }
             ("POST", ["messages", "batchModify"]) => {
                 let body: Value = serde_json::from_str(body).unwrap();
                 let ids: Vec<String> = serde_json::from_value(body["ids"].clone()).unwrap();
-                let remove: Vec<String> =
-                    serde_json::from_value(body["removeLabelIds"].clone()).unwrap();
+                let list = |key: &str| -> Vec<String> {
+                    serde_json::from_value(body[key].clone()).unwrap_or_default()
+                };
+                let (add, remove) = (list("addLabelIds"), list("removeLabelIds"));
                 let mut threads = BTreeSet::new();
                 for message in &mut self.messages {
                     if ids.contains(&message.id) {
-                        message.labels.retain(|l| !remove.contains(l));
+                        message
+                            .labels
+                            .retain(|l| !remove.contains(l) && !add.contains(l));
+                        message.labels.extend(add.clone());
                         threads.insert(message.thread.clone());
                     }
                 }

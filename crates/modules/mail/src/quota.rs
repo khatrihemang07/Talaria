@@ -19,6 +19,8 @@ pub(crate) fn cost(path: &str, posts: bool) -> u32 {
         "profile" => 1,
         "drafts/send" => 100,
         "messages/batchModify" => 50,
+        _ if path.starts_with("threads/") && path.ends_with("/untrash") => 10,
+        _ if path.starts_with("threads/") && path.ends_with("/trash") => 20,
         "threads" | "drafts" | "messages" => 10,
         _ if path.starts_with("threads/") && !posts => CONVERSATION,
         _ if path.starts_with("messages/") && path.contains("/attachments/") => 20,
@@ -131,5 +133,8 @@ mod tests {
         assert_eq!(cost("history?startHistoryId=1", false), 2);
         assert_eq!(cost("drafts/send", true), 100);
         assert_eq!(cost("threads/18c/modify", true), 20);
+        assert_eq!(cost("messages/batchModify", true), 50);
+        assert_eq!(cost("threads/18c/trash", true), 20);
+        assert_eq!(cost("threads/18c/untrash", true), 10);
     }
 }

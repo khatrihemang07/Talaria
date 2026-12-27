@@ -164,7 +164,12 @@ pub(crate) trait Service: Send + Sync {
     /// `None` when the history that far back is gone.
     fn history(&self, since: &str) -> Result<Option<History>, Fault>;
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault>;
-    fn mark_read(&self, messages: &[String]) -> Result<(), Fault>;
+    /// Adds and takes labels on at most 1,000 mails at once.
+    fn label_mails(&self, mails: &[String], add: &[&str], remove: &[&str]) -> Result<(), Fault>;
+    /// Moves a conversation to the trash.
+    fn trash(&self, thread: &str) -> Result<(), Fault>;
+    /// Takes a conversation out of the trash.
+    fn untrash(&self, thread: &str) -> Result<(), Fault>;
     /// The newest mails received from `since` on, in milliseconds, in the inbox or in spam, or
     /// archived: at most `most`, with who and what about but not their words. Nothing is marked
     /// or changed.

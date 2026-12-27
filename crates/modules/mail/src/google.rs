@@ -489,9 +489,29 @@ impl Service for Google {
         }
     }
 
-    fn mark_read(&self, messages: &[String]) -> Result<(), Fault> {
-        let body = json!({"ids": messages, "removeLabelIds": ["UNREAD"]});
+    fn label_mails(&self, mails: &[String], add: &[&str], remove: &[&str]) -> Result<(), Fault> {
+        let mut body = json!({ "ids": mails });
+        if !add.is_empty() {
+            body["addLabelIds"] = json!(add);
+        }
+        if !remove.is_empty() {
+            body["removeLabelIds"] = json!(remove);
+        }
         self.0.post("messages/batchModify", &body).map(drop)
+    }
+
+    fn trash(&self, thread: &str) -> Result<(), Fault> {
+        let path = format!("threads/{}/trash", percent(thread));
+        match self.0.post(&path, &json!({})) {
+            // Gone from there, so there is nothing to move.
+            Err(Fault::Refused(404)) | Ok(_) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    fn untrash(&self, thread: &str) -> Result<(), Fault> {
+        let path = format!("threads/{}/untrash", percent(thread));
+        self.0.post(&path, &json!({})).map(drop)
     }
 
     fn draft_create(&self, raw: &[u8], thread: Option<&str>) -> Result<(String, String), Fault> {

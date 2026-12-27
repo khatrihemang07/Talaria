@@ -9,10 +9,12 @@ use talaria_core::AppError;
 use crate::run::{Run, backoff, wall};
 use crate::service::Fault;
 use crate::store::{self, Entry, Kind, Phase};
-use crate::{send, sync};
+use crate::{marks, send, sync};
 
 pub(crate) const LONGEST: Duration = Duration::from_mins(10);
 const IDLE: Duration = Duration::from_secs(1);
+/// The most mails Gmail changes in one call.
+const MOST: usize = 1000;
 
 /// Should a step panic, what it had marked as being done waits its turn again.
 struct Unstick<'a>(&'a Run);
@@ -49,8 +51,11 @@ pub(crate) fn step(run: &Arc<Run>) -> Duration {
                     Kind::Send if first.state == Phase::Looking => send::look(run, first),
                     Kind::Send => send::send(run, first),
                     Kind::DropDraft => send::clean(run, first),
-                    Kind::Read => read(run, &entries),
+                    Kind::Read | Kind::Star | Kind::Unread | Kind::Inbox => {
+                        labels(run, &entries);
+                    }
                     Kind::Archive | Kind::ToInbox => label(run, first),
+                    Kind::Trash | Kind::Restore => whole(run, first),
                 }
                 return Duration::ZERO;
             }
@@ -87,11 +92,12 @@ fn next(run: &Run) -> Result<Due, AppError> {
             if entry.due > now {
                 let left = Duration::from_millis(u64::try_from(entry.due - now).unwrap_or(0));
                 wait = wait.min(left);
-                // Removing one draft need not wait for the search for another.
-                if entry.kind != Kind::DropDraft {
-                    held.insert(entry.target.clone());
+                // Removing one draft need not wait for the search for another, nor anything for
+                // read marks still being collected: marking unread takes those back.
+                if !matches!(entry.kind, Kind::DropDraft | Kind::Read) {
+                    held.insert(order(entry).to_string());
                 }
-            } else if !held.contains(&entry.target) {
+            } else if !held.contains(order(entry)) {
                 found = Some(entry.clone());
                 break;
             }
@@ -99,14 +105,11 @@ fn next(run: &Run) -> Result<Due, AppError> {
         let Some(found) = found else {
             return Ok(Due::In(wait));
         };
-        let mut picked = if found.kind == Kind::Read {
-            entries
-                .into_iter()
-                .filter(|e| e.kind == Kind::Read && e.state == Phase::Queued)
-                .take(1000)
-                .collect()
-        } else {
-            vec![found]
+        let mut picked = match marks::label_of(&found) {
+            Some(change) if !matches!(found.kind, Kind::Archive | Kind::ToInbox) => {
+                together(entries, change)
+            }
+            _ => vec![found],
         };
         for entry in &mut picked {
             let mut marked = entry.clone();
@@ -121,6 +124,34 @@ fn next(run: &Run) -> Result<Due, AppError> {
         }
         Ok(Due::Now(picked))
     })
+}
+
+/// What must be done in the order asked: all that is done to one conversation, and otherwise what
+/// has one target.
+fn order(entry: &Entry) -> &str {
+    let of_conversation = !matches!(entry.kind, Kind::Send | Kind::DropDraft);
+    match &entry.payload.thread {
+        thread if of_conversation && !thread.is_empty() => thread,
+        _ => &entry.target,
+    }
+}
+
+/// Every queued entry that sets the same label the same way, so that one call does them all, but
+/// none that something else of its conversation goes before. Read marks not yet due come too.
+fn together(entries: Vec<Entry>, change: (&str, bool)) -> Vec<Entry> {
+    let mut held = HashSet::new();
+    let mut picked = Vec::new();
+    for entry in entries {
+        let same = marks::label_of(&entry) == Some(change)
+            && !matches!(entry.kind, Kind::Archive | Kind::ToInbox)
+            && entry.state == Phase::Queued;
+        if same && !held.contains(order(&entry)) && picked.len() < MOST {
+            picked.push(entry);
+        } else if entry.kind != Kind::Read {
+            held.insert(order(&entry).to_string());
+        }
+    }
+    picked
 }
 
 /// When to try again, counted from `now`.
@@ -193,15 +224,22 @@ fn label(run: &Run, entry: &Entry) {
     }
 }
 
-fn read(run: &Run, entries: &[Entry]) {
+/// Sets one label on many mails in one call.
+fn labels(run: &Run, entries: &[Entry]) {
+    let Some((label, on)) = entries.first().and_then(marks::label_of) else {
+        return;
+    };
     let ids: Vec<String> = entries.iter().map(|e| e.target.clone()).collect();
-    match run.service.mark_read(&ids) {
+    let (add, remove): (&[&str], &[&str]) = if on { (&[label], &[]) } else { (&[], &[label]) };
+    match run.service.label_mails(&ids, add, remove) {
         Ok(()) => {
             made(run);
             let _ = run.db(|db| entries.iter().try_for_each(|e| store::remove(db, e.id)));
+            // What the user asked for is in Activity already; what opening did is said here.
+            let opened: Vec<&Entry> = entries.iter().filter(|e| !e.payload.quiet).collect();
             let threads: BTreeSet<&str> =
-                entries.iter().map(|e| e.payload.thread.as_str()).collect();
-            if let (1, Some(first)) = (threads.len(), entries.first()) {
+                opened.iter().map(|e| e.payload.thread.as_str()).collect();
+            if let (1, Some(first)) = (threads.len(), opened.first()) {
                 run.note(
                     "read",
                     "Marked read",
@@ -209,7 +247,7 @@ fn read(run: &Run, entries: &[Entry]) {
                     Some(&first.payload.thread),
                     false,
                 );
-            } else {
+            } else if !threads.is_empty() {
                 let title = format!("Marked {} conversations read", threads.len());
                 run.note("read", &title, "", None, false);
             }
@@ -224,7 +262,44 @@ fn read(run: &Run, entries: &[Entry]) {
     }
 }
 
-/// Gmail would not mark them read: said once, and shown as Gmail has them again.
+/// Moves a conversation to the trash, or out of it.
+fn whole(run: &Run, entry: &Entry) {
+    let thread = &entry.target;
+    let result = if entry.kind == Kind::Trash {
+        run.service.trash(thread)
+    } else {
+        run.service.untrash(thread)
+    };
+    match result {
+        Ok(()) if entry.kind == Kind::Trash => {
+            made(run);
+            let _ = run.db(|db| {
+                let all = db.unchecked_transaction()?;
+                store::remove(&all, entry.id)?;
+                // Gmail has it in the trash: it leaves what is held, unless it is to come back.
+                let back = store::outbox(&all)?
+                    .iter()
+                    .any(|e| e.kind == Kind::Restore && e.target == *thread);
+                if !back {
+                    all.execute("DELETE FROM mail WHERE thread = ?1", [thread])?;
+                    store::sweep(&all)?;
+                }
+                all.commit()
+            });
+            run.changed();
+        }
+        Ok(()) => {
+            made(run);
+            let _ = run.db(|db| store::remove(db, entry.id));
+            let _ = sync::refresh(run, thread, run.load_number());
+            run.changed();
+        }
+        Err(fault) if put_off(run, entry, fault).is_some() => {}
+        Err(_) => refused(run, std::slice::from_ref(entry)),
+    }
+}
+
+/// Gmail would not make a change: said once, and shown as Gmail has it again.
 fn refused(run: &Run, entries: &[Entry]) {
     let _ = run.db(|db| entries.iter().try_for_each(|e| store::remove(db, e.id)));
     let threads: BTreeSet<&str> = entries.iter().map(|e| e.payload.thread.as_str()).collect();
@@ -236,8 +311,13 @@ fn refused(run: &Run, entries: &[Entry]) {
             first.payload.about.clone(),
             Some(first.payload.thread.as_str()),
         ),
-        (many, _) => (format!("{many} conversations were not marked read"), None),
+        (many, _) => (format!("{many} conversations were not changed"), None),
     };
-    run.note("read", "Mail could not be changed", &detail, item, true);
+    let kind = if entries.iter().all(|e| e.kind == Kind::Read) {
+        "read"
+    } else {
+        "action"
+    };
+    run.note(kind, "Mail could not be changed", &detail, item, true);
     run.changed();
 }

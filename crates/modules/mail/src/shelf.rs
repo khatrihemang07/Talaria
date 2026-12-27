@@ -1,0 +1,745 @@
+//! What is read of folders and records: conversations and things as items.
+
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
+
+use rusqlite::Connection;
+use talaria_core::AppError;
+
+use crate::folders::{self, Folder};
+use crate::items::{
+    MailAiUse, MailBig, MailFolder, MailFolderView, MailInbox, MailItem, MailOverview, MailPreview,
+    MailRecord, MailSearch, MailSection, MailSectionItems, MailSender, MailSorted, MailSorting,
+    MailSortingFolder, MailStep, MailThing,
+};
+use crate::record::{Need, Record};
+use crate::run::Run;
+use crate::service::Letter;
+use crate::store::{Kind, Phase};
+use crate::{place, record, store, views};
+
+const SECTION: usize = 100;
+const UNSURE: usize = 200;
+const FOUND: usize = 100;
+const PAGE: usize = 50;
+const WEEK: i64 = 7 * 24 * 60 * 60;
+/// How long a code is given.
+const CODE_GOOD: i64 = 30 * 60;
+const CODES: &str = "accounts/codes";
+
+#[derive(Debug, Clone)]
+struct Thing {
+    kind: String,
+    title: String,
+    who: String,
+    state: String,
+    steps: Vec<(String, String, bool)>,
+}
+
+/// Everything held and recorded, read at once.
+struct Shelf<'a> {
+    run: &'a Run,
+    address: String,
+    /// The user turned sorting on.
+    sorted: bool,
+    today: String,
+    folders: Vec<Folder>,
+    records: HashMap<String, Record>,
+    things: HashMap<String, Thing>,
+    /// Held conversations, without what is in the trash.
+    held: HashMap<String, Vec<Letter>>,
+    /// Mails of the user's that could not be sent.
+    failed: HashSet<String>,
+    ignored: Vec<String>,
+}
+
+/// One row: a thing and its conversations, or one conversation.
+#[derive(Debug, Clone)]
+struct Unit {
+    thing: Option<String>,
+    /// Oldest first.
+    threads: Vec<String>,
+}
+
+impl Unit {
+    fn id(&self) -> &str {
+        self.thing
+            .as_deref()
+            .or_else(|| self.threads.first().map(String::as_str))
+            .unwrap_or_default()
+    }
+}
+
+fn things(db: &Connection, address: &str) -> rusqlite::Result<HashMap<String, Thing>> {
+    let mut statement =
+        db.prepare("SELECT id, kind, title, who, state, steps FROM thing WHERE address = ?1")?;
+    let found = statement.query_map([address], |r| {
+        let steps: String = r.get(5)?;
+        Ok((
+            r.get(0)?,
+            Thing {
+                kind: r.get(1)?,
+                title: r.get(2)?,
+                who: r.get(3)?,
+                state: r.get(4)?,
+                steps: serde_json::from_str(&steps).unwrap_or_default(),
+            },
+        ))
+    })?;
+    found.collect()
+}
+
+fn steps(thing: &Thing) -> Vec<MailStep> {
+    thing
+        .steps
+        .iter()
+        .map(|(name, at, done)| MailStep {
+            name: name.clone(),
+            at: at.clone(),
+            done: *done,
+        })
+        .collect()
+}
+
+fn fact<'a>(record: &'a Record, label: &str) -> Option<&'a str> {
+    record
+        .facts
+        .iter()
+        .find(|(l, _)| l.eq_ignore_ascii_case(label))
+        .map(|(_, v)| v.as_str())
+}
+
+fn company(record: &Record) -> &str {
+    record
+        .application
+        .as_ref()
+        .map(|a| a.company.as_str())
+        .filter(|c| !c.is_empty())
+        .unwrap_or(&record.who)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+impl<'a> Shelf<'a> {
+    fn load(run: &'a Run) -> Result<Self, AppError> {
+        let address = run.known_address().unwrap_or_default().to_lowercase();
+        let today: String = run.local(run.now()).chars().take(10).collect();
+        let failed = run
+            .db(store::outbox)?
+            .into_iter()
+            .filter(|e| e.kind == Kind::Send && matches!(e.state, Phase::Failed | Phase::Held))
+            .map(|e| e.target)
+            .collect();
+        let mut held: HashMap<String, Vec<Letter>> = HashMap::new();
+        for letter in run.db(store::heads)? {
+            held.entry(letter.thread.clone()).or_default().push(letter);
+        }
+        held.retain(|_, letters| !letters.iter().all(|l| l.has("TRASH")));
+        run.db(|db| {
+            if !address.is_empty() {
+                folders::start(db, &address)?;
+                place::settle(db, &address, &today)?;
+            }
+            let records = record::all(db, &address)?
+                .into_iter()
+                .map(|r| (r.thread.clone(), r))
+                .collect();
+            Ok(Shelf {
+                run,
+                sorted: record::sorting(db, &address)?,
+                folders: folders::all(db, &address)?,
+                things: things(db, &address)?,
+                ignored: record::ignored(db, &address)?,
+                records,
+                held,
+                failed,
+                today: today.clone(),
+                address: address.clone(),
+            })
+        })
+    }
+
+    fn record(&self, thread: &str) -> Option<&Record> {
+        self.records.get(thread)
+    }
+
+    /// When the newest mail of a conversation came, in seconds.
+    fn at(&self, thread: &str) -> i64 {
+        self.held
+            .get(thread)
+            .and_then(|l| l.last())
+            .map(|l| l.at.div_euclid(1000))
+            .or_else(|| self.record(thread).map(|r| r.at))
+            .unwrap_or(0)
+    }
+
+    fn newest(&self, unit: &Unit) -> i64 {
+        unit.threads.iter().map(|t| self.at(t)).max().unwrap_or(0)
+    }
+
+    /// Every conversation that is held or recorded and not out of sight, newest first; with
+    /// `group`, those of one thing as one.
+    fn units(&self, group: bool) -> Vec<Unit> {
+        let gone = self
+            .records
+            .values()
+            .filter(|r| !r.trashed && !self.held.contains_key(&r.thread))
+            .map(|r| r.thread.as_str())
+            .filter(|_| self.sorted);
+        let mut threads: Vec<&str> = self.held.keys().map(String::as_str).chain(gone).collect();
+        threads.sort_by_key(|t| (self.at(t), *t));
+        let mut units: Vec<Unit> = Vec::new();
+        let mut of_thing: HashMap<&str, usize> = HashMap::new();
+        for thread in threads {
+            let thing = self
+                .record(thread)
+                .and_then(|r| r.thing.as_deref())
+                .filter(|t| group && self.sorted && self.things.contains_key(*t));
+            if let Some(thing) = thing {
+                if let Some(&at) = of_thing.get(thing) {
+                    units[at].threads.push(thread.into());
+                    continue;
+                }
+                of_thing.insert(thing, units.len());
+            }
+            units.push(Unit {
+                thing: thing.map(Into::into),
+                threads: vec![thread.into()],
+            });
+        }
+        units.sort_by_key(|u| Reverse((self.newest(u), u.id().to_string())));
+        units
+    }
+
+    /// The member whose words the row shows: the newest.
+    fn lead<'u>(&self, unit: &'u Unit) -> &'u str {
+        unit.threads
+            .iter()
+            .max_by_key(|t| self.at(t))
+            .map_or("", String::as_str)
+    }
+
+    fn is_ignored(&self, record: &Record) -> bool {
+        let company = company(record).to_lowercase();
+        self.ignored.contains(&company)
+    }
+
+    /// What a record still asks of the user. Money stays owed after its day; the rest is over.
+    fn open_need<'r>(&self, record: &'r Record) -> Option<&'r Need> {
+        let need = record.need.as_ref()?;
+        let passed = need.why != "money"
+            && need
+                .by
+                .as_deref()
+                .is_some_and(|by| by.get(..10).unwrap_or(by) < self.today.as_str());
+        (!record.done && !record.dropped && !record.trashed && !passed && !self.is_ignored(record))
+            .then_some(need)
+    }
+
+    fn need(&self, unit: &Unit) -> Option<&Need> {
+        if !self.sorted {
+            return None;
+        }
+        unit.threads
+            .iter()
+            .filter_map(|t| self.open_need(self.record(t)?))
+            .min_by_key(|n| (n.by.is_none(), n.by.clone()))
+    }
+
+    fn section(&self, unit: &Unit) -> Option<&str> {
+        self.record(self.lead(unit))
+            .filter(|_| self.sorted)
+            .and_then(|r| r.section.as_deref())
+            .and_then(|s| folders::place(&self.folders, s))
+    }
+
+    fn any(&self, unit: &Unit, label: &str) -> bool {
+        unit.threads
+            .iter()
+            .filter_map(|t| self.held.get(t))
+            .flatten()
+            .any(|l| l.has(label))
+    }
+
+    fn unsent(&self, unit: &Unit) -> bool {
+        unit.threads
+            .iter()
+            .filter_map(|t| self.held.get(t))
+            .flatten()
+            .any(|l| self.failed.contains(&l.id))
+    }
+
+    fn item(&self, unit: &Unit) -> MailItem {
+        let lead = self.lead(unit);
+        let letters = self.held.get(lead).map_or(&[][..], Vec::as_slice);
+        let record = self.record(lead).filter(|_| self.sorted);
+        let thing = unit.thing.as_ref().and_then(|t| self.things.get(t));
+        let all: Vec<&Letter> = unit
+            .threads
+            .iter()
+            .filter_map(|t| self.held.get(t))
+            .flatten()
+            .collect();
+        let said = |text: Option<&String>, other: Option<&String>| {
+            text.filter(|t| !t.is_empty())
+                .or(other)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let headline = said(
+            record.map(|r| &r.headline),
+            letters.first().map(|l| &l.head.subject),
+        );
+        let detail = said(
+            record.map(|r| &r.detail),
+            letters.last().map(|l| &l.head.snippet),
+        );
+        let who = record.map(|r| r.who.clone()).filter(|w| !w.is_empty());
+        let who = who.unwrap_or_else(|| views::who(letters, &self.address));
+        let domain = place::sort_of(letters, &self.address)
+            .and_then(|(sender, _)| sender.rsplit_once('@').map(|(_, d)| d.to_string()))
+            .or_else(|| self.record(lead).map(|r| r.domain.clone()))
+            .unwrap_or_default();
+        let need = self.need(unit).cloned();
+        let amount = record.and_then(|r| fact(r, "amount")).map(String::from);
+        let section = self.section(unit).map(String::from);
+        let code = record
+            .filter(|r| section.as_deref() == Some(CODES) && self.run.now() - r.at <= CODE_GOOD)
+            .and_then(|r| fact(r, "code"))
+            .map(String::from);
+        let big = |over: &str, big: &str, tone: &str| MailBig {
+            over: over.into(),
+            big: big.into(),
+            under: detail.clone(),
+            tone: tone.into(),
+        };
+        let large = if let Some(code) = &code {
+            Some(big(&headline, code, "none"))
+        } else {
+            need.as_ref()
+                .filter(|n| n.why == "money")
+                .zip(amount.as_deref())
+                .map(|(n, amount)| big(&n.say, amount, "wait"))
+        };
+        let members = || {
+            unit.threads
+                .iter()
+                .filter_map(|t| self.record(t))
+                .filter(|_| self.sorted)
+        };
+        MailItem {
+            id: unit.id().into(),
+            thing: unit.thing.clone(),
+            who,
+            domain,
+            at: self.run.local(self.newest(unit)),
+            unread: self.any(unit, "UNREAD"),
+            starred: self.any(unit, "STARRED"),
+            files: all.iter().any(|l| l.head.files.iter().any(|p| !p.inline)),
+            count: count(all.len()),
+            need,
+            amount,
+            big: large,
+            steps: thing.map(steps).filter(|s| !s.is_empty()),
+            state: thing
+                .map(|t| t.state.clone())
+                .or_else(|| record.map(|r| r.state.clone()))
+                .unwrap_or_default(),
+            code,
+            place: section,
+            done: members().next().is_some() && members().all(|r| r.done),
+            dropped: members().next().is_some() && members().all(|r| r.dropped),
+            unsent: self.unsent(unit),
+            ignored: record.is_some_and(|r| self.is_ignored(r)),
+            headline,
+            detail,
+        }
+    }
+
+    fn items(&self, units: &[&Unit], most: usize) -> (Vec<MailItem>, u32) {
+        let items = units.iter().take(most).map(|u| self.item(u)).collect();
+        (items, count(units.len().saturating_sub(most)))
+    }
+
+    /// Conversations not read in their newest state.
+    fn left(&self) -> u32 {
+        let left = self.held.iter().filter(|(thread, letters)| {
+            let newest = letters.iter().rev().find(|l| !l.id.starts_with("local-"));
+            newest.is_some_and(|newest| self.record(thread).is_none_or(|r| r.mail != newest.id))
+        });
+        count(left.count())
+    }
+
+    /// The units of a section that hold mail.
+    fn within<'u>(&self, units: &'u [Unit], section: &str) -> Vec<&'u Unit> {
+        units
+            .iter()
+            .filter(|u| {
+                self.section(u) == Some(section)
+                    && u.threads.iter().any(|t| self.held.contains_key(t))
+            })
+            .collect()
+    }
+
+    fn top(&self) -> impl Iterator<Item = &Folder> {
+        self.folders
+            .iter()
+            .filter(|f| f.parent.is_empty() && f.merged.is_none())
+    }
+
+    fn sections<'s>(&'s self, folder: &'s str) -> impl Iterator<Item = &'s Folder> {
+        self.folders
+            .iter()
+            .filter(move |f| f.parent == folder && f.merged.is_none())
+    }
+
+    fn fresh(&self, units: &[&Unit]) -> u32 {
+        count(units.iter().filter(|u| self.any(u, "UNREAD")).count())
+    }
+
+    fn folder(&self, units: &[Unit], folder: &Folder) -> MailFolder {
+        let mut all = self.within(units, &folder.id);
+        let sections: Vec<MailSection> = self
+            .sections(&folder.id)
+            .map(|s| {
+                let within = self.within(units, &s.id);
+                let section = MailSection {
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                    about: s.about.clone(),
+                    form: s.form.clone(),
+                    folded: s.folded,
+                    hidden: s.hidden,
+                    count: count(within.len()),
+                    fresh: self.fresh(&within),
+                };
+                all.extend(within);
+                section
+            })
+            .collect();
+        all.sort_by_key(|u| Reverse(self.newest(u)));
+        let mut senders: Vec<MailSender> = Vec::new();
+        for unit in all
+            .iter()
+            .filter(|u| self.newest(u) > self.run.now() - WEEK)
+        {
+            let item = self.item(unit);
+            if senders.len() < 6 && !senders.iter().any(|s| s.who == item.who) {
+                senders.push(MailSender {
+                    who: item.who,
+                    domain: item.domain,
+                });
+            }
+        }
+        MailFolder {
+            id: folder.id.clone(),
+            name: folder.name.clone(),
+            about: folder.about.clone(),
+            icon: folder.icon.clone(),
+            form: folder.form.clone(),
+            folded: folder.folded,
+            hidden: folder.hidden,
+            count: count(all.len()),
+            fresh: self.fresh(&all),
+            line: all
+                .first()
+                .map(|u| self.item(u).headline)
+                .unwrap_or_default(),
+            senders,
+            sections,
+        }
+    }
+
+    /// What needs the user: what was not sent first, then soonest first.
+    fn needs<'u>(&self, units: &'u [Unit]) -> Vec<&'u Unit> {
+        let mut needs: Vec<&Unit> = units
+            .iter()
+            .filter(|u| self.unsent(u) || self.need(u).is_some())
+            .collect();
+        needs.sort_by_key(|u| {
+            let by = self.need(u).and_then(|n| n.by.clone());
+            (!self.unsent(u), by.is_none(), by)
+        });
+        needs
+    }
+}
+
+pub(crate) fn overview(run: &Run) -> Result<MailOverview, AppError> {
+    let shelf = Shelf::load(run)?;
+    let units = shelf.units(true);
+    let folders = if shelf.sorted {
+        shelf.top().map(|f| shelf.folder(&units, f)).collect()
+    } else {
+        Vec::new()
+    };
+    Ok(MailOverview {
+        mailbox: views::mailbox(run)?,
+        sorting: MailSorted {
+            on: shelf.sorted,
+            left: shelf.left(),
+        },
+        needs: count(units.iter().filter(|u| shelf.need(u).is_some()).count()),
+        folders,
+    })
+}
+
+pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
+    let shelf = Shelf::load(run)?;
+    let units = shelf.units(true);
+    let needs = shelf.needs(&units);
+    let unsure: Vec<&Unit> = units
+        .iter()
+        .filter(|u| {
+            shelf.any(u, "INBOX")
+                && shelf.section(u).is_none()
+                && !needs.iter().any(|n| n.id() == u.id())
+        })
+        .collect();
+    let (unsure, more) = shelf.items(&unsure, UNSURE);
+    Ok(MailInbox {
+        needs: needs.iter().map(|u| shelf.item(u)).collect(),
+        unsure,
+        more,
+    })
+}
+
+pub(crate) fn folder(run: &Run, id: &str) -> Result<MailFolderView, AppError> {
+    let shelf = Shelf::load(run)?;
+    let Some(folder) = shelf.top().find(|f| f.id == id) else {
+        return Err(AppError::not_found("There is no such folder."));
+    };
+    let units = shelf.units(true);
+    let mut sections: Vec<&Folder> = shelf.sections(id).collect();
+    if sections.is_empty() {
+        sections.push(folder);
+    }
+    Ok(MailFolderView {
+        id: folder.id.clone(),
+        name: folder.name.clone(),
+        about: folder.about.clone(),
+        sections: sections
+            .into_iter()
+            .map(|s| {
+                let (items, more) = shelf.items(&shelf.within(&units, &s.id), SECTION);
+                MailSectionItems {
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                    about: s.about.clone(),
+                    form: s.form.clone(),
+                    folded: s.folded,
+                    items,
+                    more,
+                }
+            })
+            .collect(),
+    })
+}
+
+/// A page of the conversations of a place, newest first.
+pub(crate) fn list(
+    run: &Run,
+    place: &str,
+    before: Option<&str>,
+) -> Result<(Vec<MailItem>, Option<String>), AppError> {
+    let shelf = Shelf::load(run)?;
+    let label = match place {
+        "unread" => Some("UNREAD"),
+        "starred" => Some("STARRED"),
+        "sent" => Some("SENT"),
+        _ => None,
+    };
+    let before = before.and_then(|b| {
+        let (at, id) = b.split_once(':')?;
+        Some((at.parse::<i64>().ok()?, id))
+    });
+    let units = shelf.units(false);
+    let mut matching = units
+        .iter()
+        .filter(|u| u.threads.iter().any(|t| shelf.held.contains_key(t)))
+        .filter(|u| label.is_none_or(|l| shelf.any(u, l)))
+        .filter(|u| before.is_none_or(|before| (shelf.newest(u), u.id()) < before));
+    let page: Vec<&Unit> = matching.by_ref().take(PAGE).collect();
+    let next = matching
+        .next()
+        .and(page.last())
+        .map(|u| format!("{}:{}", shelf.newest(u), u.id()));
+    Ok((page.iter().map(|u| shelf.item(u)).collect(), next))
+}
+
+/// Every word must be somewhere in what is held or recorded of a conversation or thing.
+pub(crate) fn search(run: &Run, text: &str) -> Result<MailSearch, AppError> {
+    let shelf = Shelf::load(run)?;
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    let units = shelf.units(true);
+    if words.is_empty() {
+        return Ok(MailSearch {
+            items: Vec::new(),
+            more: 0,
+        });
+    }
+    let mut found = Vec::new();
+    for unit in &units {
+        let mut hay = String::new();
+        for thread in &unit.threads {
+            let (letters, said) = run.db(|db| {
+                Ok((
+                    store::thread(db, thread)?,
+                    record::said(db, &shelf.address, thread)?,
+                ))
+            })?;
+            for letter in &letters {
+                let head = &letter.head;
+                let from = &head.from;
+                for part in [&head.subject, &from.name, &from.address, &letter.body.text] {
+                    hay.push_str(part);
+                    hay.push('\n');
+                }
+            }
+            if let Some(r) = shelf.record(thread).filter(|_| shelf.sorted) {
+                for part in [&r.headline, &r.detail, &r.summary, &r.who, &r.reason] {
+                    hay.push_str(part);
+                    hay.push('\n');
+                }
+                for (_, value) in r
+                    .facts
+                    .iter()
+                    .filter(|(l, _)| !l.eq_ignore_ascii_case("code"))
+                {
+                    hay.push_str(value);
+                    hay.push('\n');
+                }
+            }
+            for line in said {
+                hay.push_str(&line.text);
+                hay.push('\n');
+            }
+        }
+        let hay = hay.to_lowercase();
+        if words.iter().all(|w| hay.contains(w.as_str())) {
+            found.push(unit);
+        }
+    }
+    let (items, more) = shelf.items(&found, FOUND);
+    Ok(MailSearch { items, more })
+}
+
+/// How the sorting came out, shown before it is turned on.
+pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
+    let mut shelf = Shelf::load(run)?;
+    let on = std::mem::replace(&mut shelf.sorted, true);
+    let units = shelf.units(true);
+    let folders = shelf
+        .top()
+        .map(|folder| {
+            let mut within = shelf.within(&units, &folder.id);
+            for section in shelf.sections(&folder.id) {
+                within.extend(shelf.within(&units, &section.id));
+            }
+            within.sort_by_key(|u| Reverse(shelf.newest(u)));
+            MailSortingFolder {
+                id: folder.id.clone(),
+                name: folder.name.clone(),
+                count: count(within.len()),
+                items: shelf.items(&within, 5).0,
+            }
+        })
+        .collect();
+    Ok(MailSorting {
+        on,
+        left: shelf.left(),
+        folders,
+        ai: MailAiUse {
+            requests: 0,
+            usd: None,
+        },
+    })
+}
+
+/// What a new folder would take. AI says, which is not built: nothing yet.
+pub(crate) fn preview() -> MailPreview {
+    MailPreview {
+        ready: true,
+        items: Vec::new(),
+    }
+}
+
+/// The conversations of a thing, oldest first; none when the id names none.
+pub(crate) fn of_thing(run: &Run, id: &str) -> Result<Vec<String>, AppError> {
+    let shelf = Shelf::load(run)?;
+    let mut threads: Vec<String> = shelf
+        .records
+        .values()
+        .filter(|r| !r.trashed && r.thing.as_deref() == Some(id))
+        .map(|r| r.thread.clone())
+        .collect();
+    threads.sort_by_key(|t| (shelf.at(t), t.clone()));
+    Ok(threads)
+}
+
+/// The record and the thing that go with a conversation.
+pub(crate) fn beside(
+    run: &Run,
+    thread: &str,
+) -> Result<(Option<MailRecord>, Option<MailThing>), AppError> {
+    let shelf = Shelf::load(run)?;
+    let found = shelf.record(thread).filter(|r| shelf.sorted && !r.trashed);
+    let Some(r) = found else {
+        return Ok((None, None));
+    };
+    let (said, kept) = run.db(|db| {
+        Ok((
+            record::said(db, &shelf.address, thread)?,
+            record::quiet(db, &shelf.address, &r.sender)?,
+        ))
+    })?;
+    let ignored = shelf.is_ignored(r);
+    let record = MailRecord {
+        headline: r.headline.clone(),
+        detail: r.detail.clone(),
+        summary: r.summary.clone(),
+        // A code is given only on the item, and only while it is good.
+        facts: r
+            .facts
+            .iter()
+            .filter(|(l, _)| !l.eq_ignore_ascii_case("code"))
+            .cloned()
+            .collect(),
+        who: r.who.clone(),
+        sender: r.sender.clone(),
+        need: shelf.open_need(r).cloned(),
+        state: r.state.clone(),
+        place: r
+            .section
+            .as_deref()
+            .and_then(|s| folders::place(&shelf.folders, s))
+            .map(String::from),
+        how: r.how.clone(),
+        done: r.done,
+        dropped: r.dropped,
+        reason: r.reason.clone(),
+        ignored,
+        said,
+        offer_ignore: r.offer.clone().filter(|_| !ignored),
+        kept_from_ai: kept,
+        application: r.application.clone(),
+    };
+    let thing = r.thing.as_ref().and_then(|id| {
+        let thing = shelf.things.get(id)?;
+        Some((id, thing))
+    });
+    let thing = match thing {
+        Some((id, thing)) => Some(MailThing {
+            id: id.clone(),
+            kind: thing.kind.clone(),
+            title: thing.title.clone(),
+            who: thing.who.clone(),
+            state: thing.state.clone(),
+            steps: steps(thing),
+            conversations: of_thing(run, id)?,
+        }),
+        None => None,
+    };
+    Ok((Some(record), thing))
+}

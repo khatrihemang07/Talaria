@@ -9,7 +9,7 @@ use talaria_core::{AppError, SettingValue};
 use crate::run::{Run, backoff};
 use crate::service::{Fault, Letter};
 use crate::store::Kind;
-use crate::{fetch, store};
+use crate::{fetch, marks, place, store};
 
 /// Conversations quiet for longer than this are dropped.
 pub(crate) const DAYS: i64 = 30;
@@ -272,6 +272,7 @@ fn cutoff(run: &Run) -> i64 {
 pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
     let letters: Vec<Letter> = run.service.thread(id)?.unwrap_or_default();
     let recent = letters.iter().any(|l| l.at >= cutoff(run));
+    let address = run.known_address().map(|a| a.to_lowercase());
     run.db(|db| {
         let all = db.unchecked_transaction()?;
         all.execute(
@@ -283,18 +284,36 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
                 store::put(&all, letter, load)?;
             }
         }
+        let mut restoring = false;
         for entry in store::outbox(&all)? {
+            restoring |= entry.kind == Kind::Restore && entry.target == id;
             match entry.kind {
                 Kind::Archive if entry.target == id => store::label(&all, id, "INBOX", false)?,
                 Kind::ToInbox if entry.target == id => store::label(&all, id, "INBOX", true)?,
-                Kind::Read if entry.payload.thread == id => {
-                    if let Some(mut letter) = store::one(&all, &entry.target)? {
-                        letter.labels.retain(|l| l != "UNREAD");
+                Kind::Trash if entry.target == id => store::label(&all, id, marks::TRASH, true)?,
+                Kind::Read | Kind::Star | Kind::Unread | Kind::Inbox
+                    if entry.payload.thread == id =>
+                {
+                    if let Some((label, on)) = marks::label_of(&entry)
+                        && let Some(mut letter) = store::one(&all, &entry.target)?
+                    {
+                        letter.labels.retain(|l| l != label);
+                        if on {
+                            letter.labels.push(label.into());
+                        }
                         store::set_labels(&all, &letter)?;
                     }
                 }
                 _ => {}
             }
+        }
+        // Its record follows what is shown now. One that only left the 30 days, or that is on
+        // its way back from the trash, is not gone from sight.
+        if let Some(address) = &address
+            && (recent || letters.is_empty())
+            && !restoring
+        {
+            place::arrived(&all, address, id)?;
         }
         all.commit()
     })?;

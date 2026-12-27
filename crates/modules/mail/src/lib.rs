@@ -15,6 +15,7 @@ mod compose;
 mod contracts;
 mod fetch;
 mod files;
+mod folders;
 mod gmail;
 mod google;
 mod handover;
@@ -22,16 +23,24 @@ mod html;
 mod images;
 #[cfg(feature = "invented")]
 mod invented;
+mod items;
+mod marks;
 mod outbox;
 mod parse;
+mod place;
 mod quota;
+mod record;
 mod run;
 mod send;
 mod service;
 mod setup;
+mod shelf;
+mod shelving;
 mod store;
 mod sync;
+mod tidy;
 mod types;
+mod undo;
 mod views;
 
 pub use contracts::MAIL as CONTRACT;
@@ -40,6 +49,7 @@ pub use setup::Steps;
 pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup};
 pub use types::{ACTS, QUERIES, types};
 
+use items::{MailFolderInput, MailFolderPreviewInput, MailSearchInput};
 use run::Run;
 use types::{MailFilePartInput, MailIdInput, MailListInput};
 
@@ -84,7 +94,7 @@ impl Mail {
         };
         run.stop();
         run.service.sign_out();
-        run::erase(run.ctx.data_dir())?;
+        run::erase(run.ctx.data_dir(), true)?;
         self.run = None;
         self.open(run.ctx.clone())?;
         Ok(actions::change(
@@ -185,6 +195,8 @@ impl Module for Mail {
                 "discard_unsent",
                 // Recorded once the file is there.
                 "file_save",
+                #[cfg(feature = "steps")]
+                "test_place",
             ],
             offers: &[handover::OFFER],
             takes: &[],
@@ -194,10 +206,17 @@ impl Module for Mail {
     fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
         self.stop()?;
         #[cfg(feature = "invented")]
-        if !std::mem::replace(&mut self.started, true) && self.setup.invented_mailbox() {
-            run::erase(ctx.data_dir())?;
+        let fresh = !std::mem::replace(&mut self.started, true) && self.setup.invented_mailbox();
+        #[cfg(feature = "invented")]
+        if fresh {
+            run::erase(ctx.data_dir(), false)?;
         }
-        self.open(ctx)
+        self.open(ctx)?;
+        #[cfg(feature = "invented")]
+        if fresh {
+            invented::records::place_all(self.running()?)?;
+        }
+        Ok(())
     }
 
     fn stop(&mut self) -> Result<(), AppError> {
@@ -227,7 +246,16 @@ impl Module for Mail {
     fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
         let run = self.running()?;
         match name {
+            "overview" => output(shelf::overview(run)?),
+            "inbox" => output(shelf::inbox(run)?),
+            "folder" => output(shelf::folder(run, &read::<MailFolderInput>(input)?.id)?),
             "list" => output(views::list(run, read::<MailListInput>(input)?)?),
+            "search" => output(shelf::search(run, &read::<MailSearchInput>(input)?.text)?),
+            "sorting" => output(shelf::sorting(run)?),
+            "folder_preview" => {
+                read::<MailFolderPreviewInput>(input)?;
+                output(shelf::preview())
+            }
             "conversation" => output(views::conversation(run, &read::<MailIdInput>(input)?.id)?),
             "file_part" => output(fetch::part(run, read::<MailFilePartInput>(input)?)?),
             _ => Err(AppError::not_found(format!(

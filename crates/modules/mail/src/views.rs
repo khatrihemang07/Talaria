@@ -14,7 +14,7 @@ use crate::types::{
     MailConversation, MailDelivery, MailFile, MailFileState, MailFilter, MailImages, MailList,
     MailListInput, MailMessage, MailPerson, MailRow, Mailbox, MailboxState,
 };
-use crate::{ai, compose, files, html, parse, send};
+use crate::{ai, compose, files, html, marks, parse, send, shelf};
 
 const PAGE: usize = 50;
 /// The most image data one conversation carries, so an answer stays well within a phone's limit.
@@ -193,6 +193,7 @@ fn conversations(run: &Run) -> Result<Vec<(String, Vec<Letter>)>, AppError> {
         });
         threads[index].1.push(letter);
     }
+    threads.retain(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)));
     threads.sort_by(|a, b| key(b).cmp(&key(a)));
     Ok(threads)
 }
@@ -232,6 +233,18 @@ fn unread_in_inbox(letters: &[Letter]) -> bool {
 
 pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError> {
     let mailbox = mailbox(run)?;
+    if let Some(place) = input.place {
+        let (items, next) = shelf::list(run, place.word(), input.before.as_deref())?;
+        let unread = conversations(run)?;
+        let unread = unread.iter().filter(|(_, l)| unread_in_inbox(l)).count();
+        return Ok(MailList {
+            mailbox,
+            unread: u32::try_from(unread).unwrap_or(u32::MAX),
+            rows: Vec::new(),
+            items,
+            next,
+        });
+    }
     let me = mailbox.address.clone().unwrap_or_default();
     let failed: HashSet<String> = run
         .db(store::outbox)?
@@ -267,6 +280,7 @@ pub(crate) fn list(run: &Run, input: MailListInput) -> Result<MailList, AppError
             .map(|(id, letters)| row(run, id, letters, &me, &failed))
             .collect(),
         unread: u32::try_from(unread).unwrap_or(u32::MAX),
+        items: Vec::new(),
         next,
         mailbox,
     })
@@ -406,13 +420,29 @@ struct Room {
     pixels: u64,
 }
 
-pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppError> {
-    let id = &run.resolve(id)?;
-    let letters = run.db(|db| store::thread(db, id))?;
-    let (Some(first), Some(_)) = (letters.first(), letters.last()) else {
-        return Err(AppError::not_found(
-            "That conversation is not here any more.",
-        ));
+/// One conversation, or all of a thing's, oldest first.
+pub(crate) fn conversation(run: &Run, asked: &str) -> Result<MailConversation, AppError> {
+    let thing = asked.starts_with("thing-");
+    let threads = if thing {
+        shelf::of_thing(run, asked)?
+    } else {
+        vec![run.resolve(asked)?]
+    };
+    let gone = || AppError::not_found("That conversation is not here any more.");
+    // What is replied to, written and recorded is the newest of them.
+    let id = threads.last().ok_or_else(gone)?;
+    let mut letters = Vec::new();
+    for thread in &threads {
+        letters.extend(run.db(|db| store::thread(db, thread))?);
+    }
+    letters.retain(|l| !l.has(marks::TRASH));
+    letters.sort_by_key(|l| l.at);
+    let (record, about_thing) = shelf::beside(run, id)?;
+    // A record outlives its mail, and is still read.
+    let subject = match (letters.first(), &record) {
+        (Some(first), _) => first.head.subject.clone(),
+        (None, Some(record)) => record.headline.clone(),
+        (None, None) => return Err(gone()),
     };
     let me = run.known_address().unwrap_or_default();
     let outbox = run.db(store::outbox)?;
@@ -465,8 +495,10 @@ pub(crate) fn conversation(run: &Run, id: &str) -> Result<MailConversation, AppE
         format!("all/{id}")
     };
     Ok(MailConversation {
-        id: id.into(),
-        subject: first.head.subject.clone(),
+        id: if thing { asked.into() } else { id.clone() },
+        record,
+        thing: about_thing,
+        subject,
         unread: any(&letters, "UNREAD"),
         in_inbox: any(&letters, "INBOX"),
         messages,

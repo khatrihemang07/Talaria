@@ -294,10 +294,163 @@ const TOPICS: [(&str, &str); 6] = [
     ),
 ];
 
+/// Conversation, minutes ago, sender, address, subject and words of the mail that fills the
+/// folders.
+const SORTED: [(&str, i64, &str, &str, &str, &str); 18] = [
+    (
+        "t-code",
+        4 * MINUTE,
+        "Globex Careers",
+        "no-reply@globex.example",
+        "Your sign-in code",
+        "Your code is 482913. It works for ten minutes.",
+    ),
+    (
+        "t-signin",
+        5 * HOUR,
+        "Northwind Cloud",
+        "security@northwind.example",
+        "New sign-in",
+        "A desktop computer signed in to your account.",
+    ),
+    (
+        "t-bill",
+        7 * HOUR,
+        "Copperleaf Bank",
+        "cards@copperleaf.example",
+        "Your card statement",
+        "Total due ₹18,240. Minimum due ₹912.",
+    ),
+    (
+        "t-paid",
+        DAY + 3 * HOUR,
+        "Copperleaf Bank",
+        "alerts@copperleaf.example",
+        "Payment received",
+        "₹2,140 was paid for your electricity.",
+    ),
+    (
+        "t-invest",
+        2 * DAY,
+        "Stonecrop Invest",
+        "statements@stonecrop.example",
+        "Your monthly investment",
+        "₹5,000 was invested. 38.214 units were added.",
+    ),
+    (
+        "t-loan",
+        2 * DAY + HOUR,
+        "Copperleaf Bank",
+        "offers@copperleaf.example",
+        "A loan for you",
+        "Borrow at 13.5% a year.",
+    ),
+    (
+        "t-order",
+        2 * DAY,
+        "Cobalt Street",
+        "orders@cobaltstreet.example",
+        "Order CS-20418 placed",
+        "Thank you for your order of headphones.",
+    ),
+    (
+        "t-shipped",
+        6 * HOUR,
+        "Cobalt Street",
+        "orders@cobaltstreet.example",
+        "Order CS-20418 has shipped",
+        "Your headphones arrive tomorrow.",
+    ),
+    (
+        "t-lamp",
+        DAY + 4 * HOUR,
+        "Lantern Lane",
+        "hello@lanternlane.example",
+        "Your lamp was delivered",
+        "We left it with the guard.",
+    ),
+    (
+        "t-sale",
+        8 * HOUR,
+        "Thistle and Thread",
+        "news@thistle.example",
+        "The Year-End Sale is here",
+        "Up to 40% off until the end of the month.",
+    ),
+    (
+        "t-flight",
+        DAY + 6 * HOUR,
+        "Skyward Air",
+        "tickets@skyward.example",
+        "Your flight to Goa",
+        "SR 214 leaves at 07:35.",
+    ),
+    (
+        "t-applied",
+        4 * DAY,
+        "Kestrel Labs",
+        "careers@kestrel.example",
+        "We have your application",
+        "Thank you for applying as Backend Engineer.",
+    ),
+    (
+        "t-test",
+        3 * HOUR,
+        "Kestrel Labs",
+        "careers@kestrel.example",
+        "Your coding test",
+        "Please take the 90 minute test.",
+    ),
+    (
+        "t-alerts",
+        9 * HOUR,
+        "Workpath",
+        "alerts@workpath.example",
+        "12 new jobs for your search",
+        "Backend and platform roles.",
+    ),
+    (
+        "t-junk",
+        10 * HOUR,
+        "Career Winner",
+        "win@careerwinner.example",
+        "Your application advanced",
+        "Pay a small fee to continue.",
+    ),
+    (
+        "t-forum",
+        11 * HOUR,
+        "Riverside Forum",
+        "forum@riverside.example",
+        "Two new replies",
+        "About the spring planting.",
+    ),
+    (
+        "t-unsure",
+        90 * MINUTE,
+        "Quill and Co",
+        "desk@quill.example",
+        "About your account",
+        "Please see the note on your account.",
+    ),
+    (
+        "t-reminder",
+        12 * HOUR,
+        "Harbour Dental",
+        "desk@harbourdental.example",
+        "We moved to a new floor",
+        "You will find us on the second floor.",
+    ),
+];
+
 /// Every invented mail.
 pub(super) fn letters(now: i64) -> Vec<Letter> {
     let mut letters = Vec::new();
     conversations(&mut letters, now);
+    for (thread, ago, name, address, subject, text) in SORTED {
+        let mail = Mail::new(thread, ago, person(name, address), subject, text);
+        add(&mut letters, now, mail);
+    }
     // Enough older ones for a second page.
     for n in 0..56 {
         let (name, address) = SENDERS[n % SENDERS.len()];

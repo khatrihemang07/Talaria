@@ -21,7 +21,7 @@ use crate::ai::Asked;
 use crate::fetch::Job;
 use crate::service::Service;
 use crate::setup::Setup;
-use crate::{store, sync};
+use crate::{record, store, sync};
 
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -78,8 +78,9 @@ pub(crate) fn backoff(first: Duration, tries: u32, most: Duration) -> Duration {
         .min(most)
 }
 
-/// Deletes held mail, the outbox, files and secrets from the module's folder.
-pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
+/// Deletes held mail, the outbox, files and secrets from the module's folder; the records too
+/// unless `keep_records`.
+pub(crate) fn erase(dir: &Path, keep_records: bool) -> Result<(), AppError> {
     let failed = |e| AppError::io("Mail could not delete what it holds.", e);
     let entries = match fs::read_dir(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -92,7 +93,12 @@ pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
             if entry.file_name() == "files" {
                 fs::remove_dir_all(entry.path()).map_err(failed)?;
             }
-        } else {
+        } else if !(keep_records
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(record::FILE))
+        {
             fs::remove_file(entry.path()).map_err(failed)?;
         }
     }
@@ -106,6 +112,7 @@ pub(crate) fn unreadable(e: rusqlite::Error) -> AppError {
 impl Run {
     pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
         let (db, damaged) = store::open(ctx.data_dir()).map_err(unreadable)?;
+        let records_damaged = record::attach(&db, ctx.data_dir()).map_err(unreadable)?;
         // What was being sent when Talaria quit is looked for before it is sent again.
         db.execute(
             "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
@@ -136,6 +143,15 @@ impl Run {
                 "sync",
                 "Mail was loaded again",
                 "What was held could not be read.",
+                None,
+                true,
+            );
+        }
+        if records_damaged {
+            run.note(
+                "sync",
+                "Mail's records could not be read",
+                "They were set aside, and mail is sorted afresh.",
                 None,
                 true,
             );
