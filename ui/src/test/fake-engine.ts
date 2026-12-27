@@ -207,7 +207,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       {
         key: 'mail_codes',
         label: 'Get sign-up codes from Mail',
-        help: 'A code or link a job site mails you is used to sign up.',
+        help: 'While signing up, Claude sees your newest mails and opens the one it needs.',
         group: null,
         control: { type: 'toggle', default: false },
       },

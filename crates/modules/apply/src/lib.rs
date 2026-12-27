@@ -94,7 +94,7 @@ impl Module for Apply {
                 key: codes::SETTING.into(),
                 label: "Get sign-up codes from Mail".into(),
                 help: Some(
-                    "Claude looks at your newest mails while it signs up, and reads the one with the code or link."
+                    "While signing up, Claude sees your newest mails and opens the one it needs."
                         .into(),
                 ),
                 group: None,

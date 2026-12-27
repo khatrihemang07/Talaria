@@ -974,8 +974,8 @@ impl Work {
     }
 
     /// Keeps out a value typed or quoted that is a word of a mail read here and could be a code: it
-    /// has a digit or is all capitals. Also one the mail writes in groups. An ordinary word such as
-    /// "LinkedIn" is an answer like any other. What the profile or resume says is the user's own, and
+    /// has a digit or is all capitals. Also one the mail writes in groups. An ordinary word is an
+    /// answer like any other. What the profile or resume says is the user's own, and
     /// a year near now is only a year. `true` when it was one.
     fn keep_if_mailed(&mut self, value: &str) -> bool {
         let written = value.trim_matches(|c: char| !c.is_alphanumeric());
