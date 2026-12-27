@@ -660,6 +660,9 @@ pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite
 /// What earlier versions wrote for every button but the last: it says nothing.
 pub(crate) const MOVED: &str = "Moved on.";
 
+/// Pages as written down, each with when.
+type Pages<'a> = &'a [(i64, Page)];
+
 /// What a job's events come to.
 #[derive(Debug, Default)]
 pub(crate) struct Record {
@@ -707,7 +710,7 @@ pub(crate) struct Record {
 
 impl Record {
     /// The pages before the last click and those since.
-    pub fn at_the_click(&self) -> (&[(i64, Page)], &[(i64, Page)]) {
+    pub fn at_the_click(&self) -> (Pages<'_>, Pages<'_>) {
         self.pages.split_at(self.before_click.min(self.pages.len()))
     }
 

@@ -951,6 +951,16 @@ impl Work {
         moved.then(|| self.arrive(out, true)).flatten()
     }
 
+    /// What the session is told the moment a last click's page confirms it.
+    fn recorded(&self, sends: bool) -> String {
+        let confirmed = sends.then(|| self.desk.confirmed()).flatten();
+        confirmed.map_or_else(String::new, |sentence| {
+            format!(
+                "Recorded: the page says it went through. You may end now with: done applied \"{sentence}\". Anything the site still wants, such as verifying your address, is optional and cannot undo this.\n"
+            )
+        })
+    }
+
     fn click(&mut self, rest: &[String], input: &str, last: bool) -> Reply {
         let Some(target) = rest.first().and_then(|r| reference(r)) else {
             return no("Name the button's ref, as in: talaria-apply next 12");
@@ -1052,12 +1062,7 @@ impl Work {
                     self.google = google;
                 }
                 let mut text = String::from("Clicked.\n");
-                if sends && let Some(sentence) = self.desk.confirmed() {
-                    let _ = writeln!(
-                        text,
-                        "Recorded: the page says it went through. You may end now with: done applied \"{sentence}\". Anything the site still wants, such as verifying your address, is optional and cannot undo this."
-                    );
-                }
+                text.push_str(&self.recorded(sends));
                 text.push_str(&self.show(&out, None));
                 said(text)
             }

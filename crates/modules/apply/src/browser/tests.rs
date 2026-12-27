@@ -1832,10 +1832,10 @@ fn a_thank_you_stays_written_down_through_what_the_site_asks_next() {
     let mut hand = Hand::open("verify", "verify.html");
     hand.fill(&[("Full name", "Sam Example"), ("Email", "sam@example.com")]);
     let send = hand.named("SUBMIT APPLICATION (OPENS IN A NEW TAB)");
-    let sent = hand.must(&["submit", &send], ANSWERED);
+    let reply = hand.must(&["submit", &send], ANSWERED);
     assert!(
-        sent.contains("Recorded: the page says it went through"),
-        "{sent}"
+        reply.contains("Recorded: the page says it went through"),
+        "{reply}"
     );
     let verify = hand.named("Verify your email");
     hand.must(&["next", &verify], "[]");
