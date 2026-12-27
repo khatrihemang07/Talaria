@@ -119,6 +119,34 @@ fn belongs(prompt: &str) -> Value {
     json!({ "belongs": numbers })
 }
 
+/// The answers made up for the invented mails, by subject.
+const ANSWERS: &str = include_str!("mail_answers.json");
+
+/// The made-up answer to a question about the mail of `subject`: to the question itself, or else
+/// to one whose words it holds.
+fn known(subject: &str, said: &str) -> Option<String> {
+    let all: Value = serde_json::from_str(ANSWERS).ok()?;
+    let answers = all[subject].as_array()?;
+    let said = said.trim();
+    let asked = |a: &&Value| {
+        let question = a["question"].as_str().unwrap_or_default();
+        question.eq_ignore_ascii_case(said)
+    };
+    let near = |a: &&Value| {
+        a["words"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|w| said.contains(&w.to_lowercase()))
+    };
+    let found = answers
+        .iter()
+        .find(asked)
+        .or_else(|| answers.iter().find(near))?;
+    found["answer"].as_str().map(String::from)
+}
+
 fn outcome(prompt: &str) -> Value {
     let said = prompt
         .split_once("\nThey say now:\n")
@@ -128,7 +156,11 @@ fn outcome(prompt: &str) -> Value {
         .lines()
         .find_map(|l| l.strip_prefix("Subject: "))
         .unwrap_or_default();
-    let (outcome, text) = if said.contains('?') {
+    let mut subjects = prompt.lines().filter_map(|l| l.strip_prefix("Subject: "));
+    let answer = subjects.find_map(|s| known(s, &said));
+    let (outcome, text) = if let Some(answer) = answer.filter(|_| said.contains('?')) {
+        ("answer", answer)
+    } else if said.contains('?') {
         let text = format!("The Sandbox made this answer up. The mail is about: {subject}");
         ("answer", text)
     } else if said.contains("done") || said.contains("handled") {

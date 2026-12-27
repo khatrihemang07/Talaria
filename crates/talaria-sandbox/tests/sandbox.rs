@@ -156,10 +156,10 @@ fn home_shows_the_approved_sample_day() {
         waiting(&home, "money").unwrap()["subtitle"],
         "Kestrel Coffee, 6.40"
     );
-    assert_eq!(figure(&home, "mail")["value"], "4");
+    assert_eq!(figure(&home, "mail")["value"], "26");
     assert_eq!(
         figure(&home, "mail")["detail"],
-        "From Priya Raman, Jonas Weld, The Weekend Table and 1 more"
+        "From Inkwell, Priya Raman, Saffron Tree Cards and 23 more"
     );
     assert_eq!(figure(&home, "apply")["value"], "7");
     assert_eq!(figure(&home, "apply")["unit"], "applied this week");
@@ -174,11 +174,7 @@ fn home_shows_the_approved_sample_day() {
     assert_eq!(home["fresh"][0]["heading"], "New mail");
     assert_eq!(
         each(&home["fresh"][0]["rows"], "title"),
-        [
-            "Priya Raman, Daniel Okoro",
-            "Jonas Weld",
-            "The Weekend Table"
-        ]
+        ["Inkwell", "Priya Raman, Daniel Okoro", "Saffron Tree Cards"]
     );
     assert_eq!(
         each(&home["activity"], "at"),
@@ -193,14 +189,17 @@ fn mail_is_listed_a_page_at_a_time_and_a_conversation_is_read() {
     let list = query(&engine, "mail", "list", Value::Null);
     assert_eq!(list["mailbox"]["status"]["state"], "ready");
     assert_eq!(list["mailbox"]["address"], "sam@example.com");
-    assert_eq!(list["unread"], 4);
+    assert_eq!(list["unread"], 26);
     assert_eq!(list["rows"].as_array().unwrap().len(), 50);
     let next = list["next"].as_str().unwrap();
     let second = query(&engine, "mail", "list", json!({"before": next}));
-    assert!(second["rows"].as_array().unwrap().len() > 5);
-    assert_eq!(second["next"], Value::Null);
+    assert_eq!(second["rows"].as_array().unwrap().len(), 50);
+    let next = second["next"].as_str().unwrap();
+    let third = query(&engine, "mail", "list", json!({"before": next}));
+    assert!(third["rows"].as_array().unwrap().len() > 30);
+    assert_eq!(third["next"], Value::Null);
     let unread = query(&engine, "mail", "list", json!({"filter": "unread"}));
-    assert_eq!(unread["rows"].as_array().unwrap().len(), 4);
+    assert_eq!(unread["rows"].as_array().unwrap().len(), 26);
 
     let talk = query(
         &engine,
@@ -227,7 +226,7 @@ fn mail_is_listed_a_page_at_a_time_and_a_conversation_is_read() {
             .unwrap()
             .contains("data:image/png;base64,")
     );
-    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 3);
+    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 25);
 }
 
 #[test]
@@ -306,7 +305,7 @@ fn a_google_account_can_be_disconnected_and_connected_again() {
         json!({"client": "{\"installed\": {}}"}),
     );
     until(|| (state() == "ready").then_some(()));
-    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 4);
+    assert_eq!(query(&engine, "mail", "list", Value::Null)["unread"], 26);
 }
 
 #[test]
@@ -1100,17 +1099,25 @@ fn mail_is_read_and_asked_about_with_made_up_answers() {
         (overview["sorting"]["left"] == 0).then_some(())
     });
     assert_eq!(conversation("t-sale")["record"]["place"], "shopping/offers");
-    assert_eq!(conversation("t-code")["record"]["place"], "accounts/codes");
+    assert_eq!(
+        conversation("t-code-1")["record"]["place"],
+        "accounts/codes"
+    );
     act(
         &engine,
         "mail",
         "say",
-        json!({"id": "t-photos", "text": "What is this?"}),
+        json!({"id": "t-kg-test", "text": "Can I get more time?"}),
     );
     until(|| {
-        let said = conversation("t-photos")["record"]["said"].clone();
+        let said = conversation("t-kg-test")["record"]["said"].clone();
         (said.as_array()?.len() == 2).then_some(())
     });
+    let said = conversation("t-kg-test")["record"]["said"].clone();
+    assert!(
+        said[1]["text"].as_str().unwrap().starts_with("Yes. Reply"),
+        "{said}"
+    );
     let folder = json!({"name": "Recipes", "about": "Slow recipes"});
     let preview = until(|| {
         Some(query(&engine, "mail", "folder_preview", folder.clone()))

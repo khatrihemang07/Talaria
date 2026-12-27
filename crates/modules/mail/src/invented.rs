@@ -16,6 +16,7 @@ use talaria_core::AppError;
 use crate::service::{Arrived, Body, Fault, Head, History, Letter, Part, Service, SignIn};
 use crate::{compose, parse};
 
+mod icons;
 pub(crate) mod records;
 mod samples;
 

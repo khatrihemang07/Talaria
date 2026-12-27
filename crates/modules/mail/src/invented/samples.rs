@@ -2,6 +2,8 @@
 
 use std::fmt::Write;
 
+use serde::Deserialize;
+
 use crate::actions::snippet;
 use crate::html;
 use crate::service::{Body, Head, Letter, Part};
@@ -218,19 +220,6 @@ fn conversations(letters: &mut Vec<Letter>, now: i64) {
     photos.files = vec![attached("2", "ridge-walk.png", "image/png", "ridge.png")];
     add(letters, now, photos);
 
-    add(
-        letters,
-        now,
-        Mail::new(
-            "t-statement",
-            DAY + 8 * HOUR,
-            person("Lumen Energy", "billing@lumen.example"),
-            "Your December statement",
-            "Hello,\n\nYour December statement is ready to view. Your next payment is due on 4 \
-             January and will be collected automatically.\n\nLumen Energy",
-        ),
-    );
-
     let mut archived = Mail::new(
         "t-desk",
         4 * DAY,
@@ -255,215 +244,73 @@ fn conversations(letters: &mut Vec<Letter>, now: i64) {
     add(letters, now, sent);
 }
 
-const SENDERS: [(&str, &str); 10] = [
-    ("Elif Kaya", "elif@kaya.example"),
-    ("Riverside Allotments", "committee@riverside.example"),
-    ("Northline Rail", "tickets@northline.example"),
-    ("Marta Kowal", "marta@kowal.example"),
-    ("Corner Market", "news@cornermarket.example"),
-    ("Quiet Pages Books", "orders@quietpages.example"),
-    ("Ben Ashworth", "ben@ashworth.example"),
-    ("Cedar Climbing Hall", "hello@cedarclimbing.example"),
-    ("Nadia Haddad", "nadia@haddad.example"),
-    ("Pinecrest Studio", "people@pinecrest.example"),
-];
+/// One invented mail of `mail.json`, shaped like the approved prototype's, with what is recorded
+/// of its conversation.
+#[derive(Deserialize)]
+pub(super) struct Fixture {
+    pub thread: String,
+    from: (String, String),
+    #[serde(default)]
+    to: Vec<(String, String)>,
+    cc: Vec<(String, String)>,
+    subject: String,
+    /// Sent to many.
+    bulk: bool,
+    /// Minutes before now.
+    ago: i64,
+    text: String,
+    #[serde(default)]
+    html: Option<String>,
+    labels: Vec<String>,
+    files: Vec<String>,
+    #[serde(default)]
+    pub record: Option<serde_json::Value>,
+}
 
-const TOPICS: [(&str, &str); 6] = [
-    (
-        "Notes from Thursday",
-        "My notes are below. The main decision was to move the review to January.",
-    ),
-    (
-        "Your order is on its way",
-        "It left this morning and should arrive within three days.",
-    ),
-    (
-        "Saturday plans",
-        "Are you still free on Saturday? We could meet at ten by the bridge.",
-    ),
-    (
-        "A change to opening hours",
-        "Over the holidays we open at ten and close at four.",
-    ),
-    (
-        "Your receipt",
-        "Thank you. This is your receipt for the amount of 18.50.",
-    ),
-    (
-        "The spare key",
-        "I left the spare key with the neighbour at number twelve.",
-    ),
-];
-
-/// Conversation, minutes ago, sender, address, subject and words of the mail that fills the
-/// folders.
-const SORTED: [(&str, i64, &str, &str, &str, &str); 18] = [
-    (
-        "t-code",
-        4 * MINUTE,
-        "Globex Careers",
-        "no-reply@globex.example",
-        "Your sign-in code",
-        "Your code is 482913. It works for ten minutes.",
-    ),
-    (
-        "t-signin",
-        5 * HOUR,
-        "Northwind Cloud",
-        "security@northwind.example",
-        "New sign-in",
-        "A desktop computer signed in to your account.",
-    ),
-    (
-        "t-bill",
-        7 * HOUR,
-        "Copperleaf Bank",
-        "cards@copperleaf.example",
-        "Your card statement",
-        "Total due ₹18,240. Minimum due ₹912.",
-    ),
-    (
-        "t-paid",
-        DAY + 3 * HOUR,
-        "Copperleaf Bank",
-        "alerts@copperleaf.example",
-        "Payment received",
-        "₹2,140 was paid for your electricity.",
-    ),
-    (
-        "t-invest",
-        2 * DAY,
-        "Stonecrop Invest",
-        "statements@stonecrop.example",
-        "Your monthly investment",
-        "₹5,000 was invested. 38.214 units were added.",
-    ),
-    (
-        "t-loan",
-        2 * DAY + HOUR,
-        "Copperleaf Bank",
-        "offers@copperleaf.example",
-        "A loan for you",
-        "Borrow at 13.5% a year.",
-    ),
-    (
-        "t-order",
-        2 * DAY,
-        "Cobalt Street",
-        "orders@cobaltstreet.example",
-        "Order CS-20418 placed",
-        "Thank you for your order of headphones.",
-    ),
-    (
-        "t-shipped",
-        6 * HOUR,
-        "Cobalt Street",
-        "orders@cobaltstreet.example",
-        "Order CS-20418 has shipped",
-        "Your headphones arrive tomorrow.",
-    ),
-    (
-        "t-lamp",
-        DAY + 4 * HOUR,
-        "Lantern Lane",
-        "hello@lanternlane.example",
-        "Your lamp was delivered",
-        "We left it with the guard.",
-    ),
-    (
-        "t-sale",
-        8 * HOUR,
-        "Thistle and Thread",
-        "news@thistle.example",
-        "The Year-End Sale is here",
-        "Up to 40% off until the end of the month.",
-    ),
-    (
-        "t-flight",
-        DAY + 6 * HOUR,
-        "Skyward Air",
-        "tickets@skyward.example",
-        "Your flight to Goa",
-        "SR 214 leaves at 07:35.",
-    ),
-    (
-        "t-applied",
-        4 * DAY,
-        "Kestrel Labs",
-        "careers@kestrel.example",
-        "We have your application",
-        "Thank you for applying as Backend Engineer.",
-    ),
-    (
-        "t-test",
-        3 * HOUR,
-        "Kestrel Labs",
-        "careers@kestrel.example",
-        "Your coding test",
-        "Please take the 90 minute test.",
-    ),
-    (
-        "t-alerts",
-        9 * HOUR,
-        "Workpath",
-        "alerts@workpath.example",
-        "12 new jobs for your search",
-        "Backend and platform roles.",
-    ),
-    (
-        "t-junk",
-        10 * HOUR,
-        "Career Winner",
-        "win@careerwinner.example",
-        "Your application advanced",
-        "Pay a small fee to continue.",
-    ),
-    (
-        "t-forum",
-        11 * HOUR,
-        "Riverside Forum",
-        "forum@riverside.example",
-        "Two new replies",
-        "About the spring planting.",
-    ),
-    (
-        "t-unsure",
-        90 * MINUTE,
-        "Quill and Co",
-        "desk@quill.example",
-        "About your account",
-        "Please see the note on your account.",
-    ),
-    (
-        "t-reminder",
-        12 * HOUR,
-        "Harbour Dental",
-        "desk@harbourdental.example",
-        "We moved to a new floor",
-        "You will find us on the second floor.",
-    ),
-];
+pub(super) fn fixtures() -> Vec<Fixture> {
+    // Checked by the tests: a file that does not read would leave the Sandbox without mail.
+    serde_json::from_str(include_str!("mail.json")).unwrap_or_default()
+}
 
 /// Every invented mail.
 pub(super) fn letters(now: i64) -> Vec<Letter> {
     let mut letters = Vec::new();
     conversations(&mut letters, now);
-    for (thread, ago, name, address, subject, text) in SORTED {
-        let mail = Mail::new(thread, ago, person(name, address), subject, text);
-        add(&mut letters, now, mail);
-    }
-    // Enough older ones for a second page.
-    for n in 0..56 {
-        let (name, address) = SENDERS[n % SENDERS.len()];
-        let (subject, line) = TOPICS[n % TOPICS.len()];
-        let thread = format!("t-old-{n}");
-        let text = format!("Hi Sam,\n\n{line}\n\n{name}");
-        let ago = 3 * DAY + i64::try_from(n).unwrap_or(0) * 11 * HOUR + 17;
-        add(
-            &mut letters,
-            now,
-            Mail::new(&thread, ago, person(name, address), subject, &text),
+    let someone = |(name, address): &(String, String)| person(name, address);
+    for fixture in fixtures() {
+        let mut mail = Mail::new(
+            &fixture.thread,
+            fixture.ago,
+            someone(&fixture.from),
+            &fixture.subject,
+            &fixture.text,
         );
+        if !fixture.to.is_empty() {
+            mail.to = fixture.to.iter().map(someone).collect();
+        }
+        mail.cc = fixture.cc.iter().map(someone).collect();
+        mail.html.clone_from(&fixture.html);
+        mail.files = (2..)
+            .zip(&fixture.files)
+            .map(|(n, name): (u32, &String)| {
+                let picture = [".jpg", ".png"].iter().any(|e| name.ends_with(e));
+                let (mime, key) = if picture {
+                    ("image/png", "ridge.png")
+                } else {
+                    ("application/pdf", "contract.pdf")
+                };
+                attached(&n.to_string(), name, mime, key)
+            })
+            .collect();
+        add(&mut letters, now, mail);
+        if let Some(letter) = letters.last_mut() {
+            letter.labels.clone_from(&fixture.labels);
+            letter.head.bulk = fixture.bulk;
+        }
+    }
+    // The two newsletters kept from the first sample day are lists too.
+    for letter in &mut letters {
+        letter.head.bulk |= matches!(letter.thread.as_str(), "t-table" | "t-night");
     }
     letters
 }
