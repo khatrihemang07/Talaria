@@ -3,7 +3,8 @@ name = "statement-reader"
 version = "0.1.0"
 description = "Reads bank, card and payment-app exports into transactions (JSON contract v2)"
 readme = "README.md"
-requires-python = ">=3.12"
+# One version, the one it is tested on: uv downloads it when the Mac has none.
+requires-python = "==3.12.*"
 dependencies = [
     "pymupdf==1.26.4",
     "openpyxl==3.1.5",
@@ -22,6 +23,8 @@ dev = [
 # Nothing is built or installed from this folder: a caller runs run.py from it.
 [tool.uv]
 package = false
+# A read runs with -B, which would otherwise compile the libraries afresh for every file.
+compile-bytecode = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

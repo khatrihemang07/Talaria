@@ -6,6 +6,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from statement_reader.open.sniff import sniff
@@ -118,3 +119,9 @@ def test_a_decrypted_copy_is_for_its_owner_only(tmp_path):
         out = tmp_path / name
         unlock(str(FILES / name), sniff(str(FILES / name)), [password], str(out))
         assert stat.S_IMODE(out.stat().st_mode) == 0o600
+
+
+def test_set_up_pins_one_python_and_compiles_because_reads_never_write_bytecode():
+    project = tomllib.loads((SOURCE / "pyproject.toml").read_text())
+    assert project["project"]["requires-python"] == "==3.12.*"
+    assert project["tool"]["uv"] == {"package": False, "compile-bytecode": True}
