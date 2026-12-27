@@ -115,7 +115,17 @@ export class Screen {
       place,
       q: q ?? (place === 'search' ? this.view.q : undefined),
       archived: undefined,
+      paged: undefined,
     });
+  }
+
+  /** The next page of a section. */
+  further(section: string) {
+    const paged = this.view.paged ?? {};
+    this.host.setView(
+      { paged: { ...paged, [section]: (paged[section] ?? 0) + 1 } },
+      { keepPages: true },
+    );
   }
 
   /** Bills, payments and things stay in their folder: archiving one is in its menu only. */

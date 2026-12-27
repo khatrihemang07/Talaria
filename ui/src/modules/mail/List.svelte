@@ -29,6 +29,9 @@
     sent: ['Sent', 'send'],
     all: ['All mail', 'mail'],
     search: ['Search', 'search'],
+    waiting: ['Still being read', 'inbox'],
+    unsorted: ['Not sorted', 'inbox'],
+    unsure: ['Not sure', 'inbox'],
   };
   const name = $derived(id ? (folder?.name ?? data.folder?.name ?? 'Folder') : NAMES[place]![0]);
   const icon = $derived(id ? folderIcon(folder?.icon ?? '') : NAMES[place]![1]);
@@ -63,6 +66,9 @@
     unread: ['Nothing unread', 'You have read everything.'],
     sent: ['Nothing in Sent', 'It will show here when there is something.'],
     all: ['No mail', 'Nothing has arrived or been sent in 30 days.'],
+    waiting: ['Nothing is waiting', 'All that was still to be read now has its place.'],
+    unsorted: ['Nothing is left unsorted', 'What was here now has its place.'],
+    unsure: ['Nothing is unsure', 'All of it has its place.'],
   };
 
   function more(event: MouseEvent) {

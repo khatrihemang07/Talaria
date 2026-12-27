@@ -28,6 +28,8 @@ export type View = {
   reply?: boolean;
   /** The section whose archived are shown. */
   archived?: string;
+  /** The further pages asked for of each section. */
+  paged?: Record<string, number>;
 };
 
 export type MailData = {
@@ -56,7 +58,15 @@ export const NOTHING: MailData = {
   found: null,
 };
 
-export const PLACES = ['all', 'unread', 'starred', 'sent'] as const;
+export const PLACES = [
+  'all',
+  'unread',
+  'starred',
+  'sent',
+  'waiting',
+  'unsorted',
+  'unsure',
+] as const;
 export const folderOf = (place: string) => (place.startsWith('folder:') ? place.slice(7) : null);
 
 const ask = <K extends keyof MailQueries>(query: Query, name: K, input: MailQueries[K]['input']) =>
@@ -90,10 +100,25 @@ export async function load(
       if ((error as { code?: string }).code === 'not_found') return null;
       throw error;
     });
+    for (const section of data.folder?.sections ?? []) {
+      // Read again from the first page on, so that what was shown stays in step.
+      for (let n = 0; n < (state.paged?.[section.id] ?? 0) && section.next; n++) {
+        const further = { ...input, section: section.id, before: section.next };
+        const [page] = (await ask(query, 'folder', further)).sections;
+        if (!page) break;
+        section.items = [...section.items, ...page.items];
+        section.more = page.more;
+        section.next = page.next;
+      }
+    }
   } else if (q) {
     data.found = await ask(query, 'search', { text: q });
-  } else if ((PLACES as readonly string[]).includes(place)) {
-    const list = { place: place as MailPlace };
+  } else if (
+    (PLACES as readonly string[]).includes(place) ||
+    // With sorting off the inbox is a plain list, and a whole one: what lies nowhere, paged.
+    (place === 'inbox' && !overview.sorting.on)
+  ) {
+    const list = { place: (place === 'inbox' ? 'unsure' : place) as MailPlace };
     let page: MailList = await ask(query, 'list', list);
     data.items = [...(page.items ?? [])];
     for (let n = 1; n < view.pages && page.next; n++) {

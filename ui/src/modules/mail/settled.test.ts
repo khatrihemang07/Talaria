@@ -283,7 +283,7 @@ describe('what AI has not read yet', () => {
     const app = await inMail({ mail: { threads: all, unreadYet: { ids, waiting: 768 } } });
     const group = screen.getByRole('region', { name: 'Still being read' });
     expect(group.textContent).toContain('Still being read, 768 to go');
-    expect(within(group).queryAllByRole('button')).toEqual([]);
+    expect(group.querySelector('.f-row button')).toBeNull();
     expect(group.querySelectorAll('.f-row')).toHaveLength(5);
     expect(group.textContent).toContain('Subject b');
     expect(

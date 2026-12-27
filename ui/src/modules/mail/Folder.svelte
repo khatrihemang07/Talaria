@@ -59,6 +59,12 @@
   };
 </script>
 
+{#snippet further(s: MailSectionItems)}
+  {#if s.more}
+    <div class="f-end"><button type="button" class="f-quiet" disabled={screen.host.off} onclick={() => screen.further(s.id)}>Show {s.more.toLocaleString('en-US')} more</button></div>
+  {/if}
+{/snippet}
+
 {#if folder}
   {#if !sections.length}
     <div class="empty"><h2>Nothing in {folder.name}</h2><p>New mail that fits this folder will show here.</p></div>
@@ -66,6 +72,7 @@
   {#each sections as s (s.id)}
     {#if s.id === 'banking/to-pay'}
       <Banking {screen} due={s} paid={folder.sections.find((x) => x.id === 'banking/payments')} />
+      {@render further(s)}
     {:else}
       <section aria-label={s.name} data-section={s.id}>
         {#if !single && s.form !== 'offer'}
@@ -93,7 +100,7 @@
           <div class="f-group" class:f-soft={s.id === 'shopping/arriving'}>
             {#each split(s) as part, i (i)}<Items {screen} items={part.items} form={part.form} />{/each}
           </div>
-          {#if s.more}<div class="f-end"><button type="button" class="f-quiet" onclick={() => screen.go('all')}>{s.more} more in All mail</button></div>{/if}
+          {@render further(s)}
         {/if}
         {#if hides(s) && s.archived}
           <div class="f-end"><button type="button" class="f-quiet" onclick={() => archived(s)}>{shown === s.id ? 'Hide archived' : `Show ${s.archived} archived`}</button></div>

@@ -142,6 +142,16 @@ export type FakeMail = {
   reading?: MailOverview['reading'];
   /** Conversations AI has not read yet, and how many wait in all. */
   unreadYet?: { ids: string[]; waiting: number };
+  /** Conversations AI will not read as things stand, and how many in all. */
+  unsortedYet?: { ids: string[]; unsorted: number };
+  /** Folders that are hidden. */
+  hidden?: string[];
+  /** Sorting was on and was turned off. */
+  turnedOff?: boolean;
+  /** Items of a section to a page. */
+  sectionPage?: number;
+  /** The most of the unsure the inbox lists. */
+  cap?: number;
   /** Sorting is on unless said not to be. */
   sorting?: boolean;
   /** By conversation id; without one a conversation is unsure. */
@@ -267,7 +277,7 @@ export function fakeMail(options: FakeMail = {}) {
     return {
       mailbox,
       reading: options.reading ?? { state: 'on' },
-      sorting: { on: sorted, left: 0, notStarted: false, turnedOff: false },
+      sorting: { on: sorted, left: 0, notStarted: false, turnedOff: !!options.turnedOff },
       needs: items(held()).filter((i) => i.need).length,
       folders:
         sorted && connected
@@ -292,7 +302,7 @@ export function fakeMail(options: FakeMail = {}) {
                 icon,
                 form: 'mail',
                 folded: false,
-                hidden: false,
+                hidden: !!options.hidden?.includes(id),
                 count: all.length,
                 fresh: all.filter((i) => i.unread).length,
                 line: all[0]?.headline ?? '',
@@ -304,7 +314,7 @@ export function fakeMail(options: FakeMail = {}) {
     };
   }
 
-  function folder(id: string, archived?: string) {
+  function folder(id: string, archived?: string, only?: string, before?: string) {
     const found = FOLDERS.find((f) => f[0] === id);
     if (!found) throw missing();
     const [, name, , parts] = found;
@@ -317,22 +327,28 @@ export function fakeMail(options: FakeMail = {}) {
       id,
       name,
       about: `What belongs in ${name}`,
-      sections: sections.map(([section, label, form, folded]) => {
-        // What is archived is settled: it is shown only on asking, except where all stays.
-        const hides = ['mail', 'offer', 'code'].includes(form);
-        const all = within(section);
-        const settled = hides ? all.filter((t) => !t.inInbox) : [];
-        return {
-          id: section,
-          name: label,
-          about: '',
-          form,
-          folded,
-          items: items(archived === section ? all : all.filter((t) => !settled.includes(t))),
-          more: 0,
-          archived: items(settled).length,
-        };
-      }),
+      sections: sections
+        .filter(([section]) => !only || section === only)
+        .map(([section, label, form, folded]) => {
+          // What is archived is settled: it is shown only on asking, except where all stays.
+          const hides = ['mail', 'offer', 'code'].includes(form);
+          const all = within(section);
+          const settled = hides ? all.filter((t) => !t.inInbox) : [];
+          const there = items(archived === section ? all : all.filter((t) => !settled.includes(t)));
+          const from = only ? Number(before ?? 0) : 0;
+          const to = from + (options.sectionPage ?? 100);
+          return {
+            id: section,
+            name: label,
+            about: '',
+            form,
+            folded,
+            items: there.slice(from, to),
+            more: Math.max(0, there.length - to),
+            next: there.length > to ? String(to) : null,
+            archived: items(settled).length,
+          };
+        }),
     };
   }
 
@@ -342,11 +358,37 @@ export function fakeMail(options: FakeMail = {}) {
       (i) => i.need || i.unsent,
     );
     const yet = options.unreadYet?.ids ?? [];
-    const unsure = items(all.filter((t) => t.inInbox && !placeOf(t) && !yet.includes(t.id))).filter(
-      (i) => !needs.some((n) => n.id === i.id),
+    const not = options.unsortedYet?.ids ?? [];
+    const unsure = loose('unsure').filter((i) => !needs.some((n) => n.id === i.id));
+    const shown = unsure.slice(0, options.cap ?? 200);
+    return {
+      needs,
+      unsure: shown,
+      more: unsure.length - shown.length,
+      waiting: options.unreadYet?.waiting ?? 0,
+      unreadYet: items(all.filter((t) => yet.includes(t.id))),
+      unsorted: options.unsortedYet?.unsorted ?? 0,
+      unsortedYet: items(all.filter((t) => not.includes(t.id))),
+      hidden: options.hidden?.length ?? 0,
+    };
+  }
+
+  /** What is in the inbox and lies in no folder. */
+  function loose(place: 'unsure' | 'waiting' | 'unsorted') {
+    const yet = options.unreadYet?.ids ?? [];
+    const not = options.unsortedYet?.ids ?? [];
+    return items(
+      held().filter(
+        (t) =>
+          t.inInbox &&
+          !placeOf(t) &&
+          (place === 'waiting'
+            ? yet.includes(t.id)
+            : place === 'unsorted'
+              ? not.includes(t.id)
+              : !yet.includes(t.id) && !not.includes(t.id)),
+      ),
     );
-    const unreadYet = items(all.filter((t) => yet.includes(t.id)));
-    return { needs, unsure, more: 0, waiting: options.unreadYet?.waiting ?? 0, unreadYet };
   }
 
   function list(input: Record<string, string>): MailList {
@@ -365,6 +407,16 @@ export function fakeMail(options: FakeMail = {}) {
           );
     const at = Number(input.before ?? 0);
     const size = options.page ?? 50;
+    if (place === 'unsure' || place === 'waiting' || place === 'unsorted') {
+      const all = loose(place);
+      return {
+        mailbox,
+        unread: 0,
+        rows: [],
+        items: all.slice(at, at + size),
+        next: all.length > at + size ? String(at + size) : null,
+      };
+    }
     return {
       mailbox,
       unread: threads.filter((t) => t.inInbox && t.unread).length,
@@ -642,7 +694,7 @@ export function fakeMail(options: FakeMail = {}) {
       if (name === 'conversation') return conversation(input.id!);
       if (name === 'overview') return overview();
       if (name === 'inbox') return inbox();
-      if (name === 'folder') return folder(input.id!, input.archived);
+      if (name === 'folder') return folder(input.id!, input.archived, input.section, input.before);
       if (name === 'search') return search(input.text!);
       if (name === 'icon') return { picture: null };
       if (name === 'file_part') {
