@@ -86,7 +86,7 @@
       <p>{view.empty.text}</p>
       {#if view.empty.action}
         {@const action = view.empty.action}
-        <button type="button" class="btn" onclick={() => run(action)}>{action.label}</button>
+        <button type="button" class="btn" class:primary={action.style === 'primary'} onclick={() => run(action)}>{action.label}</button>
       {/if}
     </div>
   {/if}
