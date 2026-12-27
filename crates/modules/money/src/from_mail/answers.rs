@@ -9,6 +9,7 @@ use crate::text::{clean, days};
 const MOST_SENDERS: usize = 200;
 const MOST_MAILS: usize = 25;
 const MOST_FILES: usize = 10;
+const MOST_PASSED: usize = 500;
 /// Base64 of the 20 MB a file may be, and a little over.
 pub(crate) const MOST_DATA: usize = 28_000_000;
 
@@ -35,12 +36,16 @@ pub(crate) struct Sender {
     pub subject: String,
 }
 
+#[allow(clippy::struct_field_names)] // As the contract names them.
 #[derive(Default, Deserialize)]
 pub(crate) struct Mails {
     #[serde(default)]
     pub mails: Vec<Mail>,
     #[serde(default)]
     pub more: bool,
+    /// Mails that can never be offered.
+    #[serde(default)]
+    pub passed_over: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -112,8 +117,15 @@ fn id(text: &str) -> bool {
     !text.is_empty() && text.len() <= 200 && text.chars().all(|c| c.is_ascii_graphic())
 }
 
-/// The mails of the one sender asked about, with the files worth asking for.
-pub(crate) fn mails(all: Mails, from: &str) -> (Vec<Mail>, bool) {
+/// The mails of the one sender asked about, with the files worth asking for, and those passed
+/// over for good.
+pub(crate) fn mails(all: Mails, from: &str) -> (Vec<Mail>, Vec<String>, bool) {
+    let passed = all
+        .passed_over
+        .into_iter()
+        .take(MOST_PASSED)
+        .filter(|passed| id(passed))
+        .collect();
     let mails = all
         .mails
         .into_iter()
@@ -129,5 +141,5 @@ pub(crate) fn mails(all: Mails, from: &str) -> (Vec<Mail>, bool) {
             m
         })
         .collect();
-    (mails, all.more)
+    (mails, passed, all.more)
 }

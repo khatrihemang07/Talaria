@@ -45,6 +45,10 @@ struct Given {
     gone: BTreeSet<&'static str>,
     /// Mails whose file cannot be handed over.
     stubborn: BTreeSet<&'static str>,
+    /// Only asks of this sort fail.
+    broken_ask: Option<&'static str>,
+    /// Mails that can never be offered: named as passed over.
+    never: BTreeSet<&'static str>,
 }
 
 #[derive(Clone, Default)]
@@ -52,13 +56,25 @@ struct Giver {
     given: Arc<Mutex<Given>>,
     /// Asks for a file wait while this is set.
     hold: Arc<AtomicBool>,
+    /// The same of asks for mails.
+    hold_mails: Arc<AtomicBool>,
 }
 
 impl Giver {
     fn mail(&self, id: &'static str, days_ago: i64, files: &[(&str, &str)]) {
+        self.mail_from(BANK, id, days_ago, files);
+    }
+
+    fn mail_from(
+        &self,
+        from: &'static str,
+        id: &'static str,
+        days_ago: i64,
+        files: &[(&str, &str)],
+    ) {
         self.given.lock().unwrap().mails.push(Mail {
             id,
-            from: BANK,
+            from,
             at: NOW - days_ago * DAY,
             files: files
                 .iter()
@@ -82,6 +98,9 @@ impl Giver {
         if let Some(why) = &given.broken {
             return Err(AppError::io(why.clone(), "no network"));
         }
+        if given.broken_ask.is_some() && given.broken_ask == input["ask"].as_str() {
+            return Err(AppError::io("That took too long.", "x"));
+        }
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let wanted: Vec<String> = input["senders"]
             .as_array()
@@ -100,6 +119,15 @@ impl Giver {
                     .filter(|m| !skip.iter().any(|s| s == m.id))
                     .collect();
                 mails.sort_by_key(|m| m.at);
+                // Those that can never be offered are only named, with more to come.
+                let passed: Vec<&str> = mails
+                    .iter()
+                    .map(|m| m.id)
+                    .filter(|id| given.never.contains(id))
+                    .collect();
+                if !passed.is_empty() {
+                    return Ok(json!({"mails": [], "more": true, "passed_over": passed}));
+                }
                 let more = mails.len() > 25;
                 let mails: Vec<Value> = mails
                     .iter()
@@ -181,10 +209,12 @@ impl Module for Giver {
         let giver = self.clone();
         Ok(Box::new(move || {
             let end = Instant::now() + Duration::from_secs(10);
-            while input["ask"] == "file"
-                && giver.hold.load(Ordering::SeqCst)
-                && Instant::now() < end
-            {
+            let held = || match input["ask"].as_str() {
+                Some("file") => giver.hold.load(Ordering::SeqCst),
+                Some("mails") => giver.hold_mails.load(Ordering::SeqCst),
+                _ => false,
+            };
+            while held() && Instant::now() < end {
                 thread::sleep(Duration::from_millis(5));
             }
             let answer = Giver::answer(&giver.given.lock().unwrap(), &input)?;
@@ -306,8 +336,8 @@ fn turned_on_it_finds_senders_and_fetches_nothing() {
     let senders = m["senders"].as_array().unwrap();
     assert_eq!(senders.len(), 2);
     assert_eq!(
-        senders[0]["address"], "XXXX0123@cards.example",
-        "most mails first"
+        senders[0]["address"], "9876543210123@cards.example",
+        "whole, as it is approved"
     );
     assert_eq!(senders[0]["name"], "Card XXXX3333");
     assert_eq!(senders[1]["state"], "new");
@@ -607,7 +637,16 @@ fn turning_a_sender_on_can_be_undone_and_what_was_counted_stays() {
         "mail_sender",
         json!({"address": BANK, "on": false, "back": "three"}),
     );
-    assert_eq!(again.unwrap_err().message, "It is already so.");
+    assert_eq!(again.unwrap_err().message, "That sender is already off.");
+    turn(&w, true, "three");
+    let same = w.try_act(
+        "mail_sender",
+        json!({"address": BANK, "on": true, "back": "three"}),
+    );
+    assert_eq!(
+        same.unwrap_err().message,
+        "It already goes back that far. Choose another time."
+    );
 }
 
 #[test]
@@ -658,9 +697,22 @@ fn one_file_that_cannot_be_had_does_not_hold_up_the_others_for_good() {
         thread::sleep(Duration::from_millis(100));
         from_mail(&w) == 1
     });
-    assert!(
-        giver.asked("file").len() >= 4,
-        "the bad one was tried first, and more than once"
+    let asked = || -> Vec<String> {
+        let files = giver.asked("file");
+        let id = |f: &Value| f["id"].as_str().unwrap().to_string();
+        files.iter().map(id).collect()
+    };
+    let bad = || asked().iter().filter(|id| *id == "bad").count();
+    in_time(&w, "the third try", || bad() == 3);
+    // The pause after the third passes too, and the look is over: no fourth.
+    w.later.fetch_add(4000, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(2500));
+    assert_eq!(bad(), 3);
+    let asked = asked();
+    assert_eq!(
+        asked[..2],
+        ["bad", "good"],
+        "it goes behind the others at once"
     );
     assert_eq!(mail(&w)["senders"][0]["left"], 1, "still wanted");
 }
@@ -799,4 +851,194 @@ fn what_is_asked_of_it_is_done_at_once_and_it_stops_at_once() {
 
 fn quiet_search(w: &World) {
     w.until("the search over", || mail(w)["busy"].is_null());
+}
+
+const CARDS: &str = "cards@harbour.example";
+
+/// Puts the clock forward again and again until something is so.
+fn in_time(w: &World, what: &str, done: impl Fn() -> bool) {
+    w.until(what, || {
+        w.later.fetch_add(4000, Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(100));
+        done()
+    });
+}
+
+#[test]
+fn a_look_ends_though_a_file_always_fails_and_holds_no_other_up() {
+    let (w, giver) = world();
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(CARDS, "Harbour Card", 1));
+    giver.mail(
+        "bad",
+        40,
+        &[("northway-oct.pdf", &statement("2026-10", "1"))],
+    );
+    giver.mail_from(
+        CARDS,
+        "card",
+        30,
+        &[("northway-card.pdf", &statement("2026-11", "2"))],
+    );
+    giver.given.lock().unwrap().stubborn.insert("bad");
+    found(&w);
+    turn(&w, true, "all");
+    w.act(
+        "mail_sender",
+        json!({"address": CARDS, "on": true, "back": "all"}),
+    );
+    in_time(&w, "the other sender and the end of the look", || {
+        from_mail(&w) == 1 && mail(&w)["busy"].is_null()
+    });
+    in_time(&w, "what came is said", || {
+        entries(&w, "Statements from Mail") == ["Harbour Card, 1 statement"]
+    });
+    let searches = giver.asked("senders").len();
+    w.act("mail_find", Value::Null);
+    in_time(&w, "a search", || giver.asked("senders").len() > searches);
+}
+
+#[test]
+fn a_search_that_always_fails_does_not_hold_up_the_fetching() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    giver.given.lock().unwrap().broken_ask = Some("senders");
+    giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    w.act("mail_find", Value::Null);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    w.act("mail_check", Value::Null);
+    in_time(&w, "the file", || from_mail(&w) == 1);
+}
+
+#[test]
+fn mails_listed_for_a_longer_time_than_is_wanted_by_then_are_not_fetched() {
+    let (w, giver) = world();
+    giver.mail(
+        "old",
+        300,
+        &[("northway-mar.pdf", &statement("2026-03", "1"))],
+    );
+    giver.mail(
+        "recent",
+        30,
+        &[("northway-nov.pdf", &statement("2026-11", "2"))],
+    );
+    found(&w);
+    giver.hold_mails.store(true, Ordering::SeqCst);
+    turn(&w, true, "all");
+    w.until("the listing", || giver.asked("mails").len() == 1);
+    turn(&w, true, "three");
+    giver.hold_mails.store(false, Ordering::SeqCst);
+    w.until("the recent one", || from_mail(&w) == 1);
+    quiet(&w);
+    let asked: Vec<Value> = giver
+        .asked("file")
+        .iter()
+        .map(|f| f["id"].clone())
+        .collect();
+    assert_eq!(asked, ["recent"]);
+}
+
+#[test]
+fn undoing_a_longer_time_wants_the_older_mails_no_more() {
+    let (w, giver) = world();
+    let contents: Vec<String> = (0..6)
+        .map(|n| statement("2026-10", &n.to_string()))
+        .collect();
+    giver.mail("recent", 30, &[("northway.pdf", &contents[5])]);
+    for (n, id) in ["o1", "o2", "o3", "o4", "o5"].into_iter().enumerate() {
+        giver.mail(
+            id,
+            300 - i64::try_from(n).unwrap(),
+            &[("northway.pdf", &contents[n])],
+        );
+    }
+    found(&w);
+    turn(&w, true, "three");
+    quiet(&w);
+    w.reader.hold.store(true, Ordering::SeqCst);
+    let longer = turn(&w, true, "all");
+    w.until("three to wait", || mail(&w)["senders"][0]["fetched"] == 4);
+    w.undo(&longer).unwrap();
+    w.until("nothing left", || mail(&w)["senders"][0]["left"] == 0);
+    w.reader.hold.store(false, Ordering::SeqCst);
+    quiet(&w);
+    assert_eq!(from_mail(&w), 4);
+    assert_eq!(giver.asked("file").len(), 4);
+}
+
+#[test]
+fn turned_on_again_it_fetches_from_the_senders_already_on() {
+    let (w, giver) = world();
+    found(&w);
+    turn(&w, true, "all");
+    quiet(&w);
+    allow(&w, false);
+    thread::sleep(Duration::from_millis(500));
+    giver.mail("a", 30, &[("northway-nov.pdf", &statement("2026-11", "1"))]);
+    allow(&w, true);
+    w.until("the new one, with no wait for the next look", || {
+        from_mail(&w) == 1
+    });
+}
+
+#[test]
+fn two_addresses_that_look_alike_masked_are_told_apart() {
+    let (w, giver) = world();
+    let (one, other) = ("1234567890123@cards.example", "9999999990123@cards.example");
+    giver.given.lock().unwrap().senders = vec![sender(one, "One", 2), sender(other, "Other", 1)];
+    found(&w);
+    let masked = w.try_act(
+        "mail_sender",
+        json!({"address": "XXXX0123@cards.example", "on": true, "back": "all"}),
+    );
+    assert_eq!(
+        masked.unwrap_err().message,
+        "That sender is not here any more."
+    );
+    let on = w.act(
+        "mail_sender",
+        json!({"address": other, "on": true, "back": "all"}),
+    );
+    assert_eq!(mail(&w)["senders"][0]["address"], other);
+    assert_eq!(mail(&w)["senders"][1]["state"], "new");
+    let said = format!("{:?}{}", w.activity(), on["message"]);
+    assert!(said.contains("Other") && !said.contains("9999999990123"));
+}
+
+#[test]
+fn mails_passed_over_are_not_read_again_and_are_no_end() {
+    let (w, giver) = world();
+    giver.mail("forged", 50, &[("x.pdf", "x")]);
+    giver.mail(
+        "good",
+        30,
+        &[("northway-nov.pdf", &statement("2026-11", "1"))],
+    );
+    giver.given.lock().unwrap().never.insert("forged");
+    found(&w);
+    turn(&w, true, "all");
+    w.until("the good one", || from_mail(&w) == 1);
+    quiet(&w);
+    let asked = giver.asked("mails");
+    assert_eq!(
+        asked[1]["skip"],
+        json!(["forged"]),
+        "asked again at once, without it"
+    );
+}
+
+#[test]
+fn what_is_asked_of_it_says_nothing_more_than_the_page_shows() {
+    let (w, _giver) = world();
+    found(&w);
+    for act in ["mail_find", "mail_check"] {
+        assert_eq!(w.act(act, Value::Null)["message"], "", "{act}");
+    }
 }

@@ -219,6 +219,17 @@ pub(crate) struct Sender {
 }
 record!(Sender, "sender", address);
 
+impl Sender {
+    /// What Activity calls it: its name, or else the address with long numbers hidden.
+    pub fn called(&self) -> String {
+        if self.name.is_empty() {
+            crate::mask::mask(&self.address, None)
+        } else {
+            self.name.clone()
+        }
+    }
+}
+
 /// A mail with files still to fetch.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Wanted {
@@ -226,9 +237,6 @@ pub(crate) struct Wanted {
     pub sender: String,
     pub at: i64,
     pub files: Vec<File>,
-    /// How often its file could not be had.
-    #[serde(default)]
-    pub tries: u32,
 }
 record!(Wanted, "wanted", id);
 

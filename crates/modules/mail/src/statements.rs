@@ -389,6 +389,16 @@ fn believed(mail: &Found, own: &str) -> Option<Sender> {
     (!sender.address.eq_ignore_ascii_case(own) && genuine(&mail.checks, domain)).then_some(sender)
 }
 
+/// Whether a mail can never be offered, whatever changes in the mailbox: it does not say from whom
+/// it is, or Google does not, or it has no file of a kind that is handed over.
+fn hopeless(mail: &Found) -> bool {
+    let genuine = sender(&mail.from).is_some_and(|s| {
+        let domain = s.address.rsplit('@').next();
+        domain.is_some_and(|domain| genuine(&mail.checks, domain))
+    });
+    !genuine || !mail.parts.iter().any(offered)
+}
+
 /// The ending of a file that may be a statement, told by its name and what Gmail says it is.
 fn kind(part: &Part) -> Option<&'static str> {
     let name = files::clean_name(&part.name);
@@ -699,7 +709,7 @@ fn senders(look: &Look) -> Result<Value, AppError> {
 fn mails(look: &Look, asked: &[String], since: i64, skip: &[String]) -> Result<Value, AppError> {
     let senders = approved(asked);
     if senders.is_empty() {
-        return Ok(json!({"mails": [], "more": false}));
+        return Ok(json!({"mails": [], "more": false, "passed_over": []}));
     }
     let skip: BTreeSet<&str> = skip.iter().map(String::as_str).collect();
     let wanted = Wanted {
@@ -743,11 +753,14 @@ fn mails(look: &Look, asked: &[String], since: i64, skip: &[String]) -> Result<V
         .take(SORTED)
         .collect();
     let mut out: Vec<(i64, Value)> = Vec::new();
+    // Named, so that they are not read again at every ask.
+    let mut passed_over: Vec<String> = Vec::new();
     let mut looked = 0;
     for id in &sorted {
         match look.mail(id, true)? {
             Seen::Late => break,
             Seen::Gone => {}
+            Seen::Mail(mail) if hopeless(&mail) => passed_over.push(mail.id),
             Seen::Mail(mail) => out.extend(given(&mail, true)),
         }
         looked += 1;
@@ -769,7 +782,9 @@ fn mails(look: &Look, asked: &[String], since: i64, skip: &[String]) -> Result<V
         looked += 1;
         if let Seen::Mail(mail) = seen {
             reached = mail.at;
-            if let Some(answer) = given(&mail, false) {
+            if hopeless(&mail) {
+                passed_over.push(mail.id);
+            } else if let Some(answer) = given(&mail, false) {
                 taken += 1;
                 out.push(answer);
             }
@@ -788,7 +803,7 @@ fn mails(look: &Look, asked: &[String], since: i64, skip: &[String]) -> Result<V
     more |= out.len() > MOST;
     out.truncate(MOST);
     let mails: Vec<Value> = out.into_iter().map(|(_, mail)| mail).collect();
-    Ok(json!({"mails": mails, "more": more}))
+    Ok(json!({"mails": mails, "more": more, "passed_over": passed_over}))
 }
 
 fn gone() -> Offered {
@@ -831,13 +846,15 @@ fn file(
     } else {
         let cost = quota::cost("messages/x/attachments/x", false);
         let Some(bytes) = look.call(cost, || match run.service.statement_file(id, part) {
-            Err(Fault::Refused(404)) => Ok(None),
-            other => other.map(Some),
+            Err(Fault::Refused(404)) => Ok(Ok(None)),
+            // The fault of this file. A 401 or 403 is about the whole account.
+            Err(fault @ Fault::Refused(code)) if !matches!(code, 401 | 403) => Ok(Err(fault)),
+            other => other.map(|bytes| Ok(Some(bytes))),
         })?
         else {
             return Err(look.too_late());
         };
-        bytes
+        bytes.map_err(|fault| AppError::new(ErrorCode::NotFound, fault.reason()))?
     };
     let fits = |bytes: &[u8]| bytes.len() <= BIGGEST && kind(part).is_some_and(|k| is(k, bytes));
     let Some(bytes) = bytes.filter(|bytes| fits(bytes)) else {

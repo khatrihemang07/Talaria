@@ -9,9 +9,9 @@ use talaria_core::{AppError, Change};
 pub(crate) use answers::File;
 pub(crate) use fetch::{Job, Post};
 
-use crate::mask::mask;
 use crate::model::Sender;
 use crate::run::Run;
+use crate::store::Store;
 use crate::types::{MoneyMail, MoneyMailBusy, MoneySender, MoneySenderInput, MoneySenderState};
 use crate::undo::Step;
 
@@ -43,7 +43,7 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
             .senders
             .values()
             .map(|s| MoneySender {
-                address: mask(&s.address, None),
+                address: s.address.clone(),
                 name: s.name.clone(),
                 state: s.state,
                 back: s.back,
@@ -88,7 +88,7 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
 pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
     must_be_allowed(run)?;
     run.with(|inner| {
-        inner.post.now(if job == Job::Find {
+        inner.post.now(if matches!(job, Job::Find { .. }) {
             MoneyMailBusy::Finding
         } else {
             MoneyMailBusy::Fetching
@@ -100,6 +100,17 @@ pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Keeps how a sender is to be from now on, and drops what it then no longer wants.
+pub(crate) fn apply(store: &mut Store, sender: Sender, now: i64) -> Result<(), AppError> {
+    let from = if sender.state == MoneySenderState::On {
+        fetch::since(&sender, now)
+    } else {
+        i64::MAX
+    };
+    store.drop_wanted(&sender.address, from)?;
+    store.put_sender(sender)
+}
+
 /// Turns a sender on or off, or changes how far back.
 pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppError> {
     must_be_allowed(run)?;
@@ -109,8 +120,7 @@ pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppEr
             .store
             .data
             .senders
-            .values()
-            .find(|s| s.address == input.address || mask(&s.address, None) == input.address)
+            .get(&input.address)
             .cloned()
             .ok_or_else(|| AppError::not_found("That sender is not here any more."))?;
         let state = if input.on {
@@ -119,7 +129,11 @@ pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppEr
             MoneySenderState::Off
         };
         if before.state == state && before.back == input.back {
-            return Err(AppError::validation("It is already so."));
+            return Err(AppError::validation(if state == MoneySenderState::On {
+                "It already goes back that far. Choose another time."
+            } else {
+                "That sender is already off."
+            }));
         }
         let mut after = before.clone();
         after.state = state;
@@ -132,11 +146,7 @@ pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppEr
             (false, true) => "Sender turned on",
             (false, false) => "Sender turned off",
         };
-        let who = if before.name.is_empty() {
-            mask(&before.address, None)
-        } else {
-            before.name.clone()
-        };
+        let who = before.called();
         let token = inner.store.atomic(|store| {
             let name = format!("last:sender:{}", before.address);
             let last = store.meta(&name)?;
@@ -148,21 +158,12 @@ pub(crate) fn sender(run: &Run, input: MoneySenderInput) -> Result<Change, AppEr
                 last,
             })?;
             store.set_meta(&name, &n.to_string())?;
-            store.put_sender(after.clone())?;
-            if input.on {
-                // What is older than the new start is wanted no more.
-                store.drop_wanted(&before.address, fetch::since(&after, now))?;
-            } else {
-                store.drop_wanted(&before.address, i64::MAX)?;
-            }
+            apply(store, after.clone(), now)?;
             store.token(n)
         })?;
         if input.on {
             inner.post.now(MoneyMailBusy::Fetching);
-            inner.post.add(Job::Look {
-                address: before.address.clone(),
-                listed: false,
-            });
+            inner.post.look(before.address.clone());
         }
         Ok(Change {
             message: format!("{title}."),

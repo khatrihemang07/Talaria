@@ -222,12 +222,13 @@ impl Module for Money {
             }
             "set_up_again" => set_up_again(run)?,
             "mail_find" => {
-                from_mail::ask_again(run, from_mail::Job::Find)?;
-                quiet("Looking for senders.", "Looked for senders")
+                from_mail::ask_again(run, from_mail::Job::Find { then_fetch: false })?;
+                // The page shows what is under way: nothing more is said.
+                quiet("", "Looked for senders")
             }
             "mail_check" => {
                 from_mail::ask_again(run, from_mail::Job::All)?;
-                quiet("Checking Mail.", "Checked Mail")
+                quiet("", "Checked Mail")
             }
             "mail_sender" => from_mail::sender(run, read(input)?)?,
             "password" => statements::password(run, read(input)?)?,

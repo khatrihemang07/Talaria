@@ -40,7 +40,8 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 "Get statements from Mail" is off at first. Turned on, Transactions asks Mail for senders that look like they send statements and lists them; nothing is fetched yet. The user turns a sender on and says how far back: only new ones, 3, 6 or 12 months, or everything there is. Then:
 
 - Files of that sender's statement mails are fetched, oldest first, a few at a time, and go the same way as files added by hand: read, counted, or stopped for a password, an account or figures.
-- A file already here, by its content, is passed over in silence. A mail is looked at once; one whose file could not be fetched is tried again at the next look.
+- A file already here, by its content, is passed over in silence. A mail is looked at once; one whose file could not be fetched after three tries is left for the next look, and holds up neither its sender's other mails nor other senders. One that Mail says can never be offered is not asked for again.
+- A shorter time, also by undo, drops the older mails not yet fetched. Turned off and on again, Transactions looks for senders and then fetches from those already on.
 - Turning a sender off, or the link, stops fetching. What was counted stays.
 - A longer time chosen later fetches the older ones too.
 - When Mail cannot give (signed out, off, no internet) the page says why, and it goes on by itself later. No waiting item: the user can always add a file.
