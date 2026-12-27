@@ -55,6 +55,7 @@ export function screenHost(app: App, module: string): ScreenHost {
     openSettings: (subpage) => app.openSettings(modulePane(module, subpage)),
     confirm: (title, text, yes, run) => app.confirm(title, text, yes, run),
     notify: (message) => app.toasts.show(message),
+    offer: (label, run) => app.toasts.also(label, run),
     get covered() {
       return app.layers.length > 0;
     },

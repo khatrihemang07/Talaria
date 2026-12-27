@@ -110,10 +110,14 @@
     if (!host) return;
     const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
     let width = host.clientWidth;
+    let frame = 0;
+    // Making it smaller changes its size, which from inside the observer would set it off again
+    // within one frame, for ever.
     const resized = new ResizeObserver(() => {
       if (!host || host.clientWidth === width) return;
       width = host.clientWidth;
-      fit();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
     });
     resized.observe(host);
     root.addEventListener('click', follow);
@@ -122,6 +126,7 @@
     root.addEventListener('load', fit, true);
     root.addEventListener('error', broken, true);
     return () => {
+      cancelAnimationFrame(frame);
       resized.disconnect();
       root.removeEventListener('click', follow);
       root.removeEventListener('auxclick', follow);

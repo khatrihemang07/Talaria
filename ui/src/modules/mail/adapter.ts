@@ -21,7 +21,14 @@ export type Message = MailConversation['messages'][number];
 export type Tone = MailTone;
 export type Item = MailItem;
 /** What the screen shows: the inbox, `folder:<id>`, `all`, `unread`, `starred`, `sent`, `search`. */
-export type View = { place?: string; q?: string; open?: string; reply?: boolean };
+export type View = {
+  place?: string;
+  q?: string;
+  open?: string;
+  reply?: boolean;
+  /** The section whose archived are shown. */
+  archived?: string;
+};
 
 export type MailData = {
   /** What these were read for. */
@@ -68,14 +75,18 @@ export async function load(
   const q = place === 'search' ? (state.q ?? '').trim() : '';
   const overview = await queries.overview(query);
   // Disconnected, or its data removed: nothing about that mail is kept here either.
-  if (overview.mailbox.status.state === 'disconnected') forget();
+  if (overview.mailbox.status.state === 'disconnected') {
+    forget();
+    localStorage.removeItem('talaria.drafts');
+  }
   const data: MailData = { ...NOTHING, place, q, mailbox: overview.mailbox, overview };
   // Always, so that the command menu has something to offer from anywhere.
   data.inbox = await ask(query, 'inbox', null);
   const folder = folderOf(place);
   if (folder) {
     // Removed or merged since.
-    data.folder = await ask(query, 'folder', { id: folder }).catch((error) => {
+    const input = { id: folder, archived: state.archived };
+    data.folder = await ask(query, 'folder', input).catch((error) => {
       if ((error as { code?: string }).code === 'not_found') return null;
       throw error;
     });

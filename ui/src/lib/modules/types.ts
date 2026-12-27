@@ -129,6 +129,8 @@ export type ScreenHost = {
   confirm(title: string, text: string, yes: string, run: () => void): void;
   /** Say what just happened. */
   notify(message: string): void;
+  /** One more thing to do on the message that is up, beside its Undo. */
+  offer(label: string, run: () => void): void;
   /** Something lies over the screen, so keys are not the screen's. */
   covered: boolean;
   /** A change was just made: a second press must not land on what moved under it. */
@@ -376,6 +378,8 @@ export type UiModule<Data = unknown> = {
   /** `short` is the word on a phone's New button. */
   newItems?: { id: string; label: string; short?: string }[];
   emptyData: Data;
+  /** The drafts of its kept on this device, so that a reload does not lose them. */
+  keeps?: (key: string) => boolean;
 };
 
 export function defineModule<Data>(module: UiModule<Data>): UiModule {

@@ -81,7 +81,7 @@
   });
   // Reading goes on behind, so it is asked how far it is.
   $effect(() => {
-    if (!sorting?.left || rulesOnly || starting) return;
+    if (!checking && (!sorting?.left || rulesOnly || starting)) return;
     const timer = setInterval(() => void read(), 3000);
     return () => clearInterval(timer);
   });
@@ -90,6 +90,9 @@
   const readSoFar = $derived(inFolders + (sorting?.unsureCount ?? 0));
   const filled = $derived(sorting?.folders.filter((f) => f.count) ?? []);
   const empty = $derived(sorting?.folders.filter((f) => !f.count) ?? []);
+  const checking = $derived(!!sorting && sorting.total > sorting.checked);
+  const count = (n: number) => n.toLocaleString('en-US');
+  const left = (minutes: number) => (minutes <= 1 ? 'a minute' : `${minutes} minutes`);
   const spent = $derived.by(() => {
     const ai = sorting?.ai;
     if (!ai?.requests) return '';
@@ -126,7 +129,8 @@
 {#snippet rows(items: MailItem[], label: string)}
   <div class="mf-rows">
     {#each items as item (item.id)}
-      <Row {item} {host} verb={{ label, aria: `${label} ${item.headline}`, run: () => place(item) }} />
+      <!-- A phone's one-line row has no room for a button: the taller form puts it under. -->
+      <Row {item} {host} form={host.phone ? 'todo' : 'line'} verb={{ label, aria: `${label} ${item.headline}`, run: () => place(item) }} />
     {/each}
   </div>
 {/snippet}
@@ -170,10 +174,12 @@
     {:else}
       <section class="mf-progress" aria-label="Progress">
         <p role="status">
-          {#if rulesOnly}
+          {#if checking}
+            <b>Checking {count(sorting.total)} mails with Gmail, {count(sorting.checked)} done.</b>{sorting.minutesLeft === null ? '' : ` About ${left(sorting.minutesLeft)} left.`} You can use Mail meanwhile.
+          {:else if rulesOnly}
             <b>Reading with AI is off.</b> Fixed rules place what they can, and the rest stays in your inbox.
           {:else if sorting.left}
-            <b>{readSoFar} read, {sorting.left} to go.</b> Talaria reads newest first, and waits while AI is off or not set up. You can turn sorting on now; the rest is sorted as it is read.
+            <b>{readSoFar} read, {sorting.left} to go.</b>{sorting.minutesLeft === null ? '' : ` About ${left(sorting.minutesLeft)} left. You can use Mail meanwhile.`} Talaria reads newest first, and waits while AI is off or not set up. You can turn sorting on now; the rest is sorted as it is read.
           {:else if readSoFar}
             <b>All read.</b> {mails(inFolders)} {inFolders === 1 ? 'has' : 'have'} a folder{sorting.unsureCount ? `, ${sorting.unsureCount} ${sorting.unsureCount === 1 ? 'is' : 'are'} not sure` : ''}.
           {:else}

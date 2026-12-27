@@ -38,6 +38,8 @@
   const unread = $derived.by((): [string, string] | null => {
     const reading = data.overview?.reading;
     if (!reading || reading.state === 'on') return null;
+    if (reading.state === 'waiting_for_gmail')
+      return ['Checking your mail with Gmail.', 'New mail is sorted once that is done.'];
     if (reading.state === 'off') return ['Reading with AI is off.', 'New mail is shown without summaries or answers.'];
     const title = reading.state === 'no_connection' ? 'AI is off.' : 'AI is not reading new mail.';
     return [title, reading.reason];

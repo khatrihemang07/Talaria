@@ -52,6 +52,8 @@ type LayerSpec = Layer extends infer L ? (L extends Layer ? Omit<L, 'id' | 'back
 
 export type MenuRow = { label: string; icon: IconName; run: () => void };
 
+/** Where the drafts a module keeps are put away on this device. */
+export const DRAFTS = 'talaria.drafts';
 export const OFFLINE_REASON = 'Changes are off until the engine answers.';
 /** How often a visible page asks again, only while a read has failed. */
 const RECHECK = 5000;
@@ -181,6 +183,28 @@ export class App {
     this.activity = new ActivityController(this);
     this.ai = new AiController(this);
     this.reads = new ItemReads(this);
+    this.#takeUp();
+  }
+
+  #keeps(key: string): boolean {
+    return this.registry.some((m) => m.keeps?.(key));
+  }
+  #takeUp() {
+    try {
+      const kept = JSON.parse(localStorage.getItem(DRAFTS) ?? '{}') as Record<string, unknown>;
+      for (const [key, value] of Object.entries(kept))
+        if (typeof value === 'string' && this.#keeps(key)) this.#drafts.set(key, value);
+    } catch {
+      // Nothing kept that can be read.
+    }
+  }
+  #putAway() {
+    const kept = [...this.#drafts].filter(([key]) => this.#keeps(key));
+    try {
+      localStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(kept)));
+    } catch {
+      // No room: it is still held while the app is open.
+    }
   }
 
   get mode(): Mode {
@@ -767,6 +791,7 @@ export class App {
     set: (key, value) => {
       if (value === undefined) this.#drafts.delete(key);
       else this.#drafts.set(key, value);
+      if (this.#keeps(key)) this.#putAway();
     },
   };
 

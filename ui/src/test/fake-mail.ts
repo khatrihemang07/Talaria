@@ -140,6 +140,8 @@ export const FOLDERS: Start[] = [
 export type FakeMail = {
   /** Whether AI reads new mail. */
   reading?: MailOverview['reading'];
+  /** Conversations AI has not read yet, and how many wait in all. */
+  unreadYet?: { ids: string[]; waiting: number };
   /** Sorting is on unless said not to be. */
   sorting?: boolean;
   /** By conversation id; without one a conversation is unsure. */
@@ -179,6 +181,8 @@ export function fakeMail(options: FakeMail = {}) {
   };
   /** Waiting items dealt with. */
   const done = new Set<string>();
+  /** AI's replies on their way, by the mail that took them. */
+  const used = new Map<string, MailConversation['written']>();
   let count = 0;
 
   const find = (id: string) => {
@@ -300,7 +304,7 @@ export function fakeMail(options: FakeMail = {}) {
     };
   }
 
-  function folder(id: string) {
+  function folder(id: string, archived?: string) {
     const found = FOLDERS.find((f) => f[0] === id);
     if (!found) throw missing();
     const [, name, , parts] = found;
@@ -313,25 +317,36 @@ export function fakeMail(options: FakeMail = {}) {
       id,
       name,
       about: `What belongs in ${name}`,
-      sections: sections.map(([section, label, form, folded]) => ({
-        id: section,
-        name: label,
-        about: '',
-        form,
-        folded,
-        items: items(within(section)),
-        more: 0,
-      })),
+      sections: sections.map(([section, label, form, folded]) => {
+        // What is archived is settled: it is shown only on asking, except where all stays.
+        const hides = ['mail', 'offer', 'code'].includes(form);
+        const all = within(section);
+        const settled = hides ? all.filter((t) => !t.inInbox) : [];
+        return {
+          id: section,
+          name: label,
+          about: '',
+          form,
+          folded,
+          items: items(archived === section ? all : all.filter((t) => !settled.includes(t))),
+          more: 0,
+          archived: items(settled).length,
+        };
+      }),
     };
   }
 
   function inbox() {
     const all = mailbox.status.state === 'disconnected' ? [] : held();
-    const needs = items(all).filter((i) => i.need || i.unsent);
-    const unsure = items(all.filter((t) => t.inInbox && !placeOf(t))).filter(
+    const needs = items(all.filter((t) => t.inInbox || failed(t))).filter(
+      (i) => i.need || i.unsent,
+    );
+    const yet = options.unreadYet?.ids ?? [];
+    const unsure = items(all.filter((t) => t.inInbox && !placeOf(t) && !yet.includes(t.id))).filter(
       (i) => !needs.some((n) => n.id === i.id),
     );
-    return { needs, unsure, more: 0 };
+    const unreadYet = items(all.filter((t) => yet.includes(t.id)));
+    return { needs, unsure, more: 0, waiting: options.unreadYet?.waiting ?? 0, unreadYet };
   }
 
   function list(input: Record<string, string>): MailList {
@@ -541,6 +556,10 @@ export function fakeMail(options: FakeMail = {}) {
           delivery: { state: 'waiting' },
         });
         t.messages.push(sent);
+        if (input.written !== null && t.written) {
+          used.set(sent.id, t.written);
+          t.written = null;
+        }
         done.add(t.id);
         return { message: `Sending to ${nameIn(t)}.`, token: `send:${sent.id}`, undo: null };
       }
@@ -614,6 +633,7 @@ export function fakeMail(options: FakeMail = {}) {
       if (message.delivery.state !== 'waiting')
         throw { code: 'not_found', message: 'That has already been sent.', details: null };
       message.delivery = { state: 'held' };
+      thread.written = used.get(message.id) ?? thread.written;
       done.delete(thread.id);
     },
     records,
@@ -622,7 +642,7 @@ export function fakeMail(options: FakeMail = {}) {
       if (name === 'conversation') return conversation(input.id!);
       if (name === 'overview') return overview();
       if (name === 'inbox') return inbox();
-      if (name === 'folder') return folder(input.id!);
+      if (name === 'folder') return folder(input.id!, input.archived);
       if (name === 'search') return search(input.text!);
       if (name === 'icon') return { picture: null };
       if (name === 'file_part') {

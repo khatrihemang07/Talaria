@@ -2720,3 +2720,26 @@ body.is-phone .fmail .draft .field:focus-visible:not([aria-invalid="true"]) {
   height: 44px;
   border-radius: 22px;
 }
+/* Not read yet: quiet, and nothing to press. */
+.fmail .f-row.f-waits {
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 12px 0 56px;
+  color: var(--text2);
+}
+.fmail .f-row.f-waits .f-who {
+  color: var(--text2);
+}
+.fmail .f-row.f-waits .f-det {
+  flex: 1;
+  min-width: 0;
+}
+.fmail.phone .f-row.f-waits {
+  min-height: 34px;
+  padding-left: 20px;
+}
+.fmail.phone .f-row.f-waits .f-who {
+  flex: none;
+  width: 104px;
+}

@@ -12,6 +12,7 @@
   import Decide from './Decide.svelte';
   import Face from './Face.svelte';
   import { dueTone, longWhen, stepDay } from './format';
+  import Offer from './Offer.svelte';
   import Questions from './Questions.svelte';
   import Record from './Record.svelte';
   import type { Screen } from './view.svelte';
@@ -69,6 +70,10 @@
     void tick().then(() => scroller?.querySelector('[data-problem]')?.scrollIntoView({ block: 'nearest' }));
   });
 
+  function readAgain() {
+    const { name, input } = acts.readAgain(id);
+    void host.act(name, input);
+  }
   async function run(action: Action) {
     shown.run(action);
   }
@@ -126,6 +131,7 @@
                   { label: starred ? 'Remove star' : 'Star', run: () => void screen.change(acts.star([id], !starred), [id]) },
                 ]
               : []),
+            ...(inInbox && screen.stays(id) ? [{ label: 'Archive', run: () => screen.archive([id]) }] : []),
             { label: 'Mark unread', run: () => screen.markUnread([id]) },
             ...(host.phone ? [] : [{ label: 'Trash', run: () => screen.trash([id]) }]),
           ]),
@@ -146,7 +152,9 @@
     <span class="f-gap"></span>
     {#if !missing && !unsent}
       {#if inInbox}
-        <button type="button" class="ibtn" aria-label="Archive" title="Archive (E)" disabled={host.off} onclick={() => screen.archive([id])}><Icon name="archive" /></button>
+        {#if !screen.stays(id)}
+          <button type="button" class="ibtn" aria-label="Archive" title="Archive (E)" disabled={host.off} onclick={() => screen.archive([id])}><Icon name="archive" /></button>
+        {/if}
       {:else}
         <button type="button" class="ibtn" aria-label="Move to inbox" title="Move to inbox" disabled={host.off} onclick={() => screen.toInbox([id])}><Icon name="inbox" /></button>
       {/if}
@@ -159,6 +167,7 @@
       <button type="button" class="ibtn" aria-label="More actions" title="More actions" onclick={menu}><Icon name="more" /></button>
     {/if}
   </header>
+  <Offer {screen} />
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="f-pscroll" bind:this={scroller} data-scroller ontouchstart={touched} ontouchmove={slid} ontouchend={() => lifted()} ontouchcancel={() => lifted(false)}>
     <div class="f-read" class:one={c?.messages.length === 1} class:headless>
@@ -175,7 +184,7 @@
       {/if}
       {#if !missing && c && (about.any || screen.data.overview?.sorting.on)}
         <section class="f-strip" aria-label="About this">
-          {#if about.any || about.begins}
+          {#if about.any || about.begins || c.record?.unreadable}
           <div class="f-top" class:solo={!about.big}>
             {#if about.big && item}<Big {screen} {item} needs={!!about.need} />{/if}
             <div class="f-sum">
@@ -188,6 +197,10 @@
                 <p>{about.summary}</p>
               {/if}
               {#if about.withheld}<p class="f-aside">{about.withheld}</p>{/if}
+              {#if c.record?.unreadable}
+                <p class="f-aside">AI could not read this mail.</p>
+                <button type="button" class="f-verb" disabled={host.off || !reads} onclick={readAgain}>Read again</button>
+              {/if}
               {#if about.facts.length}
                 <dl class="f-facts">
                   {#each about.facts.slice(0, about.steps.length ? 2 : 3) as [label, value], i (i)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}

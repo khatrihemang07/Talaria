@@ -131,9 +131,9 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
     check: () => (state().text.trim() ? null : { field, message: 'Write a reply before sending.' }),
     errorField: field,
     act: () => {
-      const { text, all, byAi, to } = state();
+      const { text, all, byAi, to, number } = state();
       const shown = to.map((p) => p.address);
-      return acts.reply(id, text, all, byAi ? c!.written!.number : null, shown);
+      return acts.reply(id, text, all, byAi ? Number(number) : null, shown);
     },
   };
   const reply: Action = {
@@ -193,6 +193,8 @@ export const mail = defineModule<MailData>({
   miniLabel: (figure) => `${figure.unit} mail`,
   settingExample: (key, value) => (key === 'tone' ? (EXAMPLES[value('tone')] ?? null) : null),
   emptyData: NOTHING,
+  // Not where the screen was: only words.
+  keeps: (key) => key.startsWith('mail:') && key !== 'mail:screen',
   screen: Screen,
   fills: true,
   show: (id, main) => ({ open: id, reply: main }),

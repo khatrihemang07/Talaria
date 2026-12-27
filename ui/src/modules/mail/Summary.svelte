@@ -10,6 +10,7 @@
   import Face from './Face.svelte';
   import { folderIcon, mails } from './folder-kit.svelte';
   import { dueTone, rowWhen, stepDay } from './format';
+  import Offer from './Offer.svelte';
   import Questions from './Questions.svelte';
   import Record from './Record.svelte';
   import type { MailFolderView } from './types';
@@ -123,6 +124,7 @@
 </script>
 
 <aside class="f-panel summary" aria-label="Summary">
+  <Offer {screen} />
   {#if about && (item || c)}
     <div class="f-pscroll" data-scroller>
       <div class="f-s">
@@ -191,7 +193,7 @@
           <Decide {screen} {about} />
           <span class="f-gap"></span>
           <button type="button" class="f-verb" title="Open (Return)" onclick={() => screen.show(about.id)}>Open</button>
-          {#if !about.decide && c?.inInbox}<button type="button" class="f-verb" disabled={host.off} onclick={() => screen.archive([about.id])}>Archive</button>{/if}
+          {#if !about.decide && c?.inInbox && !screen.stays(about.id)}<button type="button" class="f-verb" disabled={host.off} onclick={() => screen.archive([about.id])}>Archive</button>{/if}
         </div>
         <Ask {screen} id={about.id} />
       {/if}

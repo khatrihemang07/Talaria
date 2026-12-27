@@ -34,6 +34,15 @@
       {#if inbox.more}<div class="f-end"><button type="button" class="f-quiet" onclick={() => screen.go('all')}>{inbox.more} more in All mail</button></div>{/if}
     </section>
   {/if}
+  {#if sorted && inbox.waiting}
+    <!-- Not read by AI yet: nothing to press, only what is on its way into the folders. -->
+    <section aria-label="Still being read">
+      <div class="f-h"><h3>Still being read, {inbox.waiting.toLocaleString('en-US')} to go</h3><i></i></div>
+      {#each inbox.unreadYet.slice(0, 5) as item (item.id)}
+        <div class="f-row f-waits"><span class="f-who">{item.who}</span><span class="f-det">{item.headline}</span></div>
+      {/each}
+    </section>
+  {/if}
   {#if folders.length}
     <section aria-label="Folders">
       <div class="f-h"><h3>Folders</h3><i></i></div>
@@ -52,7 +61,7 @@
       {/each}
     </section>
   {/if}
-  {#if !inbox.needs.length && !inbox.unsure.length && !folders.length}
+  {#if !inbox.needs.length && !inbox.unsure.length && !folders.length && !inbox.waiting}
     <div class="empty"><h2>Your inbox is empty</h2><p>New mail appears here.</p></div>
   {:else}
     <div class="f-end"><button type="button" class="f-quiet" onclick={() => screen.go('all')}>Older mail is in All mail</button></div>

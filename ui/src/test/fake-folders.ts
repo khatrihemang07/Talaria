@@ -40,6 +40,8 @@ export type FakeFolders = {
   /** No AI connection is set up. */
   noAi?: boolean;
   turnedOff?: boolean;
+  /** Headers are still being asked of Gmail. */
+  checking?: { checked: number; total: number; minutesLeft: number | null };
   unsure?: MailItem[];
   kept?: string[];
   /** There is an Accounts folder, with the section where codes lie. */
@@ -132,6 +134,11 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
     left: state.left,
     notStarted: state.notStarted,
     turnedOff: state.turnedOff,
+    reading: { state: options.checking ? 'waiting_for_gmail' : state.reading },
+    checked: 0,
+    total: 0,
+    minutesLeft: null,
+    ...options.checking,
     folders: state.folders.map((f) => ({
       id: f.id,
       name: f.name,

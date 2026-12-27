@@ -43,7 +43,7 @@
     onpress?: (event: MouseEvent) => void;
     onpick?: (event: MouseEvent) => void;
     ondrag?: (event: DragEvent) => void;
-    tools?: { archive(): void; move(): void; star(): void; off: boolean };
+    tools?: { archive?: () => void; move(): void; star(): void; off: boolean };
   } = $props();
 
   const phone = $derived(host?.phone ?? false);
@@ -112,7 +112,7 @@
         {:else}<span class="f-when">{when}</span>{/if}
       </span>
       {#if form === 'pay'}
-        <span class="f-det">{item.detail}{' · '}{when}</span>
+        <span class="f-det">{when}</span>
       {:else}
         <span class="f-head">{form === 'app' ? title : item.headline}</span>
         {#if form === 'code'}{#if item.code && !host?.off}<span class="f-amt">{item.code}</span>{/if}
@@ -140,7 +140,6 @@
       <span class="f-amt">{item.amount ?? ''}</span>
     {:else if form === 'pay'}
       <span class="f-who">{item.who}</span>
-      <span class="f-what"><span class="f-det">{item.detail}</span></span>
       <span class="f-when">{when}</span>
       <span class="f-amt">{item.amount ?? ''}</span>
     {:else if form === 'app'}
@@ -153,7 +152,7 @@
     {:else if two}
       <span class="f-two">
         <span class="f-head">{item.headline}</span>
-        <span class="f-det"><span class="f-from">{item.who}</span>{#if item.unsent}{' · '}<b class="bad">Not sent</b>{/if}{#if say && say !== item.headline}<span class="f-inline">{' · '}<b class={tone}>{say}</b></span>{/if}{#if item.detail}{' · '}{item.detail}{/if}</span>
+        <span class="f-det"><span class="f-lead"><span class="f-from">{item.who}</span>{#if item.unsent}{' · '}<b class="bad">Not sent</b>{/if}{#if say && say !== item.headline}<span class="f-inline">{' · '}<b class={tone}>{say}</b></span>{/if}</span>{#if item.detail}<span class="f-rest">{'\u00a0· '}{item.detail}</span>{/if}</span>
       </span>
       {#if form === 'code'}
         {#if item.code && !host?.off}<span class="f-amt">{item.code}</span>{/if}
@@ -166,7 +165,7 @@
       {/if}
     {:else}
       <span class="f-who">{item.who}{#if item.count > 1} <span class="f-num">{item.count}</span>{/if}</span>
-      <span class="f-what"><span class="f-head">{item.headline}</span><span class="f-det">{item.detail}</span></span>
+      <span class="f-what"><span class="f-head">{item.headline}</span><span class="f-det f-rest">{item.detail}</span></span>
       {#if item.unsent}<span class="f-flag">Not sent</span>{/if}
       {#if item.starred}<span class="f-mark star" title="Starred"><Icon name="star" /><span class="sr">Starred.</span></span>{/if}
       {#if item.files}<span class="f-mark" title="Has files"><Icon name="clip" /><span class="sr">Has files.</span></span>{/if}
@@ -198,9 +197,46 @@
   {/if}
   {#if tools && !phone && !verb && !big}
     <span class="f-tools">
-      <button type="button" class="ibtn" aria-label="Archive" title="Archive" tabindex="-1" disabled={tools.off} onclick={tools.archive}><Icon name="archive" /></button>
+      {#if tools.archive}<button type="button" class="ibtn" aria-label="Archive" title="Archive" tabindex="-1" disabled={tools.off} onclick={tools.archive}><Icon name="archive" /></button>{/if}
       <button type="button" class="ibtn" aria-label="Move" title="Move" tabindex="-1" disabled={tools.off} onclick={tools.move}><Icon name="folder" /></button>
       <button type="button" class="ibtn" aria-label={item.starred ? 'Remove star' : 'Star'} title={item.starred ? 'Remove star' : 'Star'} aria-pressed={item.starred} tabindex="-1" disabled={tools.off} onclick={tools.star}><Icon name="star" /></button>
     </span>
   {/if}
 </div>
+
+<style>
+  /* One line that wraps out of sight: what would show less than a dozen characters is left out. */
+  :global(.fmail:not(.phone) .f-two > .f-det),
+  :global(.fmail:not(.phone) .f-what) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    height: 1.45em;
+    overflow: hidden;
+  }
+  :global(.fmail:not(.phone) .f-lead),
+  :global(.fmail:not(.phone) .f-what > .f-head) {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  :global(.fmail:not(.phone) .f-rest) {
+    flex: 1 1 12ch;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* A payment's row is who and how much: the name has the room. */
+  :global(.fmail:not(.phone) .f-row.pay .f-who) {
+    flex: 1;
+    width: auto;
+  }
+  /* The panel's scroller keeps its bar's room, so a mail made smaller does not change its width. */
+  :global(.fmail .f-pscroll) {
+    scrollbar-gutter: stable;
+  }
+</style>

@@ -68,7 +68,9 @@
     onpick={(e) => screen.pick(item.id, e.shiftKey)}
     ondrag={host.phone || host.off ? undefined : (e) => e.dataTransfer?.setData('text/x-talaria-mail', item.id)}
     tools={{
-      archive: () => screen.archive([item.id]),
+      archive: ['pay', 'bill', 'due', 'order', 'coming', 'app'].includes(form)
+        ? undefined
+        : () => screen.archive([item.id]),
       move: () => screen.move([item.id]),
       star: () => void screen.change(acts.star([item.id], !item.starred), [item.id]),
       off: host.off,

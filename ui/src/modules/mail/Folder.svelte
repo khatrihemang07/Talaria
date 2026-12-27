@@ -12,7 +12,15 @@
 
   let { screen }: { screen: Screen } = $props();
   const folder = $derived(screen.data.folder);
-  const sections = $derived((folder?.sections ?? []).filter((s) => s.items.length));
+  const sections = $derived((folder?.sections ?? []).filter((s) => s.items.length || s.archived));
+  /** Only where what is archived is settled: bills, payments and things always stay. */
+  const hides = (s: MailSectionItems) => ['mail', 'offer', 'code'].includes(s.form);
+  const shown = $derived(screen.view.archived);
+  function archived(s: MailSectionItems) {
+    screen.unfolded[s.id] = true;
+    screen.host.setView({ archived: shown === s.id ? undefined : s.id }, { keepPages: true });
+  }
+  const there = (s: MailSectionItems) => s.items.length - (shown === s.id ? s.archived : 0);
   const single = $derived((folder?.sections.length ?? 0) === 1);
   const phone = $derived(screen.host.phone);
 
@@ -71,14 +79,14 @@
         {:else if !single}
           <div class="f-h"><h3>{s.name}</h3><span class="f-num">{s.items.length + s.more}</span><i></i></div>
         {/if}
-        {#if s.form === 'offer'}
+        {#if s.form === 'offer' && s.items.length}
           <div class="f-row bundle f-offers">
             <span class="f-pick"><span class="f-tile"><Icon name="tag" /></span></span>
             <button type="button" class="f-hit" data-item="group:{s.id}" aria-expanded={isOpen(s)} aria-label="{isOpen(s) ? 'Hide' : 'Show'} {s.name}, {s.items.length}" onclick={() => toggle(s)}>
               <Senders senders={senders(s.items)} host={screen.host} most={phone ? 2 : 4} />
               <span class="f-show"><Icon name={isOpen(s) ? 'up' : 'down'} /></span>
             </button>
-            <span class="f-slot"><button type="button" class="f-verb" disabled={screen.host.off} onclick={() => archiveAll(s)}>Archive all</button></span>
+            {#if there(s) > 0}<span class="f-slot"><button type="button" class="f-verb" disabled={screen.host.off} onclick={() => archiveAll(s)}>Archive all</button></span>{/if}
           </div>
         {/if}
         {#if isOpen(s)}
@@ -86,6 +94,9 @@
             {#each split(s) as part, i (i)}<Items {screen} items={part.items} form={part.form} />{/each}
           </div>
           {#if s.more}<div class="f-end"><button type="button" class="f-quiet" onclick={() => screen.go('all')}>{s.more} more in All mail</button></div>{/if}
+        {/if}
+        {#if hides(s) && s.archived}
+          <div class="f-end"><button type="button" class="f-quiet" onclick={() => archived(s)}>{shown === s.id ? 'Hide archived' : `Show ${s.archived} archived`}</button></div>
         {/if}
       </section>
     {/if}

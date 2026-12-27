@@ -3,7 +3,14 @@
  * and the changes. Only ids are kept while the user is elsewhere, never anything a mail says.
  */
 import type { ScreenHost } from '../../lib/modules/types';
-import { acts, allItems, type Item, type MailData, type View as Shown } from './adapter';
+import {
+  acts,
+  allItems,
+  conversation,
+  type Item,
+  type MailData,
+  type View as Shown,
+} from './adapter';
 import Drawer from './Drawer.svelte';
 import { NEW } from './edit';
 import Folders from './Folders.svelte';
@@ -30,6 +37,8 @@ export class Screen {
   /** The summary panel was put away. */
   hidden = $state(false);
   unfolded = $state<Record<string, boolean>>({});
+  /** The company the last drop spoke against. */
+  offer = $state<string | null>(null);
   /** The sign-in the user said was not theirs. */
   notMe = $state<string | null>(null);
   /** The item whose "Why not?" is up. */
@@ -102,7 +111,20 @@ export class Screen {
 
   go(place: string, q?: string) {
     if (place !== this.place) this.open = null;
-    this.host.setView({ place, q: q ?? (place === 'search' ? this.view.q : undefined) });
+    this.host.setView({
+      place,
+      q: q ?? (place === 'search' ? this.view.q : undefined),
+      archived: undefined,
+    });
+  }
+
+  /** Bills, payments and things stay in their folder: archiving one is in its menu only. */
+  stays(id: string): boolean {
+    const place = this.item(id)?.place;
+    const section = this.data.overview?.folders
+      .flatMap((f) => f.sections)
+      .find((s) => s.id === place);
+    return ['bill', 'payment', 'thing'].includes(section?.form ?? '');
   }
 
   /* ---------- the rows ---------- */
@@ -263,8 +285,19 @@ export class Screen {
   done(id: string) {
     void this.change(acts.done([id]), [id], true);
   }
-  drop(id: string, reason: string) {
-    void this.change(acts.drop([id], reason), [id], true);
+  async drop(id: string, reason: string) {
+    if (!(await this.change(acts.drop([id], reason), [id], true))) return;
+    // What was said against a company brings an offer to ignore it: shown now, not only on
+    // the mail, which has been left.
+    const c = await conversation(this.host.query, id).catch(() => null);
+    const company = c?.record?.offerIgnore;
+    if (!company || c.record?.ignored) return;
+    this.offer = company;
+    this.host.offer(`Ignore ${company}`, () => this.ignore(company));
+  }
+  ignore(company: string) {
+    this.offer = null;
+    void this.change(acts.ignore(company));
   }
   reopen(id: string) {
     void this.change(acts.reopen([id]), [id]);
@@ -289,7 +322,12 @@ export class Screen {
       this.picked = [];
       this.selecting = false;
     };
-    this.host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids, moved } });
+    this.host.panel({
+      label: 'Move to',
+      kind: 'modal',
+      component: MovePicker,
+      props: { ids, moved },
+    });
   }
   folders() {
     this.host.panel({

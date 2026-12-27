@@ -2,6 +2,8 @@ export type Toast = {
   id: number;
   message: string;
   undo: (() => void) | null;
+  /** One more thing to do about what was said. */
+  also?: { label: string; run: () => void } | undefined;
   /** Whether what Undo would take back is past taking back, as when it was undone elsewhere. */
   spent?: (() => Promise<boolean>) | undefined;
 };
@@ -38,6 +40,20 @@ export class Toasts {
     };
     this.#lasts = lasts ?? (undo ? LASTS.undoable : LASTS.plain);
     this.hold();
+  }
+
+  also(label: string, run: () => void) {
+    if (!this.current) return;
+    this.current = {
+      ...this.current,
+      also: {
+        label,
+        run: () => {
+          this.dismiss();
+          run();
+        },
+      },
+    };
   }
 
   /** Keep it up while the pointer or focus is on it. */
