@@ -28,6 +28,7 @@ export type MoneyAccountKind = "bank" | "card" | "loan";
 export type MoneyAccountName = {
 	id: string,
 	name: string,
+	kind: MoneyAccountKind,
 };
 
 export type MoneyCategoriseInput = {
@@ -334,6 +335,7 @@ export type MoneyStatement = {
 export type MoneyStop = {
 	row: MoneyStopRow,
 	wrong: boolean,
+	trying: boolean,
 	accounts: MoneyNewAccount[],
 	checks: MoneyCheck[],
 	transactions: number,
@@ -428,4 +430,4 @@ export type MoneyActs = {
 	statement_remove: { input: MoneyIdInput };
 };
 
-export const CONTRACT = "4e688cc52e1b";
+export const CONTRACT = "df928f3f1f72";
