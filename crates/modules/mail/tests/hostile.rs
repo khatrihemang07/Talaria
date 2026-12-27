@@ -72,7 +72,8 @@ fn given<'a>(mails: &[(&'a str, &'a str)], was: bool) -> Vec<(usize, &'a str)> {
         .collect()
 }
 
-const CODES: [(&str, &str); 9] = [
+const CODES: [(&str, &str); 10] = [
+    ("Quillpad", "Use 482913 as your verification number."),
     ("Your Quillpad code", "482913"),
     ("Almost there", "Here is the code you requested:\n\n482913"),
     ("Welcome", "Enter the code below to finish signing up:\n\n482913"),
@@ -89,7 +90,8 @@ fn a_code_set_apart_from_its_words_never_reaches_ai() {
     assert_eq!(given(&CODES, true), Vec::new());
 }
 
-const LINKS: [(&str, &str); 10] = [
+const LINKS: [(&str, &str); 11] = [
+    ("Recover your account", "Click the button to get back in."),
     (
         "Your secure link to Quillpad is here | 2026-12-07 11:54:15",
         "Sign in to Quillpad. Click the button to sign in.",

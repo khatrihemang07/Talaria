@@ -442,7 +442,7 @@ fn speaks(sentence: &str) -> bool {
         return numbered || any(&s, &FOR_A_CODE) || has(&s, "code is") || has(&s, "is your");
     }
     // `Your PIN: 4829`, `Use 482913 to sign in`, `आपका 482913 कोड`.
-    if numbered && has(&s, "pin") {
+    if numbered && (has(&s, "pin") || has(&s, "verification")) {
         return true;
     }
     let asked = any(&s, &["enter", "use", "type"]) && any(&s, &TO_DO_IT);
@@ -559,6 +559,7 @@ fn subject_link(subject: &str) -> Option<&'static str> {
             "confirm your identity",
             "confirm your email",
             "activate your account",
+            "recover your account",
         ],
     ) || has(&s, "reset") && has(&s, "password")
         || has(&s, "secure link to")
