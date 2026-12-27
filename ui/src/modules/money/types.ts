@@ -160,7 +160,6 @@ export type MoneyMonth = {
 	monthly: MoneyMonthlySeen[],
 	monthlySeen: number,
 	monthlyOf: number,
-	monthlySeen: number,
 };
 
 export type MoneyMonthState = "open" | "partly" | "none";
