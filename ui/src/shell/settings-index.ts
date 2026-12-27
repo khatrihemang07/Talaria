@@ -95,8 +95,13 @@ export function settingsIndex(app: App): { pane: string; name: string; paneName:
         const rows: { name: string; subpage?: string }[] = [
           { name: moduleRow(m.name) },
           ...(on ? (app.ui(m.id)?.settingsRows ?? []) : []),
-          ...(on ? m.settings.map((s) => ({ name: s.label })) : []),
         ];
+        // A setting the module draws on a page of its own is already there, under its name.
+        const drawn = new Set(rows.map((r) => r.name));
+        if (on)
+          rows.push(
+            ...m.settings.filter((s) => !drawn.has(s.label)).map((s) => ({ name: s.label })),
+          );
         return rows.map(({ name, subpage }) => [modulePane(m.id, subpage), name] as const);
       });
   return [...core, ...modules].map(([pane, name]) => ({
