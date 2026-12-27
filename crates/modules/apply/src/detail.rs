@@ -536,6 +536,8 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             queued: list::count(jobs.iter().filter(|j| j.state == ApplyState::Queued)),
             paused: lines.paused,
             ended,
+            usd: None,
+            busy: None,
         };
         let Some(job) = running else {
             return Ok(live);

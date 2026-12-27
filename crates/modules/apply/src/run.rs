@@ -140,6 +140,7 @@ pub(crate) fn why(stop: ApplyStop) -> &'static str {
         S::CompanyLimit => "The company takes no more for now",
         S::AlreadyApplied => "You have applied before",
         S::NotApplying => "Not applying",
+        S::NoWay => "No way to apply",
     }
 }
 

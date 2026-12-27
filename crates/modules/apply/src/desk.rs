@@ -837,7 +837,7 @@ impl Ending<'_> {
                 Ok(ruling)
             }
             S::Captcha => self.check(),
-            S::Questions | S::Review | S::AlreadyApplied => self.stop(kind),
+            S::Questions | S::Review | S::AlreadyApplied | S::NoWay => self.stop(kind),
         }
     }
 }
