@@ -255,13 +255,13 @@ impl Engine {
             offers,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
             changed: Arc::new(move || signal.raise()),
-            record: Arc::new(move |note| {
+            record: Arc::new(move |note, undo| {
                 let caller = Caller {
                     device_id: None,
                     device: device.device_name.clone(),
                     request: None,
                 };
-                log.note(Some(id), note, &caller, &moment(&device))?;
+                log.note(Some(id), note, undo, &caller, &moment(&device))?;
                 recorder.raise();
                 Ok(())
             }),
@@ -460,7 +460,7 @@ impl Engine {
         self.log.clear()?;
         let here = Caller::here(self);
         for (module, at, note) in past {
-            self.log.note(Some(module), note, &here, at)?;
+            self.log.note(Some(module), note, None, &here, at)?;
         }
         Ok(())
     }

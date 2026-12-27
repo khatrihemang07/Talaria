@@ -1,0 +1,272 @@
+//! The list of transactions with its search, one transaction and one payee.
+
+use std::collections::HashSet;
+
+use talaria_core::AppError;
+
+use crate::actions::number;
+use crate::book::{Book, Item, noted};
+use crate::derive::Way;
+use crate::run::Run;
+use crate::store::Data;
+use crate::text::{day_and_month, grouped, mask, month_name, month_number};
+use crate::types::{
+    MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyPayee, MoneyPrinted, MoneyTransaction,
+};
+use crate::views::overview::columns;
+
+const PAGE: usize = 100;
+const LATEST: usize = 30;
+
+fn printed(item: &Item) -> impl Iterator<Item = String> + '_ {
+    item.printed
+        .iter()
+        .map(|p| mask(&p.1, item.reference.as_deref()))
+}
+
+/// The amount as one might type it: `1499`, `1,499`, `₹1,499`, `1499.50`.
+fn amounts(paise: i64) -> String {
+    let (whole, part) = (paise / 100, paise % 100);
+    let comma = grouped(whole.unsigned_abs());
+    if part == 0 {
+        format!("{whole} ₹{comma}")
+    } else {
+        format!("{whole}.{part:02} ₹{comma}.{part:02}")
+    }
+}
+
+/// Whether every word is somewhere in what the row shows or what was printed.
+fn found(book: &Book, data: &Data, item: &Item, words: &[String]) -> bool {
+    let category = item.line.category.as_deref().and_then(|c| book.category(c));
+    let way = match item.line.way {
+        Way::In => "money in",
+        Way::Refund => "refund",
+        Way::Transfer | Way::Aside => "transfer",
+        _ => "",
+    };
+    let mut hay = vec![
+        book.face(item).name,
+        book.account_name(item.account),
+        category.map(|c| c.name.clone()).unwrap_or_default(),
+        data.choice("note", item.id).unwrap_or_default().to_string(),
+        way.into(),
+        amounts(item.amount),
+    ];
+    hay.extend(printed(item));
+    let hay = hay.join(" ").to_lowercase();
+    words.iter().all(|w| hay.contains(w.as_str()))
+}
+
+pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppError> {
+    run.with(|inner| {
+        let book = inner.book();
+        let data = &inner.store.data;
+        let month = input.month.as_deref().and_then(month_number);
+        if input.month.is_some() && month.is_none() {
+            return Err(AppError::validation("That is not a month."));
+        }
+        let account = input.account.as_deref().map(|a| number(a, 'a'));
+        let payee = input.payee.as_deref().map(|p| book.key_of(p));
+        let words: Vec<String> = input
+            .search
+            .as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .take(10)
+            .map(str::to_lowercase)
+            .collect();
+        let noted = noted(data);
+        let matching = book.items.iter().filter(|i| {
+            !i.hidden()
+                && month.is_none_or(|m| i.month == m)
+                && input
+                    .category
+                    .as_ref()
+                    .is_none_or(|c| i.line.category.as_ref() == Some(c))
+                && account.is_none_or(|a| a == Some(i.account))
+                && payee.is_none_or(|p| p.is_some() && i.line.payee.as_deref() == p)
+                && input.direction.is_none_or(|d| match d {
+                    MoneyDirection::Out => matches!(i.line.way, Way::Out | Way::Refund),
+                    MoneyDirection::In => i.line.way == Way::In,
+                })
+                && (words.is_empty() || found(&book, data, i, &words))
+        });
+        let mut list = MoneyList {
+            count: 0,
+            out: 0,
+            money_in: 0,
+            days: Vec::new(),
+            next: None,
+        };
+        let mut rows = 0;
+        for item in matching {
+            list.count += 1;
+            let money_in = if item.line.way == Way::In {
+                item.amount
+            } else {
+                0
+            };
+            list.out += item.net();
+            list.money_in += money_in;
+            if input
+                .after
+                .as_ref()
+                .is_some_and(|after| item.date >= *after)
+            {
+                continue;
+            }
+            // Whole days only: a new one starts a page once this one is full.
+            if list.days.last().is_none_or(|d| d.date != item.date) {
+                if rows >= PAGE {
+                    if list.next.is_none() {
+                        list.next = list.days.last().map(|d| d.date.clone());
+                    }
+                    continue;
+                }
+                list.days.push(MoneyDay {
+                    date: item.date.clone(),
+                    out: 0,
+                    money_in: 0,
+                    rows: Vec::new(),
+                });
+            }
+            if let Some(day) = list.days.last_mut().filter(|d| d.date == item.date) {
+                day.out += item.net();
+                day.money_in += money_in;
+                day.rows.push(book.row(item, &noted));
+                rows += 1;
+            }
+        }
+        Ok(list)
+    })
+}
+
+/// What a payee costs a month and since when.
+fn monthly(book: &Book, key: &str) -> Option<String> {
+    let seen = book.monthly.get(key)?;
+    let since = month_name(*seen.amounts.keys().next()?);
+    Some(format!(
+        "{} every month, around the {}, since {since}",
+        crate::text::rupees(seen.latest()),
+        ordinal(seen.day)
+    ))
+}
+
+pub(crate) fn ordinal(day: u32) -> String {
+    let end = match (day % 10, day % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{day}{end}")
+}
+
+fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<MoneyPayee> {
+    let payee = book.payees.get(key)?;
+    let mine: Vec<&Item> = book
+        .items
+        .iter()
+        .filter(|i| i.line.payee.as_deref() == Some(key))
+        .collect();
+    let mut by_month = std::collections::HashMap::<i32, i64>::new();
+    let mut paid = 0;
+    let mut received = 0;
+    for item in &mine {
+        *by_month.entry(item.month).or_default() += item.net();
+        match item.line.way {
+            Way::Out => paid += item.amount,
+            Way::In | Way::Refund => received += item.amount,
+            _ => {}
+        }
+    }
+    let payments = mine.iter().filter(|i| i.line.way == Way::Out).count();
+    Some(MoneyPayee {
+        face: book.payee_face(key),
+        was: (payee.name != payee.read).then(|| mask(&payee.read, None)),
+        category: Some(payee.category.clone()),
+        placed: payee.placed,
+        paid,
+        received,
+        payments: u32::try_from(payments).unwrap_or(u32::MAX),
+        monthly: monthly(book, key),
+        columns: columns(book, until, |m| {
+            by_month.get(&m).copied().unwrap_or_default()
+        }),
+        latest: mine
+            .iter()
+            .take(LATEST)
+            .map(|i| book.row(i, noted))
+            .collect(),
+    })
+}
+
+pub(crate) fn payee(run: &Run, id: &str) -> Result<MoneyPayee, AppError> {
+    let until = month_number(&run.now()).unwrap_or_default();
+    run.with(|inner| {
+        let book = inner.book();
+        let noted = noted(&inner.store.data);
+        book.key_of(id)
+            .and_then(|key| payee_of(&book, key, until, &noted))
+            .ok_or_else(|| AppError::not_found("That payee is not here any more."))
+    })
+}
+
+pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppError> {
+    let until = month_number(&run.now()).unwrap_or_default();
+    run.with(|inner| {
+        let book = inner.book();
+        let data = &inner.store.data;
+        let item = number(id, 't')
+            .and_then(|n| book.item(n))
+            .ok_or_else(|| AppError::not_found("That transaction is not here any more."))?;
+        let noted = noted(data);
+        let account = book
+            .account(item.account)
+            .map_or_else(String::new, |a| match &a.ending {
+                Some(ending) => format!("{}, ending {ending}", a.name),
+                None => a.name.clone(),
+            });
+        let transfer = matches!(item.line.way, Way::Transfer).then(|| {
+            let name = book.face(item).name;
+            item.line
+                .other
+                .and_then(|o| book.item(u64::try_from(o).ok()?))
+                .map_or(name, |other| {
+                    let to = if item.out { "To" } else { "From" };
+                    format!(
+                        "{to} {}, {}",
+                        book.account_name(other.account),
+                        day_and_month(&other.date)
+                    )
+                })
+        });
+        let printed = item
+            .printed
+            .iter()
+            .map(|(statement, text)| MoneyPrinted {
+                from: data
+                    .statements
+                    .get(statement)
+                    .map_or_else(String::new, |s| mask(&s.file, None)),
+                text: mask(text, item.reference.as_deref()),
+            })
+            .collect();
+        Ok(MoneyTransaction {
+            row: book.row(item, &noted),
+            account,
+            time: item.time.clone(),
+            note: data.choice("note", item.id).unwrap_or_default().into(),
+            printed,
+            transfer,
+            can_unlink: item.line.way == Way::Transfer,
+            only_this: item.line.only_this,
+            payee: item
+                .line
+                .payee
+                .as_deref()
+                .and_then(|key| payee_of(&book, key, until, &noted)),
+        })
+    })
+}

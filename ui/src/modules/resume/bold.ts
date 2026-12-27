@@ -26,27 +26,38 @@ export function marked({ text, bold }: Line): string {
   return out + text.slice(at);
 }
 
-/** The same bold words after the text has been typed in. */
-export function retype(line: Line, text: string): Line {
+/**
+ * The same bold words after the text has been typed in. `selected` is what the typing replaced,
+ * where something was selected; without it, what changed is told from the two texts. Words typed
+ * inside bold ones are bold; words that take the place of more than that are plain.
+ */
+export function retype(line: Line, text: string, selected?: [number, number]): Line {
   const old = line.text;
-  let head = 0;
-  while (head < old.length && head < text.length && old[head] === text[head]) head++;
-  let tail = 0;
-  while (
-    tail < old.length - head &&
-    tail < text.length - head &&
-    old[old.length - 1 - tail] === text[text.length - 1 - tail]
-  )
-    tail++;
-  const moved = (at: number, end: boolean) => {
-    if (at < head || (at === head && end)) return at;
-    if (at >= old.length - tail) return at + text.length - old.length;
-    return end ? text.length - tail : head;
-  };
-  const bold = line.bold
-    .map(([s, e]): [number, number] => [moved(s, false), moved(e, true)])
-    .filter(([s, e]) => e > s);
-  return { text, bold };
+  let [from, to] = selected ?? [0, 0];
+  if (!selected) {
+    while (from < old.length && from < text.length && old[from] === text[from]) from++;
+    let tail = 0;
+    while (
+      tail < old.length - from &&
+      tail < text.length - from &&
+      old[old.length - 1 - tail] === text[text.length - 1 - tail]
+    )
+      tail++;
+    to = old.length - tail;
+  }
+  const delta = text.length - old.length;
+  const all = from === 0 && to === old.length;
+  const bold = line.bold.flatMap(([s, e]): Line['bold'] => {
+    if (to <= s) return [[s + delta, e + delta]];
+    if (from >= e) return [[s, e]];
+    if (from >= s && to <= e && !all) return [[s, e + delta]];
+    // More than the bold was replaced: only what was left of it stays bold.
+    const kept: Line['bold'] = [];
+    if (s < from) kept.push([s, from]);
+    if (e > to) kept.push([to + delta, e + delta]);
+    return kept;
+  });
+  return { text, bold: bold.filter(([s, e]) => e > s) };
 }
 
 /** Makes the selection bold, or plain if all of it already is. */

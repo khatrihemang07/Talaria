@@ -36,16 +36,17 @@ fn ai(data_dir: &Path) -> Arc<dyn AiRunner> {
     })
 }
 
-/// The Sandbox runs its sample modules on the device itself, on every platform.
+/// The Sandbox runs its sample modules on the device itself, on every platform. It reads no
+/// statements, so it needs nothing from the app's resources.
 #[cfg(feature = "sandbox")]
-pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
+pub fn engine(data_dir: PathBuf, _resources: PathBuf) -> Result<Engine, AppError> {
     let ai = ai(&data_dir);
     talaria_sandbox::engine(data_dir, PLATFORM, VERSION, &device_name(), ai)
 }
 
 /// The real engine, with its modules. A phone cannot be the engine, so it has none.
 #[cfg(not(feature = "sandbox"))]
-pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
+pub fn engine(data_dir: PathBuf, resources: PathBuf) -> Result<Engine, AppError> {
     use std::collections::BTreeSet;
     use talaria_core::{Device, Now};
 
@@ -55,7 +56,7 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
         device_name: device_name(),
         platform: PLATFORM,
         can_be_engine: !cfg!(target_os = "android"),
-        capabilities: BTreeSet::new(),
+        capabilities: capabilities(),
         engine_prerequisites: Vec::new(),
         clock: Box::new(|| {
             let now = chrono::Local::now();
@@ -66,16 +67,26 @@ pub fn engine(data_dir: PathBuf) -> Result<Engine, AppError> {
         }),
     };
     let ai = ai(&data_dir);
-    Engine::with_ai(data_dir, modules(), device, ai)
+    Engine::with_ai(data_dir, modules(&resources), device, ai)
+}
+
+/// What this device has that a module may need.
+#[cfg(not(feature = "sandbox"))]
+fn capabilities() -> std::collections::BTreeSet<String> {
+    #[cfg(not(target_os = "android"))]
+    let found = talaria_money::find_uv().map(|_| talaria_money::UV.to_string());
+    #[cfg(target_os = "android")]
+    let found: Option<String> = None;
+    found.into_iter().collect()
 }
 
 #[cfg(all(not(feature = "sandbox"), target_os = "android"))]
-fn modules() -> Vec<Box<dyn talaria_core::Module>> {
+fn modules(_resources: &Path) -> Vec<Box<dyn talaria_core::Module>> {
     Vec::new()
 }
 
 #[cfg(all(not(feature = "sandbox"), not(target_os = "android")))]
-fn modules() -> Vec<Box<dyn talaria_core::Module>> {
+fn modules(resources: &Path) -> Vec<Box<dyn talaria_core::Module>> {
     let now = || chrono::Utc::now().timestamp();
     let local = |seconds| {
         chrono::DateTime::from_timestamp(seconds, 0)
@@ -115,7 +126,19 @@ fn modules() -> Vec<Box<dyn talaria_core::Module>> {
         },
         Arc::new(read_pdf),
     ));
-    vec![Box::new(mail), Box::new(apply), Box::new(resume)]
+    let money = talaria_money::Money::new(talaria_money::Setup::real(
+        talaria_money::Clock {
+            now: Arc::new(now),
+            local: Arc::new(local),
+        },
+        resources.join("statement-reader"),
+    ));
+    vec![
+        Box::new(mail),
+        Box::new(apply),
+        Box::new(money),
+        Box::new(resume),
+    ]
 }
 
 /// Shows one notification. The words are arguments of a fixed script, never part of it.

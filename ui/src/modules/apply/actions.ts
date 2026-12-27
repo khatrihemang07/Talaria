@@ -39,14 +39,21 @@ export function actionsFor(
   if (state === 'running') return only(main({ label: 'Watch it', panel: livePanel() }), DONE_PLAIN);
   if (state === 'queued') {
     const back: Action = { label: 'Move back to Ready', stays: true, act: () => acts.stop(id) };
+    // Only a list in the queue's own order shows that a job is already next.
+    const { sort, search, day, filters } = data.input;
     const first = data.list?.rows.find((r) => r.stage === stage && r.state === 'queued');
-    if (!first || first.id === id) return only(DONE, back);
+    if (!sort && !search && !day && !filters && first?.id === id) return only(DONE, back);
     return only(
-      main({ label: 'Run next', stays: true, act: () => acts.reorder(id, first.id) }),
+      main({ label: 'Run next', stays: true, act: () => acts.reorder(id, { first: true }) }),
       back,
     );
   }
 
+  const anyway: Action = {
+    label: 'Apply anyway',
+    deliberate: true,
+    act: () => acts.applyAnyway(id),
+  };
   switch (stop) {
     case null:
       return only(DONE);
@@ -93,14 +100,18 @@ export function actionsFor(
     case 'trouble':
       return only(main(again), dropping);
     case 'not_eligible':
-      return only(
-        main({ label: 'Apply anyway', deliberate: true, act: () => acts.applyAnyway(id) }),
-        DONE_PLAIN,
-      );
+      return only(main(anyway), DONE_PLAIN);
+    case 'already_applied':
+      // Only a twin found here can be gone past, not a site that says so itself. The job's line
+      // says that this may be a second application.
+      return job.same ? only(DONE, anyway) : only(DONE);
     case 'company_limit':
       return only(DONE, again);
     case 'not_applying':
-      return only(main({ ...again, label: 'Apply after all' }), DONE_PLAIN);
+      // Trying again would only stop at its twin once more.
+      return job.same
+        ? only(DONE, anyway)
+        : only(main({ ...again, label: 'Apply after all' }), DONE_PLAIN);
     default:
       return only(DONE);
   }

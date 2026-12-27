@@ -2,9 +2,9 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { BodyHost } from '../../lib/modules/types';
-  import { openLink } from '../../lib/client/open-link';
   import { actionsFor } from './actions';
   import { acts, type ApplyData } from './adapter';
+  import JobButtons from './JobButtons.svelte';
   import Company from './Company.svelte';
   import Posting from './Posting.svelte';
   import Standing from './Standing.svelte';
@@ -22,22 +22,15 @@
       (a) => !a.close && !a.page,
     ),
   );
-  const over = $derived(row.stage !== 'ready' && (row.state === 'applied' || (row.state === 'stopped' && !row.waits)));
   const met = (how: string) => job.fit.filter((f) => f.how === how).length;
   const HOW = { met: ['check', 'Met'], partly: ['activity', 'Partly'], missing: ['alert', 'Missing'] } as const;
 
-  /** The confirmation stands above, so the moment it was sent need not quote it again. */
-  const sent = (text: string) =>
-    job.confirmation && text === `Sent: ${row.line}` ? 'Sent, and the site confirmed it' : text;
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(job.link);
-      host.notify('Link copied.');
-    } catch {
-      host.notify('The link could not be copied.');
-    }
-  }
+  /**
+   * The confirmation stands above, so the moment it was sent need not quote it again. It is an
+   * applied job's last moment.
+   */
+  const sent = (text: string, last: boolean) =>
+    last && row.state === 'applied' && job.confirmation ? 'Sent, and the site confirmed it' : text;
 </script>
 
 <div class="over">
@@ -49,12 +42,7 @@
         {#each actions as action (action.label)}
           <button type="button" class="btn {action.style ?? ''}" disabled={host.off && !!action.act} onclick={() => host.run(action)}>{action.label}</button>
         {/each}
-        {#if over}<button type="button" class="btn plain" onclick={() => openLink(job.link)}>Open the posting</button>{/if}
-        <button type="button" class="btn plain" onclick={copy}>Copy link</button>
-        {#if !over && row.state !== 'running' && !['review', 'trouble'].includes(row.stop ?? '')}
-          <button type="button" class="btn plain" disabled={host.off} onclick={() => host.run({ label: 'Not applying', act: () => acts.notApplying(row.id) })}>Not applying</button>
-        {/if}
-        <button type="button" class="btn plain" disabled={host.off} onclick={() => host.run({ label: 'Remove', act: () => acts.remove(row.id) })}>Remove</button>
+        <JobButtons {job} {host} />
       </div>
     </div>
 
@@ -62,7 +50,7 @@
       <section class="psec" aria-label="Timeline">
         <h2>Timeline</h2>
         <ol class="timeline">
-          {#each job.timeline as m, i (i)}<li><span class="when num">{when(m.at, host.screen.now.date)}</span><span>{sent(m.text)}</span></li>{/each}
+          {#each job.timeline as m, i (i)}<li><span class="when num">{when(m.at, host.screen.now.date)}</span><span>{sent(m.text, i === job.timeline.length - 1)}</span></li>{/each}
         </ol>
       </section>
     {/if}

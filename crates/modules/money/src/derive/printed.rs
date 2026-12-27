@@ -1,0 +1,238 @@
+//! Reading one printed row: what it is, and the name, UPI ID and words it carries. The shapes
+//! banks print are data in `formats.toml`.
+
+use std::sync::OnceLock;
+
+use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum What {
+    #[default]
+    Other,
+    Upi,
+    Card,
+    Cash,
+    CashDeposit,
+    Charge,
+    Interest,
+    Cheque,
+    Neft,
+    Imps,
+    Rtgs,
+    Net,
+    Bill,
+    Auto,
+    Standing,
+    Yono,
+    TaxRefund,
+    Emi,
+    /// A move to or from a numbered account.
+    Account,
+    Reversal,
+    /// A card statement receiving a bill payment.
+    Receipt,
+}
+
+impl What {
+    /// What a row with no name is called.
+    pub(super) fn label(self, card: bool, out: bool) -> &'static str {
+        match self {
+            Self::Other if card => "Card payment",
+            Self::Other => "Bank transfer",
+            Self::Upi => "UPI payment",
+            Self::Card => "Card payment",
+            Self::Cash => "Cash withdrawal",
+            Self::CashDeposit => "Cash deposit",
+            Self::Charge => "Bank charge",
+            Self::Interest => "Interest",
+            Self::Cheque => "Cheque",
+            Self::Neft => "NEFT transfer",
+            Self::Imps => "IMPS transfer",
+            Self::Rtgs => "RTGS transfer",
+            Self::Net => "Net banking transfer",
+            Self::Bill => "Bill payment",
+            Self::Auto if out => "Auto debit",
+            Self::Auto => "Auto credit",
+            Self::Standing => "Standing instruction",
+            Self::Yono => "YONO transfer",
+            Self::TaxRefund => "Tax refund",
+            Self::Emi => "Card EMI",
+            Self::Receipt => "Card bill",
+            Self::Account => "Account ending",
+            Self::Reversal => "UPI reversal",
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+#[allow(clippy::struct_excessive_bools)] // Flags of one line of data.
+struct Shape {
+    re: String,
+    on: Option<String>,
+    what: What,
+    cut: bool,
+    shop: bool,
+    refund: bool,
+    stray: bool,
+    fixed: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Raw {
+    strip: Vec<String>,
+    account: String,
+    format: Vec<Shape>,
+}
+
+/// The shapes of one kind of statement, tried in one pass.
+struct Shapes {
+    set: RegexSet,
+    each: Vec<(Regex, &'static Shape)>,
+}
+
+struct Formats {
+    strip: Vec<Regex>,
+    account: Option<Regex>,
+    bank: Shapes,
+    card: Shapes,
+}
+
+fn raw() -> &'static Raw {
+    static RAW: OnceLock<Raw> = OnceLock::new();
+    RAW.get_or_init(|| toml::from_str(include_str!("formats.toml")).unwrap_or_default())
+}
+
+fn one(pattern: &str) -> Option<Regex> {
+    RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .ok()
+}
+
+fn shapes(on: &str) -> Shapes {
+    let each: Vec<(Regex, &Shape)> = raw()
+        .format
+        .iter()
+        .filter(|shape| shape.on.as_deref().is_none_or(|only| only == on))
+        .filter_map(|shape| Some((one(&shape.re)?, shape)))
+        .collect();
+    let set = RegexSetBuilder::new(each.iter().map(|(re, _)| re.as_str()))
+        .case_insensitive(true)
+        .build()
+        .unwrap_or_else(|_| RegexSet::empty());
+    Shapes { set, each }
+}
+
+fn formats() -> &'static Formats {
+    static FORMATS: OnceLock<Formats> = OnceLock::new();
+    FORMATS.get_or_init(|| Formats {
+        strip: raw().strip.iter().filter_map(|p| one(p)).collect(),
+        account: one(&raw().account),
+        bank: shapes("bank"),
+        card: shapes("card"),
+    })
+}
+
+/// What one printed row says. Names and notes are as printed.
+#[derive(Debug, Default)]
+#[allow(clippy::struct_excessive_bools)] // What a shape flags.
+pub(super) struct Parsed {
+    pub what: What,
+    /// The names it gives, each with whether the bank may have cut it.
+    pub names: Vec<(String, bool)>,
+    pub upi: Option<String>,
+    /// The UPI handle is all that names the other side.
+    pub handle: bool,
+    pub note: Option<String>,
+    /// A cheque's number.
+    pub number: Option<String>,
+    pub shop: bool,
+    pub refund: bool,
+    pub stray: bool,
+}
+
+/// A bank's cut leaves at least this many characters.
+const CUT_AT: usize = 7;
+/// No real row is longer; more is not read.
+const LONGEST: usize = 400;
+
+pub(super) fn parse(text: &str, card: bool) -> Parsed {
+    let formats = formats();
+    let mut text: String = text.trim().chars().take(LONGEST).collect();
+    let account = formats.account.as_ref().filter(|_| !card);
+    if let Some(found) = account.and_then(|re| re.captures(&text)) {
+        return Parsed {
+            what: What::Account,
+            number: Some(found["number"].to_owned()),
+            ..Parsed::default()
+        };
+    }
+    for strip in &formats.strip {
+        if let Some(range) = strip.find(&text).map(|found| found.range()) {
+            text.replace_range(range, "");
+        }
+    }
+    let shapes = if card { &formats.card } else { &formats.bank };
+    let Some((re, shape)) = shapes
+        .set
+        .matches(&text)
+        .iter()
+        .next()
+        .and_then(|first| shapes.each.get(first))
+    else {
+        return Parsed::default();
+    };
+    let Some(found) = re.captures(&text) else {
+        return Parsed::default();
+    };
+    let group = |name: &str| {
+        let value = found.name(name)?.as_str().trim();
+        (!value.is_empty()).then(|| value.to_owned())
+    };
+    let cut = |name: &str| shape.cut && name.chars().count() >= CUT_AT;
+    let mut names: Vec<(String, bool)> = Vec::new();
+    if let Some(fixed) = &shape.fixed {
+        names.push((fixed.clone(), false));
+    } else {
+        if let Some(name) = group("name") {
+            let cut = cut(&name);
+            names.push((name, cut));
+        }
+        if let Some(short) = group("short") {
+            let cut = short.chars().count() >= CUT_AT;
+            names.push((short, cut));
+        }
+    }
+    Parsed {
+        what: shape.what,
+        names,
+        handle: group("handle").is_some(),
+        upi: group("upi")
+            .or_else(|| group("handle"))
+            .filter(|id| !id.to_lowercase().contains("xxx"))
+            .map(|id| id.to_lowercase()),
+        note: group("note"),
+        number: group("number"),
+        shop: shape.shop,
+        refund: shape.refund,
+        stray: shape.stray,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shipped_shape_is_read() {
+        let read = shapes("bank").each.len() + shapes("card").each.len();
+        let shared = raw().format.iter().filter(|s| s.on.is_none()).count();
+        assert!(shared > 0);
+        assert_eq!(read, raw().format.len() + shared);
+        assert_eq!(formats().strip.len(), raw().strip.len());
+    }
+}

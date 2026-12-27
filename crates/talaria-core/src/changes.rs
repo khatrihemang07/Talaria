@@ -342,7 +342,7 @@ impl Engine {
     /// Keeps in Activity something that did not come through the API, such as a device
     /// paired or removed. A repeated failure updates its entry instead of adding one.
     pub fn note(&self, caller: &Caller, note: Note) -> Result<(), AppError> {
-        self.log.note(None, note, caller, &self.now())?;
+        self.log.note(None, note, None, caller, &self.now())?;
         self.changed();
         Ok(())
     }

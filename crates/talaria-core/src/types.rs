@@ -333,6 +333,9 @@ pub struct BarSegment {
     pub value: f64,
     /// Size as shown.
     pub display: String,
+    /// The name of its colour, such as "blue", where the module says which. None takes the
+    /// colours of the module's screen in turn.
+    pub colour: Option<String>,
 }
 
 /// A bar split into parts.

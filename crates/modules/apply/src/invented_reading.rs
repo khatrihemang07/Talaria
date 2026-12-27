@@ -70,10 +70,22 @@ fn vary(reading: &mut Reading, company: &str) {
 /// The posting of a job. `seed` varies what one says from the next; `rule` is a sentence that
 /// rules it out, when one does.
 pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str) -> Reading {
+    written(company, title, site, (seed, seed % 3, true), rule)
+}
+
+/// As [`of`]. `level` is how much experience it asks, and `team` whether it says how large the
+/// team is.
+fn written(
+    company: &str,
+    title: &str,
+    site: &str,
+    (seed, level, team): (usize, usize, bool),
+    rule: &str,
+) -> Reading {
     const PAY: [&str; 3] = ["12 to 16 LPA", "9 to 12 LPA", "18 to 24 LPA"];
     const YEARS: [&str; 3] = ["1+ years", "0 to 2 years", "2 to 4 years"];
     let years = if rule.is_empty() {
-        YEARS[seed % 3]
+        YEARS[level]
     } else {
         "8+ years"
     };
@@ -100,19 +112,25 @@ pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str
         facts.push(noted("contact", "Asha Verma, hiring lead", who));
     }
     let watch = watched(company);
-    let experience = if rule.is_empty() {
+    // The invented profile says 1.5 years.
+    let experience = if !rule.is_empty() {
+        need("Experience", ApplyNeedMet::Missing, "You have 1.5 years")
+    } else if level == 2 {
+        let why = "Your 1.5 years are a little under what it asks";
+        need("Experience", ApplyNeedMet::Partly, why)
+    } else {
         need(
             "Experience",
             ApplyNeedMet::Met,
             "1.5 years of full-time work",
         )
-    } else {
-        need("Experience", ApplyNeedMet::Missing, "You have 1.5 years")
     };
-    let summary = format!(
-        "{company} is hiring a {title} in Pune to build the tools its customers use every day. \
-         The team is six people who ship each week."
+    let mut summary = format!(
+        "{company} is hiring a {title} in Pune to build the tools its customers use every day."
     );
+    if team {
+        summary.push_str(" The team is six people who ship each week.");
+    }
     let original = format!(
         "{summary}\n\nWhat you will do\nBuild and run services in Go and PostgreSQL.\nReview the \
          work of others.\n\n{asks}\n{office}\nThis is a full time role.\n{pay}\n{posted}"
@@ -156,11 +174,43 @@ pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str
 
 /// The company's own version of a posting first read on a job board.
 pub(crate) fn theirs(company: &str, title: &str, site: &str, seed: usize) -> Reading {
-    let first = of(company, title, "linkedin.example", seed, "");
-    let mut own = of(company, title, site, seed + 1, "");
+    let first = written(company, title, "linkedin.example", (seed, 0, false), "");
+    let mut own = written(company, title, site, (seed, 2, true), "");
     own.differences = lines(&[
         "The company asks for 2 to 4 years; the job board says 1 or more.",
         "The company says the team is six people; the job board does not.",
     ]);
     first.led_by(own)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn experience(reading: &Reading) -> (&str, &str, ApplyNeedMet) {
+        let fact = reading.facts.iter().find(|f| f.name == "experience");
+        let fact = fact.map_or("", |f| f.value.as_str());
+        (fact, &reading.must[0], reading.fit[0].how)
+    }
+
+    #[test]
+    fn each_invented_posting_agrees_with_itself_about_experience_and_the_team() {
+        for seed in 0..15 {
+            let one = of("Vellum", "Engineer", "a.example", seed, "");
+            let (fact, must, met) = experience(&one);
+            assert_eq!(fact, must, "{seed}");
+            // The profile says 1.5 years.
+            let short = fact == "2 to 4 years";
+            assert_eq!(met == ApplyNeedMet::Partly, short, "{seed}: {fact}");
+            let two = theirs("Bluefern", "Engineer", "a.example", seed);
+            let first = two.first.as_deref().cloned().unwrap_or_default();
+            assert_eq!(
+                experience(&two),
+                ("2 to 4 years", "2 to 4 years", ApplyNeedMet::Partly)
+            );
+            assert_eq!(experience(&first).0, "1+ years");
+            assert!(two.original.contains("six people") && !first.original.contains("six people"));
+            assert!(two.original.contains("2 to 4 years") && first.original.contains("1+ years"));
+        }
+    }
 }

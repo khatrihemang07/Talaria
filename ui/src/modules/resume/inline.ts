@@ -17,6 +17,8 @@ export function inSight(form: HTMLElement) {
   const resized = new ResizeObserver(show);
   const scroller = form.closest('.mbody');
   if (scroller) resized.observe(scroller);
+  // Grown by what is typed or shown in it, its buttons would slide under the keyboard.
+  resized.observe(form);
   return () => {
     form.removeEventListener('focusin', soon);
     resized.disconnect();

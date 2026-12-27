@@ -1,0 +1,111 @@
+{
+  "outcome": "read",
+  "kind": "statement",
+  "statements": [
+    {
+      "account": {
+        "issuer": "Example Bank",
+        "kind": "credit_card",
+        "mask": "4000XXXXXXXX4444"
+      },
+      "period": {
+        "start": "2026-03-01",
+        "end": "2026-03-31"
+      },
+      "summary": {
+        "opening_paise": 500000,
+        "closing_paise": 3589000,
+        "total_debit_paise": 3230000,
+        "total_credit_paise": 200000,
+        "debit_count": null,
+        "credit_count": null
+      },
+      "transactions": [
+        {
+          "date": "2026-03-05",
+          "description": "PAYMENT RECEIVED 000TEST123",
+          "amount_paise": 200000,
+          "direction": "credit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        },
+        {
+          "date": "2026-03-15",
+          "description": "FP EMI 01/03(EXCL TAX 90.00)",
+          "amount_paise": 1050000,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        },
+        {
+          "date": "2026-03-15",
+          "description": "IGST DB @ 18.00%",
+          "amount_paise": 9000,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        },
+        {
+          "date": "2026-03-10",
+          "description": "DEMO ELECTRONICS TESTVILLE",
+          "amount_paise": 3000000,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        },
+        {
+          "date": "2026-03-12",
+          "description": "ACME GROCERS TESTVILLE",
+          "amount_paise": 150000,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        },
+        {
+          "date": "2026-03-18",
+          "description": "TRANSFER TO MERCHANT EMI",
+          "amount_paise": 3000000,
+          "direction": "credit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        },
+        {
+          "date": "2026-03-20",
+          "description": "SAMPLE PHARMACY TESTVILLE",
+          "amount_paise": 80000,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": null,
+          "time": null
+        }
+      ]
+    }
+  ]
+}

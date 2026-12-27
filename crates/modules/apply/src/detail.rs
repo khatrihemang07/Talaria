@@ -506,6 +506,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             others: list::count(others.iter()),
             open,
             rivals,
+            same: job.same_as.is_some(),
             page_open: job.page_open,
             attempts: attempts(run, &job, &lines, (&before, &after), story.attempts),
             messages: story.messages,

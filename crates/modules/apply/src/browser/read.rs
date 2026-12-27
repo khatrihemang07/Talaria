@@ -15,6 +15,11 @@ use crate::types::{ApplyNeed, ApplyNeedMet, ApplyNoted};
 const ITEM: usize = 400;
 /// The most items of a section.
 const ITEMS: usize = 30;
+/// The most of the page's own words that are kept, and of each thing that names the job.
+const ORIGINAL: usize = 30_000;
+const TITLE: usize = 200;
+const NAME: usize = 100;
+const CODE: usize = 60;
 
 /// A posting's page as the browser gave it.
 #[derive(Debug, Default)]
@@ -102,7 +107,7 @@ title, company, place: as written, empty when not said. country: the country of 
 summary: two plain sentences on the job. duties, must, nice: what one will do, must have and may have, each a short line in your words. skills: the skills named. company_about: one or two sentences on the company. Leave empty what the page does not say.
 facts: only what the page says, each with the sentence that says it copied letter for letter as quote. name is one of pay, experience, place, office (remote, hybrid or on site), kind (full time, contract, internship), posted, closes, contact, applicants, process. value: a few words, such as \"12 to 16 LPA\" or \"3+ years\".
 watch: what one should know before applying, each with its quote: name is one of bond, shifts, travel, fee, unpaid, other.
-fit: for each thing the posting requires, how the profile below meets it: need in a few words, how is met, partly or missing, why in a few words from the profile. Empty when no profile is given.
+fit: for each thing the posting requires, how the profile and resume below meet it: need in a few words, how is met, partly or missing, why in a few words saying where they say so. missing means neither says so, not that the user cannot. Empty when neither is given.
 differences: when a first version of the same posting is given, where this page says something else, each a plain sentence naming both, such as \"The company asks for 3 years; the job board says 1\"; else empty.";
 
 pub(super) fn schema() -> Value {
@@ -167,7 +172,13 @@ fn able(profile: &str) -> String {
 
 /// The question about a page. `job` names the job it should be about and `first` is the version
 /// read before, both only for a company's own page.
-pub(super) fn prompt(source: &Source, profile: &str, job: &str, first: &str) -> String {
+pub(super) fn prompt(
+    source: &Source,
+    profile: &str,
+    resume: &str,
+    job: &str,
+    first: &str,
+) -> String {
     let mut text = format!(
         "Page title: {}\nAddress: {}\n",
         source.title, source.address
@@ -187,6 +198,9 @@ pub(super) fn prompt(source: &Source, profile: &str, job: &str, first: &str) -> 
     let able = able(profile);
     if !able.is_empty() {
         let _ = writeln!(text, "\n<profile>\n{able}\n</profile>");
+    }
+    if !resume.trim().is_empty() {
+        let _ = writeln!(text, "\n<resume>\n{}\n</resume>", resume.trim());
     }
     if !first.is_empty() {
         let _ = writeln!(text, "\n<first-version>\n{first}\n</first-version>");
@@ -208,7 +222,11 @@ fn on_page(sentence: Option<String>, page: &str) -> Option<String> {
 }
 
 fn cut(text: &str) -> String {
-    text.trim().chars().take(ITEM).collect()
+    short(text, ITEM)
+}
+
+fn short(text: &str, most: usize) -> String {
+    text.trim().chars().take(most).collect()
 }
 
 fn items(list: Vec<String>) -> Vec<String> {
@@ -335,8 +353,8 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
             why: cut(&n.why),
         })
     });
-    let original = source.original();
-    let reading = Reading {
+    let original = short(&source.original(), ORIGINAL);
+    let mut reading = Reading {
         site: crate::posting::site(&source.address),
         summary: cut(&read.summary),
         duties: items(read.duties),
@@ -351,6 +369,7 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
         fit: fit.collect(),
         first: None,
     };
+    reading.cap(&[]);
     let data = &source.data;
     let or = |said: String, fallback: &str| {
         if said.trim().is_empty() {
@@ -360,19 +379,25 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
         }
     };
     Posting {
-        title: or(read.title, &source.title),
-        company: or(
-            read.company,
-            data["hiringOrganization"]["name"].as_str().unwrap_or(""),
+        title: short(&or(read.title, &source.title), TITLE),
+        company: short(
+            &or(
+                read.company,
+                data["hiringOrganization"]["name"].as_str().unwrap_or(""),
+            ),
+            NAME,
         ),
-        place: read.place,
-        country: read.country,
+        place: short(&read.place, NAME),
+        country: short(&read.country, CODE),
         remote: read.remote,
         years,
         graduation,
         closed: read.closed,
         closed_quote,
-        number: read.number.filter(|n| !n.trim().is_empty()),
+        number: read
+            .number
+            .filter(|n| !n.trim().is_empty())
+            .map(|n| short(&n, CODE)),
         description: original,
         page: source.all().trim().to_owned(),
         address: source.address.clone(),
@@ -419,8 +444,87 @@ mod tests {
     }
 
     #[test]
+    fn the_fit_knows_the_resume_and_never_says_what_the_user_has_not() {
+        let asked = prompt(
+            &Source::default(),
+            "Degree: B.Tech",
+            "Built services in Rust.",
+            "",
+            "",
+        );
+        assert!(
+            asked.contains("<resume>\nBuilt services in Rust."),
+            "{asked}"
+        );
+        let need = |need: &str, how: &str| Wanted {
+            need: need.into(),
+            how: how.into(),
+            why: "You have never used it".into(),
+        };
+        let read = Read {
+            fit: vec![
+                need("Java in production", "met"),
+                need("Kubernetes", "missing"),
+            ],
+            ..Read::default()
+        };
+        let mut reading = posting(read, &Source::default())
+            .reading
+            .unwrap_or_default();
+        reading.cap(&["Java".into()]);
+        let fit: Vec<(ApplyNeedMet, &str)> = reading
+            .fit
+            .iter()
+            .map(|n| (n.how, n.why.as_str()))
+            .collect();
+        assert_eq!(
+            fit,
+            [
+                (
+                    ApplyNeedMet::Partly,
+                    "Your resume lists Java, a stretched skill you have not used"
+                ),
+                (
+                    ApplyNeedMet::Missing,
+                    "Neither your profile nor your resume says so"
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn who_one_is_and_pay_are_not_sent_to_judge_the_fit() {
         let profile = "Full name: Sam Example\nEmail: sam@example.com\nExpected pay: 12 LPA\nDegree: B.Tech\nYears of experience: 2";
         assert_eq!(able(profile), "Degree: B.Tech\nYears of experience: 2");
+    }
+
+    #[test]
+    fn one_posting_stores_only_so_much() {
+        let long = "word ".repeat(20_000);
+        let read = Read {
+            title: long.clone(),
+            company: long.clone(),
+            place: long.clone(),
+            country: long.clone(),
+            number: Some(long.clone()),
+            summary: long.clone(),
+            company_about: long.clone(),
+            duties: vec![long.clone(); 100],
+            differences: vec![long.clone(); 100],
+            ..Read::default()
+        };
+        let source = Source {
+            page: long.clone(),
+            data: json!({"@type": "JobPosting", "description": long, "datePosted": long}),
+            ..Source::default()
+        };
+        let posting = posting(read, &source);
+        let reading = posting.reading.clone().unwrap_or_default();
+        assert!(posting.title.len() <= 200 && posting.company.len() <= 100);
+        assert!(posting.place.len() <= 100 && posting.country.len() <= 60);
+        assert!(posting.number.unwrap_or_default().len() <= 60);
+        assert!(posting.description.len() <= 30_000 && reading.original.len() <= 30_000);
+        let stored = serde_json::to_string(&reading).unwrap_or_default();
+        assert!(stored.len() < 80_000, "{}", stored.len());
     }
 }

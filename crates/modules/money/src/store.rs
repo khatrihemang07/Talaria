@@ -1,0 +1,346 @@
+//! `money.db`: every thing as a row of JSON, held in memory as well, and the undo journal.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::hash::{BuildHasher, RandomState};
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use talaria_core::AppError;
+
+use crate::model::{Account, Category, Choice, Record, Statement, Transaction, Upload};
+use crate::undo::Step;
+
+const VERSION: i64 = 1;
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS thing (
+    kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id));
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS undo (n INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+";
+
+pub(crate) fn failed(e: impl std::fmt::Display) -> AppError {
+    AppError::io("Transactions could not read or keep what it holds.", e)
+}
+
+/// Everything held, as in the database.
+#[derive(Default)]
+pub(crate) struct Data {
+    pub statements: BTreeMap<u64, Statement>,
+    pub accounts: BTreeMap<u64, Account>,
+    pub transactions: BTreeMap<u64, Transaction>,
+    pub categories: HashMap<String, Category>,
+    pub choices: HashMap<String, String>,
+    pub uploads: HashMap<String, Upload>,
+}
+
+impl Data {
+    pub fn choice(&self, kind: &str, id: impl std::fmt::Display) -> Option<&str> {
+        self.choices
+            .get(&format!("{kind}:{id}"))
+            .map(String::as_str)
+    }
+
+    /// The user's categories in their order.
+    pub fn ordered_categories(&self) -> Vec<&Category> {
+        let mut all: Vec<_> = self.categories.values().collect();
+        all.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
+        all
+    }
+
+    pub fn account_name<'a>(&'a self, account: &'a Account) -> &'a str {
+        self.choice("account", account.id).unwrap_or(&account.name)
+    }
+}
+
+pub(crate) struct Store {
+    db: Connection,
+    pub data: Data,
+    /// Set by every change: what was worked out from the data is stale.
+    pub changed: bool,
+}
+
+pub(crate) fn private(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+fn connect(path: &Path) -> Result<Connection, rusqlite::Error> {
+    let db = Connection::open(path)?;
+    private(path);
+    db.busy_timeout(Duration::from_secs(1))?;
+    db.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+    db.execute_batch("PRAGMA secure_delete = ON")?;
+    let sound: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if sound != "ok" {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(db)
+}
+
+/// Whether the file may be fine and only out of reach for now.
+fn passing(error: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode as Sqlite;
+    matches!(
+        error.sqlite_error_code(),
+        Some(
+            Sqlite::DatabaseBusy
+                | Sqlite::DatabaseLocked
+                | Sqlite::DiskFull
+                | Sqlite::CannotOpen
+                | Sqlite::PermissionDenied
+                | Sqlite::SystemIoFailure
+        )
+    )
+}
+
+fn all<T: Record>(db: &Connection) -> Result<Vec<T>, AppError> {
+    let mut statement = db
+        .prepare("SELECT data FROM thing WHERE kind = ?1")
+        .map_err(failed)?;
+    let rows = statement
+        .query_map([T::KIND], |r| r.get::<_, String>(0))
+        .map_err(failed)?;
+    rows.map(|row| serde_json::from_str(&row.map_err(failed)?).map_err(failed))
+        .collect()
+}
+
+fn load(db: &Connection) -> Result<Data, AppError> {
+    Ok(Data {
+        statements: all::<Statement>(db)?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect(),
+        accounts: all::<Account>(db)?.into_iter().map(|a| (a.id, a)).collect(),
+        transactions: all::<Transaction>(db)?
+            .into_iter()
+            .map(|t| (t.id, t))
+            .collect(),
+        categories: all::<Category>(db)?
+            .into_iter()
+            .map(|c| (c.id.clone(), c))
+            .collect(),
+        choices: all::<Choice>(db)?
+            .into_iter()
+            .map(|c| (c.key, c.value))
+            .collect(),
+        uploads: all::<Upload>(db)?
+            .into_iter()
+            .map(|u| (u.id.clone(), u))
+            .collect(),
+    })
+}
+
+impl Store {
+    /// Opens `money.db`. A damaged one is moved aside, and `true` says so.
+    pub fn open(dir: &Path) -> Result<(Self, bool), AppError> {
+        fs::create_dir_all(dir).map_err(failed)?;
+        let path = dir.join("money.db");
+        let open = || -> Result<(Connection, Data), Option<AppError>> {
+            let db = connect(&path).map_err(|e| passing(&e).then(|| failed(e)))?;
+            let version: i64 = db
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .map_err(|e| Some(failed(e)))?;
+            if version > VERSION {
+                return Err(Some(AppError::validation(
+                    "A newer Talaria wrote what Transactions holds. Update Talaria to use it.",
+                )));
+            }
+            db.execute_batch(SCHEMA).map_err(|e| Some(failed(e)))?;
+            let data = load(&db).map_err(|_| None)?;
+            Ok((db, data))
+        };
+        let (db, data, aside) = match open() {
+            Ok((db, data)) => (db, data, false),
+            Err(Some(e)) => return Err(e),
+            Err(None) => {
+                let stamp = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis());
+                fs::rename(&path, dir.join(format!("money.damaged-{stamp}.db"))).map_err(failed)?;
+                for suffix in ["-wal", "-shm"] {
+                    let _ = fs::remove_file(dir.join(format!("money.db{suffix}")));
+                }
+                let (db, data) = open().map_err(|e| e.unwrap_or_else(|| failed("damaged")))?;
+                (db, data, true)
+            }
+        };
+        db.pragma_update(None, "user_version", VERSION)
+            .map_err(failed)?;
+        // Undo tokens carry it, so one of a database set aside is nobody's here.
+        let mark = RandomState::new().hash_one(SystemTime::now());
+        db.execute(
+            "INSERT OR IGNORE INTO meta VALUES ('mark', ?1)",
+            [format!("{mark:016x}")],
+        )
+        .map_err(failed)?;
+        Ok((
+            Self {
+                db,
+                data,
+                changed: true,
+            },
+            aside,
+        ))
+    }
+
+    /// All of `work` is kept, or none of it.
+    pub fn atomic<T>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        self.db.execute_batch("BEGIN").map_err(failed)?;
+        let done = work(self).and_then(|value| {
+            self.db.execute_batch("COMMIT").map_err(failed)?;
+            Ok(value)
+        });
+        if done.is_err() {
+            let _ = self.db.execute_batch("ROLLBACK");
+            self.data = load(&self.db)?;
+            self.changed = true;
+        }
+        done
+    }
+
+    fn write<T: Record>(&mut self, record: &T) -> Result<(), AppError> {
+        let data = serde_json::to_string(record).map_err(failed)?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO thing (kind, id, data) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (kind, id) DO UPDATE SET data = ?3",
+            )
+            .and_then(|mut s| s.execute(params![T::KIND, record.key(), data]))
+            .map_err(failed)?;
+        self.changed = true;
+        Ok(())
+    }
+
+    fn remove(&mut self, kind: &str, id: &str) -> Result<(), AppError> {
+        self.db
+            .execute("DELETE FROM thing WHERE kind = ?1 AND id = ?2", [kind, id])
+            .map_err(failed)?;
+        self.changed = true;
+        Ok(())
+    }
+
+    pub fn put_statement(&mut self, s: Statement) -> Result<(), AppError> {
+        self.write(&s)?;
+        self.data.statements.insert(s.id, s);
+        Ok(())
+    }
+
+    pub fn put_account(&mut self, a: Account) -> Result<(), AppError> {
+        self.write(&a)?;
+        self.data.accounts.insert(a.id, a);
+        Ok(())
+    }
+
+    pub fn put_transaction(&mut self, t: Transaction) -> Result<(), AppError> {
+        self.write(&t)?;
+        self.data.transactions.insert(t.id, t);
+        Ok(())
+    }
+
+    pub fn set_category(&mut self, id: &str, value: Option<Category>) -> Result<(), AppError> {
+        if let Some(c) = value {
+            self.write(&c)?;
+            self.data.categories.insert(c.id.clone(), c);
+        } else {
+            self.remove(Category::KIND, id)?;
+            self.data.categories.remove(id);
+        }
+        Ok(())
+    }
+
+    pub fn set_choice(&mut self, key: &str, value: Option<&str>) -> Result<(), AppError> {
+        if let Some(value) = value {
+            self.write(&Choice {
+                key: key.into(),
+                value: value.into(),
+            })?;
+            self.data.choices.insert(key.into(), value.into());
+        } else {
+            self.remove(Choice::KIND, key)?;
+            self.data.choices.remove(key);
+        }
+        Ok(())
+    }
+
+    pub fn put_upload(&mut self, u: Upload) -> Result<(), AppError> {
+        self.write(&u)?;
+        self.data.uploads.insert(u.id.clone(), u);
+        Ok(())
+    }
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>, AppError> {
+        self.db
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .optional()
+            .map_err(failed)
+    }
+
+    pub fn set_meta(&mut self, key: &str, value: &str) -> Result<(), AppError> {
+        self.db
+            .execute(
+                "INSERT INTO meta VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
+                [key, value],
+            )
+            .map(drop)
+            .map_err(failed)
+    }
+
+    pub fn begun(&self) -> Result<bool, AppError> {
+        Ok(self.meta("begun")?.is_some())
+    }
+
+    /// A number no thing has had.
+    pub fn next(&mut self) -> Result<u64, AppError> {
+        let next = self
+            .meta("next")?
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(1);
+        self.set_meta("next", &(next + 1).to_string())?;
+        Ok(next)
+    }
+
+    /// Keeps what can be taken back and returns its number.
+    pub fn keep_undo(&mut self, step: &Step) -> Result<i64, AppError> {
+        let data = serde_json::to_string(step).map_err(failed)?;
+        self.db
+            .execute("INSERT INTO undo (data) VALUES (?1)", [data])
+            .map_err(failed)?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    pub fn token(&self, n: i64) -> Result<String, AppError> {
+        Ok(format!("u{n}.{}", self.meta("mark")?.unwrap_or_default()))
+    }
+
+    /// What one of this database's own tokens takes back, if it has not been.
+    pub fn undo_step(&self, token: &str) -> Result<Option<(i64, Step)>, AppError> {
+        let mark = self.meta("mark")?.unwrap_or_default();
+        let Some(n) = token
+            .strip_prefix('u')
+            .and_then(|t| t.split_once('.'))
+            .filter(|t| t.1 == mark)
+            .and_then(|t| t.0.parse::<i64>().ok())
+        else {
+            return Ok(None);
+        };
+        let data: Option<String> = self
+            .db
+            .query_row("SELECT data FROM undo WHERE n = ?1", [n], |r| r.get(0))
+            .optional()
+            .map_err(failed)?;
+        data.map(|d| Ok((n, serde_json::from_str(&d).map_err(failed)?)))
+            .transpose()
+    }
+
+    pub fn forget_undo(&mut self, n: i64) -> Result<(), AppError> {
+        self.db
+            .execute("DELETE FROM undo WHERE n = ?1", [n])
+            .map(drop)
+            .map_err(failed)
+    }
+}

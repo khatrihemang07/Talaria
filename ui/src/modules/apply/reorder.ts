@@ -5,7 +5,11 @@ import type { ApplyRow } from './types';
 export const movable = (row: ApplyRow) =>
   (row.stage === 'ready' && !row.again) || (row.stage === 'queued' && row.state === 'queued');
 
-/** `before` for the engine after moving `id` to place `to` among `peers`; null is the end. */
-export function beforeFor(peers: ApplyRow[], id: string, to: number): string | null {
-  return peers.filter((r) => r.id !== id)[to]?.id ?? null;
+/**
+ * Where the engine is to put `id` to be at place `to` among `peers`: first, or after a row in front
+ * of it. Never "to the end", which in a list only partly loaded is further than any row shown.
+ */
+export function placeFor(peers: ApplyRow[], id: string, to: number) {
+  const ahead = peers.filter((r) => r.id !== id)[to - 1];
+  return ahead ? { after: ahead.id } : { first: true };
 }

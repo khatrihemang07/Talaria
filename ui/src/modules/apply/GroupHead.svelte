@@ -4,7 +4,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { acts, type ApplyData, QUESTIONS } from './adapter';
   import type { ApplyGroup, ApplyRow } from './types';
-  import { type ApplyView, filtered, PICKED_KEY } from './view';
+  import { type ApplyView, PICKED_KEY } from './view';
   import { dayName, STAGES } from './words';
 
   let {
@@ -32,16 +32,13 @@
   const list = $derived(data.list!);
 
   const chosen = $derived(picked.filter((id) => rows.some((r) => r.id === id)));
-  /** Jobs the user stopped are never part of Start all. */
-  const untouched = $derived(rows.filter((r) => !r.again));
-  const startable = $derived(
-    chosen.length || (filtered(view) ? untouched.length : group.count - (rows.length - untouched.length)),
-  );
+  /** A search or filter shows part of Ready, so only what is ticked there is offered. */
+  const narrowed = $derived(!!(view.search || view.filters.length || view.day));
+  const startable = $derived(chosen.length || (narrowed ? 0 : list.stages.startable));
 
   async function start() {
-    // None named is every one the user has not stopped, shown or not; a filter narrows that.
-    const ids = chosen.length ? chosen : filtered(view) ? untouched.map((r) => r.id) : [];
-    const { name, input } = acts.start(ids);
+    // None named is every one the user has not stopped, loaded or not.
+    const { name, input } = acts.start(chosen);
     if (await host.act(name, input)) host.setDraft(PICKED_KEY, undefined);
   }
   const pause = () => {

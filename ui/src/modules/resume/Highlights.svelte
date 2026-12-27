@@ -33,7 +33,7 @@
 {#each shown as entry (entry.id)}
   <section aria-label={entry.name} class="r-group">
     <h3>
-      <button type="button" class="r-entry" onclick={() => host.run({ label: entry.name, open: { module: 'resume', id: entryId(entry.id) } })}>
+      <button type="button" class="r-entry" data-opener onclick={() => host.run({ label: entry.name, open: { module: 'resume', id: entryId(entry.id) } })}>
         <span>{entry.name}<small>{joined(entry.role, entry.dates)}</small></span>
         <Icon name="chevron" />
       </button>

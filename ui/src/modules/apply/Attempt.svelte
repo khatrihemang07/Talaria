@@ -21,10 +21,10 @@
       attempt.pages.at(-1),
   );
   const result = $derived(
-    attempt.byUser ? 'You stopped it' : attempt.stop ? STOPS[attempt.stop] : STATES[attempt.state],
+    attempt.byUser ? 'You stopped it' : attempt.stop ? STOPS[attempt.stop].title : STATES[attempt.state],
   );
   /** Red only for what went wrong, not for what waits for the user. */
-  const bad = $derived(!!attempt.stop && ['stuck', 'trouble', 'unclear'].includes(attempt.stop));
+  const bad = $derived(!!attempt.stop && STOPS[attempt.stop].tone === 'bad');
   const about = $derived(
     [when(attempt.at, host.screen.now.date), lasted(attempt.seconds), attempt.usd === null ? '' : `AI cost ${money(attempt.usd)}`]
       .filter(Boolean)

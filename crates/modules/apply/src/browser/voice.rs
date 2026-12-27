@@ -32,6 +32,44 @@ fn bare(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Replaces a code wherever it stands, however it is written: in any case, apart by spaces or
+/// by signs.
+fn without(said: &str, code: &str, stands: &str) -> String {
+    let code: Vec<char> = code
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let text: Vec<char> = said.chars().collect();
+    // The letters and digits alone, each with where it stands.
+    let bare: Vec<(usize, char)> = text
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.is_alphanumeric())
+        .map(|(at, c)| (at, c.to_ascii_lowercase()))
+        .collect();
+    let edge = |at: Option<usize>| {
+        at.and_then(|i| text.get(i))
+            .is_none_or(|c| !c.is_alphanumeric())
+    };
+    let mut out = String::new();
+    let (mut copied, mut from) = (0, 0);
+    while !code.is_empty() && from + code.len() <= bare.len() {
+        let part = &bare[from..from + code.len()];
+        let (start, end) = (part[0].0, part[code.len() - 1].0 + 1);
+        if part.iter().map(|(_, c)| c).eq(&code) && edge(start.checked_sub(1)) && edge(Some(end)) {
+            out.extend(&text[copied..start]);
+            out.push_str(stands);
+            copied = end;
+            from += code.len();
+        } else {
+            from += 1;
+        }
+    }
+    out.extend(&text[copied..]);
+    out
+}
+
 /// The first sentence of the first line that has words, without the marks of formatting.
 fn first(words: &str) -> String {
     let line = words
@@ -69,7 +107,11 @@ impl Voice {
         let mut heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut said = first(words);
         for (secret, stands) in &heard.hidden {
-            said = said.replace(secret.as_str(), stands);
+            said = if stands == "(password)" {
+                said.replace(secret.as_str(), stands)
+            } else {
+                without(&said, secret, stands)
+            };
         }
         let spoken = bare(&said).join(" ");
         for mail in &heard.mails {
@@ -80,9 +122,8 @@ impl Voice {
             {
                 return None;
             }
-            for (code, written) in words_of(mail).iter().filter(|(c, _)| is_code(c)) {
-                said = said.replace(written.as_str(), "(code)");
-                said = said.replace(code.as_str(), "(code)");
+            for (code, _) in words_of(mail).iter().filter(|(c, _)| is_code(c)) {
+                said = without(&said, code, "(code)");
             }
         }
         let said = short(&said);
@@ -133,6 +174,24 @@ mod tests {
             ("It says please keep it to yourself today.", None),
         ] {
             assert_eq!(voice.sentence(words).as_deref(), said, "{words}");
+        }
+    }
+
+    #[test]
+    fn a_code_is_kept_out_however_it_is_written() {
+        let voice = Voice::default();
+        voice.learn(
+            vec![("XK99QZ".into(), "(code)".into())],
+            vec!["Your codes are 582014 and AB12-CD7.".into()],
+        );
+        for (words, said) in [
+            ("Entering 582 014 now.", "Entering (code) now."),
+            ("Typing ab12cd7 here.", "Typing (code) here."),
+            ("The boxes take 5-8-2-0-1-4.", "The boxes take (code)."),
+            ("Using xk 99 qz next.", "Using (code) next."),
+            ("It is AB 12 CD 7.", "It is (code)."),
+        ] {
+            assert_eq!(voice.sentence(words).as_deref(), Some(said), "{words}");
         }
     }
 }

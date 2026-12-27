@@ -22,7 +22,7 @@ export function screenHost(app: App, module: string): ScreenHost {
     setView: (patch, options) => app.setView(module, patch, options?.keepPages),
     draft: (key) => app.drafts.get(key),
     setDraft: (key, value) => app.drafts.set(key, value),
-    showMore: () => app.showMore(module),
+    showMore: () => void app.showMore(module),
     open: (id, options) => app.modal.open({ module, id }, options),
     openPage: (id) => void app.openPage({ module, id }),
     back: () => void app.leavePage(),

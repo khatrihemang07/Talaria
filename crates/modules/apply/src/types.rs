@@ -262,6 +262,8 @@ pub(crate) struct ApplyList {
 #[derive(Debug, Default, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApplyStages {
+    /// Ready jobs the user has not stopped: what Start all starts.
+    pub startable: u32,
     pub ready: u32,
     pub queued: u32,
     pub needs_you: u32,
@@ -418,8 +420,14 @@ pub(crate) struct ApplyStartInput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ApplyReorderInput {
     pub id: String,
-    /// Absent: to the end of its stage. Ready and queued jobs only.
+    /// Where it goes among the jobs of its stage, Ready and queued ones only: first of all, or
+    /// before or after another, one of the three. None of them: to the end.
+    #[serde(default)]
     pub before: Option<String>,
+    #[serde(default)]
+    pub after: Option<String>,
+    #[serde(default)]
+    pub first: bool,
 }
 
 #[derive(Debug, Deserialize, Type)]
@@ -507,6 +515,8 @@ pub(crate) struct ApplyGave {
     pub value: String,
 }
 
+// Separate things that are or are not so about one job.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApplyJob {
@@ -542,6 +552,9 @@ pub(crate) struct ApplyJob {
     pub open: Vec<ApplyQuestion>,
     /// Other jobs at the same company, when the user is to pick.
     pub rivals: Vec<ApplyRow>,
+    /// Stopped because another job here is the same posting: applying anyway may be a second
+    /// application.
+    pub same: bool,
     /// The half-filled page is still open in the engine's browser.
     pub page_open: bool,
     /// Newest first.

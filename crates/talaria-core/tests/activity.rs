@@ -967,3 +967,55 @@ fn a_module_can_reword_its_own_entry_and_withdraw_the_undo_it_offered() {
     call(&engine, "undo", json!({ "undo": offered }));
     assert!(!ctx.amend("t1", Some("Again"), true).unwrap());
 }
+
+#[test]
+fn what_a_module_did_by_itself_can_offer_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("settings.toml"),
+        "version = 1\n[alpha]\nenabled = true\n",
+    )
+    .unwrap();
+    let probe = Probe::default();
+    let open = || {
+        let mut module = fake("alpha", "Alpha", &probe);
+        module.survives = true;
+        Engine::new(dir.path(), vec![module], device("2026-12-26")).unwrap()
+    };
+    let engine = open();
+    let ctx = probe.ctx.lock().unwrap().clone().unwrap();
+    for (title, token) in [("Counted", "s1"), ("Counted again", "s2")] {
+        ctx.record_undoable(
+            Note {
+                kind: "count".into(),
+                title: title.into(),
+                detail: "a file".into(),
+                item: None,
+                failed: false,
+            },
+            token,
+        )
+        .unwrap();
+    }
+    let offered = |engine: &Engine, title: &str| {
+        entries(engine)
+            .into_iter()
+            .find(|e| e["title"] == title)
+            .unwrap()["undo"]
+            .clone()
+    };
+    assert_eq!(
+        offered(&engine, "Counted"),
+        json!({"module": "alpha", "token": "s1"})
+    );
+    // From a phone, and after a restart.
+    let undo = json!({ "undo": offered(&engine, "Counted") });
+    run(&engine, &phone("r1"), "undo", undo).unwrap();
+    assert_eq!(probe.ran(), 1);
+    assert!(offered(&engine, "Counted").is_null());
+    drop(engine);
+    let engine = open();
+    let undo = json!({ "undo": offered(&engine, "Counted again") });
+    call(&engine, "undo", undo);
+    assert_eq!(probe.ran(), 2);
+}

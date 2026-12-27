@@ -1,0 +1,203 @@
+//! Making printed text fit to show and to compare: numbers masked, names cleaned.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use regex::{Regex, RegexSet};
+use serde::Deserialize;
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Raw {
+    honorifics: Vec<String>,
+    legal_suffixes: Vec<String>,
+    aggregators: Vec<String>,
+    noise_notes: Vec<String>,
+    noise_names: Vec<String>,
+    shared_ids: Vec<String>,
+    business_ids: Vec<String>,
+    business_words: Vec<String>,
+    bill_payee: Vec<String>,
+    category_words: BTreeMap<String, Vec<String>>,
+}
+
+struct Words {
+    raw: Raw,
+    noise_notes: RegexSet,
+    /// Each card bill marker as whole words.
+    bills: RegexSet,
+    noise_names: RegexSet,
+    shared_ids: RegexSet,
+    business_ids: RegexSet,
+    /// A PAN, a UPI ID, and a long number, plain, spaced or partly starred out.
+    pan: Option<Regex>,
+    id: Option<Regex>,
+    number: Option<Regex>,
+}
+
+fn words() -> &'static Words {
+    static WORDS: OnceLock<Words> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        let raw: Raw = toml::from_str(include_str!("words.toml")).unwrap_or_default();
+        let set = |patterns: &[String]| {
+            RegexSet::new(patterns.iter().map(|p| format!("(?i){p}")))
+                .unwrap_or_else(|_| RegexSet::empty())
+        };
+        Words {
+            noise_notes: set(&raw.noise_notes),
+            noise_names: set(&raw.noise_names),
+            bills: set(&raw
+                .bill_payee
+                .iter()
+                .map(|m| format!(" {m}"))
+                .collect::<Vec<_>>()),
+            shared_ids: set(&raw.shared_ids),
+            business_ids: set(&raw.business_ids),
+            pan: Regex::new("(?i)[a-z]{5}[0-9]{4}[a-z]").ok(),
+            id: Regex::new(r"\S*@\S*").ok(),
+            number: Regex::new(r"(?i)[x*]*\d(?:[ -]?[x*]*\d){7,}|[x*]*\d{6,}").ok(),
+            raw,
+        }
+    })
+}
+
+/// Longer names and notes than this are cut: nothing real is.
+const LONGEST: usize = 80;
+
+/// `text` with no PAN, no UPI ID and no long number, of which the last four digits stay.
+pub(super) fn mask(text: &str) -> String {
+    let mut text = text.replace('\u{fffd}', "");
+    if let Some(pan) = &words().pan {
+        text = pan.replace_all(&text, "").into_owned();
+    }
+    if let Some(id) = &words().id {
+        text = id.replace_all(&text, "").into_owned();
+    }
+    let Some(number) = &words().number else {
+        return text;
+    };
+    let last_four = |found: &regex::Captures| {
+        let digits: Vec<char> = found[0].chars().filter(|c| c.is_numeric()).collect();
+        let tail: String = digits[digits.len().saturating_sub(4)..].iter().collect();
+        format!("XX{tail}")
+    };
+    number.replace_all(&text, last_four).into_owned()
+}
+
+/// What two spellings of one name share: no spaces, case or punctuation.
+pub(super) fn norm(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A printed name as it should be read, or nothing when it is no name. `stray` marks the card
+/// rows that carry a needless space after the eighth character.
+pub(super) fn clean_name(raw: &str, stray: bool) -> Option<String> {
+    let words = words();
+    let mut text: String = mask(raw.trim()).chars().take(LONGEST).collect();
+    let chars: Vec<char> = text.chars().collect();
+    if stray && chars.get(8) == Some(&' ') && chars.get(7) != Some(&' ') {
+        text = chars[..8].iter().chain(&chars[9..]).collect();
+    }
+    if let Some((prefix, rest)) = text.split_once('*')
+        && words
+            .raw
+            .aggregators
+            .contains(&prefix.trim().to_lowercase())
+    {
+        text = rest.to_owned();
+    }
+    let listed =
+        |list: &[String], word: &str| list.contains(&word.trim_end_matches('.').to_lowercase());
+    let mut parts: Vec<&str> = text
+        .split_whitespace()
+        .filter(|part| !part.starts_with("XX") || !part.ends_with(|c: char| c.is_numeric()))
+        .collect();
+    while parts.len() > 1 && listed(&words.raw.honorifics, parts[0]) {
+        parts.remove(0);
+    }
+    while parts.len() > 1 && listed(&words.raw.legal_suffixes, parts[parts.len() - 1]) {
+        parts.pop();
+    }
+    let name = parts.join(" ");
+    let name = name.trim_matches(|c: char| c.is_ascii_punctuation() || c == ' ');
+    let real = name.chars().any(char::is_alphabetic) && !words.noise_names.is_match(name);
+    real.then(|| {
+        if name.chars().any(char::is_lowercase) {
+            name.to_owned()
+        } else {
+            title_case(name)
+        }
+    })
+}
+
+fn title_case(name: &str) -> String {
+    let word = |word: &str| {
+        if ["ICICI", "HDFC", "SBI", "UPI", "ATM", "LLP"].contains(&word) {
+            return word.to_owned();
+        }
+        let mut chars = word.chars();
+        let first = chars.next().map(|c| c.to_uppercase().to_string());
+        first.unwrap_or_default() + &chars.as_str().to_lowercase()
+    };
+    name.split(' ').map(word).collect::<Vec<_>>().join(" ")
+}
+
+/// The words sent with a payment, when they say something.
+pub(super) fn message(note: &str) -> Option<String> {
+    let note: String = mask(note.trim()).chars().take(LONGEST).collect();
+    let note = note.trim();
+    let says = note
+        .chars()
+        .filter(|c| c.is_alphabetic() && *c != 'X')
+        .count()
+        >= 2;
+    (says && !words().noise_notes.is_match(note)).then(|| note.to_owned())
+}
+
+/// A handle many unrelated parties share.
+pub(super) fn shared_id(upi: &str) -> bool {
+    words().shared_ids.is_match(upi)
+}
+
+/// Whether a name, as printed, or a UPI ID is one only a business has.
+pub(super) fn is_business(names: &[&str], ids: &[&str]) -> bool {
+    let words = words();
+    let business = |name: &&str| {
+        name.split(|c: char| !c.is_alphanumeric()).any(|word| {
+            words
+                .raw
+                .business_words
+                .iter()
+                .any(|w| word.eq_ignore_ascii_case(w))
+        })
+    };
+    ids.iter().any(|id| words.business_ids.is_match(id)) || names.iter().any(business)
+}
+
+/// What a shop sells, when a whole word of its name says so.
+pub(super) fn category_of(name: &str) -> Option<&'static str> {
+    let listed = &words().raw.category_words;
+    name.split(|c: char| !c.is_alphanumeric())
+        .rev()
+        .find_map(|word| {
+            listed
+                .iter()
+                .find(|(_, list)| list.iter().any(|w| word.eq_ignore_ascii_case(w)))
+        })
+        .map(|(category, _)| category.as_str())
+}
+
+/// The words of a text, lower-cased, each after one space.
+pub(super) fn spaced(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .fold(String::new(), |all, word| all + " " + &word.to_lowercase())
+}
+
+/// Whether the text speaks of paying a card's bill.
+pub(super) fn pays_card_bill(text: &str) -> bool {
+    words().bills.is_match(&spaced(text))
+}

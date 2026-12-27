@@ -8,19 +8,28 @@ RUN := ./scripts/with-env.sh
 FEATURES := --features talaria-sandbox/serve
 # pnpm runs only once the interface project exists.
 UI = if [ -f ui/package.json ]; then $(RUN) pnpm -C ui $(1); fi
+# The statement reader, run without leaving caches in the source that the app bundles.
+READER := PYTHONDONTWRITEBYTECODE=1 $(RUN) uv --directory helpers/statement-reader run --frozen
 
-.PHONY: help test test-rust test-ui test-browser lint lint-rust lint-ui fmt bindings serve check-android trim
+.PHONY: help test test-rust test-ui test-reader check-private test-browser lint lint-rust lint-ui fmt bindings serve check-android trim
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-test: test-rust test-ui ## Rust and interface tests
+test: test-rust test-ui $(if $(shell command -v uv),test-reader) ## Rust, interface and (with uv) reader tests
 
 test-rust: ## Rust tests
 	$(RUN) cargo test --workspace $(FEATURES)
 
 test-ui: ## Interface tests
 	$(call UI,test)
+
+test-reader: ## Statement reader tests and lint (needs uv)
+	$(READER) pytest -p no:cacheprovider
+	$(READER) ruff check --no-cache .
+
+check-private: ## Look for private identifiers (TALARIA_PRIVATE_STATEMENTS holds denylist.txt)
+	@./scripts/check-private-leaks.sh
 
 # TALARIA_REAL_AI=1 also runs whole sessions with the installed claude, which cost money;
 # TALARIA_TRANSCRIPTS=<folder> keeps what they said. TALARIA_TEST_WINDOW=left,top places the window.
@@ -49,7 +58,7 @@ serve: ## Sandbox dev server on 127.0.0.1:47832 (ARGS="--port N --data-dir D --r
 check-android: ## Check the Rust crates compile for Android
 	@set -e; $(ANDROID_ENV); ndk="$$NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"; \
 	export CC_aarch64_linux_android="$$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$$ndk/llvm-ar"; \
-	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-ai -p talaria-link -p talaria-mail -p talaria-sandbox
+	$(RUN) cargo check --target aarch64-linux-android -p talaria-core -p talaria-ai -p talaria-link -p talaria-mail -p talaria-money -p talaria-sandbox
 
 trim: ## Free disk, keeping compiled dependencies
 	@rm -rf target/*/incremental target/*/*/incremental target/doc target/*/doc; du -sh target 2>/dev/null || true

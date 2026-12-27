@@ -10,7 +10,7 @@ Read `GLOSSARY.md` and `docs/adr/` first. Rust owns data and rules; the interfac
 | `crates/talaria-link` | The companion link: the engine side (`Link`) and the companion side (`Companion`). No Tauri. |
 | `crates/talaria-ai` | Reaches AI for the engine: the command-line tools, OpenAI-compatible endpoints and saved API keys. |
 | `crates/modules/<id>` | One real module each. Depends on `talaria-core` and nothing else of Talaria's. |
-| `crates/talaria-sandbox` | A sample module, Mail on an invented mailbox, Auto Apply and Resume on invented work, and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
+| `crates/talaria-sandbox` | Mail on an invented mailbox, Auto Apply and Resume on invented work, Transactions on invented statements, and the `serve` dev server, which has a `Link` in front of them. Never in a production build. |
 | `src-tauri` | The Tauri hosts, Mac and Android: window, menus, Dock, menu bar icon, the commands the interface calls. |
 
 ## The contract
@@ -51,7 +51,7 @@ The engine writes it, modules do not (ADR 0003). It is `activity.db` in the data
 - Every changing method stores a `started` entry before the change runs and completes it after. If it cannot be stored, the change does not run. A refusal (validation, not found, prerequisite) leaves no entry; a failure or panic is kept as failed; what is still `started` at launch becomes unconfirmed.
 - A companion's request number is kept with its entry, so a change asked for twice runs once, also after a restart. Answers are kept for seven days.
 - Reading, and the settings that only lay out the window, are not recorded.
-- Modules add what they do by themselves with `ModuleContext::record`; the link uses `Engine::note`, and `Engine::recorded` for a change it makes itself.
+- Modules add what they do by themselves with `ModuleContext::record`, or `record_undoable` where it can be taken back; the link uses `Engine::note`, and `Engine::recorded` for a change it makes itself.
 - Entries name people and subjects, never message bodies, setting values, secrets or an error's technical detail.
 - An entry holds the module's undo token. A module's data being removed takes its entries with it, and leaves one that says so.
 - A database that cannot be read is moved aside, a new one is started, and the user is told.
@@ -104,7 +104,7 @@ Every error crossing the API is `{ code, message, details? }`. `message` is writ
 
 ## Interface
 
-`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content only. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
+`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content, and may instead draw a screen, a full page for one item and a bar of its own, as Auto Apply does with its table, job page and live bar. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
 
 ## Settings
 

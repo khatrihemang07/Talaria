@@ -88,6 +88,10 @@ _Avoid_: Run, submission
 An application that was added, or stopped by the user, and waits to be started.
 _Avoid_: Draft, saved, pending
 
+**Stage**:
+Where an application stands among the five the list shows: Ready, Queued, Needs you, Applied or Over.
+_Avoid_: Status, tab, column
+
 **Attempt**:
 One go at an application, by one AI session.
 _Avoid_: Retry, run, session

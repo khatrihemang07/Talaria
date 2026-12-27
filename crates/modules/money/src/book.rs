@@ -1,0 +1,499 @@
+//! What is worked out from what is held: payees and categories, months, coverage and what
+//! repeats. Kept in memory only, and worked out again after any change.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use sha2::{Digest, Sha256};
+
+use crate::derive::{Choices, Derived, Held, Line, Own, Payee, Way};
+use crate::model::{State, covered};
+use crate::reader::Direction;
+use crate::store::Data;
+use crate::text::{date_of, day_of, days, hex, mask, month_number};
+use crate::types::{
+    MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyKind, MoneyMonthState,
+    MoneyRow, MoneyWay,
+};
+use crate::{derive, monthly};
+
+mod months;
+
+pub(crate) const UNSORTED: &str = "unsorted";
+/// ₹200: at most this, out, to a payee nobody placed, is small.
+const SMALL: i64 = 20_000;
+
+/// The one call to working out payees.
+fn work_out(held: &[Held], own: &[Own], choices: &Choices) -> Derived {
+    derive::derive(held, own, choices)
+}
+
+pub(crate) struct Item {
+    pub id: u64,
+    pub account: u64,
+    pub date: String,
+    pub time: Option<String>,
+    pub out: bool,
+    pub amount: i64,
+    pub reference: Option<String>,
+    /// Each different text, fullest first, with the statement it is from.
+    pub printed: Vec<(u64, String)>,
+    pub month: i32,
+    pub line: Line,
+}
+
+impl Item {
+    /// The receiving side of a transfer whose paying side is shown.
+    pub fn hidden(&self) -> bool {
+        self.line.way == Way::Transfer && !self.out && self.line.other.is_some()
+    }
+
+    /// What it adds to what was paid to its payee or in its category.
+    pub fn net(&self) -> i64 {
+        match self.line.way {
+            Way::Out => self.amount,
+            Way::Refund => -self.amount,
+            _ => 0,
+        }
+    }
+}
+
+pub(crate) struct Account {
+    pub id: u64,
+    pub name: String,
+    pub kind: MoneyAccountKind,
+    pub ending: Option<String>,
+    /// Days covered, first and last, in order and apart.
+    pub covered: Vec<(i64, i64)>,
+}
+
+#[derive(Default)]
+pub(crate) struct Sums {
+    /// Net amount and number of payments by category.
+    pub categories: HashMap<String, (i64, u32)>,
+    pub money_in: i64,
+    pub transactions: u32,
+}
+
+pub(crate) struct Book {
+    /// Newest first.
+    pub items: Vec<Item>,
+    at: HashMap<u64, usize>,
+    pub payees: HashMap<String, Payee>,
+    /// What a payee is called outside: its key can hold account numbers.
+    handles: HashMap<String, String>,
+    pub accounts: Vec<Account>,
+    pub categories: Vec<MoneyCategory>,
+    pub months: BTreeMap<i32, Sums>,
+    states: BTreeMap<i32, MoneyMonthState>,
+    pub monthly: HashMap<String, monthly::Seen>,
+}
+
+pub(crate) fn handle(key: &str) -> String {
+    let hash = Sha256::digest(key.as_bytes());
+    format!("p{}", hex(&hash[..8]))
+}
+
+/// The name a payment app has for a payment: its text without "Paid to".
+fn app_name(text: &str) -> String {
+    [
+        "Paid to ",
+        "Received from ",
+        "Payment to ",
+        "Money sent to ",
+    ]
+    .iter()
+    .find_map(|p| text.strip_prefix(p))
+    .unwrap_or(text)
+    .trim()
+    .to_string()
+}
+
+struct AppRow {
+    out: bool,
+    amount: i64,
+    day: i64,
+    name: String,
+}
+
+/// The payment apps' rows of counted files, by reference.
+fn app_rows(data: &Data) -> HashMap<&str, Vec<AppRow>> {
+    let mut rows: HashMap<&str, Vec<AppRow>> = HashMap::new();
+    let counted = data
+        .statements
+        .values()
+        .filter(|s| s.state == State::Counted && s.payments());
+    for section in counted.flat_map(|s| s.answer.iter().flat_map(|a| &a.statements)) {
+        for row in &section.transactions {
+            if let (Some(reference), Some(day)) = (&row.reference, days(&row.date)) {
+                rows.entry(reference).or_default().push(AppRow {
+                    out: row.direction == Direction::Debit,
+                    amount: row.amount_paise,
+                    day,
+                    name: app_name(&row.description),
+                });
+            }
+        }
+    }
+    rows
+}
+
+fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
+    let apps = app_rows(data);
+    let mut all = Vec::new();
+    let mut items = Vec::new();
+    for t in data.transactions.values() {
+        let live: Vec<_> = t.printings.iter().filter(|p| p.live).collect();
+        let Some(first) = live.first() else {
+            continue;
+        };
+        let mut printed: Vec<(u64, String)> = Vec::new();
+        for p in &live {
+            if !printed.iter().any(|seen| seen.1 == p.text) {
+                printed.push((p.statement, p.text.clone()));
+            }
+        }
+        printed.sort_by_key(|p| std::cmp::Reverse(p.1.chars().count()));
+        let reference = live.iter().find_map(|p| p.reference.clone());
+        let full_name = reference.as_deref().and_then(|r| {
+            let day = days(&first.date)?;
+            apps.get(r)?
+                .iter()
+                .find(|a| a.out == t.out && a.amount == t.amount && (a.day - day).abs() <= 1)
+                .map(|a| a.name.clone())
+        });
+        all.push(Held {
+            id: i64::try_from(t.id).unwrap_or_default(),
+            account: i64::try_from(t.account).unwrap_or_default(),
+            date: first.date.clone(),
+            out: t.out,
+            amount: t.amount,
+            reference: reference.clone(),
+            printed: printed.iter().map(|p| p.1.clone()).collect(),
+            full_name,
+        });
+        items.push(Item {
+            id: t.id,
+            account: t.account,
+            month: month_number(&first.date).unwrap_or_default(),
+            date: first.date.clone(),
+            time: live.iter().find_map(|p| p.time.clone()),
+            out: t.out,
+            amount: t.amount,
+            reference,
+            printed,
+            line: Line {
+                payee: None,
+                way: Way::Aside,
+                other: None,
+                category: None,
+                only_this: false,
+                message: None,
+            },
+        });
+    }
+    (all, items)
+}
+
+fn choices(data: &Data) -> Choices {
+    let mut choices = Choices {
+        categories: data.categories.keys().cloned().collect(),
+        ..Choices::default()
+    };
+    choices.categories.insert(UNSORTED.into());
+    for (key, value) in &data.choices {
+        let Some((kind, id)) = key.split_once(':') else {
+            continue;
+        };
+        let number = || id.parse::<i64>().ok();
+        match kind {
+            "tx" => {
+                if let Some(n) = number() {
+                    choices.transactions.insert(n, value.clone());
+                }
+            }
+            "payee" => drop(choices.payees.insert(id.into(), value.clone())),
+            "name" => drop(choices.names.insert(id.into(), value.clone())),
+            "apart" => choices.not_transfers.extend(number()),
+            "moved" => drop(choices.moved.insert(id.into(), value.clone())),
+            _ => {}
+        }
+    }
+    choices
+}
+
+/// Accounts with a counted statement, and the days those cover.
+fn accounts(data: &Data) -> Vec<Account> {
+    let mut covered_days: BTreeMap<u64, Vec<(i64, i64)>> = BTreeMap::new();
+    for s in data
+        .statements
+        .values()
+        .filter(|s| s.state == State::Counted && !s.payments())
+    {
+        let sections = s.answer.iter().flat_map(|a| &a.statements);
+        for (section, account) in sections.zip(&s.accounts) {
+            let Some(account) = account else { continue };
+            let spans = covered_days.entry(*account).or_default();
+            let (from, to) = covered(section);
+            if let (Some(from), Some(to)) = (from.and_then(days), to.and_then(days)) {
+                spans.push((from, to));
+            }
+        }
+    }
+    covered_days
+        .into_iter()
+        .filter_map(|(id, mut spans)| {
+            let account = data.accounts.get(&id)?;
+            spans.sort_unstable();
+            let mut merged: Vec<(i64, i64)> = Vec::new();
+            for (from, to) in spans {
+                match merged.last_mut() {
+                    Some(last) if from <= last.1 + 1 => last.1 = last.1.max(to),
+                    _ => merged.push((from, to)),
+                }
+            }
+            let digits = account.digits.first().map(|d| {
+                let start = d.len().saturating_sub(4);
+                d[start..].to_string()
+            });
+            Some(Account {
+                id,
+                name: mask(data.account_name(account), None),
+                kind: account.kind,
+                ending: digits,
+                covered: merged,
+            })
+        })
+        .collect()
+}
+
+fn categories(data: &Data) -> Vec<MoneyCategory> {
+    let mut all: Vec<MoneyCategory> = data
+        .ordered_categories()
+        .into_iter()
+        .map(|c| MoneyCategory {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            colour: c.colour,
+            icon: c.icon,
+            counts: c.counts,
+        })
+        .collect();
+    all.push(MoneyCategory {
+        id: UNSORTED.into(),
+        name: "Not sorted".into(),
+        colour: MoneyColour::Grey,
+        icon: MoneyIcon::Question,
+        counts: true,
+    });
+    all
+}
+
+impl Book {
+    pub fn new(data: &Data) -> Self {
+        let (held, mut items) = held(data);
+        let own: Vec<Own> = data
+            .accounts
+            .values()
+            .filter(|a| a.live)
+            .map(|a| Own {
+                id: i64::try_from(a.id).unwrap_or_default(),
+                issuer: a.issuer.clone(),
+                kind: a.kind,
+                digits: a.digits.clone(),
+            })
+            .collect();
+        let derived = work_out(&held, &own, &choices(data));
+        for item in &mut items {
+            if let Some(line) = derived
+                .lines
+                .get(&i64::try_from(item.id).unwrap_or_default())
+            {
+                item.line = line.clone();
+            }
+        }
+        items.sort_by(|a, b| (&b.date, &b.time, b.id).cmp(&(&a.date, &a.time, a.id)));
+        let at = items.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+        let mut handles: HashMap<String, String> = derived
+            .payees
+            .keys()
+            .map(|k| (handle(k), k.clone()))
+            .collect();
+        for (old, new) in &derived.joined {
+            handles.insert(handle(old), new.clone());
+        }
+        let mut months: BTreeMap<i32, Sums> = BTreeMap::new();
+        for item in items.iter().filter(|i| !i.hidden()) {
+            let sums = months.entry(item.month).or_default();
+            sums.transactions += 1;
+            if item.line.way == Way::In {
+                sums.money_in += item.amount;
+            }
+            if let Some(category) = &item.line.category {
+                let entry = sums.categories.entry(category.clone()).or_default();
+                entry.0 += item.net();
+                entry.1 += u32::from(item.line.way == Way::Out);
+            }
+        }
+        let mut book = Self {
+            at,
+            payees: derived.payees,
+            handles,
+            accounts: accounts(data),
+            categories: categories(data),
+            months,
+            states: BTreeMap::new(),
+            monthly: HashMap::new(),
+            items,
+        };
+        book.states = book.month_states();
+        book.monthly = monthly::find(&book);
+        book
+    }
+
+    pub fn item(&self, id: u64) -> Option<&Item> {
+        self.at.get(&id).map(|i| &self.items[*i])
+    }
+
+    /// The key of a payee named from outside.
+    pub fn key_of(&self, handle: &str) -> Option<&str> {
+        self.handles
+            .get(handle)
+            .map(String::as_str)
+            .filter(|k| self.payees.contains_key(*k))
+    }
+
+    pub fn account(&self, id: u64) -> Option<&Account> {
+        self.accounts.iter().find(|a| a.id == id)
+    }
+
+    pub fn account_name(&self, id: u64) -> String {
+        self.account(id)
+            .map_or_else(String::new, |a| a.name.clone())
+    }
+
+    pub fn category(&self, id: &str) -> Option<&MoneyCategory> {
+        self.categories.iter().find(|c| c.id == id)
+    }
+
+    pub fn counts(&self, category: &str) -> bool {
+        self.category(category).is_none_or(|c| c.counts)
+    }
+
+    pub fn spent(&self, month: i32) -> i64 {
+        self.months.get(&month).map_or(0, |s| {
+            s.categories
+                .iter()
+                .filter(|(c, _)| self.counts(c))
+                .map(|(_, v)| v.0)
+                .sum()
+        })
+    }
+
+    pub fn of_category(&self, month: i32, category: &str) -> (i64, u32) {
+        self.months
+            .get(&month)
+            .and_then(|s| s.categories.get(category))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// The first and last month with anything in them, held or covered.
+    pub fn range(&self) -> Option<(i32, i32)> {
+        let spans = self.accounts.iter().flat_map(|a| &a.covered);
+        let month = |day: i64| month_number(&date_of(day));
+        let covered = spans.flat_map(|(a, b)| [month(*a), month(*b)]).flatten();
+        let all: Vec<i32> = self.months.keys().copied().chain(covered).collect();
+        Some((*all.iter().min()?, *all.iter().max()?))
+    }
+
+    // ---------- as rows ----------
+
+    pub fn payee_face(&self, key: &str) -> MoneyFace {
+        let payee = self.payees.get(key);
+        MoneyFace {
+            id: Some(handle(key)),
+            name: payee.map_or_else(String::new, |p| mask(&p.name, None)),
+            kind: payee.map_or(MoneyKind::Shop, |p| p.kind),
+        }
+    }
+
+    pub fn face(&self, item: &Item) -> MoneyFace {
+        if let Some(key) = &item.line.payee {
+            return self.payee_face(key);
+        }
+        let own = self.account_name(item.account);
+        let other = item
+            .line
+            .other
+            .and_then(|id| self.item(u64::try_from(id).ok()?))
+            .map(|o| (o.account, self.account(o.account).map(|a| a.kind)));
+        let name = match (item.line.way, other) {
+            (Way::Loan, _) => own,
+            (_, Some((id, Some(MoneyAccountKind::Card)))) if item.out => {
+                format!("{} bill", self.account_name(id))
+            }
+            (_, Some((id, _))) if item.out => format!("To {}", self.account_name(id)),
+            (_, Some((id, _))) => format!("From {}", self.account_name(id)),
+            (_, None) if item.out => "Transfer out".into(),
+            (_, None) => "Transfer in".into(),
+        };
+        MoneyFace {
+            id: None,
+            name,
+            kind: MoneyKind::Bank,
+        }
+    }
+
+    pub fn way(item: &Item) -> MoneyWay {
+        match item.line.way {
+            Way::Out => MoneyWay::Out,
+            Way::In => MoneyWay::In,
+            Way::Refund => MoneyWay::Refund,
+            Way::Transfer | Way::Aside => MoneyWay::Transfer,
+            Way::Loan => MoneyWay::Loan,
+        }
+    }
+
+    pub fn small(&self, item: &Item) -> bool {
+        item.line.way == Way::Out
+            && item.amount <= SMALL
+            && item
+                .line
+                .payee
+                .as_ref()
+                .is_some_and(|k| self.payees.get(k).is_some_and(|p| !p.placed))
+    }
+
+    pub fn row(&self, item: &Item, noted: &HashSet<u64>) -> MoneyRow {
+        MoneyRow {
+            id: format!("t{}", item.id),
+            date: item.date.clone(),
+            face: self.face(item),
+            way: Self::way(item),
+            amount: item.amount,
+            category: item.line.category.clone(),
+            account: self.account_name(item.account),
+            small: self.small(item),
+            monthly: item.line.way == Way::Out
+                && item
+                    .line
+                    .payee
+                    .as_ref()
+                    .is_some_and(|k| self.monthly.contains_key(k)),
+            note: noted.contains(&item.id),
+        }
+    }
+
+    /// The day of the month of an item.
+    pub fn day(item: &Item) -> u32 {
+        day_of(&item.date)
+    }
+}
+
+/// The transactions the user wrote a note on.
+pub(crate) fn noted(data: &Data) -> HashSet<u64> {
+    data.choices
+        .keys()
+        .filter_map(|k| k.strip_prefix("note:")?.parse().ok())
+        .collect()
+}

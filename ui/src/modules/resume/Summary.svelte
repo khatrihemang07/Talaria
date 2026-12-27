@@ -10,10 +10,22 @@
   const app = useApp();
   const dismissing = changer(app);
   const open = (id: string) => app.modal.open({ module: 'resume', id });
+
+  let section = $state<HTMLElement>();
+  let start = $state<HTMLElement>();
+  function dismiss(id: string) {
+    const at = adding.findIndex((g) => g.id === id);
+    const next = (adding[at + 1] ?? adding[at - 1])?.id;
+    void dismissing.run(acts.gapDismiss(id), () =>
+      next
+        ? section?.querySelector<HTMLElement>(`[data-gap="${next}"]`)
+        : start?.querySelector<HTMLElement>('.r-tell'),
+    );
+  }
 </script>
 
-<div class="r-start">
-  <button type="button" class="r-tell" onclick={() => open(NEW_TELL)}>
+<div class="r-start" bind:this={start}>
+  <button type="button" class="r-tell" data-opener onclick={() => open(NEW_TELL)}>
     <span class="grow">
       <b>Tell it about your work</b>
       <small>
@@ -33,16 +45,16 @@
 </div>
 
 {#if adding.length}
-  <section aria-label="Worth adding" class="r-adding">
+  <section aria-label="Worth adding" class="r-adding" bind:this={section}>
     <div class="sh"><h2>Worth adding</h2></div>
     <ul class="list">
       {#each adding as gap (gap.id)}
         <li class="r-gap">
-          <button type="button" class="r-gaphit" onclick={() => open(tellId({ gap: gap.id }))}>
+          <button type="button" class="r-gaphit" data-opener data-gap={gap.id} onclick={() => open(tellId({ gap: gap.id }))}>
             <span class="ti">{gap.name}</span>
             <span class="sub">{gap.jobs} of your last {gap.of} jobs</span>
           </button>
-          <button type="button" class="ibtn" aria-label="Dismiss {gap.name}" title="Dismiss" disabled={dismissing.off} onclick={() => dismissing.run(acts.gapDismiss(gap.id))}>
+          <button type="button" class="ibtn" aria-label="Dismiss {gap.name}" title="Dismiss" disabled={dismissing.off} onclick={() => dismiss(gap.id)}>
             <Icon name="close" />
           </button>
         </li>

@@ -154,9 +154,18 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
-        let Ok(Some(job)) = job(db, id) else {
+        let Ok(Some(mut job)) = job(db, id) else {
             continue;
         };
+        // Version 1 kept no more than the words of its own sentence about a place.
+        if job
+            .rule
+            .as_deref()
+            .is_some_and(|r| r.starts_with("The job is in "))
+        {
+            job.rule_ours = true;
+            save(db, &job)?;
+        }
         for text in &job.told {
             let message = Event::Message {
                 you: true,
@@ -281,6 +290,9 @@ pub(crate) struct Job {
     pub unmade: Option<String>,
     #[serde(default)]
     pub rule: Option<String>,
+    /// The rule is in our own words, so it is not quoted.
+    #[serde(default)]
+    pub rule_ours: bool,
     #[serde(default)]
     pub confirmation: Option<String>,
     /// Whether the posting was read.
@@ -315,9 +327,16 @@ pub(crate) struct Job {
     /// Ready because the user stopped it: never started with the rest.
     #[serde(default)]
     pub again: bool,
-    /// The employer's own address of the posting, once an attempt got there from another site.
+    /// Every address an attempt got to that can say which posting this is: what another job is
+    /// compared with.
     #[serde(default)]
-    pub reached: Option<String>,
+    pub reached: Vec<String>,
+    /// The other job this one stopped as being.
+    #[serde(default)]
+    pub same_as: Option<String>,
+    /// The user said to apply although it may be the second application.
+    #[serde(default)]
+    pub twice: bool,
     /// The user said which company it is, and no reading changes that.
     #[serde(default)]
     pub company_set: bool,

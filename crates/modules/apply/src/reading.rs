@@ -4,6 +4,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::claims;
 use crate::store::Job;
 use crate::types::{ApplyFit, ApplyNeed, ApplyNeedMet, ApplyNoted, ApplyPosting};
 
@@ -63,6 +64,23 @@ impl Reading {
     fn fact(&self, name: &str) -> Option<&str> {
         let found = self.facts.iter().find(|f| f.name == name);
         found.map(|f| f.value.as_str())
+    }
+
+    /// Holds the fit to what may be said of the user: a skill the resume only stretches to is
+    /// met in part at most (ADR 0011), and what is missing is only what nothing says.
+    pub fn cap(&mut self, stretched: &[String]) {
+        for need in &mut self.fit {
+            let skill = stretched.iter().find(|s| claims::names(&need.need, s));
+            if let Some(skill) = skill {
+                if need.how == ApplyNeedMet::Met {
+                    need.how = ApplyNeedMet::Partly;
+                }
+                need.why =
+                    format!("Your resume lists {skill}, a stretched skill you have not used");
+            } else if need.how == ApplyNeedMet::Missing {
+                need.why = "Neither your profile nor your resume says so".into();
+            }
+        }
     }
 
     /// Puts what a row says of the job on it: pay, experience and how much of it is met.

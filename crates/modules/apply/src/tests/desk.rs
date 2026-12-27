@@ -729,7 +729,10 @@ fn a_job_that_leads_to_one_already_sent_stops_before_it_is_filled() {
     until(|| (held.lock().unwrap().len() == 2).then_some(()));
     let rows = world.query("list", json!({"stage": "over"}))["rows"].clone();
     assert_eq!(rows[0]["stop"], "already_applied", "{rows}");
-    assert_eq!(rows[0]["line"], "The same posting as Backend at Umbra");
+    assert_eq!(
+        rows[0]["line"],
+        "The same posting as Backend at Umbra. Apply anyway may send a second application"
+    );
     let gates = held.lock().unwrap();
     assert!(matches!(gates[1], Gate::Refused(_)), "{gates:?}");
 }
@@ -844,4 +847,141 @@ fn nothing_is_told_of_a_job_the_user_stopped() {
     assert_eq!(world.stop_of(&one), "unclear");
     std::thread::sleep(Duration::from_millis(200));
     assert!(world.fake.told.lock().unwrap().is_empty());
+}
+
+/// The employer's version of the posting, asking for this many years.
+fn asking_years(years: u32) -> Posting {
+    let sentence = format!("We need {years} years of experience.");
+    Posting {
+        description: sentence.clone(),
+        years: Some((years, sentence)),
+        reading: Some(Reading {
+            site: "careers.umbra.example".into(),
+            ..Reading::default()
+        }),
+        same_job: true,
+        ..Posting::default()
+    }
+}
+
+/// Adds the board's job with a limit of 3 years, and gives its id once it has left the queue.
+fn through_the_board(world: &World) -> String {
+    *world.fake.read.lock().unwrap() = Arc::new(|_| Posting {
+        title: "Backend".into(),
+        company: "Umbra".into(),
+        description: "Umbra hires.".into(),
+        reading: Some(Reading {
+            site: "linkedin.example".into(),
+            ..Reading::default()
+        }),
+        ..Posting::default()
+    });
+    world.act(
+        "limits_save",
+        json!({"maxYears": 3, "places": [], "remote": true, "graduationYear": null}),
+    );
+    world.act(
+        "add",
+        json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
+    );
+    world.run();
+    until(|| {
+        let rows = world.query("list", json!({}))["rows"].clone();
+        let state = rows[0]["state"].as_str()?;
+        (state == "applied" || state == "stopped")
+            .then(|| rows[0]["id"].as_str().map(String::from))?
+    })
+}
+
+#[test]
+fn a_company_that_asks_for_more_than_the_limit_stops_the_job_before_it_is_filled() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        assert!(desk.wants_version(OWN));
+        desk.version(asking_years(8));
+        let _ = desk.click(1, "Submit application", true).unwrap();
+    });
+    let id = through_the_board(&world);
+    let job = world.job(&id);
+    assert_eq!(job["row"]["stop"], "not_eligible", "{job}");
+    assert_eq!(job["row"]["line"], "“We need 8 years of experience”");
+}
+
+#[test]
+fn the_last_click_waits_for_the_companys_version() {
+    let world = World::ready();
+    let gates = Arc::new(Mutex::new(Vec::new()));
+    let kept = gates.clone();
+    world.attempt(move |_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        assert!(desk.wants_version(OWN));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(300));
+                desk.version(asking_years(8));
+            });
+            let gate = desk.click(form, "Submit application", true).unwrap();
+            kept.lock().unwrap().push(gate);
+        });
+    });
+    let id = through_the_board(&world);
+    assert_eq!(world.job(&id)["row"]["stop"], "not_eligible");
+    until(|| (!gates.lock().unwrap().is_empty()).then_some(()));
+    assert!(matches!(gates.lock().unwrap()[0], Gate::Refused(_)));
+}
+
+#[test]
+fn a_version_that_could_not_be_read_holds_nothing_up() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        assert!(desk.wants_version(OWN));
+        desk.no_version();
+        assert_eq!(
+            desk.click(form, "Submit application", true).unwrap(),
+            Gate::Go
+        );
+        page(desk, WORDS);
+        desk.end(Claim::Applied(WORDS.into())).unwrap();
+    });
+    let id = through_the_board(&world);
+    assert_eq!(world.job(&id)["row"]["state"], "applied");
+}
+
+#[test]
+fn a_sign_in_page_in_front_does_not_hide_that_a_job_was_sent() {
+    let world = World::ready();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let gates = held.clone();
+    world.attempt(move |brief, desk, _| {
+        if brief.link == OWN {
+            fill(desk, vec![name()]);
+            return;
+        }
+        let first = landed(desk, "https://careers.umbra.example/login");
+        let second = landed(desk, OWN);
+        gates.lock().unwrap().extend([first, second]);
+    });
+    *world.fake.read.lock().unwrap() = Arc::new(|_| Posting {
+        title: "Backend".into(),
+        company: "Umbra".into(),
+        description: "Umbra hires.".into(),
+        ..Posting::default()
+    });
+    for link in [OWN, BOARD] {
+        world.act(
+            "add",
+            json!({"links": link, "review": false, "tailor": false, "resume": null, "start": true}),
+        );
+    }
+    world.run();
+    until(|| (held.lock().unwrap().len() == 2).then_some(()));
+    let gates = held.lock().unwrap();
+    assert_eq!(gates[0], Gate::Go);
+    assert!(matches!(gates[1], Gate::Refused(_)), "{gates:?}");
 }

@@ -1,0 +1,82 @@
+//! What repeats: a payee paid in at least three months running, about once a month, on a
+//! similar day, up to the latest open month.
+
+use std::collections::{BTreeMap, HashMap};
+
+use crate::book::{Book, Item};
+use crate::derive::Way;
+
+/// How far a day may stray from the usual one.
+const DAYS_APART: i32 = 5;
+const RUNNING: usize = 3;
+
+pub(crate) struct Seen {
+    /// The usual day of the month.
+    pub day: u32,
+    /// Each month's main payment, by month, from the first of the run.
+    pub amounts: BTreeMap<i32, i64>,
+}
+
+impl Seen {
+    pub fn latest(&self) -> i64 {
+        self.amounts
+            .values()
+            .next_back()
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+/// Days between two days of a month, counting round its end.
+fn apart(a: u32, b: u32) -> i32 {
+    let d = (i32::try_from(a).unwrap_or(1) - i32::try_from(b).unwrap_or(1)).abs();
+    d.min(30 - d).abs()
+}
+
+fn of(payments: &[&Item], until: i32) -> Option<Seen> {
+    let mut months: BTreeMap<i32, Vec<&Item>> = BTreeMap::new();
+    for item in payments {
+        months.entry(item.month).or_default().push(item);
+    }
+    let mut month = *months.keys().next_back()?;
+    if month < until {
+        return None;
+    }
+    let mut run = Vec::new();
+    while let Some(paid) = months.get(&month).filter(|p| p.len() <= 2) {
+        let main = paid.iter().max_by_key(|i| i.amount)?;
+        run.push((month, main.amount, Book::day(main)));
+        month -= 1;
+    }
+    if run.len() < RUNNING {
+        return None;
+    }
+    let mut days: Vec<u32> = run.iter().map(|r| r.2).collect();
+    days.sort_unstable();
+    let day = days[days.len() / 2];
+    days.iter()
+        .all(|d| apart(*d, day) <= DAYS_APART)
+        .then(|| Seen {
+            day,
+            amounts: run.into_iter().map(|r| (r.0, r.1)).collect(),
+        })
+}
+
+pub(crate) fn find(book: &Book) -> HashMap<String, Seen> {
+    let until = book
+        .open_months()
+        .last()
+        .copied()
+        .or_else(|| book.months.keys().next_back().copied())
+        .unwrap_or_default();
+    let mut by_payee: HashMap<&str, Vec<&Item>> = HashMap::new();
+    for item in &book.items {
+        if let (Way::Out, Some(payee)) = (item.line.way, &item.line.payee) {
+            by_payee.entry(payee).or_default().push(item);
+        }
+    }
+    by_payee
+        .into_iter()
+        .filter_map(|(payee, items)| Some((payee.to_string(), of(&items, until)?)))
+        .collect()
+}

@@ -12,10 +12,14 @@ export function changer(app: App) {
     get off() {
       return app.offline || app.locked('resume') || state.working;
     },
-    async run(change: { name: string; input: unknown }): Promise<boolean> {
+    /** `then` is where the focus goes if what was pressed goes with the change. */
+    async run(
+      change: { name: string; input: unknown },
+      then?: () => HTMLElement | null | undefined,
+    ): Promise<boolean> {
       if (state.working) return false;
       // Taken before the button is turned off, which may drop the focus.
-      const settle = keepNear(document.activeElement as HTMLElement | null);
+      const settle = keepNear(document.activeElement as HTMLElement | null, then);
       state.refused = '';
       state.working = true;
       const ok = await app.attempt(
