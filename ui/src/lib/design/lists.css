@@ -417,12 +417,14 @@ body:not(.is-phone) .compactrow .tile {
 }
 .minis {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 16px 4px 0;
 }
 .minis button {
-  flex: 1;
-  min-width: 0;
+  /* Alike where they fit; a long figure takes a wider card or a line of its own. */
+  flex: 1 1 0;
+  max-width: 100%;
   background: var(--soft);
   border-radius: 16px;
   padding: 12px 14px;
@@ -434,9 +436,6 @@ body:not(.is-phone) .compactrow .tile {
   .minis button:hover {
     background: var(--hover);
   }
-}
-.minis button {
-  container-type: inline-size;
 }
 .minis .minibar {
   display: flex;
@@ -451,6 +450,11 @@ body:not(.is-phone) .compactrow .tile {
   min-width: 2px;
 }
 /* A sentence only where the card has a line's room for it. */
+.minis .minimore {
+  display: block;
+  container-type: inline-size;
+  white-space: normal;
+}
 .minis .minidetail {
   display: none;
 }
@@ -461,7 +465,7 @@ body:not(.is-phone) .compactrow .tile {
     margin-top: 4px;
   }
 }
-.minis span {
+.minis button > span {
   font-size: max(12px, calc(13.5px * var(--ts)));
   color: var(--text2);
   white-space: nowrap;
@@ -469,6 +473,8 @@ body:not(.is-phone) .compactrow .tile {
   text-overflow: ellipsis;
 }
 .minis b {
+  display: block;
+  width: 100%;
   white-space: nowrap;
   font-size: max(12px, calc(22px * var(--ts)));
   line-height: 1.2;
