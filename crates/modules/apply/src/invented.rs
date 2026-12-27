@@ -26,8 +26,8 @@ use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
-    ApplyBasis, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing, ApplyState,
-    ApplyStop,
+    ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits,
+    ApplyMissing, ApplyState, ApplyStop,
 };
 
 const HOUR: i64 = 3600;
@@ -66,6 +66,9 @@ pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
     }
     Ok(())
 }
+
+/// Why an invented job had no way to apply.
+const NO_WAY: &str = "Apply leads to another site that does not hold this job";
 
 /// The browser and AI of the Sandbox.
 #[derive(Clone)]
@@ -181,7 +184,9 @@ impl Invented {
             every: self.step / 2,
             ..Patience::default()
         };
+        desk.busy(ApplyBusyWith::Mail);
         let found = self.site_mail(&brief.link, asked, patience, halt);
+        desk.busy(ApplyBusyWith::Thinking);
         if halt.halted() {
             return Ok(false);
         }
@@ -221,12 +226,20 @@ impl Invented {
                 ..Seen::default()
             })
         };
+        // As a session does: a command of the browser's runs, then it thinks.
+        let on_page = |times| {
+            desk.busy(ApplyBusyWith::Page);
+            let goes_on = self.wait(halt, times);
+            desk.busy(ApplyBusyWith::Thinking);
+            goes_on
+        };
         says("I'll open the posting and find the way to apply.");
         let posting = form("Reading the posting", 0)?;
-        if !self.wait(halt, 2) {
+        if !on_page(2) {
             return Ok(());
         }
         did(desk, K::Read, "Read the posting", &[], shot(0, 1));
+        desk.spending(Some(0.04));
         if !self.wait(halt, 2) {
             return Ok(());
         }
@@ -239,12 +252,13 @@ impl Invented {
             (2, "Filled Email", [("Email", "sam@example.com")]),
             (3, "Filled Phone", [("Phone", "+91 90000 00000")]),
         ] {
-            if !self.wait(halt, 2) {
+            if !on_page(2) {
                 return Ok(());
             }
             did(desk, K::Filled, text, &given, shot(1, filled));
         }
-        if !self.wait(halt, 3) {
+        desk.spending(Some(0.09));
+        if !on_page(3) {
             return Ok(());
         }
         did(desk, K::Uploaded, "Uploaded your resume", &[], shot(1, 4));
@@ -259,7 +273,9 @@ impl Invented {
         did(desk, K::Clicked, "Pressed Continue", &[], None);
         let more = form("A few questions", 2)?;
         says("A few questions about your work follow.");
-        if !self.wait(halt, 3) {
+        desk.spending(Some(0.14));
+        // Long enough for the view to say what it waits for.
+        if !self.wait(halt, 5) {
             return Ok(());
         }
         let notice = [("Notice period", "30 days")];
@@ -273,7 +289,7 @@ impl Invented {
                 None,
             )],
         )?;
-        if !self.wait(halt, 3) {
+        if !on_page(3) {
             return Ok(());
         }
         let country = [("Country", "India")];
@@ -401,6 +417,12 @@ impl Reach for Invented {
         }
         desk.click(first, "Apply now", false)?;
         did(desk, K::Clicked, "Pressed Apply now", &[], None);
+        desk.spending(Some(0.06));
+        if link.contains("noway") {
+            desk.looked();
+            desk.end(Claim::Stopped(ApplyStop::NoWay, NO_WAY.into()))?;
+            return Ok(());
+        }
         let words = "The form starts with your details.";
         did(desk, K::Words, words, &[], None);
         let form = Self::page(brief, desk, "Filling your details", "Your details", 2)?;
@@ -705,7 +727,7 @@ fn older() -> Vec<Sample> {
         ("Thornbury", "Software Engineer", S::Closed, 2),
         ("Umberfield", "Senior Engineer", S::NotEligible, 6),
         ("Vellum", "Web Developer", S::NotApplying, 9),
-        ("Wexmoor", "Backend Engineer", S::Closed, 11),
+        ("Wexmoor", "Backend Engineer", S::NoWay, 11),
         ("Yarrow", "Staff Engineer", S::NotEligible, 12),
         ("Zephyr Row", "Product Engineer", S::NotApplying, 14),
         ("Amberlin", "Frontend Engineer", S::Closed, 17),
@@ -1030,6 +1052,7 @@ fn sample_why(stop: Option<ApplyStop>) -> &'static str {
         Some(S::Stuck) => "Stuck at Filling your details: the Next button does nothing",
         Some(S::Trouble) => "The posting's page stayed blank",
         Some(S::Closed) => "“This position is closed”",
+        Some(S::NoWay) => NO_WAY,
         Some(S::AlreadyApplied) => "“You have already applied to this job”",
         _ => "",
     }
