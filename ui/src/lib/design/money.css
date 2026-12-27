@@ -85,6 +85,12 @@ body:not(.is-phone) .head:has(.tx-tools) {
   text-overflow: ellipsis;
   min-width: 0;
 }
+:root[data-text="large"] .tx-cut,
+:root[data-text="extra_large"] .tx-cut,
+body.is-phone .tx-cut {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .tx-break {
   overflow-wrap: anywhere;
 }
@@ -1928,6 +1934,15 @@ body.is-phone .tx-listpane.surface {
 body.is-phone .tx-listpane .ltop {
   padding: 0;
   border: 0;
+}
+body.is-phone .tx-stops .tx-note {
+  flex-wrap: wrap;
+}
+body.is-phone .tx-stops .tx-note > .grow {
+  flex: 1 1 calc(100% - 48px);
+}
+body.is-phone .tx-stops .tx-note .btn {
+  margin-left: auto;
 }
 body.is-phone .tx-search .field {
   border-radius: 14px;

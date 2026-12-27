@@ -70,4 +70,17 @@ describe('the style sheets', () => {
       /@container \(max-width: \d+em\) \{[^@]*\.seg\.pairs \{[^}]*grid-template-columns: repeat\(2,/,
     );
   });
+
+  it('wrap names in Transactions where words are large or the window is a phone', () => {
+    const money = sheet('money');
+    for (const where of ['data-text="large"', 'data-text="extra_large"', 'body.is-phone']) {
+      expect(money).toMatch(new RegExp(`${where}\\]? \\.tx-cut[^{}]*\\{[^}]*white-space: normal`));
+    }
+  });
+
+  it('put the button of every waiting statement in the same place on a phone', () => {
+    expect(sheet('money')).toMatch(
+      /body\.is-phone \.tx-stops \.tx-note > \.grow \{[^}]*flex: 1 1 calc\(100% - 48px\)/,
+    );
+  });
 });
