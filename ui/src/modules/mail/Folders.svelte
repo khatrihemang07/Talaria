@@ -13,12 +13,12 @@
   import FolderOffer from './FolderOffer.svelte';
   import { type Folder, folderIcon, folderTree, guard, mails, send } from './folder-kit.svelte';
 
-  let { host, close, plain = false }: { host: ScreenHost; close?: () => void; plain?: boolean } = $props();
+  let { host, close, plain = false, add = false }: { host: ScreenHost; close?: () => void; plain?: boolean; add?: boolean } = $props();
   const leave = $derived(close ?? (host as Partial<PanelHost>).close);
 
   let folders = $state.raw<Folder[] | null>(null);
   let failed = $state(false);
-  let adding = $state(false);
+  let adding = $state(untrack(() => add));
   /** The folder or section whose choices of where to go are open. */
   let open = $state('');
   /** The folder whose sentence was just changed, and to what. */

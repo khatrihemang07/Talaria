@@ -299,8 +299,9 @@ export class Screen {
       props: { screen: this },
     });
   }
-  manage() {
-    this.host.panel({ label: 'Manage folders', kind: 'wide', component: Folders });
+  /** `add` opens it at the form for a new folder. */
+  manage(add = false) {
+    this.host.panel({ label: 'Manage folders', kind: 'wide', component: Folders, props: { add } });
   }
   menu(anchor: Element, entries: { label: string; run: () => void }[]) {
     this.host.panel(

@@ -335,6 +335,16 @@ describe('a phone', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Subject' }));
   });
 
+  it('adds a folder from the drawer at its form, where Next goes to the sentence', async () => {
+    const app = await phone();
+    await app.user.click(screen.getByRole('button', { name: 'Folders' }));
+    await app.user.click(screen.getByRole('button', { name: 'Add folder' }));
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await app.user.type(name, 'Trips');
+    fireEvent.keyDown(name, { key: 'Enter' });
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'What goes in it' }));
+  });
+
   it('turns to the next mail on a level swipe, never on a scroll', async () => {
     const app = await phone();
     await app.user.click(mailRow(/A note/));

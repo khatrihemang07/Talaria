@@ -55,6 +55,14 @@
   onDestroy(() => clearTimeout(timer));
   onMount(() => field?.focus());
 
+  let sentence = $state<HTMLInputElement>();
+  // The phone keyboard's Next only sends Enter, which would make the folder before its sentence.
+  function next(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.isComposing || !host.phone) return;
+    event.preventDefault();
+    sentence?.focus();
+  }
+
   function create(event: SubmitEvent) {
     event.preventDefault();
     if (!name.trim()) {
@@ -71,9 +79,9 @@
 
 <form class="mf-new" onsubmit={create}>
   <h3>A new folder</h3>
-  <label><span class="label">Name</span><input class="field" maxlength="40" autocomplete="off" enterkeyhint="next" placeholder="Trips" aria-invalid={invalid && !name.trim() ? true : undefined} bind:value={name} bind:this={field} /></label>
+  <label><span class="label">Name</span><input class="field" maxlength="40" autocomplete="off" enterkeyhint="next" placeholder="Trips" aria-invalid={invalid && !name.trim() ? true : undefined} bind:value={name} bind:this={field} onkeydown={next} /></label>
   {#if invalid && !name.trim()}<p class="err" role="alert">Give it a name.</p>{/if}
-  <label><span class="label">What goes in it</span><input class="field" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Flights to Goa and hotel stays" bind:value={about} /></label>
+  <label><span class="label">What goes in it</span><input class="field" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Flights to Goa and hotel stays" bind:value={about} bind:this={sentence} /></label>
   {#if current.length}
     <Ticks items={current} bind:left />
   {:else}
