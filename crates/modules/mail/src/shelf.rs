@@ -406,7 +406,7 @@ impl<'a> Shelf<'a> {
     }
 
     /// The units of a section that hold mail.
-    fn within<'u>(&self, units: &'u [Unit], section: &str) -> Vec<&'u Unit> {
+    fn within<'u>(units: &'u [Unit], section: &str) -> Vec<&'u Unit> {
         units
             .iter()
             .filter(|u| u.held && u.section.as_deref() == Some(section))
@@ -430,11 +430,11 @@ impl<'a> Shelf<'a> {
     }
 
     fn folder(&self, units: &[Unit], folder: &Folder) -> MailFolder {
-        let mut all = self.within(units, &folder.id);
+        let mut all = Self::within(units, &folder.id);
         let sections: Vec<MailSection> = self
             .sections(&folder.id)
             .map(|s| {
-                let within = self.within(units, &s.id);
+                let within = Self::within(units, &s.id);
                 let section = MailSection {
                     id: s.id.clone(),
                     name: s.name.clone(),
@@ -451,10 +451,7 @@ impl<'a> Shelf<'a> {
             .collect();
         all.sort_by_key(|u| Reverse(u.at));
         let mut senders: Vec<MailSender> = Vec::new();
-        for unit in all
-            .iter()
-            .filter(|u| u.at > self.run.now() - WEEK)
-        {
+        for unit in all.iter().filter(|u| u.at > self.run.now() - WEEK) {
             let item = self.item(unit);
             if senders.len() < 6 && !senders.iter().any(|s| s.who == item.who) {
                 senders.push(MailSender {
@@ -522,9 +519,7 @@ pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
     let unsure: Vec<&Unit> = units
         .iter()
         .filter(|u| {
-            shelf.any(u, "INBOX")
-                && u.section.is_none()
-                && !needs.iter().any(|n| n.id() == u.id())
+            shelf.any(u, "INBOX") && u.section.is_none() && !needs.iter().any(|n| n.id() == u.id())
         })
         .collect();
     let (unsure, more) = shelf.items(&unsure, UNSURE);
@@ -552,7 +547,7 @@ pub(crate) fn folder(run: &Run, id: &str) -> Result<MailFolderView, AppError> {
         sections: sections
             .into_iter()
             .map(|s| {
-                let (items, more) = shelf.items(&shelf.within(&units, &s.id), SECTION);
+                let (items, more) = shelf.items(&Shelf::within(&units, &s.id), SECTION);
                 MailSectionItems {
                     id: s.id.clone(),
                     name: s.name.clone(),
@@ -664,9 +659,9 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
     let folders = shelf
         .top()
         .map(|folder| {
-            let mut within = shelf.within(&units, &folder.id);
+            let mut within = Shelf::within(&units, &folder.id);
             for section in shelf.sections(&folder.id) {
-                within.extend(shelf.within(&units, &section.id));
+                within.extend(Shelf::within(&units, &section.id));
             }
             within.sort_by_key(|u| Reverse(u.at));
             MailSortingFolder {

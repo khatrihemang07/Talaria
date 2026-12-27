@@ -539,10 +539,11 @@ fn meant(words: &str) -> Meant {
     let more = lower.contains('?')
         || ["नहीं", "मत "].iter().any(|w| lower.contains(w))
         || OTHERWISE.iter().any(|w| has(&lower, w));
-    let drops = !more && DROP.iter().any(|phrase| {
-        bare.strip_prefix(phrase)
-            .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
-    });
+    let drops = !more
+        && DROP.iter().any(|phrase| {
+            bare.strip_prefix(phrase)
+                .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+        });
     if drops { Meant::Drop } else { Meant::Note }
 }
 

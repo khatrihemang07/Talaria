@@ -76,7 +76,10 @@ const CODES: [(&str, &str); 10] = [
     ("Quillpad", "Use 482913 as your verification number."),
     ("Your Quillpad code", "482913"),
     ("Almost there", "Here is the code you requested:\n\n482913"),
-    ("Welcome", "Enter the code below to finish signing up:\n\n482913"),
+    (
+        "Welcome",
+        "Enter the code below to finish signing up:\n\n482913",
+    ),
     ("Sign in", "Do not share this OTP with anyone:\n482913"),
     ("Quillpad", "Your Quillpad PIN: 4829"),
     ("2-step verification", "482913"),
@@ -96,7 +99,10 @@ const LINKS: [(&str, &str); 11] = [
         "Your secure link to Quillpad is here | 2026-12-07 11:54:15",
         "Sign in to Quillpad. Click the button to sign in.",
     ),
-    ("Quillpad", "Sign in to Quillpad. Click the button to sign in."),
+    (
+        "Quillpad",
+        "Sign in to Quillpad. Click the button to sign in.",
+    ),
     ("Your magic link", "Here it is."),
     ("Your login link", "Here it is."),
     ("Quillpad", "Tap to sign in."),
@@ -143,22 +149,37 @@ const PLAIN: [(&str, &str); 20] = [
         "Card offer",
         "Your code for the lounge is in the app. Toll free: 1800-1081",
     ),
-    ("Your receipt", "Receipt #2457-8066. Keep this for your records; your code of conduct applies."),
+    (
+        "Your receipt",
+        "Receipt #2457-8066. Keep this for your records; your code of conduct applies.",
+    ),
     (
         "Meet your AI coding assistant",
         "An AI coding assistant, and you keep your code.\nStart with 2000 requests.",
     ),
-    ("Ship faster", "We review code on every pull request. Over 5000 teams do."),
+    (
+        "Ship faster",
+        "We review code on every pull request. Over 5000 teams do.",
+    ),
     ("Weekend", "Use code 50% off on 2000 styles."),
-    ("A promo code for you", "Your promo code works on orders over 1500."),
+    (
+        "A promo code for you",
+        "Your promo code works on orders over 1500.",
+    ),
     (
         "Your statement",
         "Never share your OTP, CVV or PIN.\nCall 1800 108 1234.",
     ),
     ("Your statement", "We never ask for your password."),
     ("Stay safe", "Protect your PIN at the ATM."),
-    ("Pay your way", "At checkout, enter OTP to authenticate the payment."),
-    ("Shop OTP-free", "Small payments need no OTP. Shop OTP-free from today."),
+    (
+        "Pay your way",
+        "At checkout, enter OTP to authenticate the payment.",
+    ),
+    (
+        "Shop OTP-free",
+        "Small payments need no OTP. Shop OTP-free from today.",
+    ),
     (
         "The week in scams",
         "A reader got a call and was asked to read out an OTP. She hung up, and 4000 others did too.",
@@ -168,9 +189,18 @@ const PLAIN: [(&str, &str); 20] = [
         "Your bank asks you to confirm this payment. Click the button to verify your identity and complete it.",
     ),
     ("Rewards", "Click here to sign in and see your rewards."),
-    ("Your orders", "Tap the link to log in to view your invoices."),
-    ("Security tips", "Keep your OTP to yourself. Our helpline is 1800 2586 1616."),
-    ("Home loans", "Get a code of 5 benefits. Apply now, call 1860 267 6161."),
+    (
+        "Your orders",
+        "Tap the link to log in to view your invoices.",
+    ),
+    (
+        "Security tips",
+        "Keep your OTP to yourself. Our helpline is 1800 2586 1616.",
+    ),
+    (
+        "Home loans",
+        "Get a code of 5 benefits. Apply now, call 1860 267 6161.",
+    ),
     ("Gift cards", "Enter your gift code to redeem 2500 points."),
 ];
 
@@ -193,5 +223,8 @@ fn a_parcels_password_is_shown_with_the_parcel_and_never_given() {
     assert_eq!(shown["place"], "shopping/arriving", "{shown}");
     assert!(!shown.to_string().contains("643487"), "{shown}");
     let folder = world.query("folder", json!({"id": "shopping"}));
-    assert_eq!(folder["sections"][0]["items"][0]["code"], "643487", "{folder}");
+    assert_eq!(
+        folder["sections"][0]["items"][0]["code"], "643487",
+        "{folder}"
+    );
 }

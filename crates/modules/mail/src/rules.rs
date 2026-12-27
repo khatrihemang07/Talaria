@@ -104,7 +104,11 @@ fn moved(sentence: &str) -> Option<String> {
         if !beside {
             return Some(shown);
         }
-        from += at + sentence[from + at..].chars().next().map_or(1, char::len_utf8);
+        from += at
+            + sentence[from + at..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
     }
 }
 

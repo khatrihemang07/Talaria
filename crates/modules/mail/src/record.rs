@@ -414,7 +414,8 @@ pub(crate) fn all_said(
     db: &Connection,
     address: &str,
 ) -> rusqlite::Result<HashMap<String, Vec<String>>> {
-    let mut statement = db.prepare("SELECT thread, text FROM said WHERE address = ?1 ORDER BY n")?;
+    let mut statement =
+        db.prepare("SELECT thread, text FROM said WHERE address = ?1 ORDER BY n")?;
     let mut found = statement.query([address])?;
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     while let Some(row) = found.next()? {

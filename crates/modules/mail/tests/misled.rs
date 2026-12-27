@@ -75,8 +75,13 @@ fn an_advertisement_the_user_moved_to_offers_raises_no_need() {
         "need": {"why": "money", "say": "Act now", "by": ""}});
     let world = read(vec![mail(1, "Act now", "A loan for you.")], said);
     assert_eq!(needs(&world), 1);
-    world.act("move", json!({"ids": ["t1"], "section": "banking/offers", "only": false}));
-    world.google().add(mail(2, "Act now", "Another loan for you."));
+    world.act(
+        "move",
+        json!({"ids": ["t1"], "section": "banking/offers", "only": false}),
+    );
+    world
+        .google()
+        .add(mail(2, "Act now", "Another loan for you."));
     world.check_until(|| {
         let shown = world.try_call(
             "module_query",
@@ -122,9 +127,14 @@ fn a_subject_shown_for_a_headline_turns_no_writing_around() {
 
 #[test]
 fn a_reminder_that_nothing_was_received_pays_no_bill() {
-    let due = "Your credit card XX1234 statement. Total amount due: Rs 8,400. Due date: 05/01/2027.";
-    let late = "We have not received your payment of Rs 8,400 towards your credit card ending 1234.";
-    let world = ruled(vec![mail(1, "Card statement", due), mail(2, "Reminder", late)]);
+    let due =
+        "Your credit card XX1234 statement. Total amount due: Rs 8,400. Due date: 05/01/2027.";
+    let late =
+        "We have not received your payment of Rs 8,400 towards your credit card ending 1234.";
+    let world = ruled(vec![
+        mail(1, "Card statement", due),
+        mail(2, "Reminder", late),
+    ]);
     // Read newest first, so the statement is the last.
     until(|| (record(&world, "t1")["state"] == "due").then_some(()));
     assert_ne!(record(&world, "t2")["state"], "paid");
@@ -134,10 +144,26 @@ fn a_reminder_that_nothing_was_received_pays_no_bill() {
 #[test]
 fn a_limit_a_minimum_and_an_offer_are_not_taken_for_the_amount() {
     let world = ruled(vec![
-        mail(1, "Alert", "Your card XX1234 with credit limit Rs 1,00,000 was used for Rs 500."),
-        mail(2, "Card statement", "Card XX5678. Minimum amount due: Rs 200. Due date: 05/01/2027."),
-        mail(3, "For you", "Rs 5,00,000 credited to your account XX1234 upto instantly. Apply now."),
-        mail(4, "For you", "Pre-approved: Rs 3,00,000 credited to your account XX1234 in minutes."),
+        mail(
+            1,
+            "Alert",
+            "Your card XX1234 with credit limit Rs 1,00,000 was used for Rs 500.",
+        ),
+        mail(
+            2,
+            "Card statement",
+            "Card XX5678. Minimum amount due: Rs 200. Due date: 05/01/2027.",
+        ),
+        mail(
+            3,
+            "For you",
+            "Rs 5,00,000 credited to your account XX1234 upto instantly. Apply now.",
+        ),
+        mail(
+            4,
+            "For you",
+            "Pre-approved: Rs 3,00,000 credited to your account XX1234 in minutes.",
+        ),
     ]);
     until(|| (record(&world, "t1")["how"] == "rule").then_some(()));
     let first = record(&world, "t1");
@@ -242,7 +268,10 @@ fn an_answer_about_a_conversation_carries_no_address() {
     }));
     world.act("say", json!({"id": "t1", "text": "What should I do?"}));
     until(|| (record(&world, "t1")["said"][1]["who"] == "talaria").then_some(()));
-    assert_eq!(record(&world, "t1")["said"][1]["text"], "Sign in at [link] to keep it.");
+    assert_eq!(
+        record(&world, "t1")["said"][1]["text"],
+        "Sign in at [link] to keep it."
+    );
 }
 
 /// Both taken back, the oldest first: it is as before either.
@@ -252,7 +281,11 @@ fn two_changes_undone_in_the_other_order_leave_things_as_they_were() {
     let done = world.act("done", json!({"ids": ["t1"]}));
     let dropped = world.act("drop", json!({"ids": ["t1"], "reason": "No."}));
     world.undo(&done).unwrap();
-    assert_eq!(record(&world, "t1")["dropped"], true, "the second still stands");
+    assert_eq!(
+        record(&world, "t1")["dropped"],
+        true,
+        "the second still stands"
+    );
     world.undo(&dropped).unwrap();
     let shown = record(&world, "t1");
     assert_eq!(shown["done"], false, "{shown}");
@@ -268,7 +301,11 @@ fn two_changes_undone_in_the_other_order_leave_things_as_they_were() {
     let first = to("reading");
     let second = to("social");
     world.undo(&first).unwrap();
-    assert_eq!(record(&world, "t1")["place"], "social", "the second still stands");
+    assert_eq!(
+        record(&world, "t1")["place"],
+        "social",
+        "the second still stands"
+    );
     world.undo(&second).unwrap();
     assert_eq!(record(&world, "t1")["place"], Value::Null);
 }

@@ -24,6 +24,7 @@ const SECTIONS: [&str; 8] = [
 
 #[test]
 #[ignore = "takes a release build to mean anything"]
+#[allow(clippy::too_many_lines)] // Filled, then timed.
 fn a_full_mailbox_is_read_in_under_a_tenth_of_a_second() {
     let messages = (0..HELD)
         .map(|n| {
@@ -125,7 +126,10 @@ fn a_full_mailbox_is_read_in_under_a_tenth_of_a_second() {
         println!("star a thing: {:?}", from.elapsed());
     }
     // Asked for by the user and not at every change: printed, not held to the same.
-    for (name, input) in [("sorting", Value::Null), ("search", json!({"text": "headline"}))] {
+    for (name, input) in [
+        ("sorting", Value::Null),
+        ("search", json!({"text": "headline"})),
+    ] {
         let from = Instant::now();
         world.query(name, input);
         println!("{name}: {:?}", from.elapsed());

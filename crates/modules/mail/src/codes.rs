@@ -211,8 +211,8 @@ fn long_number(chars: &[char], from: usize) -> Option<usize> {
     let free = first == "1800" || first == "1860";
     let (mut end, mut count) = (from, 0);
     while let Some(&c) = chars.get(end) {
-        let joins = (c == '-' || free && c == ' ')
-            && chars.get(end + 1).is_some_and(char::is_ascii_digit);
+        let joins =
+            (c == '-' || free && c == ' ') && chars.get(end + 1).is_some_and(char::is_ascii_digit);
         if c.is_ascii_digit() {
             count += 1;
         } else if !joins {
@@ -719,11 +719,8 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
         || !lines_that_tell.is_empty()
         || !cued.is_empty()
         || (runs_out && !alone.is_empty());
-    let link = subject_link(&subject).or_else(|| {
-        lines
-            .iter()
-            .find_map(|l| body_link(&subject, l, &whole))
-    });
+    let link = subject_link(&subject)
+        .or_else(|| lines.iter().find_map(|l| body_link(&subject, l, &whole)));
     if !code {
         return link.map(Held::Link);
     }
