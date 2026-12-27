@@ -4,8 +4,11 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import Icon from '../../lib/design/Icon.svelte';
   import type { BodyHost } from '../../lib/modules/types';
+  import { useApp } from '../../shell/store.svelte';
   import LineEditor from './LineEditor.svelte';
+  import Rich from './Rich.svelte';
   import type { ResumeBox, ResumeDrawing, ResumePage } from './types';
   import { pageTitle, plain } from './words';
 
@@ -24,6 +27,8 @@
           .sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0)),
   );
 
+  const app = useApp();
+  let paper = $state(0);
   let open = $state<string | null>(null);
   const line = $derived(open ? lines.get(open) : undefined);
   const box = $derived(boxes.find((b) => b.line === open));
@@ -40,8 +45,8 @@
   }
 </script>
 
-<div class="r-sheet" bind:this={root} tabindex="-1">
-  <div class="r-paper" style="aspect-ratio:{width} / {height}">
+<div class="r-sheet" bind:this={root} tabindex="-1" style="--paper-height:{paper}px">
+  <div class="r-paper" style="aspect-ratio:{width} / {height}" bind:clientHeight={paper}>
     <img {src} alt="{pageTitle(page)}, one page" draggable="false" />
     {#each boxes as b (b.line)}
       <button
@@ -56,9 +61,25 @@
       ></button>
     {/each}
   </div>
+  {#if app.mode === 'phone' && boxes.length}
+    <!-- The lines on a phone's page are too small for a finger, so they are listed too. -->
+    <details class="fold r-lines">
+      <summary>Edit a line</summary>
+      <ul class="r-spares" aria-label="Lines on the page">
+        {#each boxes as b (b.line)}
+          <li>
+            <button type="button" onclick={() => (open = b.line)}>
+              <span><Rich text={lines.get(b.line)!.text} /><small>{lines.get(b.line)!.under}</small></span>
+              <Icon name="chevron" />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {/if}
   {#if line && box}
     {#key line.id}
-      <div class="r-pop" style="top:{percent((box.y ?? 0) + (box.h ?? 0), height)}">
+      <div class="r-pop" style="top:calc(var(--paper-height) * {(((box.y ?? 0) + (box.h ?? 0)) / height).toFixed(4)})">
         <LineEditor {page} {line} {host} {close} />
       </div>
     {/key}

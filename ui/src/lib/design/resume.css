@@ -181,6 +181,8 @@ body:not(.is-phone) .modal:has(.r-telling) .mc {
   border-radius: 12px;
   padding: 8px 12px;
   overflow-wrap: anywhere;
+}
+.r-said > p:first-child {
   white-space: pre-wrap;
 }
 .r-came {
@@ -267,6 +269,7 @@ body.is-phone .r-tabs {
 body.is-phone .r-tabs button {
   flex: 1;
   min-height: 40px;
+  text-align: center;
 }
 body.is-phone .r-right {
   border: 0;
@@ -351,6 +354,7 @@ body.is-phone .r-box textarea.field {
   min-width: 0;
 }
 .r-tag {
+  align-self: center;
   flex: none;
   font-size: var(--fs2);
   font-weight: 650;
@@ -358,7 +362,6 @@ body.is-phone .r-box textarea.field {
   background: var(--tint);
   border-radius: 6px;
   padding: 1px 8px;
-  margin-top: 3px;
 }
 .r-tag.warn {
   color: var(--danger);
@@ -412,9 +415,6 @@ body.is-phone .r-box textarea.field {
     flex-direction: column;
     justify-content: center;
   }
-  .r-parts > div {
-    align-items: center;
-  }
 }
 .r-ask {
   display: flex;
@@ -436,8 +436,12 @@ body.is-phone .r-box textarea.field {
   flex: 1 1 180px;
   width: auto;
 }
+/* The field takes the row, and its buttons stand together under it. */
 body.is-phone .mc .r-answer .field {
-  flex: 1 1 180px;
+  flex: 1 1 100%;
+}
+body.is-phone .r-editor .actions > .grow {
+  display: none;
 }
 .r-reads {
   background: var(--soft);
@@ -633,6 +637,9 @@ body.is-phone .r-form .r-date .field.short {
   right: 0;
   z-index: 2;
   margin-top: 6px;
+}
+.r-lines {
+  margin-top: 8px;
 }
 .r-editor {
   background: var(--modal);

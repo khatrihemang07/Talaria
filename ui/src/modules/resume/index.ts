@@ -49,7 +49,10 @@ const entryRow = (e: ResumeEntryRow): Row => ({
   id: entryId(e.id),
   title: e.name,
   sub: joined(e.role, e.dates),
-  meta: [counted(e.highlights, 'highlight'), e.open ? `${e.open} to answer` : '']
+  meta: [
+    e.highlights ? counted(e.highlights, 'highlight') : 'No highlights',
+    e.open ? `${e.open} to answer` : '',
+  ]
     .filter(Boolean)
     .join('\n'),
   ...(e.fresh ? { extra: 'New' } : {}),

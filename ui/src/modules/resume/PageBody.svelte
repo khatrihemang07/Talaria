@@ -61,7 +61,7 @@
     if (!page || !say.trim()) return;
     if (await changing.run(acts.changeSay(page.id, say.trim()))) host.setDraft(sayKey, undefined);
   }
-  const ICON = { shown: 'check', stretched: 'reply', gap: 'alert' } as const;
+  const ICON = { shown: 'check', stretched: 'near', gap: 'alert' } as const;
 </script>
 
 {#snippet wants(list: NonNullable<typeof page>['wants'], label: string)}
@@ -70,7 +70,7 @@
     <ul class="r-wants" aria-label={label}>
       {#each list as want, i (i)}
         <li class={want.met}>
-          <Icon name={want.met === 'stretched' ? 'activity' : ICON[want.met]} />
+          <Icon name={ICON[want.met]} />
           <span class="grow">{want.text}</span>
           <span class="r-met">{MET[want.met]}</span>
         </li>

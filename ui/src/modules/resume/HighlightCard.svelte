@@ -9,6 +9,7 @@
   import { acts } from './adapter';
   import { changer } from './change.svelte';
   import HighlightForm, { type Part } from './HighlightForm.svelte';
+  import Rich from './Rich.svelte';
   import type { ResumeHighlight } from './types';
 
   let { highlight: h, host }: { highlight: ResumeHighlight; host: BodyHost } = $props();
@@ -145,7 +146,7 @@
     {/if}
 
     {#if h.readsAs}
-      <p class="r-reads"><span class="label">Reads as</span>{h.readsAs}</p>
+      <p class="r-reads"><span class="label">Reads as</span><Rich text={h.readsAs} /></p>
     {/if}
     {#if change.refused}<p class="err" role="alert">{change.refused}</p>{/if}
   {/if}
