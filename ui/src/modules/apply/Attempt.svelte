@@ -5,6 +5,7 @@
   import Answers from './Answers.svelte';
   import Doing from './Doing.svelte';
   import Shot from './Shot.svelte';
+  import Thumb from './Thumb.svelte';
   import type { ApplyAttempt } from './types';
   import { lasted, money, STATES, STOPS, when } from './words';
 
@@ -25,7 +26,7 @@
   /** Red only for what went wrong, not for what waits for the user. */
   const bad = $derived(!!attempt.stop && ['stuck', 'trouble', 'unclear'].includes(attempt.stop));
   const about = $derived(
-    [when(attempt.at), lasted(attempt.seconds), attempt.usd === null ? '' : `AI cost ${money(attempt.usd)}`]
+    [when(attempt.at, host.screen.now.date), lasted(attempt.seconds), attempt.usd === null ? '' : `AI cost ${money(attempt.usd)}`]
       .filter(Boolean)
       .join(' · '),
   );
@@ -38,7 +39,10 @@
     {#if attempt.pages.length}
       <div class="pages2" role="group" aria-label="Pages of attempt {attempt.number}">
         {#each attempt.pages as p (p.number)}
-          <button type="button" class="chip" aria-pressed={p.number === page?.number} onclick={() => (chosen = p.number)}>{p.title || p.site}</button>
+          <button type="button" class="pg" aria-pressed={p.number === page?.number} onclick={() => (chosen = p.number)}>
+            <Thumb {id} page={p} {host} />
+            <span>{p.title || p.site}</span>
+          </button>
         {/each}
       </div>
     {/if}

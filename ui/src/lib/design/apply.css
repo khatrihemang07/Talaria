@@ -271,6 +271,24 @@ body.is-phone .set.gap .field {
   flex: 1;
 }
 
+/* A gap between Back and the title of a job's page. */
+body:not(.is-phone) .head .backbtn.ofpage {
+  margin-left: calc(-1 * var(--edge) - 8px);
+  margin-right: -4px;
+}
+
+/* A quoted sentence backs what stands above it, so it is said quietly. */
+.facts2 q {
+  display: block;
+  font-weight: 450;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.watch blockquote {
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+
 /* ---------- the table's screen ---------- */
 
 /* The sticky headings reach the top, so the fade under the header would cut them. */
@@ -548,11 +566,21 @@ body.is-phone .set.gap .field {
   border-radius: 4px;
 }
 .td .jmain > *,
-.td .one {
+.td.c-added .one,
+.td:not(.c-line) > .one {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+}
+/* The most useful column gets a second line before it is cut. */
+.td.c-line .one {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 .td .jmain b {
   font-weight: 650;
@@ -601,6 +629,8 @@ body.is-phone .set.gap .field {
   color: var(--ok);
 }
 .rowact {
+  min-width: 8.5em;
+  text-align: center;
   min-height: 30px;
   padding: 0 12px;
   border-radius: 7px;
@@ -903,6 +933,9 @@ body.is-phone .set.gap .field {
   min-height: 44px;
   align-content: center;
 }
+.morefolds {
+  padding-left: 12px;
+}
 .folds .on {
   font-size: max(12px, calc(12px * var(--ts)));
   font-weight: 650;
@@ -946,7 +979,7 @@ body.is-phone .nowbar {
   border-radius: 0;
   box-shadow: 0 -1px 0 var(--line);
 }
-.modal.wide {
+body:not(.is-phone) .dialog.modal.wide {
   width: min(980px, calc(100vw - 32px));
 }
 body.is-phone .modal.appdialog {
@@ -1007,7 +1040,7 @@ body.is-phone .modal.appdialog {
   overflow-wrap: anywhere;
 }
 .livesteps {
-  max-height: 46vh;
+  max-height: 42vh;
   overflow: auto;
 }
 .ended {
@@ -1034,7 +1067,7 @@ body.is-phone .modal.appdialog {
     position: static;
   }
   .livesteps {
-    max-height: none;
+    max-height: 30vh;
   }
 }
 .doing {
@@ -1056,7 +1089,7 @@ body.is-phone .modal.appdialog {
   overflow-wrap: anywhere;
 }
 .doing li.words p {
-  font-style: italic;
+  color: var(--text2);
 }
 .doing li.now p {
   font-weight: 700;
@@ -1210,6 +1243,16 @@ body.is-phone .modal.appdialog {
   flex-direction: column;
   gap: 12px;
 }
+/* One box: the card says where the job stands itself. */
+.card2 > .standing,
+body.is-phone .card2 > .standing {
+  background: none;
+  border-radius: 0;
+  padding: 0;
+}
+.card2:has(> .standing.bad) {
+  background: var(--danger-bg);
+}
 .facts2 {
   background: var(--soft);
   border-radius: 16px;
@@ -1238,6 +1281,7 @@ body.is-phone .modal.appdialog {
 }
 .psec h3 {
   font-size: var(--fs);
+  margin-top: 8px;
 }
 .cofact {
   display: flex;
@@ -1366,9 +1410,46 @@ body.is-phone .modal.appdialog {
   color: var(--danger);
 }
 .pages2 {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
+}
+body.is-phone .pages2 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.pg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 550;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.pg[aria-pressed="true"] {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  font-weight: 700;
+}
+.thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 640 / 400;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line);
+  background: var(--soft);
+  color: var(--text2);
+  padding: 0;
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
 }
 .answers {
   display: flex;
@@ -1546,6 +1627,14 @@ body.is-phone .over > .facts2 {
 body.is-phone .ov-main > .psec {
   order: 2;
 }
+/* A module's own header button shares the title's line, so the header is no taller. */
+body.is-phone .head.tooled h1 {
+  flex: 1 1 0;
+  min-width: 0;
+}
+body.is-phone .head.tooled .tools {
+  min-width: 0;
+}
 body.is-phone .lpill b {
   max-width: 9em;
 }
@@ -1587,7 +1676,15 @@ body.is-phone .dcell {
   line-height: 1.3;
 }
 body.is-phone .searchbox {
-  flex: 1 1 8em;
+  flex: 1 1 0;
+}
+body.is-phone .toolbar {
+  gap: 8px;
+}
+.toolbar .sift {
+  min-width: 44px;
+  min-height: 44px;
+  background: var(--chip);
 }
 body.is-phone .jobpage {
   padding: 0;

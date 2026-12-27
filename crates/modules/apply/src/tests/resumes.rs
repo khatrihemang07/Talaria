@@ -598,3 +598,66 @@ fn a_stretched_skill_is_never_claimed_without_the_profile() {
     world.run();
     assert_eq!(world.stop_of(&next), "applied");
 }
+
+#[test]
+fn every_stretched_skill_an_answer_names_needs_the_profile() {
+    let world = World::ready().linked();
+    world.fact("Rust experience", "2 years");
+    *world.giver().stretched.lock().unwrap() = vec!["Rust".into(), "Scala".into()];
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let proposed = vec![
+            name(),
+            // Stated for both it names, or only Rust.
+            ask("Years of Rust?", Some("2"), ApplyBasis::Stated),
+            ask("Years of Rust and Scala?", Some("2"), ApplyBasis::Stated),
+        ];
+        desk.answer(form, proposed).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = world.tailor();
+    world.run();
+    let job = world.over(&id);
+    let open: Vec<&str> = job["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(open, ["Years of Rust and Scala?"]);
+}
+
+#[test]
+fn knowing_a_stretched_skill_is_claiming_it() {
+    let world = World::ready().linked();
+    *world.giver().stretched.lock().unwrap() = vec!["Rust".into()];
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let mut proposed = vec![name()];
+        for (n, said) in [
+            "I know Rust",
+            "Rust is well known to me",
+            "my knowledge of Rust is deep",
+            "I write with fluency in Rust",
+            "my expertise is Rust",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let essay = format!(
+                "I have spent a long while on services of many kinds and {said}, which is why the \
+                 work your team does appeals to me so much and why I want to join it."
+            );
+            let question = format!("Tell us about yourself {n}");
+            proposed.push(ask(&question, Some(&essay), ApplyBasis::Supported));
+        }
+        desk.answer(form, proposed).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = world.tailor();
+    world.run();
+    let job = world.over(&id);
+    assert_eq!(job["open"].as_array().unwrap().len(), 5, "{}", job["open"]);
+}

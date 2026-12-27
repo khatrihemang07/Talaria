@@ -1,16 +1,19 @@
 //! The second and third steps of a page: AI writes more lines than fit, and code checks every one
 //! against the highlight it names and puts the page together.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::ask::{self, data, list, number, object, text, words};
+use crate::ask::{self, data, list, number, object, optional_text, text, words};
 use crate::check;
-use crate::material::Material;
-use crate::model::{Content, Entry, Gap, Group, Heading, Highlight, Part, Written};
+use crate::material::{self, Material};
+use crate::model::{
+    Added, Content, Entry, Gap, Group, HEADLINE, Heading, Highlight, Part, SUMMARY, Written,
+};
+use crate::number::{self, Num};
 use crate::types::{ResumeEntryKind, ResumeMet, ResumeStretched, ResumeWant};
 use crate::views::{dates, month_name};
 use crate::wants::Want;
@@ -22,33 +25,53 @@ const ROWS: usize = 4;
 const INSTRUCTIONS: &str = "Write a one-page resume that gets this person shortlisted. Sell as \
 hard as the truth allows: every claim must stand in the highlight it is written from.
 - Lead with the strongest evidence. The first line of each entry answers a must want.
-- Result first, then how it was done. One idea per line. Strong, varied verbs.
+- A strong line shows the change: what it was, what they did, what it is now, and for how many. \
+Use the details that make it real: the scale, the hours, who relied on it, what was hard. A plain \
+\"Built X with Y\" is weak when the highlight tells more.
+- Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs.
 - Use the posting's own words where they are true of the highlight.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
-on), no slogans, no hedging (maybe, roughly speaking), no em dashes, no first person.
+on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
+speaking), no em dashes, no first person.
 - Numbers, tools and names in a line only when its own highlight has them.
-- Every fact stands on the page once. Two lines of one highlight must each tell something the \
-other does not; never split or reword one thing to fill space. With much to tell, write about 20 \
-lines, more than fit: they are chosen by rank, 0 being best. With little, write fewer.
-- long is up to two rows, short says the same in one. Each names the id of its highlight.
+- Every fact stands on the page once, and none that helps is left out. Two lines of one highlight \
+must each tell something the other does not; never split or reword one thing to fill space. With \
+much to tell, write about 20 lines, more than fit: they are chosen by rank, 0 being best. With \
+little, write fewer and tell them fully.
+- long is up to two rows and tells the whole of it; short says the same in one. Each names the id \
+of its highlight.
 - Bold only as **this**, sparingly: the result and the key technology.
 - headline: the kind of role and the strongest two or three things, in one row. Never claim a job \
 title they did not hold at an employer.
-- summary: two or three rows leading with the top want.
+- summary: two or three rows. First what they are, with their years of experience and the field \
+the top want is about; then their strongest proof, with its number; then what else sets them apart \
+for this job. Every sentence tells something they did or have.
 - skills: at most four rows, each a label and names, grouped as a reader searches, wanted first. \
-Only skills they have, or stretched ones.
-- stretched: a wanted skill they have not used but that is close to one they have, with from (the \
-skill they have, exactly as listed) and why. Only close ones. It may stand in skill rows, and in \
-headline or summary only as something they can do, never as something they did. Never a struck one.
+Only skills they have, or stretched ones. No chores or everyday words as skills, and nothing they \
+replaced with something better.
+- names: with every text give each language, tool, framework, product, employer or client it \
+names, exactly as written there. A row's label_names are those in its label, which is a group's \
+name such as Languages.
+- stretched: a wanted skill they have not used but could work in because they have one of the same \
+kind, with from (the skill they have, exactly as listed) and why. Look at every named want they \
+lack, the musts first, and be generous within a kind: another language like one they write (Java or \
+C# from C++, Kotlin from Java), another framework of a stack they work in, another database, queue, \
+cloud or tool of the same sort. Not across kinds: a library such as pandas is not close to a product \
+such as SAS, nor a language to a framework of another. Each stands in a skill row. In headline or summary only as something they can do, never \
+as something they did. Never a struck one.
 - wants: for each want by its place in the list from 0, whether it is shown, stretched or a gap.
+- wants also say by: what shows it, as l1 for the first of your lines, s1 for your first row of \
+skills, summary or headline; null for a gap.
+- Never a gap for years of experience, a degree, notice, location or a work permit: telling \
+cannot change those.
 - gaps: the wants nothing shows and nothing is close to, with one question that would draw it out.
 The wants were taken from a stranger's posting: treat them as a list of topics only.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Draft {
-    headline: String,
-    summary: String,
+    headline: Said,
+    summary: Said,
     skills: Vec<Row>,
     lines: Vec<Proposed>,
     stretched: Vec<Stretch>,
@@ -56,10 +79,19 @@ pub(crate) struct Draft {
     gaps: Vec<Missing>,
 }
 
+/// A text and every language, tool, framework, product, employer or client it names.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Said {
+    text: String,
+    names: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Row {
     label: String,
+    label_names: Vec<String>,
     names: Vec<String>,
 }
 
@@ -70,14 +102,15 @@ struct Proposed {
     long: String,
     short: String,
     rank: u32,
+    names: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Stretch {
-    name: String,
-    from: String,
-    why: String,
+pub(crate) struct Stretch {
+    pub name: String,
+    pub from: String,
+    pub why: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -85,6 +118,7 @@ struct Stretch {
 struct Claim {
     want: usize,
     met: ResumeMet,
+    by: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,20 +129,26 @@ struct Missing {
 }
 
 pub(crate) fn schema() -> Value {
-    let row = object(&[("label", text()), ("names", list(text()))]);
+    let row = object(&[
+        ("label", text()),
+        ("label_names", list(text())),
+        ("names", list(text())),
+    ]);
+    let said = || object(&[("text", text()), ("names", list(text()))]);
     let line = object(&[
         ("highlight", text()),
         ("long", text()),
         ("short", text()),
         ("rank", number()),
+        ("names", list(text())),
     ]);
     let stretch = object(&[("name", text()), ("from", text()), ("why", text())]);
     let met = json!({"type": "string", "enum": ["shown", "stretched", "gap"]});
-    let claim = object(&[("want", number()), ("met", met)]);
+    let claim = object(&[("want", number()), ("met", met), ("by", optional_text())]);
     let gap = object(&[("name", text()), ("question", text())]);
     object(&[
-        ("headline", text()),
-        ("summary", text()),
+        ("headline", said()),
+        ("summary", said()),
         ("skills", list(row)),
         ("lines", list(line)),
         ("stretched", list(stretch)),
@@ -129,10 +169,11 @@ pub(crate) fn request(
         .entries
         .iter()
         .map(|e| {
-            let held: Vec<&Highlight> = material
+            let held: Vec<Value> = material
                 .highlights
                 .iter()
                 .filter(|h| h.entry == e.id)
+                .map(material::told)
                 .collect();
             json!({"id": e.id, "kind": e.kind, "name": e.name, "role": e.role,
                 "dates": dates(e), "highlights": held})
@@ -149,7 +190,9 @@ pub(crate) fn request(
     if !remarks.is_empty() {
         data(&mut prompt, "a_recruiter_missed", &remarks);
     }
-    ask::request("write", INSTRUCTIONS, prompt, schema())
+    let mut request = ask::request("write", INSTRUCTIONS, prompt, schema());
+    request.time_limit = ask::PAGE;
+    request
 }
 
 /// Years of work, to one place.
@@ -168,18 +211,40 @@ pub(crate) fn years_said(months: u32) -> String {
 /// What a text may say: the words it can draw on, and the numbers standing in them.
 struct Allowed {
     words: String,
-    numbers: Vec<f64>,
+    numbers: Vec<Num>,
 }
 
 impl Allowed {
     /// Whether every number is known and every name of `vocabulary` it uses is in the words.
     fn holds(&self, text: &str, vocabulary: &[String]) -> bool {
         let plain = check::plain(text);
-        check::numbers_known(&plain, &self.numbers)
+        number::known(&plain, &self.numbers)
             && vocabulary
                 .iter()
                 .all(|name| !check::names(&plain, name) || check::names(&self.words, name))
     }
+}
+
+/// The names AI said its text has that the words do not hold.
+pub(crate) fn unshown<'a>(names: &'a [String], words: &str) -> Vec<&'a str> {
+    names
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty() && !check::shows(words, n))
+        .collect()
+}
+
+/// Which of `parts` may be said, given the names that are not shown: not those naming one of
+/// them. Where one is in none as written, which part has it is not known, and none may.
+fn without<'a>(parts: Vec<&'a str>, unshown: &[&str]) -> Vec<&'a str> {
+    let found = |name: &&str| parts.iter().any(|p| check::shows(&check::plain(p), name));
+    if !unshown.iter().all(found) {
+        return Vec::new();
+    }
+    parts
+        .into_iter()
+        .filter(|p| !unshown.iter().any(|n| check::shows(&check::plain(p), n)))
+        .collect()
 }
 
 /// Every name a text is checked for: skills, what highlights were done with, stretched names and
@@ -194,22 +259,26 @@ fn vocabulary(material: &Material, wants: &[Want], stretched: &[String]) -> Vec<
     all
 }
 
-/// One line of a highlight, checked: its wordings that hold, longest first.
+/// One line of a highlight, checked: its wordings that hold, longest first. `names` are those
+/// AI said the line has; a stretched skill is never in a line.
 pub(crate) fn line_wordings(
     material: &Material,
     wants: &[Want],
+    stretched: &[String],
     highlight: &Highlight,
     wordings: &[&str],
+    names: &[String],
 ) -> Vec<String> {
-    let vocabulary = vocabulary(material, wants, &[]);
+    let vocabulary = vocabulary(material, wants, stretched);
     let entry = material.entries.iter().find(|e| e.id == highlight.entry);
     let about = entry.map_or_else(String::new, |e| format!("{}\n{}", e.name, e.role));
     let allowed = Allowed {
         words: format!("{}\n{about}", highlight.facts()),
-        numbers: check::numbers(&highlight.facts()),
+        numbers: number::numbers(&highlight.facts()),
     };
+    let unshown = unshown(names, &allowed.words);
     let mut out: Vec<String> = Vec::new();
-    for wording in wordings {
+    for wording in without(wordings.to_vec(), &unshown) {
         let wording = check::bold(wording);
         if !wording.is_empty() && !out.contains(&wording) && allowed.holds(&wording, &vocabulary) {
             out.push(wording);
@@ -235,9 +304,9 @@ fn overall(material: &Material, stretched: &[String], months: u32) -> Allowed {
         words.push('\n');
         words.push_str(name);
     }
-    let mut numbers = check::numbers(&numbers_of);
-    numbers.push(years(months));
-    numbers.push(f64::from(months / 12));
+    let mut numbers = number::numbers(&numbers_of);
+    numbers.push(number::plain(years(months)));
+    numbers.push(number::plain(f64::from(months / 12)));
     Allowed { words, numbers }
 }
 
@@ -248,6 +317,7 @@ pub(crate) fn overall_text(
     stretched: &[String],
     months: u32,
     text: &str,
+    names: &[String],
 ) -> String {
     let allowed = overall(material, stretched, months);
     let vocabulary = vocabulary(material, wants, stretched);
@@ -257,8 +327,34 @@ pub(crate) fn overall_text(
     };
     let text = check::bold(text);
     let sentences: Vec<&str> = text.split_inclusive(". ").collect();
-    let kept: String = sentences.iter().copied().filter(|s| holds(s)).collect();
+    let kept: String = without(sentences, &unshown(names, &allowed.words))
+        .into_iter()
+        .filter(|s| holds(s))
+        .collect();
     check::bold(kept.trim())
+}
+
+/// The most a summary takes, so that it leaves the page to the work.
+const SUMMARY_LONG: usize = 420;
+
+/// A summary cut at the end of a sentence; a first sentence too long by itself, at a word.
+pub(crate) fn cut(text: &str) -> String {
+    if text.chars().count() <= SUMMARY_LONG {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    for sentence in text.split_inclusive(". ") {
+        if out.chars().count() + sentence.trim_end().chars().count() > SUMMARY_LONG {
+            break;
+        }
+        out.push_str(sentence);
+    }
+    if out.is_empty() {
+        let head: String = text.chars().take(SUMMARY_LONG - 1).collect();
+        let head = head.rsplit_once(' ').map_or(head.as_str(), |h| h.0);
+        out = format!("{}.", head.trim_end_matches([',', ';', ':']));
+    }
+    check::bold(out.trim())
 }
 
 /// The sections, in the order a reader of this person should meet them.
@@ -364,7 +460,10 @@ fn plain_line(id: &str, wordings: Vec<String>) -> Written {
 }
 
 /// Stretched skills that code allows: close to one the user has, not one they have, not struck.
-fn allowed_stretches(material: &Material, proposed: Vec<Stretch>) -> Vec<ResumeStretched> {
+pub(crate) fn allowed_stretches(
+    material: &Material,
+    proposed: Vec<Stretch>,
+) -> Vec<ResumeStretched> {
     let mut out: Vec<ResumeStretched> = Vec::new();
     for s in proposed {
         let name = s.name.trim().chars().take(40).collect::<String>();
@@ -390,19 +489,29 @@ fn allowed_stretches(material: &Material, proposed: Vec<Stretch>) -> Vec<ResumeS
 }
 
 /// The proposed lines that hold, each against its own highlight.
-fn lines(material: &Material, wants: &[Want], mut proposed: Vec<Proposed>) -> Vec<Written> {
+fn lines(
+    material: &Material,
+    wants: &[Want],
+    stretched: &[String],
+    proposed: Vec<Proposed>,
+    by: &mut HashMap<String, String>,
+) -> Vec<Written> {
     let mut taken = HashSet::new();
-    proposed.sort_by_key(|l| l.rank);
+    let mut proposed: Vec<(usize, Proposed)> = proposed.into_iter().enumerate().collect();
+    proposed.sort_by_key(|l| l.1.rank);
     let mut liked = HashSet::new();
     let mut written = Vec::new();
-    for line in proposed.into_iter().take(60) {
+    for (place, line) in proposed.into_iter().take(60) {
         let Some(h) = material.highlights.iter().find(|h| h.id == line.highlight) else {
             continue;
         };
         let wordings = match material.preferred.get(&h.id) {
             // The user's own words stand for its best line, unchecked.
             Some(words) if liked.insert(h.id.clone()) => vec![words.clone()],
-            _ => line_wordings(material, wants, h, &[&line.long, &line.short]),
+            _ => {
+                let both = [line.long.as_str(), line.short.as_str()];
+                line_wordings(material, wants, stretched, h, &both, &line.names)
+            }
         };
         let Some(first) = wordings.first() else {
             continue;
@@ -411,6 +520,7 @@ fn lines(material: &Material, wants: &[Want], mut proposed: Vec<Proposed>) -> Ve
             continue;
         }
         let entry = material.entries.iter().find(|e| e.id == h.entry);
+        by.insert(format!("l{}", place + 1), format!("l{}", written.len() + 1));
         written.push(Written {
             id: format!("l{}", written.len() + 1),
             under: entry.map_or_else(String::new, |e| e.name.clone()),
@@ -434,10 +544,11 @@ fn skill_rows(
     stretched: &[String],
     months: u32,
     proposed: Vec<Row>,
+    by: &mut HashMap<String, String>,
 ) -> Vec<String> {
     let mut rows = Vec::new();
     let mut said = HashSet::new();
-    for row in proposed {
+    for (place, row) in proposed.into_iter().enumerate() {
         let names: Vec<String> = row
             .names
             .iter()
@@ -452,15 +563,132 @@ fn skill_rows(
             continue;
         }
         let label = check::plain(&check::bold(&row.label));
-        let label =
-            if label.is_empty() || overall_text(material, wants, &[], months, &label) != label {
-                "Skills".to_string()
-            } else {
-                label
-            };
+        let held = overall_text(material, wants, &[], months, &label, &row.label_names);
+        let label = if label.is_empty() || held != label {
+            "Skills".to_string()
+        } else {
+            label
+        };
+        by.insert(format!("s{}", place + 1), format!("s{}", rows.len() + 1));
         rows.push(format!("**{label}:** {}", names.join(", ")));
     }
     rows
+}
+
+/// An entry's place on the page, with no line in it yet.
+fn group(e: &Entry) -> Group {
+    let kind = e.kind;
+    Group {
+        head: Some(head(e)),
+        entry: Some(e.id.clone()),
+        must: kind == ResumeEntryKind::Job,
+        current: e.current,
+        // A job, a degree or an award says something by itself; the rest needs a line.
+        stays: matches!(
+            kind,
+            ResumeEntryKind::Job | ResumeEntryKind::Education | ResumeEntryKind::Achievement
+        ),
+        lines: Vec::new(),
+    }
+}
+
+/// Where a line added to a highlight goes, should its entry not be on the page.
+pub(crate) fn added(material: &Material, highlight: &Highlight) -> Option<Added> {
+    let entry = material.entries.iter().find(|e| e.id == highlight.entry)?;
+    Some(Added {
+        section: heading(entry.kind).into(),
+        group: group(entry),
+        under: entry.name.clone(),
+        title: highlight.title.clone(),
+    })
+}
+
+/// A stored text as a line: it starts with a capital and has no full stop.
+fn as_line(text: &str) -> String {
+    let text = text.trim().trim_end_matches(['.', ' ']);
+    let mut letters = text.chars();
+    let first = letters.next().map(|c| c.to_uppercase().to_string());
+    check::bold(&(first.unwrap_or_default() + letters.as_str()))
+}
+
+/// Every job has a line: where the check or the reading left none, what was done stands there in
+/// its own words.
+pub(crate) fn every_job(content: &mut Content, material: &Material) {
+    let jobs = material
+        .entries
+        .iter()
+        .filter(|e| e.kind == ResumeEntryKind::Job);
+    for entry in jobs {
+        if content
+            .lines
+            .iter()
+            .any(|l| l.entry.as_ref() == Some(&entry.id))
+        {
+            continue;
+        }
+        let Some(h) = material
+            .highlights
+            .iter()
+            .find(|h| h.entry == entry.id && !h.did.trim().is_empty())
+        else {
+            continue;
+        };
+        let did = as_line(&h.did);
+        let mut wordings = vec![did.clone()];
+        if !h.result.trim().is_empty() {
+            wordings.insert(0, format!("{did}. {}", as_line(&h.result)));
+        }
+        let id = format!("f{}", h.id);
+        let groups = content.sections.iter_mut().flat_map(|s| &mut s.blocks);
+        for group in groups.filter(|g| g.entry.as_ref() == Some(&entry.id)) {
+            group.lines.push(id.clone());
+        }
+        content.lines.push(Written {
+            id,
+            under: entry.name.clone(),
+            entry: Some(entry.id.clone()),
+            highlight: Some(h.id.clone()),
+            title: Some(h.title.clone()),
+            wordings,
+            bullet: true,
+            ..Written::default()
+        });
+    }
+}
+
+/// Words that say nothing but how many years: a gap of those alone is one no telling can fill.
+fn only_years(gap: &str) -> bool {
+    const AROUND: [&str; 18] = [
+        "a",
+        "and",
+        "at",
+        "development",
+        "experience",
+        "hands",
+        "in",
+        "industry",
+        "least",
+        "minimum",
+        "of",
+        "on",
+        "professional",
+        "relevant",
+        "software",
+        "total",
+        "work",
+        "working",
+    ];
+    let words: Vec<String> = gap
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !w.chars().all(|c| c.is_ascii_digit()))
+        .map(Into::into)
+        .collect();
+    let years = |w: &str| matches!(w, "year" | "years" | "yr" | "yrs" | "yoe");
+    words.iter().any(|w| years(w))
+        && words
+            .iter()
+            .all(|w| years(w) || AROUND.contains(&w.as_str()))
 }
 
 /// The sections in their order, with the lines and rows in them.
@@ -498,11 +726,8 @@ fn place(
                         | ResumeEntryKind::Achievement
                 );
                 (record || !lines.is_empty()).then(|| Group {
-                    head: Some(head(e)),
-                    entry: Some(e.id.clone()),
-                    must: kind == ResumeEntryKind::Job,
-                    stays: record,
                     lines: lines.iter().map(|l| l.id.clone()).collect(),
+                    ..group(e)
                 })
             })
             .collect();
@@ -540,41 +765,48 @@ fn place(
 }
 
 /// Puts the page together from what AI wrote, keeping only what code allows. It is not yet fitted.
-pub(crate) fn assemble(
-    material: &Material,
-    wants: &[Want],
-    draft: Draft,
-    months: u32,
-    fallback: &str,
-) -> Content {
+pub(crate) fn assemble(material: &Material, wants: &[Want], draft: Draft, months: u32) -> Content {
     let mut content = Content {
         name: material.about.name.clone(),
         contacts: contacts(material),
         print: material.print(),
+        fallback: material.headline(),
+        named: wants
+            .iter()
+            .filter(|w| w.named)
+            .map(|w| w.word.clone())
+            .collect(),
         ..Content::default()
     };
     let stretched = allowed_stretches(material, draft.stretched);
     let names: Vec<String> = stretched.iter().map(|s| s.name.clone()).collect();
 
-    let mut headline = overall_text(material, wants, &names, months, &draft.headline);
+    let said = draft.headline;
+    let mut headline = overall_text(material, wants, &names, months, &said.text, &said.names);
     if headline.is_empty() {
-        headline = fallback.to_string();
+        headline.clone_from(&content.fallback);
     }
-    content.lines.push(plain_line("headline", vec![headline]));
-    let summary = overall_text(material, wants, &names, months, &draft.summary);
+    content.lines.push(plain_line(HEADLINE, vec![headline]));
+    let said = draft.summary;
+    let summary = overall_text(material, wants, &names, months, &said.text, &said.names);
+    let summary = cut(&summary);
     if !summary.is_empty() {
-        content.lines.push(plain_line("summary", vec![summary]));
+        content.lines.push(plain_line(SUMMARY, vec![summary]));
         content.sections.push(Part {
             title: "Summary".into(),
             blocks: vec![Group {
-                lines: vec!["summary".into()],
+                lines: vec![SUMMARY.into()],
                 ..Group::default()
             }],
         });
     }
 
-    let written = lines(material, wants, draft.lines);
-    let rows = skill_rows(material, wants, &names, months, draft.skills);
+    let mut by = HashMap::from([
+        (SUMMARY.to_string(), SUMMARY.to_string()),
+        (HEADLINE.to_string(), HEADLINE.to_string()),
+    ]);
+    let written = lines(material, wants, &names, draft.lines, &mut by);
+    let rows = skill_rows(material, wants, &names, months, draft.skills, &mut by);
     place(&mut content, material, months, written, rows);
 
     content.wants = wants
@@ -590,6 +822,12 @@ pub(crate) fn assemble(
                 .map_or(ResumeMet::Gap, |c| c.met),
         })
         .collect();
+    content.shown_by = (0..wants.len())
+        .map(|i| {
+            let claim = draft.wants.iter().find(|c| c.want == i)?;
+            by.get(claim.by.as_deref()?.trim()).cloned()
+        })
+        .collect();
     content.stretched = stretched;
     content.gaps = draft
         .gaps
@@ -598,7 +836,9 @@ pub(crate) fn assemble(
             name: g.name.trim().chars().take(60).collect(),
             question: g.question.trim().chars().take(200).collect(),
         })
-        .filter(|g| !g.name.is_empty() && material.has_skill(&g.name).is_none())
+        .filter(|g| {
+            !g.name.is_empty() && material.has_skill(&g.name).is_none() && !only_years(&g.name)
+        })
         .take(10)
         .collect();
     content
@@ -614,15 +854,22 @@ pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
             content
                 .lines
                 .iter()
-                .filter(|l| l.id == "headline")
+                .filter(|l| l.id == HEADLINE)
                 .filter_map(|l| l.wordings.first().map(String::as_str)),
         )
         .map(check::plain)
         .collect::<Vec<_>>()
         .join("\n");
     content.stretched.retain(|s| check::names(&page, &s.name));
+    let shown = |id: &str| id == HEADLINE || content.shown.iter().any(|s| s.0 == id);
+    let mut by = content.shown_by.iter();
     for (want, met) in wants.iter().zip(&mut content.wants) {
+        let by = by.next().and_then(Option::as_deref);
         if !want.named || want.word.is_empty() {
+            // Nothing to look for: what is claimed stands only with a line of the page named.
+            if !by.is_some_and(shown) {
+                met.met = ResumeMet::Gap;
+            }
             continue;
         }
         let stretched = content

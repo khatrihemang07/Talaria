@@ -8,9 +8,14 @@
   import type { ResumeTelling } from './types';
   import { when } from './words';
 
-  let { tellings, next, host }: { tellings: ResumeTelling[]; next: string | null; host: BodyHost } =
-    $props();
-  const change = changer(useApp());
+  let {
+    tellings,
+    next,
+    visible,
+    host,
+  }: { tellings: ResumeTelling[]; next: string | null; visible: boolean; host: BodyHost } = $props();
+  const app = useApp();
+  const change = changer(app);
 
   let older = $state<ResumeTelling[]>([]);
   let cursor = $state<string | null | undefined>(undefined);
@@ -28,11 +33,21 @@
   }
 
   let log = $state<HTMLElement>();
-  // The newest is beside the box, so that is where it starts and stays.
+  /** The newest is beside the box, so that is where it starts and stays. */
+  function reveal() {
+    if (!log) return;
+    if (app.mode !== 'phone') return void (log.scrollTop = log.scrollHeight);
+    // A phone's sheet scrolls as a whole, with the box standing over its end.
+    const last = [...log.querySelectorAll<HTMLElement>('.r-turn')].at(-1);
+    if (!last) return;
+    const box = log.parentElement?.querySelector<HTMLElement>('.r-compose');
+    last.style.scrollMarginBottom = `${(box?.offsetHeight ?? 0) + 12}px`;
+    last.scrollIntoView({ block: 'end' });
+  }
   const newest = $derived(`${tellings.at(-1)?.id}:${tellings.at(-1)?.state}`);
   $effect(() => {
     void newest;
-    untrack(() => void tick().then(() => log && (log.scrollTop = log.scrollHeight)));
+    if (visible) untrack(() => void tick().then(reveal));
   });
 </script>
 
@@ -52,10 +67,11 @@
         {:else}
           <p class={t.state === 'failed' ? 'err' : 'sub'}>
             {t.state === 'undone' ? 'Taken back.' : t.answer}
-            <span class="r-time">{when(t.at)}</span>
+            <span class="r-time">{when(t.at, app.now.date)}</span>
           </p>
           {#if t.state === 'failed'}
             <button type="button" class="btn plain" disabled={change.off} onclick={() => change.run(acts.tellingAgain(t.id))}>Try again</button>
+            <button type="button" class="btn plain" aria-label="Remove what was not taken in" disabled={change.off} onclick={() => change.run(acts.tellingUndo(t.id))}>Remove</button>
           {:else if t.undoable && t.state === 'done'}
             <button type="button" class="btn plain" aria-label="Undo: {t.answer}" disabled={change.off} onclick={() => change.run(acts.tellingUndo(t.id))}>Undo</button>
           {/if}

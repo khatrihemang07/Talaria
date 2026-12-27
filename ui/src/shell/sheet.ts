@@ -18,7 +18,13 @@ const held = new WeakMap<HTMLElement, { offset: number; speed: number }>();
 export const heldAt = (sheet: HTMLElement) => held.get(sheet) ?? { offset: 0, speed: 0 };
 
 export function sheet(node: HTMLElement, options: Options) {
-  let start: { x: number; y: number; atTop: boolean; typing: boolean } | null = null;
+  let start: {
+    x: number;
+    y: number;
+    atTop: boolean;
+    typing: boolean;
+    panning: boolean;
+  } | null = null;
   let doing: Claim | null = null;
   let distance = 0;
   let trail: Point[] = [];
@@ -50,6 +56,8 @@ export function sheet(node: HTMLElement, options: Options) {
       y: touch.clientY,
       atTop: !scroller || !node.contains(scroller) || scroller.scrollTop <= 0,
       typing: target === document.activeElement && target.matches('input, textarea'),
+      // What scrolls sideways takes a sideways finger before the pages do.
+      panning: !!target.closest('[data-pan]'),
     };
     doing = null;
     distance = 0;
@@ -66,7 +74,7 @@ export function sheet(node: HTMLElement, options: Options) {
         dy: touch.clientY - start.y,
         atTop: start.atTop,
         typing: start.typing,
-        paged: !!options.pager,
+        paged: !!options.pager && !start.panning,
       });
       if (!doing || doing === 'leave') return;
       // From here, so that nothing jumps by what it took to tell.

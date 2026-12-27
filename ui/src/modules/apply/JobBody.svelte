@@ -1,6 +1,7 @@
 <!-- A job's window: where it stands and what it needs, the key facts, and the message box. -->
 <script lang="ts">
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
+  import { openLink } from '../../lib/client/open-link';
   import { acts } from './adapter';
   import KeyFacts from './KeyFacts.svelte';
   import Messages from './Messages.svelte';
@@ -51,6 +52,7 @@
   {/if}
 
   <div class="actions more-actions">
+    {#if over}<button type="button" class="btn plain" onclick={() => openLink(job.link)}>Open the posting</button>{/if}
     <button type="button" class="btn plain" onclick={copy}>Copy link</button>
     {#if !over && row.state !== 'running' && !['review', 'trouble'].includes(row.stop ?? '')}
       <button type="button" class="btn plain" disabled={host.off} onclick={() => host.run({ label: 'Not applying', act: () => acts.notApplying(row.id) })}>Not applying</button>

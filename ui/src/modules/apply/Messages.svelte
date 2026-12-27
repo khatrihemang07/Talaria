@@ -43,7 +43,7 @@
   {#if shown.length}
     <ol class="chat">
       {#each shown as m, i (i)}
-        <li class:you={m.you}><span class="who">{m.you ? 'You' : 'Talaria'} · {when(m.at)}</span><p class="sel">{m.text}</p></li>
+        <li class:you={m.you}><span class="who">{m.you ? 'You' : 'Talaria'} · {when(m.at, host.screen.now.date)}</span><p class="sel">{m.text}</p></li>
       {/each}
     </ol>
   {/if}

@@ -17,7 +17,7 @@
   const list = $derived(data.list!);
   const columns = $derived(shownColumns(host.draft(COLUMNS_KEY)));
   /** The last column holds a row's one button, and in the heading, Columns. */
-  const ACT = 112;
+  const ACT = 164;
   const template = $derived(`${columns.map((c) => c.width).join(' ')} ${em(ACT)}`);
   const least = $derived(columns.reduce((n, c) => n + c.least, ACT));
   const picked = $derived(listed(host.draft(PICKED_KEY)));
@@ -32,7 +32,8 @@
   const needs = $derived(list.rows.filter((r) => r.stage === 'needs_you').map((r) => r.id));
 
   /** Arrows and dragging only while a group shows its own whole order. */
-  const ordered = $derived(view.group === 'stage' && !view.sort && !filtered(view));
+  // A chosen stage or day hides none of it: only what changes a group's own order or members.
+  const ordered = $derived(view.group === 'stage' && !view.sort && !view.search && !view.filters.length);
   const peersOf = (row: ApplyRow) =>
     list.rows.filter((r) => r.stage === row.stage && movable(r));
 

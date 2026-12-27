@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use talaria_core::AppError;
 
@@ -20,6 +21,16 @@ pub(crate) struct Material {
     pub skills: Vec<String>,
     pub struck: Vec<String>,
     pub preferred: HashMap<String, String>,
+}
+
+/// What a highlight tells a writer: its facts and nothing that is not yet so.
+pub(crate) fn told(h: &Highlight) -> Value {
+    let mut told = json!({"id": h.id, "title": h.title, "before": h.before, "did": h.did,
+        "with": h.with, "result": h.result, "details": h.details});
+    if let Some(estimate) = h.estimate.as_ref().filter(|e| e.accepted) {
+        told["estimate"] = estimate.text.as_str().into();
+    }
+    told
 }
 
 /// Where an entry goes among those of its sort: what goes on first, then the newest.
@@ -62,6 +73,22 @@ impl Material {
             .iter()
             .map(String::as_str)
             .find(|s| check::norm(s) == wanted)
+    }
+
+    /// The headline where a written one may not stand: what they call themselves, or their
+    /// latest role. Never a posting's title.
+    pub fn headline(&self) -> String {
+        let role = |job: bool| {
+            self.entries
+                .iter()
+                .find(|e| (!job || e.kind == ResumeEntryKind::Job) && !e.role.is_empty())
+                .map(|e| e.role.clone())
+        };
+        Some(self.about.title.clone())
+            .filter(|t| !t.is_empty())
+            .or_else(|| role(true))
+            .or_else(|| role(false))
+            .unwrap_or_default()
     }
 
     pub fn is_struck(&self, name: &str) -> bool {

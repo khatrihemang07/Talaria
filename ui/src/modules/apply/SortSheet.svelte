@@ -15,12 +15,23 @@
   const sort = $derived(view.sort ? `${view.sort.by}:${view.sort.down ? 1 : 0}` : '');
   /** Each filter is read only once unfolded. */
   let open = $state<Record<string, boolean>>({});
+  let more = $state(false);
+  const SHOWN: ApplyColumn[] = ['job', 'state', 'added', 'updated'];
+  const FIRST = COLUMNS.filter((c) => SHOWN.includes(c.id));
+  const rest = COLUMNS.filter((c) => !SHOWN.includes(c.id));
 
   function sorted(value: string) {
     const [by, down] = value.split(':');
     host.setView({ sort: by ? { by: by as ApplyColumn, down: down === '1' } : null });
   }
 </script>
+
+{#snippet fold(c: (typeof COLUMNS)[number])}
+  <details ontoggle={(e) => (open = { ...open, [c.id]: e.currentTarget.open })}>
+    <summary><span>{c.id === 'job' ? 'Company' : c.label}</span>{#if isFiltered(view.filters, c.id)}<span class="on">On</span>{/if}</summary>
+    {#if open[c.id]}<ColumnFilter {host} column={c.id} />{/if}
+  </details>
+{/snippet}
 
 <header class="mh">
   <b>Sort and filter</b><span class="pos"></span>
@@ -39,13 +50,11 @@
       </select>
     </label>
     <div class="folds">
-      {#each COLUMNS as c (c.id)}
-        {@const on = isFiltered(view.filters, c.id)}
-        <details ontoggle={(e) => (open = { ...open, [c.id]: e.currentTarget.open })}>
-          <summary><span>{c.label}</span>{#if on}<span class="on">On</span>{/if}</summary>
-          {#if open[c.id]}<ColumnFilter {host} column={c.id} />{/if}
-        </details>
-      {/each}
+      {#each FIRST as c (c.id)}{@render fold(c)}{/each}
+      <details bind:open={more}>
+        <summary><span>More filters</span>{#if rest.some((c) => isFiltered(view.filters, c.id))}<span class="on">On</span>{/if}</summary>
+        {#if more}<div class="morefolds">{#each rest as c (c.id)}{@render fold(c)}{/each}</div>{/if}
+      </details>
     </div>
   </div>
 </div>

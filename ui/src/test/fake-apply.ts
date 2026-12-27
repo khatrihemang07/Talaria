@@ -70,6 +70,7 @@ export const applyRow = (partial: RowParts): ApplyRow => {
     group: '',
     line: 'Waiting its turn',
     number: '482',
+    tail: '482',
     added: '2026-12-26T09:00',
     at: '2026-12-26T09:42',
     applied: null,
@@ -676,6 +677,7 @@ export function fakeApply(options: FakeApply = {}) {
     const monday = addDays(week, -((new Date(`${week}T00:00:00Z`).getUTCDay() + 6) % 7));
     const running = all.find((r) => r.state === 'running');
     return {
+      today: TODAY,
       stages: {
         ready: count('ready'),
         queued: count('queued'),

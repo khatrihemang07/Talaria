@@ -149,7 +149,7 @@
 {/snippet}
 
 {#snippet pageBack()}
-  <button type="button" class="ibtn backbtn" aria-label="Back to {app.nameOf(app.screen)}" data-f="back" onclick={() => app.leavePage()}>
+  <button type="button" class="ibtn backbtn ofpage" aria-label="Back to {app.nameOf(app.screen)}" data-f="back" onclick={() => app.leavePage()}>
     <Icon name="back" />
   </button>
 {/snippet}
@@ -175,7 +175,7 @@
   <Landscape {width} {height} {low} {high} {from} {phone} avoid={covered} />
   <div class="gutter">
   <div class="bin">
-    <header class="head">
+    <header class="head" class:tooled={!!Tools}>
       {#if activity && !phone}
         {@render backButton()}
       {:else if page && !phone}

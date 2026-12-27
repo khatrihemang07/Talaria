@@ -1,17 +1,18 @@
 <!-- A resume: the page large, and beside it what can be done and what was made of the job. -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import { grow } from '../../shell/grow';
-  import { acts, type PageRead, readFile, saveKey } from './adapter';
+  import { acts, OPEN, type PageRead, readFile, saveKey } from './adapter';
+  import { inSight } from './inline';
   import { changer } from './change.svelte';
   import Drawing from './Drawing.svelte';
   import Rich from './Rich.svelte';
   import { savePdf } from './save';
   import State from './State.svelte';
-  import { MET } from './words';
+  import { MET, names, plain } from './words';
 
   let { read, host }: { read: ItemRead<PageRead>; host: BodyHost } = $props();
   const app = useApp();
@@ -56,6 +57,22 @@
     });
   });
 
+  const words = $derived(
+    plain(page?.sections.flatMap((s) => s.lines.map((l) => l.text)).join('\n') ?? ''),
+  );
+  const struck = (skill: string) =>
+    names(words, skill)
+      ? `${skill} will be gone when the page is made again or sent.`
+      : 'Struck. Left out from now on.';
+
+  // Made again from far down, its progress would be out of sight.
+  let root = $state<HTMLElement>();
+  const making = $derived(page?.state === 'making');
+  $effect(() => {
+    if (making) void tick().then(() => root?.scrollIntoView({ block: 'start' }));
+  });
+  onDestroy(() => host.setDraft(OPEN, undefined));
+
   async function tell(event?: SubmitEvent) {
     event?.preventDefault();
     if (!page || !say.trim()) return;
@@ -82,7 +99,7 @@
 {#if !got || !page}
   <State {read} gone="That resume is no longer here." />
 {:else}
-  <div class="r-page">
+  <div class="r-page" bind:this={root}>
     <div class="r-main">
       {#if page.state === 'making'}
         <div class="r-making" role="status">
@@ -124,6 +141,7 @@
             <p class="err" role="alert">{change.failed}</p>
             <div class="actions"><button type="button" class="btn" disabled={changing.off} onclick={() => changing.run(acts.changeDrop(page.id))}>Drop it</button></div>
           {:else}
+            {#if change.note}<p class="sub" role="status">{change.note}</p>{/if}
             {#each change.lines as line, i (i)}
               <div class="r-diff">
                 {#if line.was}<p class="was"><span class="label">{line.now ? 'Now' : 'Taken out'}</span><del><Rich text={line.was} /></del></p>{/if}
@@ -138,7 +156,7 @@
           {#if changing.refused}<p class="err" role="alert">{changing.refused}</p>{/if}
         </section>
       {:else if page.state === 'ready'}
-        <form class="r-say" onsubmit={tell}>
+        <form class="r-say r-inline" onsubmit={tell} {@attach inSight}>
           <label class="label" for="resume-say">Say what to change</label>
           <textarea class="field" id="resume-say" rows="2" placeholder="Shorter summary, or lead with the payments work" value={say} use:grow={say} oninput={(e) => host.setDraft(sayKey, e.currentTarget.value || undefined)} onkeydown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void tell(); } }}></textarea>
           <div class="actions">
@@ -168,7 +186,7 @@
             <div class="set">
               <div class="l">
                 <b class:struck={skill.struck}>{skill.name}</b>
-                <small>{skill.struck ? 'Struck. Left out from now on.' : skill.why}</small>
+                <small>{skill.struck ? struck(skill.name) : skill.why}</small>
               </div>
               <button type="button" class="btn plain" aria-label="{skill.struck ? 'Allow' : 'Strike'} {skill.name}" disabled={striking.off} onclick={() => striking.run(acts.skillStrike(skill.name, !skill.struck))}>{skill.struck ? 'Allow' : 'Strike'}</button>
             </div>

@@ -212,7 +212,7 @@ const ABOUT_DONE: &str = "experience experienced year years month months used us
 
 /// Words that say, in the first person, that something was done: what an essay is held to.
 const SAID_DONE: &str = "experience experienced year years used worked built shipped wrote \
-    developed proficient expert skilled fluent";
+    developed proficient expert skilled fluent know known knowledge fluency expertise";
 
 /// Words a lower-case "go" stands beside when it is English and not the language.
 const AFTER_GO: &str = "to into through on ahead back live beyond for above and";
@@ -295,14 +295,14 @@ fn yes_or_no(value: &str) -> bool {
     ) && !holds(value, ABOUT_DONE)
 }
 
-/// The stretched skill an answer states years, past use or level of. Such an answer rests on
-/// nothing but the profile.
-pub(crate) fn claimed<'a>(question: &str, value: &str, stretched: &'a [String]) -> Option<&'a str> {
+/// The stretched skills an answer states years, past use or level of. Such an answer rests on
+/// nothing but the profile, for each of them.
+pub(crate) fn claimed<'a>(question: &str, value: &str, stretched: &'a [String]) -> Vec<&'a str> {
     let essay = value.split_whitespace().count() >= ESSAY_WORDS;
     let asks = holds(question, ABOUT_DONE);
     stretched
         .iter()
-        .find(|skill| {
+        .filter(|skill| {
             let asked = names(question, skill);
             if essay && !(asked && asks) {
                 // A long answer may speak of the skill, but not say it was used.
@@ -320,6 +320,7 @@ pub(crate) fn claimed<'a>(question: &str, value: &str, stretched: &'a [String]) 
             asked || asks || holds(value, ABOUT_DONE)
         })
         .map(String::as_str)
+        .collect()
 }
 
 #[cfg(test)]
@@ -381,7 +382,7 @@ mod tests {
     #[test]
     fn years_use_and_level_of_a_stretched_skill_are_claims() {
         let stretched = ["Java".to_string()];
-        let claim = |q: &str, v: &str| claimed(q, v, &stretched).is_some();
+        let claim = |q: &str, v: &str| !claimed(q, v, &stretched).is_empty();
         for (question, value) in [
             ("How many years of Java?", "2"),
             ("Java", "3"),

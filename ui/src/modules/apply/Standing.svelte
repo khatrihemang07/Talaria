@@ -28,6 +28,8 @@
           ? STOPS[stop]
           : STATES[row.state],
   );
+  /** What the site said when the application reached it. */
+  const said = $derived(row.state === 'applied' ? job.confirmation : null);
   /** What to do about it, or what is going on. */
   const explain = $derived.by(() => {
     if (row.again) return 'The job and what was filled are kept.';
@@ -59,7 +61,15 @@
 
 <section class="standing" aria-label="Where it stands" class:bad={markOf(row).tone === 'bad'}>
   <h3>{heading}</h3>
-  {#if asks}<p class="sub">Nothing has been sent.</p>{:else if saysMore(row.line)}<p>{row.line}</p>{/if}
+  {#if asks}
+    <p class="sub">Nothing has been sent.</p>
+  {:else if said}
+    <!-- The row's line is this same sentence, so it is said only here. -->
+    <blockquote class="sel">{said}</blockquote>
+    {#if job.reference}<p class="sub">Reference <span class="sel">{job.reference}</span></p>{/if}
+  {:else if saysMore(row.line)}
+    <p>{row.line}</p>
+  {/if}
   {#if explain}<p class="sub">{explain}</p>{/if}
   {#if row.state === 'queued' && job.review}<p class="sub">It will wait for you before it sends.</p>{/if}
   {#if row.state === 'running'}
@@ -68,9 +78,6 @@
 </section>
 
 {#if stop === 'not_eligible' && job.rule}<blockquote>{job.rule}</blockquote>{/if}
-{#if row.state === 'applied' && job.confirmation}
-  <div><span class="label">The page said</span><blockquote>{job.confirmation}</blockquote></div>
-{/if}
 
 {#if stop === 'questions' && job.open.length}
   <QuestionList questions={job.open} {host} />
@@ -91,5 +98,5 @@
 {/if}
 
 {#if row.state === 'ready' || row.state === 'queued'}
-  <ReadyOptions {job} {host} />
+  <ReadyOptions {row} host={host.screen} />
 {/if}

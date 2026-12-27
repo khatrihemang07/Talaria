@@ -20,8 +20,8 @@ mod invented;
 mod make;
 mod material;
 mod model;
+mod number;
 mod offer;
-mod page;
 pub mod paper;
 mod repo;
 mod run;
@@ -105,14 +105,7 @@ impl Module for Resume {
                 purpose("change", "Changes you asked for"),
             ],
             // What they lead to is recorded when it is done, or changes nothing yet.
-            quiet_acts: &[
-                "make",
-                "tailor",
-                "make_again",
-                "highlight_seen",
-                "change_say",
-                "change_drop",
-            ],
+            quiet_acts: &["highlight_seen", "change_say", "change_drop"],
             offers: &[offer::OFFER],
             takes: &[],
         }

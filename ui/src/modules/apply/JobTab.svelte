@@ -2,11 +2,13 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { BodyHost } from '../../lib/modules/types';
+  import { openLink } from '../../lib/client/open-link';
   import { actionsFor } from './actions';
   import { acts, type ApplyData } from './adapter';
   import Company from './Company.svelte';
   import Posting from './Posting.svelte';
   import Standing from './Standing.svelte';
+  import OpenResume from './OpenResume.svelte';
   import type { ApplyJob } from './types';
   import { notedName, when } from './words';
 
@@ -23,6 +25,10 @@
   const over = $derived(row.stage !== 'ready' && (row.state === 'applied' || (row.state === 'stopped' && !row.waits)));
   const met = (how: string) => job.fit.filter((f) => f.how === how).length;
   const HOW = { met: ['check', 'Met'], partly: ['activity', 'Partly'], missing: ['alert', 'Missing'] } as const;
+
+  /** The confirmation stands above, so the moment it was sent need not quote it again. */
+  const sent = (text: string) =>
+    job.confirmation && text === `Sent: ${row.line}` ? 'Sent, and the site confirmed it' : text;
 
   async function copy() {
     try {
@@ -43,6 +49,7 @@
         {#each actions as action (action.label)}
           <button type="button" class="btn {action.style ?? ''}" disabled={host.off && !!action.act} onclick={() => host.run(action)}>{action.label}</button>
         {/each}
+        {#if over}<button type="button" class="btn plain" onclick={() => openLink(job.link)}>Open the posting</button>{/if}
         <button type="button" class="btn plain" onclick={copy}>Copy link</button>
         {#if !over && row.state !== 'running' && !['review', 'trouble'].includes(row.stop ?? '')}
           <button type="button" class="btn plain" disabled={host.off} onclick={() => host.run({ label: 'Not applying', act: () => acts.notApplying(row.id) })}>Not applying</button>
@@ -55,7 +62,7 @@
       <section class="psec" aria-label="Timeline">
         <h2>Timeline</h2>
         <ol class="timeline">
-          {#each job.timeline as m, i (i)}<li><span class="when num">{when(m.at)}</span><span>{m.text}</span></li>{/each}
+          {#each job.timeline as m, i (i)}<li><span class="when num">{when(m.at, host.screen.now.date)}</span><span>{sent(m.text)}</span></li>{/each}
         </ol>
       </section>
     {/if}
@@ -65,7 +72,7 @@
         <p class="sub">{met('met')} met, {met('partly')} partly, {met('missing')} missing. For your information: this never stops a job.</p>
         <ul class="fit">
           {#each job.fit as f, i (i)}
-            <li class={f.how}><Icon name={HOW[f.how][0]} /><span><b>{HOW[f.how][1]}:</b>{' '}{f.need}<small>{f.why}</small></span></li>
+            <li class={f.how}><Icon name={HOW[f.how][0]} /><span><b>{HOW[f.how][1]}:</b>{' '}{f.need}{#if f.why}<small>{f.why}</small>{/if}</span></li>
           {/each}
         </ul>
       </section>
@@ -74,11 +81,11 @@
       <section class="psec" aria-label="Watch out for">
         <h2>Watch out for</h2>
         {#each job.watch as w, i (i)}
-          <div class="watch"><Icon name="alert" /><div><b>{notedName(w.name)}: {w.value}</b>{#if w.quote}<blockquote>{w.quote}</blockquote>{/if}</div></div>
+          <div class="watch"><Icon name="alert" /><div><b>{notedName(w.name)}: {w.value}</b>{#if w.quote && w.quote !== w.value}<blockquote class="sel">{w.quote}</blockquote>{/if}</div></div>
         {/each}
       </section>
     {/if}
-    {#if job.told.length || job.resume || job.reference || job.confirmation}
+    {#if job.told.length || job.resume || job.resumeWhy}
       {@const title = row.state === 'applied' ? 'What was sent' : 'What it was told'}
       <section class="psec" aria-label={title}>
         <h2>{title}</h2>
@@ -89,12 +96,9 @@
             <dd>
               {#if job.resume}<span>{job.resume}</span>{/if}
               {#if job.resumeWhy}<span class="sub">{job.resumeWhy}</span>{/if}
-              {#if job.resumeFile && canOpen}
-                <button type="button" class="btn" disabled={host.off} onclick={() => host.run({ label: 'Open the resume', stays: true, act: () => acts.openResume(row.id) })}>Open the resume</button>
-              {/if}
+              <OpenResume {job} {canOpen} {host} />
             </dd>
           {/if}
-          {#if job.reference}<dt>Reference</dt><dd class="sel">{job.reference}</dd>{/if}
         </dl>
       </section>
     {/if}
@@ -119,11 +123,14 @@
   <aside class="facts2" aria-label="Facts">
     <dl class="dl">
       <dt>Company</dt><dd><Company {job} {host} /></dd>
-      {#each job.facts as f (f.name)}<dt>{notedName(f.name)}</dt><dd title={f.quote ?? undefined}>{f.value}</dd>{/each}
+      {#each job.facts as f (f.name)}
+        <dt>{notedName(f.name)}</dt>
+        <dd>{f.value}{#if f.quote && f.quote !== f.value}<q class="sel">{f.quote}</q>{/if}</dd>
+      {/each}
       <dt>Site</dt><dd>{row.site}</dd>
       {#if row.number}<dt>Job number</dt><dd class="sel">{row.number}</dd>{/if}
-      <dt>Added</dt><dd>{when(job.addedAt)}</dd>
-      {#if job.appliedAt}<dt>Applied</dt><dd>{when(job.appliedAt)}</dd>{/if}
+      <dt>Added</dt><dd>{when(job.addedAt, host.screen.now.date)}</dd>
+      {#if job.appliedAt}<dt>Applied</dt><dd>{when(job.appliedAt, host.screen.now.date)}</dd>{/if}
     </dl>
   </aside>
 </div>

@@ -5,6 +5,7 @@
   import RowAction, { type Order } from './RowAction.svelte';
   import type { ApplyRow } from './types';
   import type { Column } from './view';
+  import type { ApplyData } from './adapter';
   import { cellOf, markOf, titleOf, underTitle, when } from './words';
 
   let {
@@ -37,7 +38,8 @@
   function pressed(e: MouseEvent) {
     if (!(e.target as Element).closest('button, label, input, .grip')) open();
   }
-  const updated = $derived(row.state === 'running' ? 'Now' : when(row.at));
+  const today = $derived(host.data<ApplyData>().list?.today ?? host.now.date);
+  const updated = $derived(row.state === 'running' ? 'Now' : when(row.at, today));
 </script>
 
 {#snippet tickBox()}
@@ -80,7 +82,7 @@
         {:else if c.id === 'line'}
           <span class="one" title={row.line}>{row.line}</span>
         {:else}
-          <span class="one quiet2">{c.id === 'updated' ? updated : cellOf(row, c.id)}</span>
+          <span class="one quiet2">{c.id === 'updated' ? updated : cellOf(row, c.id, today)}</span>
         {/if}
       </div>
     {/each}

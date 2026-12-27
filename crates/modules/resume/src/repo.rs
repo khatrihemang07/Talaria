@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use talaria_core::{AiBounds, AppError};
 
-use crate::check;
+use crate::number::{self, Num};
 
 /// Files that hold keys, wherever they lie.
 const SECRETS: [&str; 16] = [
@@ -170,7 +170,7 @@ pub(crate) fn history(repo: &Path) -> String {
 
 /// The numbers standing in the repository's own files, within limits. Files with keys, links and
 /// what was built or fetched are passed over.
-pub(crate) fn numbers(repo: &Path) -> Vec<f64> {
+pub(crate) fn numbers(repo: &Path) -> Vec<Num> {
     let mut found = Vec::new();
     let mut folders = vec![repo.to_path_buf()];
     let mut room = 4_000_000_u64;
@@ -200,10 +200,10 @@ pub(crate) fn numbers(repo: &Path) -> Vec<f64> {
             if let Ok(text) = fs::read_to_string(entry.path()) {
                 room -= size;
                 files -= 1;
-                found.extend(check::numbers(&text));
+                found.extend(number::numbers(&text));
             }
         }
-        found.sort_by(f64::total_cmp);
+        found.sort_by(|a, b| a.value.total_cmp(&b.value).then(a.kind.cmp(&b.kind)));
         found.dedup();
     }
     found

@@ -46,8 +46,8 @@
     <input class="field" type="search" placeholder="Search jobs" aria-label="Search jobs" value={typed} oninput={(e) => search(e.currentTarget.value)} />
   </label>
   {#if host.phone}
-    <button type="button" class="btn" aria-haspopup="dialog" onclick={() => host.panel({ label: 'Sort and filter', kind: 'modal', component: SortSheet })}>
-      <Icon name="filter" />Sort and filter{#if view.filters.length}<span class="fn">{view.filters.length}</span>{/if}
+    <button type="button" class="ibtn sift" aria-label={view.filters.length ? `Sort and filter, ${view.filters.length} on` : 'Sort and filter'} aria-haspopup="dialog" onclick={() => host.panel({ label: 'Sort and filter', kind: 'modal', component: SortSheet })}>
+      <Icon name="sift" />{#if view.filters.length}<span class="fn">{view.filters.length}</span>{/if}
     </button>
   {:else}
     <div class="groupby">

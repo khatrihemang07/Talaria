@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { BodyHost } from '../../lib/modules/types';
   import { acts } from './adapter';
+  import OpenResume from './OpenResume.svelte';
   import type { ApplyJob } from './types';
   import { notedName, when } from './words';
 
@@ -15,16 +16,13 @@
 <dl class="dl keyfacts">
   {#each facts as f (f.name)}<dt>{notedName(f.name)}</dt><dd>{f.value}</dd>{/each}
   <dt>Site</dt><dd>{job.row.site}</dd>
-  <dt>Added</dt><dd>{when(job.addedAt)}</dd>
-  {#if job.reference}<dt>Reference</dt><dd class="sel">{job.reference}</dd>{/if}
+  <dt>Added</dt><dd>{when(job.addedAt, host.screen.now.date)}</dd>
   {#if job.resume || job.resumeWhy}
     <dt>{job.row.state === 'applied' ? 'Resume sent' : 'Resume'}</dt>
     <dd>
       {#if job.resume}<span>{job.resume}</span>{/if}
       {#if job.resumeWhy}<span class="sub">{job.resumeWhy}</span>{/if}
-      {#if job.resumeFile && canOpen}
-        <button type="button" class="btn" disabled={host.off} onclick={() => host.run({ label: 'Open the resume', stays: true, act: () => acts.openResume(job.row.id) })}>Open the resume</button>
-      {/if}
+      <OpenResume {job} {canOpen} {host} />
     </dd>
   {/if}
 </dl>
