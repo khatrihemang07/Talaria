@@ -171,7 +171,7 @@ impl Story {
                 story.attempts.push(Attempt::new(at));
                 continue;
             }
-            if let Event::Again = event {
+            if let Event::Again { .. } = event {
                 story.moment(run, at, "You asked to apply a second time");
                 continue;
             }

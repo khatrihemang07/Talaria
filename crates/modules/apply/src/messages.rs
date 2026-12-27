@@ -408,11 +408,16 @@ fn apply_again(
     text: &str,
     now: i64,
 ) -> rusqlite::Result<Outcome> {
+    // How it stands now is how taking this back leaves it.
+    let stood = Event::Again {
+        stop: job.stop,
+        why: job.why.clone(),
+        same_as: job.same_as.take(),
+    };
     job.twice = true;
-    job.same_as = None;
     job.told.push(text.into());
     actions::start_over(db, job, now)?;
-    store::add(db, job.id, now, &Event::Again)?;
+    store::add(db, job.id, now, &stood)?;
     let place = queue_first(db, memory, job, now)?;
     let place = place.replace(", with that", "");
     Ok(did(
@@ -833,7 +838,7 @@ fn could_not_read(run: &Run, waiting: Waiting, otherwise: &str) -> Result<(), Ap
         let stopped = steer::stop_in(db, memory, job.id, now)?;
         // A second application that had not been sent leaves the job as the first left it.
         let said = match &stopped {
-            Some((job, _)) if job.state == ApplyState::Applied => {
+            Some((job, false)) if job.state != ApplyState::Ready => {
                 let stands = actions::stands_said(run, job);
                 let stands = stands.trim_start_matches("Stopped. ");
                 format!("I could not read that, so I stopped this job to be safe. {stands}")
@@ -901,7 +906,7 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
             .find(|w| w.event == waiting.event)
             .unwrap_or(waiting);
         let before = store::acts(db, job.id)?;
-        let was = job.state;
+        let takes = store::record(db, job.id, &job.company)?.takes;
         let outcome = if next.meant.is_some() {
             Some(yes(db, memory, &mut job, text, &then, now)?)
         } else {
@@ -910,10 +915,11 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
         let Some(mut outcome) = outcome else {
             return Ok(None);
         };
-        // Stopping, or not applying, put a second application back: said as the button says it.
+        // Stopping, or not applying, gave back a job before its second application: said as
+        // the button says it.
         if matches!(meant.intent, Intent::Stop | Intent::NotApplying)
-            && was != ApplyState::Applied
-            && let Some(put) = store::job(db, job.id)?.filter(|j| j.state == ApplyState::Applied)
+            && store::record(db, job.id, &job.company)?.takes > takes
+            && let Some(put) = store::job(db, job.id)?
         {
             outcome.reply = actions::stands_said(run, &put);
         }

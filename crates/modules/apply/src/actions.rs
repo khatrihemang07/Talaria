@@ -573,13 +573,13 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
         Ending::NotApplying => ("You are not applying to this job.", "Not applying"),
         Ending::Removed => ("Removed.", "Removed"),
     };
-    let after = views::one(run, id);
-    let stood = matches!(ending, Ending::NotApplying)
-        && after.is_ok_and(|job| job.state == ApplyState::Applied);
-    let message = if stood {
-        stands_said(run, &before)
-    } else {
-        message.into()
+    let given_back = matches!(ending, Ending::NotApplying)
+        .then(|| views::one(run, id).ok())
+        .flatten()
+        .filter(|job| job.stop != Some(ApplyStop::NotApplying));
+    let message = match given_back {
+        Some(job) => stands_said(run, &job),
+        None => message.into(),
     };
     Ok(Change {
         undo: Some(format!("u{token}")),
@@ -601,8 +601,47 @@ pub(crate) fn stand_as_sent(db: &Connection, job: &mut Job, now: i64) -> rusqlit
     store::add(db, job.id, now, &Event::TakenBack).map(drop)
 }
 
-/// What is said of one that [`stand_as_sent`] put back.
+/// Taking back a second application gives the job back as it stood before it was asked for, as
+/// long as it has made no last click. `false` when there is none to take back.
+pub(crate) fn take_back_second(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<bool> {
+    let record = store::record(db, job.id, &job.company)?;
+    if record.clicked {
+        return Ok(false);
+    }
+    // One that was sent stands as sent, also once the second ended by itself and was tried
+    // again.
+    if job.applied.is_some() {
+        stand_as_sent(db, job, now)?;
+        return Ok(true);
+    }
+    let Some(stood) = record.stood else {
+        return Ok(false);
+    };
+    job.state = ApplyState::Stopped;
+    job.stop = stood.stop;
+    job.why = stood.why;
+    job.same_as = stood.same_as;
+    job.again = false;
+    // They know: it is their own doing.
+    job.by_user = true;
+    job.at = now;
+    job.twice = false;
+    job.approved = false;
+    job.page_open = false;
+    store::add(db, job.id, now, &Event::TakenBack)?;
+    Ok(true)
+}
+
+/// What is said of a job that [`take_back_second`] gave back.
 pub(crate) fn stands_said(run: &Run, job: &Job) -> String {
+    if job.state != ApplyState::Applied {
+        let unclear = job.stop == Some(ApplyStop::Unclear);
+        return if unclear {
+            "Stopped. It stands as before: it may have gone through.".into()
+        } else {
+            "Stopped. It stands as before.".into()
+        };
+    }
     let day = job
         .applied
         .and_then(|at| heard::named(run.local(at).get(..10)?));
@@ -621,7 +660,11 @@ pub(crate) fn end_job(
     now: i64,
 ) -> rusqlite::Result<i64> {
     let mut job = before.clone();
+    // Not applying, when that takes back a second application, is no end of the job.
+    let given_back =
+        matches!(ending, Ending::NotApplying) && take_back_second(db, &mut job, now)?;
     match ending {
+        Ending::NotApplying if given_back => {}
         Ending::Applied => {
             job.state = ApplyState::Applied;
             job.stop = None;
@@ -629,11 +672,6 @@ pub(crate) fn end_job(
             job.applied = Some(now);
             job.why = String::new();
             job.at = now;
-        }
-        Ending::NotApplying
-            if job.applied.is_some() && !store::record(db, job.id, &job.company)?.clicked =>
-        {
-            stand_as_sent(db, &mut job, now)?;
         }
         Ending::NotApplying => {
             job.state = ApplyState::Stopped;

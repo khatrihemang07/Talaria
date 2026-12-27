@@ -165,7 +165,7 @@ pub(crate) fn standing(events: &[(i64, i64, Event)], upto: Option<i64>) -> Optio
                 ..
             } => stands = Some(*acts),
             Event::Message { .. } => stands = None,
-            Event::Attempt | Event::Click(_) | Event::Cleared | Event::Again => {
+            Event::Attempt | Event::Click(_) | Event::Cleared | Event::Again { .. } => {
                 stands = None;
                 answers = None;
             }

@@ -225,8 +225,8 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
     let stopped = run.with(|db, memory| stop_in(db, memory, number, now))?;
     let (job, clicked) = stopped
         .ok_or_else(|| AppError::validation("That job is not running or in line any more."))?;
-    // Only one that was put back as sent is applied without a last click.
-    let message = if !clicked && job.state == ApplyState::Applied {
+    // Without a last click, only a second application given back is applied or stopped.
+    let message = if !clicked && job.state != ApplyState::Ready {
         actions::stands_said(run, &job)
     } else {
         stopped_message(&job, clicked).into()
@@ -276,8 +276,7 @@ pub(crate) fn stop_in(
         store::set_meta(db, "tell", untold.as_deref())?;
         job.by_user = true;
         job.why = "You stopped it after the last click, so it may have been sent".into();
-    } else if job.applied.is_some() {
-        actions::stand_as_sent(db, &mut job, now)?;
+    } else if actions::take_back_second(db, &mut job, now)? {
         memory.closing.push(job.space());
     } else {
         job.state = ApplyState::Ready;

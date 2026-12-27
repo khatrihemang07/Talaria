@@ -762,10 +762,33 @@ pub(crate) enum Event {
         #[serde(default)]
         acts: u32,
     },
-    /// The user asked for a second application.
-    Again,
-    /// It was stopped before its last click: the job stands as sent.
+    /// The user asked for a second application of a job that stood like this.
+    Again {
+        stop: Option<ApplyStop>,
+        why: String,
+        same_as: Option<String>,
+    },
+    /// It was taken back before its last click: the job stands as it did.
     TakenBack,
+}
+
+/// How a job stood when a second application was asked for.
+#[derive(Debug, Clone)]
+pub(crate) struct Stood {
+    pub stop: Option<ApplyStop>,
+    pub why: String,
+    pub same_as: Option<String>,
+    click: Option<Clicked>,
+}
+
+/// What starting over forgets of a last click.
+#[derive(Debug, Clone, Copy)]
+struct Clicked {
+    clicked: bool,
+    before: usize,
+    attempt: u32,
+    answered_page: Option<u32>,
+    before_again: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -848,8 +871,13 @@ pub(crate) struct Record {
     /// `applied_again` as it was before the latest one asked for, while that one has made no
     /// click.
     again_before: Option<bool>,
-    /// The latest attempt was taken back before its click.
+    /// The latest attempt was taken back before its click, and how many times one was.
     pub taken_back: bool,
+    pub takes: u32,
+    /// The click the latest starting over forgot.
+    cleared: Option<Clicked>,
+    /// How the job stood before the second application that has made no click.
+    pub stood: Option<Stood>,
 }
 
 impl Record {
@@ -997,6 +1025,13 @@ impl Record {
             }
             Event::Cleared => {
                 self.open.clear();
+                self.cleared = self.clicked.then_some(Clicked {
+                    clicked: true,
+                    before: self.before_click,
+                    attempt: self.click_attempt,
+                    answered_page: self.answered_page,
+                    before_again: self.before_again,
+                });
                 self.clicked = false;
             }
             Event::Click(label) => {
@@ -1007,6 +1042,7 @@ impl Record {
                 self.click_attempt = self.attempts;
                 self.clicked_before = self.clicked_at.replace(at);
                 self.again_before = None;
+                self.stood = None;
             }
             Event::NotSent(_) => {
                 self.clicked = false;
@@ -1028,7 +1064,13 @@ impl Record {
             | Event::Message { .. } => {}
             // Nothing of the first application says anything of this one: no page it was
             // confirmed on, no click and no answer.
-            Event::Again => {
+            Event::Again { stop, why, same_as } => {
+                self.stood = Some(Stood {
+                    stop,
+                    why,
+                    same_as,
+                    click: self.cleared.take(),
+                });
                 self.before_again = self.pages.len();
                 self.before_click = self.pages.len();
                 self.answered_page = None;
@@ -1039,6 +1081,14 @@ impl Record {
             // Nothing was sent a second time, so no mail is to be doubted for it.
             Event::TakenBack => {
                 self.taken_back = true;
+                self.takes += 1;
+                if let Some(click) = self.stood.take().and_then(|stood| stood.click) {
+                    self.clicked = click.clicked;
+                    self.before_click = click.before;
+                    self.click_attempt = click.attempt;
+                    self.answered_page = click.answered_page;
+                    self.before_again = click.before_again;
+                }
                 if let Some(before) = self.again_before.take() {
                     self.applied_again = before;
                 }

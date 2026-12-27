@@ -759,6 +759,54 @@ fn a_second_application_stopped_before_its_click_leaves_the_job_as_sent() {
 }
 
 #[test]
+fn a_second_application_taken_back_from_an_unclear_job_leaves_it_unclear() {
+    for how in ["stop", "not_applying", "Stop", "NotApplying", "unread"] {
+        let world = World::ready();
+        let id = unclear_job(&world);
+        let line = world.job(&id)["row"]["line"].clone();
+        world.act("pause", Value::Null);
+        world.means(Intent::ApplyAgain, "apply again");
+        world.say(&id, "Please apply again");
+        assert_eq!(world.job(&id)["row"]["state"], "queued");
+        let back = "Stopped. It stands as before: it may have gone through.";
+        match how {
+            "stop" | "not_applying" => {
+                assert_eq!(world.act(how, json!({"id": id}))["message"], back, "{how}");
+            }
+            "unread" => {
+                *world.fake.means.lock().unwrap() = Arc::new(|_| Err(network()));
+                assert_eq!(
+                    answered(&world.say(&id, "Wait")),
+                    "I could not read that, so I stopped this job to be safe. It stands as \
+                     before: it may have gone through."
+                );
+            }
+            _ => {
+                let stop = how == "Stop";
+                world.means(if stop { Intent::Stop } else { Intent::NotApplying }, "");
+                assert_eq!(answered(&world.say(&id, "Leave it")), back, "{how}");
+            }
+        }
+        let job = world.job(&id);
+        assert_eq!(job["row"]["state"], "stopped", "{how}: {job}");
+        assert_eq!(job["row"]["stop"], "unclear", "{how}");
+        assert_eq!(job["row"]["line"], line, "{how}");
+        assert!(world.try_act("start", json!({"ids": [id]})).is_err(), "{how}");
+        // The first click counts again.
+        world.means(Intent::GoOn, "");
+        let job = world.say(&id, "Go on");
+        assert_eq!(
+            answered(&job),
+            "It may have gone through already. Should I apply a second time?",
+            "{how}"
+        );
+        world.run();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(world.runs(), 1, "{how}");
+    }
+}
+
+#[test]
 fn a_running_second_application_that_is_stopped_leaves_the_job_as_sent() {
     let world = World::ready();
     let id = applied(&world);
