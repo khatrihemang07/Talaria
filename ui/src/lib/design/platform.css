@@ -140,9 +140,9 @@ body.is-phone .mbody.under {
   .mf {
   display: none;
 }
-/* Above the tabs, or above the keyboard where that reaches higher. */
+/* Above the tabs, the keyboard or, where neither is shown, the phone's own buttons. */
 body.is-phone .toasts:not(.inline) {
-  bottom: calc(8px + var(--bar, 0px) + max(var(--tabs, 0px), var(--keyboard)));
+  bottom: calc(8px + var(--bar, 0px) + max(var(--tabs, 0px), var(--keyboard), var(--safe-bottom)));
 }
 body.is-phone .settings {
   padding-top: var(--safe-top);
