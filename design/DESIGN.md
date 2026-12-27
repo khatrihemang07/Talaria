@@ -1,6 +1,6 @@
 # Talaria design guide
 
-The written form of `design/reference/talaria.html`, which wins where the two differ, except on the phone: see [The phone](#the-phone). Values live in `ui/src/lib/design/tokens.css`, the only file that may hold a raw colour.
+The written form of `design/reference/talaria.html`, which wins where the two differ, except on the phone: see [The phone](#the-phone), and for the settings pages: see [Settings](#settings). Values live in `ui/src/lib/design/tokens.css`, the only file that may hold a raw colour.
 
 ## Hard rules
 
