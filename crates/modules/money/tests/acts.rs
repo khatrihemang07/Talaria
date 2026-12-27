@@ -214,8 +214,6 @@ fn accounts_and_passwords_are_renamed_saved_and_removed() {
     let removed = w.act("password_remove", json!({ "id": id }));
     assert_eq!(w.holdings()["passwords"], json!([]));
     assert!(w.undo(&saved).is_err(), "removed since");
-    w.restart();
-    w.settle();
     w.undo(&removed).unwrap();
     assert_eq!(w.holdings()["passwords"][0]["name"], "Cards");
     w.undo(&saved).unwrap();

@@ -7,7 +7,7 @@ use crate::derive::Way;
 use crate::ids::{Id, Key};
 use crate::model::Category;
 use crate::passwords::{self, Password};
-use crate::run::Run;
+use crate::run::{Run, try_again};
 use crate::text::{clean, mask};
 use crate::types::{
     MoneyCategoriseInput, MoneyCategoryInput, MoneyCategoryRemoveInput, MoneyNoteInput,
@@ -33,12 +33,17 @@ fn change(
 ) -> Result<Change, AppError> {
     run.with(|inner| {
         let book = inner.book();
-        inner.store.atomic(|store| {
+        let (change, words) = inner.store.atomic(|store| {
             let mut changes = Changes::new(store);
             let mut change = work(&book, &mut changes)?;
+            let words = changes.words.take();
             change.undo = changes.token()?;
-            Ok(change)
-        })
+            Ok((change, words))
+        })?;
+        if let Some(words) = words {
+            passwords::keep(&run.dir, &words)?;
+        }
+        Ok(change)
     })
 }
 
@@ -306,7 +311,7 @@ pub(crate) fn password_save(run: &Run, input: MoneyPasswordSaveInput) -> Result<
         return Err(AppError::validation("Give a name and the password."));
     }
     change(run, |_, changes| {
-        let mut all = passwords::all(&run.dir);
+        let mut all = passwords::load(&run.dir)?;
         if all.iter().any(|p| !p.removed && p.secret == input.password) {
             return Err(AppError::validation("That password is already saved."));
         }
@@ -319,7 +324,9 @@ pub(crate) fn password_save(run: &Run, input: MoneyPasswordSaveInput) -> Result<
             removed: false,
             opened: None,
         });
-        passwords::keep(&run.dir, &all)?;
+        changes.words = Some(all);
+        // It is tried at once on every file waiting for one.
+        try_again(changes.store)?;
         Ok(said(
             "Password saved.",
             "Password saved",
@@ -331,14 +338,14 @@ pub(crate) fn password_save(run: &Run, input: MoneyPasswordSaveInput) -> Result<
 
 pub(crate) fn password_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     change(run, |_, changes| {
-        let mut all = passwords::all(&run.dir);
+        let mut all = passwords::load(&run.dir)?;
         let found = Id::password(id)
             .and_then(|n| all.iter_mut().find(|p| p.id == n && !p.removed))
             .ok_or_else(|| AppError::not_found("That password is not here any more."))?;
         found.removed = true;
         let name = mask(&found.name, None);
         changes.password(found.id, false)?;
-        passwords::keep(&run.dir, &all)?;
+        changes.words = Some(all);
         Ok(said("Password removed.", "Password removed", name, None))
     })
 }

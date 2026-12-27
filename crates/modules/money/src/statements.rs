@@ -5,8 +5,8 @@ use talaria_core::{AppError, Change, ItemRef};
 use crate::count;
 use crate::ids::Id;
 use crate::model::{State, Statement};
-use crate::passwords::{self, Password};
-use crate::run::{Inner, Notice, Run, about, counted};
+use crate::passwords;
+use crate::run::{Inner, Notice, Run, Typed, about, counted};
 use crate::store::Store;
 use crate::text::{clean, mask};
 use crate::types::{MoneyAcceptInput, MoneyPasswordInput};
@@ -80,24 +80,17 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
     }
     let change = run.with(|inner| {
         let before = stopped(&inner.store, &input.id, State::Password)?;
+        let mut keep = None;
         let change = inner.store.atomic(|store| {
             let mut made = Made::nothing();
-            if input.keep {
-                let mut all = passwords::all(&run.dir);
-                let same = all.iter().any(|p| !p.removed && p.secret == input.password);
-                if !same {
-                    let id = store.next()?;
-                    all.push(Password {
-                        id,
-                        name: format!("For {}", mask(&before.file, None)),
-                        secret: input.password.clone(),
-                        removed: false,
-                        opened: None,
-                    });
-                    passwords::keep(&run.dir, &all)?;
-                    made.password = Some(id);
-                }
+            let saved = passwords::load(&run.dir)?;
+            let new = !saved
+                .iter()
+                .any(|p| !p.removed && p.secret == input.password);
+            if input.keep && new {
+                made.password = Some(store.next()?);
             }
+            keep = made.password;
             let mut s = before.clone();
             s.state = State::Waiting;
             s.wrong = false;
@@ -111,7 +104,8 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
                 before.id,
             ))
         })?;
-        inner.typed.insert(before.id, input.password.clone());
+        let secret = input.password.clone();
+        inner.typed.insert(before.id, Typed { secret, keep });
         Ok(change)
     })?;
     run.wake();

@@ -8,7 +8,7 @@ use talaria_core::{AppError, Change};
 use crate::count;
 use crate::ids::Key;
 use crate::model::{Before, Category, State};
-use crate::passwords;
+use crate::passwords::{self, Password};
 use crate::run::{Run, about};
 use crate::store::Store;
 
@@ -77,6 +77,8 @@ pub(crate) enum Step {
 /// Writes the things a change writes and remembers how they were.
 pub(crate) struct Changes<'a> {
     pub store: &'a mut Store,
+    /// The passwords file to write once the change is kept.
+    pub words: Option<Vec<Password>>,
     things: Vec<(Thing, Option<String>)>,
 }
 
@@ -84,6 +86,7 @@ impl<'a> Changes<'a> {
     pub fn new(store: &'a mut Store) -> Self {
         Self {
             store,
+            words: None,
             things: Vec::new(),
         }
     }
@@ -150,19 +153,32 @@ fn refuse(message: &str) -> AppError {
     AppError::validation(message)
 }
 
+const DELETED: &str = "That password was deleted when Talaria started again.";
+
+/// The passwords on file, read once for a change that touches them.
+fn read<'a>(
+    run: &Run,
+    words: &'a mut Option<Vec<Password>>,
+) -> Result<&'a mut Vec<Password>, AppError> {
+    let all = match words.take() {
+        Some(all) => all,
+        None => passwords::load(&run.dir)?,
+    };
+    Ok(words.insert(all))
+}
+
 fn revert_things(
     run: &Run,
     store: &mut Store,
     n: i64,
     things: &[(Thing, Option<String>)],
+    words: &mut Option<Vec<Password>>,
 ) -> Result<(), AppError> {
     for (thing, _) in things {
         if store.meta(&thing.name())? != Some(n.to_string()) {
             return Err(refuse(LATER));
         }
     }
-    let mut words = passwords::all(&run.dir);
-    let mut passwords_changed = false;
     for (thing, last) in things.iter().rev() {
         match thing {
             Thing::Choice { key, before } => store.set_choice(key, before.as_deref())?,
@@ -186,28 +202,35 @@ fn revert_things(
                 store.set_category(id, before.clone())?;
             }
             Thing::Password { id, removed } => {
-                for p in words.iter_mut().filter(|p| p.id == *id) {
-                    p.removed = *removed;
-                    passwords_changed = true;
+                let all = read(run, words)?;
+                // One that was not there before goes for good: that cannot be taken back.
+                if *removed {
+                    all.retain(|p| p.id != *id);
+                } else {
+                    let found = all.iter_mut().find(|p| p.id == *id);
+                    found.ok_or_else(|| AppError::not_found(DELETED))?.removed = false;
                 }
             }
         }
         store.set_meta(&thing.name(), last.as_deref().unwrap_or(""))?;
     }
-    if passwords_changed {
-        passwords::keep(&run.dir, &words)?;
-    }
     Ok(())
 }
 
 /// Takes one change back and says what it was about.
-fn revert(run: &Run, store: &mut Store, n: i64, step: Step) -> Result<String, AppError> {
+fn revert(
+    run: &Run,
+    store: &mut Store,
+    n: i64,
+    step: Step,
+    words: &mut Option<Vec<Password>>,
+) -> Result<String, AppError> {
     let gone = || AppError::not_found("That can no longer be undone.");
     let statement_of =
         |store: &Store, id: u64| store.data.statements.get(&id).cloned().ok_or_else(gone);
     match step {
         Step::Things(things) => {
-            revert_things(run, store, n, &things)?;
+            revert_things(run, store, n, &things, words)?;
             let what = things.first().map_or("Something you chose", |t| t.0.what());
             Ok(what.into())
         }
@@ -262,11 +285,7 @@ fn revert(run: &Run, store: &mut Store, n: i64, step: Step) -> Result<String, Ap
             }
             count::retire(store, &accepted)?;
             if let Some(id) = password {
-                let mut words = passwords::all(&run.dir);
-                for p in words.iter_mut().filter(|p| p.id == id) {
-                    p.removed = true;
-                }
-                passwords::keep(&run.dir, &words)?;
+                read(run, words)?.retain(|p| p.id != id);
             }
             let detail = store
                 .data
@@ -290,11 +309,15 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
             Step::Statement { statement, .. } => Some(*statement),
             _ => None,
         };
+        let mut words = None;
         let detail = inner.store.atomic(|store| {
-            let detail = revert(run, store, n, step)?;
+            let detail = revert(run, store, n, step, &mut words)?;
             store.forget_undo(n)?;
             Ok(detail)
         })?;
+        if let Some(words) = words {
+            passwords::keep(&run.dir, &words)?;
+        }
         Ok((detail, statement))
     })?;
     if let Some(id) = forgotten {
