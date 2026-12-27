@@ -32,11 +32,14 @@ chrono = { version = "=0.4.46", default-features = false, features = ["clock"] }
 [dev-dependencies]
 tempfile.workspace = true
 
-# Mail, Auto Apply and Resume run on the engine, which a phone never is.
+# Mail, Auto Apply, Transactions and Resume run on the engine, which a phone never is.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.talaria-mail]
 workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.talaria-apply]
+workspace = true
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.talaria-money]
 workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies.talaria-resume]

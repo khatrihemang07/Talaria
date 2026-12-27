@@ -161,6 +161,13 @@ body:not(.is-phone) .afilters select.field {
 .activity .meta {
   margin-left: auto;
 }
+/* Very large words: the date goes above what happened, which then has the whole line. */
+:root[data-large] .activity .meta {
+  order: -1;
+  flex: 1 0 100%;
+  margin: 0;
+  text-align: left;
+}
 .compactrow .activity .row .txt > span {
   display: block;
   max-width: 100%;

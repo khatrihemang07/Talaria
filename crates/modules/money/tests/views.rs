@@ -1,0 +1,470 @@
+//! Months, usual, the sentence, the list and its search, what repeats, who is this, and Home.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::{Line, World, answer, harbour, section};
+use serde_json::{Value, json};
+
+/// Six months of Harbour Bank, June to November, each with rent and groceries. November has
+/// more.
+fn half_a_year() -> World {
+    let w = World::new();
+    let months = [
+        ("2026-06", "30"),
+        ("2026-07", "31"),
+        ("2026-08", "31"),
+        ("2026-09", "30"),
+        ("2026-10", "31"),
+        ("2026-11", "30"),
+    ];
+    for (n, (month, end)) in months.iter().enumerate() {
+        let day = |d: &str| format!("{month}-{d}");
+        let (rent, shop, extra, first, last) =
+            (day("03"), day("10"), day("21"), day("01"), day(end));
+        let reference = |k: usize| format!("9000000{n}{k:04}");
+        let (r1, r2, r3) = (reference(1), reference(2), reference(3));
+        let mut lines: Vec<Line> = vec![
+            (&rent, "POS 412345/ZORBA LANDLORD", -20_000, &r1),
+            (&shop, "POS 412345/QUILL GROCERS", -2_000, &r2),
+        ];
+        if n == 5 {
+            lines.push((&extra, "POS 412345/BRIGHT GADGETS", -15_000, &r3));
+        }
+        let content = harbour(&first, &last, &lines);
+        if n == 0 {
+            w.first("jun.pdf", &content);
+        } else {
+            w.add(&format!("{month}.pdf"), &content);
+        }
+    }
+    w
+}
+
+#[test]
+fn a_month_is_compared_with_the_open_months_before_it() {
+    let w = half_a_year();
+    let overview = w.overview();
+    let month = &overview["month"];
+    assert_eq!(month["month"], "2026-11", "the latest open one");
+    assert_eq!(month["spent"], 3_700_000);
+    assert_eq!(month["change"], 1_500_000);
+    assert_eq!(
+        month["sentence"],
+        "₹15,000 more than usual, mostly Not sorted."
+    );
+    assert_eq!(month["categories"][0]["category"], "unsorted");
+    assert_eq!(month["categories"][0]["payments"], 3);
+    assert_eq!(month["largest"][0]["amount"], 2_000_000);
+    let columns = overview["columns"].as_array().unwrap();
+    assert_eq!(columns.len(), 12);
+    assert_eq!(columns[11]["month"], "2026-12");
+    assert_eq!(columns[11]["state"], "none");
+    assert_eq!(columns[10]["usual"], 2_200_000);
+    assert_eq!(
+        columns[7]["usual"],
+        Value::Null,
+        "two months before are too few"
+    );
+    assert_eq!(columns[8]["usual"], 2_200_000);
+    assert_eq!(overview["months"][0], "2026-11");
+    assert_eq!(overview["earlier"], Value::Null);
+    assert_eq!(
+        w.month("2026-08")["sentence"],
+        "A usual month shows after three months."
+    );
+    assert_eq!(w.month("2026-09")["sentence"], "About the same as usual.");
+}
+
+#[test]
+fn categories_move_money_in_and_out_of_spent() {
+    let w = half_a_year();
+    let row = w.row("LANDLORD");
+    w.act(
+        "categorise",
+        json!({"ids": [row["id"]], "category": "investments", "payee": true}),
+    );
+    let month = w.month("2026-11");
+    assert_eq!(month["spent"], 1_700_000);
+    assert_eq!(month["beside"][0]["category"], "investments");
+    assert_eq!(month["beside"][0]["amount"], 2_000_000);
+    assert_eq!(month["beside"][0]["columns"][10]["amount"], 2_000_000);
+}
+
+#[test]
+fn a_month_is_open_once_every_savings_account_reaches_its_end() {
+    let w = World::new();
+    w.first(
+        "nov.pdf",
+        &harbour(
+            "2026-11-01",
+            "2026-11-30",
+            &[("2026-11-03", "POS 412345/ZORBA TRADERS", -5, "")],
+        ),
+    );
+    w.first(
+        "card.pdf",
+        &answer(vec![section(
+            "Harbour Card",
+            "credit_card",
+            "XXXX5310",
+            "2026-11-01",
+            "2026-11-17",
+            &[("2026-11-04", "QUILL PAPER", -7, "")],
+        )]),
+    );
+    let month = w.month("2026-11");
+    assert_eq!(month["state"], "open");
+    assert_eq!(month["cover"], "Cards up to 17 November");
+
+    w.first(
+        "other.pdf",
+        &answer(vec![section(
+            "Northway Bank",
+            "savings",
+            "XXXX2041",
+            "2026-11-01",
+            "2026-11-18",
+            &[("2026-11-05", "POS 412345/ZORBA TRADERS", -5, "")],
+        )]),
+    );
+    let month = w.month("2026-11");
+    assert_eq!(month["state"], "partly");
+    assert_eq!(month["cover"], "Statements up to 18 November");
+    assert_eq!(
+        month["sentence"],
+        "So far. Not compared until the month is in."
+    );
+}
+
+#[test]
+fn an_account_long_silent_holds_no_month_up() {
+    let w = World::new();
+    w.first(
+        "old.pdf",
+        &answer(vec![section(
+            "Northway Bank",
+            "savings",
+            "XXXX2041",
+            "2026-07-01",
+            "2026-07-31",
+            &[("2026-07-05", "POS 412345/ZORBA TRADERS", -5, "")],
+        )]),
+    );
+    w.first(
+        "nov.pdf",
+        &harbour(
+            "2026-07-01",
+            "2026-11-30",
+            &[("2026-11-03", "POS 412345/ZORBA TRADERS", -5, "")],
+        ),
+    );
+    assert_eq!(w.month("2026-07")["state"], "open");
+    // Its statements ended more than 60 days before the newest: it holds nothing up.
+    assert_eq!(w.month("2026-08")["state"], "open");
+    assert_eq!(w.month("2026-09")["state"], "open");
+    let gap = w.holdings()["accounts"].clone();
+    assert_eq!(gap[1]["name"], "Northway Bank");
+    assert_eq!(gap[1]["to"], "2026-07-31");
+}
+
+#[test]
+fn holdings_say_what_is_missing() {
+    let w = World::new();
+    w.first("jan.pdf", &harbour("2026-01-01", "2026-02-28", &[]));
+    w.add("apr.pdf", &harbour("2026-04-01", "2026-04-30", &[]));
+    let account = w.holdings()["accounts"][0].clone();
+    assert_eq!(account["from"], "2026-04-01");
+    assert_eq!(account["gap"], "Nothing for March 2026");
+}
+
+#[test]
+fn the_list_is_filtered_searched_and_paged_by_whole_days() {
+    let w = World::new();
+    let dates: Vec<String> = (1..=3).map(|d| format!("2026-11-{d:02}")).collect();
+    let mut lines: Vec<Line> = Vec::new();
+    // Sixty rows a day: a page takes two whole days.
+    for date in &dates {
+        for _ in 0..60 {
+            lines.push((date, "POS 412345/ZORBA TRADERS", -10, ""));
+        }
+    }
+    lines.push(("2026-11-01", "POS 412345/QUILL PAPER CO", -1_499, ""));
+    lines.push(("2026-11-01", "NEFT-AB00001-LUMEN SYSTEMS PAY", 5_000, ""));
+    w.first("nov.pdf", &harbour("2026-11-01", "2026-11-30", &lines));
+
+    let page = w.list(json!({}));
+    assert_eq!(page["count"], 182);
+    assert_eq!(page["out"], 329_900);
+    assert_eq!(page["moneyIn"], 500_000);
+    assert_eq!(page["days"].as_array().unwrap().len(), 2);
+    assert_eq!(page["days"][0]["date"], "2026-11-03");
+    assert_eq!(page["days"][0]["out"], 60_000);
+    let rest = w.list(json!({"after": page["next"]}));
+    assert_eq!(rest["days"].as_array().unwrap().len(), 1);
+    assert_eq!(rest["days"][0]["rows"].as_array().unwrap().len(), 62);
+    assert_eq!(rest["next"], Value::Null);
+    assert_eq!(rest["count"], 182);
+
+    for search in ["quill", "1499", "1,499", "₹1,499", "paper quill"] {
+        assert_eq!(w.list(json!({"search": search}))["count"], 1, "{search}");
+    }
+    assert_eq!(w.list(json!({"direction": "in"}))["count"], 1);
+    assert_eq!(w.list(json!({"direction": "out"}))["count"], 181);
+    assert_eq!(w.list(json!({"month": "2026-10"}))["count"], 0);
+    assert_eq!(w.list(json!({"category": "unsorted"}))["count"], 181);
+    let payee = w.row("ZORBA")["face"]["id"].clone();
+    assert_eq!(w.list(json!({"payee": payee}))["count"], 180);
+    assert_eq!(w.list(json!({"payee": "p0"}))["count"], 0);
+}
+
+#[test]
+fn account_numbers_and_pans_are_hidden_everywhere() {
+    let w = World::new();
+    let text = "NEFT TO 123456789012345 PAN ABCDE1234F REF 600000000001";
+    w.first(
+        "acct 50100123456789.pdf",
+        &harbour(
+            "2026-11-01",
+            "2026-11-30",
+            &[("2026-11-03", text, -5, "600000000001")],
+        ),
+    );
+    let row = w.rows()[0].clone();
+    let one = w.query("transaction", json!({"id": row["id"]}));
+    let said = format!(
+        "{}{one}{}{}{:?}",
+        w.list(json!({})),
+        w.holdings(),
+        w.overview(),
+        w.activity()
+    );
+    for hidden in ["123456789012345", "ABCDE1234F", "50100123456789"] {
+        assert!(!said.to_uppercase().contains(hidden), "{hidden}");
+    }
+    assert!(
+        one["printed"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("XXXX2345")
+    );
+    assert!(
+        one["printed"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("600000000001")
+    );
+    assert_eq!(w.list(json!({"search": "123456789012345"}))["count"], 0);
+}
+
+#[test]
+fn small_payments_are_marked() {
+    let w = World::new();
+    w.first(
+        "nov.pdf",
+        &harbour(
+            "2026-11-01",
+            "2026-11-30",
+            &[
+                ("2026-11-03", "POS 412345/ZORBA TRADERS", -200, ""),
+                ("2026-11-04", "POS 412345/QUILL PAPER CO", -201, ""),
+            ],
+        ),
+    );
+    assert_eq!(w.row("ZORBA")["small"], true);
+    assert_eq!(w.row("QUILL")["small"], false);
+    w.act(
+        "place",
+        json!({"id": w.row("ZORBA")["face"]["id"], "category": "eating_out"}),
+    );
+    assert_eq!(w.row("ZORBA")["small"], false);
+}
+
+#[test]
+fn what_is_paid_every_month_is_listed() {
+    let w = half_a_year();
+    let monthly = w.query("monthly", Value::Null);
+    assert_eq!(monthly["month"], "2026-11");
+    assert_eq!((&monthly["of"], &monthly["seen"]), (&json!(2), &json!(2)));
+    assert_eq!(monthly["total"], 2_200_000);
+    let rows = &monthly["groups"][0]["rows"];
+    assert_eq!(rows[0]["day"], "Around the 3rd");
+    assert_eq!(rows[0]["amount"], 2_000_000);
+    let dots = rows[0]["dots"].as_array().unwrap();
+    assert_eq!(dots[5], "before");
+    assert_eq!(dots[6], "seen");
+    assert_eq!(w.row("LANDLORD")["monthly"], true);
+    assert_eq!(w.row("GADGETS")["monthly"], false);
+    let payee = w.query("payee", json!({"id": rows[0]["face"]["id"]}));
+    assert_eq!(
+        payee["monthly"],
+        "₹20,000 every month, around the 3rd, since June"
+    );
+    assert_eq!(payee["payments"], 6);
+    assert_eq!(payee["paid"], 12_000_000);
+    assert_eq!(payee["columns"].as_array().unwrap().len(), 12);
+}
+
+#[test]
+fn who_is_this_asks_about_the_largest_unplaced_names() {
+    let w = half_a_year();
+    let who = w.query("who", Value::Null);
+    let names = who["names"].as_array().unwrap();
+    assert_eq!(names.len(), 3);
+    assert_eq!(names[0]["total"], 12_000_000);
+    assert_eq!(names[0]["payments"], 6);
+    assert_eq!(names[0]["since"], "2026-06");
+    assert_eq!(names[0]["latest"].as_array().unwrap().len(), 3);
+    assert_eq!(w.overview()["who"]["count"], 3);
+    w.act(
+        "place",
+        json!({"id": names[0]["face"]["id"], "category": "friends"}),
+    );
+    assert_eq!(
+        w.query("who", Value::Null)["names"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn home_has_the_latest_open_month_and_what_waits() {
+    let w = half_a_year();
+    w.add("locked.pdf", "LOCKED x\n{}");
+    let home = w.call("home", Value::Null).unwrap();
+    let figure = &home["figures"][0]["figure"];
+    assert_eq!(figure["value"], "₹37,000");
+    assert_eq!(figure["unit"], "spent in November");
+    assert_eq!(figure["detail"], "₹15,000 more than usual");
+    assert_eq!(figure["bar"]["segments"][0]["label"], "Not sorted");
+    assert_eq!(figure["bar"]["segments"][0]["colour"], "grey");
+    assert_eq!(figure["bar"]["segments"][0]["display"], "₹37,000");
+    assert_eq!(home["waiting"][0]["title"], "A statement needs a password");
+    assert_eq!(home["waiting"][0]["action"], "Enter password");
+    assert_eq!(home["waiting"][0]["since"], "today");
+    // What the interface opens: it knows a statement that waits by its beginning.
+    let stop = w.stops()[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(home["waiting"][0]["item"]["module"], "money");
+    assert_eq!(home["waiting"][0]["item"]["id"], format!("stop:{stop}"));
+}
+
+#[test]
+fn what_comes_on_any_day_or_often_is_not_monthly() {
+    let w = World::new();
+    w.first(
+        "q.pdf",
+        &harbour(
+            "2026-09-01",
+            "2026-11-30",
+            &[
+                ("2026-09-02", "POS 412345/ANY DAY TRADERS", -500, "1"),
+                ("2026-10-14", "POS 412345/ANY DAY TRADERS", -500, "2"),
+                ("2026-11-27", "POS 412345/ANY DAY TRADERS", -500, "3"),
+                ("2026-09-05", "POS 412345/OFTEN STORES", -10, "4"),
+                ("2026-09-06", "POS 412345/OFTEN STORES", -10, "5"),
+                ("2026-09-07", "POS 412345/OFTEN STORES", -10, "6"),
+                ("2026-10-05", "POS 412345/OFTEN STORES", -10, "7"),
+                ("2026-11-05", "POS 412345/OFTEN STORES", -10, "8"),
+                ("2026-09-30", "POS 412345/MONTH END RENT CO", -900, "9"),
+                ("2026-10-31", "POS 412345/MONTH END RENT CO", -900, "10"),
+                ("2026-11-29", "POS 412345/MONTH END RENT CO", -900, "11"),
+            ],
+        ),
+    );
+    let monthly = w.query("monthly", Value::Null);
+    assert_eq!(monthly["of"], 1);
+    assert_eq!(monthly["total"], 90_000);
+}
+
+#[test]
+fn a_loan_account_counts_nowhere() {
+    let w = World::new();
+    w.first(
+        "nov.pdf",
+        &harbour(
+            "2026-11-01",
+            "2026-11-30",
+            &[("2026-11-05", "ACH D- EMI TO LENDER", -4000, "1")],
+        ),
+    );
+    w.first(
+        "loan.pdf",
+        &answer(vec![section(
+            "Northway",
+            "loan",
+            "XXXX9082",
+            "2026-11-01",
+            "2026-11-30",
+            &[
+                ("2026-11-05", "EMI RECEIVED", 4000, "2"),
+                ("2026-11-20", "INTEREST", -700, "3"),
+            ],
+        )]),
+    );
+    let month = w.month("2026-11");
+    assert_eq!((&month["spent"], &month["moneyIn"]), (&json!(0), &json!(0)));
+    assert_eq!(month["beside"][0]["category"], "loans");
+    assert_eq!(
+        month["beside"][0]["amount"], 400_000,
+        "what left the bank for the loan"
+    );
+    assert_eq!(w.row("Northway Loan")["way"], "loan");
+    assert_eq!(w.row("Northway Loan")["category"], Value::Null);
+    let one = w.query("transaction", json!({"id": w.row("LENDER")["id"]}));
+    assert_eq!(one["account"], "Harbour Bank, ending 7788");
+}
+
+#[test]
+fn a_month_says_how_many_monthly_payments_were_seen() {
+    let w = half_a_year();
+    let month = w.month("2026-11");
+    assert_eq!(
+        (&month["monthlySeen"], &month["monthlyOf"]),
+        (&json!(2), &json!(2))
+    );
+    // December has nothing yet: both are still to come.
+    w.add(
+        "dec.pdf",
+        &harbour(
+            "2026-12-01",
+            "2026-12-10",
+            &[("2026-12-03", "POS 412345/ZORBA LANDLORD", -20_000, "1")],
+        ),
+    );
+    let month = w.month("2026-12");
+    assert_eq!(
+        (&month["monthlySeen"], &month["monthlyOf"]),
+        (&json!(1), &json!(2))
+    );
+}
+
+#[test]
+fn the_categories_are_marked_as_designed_and_in_order() {
+    let w = World::new();
+    let categories = w.overview()["categories"].clone();
+    let said: Vec<String> = categories
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| format!("{} {} {}", c["id"], c["colour"], c["icon"]).replace('"', ""))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "family orange heart",
+            "home blue house",
+            "groceries green basket",
+            "eating_out gold fork",
+            "travel teal train",
+            "shopping pink bag",
+            "friends violet people",
+            "loans red bank",
+            "investments indigo rising",
+            "other grey dots",
+            "unsorted grey question",
+        ]
+    );
+}

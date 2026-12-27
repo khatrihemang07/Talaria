@@ -1,0 +1,30 @@
+[package]
+name = "talaria-money"
+description = "Transactions: where the money goes, from statement files. Depends on talaria-core and nothing else of Talaria's."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The invented statements of the Sandbox. Never in a production build.
+invented = []
+
+[dependencies]
+talaria-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+base64.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+toml.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

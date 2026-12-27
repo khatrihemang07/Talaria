@@ -85,6 +85,8 @@ export type PanelSpec = {
   kind: 'menu' | 'modal' | 'wide';
   component: Panel['component'];
   props?: Record<string, unknown>;
+  /** A menu's width, so that it opens wholly on screen. */
+  width?: number;
 };
 
 /**
@@ -117,6 +119,11 @@ export type ScreenHost = {
   openPage(id: string): void;
   /** Leave a full page for the list. */
   back(): void;
+  /**
+   * Make Back do this first, while this module is on screen: for places and modes within the
+   * screen. Returns how to withdraw it, so an `$effect` can hand it back as its cleanup.
+   */
+  wayBack(run: () => void): () => void;
   /** Ask for a change and say how it went, with Undo where there is one. */
   act(name: string, input: unknown): Promise<boolean>;
   query(name: string, input: unknown): Promise<unknown>;
@@ -151,6 +158,8 @@ export type Action = {
   run?: () => void;
   /** Show another item. */
   open?: { module: string; id: string };
+  /** The item opened belongs inside this one: Back returns here. */
+  within?: boolean;
   /** Show an item's full page. */
   page?: { module: string; id: string };
   panel?: PanelSpec;
@@ -333,6 +342,8 @@ export type UiModule<Data = unknown> = {
   subpages?: Record<string, string>;
   /** The rows `settings` draws, and the subpage of each, so that settings search finds them. */
   settingsRows?: { name: string; subpage?: string }[];
+  /** Places within the module that the command menu can go to, while they are there to go to. */
+  places?(data: Data): { label: string; go: (host: ScreenHost) => void }[];
   /** Ids beginning `new:` are the module's forms for adding something. */
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */

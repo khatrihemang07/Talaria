@@ -1,0 +1,57 @@
+# Words that say something about a name, a note or a UPI ID. All matched ignoring case.
+
+# Taken off the front of a name, and off the end. State Bank and others cut the latter short.
+honorifics = ["mr", "mrs", "ms", "shri", "smt", "m/s"]
+legal_suffixes = ["private", "privat", "priv", "pri", "pvt", "pv", "limited", "limite", "limit", "limi", "ltd", "llp"]
+
+# Payment aggregators that card statements put before the merchant as `WORD*`.
+aggregators = ["pay", "payu", "raz", "rsp", "razorpay", "paytm", "ptm", "cashfree", "billdesk", "ccavenue", "ebs", "paypal", "juspay", "instamojo", "phonepe", "pg", "pp", "ppsl", "bbps"]
+
+# A note that says nothing.
+noise_notes = [
+  '^upi$', '^pa(?:y(?:m(?:e(?:n(?:t)?)?)?)?)?$', '^payment (?:fr|to|on)\w*', '^paid$', '^na$', '^n/a$', '^sent\b',
+  '^you are paying', '^instant deposit', '^pay via', '^upi intent', '^request(?:ed)? (?:from|fr)',
+  '^(?:auto)?mandate', '^execu\w*$', '^india?$', '^oid\w*$', '^upilite', '^no remarks?$', '^self$',
+  '^transfer$', '^money$', '^collect', '^ok$',
+]
+
+# A label printed where a name belongs.
+noise_names = ['^(?:debit|credit|dr|cr)\b[ 0-9]*$', '^web upi$', '^upi$', '^na$', '^self$', '^payment$', '^bank$']
+
+# UPI IDs many unrelated parties share: a gateway's, a mandate's, a wallet's. Never joined.
+shared_ids = ['^mfautopay', '^cred\.club', '^paytm-', '\.rzp@', '^add-money@', '^cf\.', '@cash\b', 'easebuzz', '^pppl', '^payu', '^bharatpe', '^billdesk', 'razorpay', 'autopay']
+
+# UPI IDs of businesses: merchant codes, gateways and business handles.
+business_ids = ['paytmqr', '\.rzp@', '^paytm-', '^cf\.', '@cash\b', 'easebuzz', '^pppl', 'merchant', '^q\d{6,}', '^bharatpe', '@okbiz', '^gpay-', 'store', 'shop', 'mart@']
+
+# A QR code's ID, which names nobody.
+qr_ids = ['^paytmqr\w+$', '^q\d{6,}$', '^bharatpe[.\d]\w*$', '^gpay-\d\w*$']
+
+# What follows the "@" of a UPI ID, for names printed with a space in its place.
+handles = ['^ok\w+$', '^(?:ybl|ibl|axl|paytm|apl|yapl|upi)$', '^pt(?:hdfc|axis|sbi|yes)$']
+
+# Words only a business has in its name.
+business_words = [
+  "agency", "agencies", "auto", "autoworks", "bakery", "bank", "bazaar", "cafe", "cente", "center",
+  "centre", "chemist", "clinic", "coffee", "college", "corporation", "dairy", "department",
+  "development", "dhaba", "diagnostic", "dining", "electronics", "emporium", "enterprise",
+  "enterprises", "food", "foods", "fuel", "fuels", "garments", "groceries", "hospital",
+  "hospitality", "hotel", "industries", "institute", "jewellers", "kirana", "kitchen", "labs",
+  "limi", "limit", "limite", "limited", "llp", "logistics", "ltd", "mart", "marketplace",
+  "medical", "motors", "online", "opticals", "payments", "petroleum", "pharma", "pharmacy", "pri",
+  "private", "pvt", "railway", "railways", "restaurant", "retail", "roasters", "salon", "school",
+  "services", "solutions", "station", "store", "stores", "supermarket", "sweet", "sweets",
+  "technologies", "trade", "traders", "trading", "transport", "travels", "university", "works",
+  "books", "cycles", "mutual", "insurance", "finance",
+]
+
+# What a savings row says when it pays a card bill, and a card row when it receives one.
+bill_payee = ["cred club", "cred clu", "credit ca", "payment on cred", "creditcard", "card bill", "cc payment", "cc bill", "ccbill", "billdesk card", "sbi card", "sbicard", "bobcard", "onecard", "autopay si"]
+
+# Plain words that say what a shop sells. Whole words, shops only; the last one in a name wins.
+[category_words]
+travel = ["fuel", "fuels", "petroleum", "petroleums", "petrol", "travels", "bus", "transport", "hotel", "hospitality"]
+eating_out = ["restaurant", "cafe", "foods", "rasoi", "sweets", "sweet", "bakery", "dhaba", "pizza"]
+groceries = ["kirana", "mart", "super", "bazar", "bazaar", "supermarket", "supermart", "superbazar", "superbazaar", "minimart", "dairy", "provision", "vegetables"]
+other = ["pharmacy", "medical", "hospital", "clinic", "diagnostic", "salon", "institute", "college", "university", "school", "courses"]
+home = ["broadband", "electricity", "gas", "water"]

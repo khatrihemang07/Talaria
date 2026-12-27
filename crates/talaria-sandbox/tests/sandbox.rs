@@ -111,7 +111,8 @@ fn snapshot(engine: &Engine) -> Value {
         home,
         query(engine, "mail", "list", Value::Null),
         jobs(engine),
-        query(engine, "money", "list", Value::Null),
+        query(engine, "money", "holdings", Value::Null),
+        query(engine, "money", "transactions", json!({})),
     ])
 }
 
@@ -152,10 +153,6 @@ fn home_shows_the_approved_sample_day() {
         titles.contains(&"Product Engineer at Northwind"),
         "{titles:?}"
     );
-    assert_eq!(
-        waiting(&home, "money").unwrap()["subtitle"],
-        "Kestrel Coffee, 6.40"
-    );
     assert_eq!(figure(&home, "mail")["value"], "4");
     assert_eq!(
         figure(&home, "mail")["detail"],
@@ -164,13 +161,8 @@ fn home_shows_the_approved_sample_day() {
     assert_eq!(figure(&home, "apply")["value"], "7");
     assert_eq!(figure(&home, "apply")["unit"], "applied this week");
     let money = figure(&home, "money");
-    assert_eq!(money["value"], "1,284.60");
-    assert_eq!(money["unit"], "of 1,800.00");
-    assert_eq!(money["detail"], "515.40 left in December");
-    assert_eq!(
-        each(&money["bar"]["segments"], "display"),
-        ["820.00", "236.20", "134.40", "94.00"]
-    );
+    assert_eq!(money["unit"], "spent in November");
+    assert!(money["value"].as_str().unwrap().starts_with('₹'));
     assert_eq!(home["fresh"][0]["heading"], "New mail");
     assert_eq!(
         each(&home["fresh"][0]["rows"], "title"),
@@ -182,7 +174,7 @@ fn home_shows_the_approved_sample_day() {
     );
     assert_eq!(
         each(&home["activity"], "at"),
-        ["2026-12-24T18:40", "2026-12-23T10:20", "2026-12-16T10:20"]
+        ["2026-12-23T10:20", "2026-12-19T09:00", "2026-12-16T10:20"]
     );
 }
 
@@ -341,21 +333,19 @@ fn every_other_action_takes_effect_and_can_be_undone() {
         ),
         (
             "money",
-            "categorise",
-            json!({"id": "t1", "category": "Eating out"}),
+            "category_save",
+            json!({"id": "pets", "new": true, "name": "Pets", "colour": "teal", "icon": "paw",
+                "counts": true}),
         ),
         (
             "money",
-            "categorise",
-            json!({"id": "t2", "category": "Rent"}),
-        ),
-        (
-            "money",
-            "add",
-            json!({"payee": "Kiosk", "amount": 2.5, "category": "Transport"}),
+            "password_save",
+            json!({"name": "Cards", "password": "tulip"}),
         ),
     ] {
         let outcome = act(&engine, module, name, input);
+        // A saved password is tried at once on what waits for one.
+        read_everything(&engine);
         assert!(outcome["undo"]["token"].is_string(), "{module} {name}");
         assert_eq!(
             home(&engine)["activity"][0]["undo"],
@@ -415,56 +405,82 @@ fn an_application_up_for_review_is_read_and_queued_to_be_sent() {
     );
 }
 
-#[test]
-fn filing_the_coffee_brings_the_total_to_1291() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = open(dir.path());
-    assert_eq!(
-        query(&engine, "money", "list", Value::Null)["spent"],
-        1284.6
-    );
-    let coffee = waiting(&home(&engine), "money").unwrap().clone();
-    let quick = coffee["quickAct"].clone();
-    assert_eq!(coffee["action"], "File as Eating out");
-    act(
-        &engine,
-        "money",
-        quick["name"].as_str().unwrap(),
-        quick["input"].clone(),
-    );
-    let list = query(&engine, "money", "list", Value::Null);
-    assert_eq!(list["spent"], 1291.0);
-    assert_eq!(
-        list["categories"][2],
-        json!({"name": "Eating out", "total": 140.8})
-    );
-    assert_eq!(figure(&home(&engine), "money")["value"], "1,291.00");
-    assert_eq!(
-        query(&engine, "money", "detail", json!({"id": "t1"}))["category"],
-        "Eating out"
-    );
+/// The interface adds a file in parts; a small one is one part.
+fn add_file(engine: &Engine, upload: &str, name: &str, data: &str) {
+    let input = json!({"upload": upload, "name": name, "part": 0, "parts": 1, "data": data});
+    act(engine, "money", "add_file", input);
+}
+
+fn overview(engine: &Engine) -> Value {
+    query(engine, "money", "overview", json!({}))
+}
+
+fn read_everything(engine: &Engine) -> Value {
+    until(|| {
+        let o = overview(engine);
+        let done = o["reader"]["state"] == "ready"
+            && o["reading"]["now"].is_null()
+            && o["reading"]["waiting"] == 0;
+        done.then_some(o)
+    })
 }
 
 #[test]
-fn the_monthly_limit_is_a_checked_setting() {
+fn the_sandbox_has_the_designs_months_and_one_stop_of_each_kind() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    let set = |v: &str| {
-        let params = json!({"id": "money", "key": "limit", "value": v});
-        api::dispatch(
-            &engine,
-            &Caller::here(&engine),
-            "module_setting_set",
-            params,
-        )
-    };
-    assert_eq!(set("lots").unwrap_err().code, ErrorCode::Validation);
-    assert_eq!(set("0").unwrap_err().code, ErrorCode::Validation);
-    set("1000").unwrap();
+    let o = read_everything(&engine);
     assert_eq!(
-        figure(&home(&engine), "money")["detail"],
-        "284.60 over in December"
+        each(&o["stops"], "kind"),
+        ["password", "account", "figures"]
     );
+    assert_eq!(
+        each(&o["accounts"], "name"),
+        [
+            "Northway Bank",
+            "Harbour Bank",
+            "Harbour Card",
+            "Northway Loan"
+        ]
+    );
+    assert_eq!(o["month"]["month"], "2026-11");
+    assert_eq!(o["month"]["cover"], Value::Null);
+    let states = each(&o["columns"], "state");
+    assert_eq!(states[..11], ["open"; 11]);
+    assert_eq!(states[11], "partly");
+    let december = query(&engine, "money", "overview", json!({"month": "2026-12"}));
+    assert_eq!(december["month"]["cover"], "Cards up to 18 December");
+    let november = o["month"]["transactions"].as_u64().unwrap();
+    assert!((80..=110).contains(&november), "{november}");
+}
+
+#[test]
+fn the_sandboxs_stops_are_solved_and_files_of_some_names_give_each_outcome() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let stops = read_everything(&engine)["stops"].clone();
+    act(
+        &engine,
+        "money",
+        "password",
+        json!({"id": stops[0]["id"], "password": "sandbox", "keep": false}),
+    );
+    let after = read_everything(&engine);
+    assert_eq!(each(&after["stops"], "kind"), ["account", "figures"]);
+    // Each a file of its own: the same one twice is refused.
+    for (name, data) in [
+        ("unreadable.pdf", "YQ=="),
+        ("crash.pdf", "Yg=="),
+        ("a-card.pdf", "Yw=="),
+    ] {
+        add_file(&engine, name, name, data);
+    }
+    let after = read_everything(&engine);
+    assert_eq!(
+        each(&after["reading"]["failed"], "file"),
+        ["unreadable.pdf", "crash.pdf"]
+    );
+    assert_eq!(after["stops"].as_array().unwrap().len(), 2, "it counted");
 }
 
 /// The page once it is no longer being made.
@@ -651,15 +667,11 @@ fn bad_input_is_refused_without_failing_the_module() {
             "send",
             json!({"to": "nobody", "subject": "", "body": "x"}),
         ),
+        ("money", "place", json!({"id": "p0", "category": "nothing"})),
         (
             "money",
-            "add",
-            json!({"payee": "x", "amount": 0, "category": "Rent"}),
-        ),
-        (
-            "money",
-            "categorise",
-            json!({"id": "t1", "category": "Nope"}),
+            "password_save",
+            json!({"name": "", "password": "x"}),
         ),
         ("apply", "send", json!({"id": "j11"})),
     ] {
@@ -685,70 +697,23 @@ fn turning_off_keeps_changes_and_removing_data_starts_the_samples_afresh() {
             json!({"id": "money", "enabled": enabled}),
         )
     };
+    let passwords = |engine: &Engine| {
+        let holdings = query(engine, "money", "holdings", Value::Null);
+        holdings["passwords"].as_array().unwrap().len()
+    };
     act(
         &engine,
         "money",
-        "categorise",
-        json!({"id": "t1", "category": "Eating out"}),
+        "password_save",
+        json!({"name": "Cards", "password": "tulip"}),
     );
     toggle(false);
     assert_eq!(waiting(&home(&engine), "money"), None);
     toggle(true);
-    assert_eq!(
-        query(&engine, "money", "list", Value::Null)["spent"],
-        1291.0
-    );
+    assert_eq!(passwords(&engine), 2);
     call(&engine, "module_data_remove", json!({"id": "money"}));
     toggle(true);
-    assert_eq!(
-        query(&engine, "money", "list", Value::Null)["spent"],
-        1284.6
-    );
-}
-
-#[test]
-fn amounts_are_bounded_and_written_plainly() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = open(dir.path());
-    let add = |amount: f64| {
-        let input = json!({"payee": "Corner Market", "amount": amount, "category": "Groceries"});
-        let params = json!({"module": "money", "name": "add", "input": input});
-        api::dispatch(&engine, &Caller::here(&engine), "module_act", params).map_err(|e| e.message)
-    };
-    assert_eq!(
-        add(1_000_000.01).unwrap_err(),
-        "Enter 1,000,000.00 or less."
-    );
-    assert_eq!(add(1.005).unwrap_err(), "Use no more than two decimals.");
-    assert_eq!(add(0.0).unwrap_err(), "Enter an amount above zero.");
-    assert!(add(1_000_000.0).is_ok());
-
-    let limit = |value: &str| {
-        let params = json!({"id": "money", "key": "limit", "value": value});
-        api::dispatch(
-            &engine,
-            &Caller::here(&engine),
-            "module_setting_set",
-            params,
-        )
-        .map_err(|e| e.message)
-    };
-    for text in ["1e3", "abc", "12.345", "inf"] {
-        assert_eq!(
-            limit(text).unwrap_err(),
-            "Write the limit as a number, such as 1800 or 1800.50.",
-            "{text}"
-        );
-    }
-    for text in ["0", "-5"] {
-        assert_eq!(
-            limit(text).unwrap_err(),
-            "Enter a limit above zero.",
-            "{text}"
-        );
-    }
-    assert_eq!(limit("1000001").unwrap_err(), "Enter 1,000,000.00 or less.");
-    assert!(limit("1800.50").is_ok());
+    assert_eq!(passwords(&engine), 1);
 }
 
 /// The bytes of every Activity file.
@@ -800,8 +765,9 @@ fn sample_activity_starts_afresh_with_the_samples() {
     let page = call(&again, "activity_page", Value::Null);
     assert_eq!(
         each(&page["entries"], "title"),
-        ["Corner Market", "Applied", "Applied"]
+        ["Applied", "Statement counted", "Applied"]
     );
+    assert_eq!(page["entries"][1]["item"], Value::Null);
 }
 
 fn writing(engine: &Engine) -> Value {

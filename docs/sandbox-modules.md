@@ -1,8 +1,8 @@
 # Sandbox modules
 
-What the Sandbox shows: Mail, Auto Apply and Resume, which are the real modules (`crates/modules/*`) on an invented mailbox and invented work, and one sample module, Transactions, in `crates/talaria-sandbox`, all filled with invented data. "Now" is 26 December 2026, 10:20. The data starts afresh when the app restarts or the module's data is removed, survives turning a module off and on, and nothing is sent anywhere. Undo tokens of the sample modules do not survive a module starting again (`undo_survives_restart` is false).
+What the Sandbox shows: Mail, Auto Apply, Transactions and Resume, which are the real modules (`crates/modules/*`) on an invented mailbox, invented work and invented statements. "Now" is 26 December 2026, 10:20. The data starts afresh when the app restarts or the module's data is removed, survives turning a module off and on, and nothing is sent anywhere. What a module held is made again when the app starts, so nothing undone or done before then is there to undo.
 
-Activity (`activity.db`) starts afresh with the sample data, each time the Sandbox engine is built, with three past entries: Interview (18 Dec), Applied (23 Dec) and Corner Market (24 Dec). The engine records every action; a module's `Change` says how it reads (`title`, `detail`, `item`), never holding a message body, a setting's value or a secret. Each module's `Manifest.contract` comes from `src/contracts.rs`, written by `make bindings`.
+Activity (`activity.db`) starts afresh with the sample data, each time the Sandbox engine is built, with three past entries: Applied (16 Dec), Statement counted (19 Dec) and Applied (23 Dec). The engine records every action; a module's `Change` says how it reads (`title`, `detail`, `item`), never holding a message body, a setting's value or a secret. Each module's `Manifest.contract` comes from `src/contracts.rs`, written by `make bindings`.
 
 Read with `module_query`, change with `module_act`. Both take `{ module, name, input }`. Every action returns an `Outcome` with an undo token for `undo`. Input and result types are generated into `ui/src/modules/<id>/types.ts` as `<Name>Queries` and `<Name>Acts`.
 
@@ -34,19 +34,26 @@ Settings: `mail_codes`, `resumes`.
 
 ## money (Transactions)
 
-No prerequisite.
+What Transactions does is in `docs/modules/money.md`; its queries and actions are those of the real module. No prerequisite, and no `uv`: the reader is invented. In the Sandbox:
 
-| Query | Input | Result |
-|---|---|---|
-| `list` | `{ category?: string }` or `null` | `MoneyList`: month, limit, spent, category totals, payments. Amounts are numbers |
-| `detail` | `{ id }` | `Payment` |
+- Northway Bank, Harbour Bank, Harbour Card and Northway Loan, about 95 transactions a month. January to November 2026 are open; December is partly in, from the card statement up to the 18th.
+- One stop of each kind waits: a Harbour Bank statement behind a password (it is `sandbox`), a new card ending 4417, and a Northway Bank statement that does not add up.
+- One password is saved, "Northway statements".
+- A file added is never opened. Its name decides what comes of it:
 
-| Action | Input | Notes |
-|---|---|---|
-| `categorise` | `{ id, category }` | Rent, Groceries, Eating out or Transport |
-| `add` | `{ payee, amount, category }` | |
+| Name holds | What happens |
+|---|---|
+| `locked` | Asks for a password; `sandbox` opens it |
+| `new-account` | Stops for the new card ending 4417 |
+| `does-not-add-up` | Stops for its figures |
+| `unreadable` | Fails: no list of transactions |
+| `crash` | Fails: the reader could not read it |
+| `slow` | Is read for about 8 seconds, then counts |
+| anything else | A short Harbour Card statement, 19 to 24 December, that counts |
 
-Settings: `limit` (text holding a number above zero). Uncategorised payments are not counted in totals.
+The very same content under the same or another name is refused.
+
+It has no settings.
 
 ## resume
 
@@ -65,6 +72,6 @@ It has no settings.
 
 ## Dev server
 
-`make serve` answers `POST /call` with `{ "method": …, "params": … }` and serves `ui/dist`, on 127.0.0.1:47832. Success is status 200 with the result as JSON; failure is a 4xx or 5xx status with an `AppError` as JSON. Every call counts as this Mac's own.
+`make serve` answers `POST /call` with `{ "method": …, "params": … }` and serves `ui/dist-sandbox`, on 127.0.0.1:47832. Success is status 200 with the result as JSON; failure is a 4xx or 5xx status with an `AppError` as JSON. Every call counts as this Mac's own.
 
 A real `Link` stands in front of its engine, so the device methods work. It never runs Tailscale (access from browsers reports `not_installed`), and the pairing code shows the invented address 192.0.2.1, so a phone cannot find the dev server from it: pair phones with the Sandbox app. While a phone code shows, the link listens for phones on port 47421, or a free one if that is taken. `--reset` forgets paired devices too.

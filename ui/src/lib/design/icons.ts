@@ -42,6 +42,35 @@ export const ICONS = {
   copy: '<rect x="8.500" y="8.500" width="11" height="11" rx="2"/><path d="M15.500 5.500h-8a2 2 0 0 0-2 2v8"/>',
   sift: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   near: '<path d="M5 9.5c2.5-3 4.5-3 7 0s4.5 3 7 0M5 16c2.5-3 4.5-3 7 0s4.5 3 7 0"/>',
+  house: '<path d="M4 11 12 4l8 7M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+  heart:
+    '<path d="M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10Z"/>',
+  people:
+    '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5"/><path d="M15.5 6a3 3 0 0 1 0 5.8M17 14.3c2 .6 3.2 2.2 3.6 4.7"/>',
+  basket: '<path d="M4 10h16l-1.7 9H5.7ZM8 10l3-6M16 10l-3-6M9.5 13.5v2.5M14.5 13.5v2.5"/>',
+  bag: '<path d="M5.5 8h13l-1 12h-11ZM9 10V7a3 3 0 0 1 6 0v3"/>',
+  utensils: '<path d="M7 4v16M4.5 4v5a2.5 2.5 0 0 0 5 0V4M17 4c-2 1.5-3 4-3 8h3Zm0 8v8"/>',
+  train:
+    '<rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10h12M9.5 13.5h.1M14.5 13.5h.1M8.5 20.5l2-4M15.5 20.5l-2-4"/>',
+  bank: '<path d="M4 9 12 4l8 5ZM6 10v7M10 10v7M14 10v7M18 10v7M4 20h16"/>',
+  rising: '<path d="m4 17 5.5-6 3.5 3.5L20 7M15 7h5v5"/>',
+  pill: '<rect x="3.5" y="8.5" width="17" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="m9.5 9.5 5 5"/>',
+  book: '<path d="M12 7c-2-2-5-2-8-1.5v13c3-.5 6-.5 8 1.5 2-2 5-2 8-1.5v-13C17 5 14 5 12 7Zm0 0v13"/>',
+  ticket: '<path d="M4 7h16v3.5a1.5 1.5 0 0 0 0 3V17H4v-3.5a1.5 1.5 0 0 0 0-3ZM14 7v10"/>',
+  gift: '<path d="M4 9h16v4H4ZM6 13v7h12v-7M12 9v11M12 9c-5 0-4.5-5-2-4.5S12 9 12 9Zm0 0c5 0 4.5-5 2-4.5S12 9 12 9Z"/>',
+  paw: '<circle cx="7" cy="10" r="1.8"/><circle cx="10" cy="6.5" r="1.8"/><circle cx="14" cy="6.5" r="1.8"/><circle cx="17" cy="10" r="1.8"/><path d="M12 11.5c-2.5 0-5 4-5 6 0 1.500 1.2 2 2.5 2s1.5-.700 2.5-.700 1.2.700 2.5.700 2.5-.500 2.5-2c0-2-2.500-6-5-6Z"/>',
+  tools:
+    '<path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.8 2.8-2.7-.3-.3-2.7Z"/>',
+  dots: '<circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>',
+  swap: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>',
+  incoming: '<path d="M17 7 7 17M7 9v8h8"/>',
+  card: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M3.5 10h17M7 15h3"/>',
+  calendar:
+    '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  pencil: '<path d="m5 19 1-4L16 5l3 3L9 18ZM14 7l3 3"/>',
+  trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  file: '<path d="M7 3.5h7l4 4v13H7Z"/><path d="M14 3.5v4h4"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

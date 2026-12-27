@@ -176,3 +176,23 @@ describe('the Activity page', () => {
     expect(await screen.findByRole('heading', { name: 'Nothing has happened yet' })).toBeTruthy();
   });
 });
+
+describe('a module that is off', () => {
+  it('has no Undo on its rows, which it could only refuse', async () => {
+    const entry = (title: string, module: string) => ({
+      title,
+      module,
+      undo: { module, token: title },
+    });
+    const app = await renderApp({
+      modules: ['mail', 'money'],
+      activity: [entry('Statement counted', 'money'), entry('Reply sent', 'mail')],
+    });
+    expect(screen.getAllByRole('button', { name: /^Undo:/ })).toHaveLength(2);
+    app.engine.modules.find((m) => m.id === 'money')!.status = { state: 'off' };
+    app.engine.changed();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Undo:/ })).toHaveLength(1));
+    expect(screen.getByRole('button', { name: /^Undo: Reply sent/ })).toBeTruthy();
+    expect(titles()).toContain('Statement counted');
+  });
+});

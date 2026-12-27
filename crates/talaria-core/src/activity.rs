@@ -300,11 +300,12 @@ impl Log {
         &self,
         module: Option<&str>,
         note: Note,
+        undo: Option<&str>,
         caller: &Caller,
         now: &str,
     ) -> Result<(), AppError> {
         self.with(|db| {
-            if note.failed {
+            if note.failed && undo.is_none() {
                 let last: Option<(i64, String, String, String)> = db
                     .query_row(
                         "SELECT id, kind, title, state FROM entry
@@ -333,7 +334,14 @@ impl Log {
                 detail: note.detail,
                 item: note.item,
             };
-            insert(db, &draft, caller, now, state, None).map(drop)
+            let id = insert(db, &draft, caller, now, state, None)?;
+            if let Some(token) = undo {
+                db.execute(
+                    "UPDATE entry SET undo = ?2 WHERE id = ?1",
+                    params![id, token],
+                )?;
+            }
+            Ok(())
         })
         .map_err(|e| AppError::io("Talaria could not record this.", e))
     }
