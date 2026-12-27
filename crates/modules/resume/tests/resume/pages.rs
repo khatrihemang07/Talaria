@@ -566,6 +566,70 @@ fn their_own_words_are_not_filled_and_a_failed_filling_leaves_the_page() {
     assert!(!asked.to_string().contains("Built recipe search"), "{asked}");
 }
 
+/// Rewrites what is stored of a page, as one made by other rules would read.
+fn stored(world: &World, id: &str, change: impl Fn(&mut Value)) {
+    let file = world.dir.path().join("modules/resume/resume.db");
+    let db = rusqlite::Connection::open(file).unwrap();
+    let held = "SELECT data FROM thing WHERE kind = 'page' AND id = ?1";
+    let text: String = db.query_row(held, [id], |r| r.get(0)).unwrap();
+    let mut page: Value = serde_json::from_str(&text).unwrap();
+    change(&mut page["content"]);
+    let put = "UPDATE thing SET data = ?1 WHERE kind = 'page' AND id = ?2";
+    db.execute(put, [page.to_string(), id.to_string()]).unwrap();
+}
+
+fn height(world: &World, id: &str, line: &Value) -> Option<f64> {
+    let drawing = world.query("drawing", json!({"id": id}));
+    let boxes = drawing["boxes"].as_array().unwrap();
+    boxes.iter().find(|b| b["line"] == *line)?["h"].as_f64()
+}
+
+#[test]
+fn a_page_made_before_is_drawn_as_it_lists_it() {
+    let mut world = World::filled();
+    written(&world, |value| {
+        // Two full rows, which fitting would choose over the short wording.
+        value["lines"][0]["long"] = json!(
+            "Rewrote the invoice import in Go and Postgres, so that a failed step is retried on \
+             its own and no order is lost by any service downstream, cutting each run from \
+             40 minutes to 6 for the team that waits on it"
+        );
+    });
+    let (id, page) = world.general();
+    let mut lines_of = page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap());
+    let import = lines_of
+        .find(|l| l["text"].as_str().unwrap().starts_with("Rewrote"))
+        .unwrap()["id"]
+        .clone();
+    let search = lines_of
+        .find(|l| l["text"].as_str().unwrap().starts_with("Built search"))
+        .unwrap()["id"]
+        .clone();
+    let two_rows = height(&world, &id, &import).unwrap();
+    stored(&world, &id, |content| {
+        let shown = content["shown"].as_array_mut().unwrap();
+        shown.retain(|s| s[0] != search);
+        for s in shown.iter_mut().filter(|s| s[0] == import) {
+            s[1] = json!(1);
+        }
+    });
+    world.restart();
+    assert!(height(&world, &id, &import).unwrap() < two_rows);
+    assert_eq!(height(&world, &id, &search), None);
+    assert!(!lines(&world.page(&id)).join("").contains("Built search"));
+    // Changed, its lines are chosen anew.
+    world.act(
+        "line_save",
+        json!({"id": id, "line": "summary", "text": "Builds services that last."}),
+    );
+    assert!(height(&world, &id, &search).is_some());
+    assert_eq!(height(&world, &id, &import), Some(two_rows));
+}
+
 #[test]
 fn a_summary_that_says_too_much_is_asked_for_again() {
     let world = World::filled();

@@ -57,6 +57,37 @@ pub struct Fitted {
     pub left_out: Vec<String>,
 }
 
+/// The sheet with these lines, each a choice and its wording, in the order given, without the
+/// entries and groups that are left empty.
+pub(crate) fn placed(
+    sheet: &Sheet,
+    choices: &[Choice],
+    on: impl IntoIterator<Item = (usize, usize)>,
+) -> Sheet {
+    let mut sheet = sheet.clone();
+    for (i, w) in on {
+        let choice = &choices[i];
+        let (s, b) = choice.place;
+        sheet.sections[s].blocks[b].lines.push(Line {
+            id: choice.id.clone(),
+            text: choice.wordings[w].clone(),
+            bullet: choice.bullet,
+        });
+    }
+    let offered: HashSet<(usize, usize)> = choices.iter().map(|c| c.place).collect();
+    for (s, section) in sheet.sections.iter_mut().enumerate() {
+        let mut b = 0;
+        section.blocks.retain(|block| {
+            let keep = !block.lines.is_empty()
+                || (block.head.is_some() && (block.stays || !offered.contains(&(s, b))));
+            b += 1;
+            keep
+        });
+    }
+    sheet.sections.retain(|s| !s.blocks.is_empty());
+    sheet
+}
+
 /// Puts as many choices into the sheet as make one page, by the rules of this module.
 pub fn fit(sheet: &Sheet, choices: &[Choice]) -> Result<Fitted, PaperError> {
     fit_look(sheet, choices, Look::default()).map(|(fitted, _)| fitted)
@@ -133,32 +164,13 @@ struct Fitter<'a> {
 type Chosen = Vec<Option<usize>>;
 
 impl Fitter<'_> {
-    /// The sheet with the chosen lines, without the entries and groups that are left empty.
+    /// The sheet with the chosen lines, best rank first.
     fn build(&self, chosen: &Chosen) -> Sheet {
-        let mut sheet = self.sheet.clone();
-        for &i in &self.by_rank {
-            let choice = &self.choices[i];
-            if let Some(w) = chosen[i] {
-                let (s, b) = choice.place;
-                sheet.sections[s].blocks[b].lines.push(Line {
-                    id: choice.id.clone(),
-                    text: choice.wordings[w].clone(),
-                    bullet: choice.bullet,
-                });
-            }
-        }
-        let offered: HashSet<(usize, usize)> = self.choices.iter().map(|c| c.place).collect();
-        for (s, section) in sheet.sections.iter_mut().enumerate() {
-            let mut b = 0;
-            section.blocks.retain(|block| {
-                let keep = !block.lines.is_empty()
-                    || (block.head.is_some() && (block.stays || !offered.contains(&(s, b))));
-                b += 1;
-                keep
-            });
-        }
-        sheet.sections.retain(|s| !s.blocks.is_empty());
-        sheet
+        let on = self
+            .by_rank
+            .iter()
+            .filter_map(|&i| chosen[i].map(|w| (i, w)));
+        placed(self.sheet, self.choices, on)
     }
 
     fn draw(&mut self, chosen: &Chosen) -> Result<Drawn, PaperError> {

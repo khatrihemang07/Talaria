@@ -9,7 +9,9 @@ use talaria_core::{AppError, ErrorCode};
 use crate::check;
 use crate::draft;
 use crate::model::{Content, HEADLINE, Page, SUMMARY};
-use crate::paper::{Block, Choice, Contact, Head, PaperError, SHORT_ROW, Section, Sheet, fit};
+use crate::paper::{
+    Block, Choice, Contact, Head, PaperError, SHORT_ROW, Section, Sheet, fit, placed,
+};
 use crate::run::Run;
 use crate::store::private;
 use crate::types::{ResumeEntryKind, ResumeMet};
@@ -102,9 +104,8 @@ pub(crate) fn settle(content: &mut Content) -> Result<bool, AppError> {
 /// The shown bullets that fill too little of their last row: the line, how many rows it takes and
 /// the share of the last one it uses.
 pub(crate) fn loose(content: &Content) -> Result<Vec<(String, usize, f64)>, AppError> {
-    let (sheet, choices) = parts(content);
-    let drawn = fit(&sheet, &choices).map_err(unfit)?.drawn;
-    let bullet = |id: &str| choices.iter().any(|c| c.bullet && c.id == id);
+    let drawn = draw(&sheet(content)?).map_err(unfit)?;
+    let bullet = |id: &str| content.lines.iter().any(|l| l.bullet && l.id == id);
     Ok(drawn
         .lines()
         .iter()
@@ -232,10 +233,19 @@ pub(crate) fn strike(content: &mut Content, struck: &[String]) -> bool {
     gone || content.stretched.len() < before
 }
 
-/// The sheet as it stands, for drawing.
+/// The sheet as it stands, for drawing: the lines and wordings it lists, so that a page does not
+/// change when the rules for choosing do. One that lists none is fitted.
 pub(crate) fn sheet(content: &Content) -> Result<Sheet, AppError> {
     let (sheet, choices) = parts(content);
-    Ok(fit(&sheet, &choices).map_err(unfit)?.sheet)
+    if content.shown.is_empty() {
+        return Ok(fit(&sheet, &choices).map_err(unfit)?.sheet);
+    }
+    let on = content.shown.iter().filter_map(|(id, wording)| {
+        let at = choices.iter().position(|c| &c.id == id)?;
+        let held = choices[at].wordings.len();
+        (held > 0).then(|| (at, if *wording < held { *wording } else { 0 }))
+    });
+    Ok(placed(&sheet, &choices, on))
 }
 
 /// The words of a shown line.
