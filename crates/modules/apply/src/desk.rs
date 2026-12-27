@@ -705,6 +705,7 @@ impl Ending<'_> {
                 text,
                 trouble: false,
             };
+            self.memory.live.showed();
             store::add(self.db, self.job.id, self.now, &step)?;
         }
         Ok(())
@@ -1139,6 +1140,7 @@ impl Desk for SessionDesk {
             }
             // Written down, and on disk, before the click is made.
             if last {
+                memory.live.showed();
                 store::add(db, job.id, now, &Event::Click(label.into()))?;
             }
             Ok((Gate::Go, last))
@@ -1155,7 +1157,7 @@ impl Desk for SessionDesk {
             return Ok(Gate::Refused("No last click was made.".into()));
         };
         let now = self.run.moment(self.job);
-        let gate = self.on(|db, _, job| {
+        let gate = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let said = squash(words);
             let shows = |(_, p): &(i64, Page)| {
@@ -1177,6 +1179,7 @@ impl Desk for SessionDesk {
                 ));
             }
             let words = words.trim().chars().take(LINE).collect();
+            memory.live.showed();
             store::add(db, job.id, now, &Event::NotSent(words))?;
             Ok(Gate::Go)
         })?;
@@ -1191,7 +1194,8 @@ impl Desk for SessionDesk {
             return Ok(());
         }
         let now = self.run.moment(self.job);
-        self.on(|db, _, job| {
+        self.on(|db, memory, job| {
+            memory.live.showed();
             let event = Event::NotSent("The button did not click".into());
             store::add(db, job.id, now, &event).map(drop)
         })?;
@@ -1252,9 +1256,13 @@ impl Desk for SessionDesk {
     fn step(&self, text: &str, trouble: bool) {
         let now = self.run.moment(self.job);
         let passwords = self.passwords();
-        let _ = self.on(|db, _, job| {
+        let _ = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let text = scrubbed(text, &secrets(&record, &passwords));
+            // The list leaves these two out.
+            if text != store::MOVED && text != "Made the last click." {
+                memory.live.showed();
+            }
             store::add(db, job.id, now, &Event::Step { text, trouble }).map(drop)
         });
         self.run.changed();
@@ -1308,17 +1316,19 @@ impl Desk for SessionDesk {
 
     fn spending(&self, usd: Option<f64>) {
         {
+            // Held until the view has it too, in the order `end` takes the two locks: a settle
+            // in between would leave the figure written down and still shown beside it.
             let mut session = self.state();
             if session.settled {
                 return;
             }
             session.usd = usd;
+            let _ = self.run.memory(|m| {
+                if m.live.is_of(self.job, self.session) {
+                    m.live.usd = usd;
+                }
+            });
         }
-        let _ = self.run.memory(|m| {
-            if m.live.is_of(self.job, self.session) {
-                m.live.usd = usd;
-            }
-        });
         self.run.changed();
     }
 

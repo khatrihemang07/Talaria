@@ -924,8 +924,7 @@ impl Run {
             };
             let now = memory.live.moment(job.id).unwrap_or_else(|| self.now());
             store::add(db, job.id, now, &step)?;
-            memory.live.busy = ApplyBusyWith::Resume;
-            memory.live.showed();
+            memory.live.busy_with(ApplyBusyWith::Resume);
             Ok(Some((job.clone(), store::description(db, job.id)?)))
         });
         let Ok(Some(wanted)) = wanted else {
@@ -938,8 +937,7 @@ impl Run {
         let asked = resumes::ask(self, &job, &posting, halt);
         let now = self.moment(id);
         let goes_on = self.on_job(id, session, |db, memory, job| {
-            memory.live.busy = ApplyBusyWith::Thinking;
-            memory.live.showed();
+            memory.live.busy_with(ApplyBusyWith::Thinking);
             match asked {
                 Asked::Halted => return Ok(false),
                 Asked::Paused => {
