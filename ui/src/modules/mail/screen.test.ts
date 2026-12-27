@@ -92,7 +92,8 @@ const done = (app: Awaited<ReturnType<typeof inMail>>, name: string) =>
     .map((c) => c.params as unknown as { name: string; input: unknown })
     .filter((p) => p.name === name)
     .map((p) => p.input);
-const selected = () => document.querySelector('.f-row.is-sel [data-item]')?.getAttribute('data-item');
+const selected = () =>
+  document.querySelector('.f-row.is-sel [data-item]')?.getAttribute('data-item');
 
 describe('the screen', () => {
   it('takes the window: the sidebar is a strip there and only there, and no setting changes', async () => {
@@ -300,5 +301,69 @@ describe('a phone', () => {
     window.talaria?.handleBack();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Open mail' })).toBeNull());
     expect(mailRow(/A note/)).toBeTruthy();
+  });
+});
+
+describe('what the engine knows', () => {
+  const read: Record<string, FakeRecord> = {
+    ...records,
+    odd: {
+      section: 'people',
+      who: 'Quill',
+      headline: 'Answer Quill',
+      need: need('job', 'Asks your notice period'),
+      person: true,
+      questions: ['What is the role?'],
+    },
+    paid: { ...records.paid, direction: 'out' },
+    emi: { section: 'banking/payments', headline: 'Refund', amount: '₹500', direction: 'in' },
+    odd2: {
+      section: 'accounts/signins',
+      headline: 'Was this you?',
+      need: need('news', 'Was this you?'),
+    },
+  };
+
+  it('offers a person a reply, and a sign-in “It was me” or “Not me”', async () => {
+    const app = await inMail({ records: read });
+    const todo = await screen.findByRole('region', { name: 'To do' });
+    expect(within(todo).getByRole('button', { name: 'Reply' })).toBeTruthy();
+    await app.user.click(within(todo).getByRole('button', { name: 'It was me' }));
+    await waitFor(() => expect(done(app, 'done')).toEqual([{ ids: ['odd2'] }]));
+  });
+
+  it('keeps a sign-in that was not the user’s, and says what to do', async () => {
+    const app = await inMail({ records: read });
+    await app.user.click(mailRow(/Was this you\?/));
+    const open = within(screen.getByRole('region', { name: 'Open mail' }));
+    await app.user.click(await open.findByRole('button', { name: 'Not me' }));
+    expect(open.getByText(/Change your password at the service/)).toBeTruthy();
+    expect(done(app, 'done')).toEqual([]);
+  });
+
+  it('asks a suggested question with a press', async () => {
+    const app = await inMail({ records: read });
+    await app.user.click(mailRow(/Answer Quill/));
+    await app.user.keyboard('{Escape}');
+    await app.user.click(
+      await within(summary()).findByRole('button', { name: 'What is the role?' }),
+    );
+    await waitFor(() =>
+      expect(done(app, 'say')).toEqual([{ id: 'odd', text: 'What is the role?' }]),
+    );
+  });
+
+  it('counts only money that went out', async () => {
+    const app = await inMail({ records: read });
+    await folder(app, 'Banking');
+    const spent = screen.getByRole('region', { name: 'Spent this week' });
+    expect(spent.textContent).toContain('₹2,140');
+    expect(spent.textContent).not.toContain('₹2,640');
+  });
+
+  it('says when AI does not read new mail, and why', async () => {
+    await inMail({ reading: { state: 'failing', reason: 'The service refused.' } });
+    const banner = await screen.findByText('AI is not reading new mail.');
+    expect(banner.parentElement?.textContent).toContain('The service refused.');
   });
 });

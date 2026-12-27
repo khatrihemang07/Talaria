@@ -4,8 +4,8 @@
  */
 import type { ScreenHost } from '../../lib/modules/types';
 import { acts, allItems, type Item, type MailData, type View as Shown } from './adapter';
-import { NEW } from './edit';
 import Drawer from './Drawer.svelte';
+import { NEW } from './edit';
 import Folders from './Folders.svelte';
 import Menu from './Menu.svelte';
 import MovePicker from './MovePicker.svelte';
@@ -279,7 +279,12 @@ export class Screen {
     this.host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids } });
   }
   folders() {
-    this.host.panel({ label: 'Folders', kind: 'drawer', component: Drawer, props: { screen: this } });
+    this.host.panel({
+      label: 'Folders',
+      kind: 'drawer',
+      component: Drawer,
+      props: { screen: this },
+    });
   }
   manage() {
     this.host.panel({ label: 'Manage folders', kind: 'wide', component: Folders });

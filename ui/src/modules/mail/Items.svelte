@@ -23,7 +23,9 @@
       if (item.need.why === 'money')
         return { label: 'Mark paid', aria: `Mark paid, ${item.who}`, run: () => screen.done(item.id) };
       if (as === 'bill' || as === 'due') return null;
-      if (item.need.why === 'person') return { label: 'Reply', run: () => screen.reply(item.id) };
+      // A person or a recruiter waits for words.
+      if (item.need.why === 'person' || (item.need.why === 'job' && item.person && !opens(item)))
+        return { label: 'Reply', run: () => screen.reply(item.id) };
       if (opens(item)) return { label: 'Open', run: () => screen.show(item.id) };
       return { label: 'Done', run: () => screen.done(item.id) };
     }

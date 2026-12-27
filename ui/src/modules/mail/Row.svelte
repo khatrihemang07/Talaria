@@ -13,7 +13,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { Item } from './adapter';
   import Face from './Face.svelte';
-  import { capital, dueTone, personOf, rowWhen, stateTone } from './format';
+  import { capital, dueTone, factOf, rowWhen, stateTone, stepDay } from './format';
 
   let {
     item,
@@ -59,7 +59,9 @@
   const two = $derived(form === 'todo' || form === 'bill' || form === 'code');
   const size = $derived(phone ? 38 : two || form === 'due' ? 30 : 24);
   const big = $derived(form === 'order' || form === 'coming');
-  const person = $derived(personOf(item));
+  const title = $derived(factOf(item, /^job title$/i) ?? item.headline);
+  /** What an order's card says below its steps; a code has its button. */
+  const facts = $derived(item.facts.filter(([name]) => !/code|password|otp/i.test(name)).slice(0, 3));
   /** On a phone a row is a column: who, what, more of it, and under that the verb. */
   const tall = $derived(phone && !big && form !== 'due');
   const under = $derived(tall && form !== 'line' && form !== 'pay' && !!(verb || (say && say !== item.headline)));
@@ -83,10 +85,10 @@
       <button type="button" class="f-pick" aria-label="{picked ? 'Unpick' : 'Pick'} {item.headline}" aria-pressed={picked} tabindex={phone ? undefined : -1} onclick={onpick}>
         {#if picked || (selecting && !phone)}
           <span class="f-check" class:on={picked}>{#if picked}<Icon name="check" />{/if}</span>
-        {:else}<Face who={item.who} domain={item.domain} {person} {size} {host} />{/if}
+        {:else}<Face who={item.who} domain={item.domain} person={item.person} {size} {host} />{/if}
       </button>
     {:else}
-      <span class="f-pick"><Face who={item.who} domain={item.domain} {person} {size} {host} /></span>
+      <span class="f-pick"><Face who={item.who} domain={item.domain} person={item.person} {size} {host} /></span>
     {/if}
   {/if}
   <div class="f-col">
@@ -112,7 +114,7 @@
       {#if form === 'pay'}
         <span class="f-det">{item.detail}{' · '}{when}</span>
       {:else}
-        <span class="f-head">{item.headline}</span>
+        <span class="f-head">{form === 'app' ? title : item.headline}</span>
         {#if form === 'code'}{#if item.code && !host?.off}<span class="f-amt">{item.code}</span>{/if}
         {:else if item.detail}<span class="f-det">{item.detail}</span>{/if}
         {#if form === 'app' && item.steps}
@@ -121,7 +123,7 @@
       {/if}
     {:else if big}
       <span class="f-ohead">
-        <Face who={item.who} domain={item.domain} {person} size={form === 'coming' ? 56 : phone ? 38 : 44} {host} />
+        <Face who={item.who} domain={item.domain} person={item.person} size={form === 'coming' ? 56 : phone ? 38 : 44} {host} />
         <span class="f-otext">
           <b>{item.headline}</b>
           <span>{item.detail}</span>
@@ -129,8 +131,8 @@
         </span>
       </span>
       {#if item.steps}
-        <span class="f-osteps {stands}" role="img" aria-label="{state}. {item.steps.map((s) => `${s.name} ${s.done ? 'done' : 'to come'} ${s.at}`).join(', ')}">
-          {#each item.steps as step, i (i)}<span class:done={step.done}><b>{step.name}</b><small>{step.at}</small></span>{/each}
+        <span class="f-osteps {stands}" role="img" aria-label="{state}. {item.steps.map((s) => `${s.name} ${s.done ? 'done' : 'to come'} ${stepDay(s.at)}`).join(', ')}">
+          {#each item.steps as step, i (i)}<span class:done={step.done}><b>{step.name}</b><small>{stepDay(step.at)}</small></span>{/each}
         </span>
       {/if}
     {:else if form === 'due'}
@@ -143,7 +145,7 @@
       <span class="f-amt">{item.amount ?? ''}</span>
     {:else if form === 'app'}
       <span class="f-who">{item.who}</span>
-      <span class="f-what"><span class="f-det">{item.headline}</span></span>
+      <span class="f-what"><span class="f-det">{title}</span></span>
       {#if item.steps}
         <span class="f-prog {stands}" aria-hidden="true">{#each item.steps as step, i (i)}<i class:on={i < reached}></i>{/each}</span>
       {/if}
@@ -182,8 +184,11 @@
     </div>
   {/if}
   </div>
-  {#if form === 'coming' && item.code && !host?.off && verb}
-    <div class="f-ofoot"><button type="button" class="f-verb" data-f="verb-{item.id}" onclick={verb.run}><Icon name="copy" /><span>Copy door code</span></button></div>
+  {#if form === 'coming' && (facts.length || (item.code && !host?.off && verb))}
+    <div class="f-ofoot">
+      <dl>{#each facts as [label, value], i (i)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}</dl>
+      {#if item.code && !host?.off && verb}<button type="button" class="f-verb" data-f="verb-{item.id}" onclick={verb.run}><Icon name="copy" /><span>Copy door code</span></button>{/if}
+    </div>
   {:else if verb && !big && !tall}
     <span class="f-slot">
       <button type="button" class="f-verb" data-f="verb-{item.id}" aria-label={verb.aria} disabled={!verb.code && host?.off} onclick={verb.run}>

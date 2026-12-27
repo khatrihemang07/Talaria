@@ -18,6 +18,7 @@
     open,
     toggle,
     host,
+    person = false,
   }: {
     message: Message;
     thread: Conversation;
@@ -26,6 +27,8 @@
     open: boolean;
     toggle: () => void;
     host: BodyHost;
+    /** A person wrote it: their mark is round. */
+    person?: boolean;
   } = $props();
 
   const from = $derived(message.mine ? 'You' : nameOf(message.from));
@@ -70,7 +73,7 @@
 
 <article class="msg" class:open aria-label="From {from}, {mailWhen(message.at)}">
   <button type="button" class="msghead" aria-expanded={open} onclick={toggle}>
-    <span class="pic"><Face who={from} person={message.mine || thread.record?.place === 'people' || thread.record?.need?.why === 'person'} size={open ? 32 : 24} /></span>
+    <span class="pic"><Face who={from} person={message.mine || person} size={open ? 32 : 24} /></span>
     <span class="who">{from}</span>
     {#if open}
       <span class="when">{mailWhen(message.at)}</span>

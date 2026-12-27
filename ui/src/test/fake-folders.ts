@@ -25,6 +25,9 @@ export const item = (id: string, who: string, headline: string, detail = ''): Ma
   dropped: false,
   unsent: false,
   ignored: false,
+  facts: [],
+  direction: null,
+  person: false,
 });
 
 type Folder = { id: string; name: string; about: string; icon: string; hidden: boolean };

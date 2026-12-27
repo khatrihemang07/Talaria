@@ -34,6 +34,14 @@
   const icon = $derived(id ? folderIcon(folder?.icon ?? '') : NAMES[place]![1]);
   /** What is shown is not yet what was asked for. */
   const stale = $derived(data.place !== place);
+  /** Why new mail is shown unread by AI, if it is. */
+  const unread = $derived.by((): [string, string] | null => {
+    const reading = data.overview?.reading;
+    if (!reading || reading.state === 'on') return null;
+    if (reading.state === 'off') return ['Reading with AI is off.', 'New mail is shown without summaries or answers.'];
+    const title = reading.state === 'no_connection' ? 'AI is off.' : 'AI is not reading new mail.';
+    return [title, reading.reason];
+  });
   const firstRun = $derived(
     place === 'inbox' && !!data.overview && !data.overview.sorting.on && !stands.none && !stands.unfetched && !host.off,
   );
@@ -108,6 +116,13 @@
         <button type="button" class="ibtn" aria-label="More" title="More" onclick={more}><Icon name="more" /></button>
       </header>
     {/if}
+  {/if}
+  {#if unread && !firstRun && !stands.none}
+    <div class="f-noai" role="status">
+      <Icon name="sparkle" />
+      <span><b>{unread[0]}</b> {unread[1]}</span>
+      {#if host.onEngine}<button type="button" class="f-quiet" onclick={() => app.openSettings(modulePane('mail', 'reading'))}>Settings</button>{/if}
+    </div>
   {/if}
   <div class="f-body">
     {#if stands.none}

@@ -9,7 +9,8 @@
   import Decide from './Decide.svelte';
   import Face from './Face.svelte';
   import { folderIcon, mails } from './folder-kit.svelte';
-  import { dueTone, personOf, rowWhen } from './format';
+  import { dueTone, rowWhen, stepDay } from './format';
+  import Questions from './Questions.svelte';
   import Record from './Record.svelte';
   import type { MailFolderView } from './types';
   import type { Screen } from './view.svelte';
@@ -54,7 +55,8 @@
   });
 
   const c = $derived(read && read.of === id ? read.c : null);
-  const about = $derived(id ? aboutOf(id, item, c) : null);
+  const reads = $derived((screen.data.overview?.reading.state ?? 'on') === 'on');
+  const about = $derived(id ? aboutOf(id, item, c, reads) : null);
   $effect(() => {
     if (about?.asking.state !== 'busy') return;
     const timer = setInterval(() => id && void ask(id), 1000);
@@ -121,7 +123,7 @@
     <div class="f-pscroll" data-scroller>
       <div class="f-s">
         <header class="f-swho">
-          <Face who={name} domain={item?.domain ?? ''} person={!!item && personOf(item)} size={40} {host} />
+          <Face who={name} domain={item?.domain ?? ''} person={!!item?.person} size={40} {host} />
           <div><b>{name}</b><small>{address}</small></div>
         </header>
         {#if about.big && item}
@@ -134,7 +136,7 @@
             <span class="f-due {dueTone({ need: about.need }, host.now.date)}"><b>Needs you</b> · {about.need.say}</span>
           {/if}
           {#if about.begins}
-            <p class="f-aside">AI is off, so there is no summary. The mail begins:</p>
+            <p class="f-aside">AI is not reading, so there is no summary. The mail begins:</p>
             <p class="f-excerpt">{about.begins}</p>
           {:else if about.summary}
             <p>{about.summary}</p>
@@ -151,17 +153,20 @@
         {#if about.steps.length}
           <ol class="f-vsteps {about.tone}" aria-label="{about.headline}: {about.state}">
             {#each about.steps as step, i (i)}
-              <li class:done={step.done} class:now={!step.done && i === about.steps.findIndex((s) => !s.done) && about.tone !== 'bad'}><i></i><b>{step.name}</b><span>{step.at}</span></li>
+              <li class:done={step.done} class:now={!step.done && i === about.steps.findIndex((s) => !s.done) && about.tone !== 'bad'}><i></i><b>{step.name}</b><span>{stepDay(step.at)}</span></li>
             {/each}
           </ol>
         {/if}
         <Record {screen} {about} />
+        {#if about.questions.length && screen.dropping !== about.id}
+          <div class="f-sugg"><Questions {screen} id={about.id} questions={about.questions} /></div>
+        {/if}
         {#if others.length}
           <h4 class="f-cap">{ofThing ? 'Mail about this' : `Also from ${name}`}</h4>
           <div class="f-newest">
             {#each others as other (other.id)}
               <button type="button" onclick={() => screen.show(ofThing ? about.id : other.id)}>
-                <Face who={other.who} domain={item?.domain ?? ''} person={!!item && personOf(item)} size={24} {host} />
+                <Face who={other.who} domain={item?.domain ?? ''} person={!!item?.person} size={24} {host} />
                 <span><b>{other.headline}</b><small>{other.who}</small></span>
                 <time>{rowWhen(other.at, host.now.date)}</time>
               </button>
@@ -196,7 +201,7 @@
           <div class="f-newest">
             {#each inFolder.slice(0, 3) as newest (newest.id)}
               <button type="button" onclick={() => screen.show(newest.id)}>
-                <Face who={newest.who} domain={newest.domain} person={personOf(newest)} size={24} {host} />
+                <Face who={newest.who} domain={newest.domain} person={newest.person} size={24} {host} />
                 <span><b class:unread={newest.unread}>{newest.headline}</b><small>{newest.who}</small></span>
                 <time>{rowWhen(newest.at, host.now.date)}</time>
               </button>

@@ -2,7 +2,8 @@
 import type { Conversation, Item } from './adapter';
 import { factsOf, stateTone, without } from './format';
 
-export function aboutOf(id: string, item: Item | undefined, c: Conversation | null) {
+/** `read`: whether AI reads new mail. */
+export function aboutOf(id: string, item: Item | undefined, c: Conversation | null, read = true) {
   const record = c?.record ?? null;
   const thing = c?.thing ?? null;
   const done = record?.done ?? item?.done ?? false;
@@ -31,7 +32,21 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
     tone,
     steps: thing?.steps.length ? thing.steps : (item?.steps ?? []),
     summary,
-    facts: record ? factsOf(record.facts, [...shown, summary]) : [],
+    // A thing's facts are of all its mails; an order's card shows its own already.
+    facts: factsOf(
+      item?.facts.length && !item.place?.startsWith('shopping/')
+        ? item.facts
+        : (record?.facts ?? []),
+      [
+        ...shown,
+        summary,
+        ...(item?.place?.startsWith('shopping/') ? item.facts.map((f) => f[1]) : []),
+      ],
+    ),
+    /** What may be asked that the mail answers, less what already was. */
+    questions: (record?.questions ?? [])
+      .filter((q) => !record?.said.some((s) => s.text === q))
+      .slice(0, 3),
     said: record?.said ?? [],
     asking: record?.asking ?? { state: 'idle' as const },
     offerIgnore: record?.offerIgnore ?? null,
@@ -43,13 +58,12 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
           ? 'Not sent to AI: you keep this sender away from it.'
           : '',
     /** Without AI there is no summary, so the mail's own first words stand in. */
-    begins:
-      c && c.writing.state === 'off' && !record?.summary ? (c.messages[0]?.snippet ?? '') : '',
+    begins: c && !read && !record?.summary ? (c.messages[0]?.snippet ?? '') : '',
     /** A sign-in that may not have been the user's. */
     signin: !!need && (item?.place ?? record?.place) === 'accounts/signins',
     decide: !!need || (thing?.kind === 'application' && !done && !dropped && tone !== 'bad'),
     /** Whether there is anything to say beyond the mail itself. */
-    any: !!record || !!item?.big || !!item?.need || !!item?.steps,
+    any: !!record || !!item?.big || !!item?.need || !!item?.steps || !!item?.facts.length,
   };
 }
 

@@ -11,7 +11,8 @@
   import Big from './Big.svelte';
   import Decide from './Decide.svelte';
   import Face from './Face.svelte';
-  import { dueTone, longWhen, personOf } from './format';
+  import { dueTone, longWhen, stepDay } from './format';
+  import Questions from './Questions.svelte';
   import Record from './Record.svelte';
   import type { Screen } from './view.svelte';
   import Why from './Why.svelte';
@@ -24,7 +25,8 @@
   const view = $derived(shown.view);
   const c = $derived((read.value ?? null) as Conversation | null);
   const item = $derived(screen.item(id));
-  const about = $derived(aboutOf(id, item, c));
+  const reads = $derived((screen.data.overview?.reading.state ?? 'on') === 'on');
+  const about = $derived(aboutOf(id, item, c, reads));
   const other = $derived(c?.messages.filter((m) => !m.mine).at(-1) ?? c?.messages.at(-1));
   const who = $derived(other ? (other.mine ? 'You' : nameOf(other.from)) : (item?.who ?? ''));
   const to = $derived(
@@ -32,7 +34,7 @@
       ? `to ${[...other.to, ...other.cc].map((p) => (p.address === screen.data.mailbox?.address ? 'me' : nameOf(p))).join(', ')}`
       : '',
   );
-  const person = $derived(!!other?.mine || (!!item && personOf(item)));
+  const person = $derived(!!other?.mine || !!item?.person);
   /** The newest mail's sender stands in the head already. */
   const headless = $derived(!!other && !other.mine && c?.messages.at(-1)?.id === other.id);
   const up = $derived(screen.neighbour(-1));
@@ -179,7 +181,7 @@
                 <span class="f-due {dueTone({ need: about.need }, host.now.date)}"><b>Needs you</b> · {about.need.say}</span>
               {/if}
               {#if about.begins}
-                <p class="f-aside">AI is off, so there is no summary.</p>
+                <p class="f-aside">AI is not reading, so there is no summary.</p>
               {:else if about.summary}
                 <p>{about.summary}</p>
               {/if}
@@ -195,7 +197,7 @@
           {#if about.steps.length}
             <ol class="f-steps {about.tone}" aria-label="{about.headline}: {about.state}">
               {#each about.steps as step, i (i)}
-                <li class:done={step.done} class:now={!step.done && i === about.steps.findIndex((s) => !s.done) && about.tone !== 'bad'}><b>{step.name}</b><span>{step.at}</span></li>
+                <li class:done={step.done} class:now={!step.done && i === about.steps.findIndex((s) => !s.done) && about.tone !== 'bad'}><b>{step.name}</b><span>{stepDay(step.at)}</span></li>
               {/each}
             </ol>
           {/if}
@@ -207,6 +209,9 @@
               <Ask {screen} {id} />
               {#if about.decide}
                 <span class="f-acts"><Decide {screen} {about} solid={!view?.body.props.reply} /></span>
+              {/if}
+              {#if about.questions.length}
+                <div class="f-ideas"><Questions {screen} {id} questions={about.questions} /></div>
               {/if}
             </div>
           {/if}

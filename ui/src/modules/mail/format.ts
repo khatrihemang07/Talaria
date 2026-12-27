@@ -36,10 +36,6 @@ export function stateTone(item: Pick<Item, 'state' | 'need'>): 'ok' | 'wait' | '
   return 'none';
 }
 
-/** Whether a person sent it, as far as the row tells. */
-export const personOf = (item: Pick<Item, 'place' | 'need'>) =>
-  item.place === 'people' || item.need?.why === 'person';
-
 /** What is asked is done by opening it: a test to take, a form to fill. */
 export const opens = (item: Pick<Item, 'need' | 'headline'>) =>
   item.need?.why === 'job' &&
@@ -99,9 +95,7 @@ export function total(amounts: (string | null)[]): string | null {
 
 /** What was spent on each of the last seven days, today last. Money coming in is left out. */
 export function week(payments: Item[], today: string) {
-  const spent = payments.filter(
-    (p) => !/credit|refund|received from|salary/i.test(`${p.headline} ${p.detail} ${p.state}`),
-  );
+  const spent = payments.filter((p) => p.direction !== 'in');
   const read = spent.flatMap((p) => {
     const amount = p.amount ? amountOf(p.amount) : null;
     return amount ? { ...amount, ago: -daysUntil(p.at, today) } : [];
@@ -132,4 +126,15 @@ export function longWhen(at: string, today: string): string {
   if (days === 0) return `Today, ${time}`;
   if (days === -1) return `Yesterday, ${time}`;
   return `${shortDate(at.slice(0, 10))}, ${time}`;
+}
+
+/** A fact of a thing by its label. */
+export const factOf = (item: Pick<Item, 'facts'>, label: RegExp) =>
+  item.facts.find(([name]) => label.test(name))?.[1];
+
+/** The day a step was reached, short: "22 Dec". What is no date stays as said. */
+export function stepDay(at: string): string {
+  if (!/^\d{4}-\d\d-\d\d/.test(at)) return at;
+  const day = new Date(`${at.slice(0, 10)}T12:00:00Z`);
+  return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }

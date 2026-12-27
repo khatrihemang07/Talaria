@@ -66,13 +66,31 @@ export function mailThread(id: string, from: string, subject: string): MailConve
 export type FakeRecord = Partial<
   Pick<
     MailItem,
-    'headline' | 'detail' | 'who' | 'need' | 'amount' | 'big' | 'state' | 'code' | 'domain'
+    | 'headline'
+    | 'detail'
+    | 'who'
+    | 'need'
+    | 'amount'
+    | 'big'
+    | 'state'
+    | 'code'
+    | 'domain'
+    | 'direction'
+    | 'person'
   >
 > &
   Partial<
     Pick<
       MailRecord,
-      'summary' | 'facts' | 'said' | 'done' | 'dropped' | 'reason' | 'offerIgnore' | 'keptFromAi'
+      | 'questions'
+      | 'summary'
+      | 'facts'
+      | 'said'
+      | 'done'
+      | 'dropped'
+      | 'reason'
+      | 'offerIgnore'
+      | 'keptFromAi'
     >
   > & {
     section?: string | null;
@@ -119,6 +137,8 @@ export const FOLDERS: Start[] = [
 ];
 
 export type FakeMail = {
+  /** Whether AI reads new mail. */
+  reading?: MailOverview['reading'];
   /** Sorting is on unless said not to be. */
   sorting?: boolean;
   /** By conversation id; without one a conversation is unsure. */
@@ -229,6 +249,9 @@ export function fakeMail(options: FakeMail = {}) {
       dropped: !!r?.dropped,
       unsent: of.some(failed),
       ignored: false,
+      facts: r?.thing ? (r.facts ?? []) : [],
+      direction: r?.direction ?? null,
+      person: r?.person ?? r?.need?.why === 'person',
     };
   };
   const items = (list: MailConversation[]) => units(list).map(item);
@@ -238,6 +261,7 @@ export function fakeMail(options: FakeMail = {}) {
     const connected = mailbox.status.state !== 'disconnected';
     return {
       mailbox,
+      reading: options.reading ?? { state: 'on' },
       sorting: { on: sorted, left: 0 },
       needs: items(held()).filter((i) => i.need).length,
       folders:
@@ -381,6 +405,7 @@ export function fakeMail(options: FakeMail = {}) {
       offerIgnore: r.offerIgnore ?? null,
       keptFromAi: !!r.keptFromAi,
       application: null,
+      questions: r.questions ?? [],
     };
     return {
       ...t,
