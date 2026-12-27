@@ -163,6 +163,13 @@
     app.pressed = event.target instanceof Element ? event.target.closest('button') : null;
   }
 
+  /** A file dropped where nothing takes it must not replace the app with itself. */
+  function keepFiles(event: DragEvent) {
+    if (!event.defaultPrevented && event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+    }
+  }
+
   function measureText() {
     const system = textZoom();
     app.zoom = system * TEXT_SIZES[app.textSize];
@@ -180,7 +187,7 @@
   }
 </script>
 
-<svelte:window onclickcapture={guard} ontouchstartcapture={() => (document.documentElement.dataset.touched = 'yes')} onresize={resized} onkeydown={(e) => {
+<svelte:window ondragover={keepFiles} ondrop={keepFiles} onclickcapture={guard} ontouchstartcapture={() => (document.documentElement.dataset.touched = 'yes')} onresize={resized} onkeydown={(e) => {
   // Typing on a screen's keyboard says nothing about how the user gets about.
   if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Escape') delete document.documentElement.dataset.touched;
   // A change made by a shortcut is no button's doing.

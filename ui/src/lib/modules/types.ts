@@ -85,6 +85,8 @@ export type PanelSpec = {
   kind: 'menu' | 'modal' | 'wide';
   component: Panel['component'];
   props?: Record<string, unknown>;
+  /** A menu's width, so that it opens wholly on screen. */
+  width?: number;
 };
 
 /**

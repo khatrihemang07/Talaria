@@ -160,6 +160,27 @@ A module may draw its own list screen, give an item a full page with Back beside
 | Settings | Subpages: About you, Kinds of role, Skills. |
 | Home | Resumes tailored this week; no bar. |
 
+## Transactions
+
+The approved design is `design/prototypes/transactions/`, with the changes below. Three places, Overview, Transactions and Every month, remembered while away.
+
+| Part | Rules |
+|---|---|
+| Header | The places beside the title, then settings, Add and search. On a phone the places sit under the title and New adds files. |
+| Waiting | A card for each stopped statement, above every place, then what is being sent and read, in words, and files that failed, each with its reason and Dismiss. |
+| Names to place | One slim strip at the top of Overview: overlapped faces, how many and how much, and a button to the cards. Gone when everyone is placed. |
+| Cards of names | One name at a time: its total, its newest payments, six categories and Something else, Skip. |
+| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels. |
+| Beside the chart | Money in, then each category that does not count as spent, each with its twelve months. Under the chart where there is no room. |
+| Tooltip | One for all charts: a mouse over a mark, the keyboard on it, or a finger touching it. It says nothing the mark's own label does not. |
+| List | By day. Two or more small payments of a day are one row with their faces and total, which opens in place. Ticked rows get a bar with Category. |
+| Detail | Beside the list where there is room (660px of content), else in a dialog or sheet. Full value with paise. |
+| Category | A menu under what was pressed, a sheet on a phone. A single payment of someone paid before asks: all payments to them, or only this one. |
+| Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |
+| Colours | A category's colour and icon are names the engine keeps: `--cat-*` in the tokens, mapped in one file. Words say what colour does. |
+| Settings | The reader's state with Try again, then subpages: Accounts, Statements, Saved passwords, Categories. |
+| Home | The latest open month's spending against usual, with a bar in its categories' own colours. |
+
 ## Layouts
 
 | | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 |

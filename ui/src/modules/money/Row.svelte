@@ -1,0 +1,61 @@
+<!-- One payment in the list. -->
+<script lang="ts">
+  import Icon from '../../lib/design/Icon.svelte';
+  import Face from './Face.svelte';
+  import { rupees } from './format';
+  import Pill from './Pill.svelte';
+  import type { MoneyCategory, MoneyRow } from './types';
+
+  let {
+    row,
+    categories,
+    selected,
+    current,
+    checked,
+    off,
+    open,
+    select,
+    check,
+    change,
+  }: {
+    row: MoneyRow;
+    categories: MoneyCategory[];
+    /** The one shown beside the list. */
+    selected: boolean;
+    /** The one Tab reaches. */
+    current: boolean;
+    checked: boolean;
+    off: boolean;
+    open: (row: MoneyRow) => void;
+    select: (row: MoneyRow) => void;
+    check: (row: MoneyRow, on: boolean) => void;
+    change: (row: MoneyRow, anchor: HTMLElement) => void;
+  } = $props();
+
+  const incoming = $derived(row.way === 'in');
+  const counted = $derived(row.way === 'out' || row.way === 'refund');
+  const under = $derived(
+    [row.account, row.way === 'refund' ? 'refund' : '', row.monthly ? 'every month' : '']
+      .filter(Boolean)
+      .join(' · '),
+  );
+  const amount = $derived(`${incoming || row.way === 'refund' ? '+' : ''}${rupees(row.amount)}`);
+</script>
+
+<div class="item tx-row" class:on={selected} class:picked={checked} data-key="money:{row.id}" data-list="all">
+  <label class="chk">
+    <input type="checkbox" aria-label="Select {row.face.name}, {rupees(row.amount)}" tabindex={current ? 0 : -1} {checked} onchange={(e) => check(row, e.currentTarget.checked)} />
+  </label>
+  <button type="button" class="hit" tabindex={current ? 0 : -1} aria-current={selected || undefined} onclick={() => open(row)} onfocus={() => select(row)}>
+    <Face face={row.face} {categories} category={row.category} {incoming} />
+    <span class="who">
+      <b class="tx-cut">{row.face.name}</b>
+      <small class="tx-cut">{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
+    </span>
+    <span class="sr">, {amount}</span>
+  </button>
+  <span class="cell">
+    <Pill way={row.way} category={row.category} {categories} change={counted ? (a) => change(row, a) : undefined} disabled={off} />
+  </span>
+  <span class="tx-amt" class:in={incoming} class:muted={row.way === 'transfer' || row.way === 'loan'}>{amount}</span>
+</div>

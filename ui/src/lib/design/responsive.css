@@ -52,12 +52,6 @@
     padding-left: 24px;
     padding-right: 24px;
   }
-  .cats {
-    gap: 16px;
-  }
-  .budget {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* phone */
@@ -344,21 +338,6 @@ body.is-phone .compactrow .txt > span:first-child {
 body.is-phone .act {
   padding: 0 10px;
   min-width: 0;
-}
-body.is-phone .cats {
-  flex-wrap: wrap;
-  gap: 8px 20px;
-}
-body.is-phone .budget {
-  margin: 0 4px 4px;
-  padding: 16px;
-  border-radius: 18px;
-}
-body.is-phone .budget b.big {
-  font-size: max(12px, calc(28px / 1.1 * var(--ts)));
-}
-body.is-phone .meter {
-  margin-top: 10px;
 }
 body.is-phone #tabs {
   display: flex;

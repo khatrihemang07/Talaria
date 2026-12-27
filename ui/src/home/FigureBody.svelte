@@ -6,8 +6,12 @@
   let { module, figure }: { module: string; figure: Figure } = $props();
   const app = useApp();
   const COLOURS = 4;
-  const colour = (i: number) =>
-    `var(--c${app.ui(module)?.figureColours?.[i] ?? (i % COLOURS) + 1})`;
+  /** A segment that names its colour has that one; else the module's choice, in order. */
+  const colour = (i: number) => {
+    const named = figure.bar?.segments[i]?.colour;
+    if (named) return `var(--cat-${named})`;
+    return `var(--c${app.ui(module)?.figureColours?.[i] ?? (i % COLOURS) + 1})`;
+  };
   /** Small whole counts read as a line of stages; anything else as a two-column legend. */
   const counts = $derived(figure.bar?.segments.every((s) => /^\d{1,3}$/.test(s.display)) ?? false);
 </script>

@@ -1,0 +1,104 @@
+<!-- Transactions: what waits, then Overview, Transactions or Every month. -->
+<script lang="ts">
+  import Icon from '../../lib/design/Icon.svelte';
+  import type { ScreenHost } from '../../lib/modules/types';
+  import { useApp } from '../../shell/store.svelte';
+  import { type MoneyData, NEW } from './adapter';
+  import List from './List.svelte';
+  import Monthly from './Monthly.svelte';
+  import Overview from './Overview.svelte';
+  import Status from './Status.svelte';
+  import { hideTip } from './tip';
+  import { addFiles, uploadsOf } from './uploads.svelte';
+  import { viewOf } from './view';
+
+  let { host }: { host: ScreenHost } = $props();
+  const app = useApp();
+  const data = $derived(host.data<MoneyData>());
+  const overview = $derived(data.overview);
+  const view = $derived(viewOf(host.view()));
+
+  let width = $state(0);
+  /** Room for the list and one payment side by side. */
+  const WIDE = 660;
+  const wide = $derived(!host.phone && (width || window.innerWidth) >= WIDE);
+
+  // Reading and setting up move on by themselves.
+  const busy = $derived(
+    !!overview && (!!overview.reading.now || overview.reader.state === 'setting_up'),
+  );
+  $effect(() => {
+    if (!busy || host.off) return;
+    const timer = setInterval(() => void app.refresh(), 2000);
+    return () => clearInterval(timer);
+  });
+  $effect(() => hideTip);
+  $effect(() => {
+    void view.place;
+    hideTip();
+  });
+
+  const uploads = $derived(uploadsOf(app));
+  let over = $state(false);
+  const files = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+  const droppable = $derived(!host.off && !host.phone && !app.layers.length);
+  function dragover(e: DragEvent) {
+    if (!files(e) || !droppable) return;
+    e.preventDefault();
+    over = true;
+  }
+  function drop(e: DragEvent) {
+    over = false;
+    if (!files(e) || !droppable) return;
+    e.preventDefault();
+    void addFiles(app, [...e.dataTransfer!.files]);
+  }
+
+  function keys(e: KeyboardEvent) {
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || app.layers.length) return;
+    const at = e.target as HTMLElement;
+    if (at.matches?.('input, textarea, select')) return;
+    e.preventDefault();
+    if (view.place !== 'transactions') host.setView({ place: 'transactions' });
+    let tries = 20;
+    const focus = () => {
+      const field = document.getElementById('tx-search');
+      if (field) field.focus();
+      else if (--tries) setTimeout(focus, 20);
+    };
+    focus();
+  }
+
+  const empty = $derived(
+    !!overview && overview.empty && !overview.stops.length && !overview.reading.now && !uploads.sending,
+  );
+</script>
+
+<svelte:window ondragover={dragover} ondrop={drop} ondragleave={(e) => !e.relatedTarget && (over = false)} onkeydowncapture={keys} />
+
+<div class="tx" class:filled={wide && view.place !== 'overview' && !overview?.empty} bind:clientWidth={width}>
+  {#if !overview}
+    <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
+  {:else}
+    <Status {host} />
+    {#if empty}
+      <div class="tx-blank surface">
+        <span class="tx-big" aria-hidden="true"><Icon name="file" /></span>
+        <h2>No statements yet</h2>
+        <p>Add your bank and card statements as PDF, XLS, XLSX or CSV files. Your spending shows here as soon as the first one is in.</p>
+        <button type="button" class="btn primary" disabled={host.off} onclick={() => host.open(NEW)}>Add statement files</button>
+      </div>
+    {:else if overview.empty}
+      <p class="quiet">Your spending shows here once a statement is in.</p>
+    {:else if view.place === 'overview'}
+      {#if overview.month}<Overview {host} />{/if}
+    {:else if view.place === 'transactions'}
+      <List {host} {view} {wide} />
+    {:else}
+      <Monthly {host} {wide} />
+    {/if}
+  {/if}
+</div>
+{#if over}
+  <div class="tx-drop" aria-hidden="true"><div><Icon name="file" /><b>Drop to add</b></div></div>
+{/if}

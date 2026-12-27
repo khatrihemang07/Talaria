@@ -451,45 +451,6 @@ body:not(.is-phone) .compactrow .tile {
 }
 
 /* module screens */
-.budget {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 32px;
-  align-items: end;
-  background: var(--soft);
-  border-radius: 16px;
-  padding: 14px 18px 16px var(--edge);
-  margin-bottom: 8px;
-}
-.budget b.big {
-  font-size: max(12px, calc(26px * var(--ts)));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  margin-right: 6px;
-}
-.meter {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--line);
-  overflow: hidden;
-  margin-top: 6px;
-}
-.meter i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.cats {
-  display: flex;
-  gap: 24px;
-}
-.cats span {
-  display: block;
-}
-.cats b {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
 .empty {
   padding: 40px 16px 40px var(--edge);
   display: flex;
