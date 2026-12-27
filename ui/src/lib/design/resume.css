@@ -1,0 +1,835 @@
+/* Resume: the list's way in, telling, highlights, entries and the page. */
+
+/* ---------- the list ---------- */
+.item[data-key^="resume:"] .meta {
+  white-space: pre-line;
+}
+/* Its rows have no dot: on a phone the words take that room. */
+body.is-phone .item[data-key^="resume:"] .lead:empty {
+  display: none;
+}
+.r-start {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.r-tell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 76px;
+  padding: 12px 16px 12px var(--edge);
+  border-radius: 16px;
+  background: var(--soft);
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .r-tell:hover {
+    background: var(--hover);
+  }
+}
+.r-tell b {
+  display: block;
+  font-weight: 650;
+}
+.r-tell small {
+  display: block;
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+.r-tell > svg {
+  color: var(--text2);
+}
+.r-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: var(--edge);
+}
+.r-adding ul {
+  list-style: none;
+}
+.r-gap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+.r-gaphit {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 8px 6px var(--edge);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .r-gaphit:hover {
+    background: var(--hover);
+  }
+}
+.r-gaphit span {
+  display: block;
+}
+body.is-phone .r-start {
+  margin: 0 0 4px;
+}
+body.is-phone .r-tell {
+  padding-left: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-s);
+  border-radius: 18px;
+}
+body.is-phone .r-ways {
+  padding: 0;
+}
+body.is-phone .r-ways .btn {
+  flex: 1 1 auto;
+}
+body.is-phone .r-gaphit {
+  padding-left: 14px;
+}
+
+/* ---------- wide dialogs ---------- */
+body:not(.is-phone) .modal:has(.r-telling, .r-page) {
+  top: max(5vh, calc(var(--safe-top) + 8px));
+  width: min(1180px, calc(100vw - var(--safe-left) - var(--safe-right) - 32px));
+  height: min(
+    90vh,
+    calc(100vh - max(5vh, var(--safe-top) + 8px) - var(--safe-bottom) - var(--keyboard) - 8px)
+  );
+  max-height: none;
+}
+/* Each side of a telling scrolls by itself. */
+body:not(.is-phone) .modal:has(.r-telling) .mbody {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body:not(.is-phone) .modal:has(.r-telling) .mc {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+/* ---------- telling ---------- */
+.r-telling {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 24px;
+}
+.r-left,
+.r-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+}
+.r-right {
+  border-left: 1px solid var(--line);
+  padding-left: 24px;
+}
+.r-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* Room for focus rings, and for the last card above the footer. */
+  padding: 2px 6px 24px 2px;
+}
+.r-scroll > * {
+  flex: none;
+}
+.r-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 2px 6px 4px 0;
+}
+.r-log > :first-child {
+  margin-top: auto;
+}
+.r-hello {
+  gap: 4px;
+}
+.r-earlier {
+  align-self: center;
+  flex: none;
+}
+.r-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+}
+.r-said {
+  align-self: flex-end;
+  max-width: 92%;
+  background: var(--chip);
+  border-radius: 12px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.r-came {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.r-came > p {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.r-time {
+  white-space: nowrap;
+  color: var(--text2);
+  font-weight: 450;
+}
+.r-time::before {
+  content: " · " / "";
+}
+.r-compose {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+}
+.r-asked {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.r-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* A long telling scrolls in its box and never pushes what was said out of sight. */
+.r-box textarea.field {
+  max-height: 34vh;
+  overflow: auto;
+  min-height: 84px;
+}
+.r-attached {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.r-attached.r-file {
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.r-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -14px;
+}
+.r-none {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 24px 4px;
+}
+.r-panehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.seg.r-kinds {
+  overflow-x: auto;
+}
+
+body.is-phone .r-telling {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+body.is-phone .r-tabs {
+  align-self: stretch;
+  display: flex;
+}
+body.is-phone .r-tabs button {
+  flex: 1;
+  min-height: 40px;
+}
+body.is-phone .r-right {
+  border: 0;
+  padding: 0;
+}
+body.is-phone .r-scroll,
+body.is-phone .r-log {
+  overflow: visible;
+}
+body.is-phone .r-left {
+  /* So that the box sits at the bottom even before anything was told. */
+  min-height: 46vh;
+}
+body.is-phone .r-compose {
+  position: sticky;
+  bottom: 0;
+  background: var(--modal);
+  padding: 8px 0;
+  margin-bottom: -20px;
+}
+body.is-phone .r-box textarea.field {
+  max-height: 24vh;
+  min-height: 76px;
+}
+
+/* ---------- highlights ---------- */
+.r-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.r-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .r-entry:hover {
+    background: var(--hover);
+  }
+}
+.r-entry > span {
+  flex: 1;
+  min-width: 0;
+}
+.r-entry small {
+  display: block;
+  font-weight: 450;
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+.r-entry svg {
+  color: var(--text2);
+}
+.r-hl {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.r-hl.suggested {
+  border-style: dashed;
+  border-color: var(--ctl);
+}
+.r-hl header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.r-hl header h4 {
+  flex: 1;
+  min-width: 0;
+}
+.r-tag {
+  flex: none;
+  font-size: var(--fs2);
+  font-weight: 650;
+  color: var(--at);
+  background: var(--tint);
+  border-radius: 6px;
+  padding: 1px 8px;
+  margin-top: 3px;
+}
+.r-tag.warn {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+.r-part {
+  display: block;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .r-part:not(:disabled):hover {
+    background: var(--hover);
+  }
+}
+.r-part.r-name {
+  font-weight: 650;
+  min-height: 30px;
+}
+.r-part.blank {
+  color: var(--text2);
+  font-style: italic;
+}
+.r-line {
+  display: block;
+}
+.r-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.r-parts > div {
+  display: grid;
+  grid-template-columns: 4.8em minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.r-parts dt {
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+@media (hover: none), (pointer: coarse) {
+  .r-part,
+  .r-part.r-name {
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .r-parts > div {
+    align-items: center;
+  }
+}
+.r-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.r-ask label {
+  font-weight: 650;
+}
+.r-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.r-answer .field {
+  flex: 1 1 180px;
+  width: auto;
+}
+body.is-phone .mc .r-answer .field {
+  flex: 1 1 180px;
+}
+.r-reads {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.r-reads .label {
+  margin-bottom: 0;
+}
+.r-coming i {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--chip);
+  width: 80%;
+}
+.r-coming i:nth-of-type(2) {
+  width: 92%;
+}
+.r-coming i:nth-of-type(3) {
+  width: 55%;
+}
+.r-add {
+  align-self: flex-start;
+}
+.r-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.r-form > label {
+  display: block;
+}
+.r-form textarea.field,
+body.is-phone .r-form .field {
+  width: 100%;
+}
+.r-form select.field {
+  max-width: 100%;
+  align-self: flex-start;
+}
+.r-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.r-pair label {
+  display: block;
+  min-width: 0;
+}
+.r-date {
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.r-date:disabled {
+  opacity: 0.5;
+}
+.r-date .err {
+  flex-basis: 100%;
+}
+.r-form .r-date select.field {
+  width: 10em;
+  align-self: stretch;
+}
+body.is-phone .r-form .r-date .field.short {
+  width: 6em;
+}
+.btn.r-danger {
+  color: var(--danger);
+}
+.btn.r-danger:disabled {
+  color: var(--text2);
+}
+
+/* ---------- an entry ---------- */
+.r-entrybody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.r-details,
+.r-repo,
+.r-suggested {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.r-details > p > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.r-details > p,
+.r-repo > div {
+  flex: 1 1 220px;
+}
+.r-repo {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.r-repo b {
+  display: block;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.r-repo span.sub,
+.r-repo span.err {
+  display: block;
+}
+.r-suggested {
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+/* ---------- a resume's page ---------- */
+.r-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+}
+.r-main,
+.r-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.r-side section {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+@media (max-width: 900px) {
+  .r-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.r-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+.r-paper {
+  position: relative;
+  width: 100%;
+  background: var(--paper);
+  box-shadow: var(--shadow-s);
+  border-radius: 4px;
+}
+.r-paper img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Paper stays white at night, a little softer than the screen's brightest. */
+:root[data-theme="dark"] .r-paper {
+  filter: brightness(0.9);
+}
+.r-hit {
+  position: absolute;
+  padding: 0;
+  border-radius: 3px;
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .r-hit:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+}
+.r-hit:focus-visible,
+.r-hit.open {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Night's accent is made for dark ground; on white paper the day's reads. */
+:root[data-theme="dark"] .r-paper .r-hit {
+  --accent: var(--paper-mark);
+}
+.r-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  margin-top: 6px;
+}
+.r-editor {
+  background: var(--modal);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scroll-margin: 12px;
+}
+.r-spares {
+  list-style: none;
+  max-height: 220px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.r-spares button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  transition: background-color 0.1s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .r-spares button:hover {
+    background: var(--hover);
+  }
+}
+.r-spares span {
+  flex: 1;
+  min-width: 0;
+}
+.r-spares small {
+  display: block;
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+.r-blank {
+  aspect-ratio: 612 / 792;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8% 9%;
+  display: flex;
+  flex-direction: column;
+  gap: 3%;
+}
+.r-blank i {
+  display: block;
+  height: 2%;
+  background: var(--chip);
+  border-radius: 4px;
+}
+.r-blank i:first-child {
+  height: 3.5%;
+  width: 40%;
+}
+.r-blank i:nth-child(3n) {
+  width: 70%;
+}
+.r-making {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.r-making ol {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.r-making li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.r-making li.done {
+  color: var(--text2);
+}
+.r-making li .spin {
+  margin: 2px;
+  color: var(--accent);
+}
+.r-change {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.r-diff {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.r-diff .label,
+.r-change .label {
+  margin-bottom: 0;
+}
+.r-diff del {
+  color: var(--text2);
+}
+.r-diff ins {
+  text-decoration: none;
+}
+.r-say textarea.field {
+  width: 100%;
+}
+.r-say .actions {
+  margin-top: 8px;
+}
+.r-say .sub {
+  flex: 1 1 160px;
+}
+.r-wants,
+.r-remarks,
+.r-skills {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.r-wants li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.r-wants li svg {
+  margin-top: 2px;
+  color: var(--ok);
+}
+.r-wants li.stretched svg {
+  color: var(--text2);
+}
+.r-wants li.gap svg {
+  color: var(--danger);
+}
+.r-met {
+  flex: none;
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+.r-wants li.gap .r-met {
+  color: var(--danger);
+  font-weight: 600;
+}
+.r-remarks {
+  gap: 6px;
+}
+.r-remarks li {
+  border-left: 3px solid var(--line);
+  padding-left: 10px;
+  overflow-wrap: anywhere;
+}
+.struck {
+  text-decoration: line-through;
+}
+.r-side .fold p {
+  overflow-wrap: anywhere;
+}
+.r-posting.field {
+  min-height: 190px;
+}
+
+/* ---------- settings ---------- */
+.r-skills li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.r-skills li + li {
+  border-top: 1px solid var(--line);
+}
+.r-skills b {
+  display: block;
+  font-weight: 550;
+}
+.r-skills small {
+  display: block;
+  font-size: var(--fs2);
+  color: var(--text2);
+}
+body.is-phone .sbody .group > :is(.r-form, .r-answer, .r-skills, .field) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
