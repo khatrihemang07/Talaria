@@ -45,7 +45,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="set tx-sender" bind:this={row} onclick={pressSwitch}>
   <div class="l">
-    <b class="tx-break">{sender.address}</b>
+    <b class="tx-break">{#each sender.address.split(/(?<=[@.])/) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}</b>
     <small>{sender.name}</small>
     <small>{plural(sender.mails, 'mail')}{span ? `, ${span}` : ''}</small>
     <small class="tx-break">{sender.subject}</small>

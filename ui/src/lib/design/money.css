@@ -1765,7 +1765,7 @@ body.is-phone .group > .tx-mend {
   margin-left: 14px;
 }
 body.is-phone .tx-mailstate {
-  padding: 12px 14px;
+  padding: 12px 0;
 }
 .tx-sender .l small {
   display: block;
