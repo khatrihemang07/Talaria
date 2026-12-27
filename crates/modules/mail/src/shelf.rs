@@ -59,6 +59,12 @@ struct Unit {
     thing: Option<String>,
     /// Oldest first.
     threads: Vec<String>,
+    /// When its newest mail came, in seconds.
+    at: i64,
+    /// Where its newest member lies, once sorting is on.
+    section: Option<String>,
+    /// Whether a mail of it is still held.
+    held: bool,
 }
 
 impl Unit {
@@ -128,7 +134,16 @@ fn count(n: usize) -> u32 {
 }
 
 impl<'a> Shelf<'a> {
+    /// What is shown: of the records whose mail is gone, only those that can still be a row or
+    /// part of one. There are years of the others, and only a search looks through them.
     fn load(run: &'a Run) -> Result<Self, AppError> {
+        Self::read(run, record::shown)
+    }
+
+    fn read(
+        run: &'a Run,
+        records: fn(&Connection, &str) -> rusqlite::Result<Vec<Record>>,
+    ) -> Result<Self, AppError> {
         let address = run.known_address().unwrap_or_default().to_lowercase();
         let today: String = run.local(run.now()).chars().take(10).collect();
         let failed = run
@@ -147,7 +162,7 @@ impl<'a> Shelf<'a> {
                 folders::start(db, &address)?;
                 place::settle(db, &address, &today)?;
             }
-            let records = record::all(db, &address)?
+            let records = records(db, &address)?
                 .into_iter()
                 .map(|r| (r.thread.clone(), r))
                 .collect();
@@ -180,10 +195,6 @@ impl<'a> Shelf<'a> {
             .unwrap_or(0)
     }
 
-    fn newest(&self, unit: &Unit) -> i64 {
-        unit.threads.iter().map(|t| self.at(t)).max().unwrap_or(0)
-    }
-
     /// Every conversation that is held or recorded and not out of sight, newest first; with
     /// `group`, those of one thing as one.
     fn units(&self, group: bool) -> Vec<Unit> {
@@ -212,9 +223,23 @@ impl<'a> Shelf<'a> {
             units.push(Unit {
                 thing: thing.map(Into::into),
                 threads: vec![thread.into()],
+                at: 0,
+                section: None,
+                held: false,
             });
         }
-        units.sort_by_key(|u| Reverse((self.newest(u), u.id().to_string())));
+        // Worked out once: every section and every sort asks.
+        for unit in &mut units {
+            unit.at = unit.threads.iter().map(|t| self.at(t)).max().unwrap_or(0);
+            unit.held = unit.threads.iter().any(|t| self.held.contains_key(t));
+            unit.section = self
+                .record(self.lead(unit))
+                .filter(|_| self.sorted)
+                .and_then(|r| r.section.as_deref())
+                .and_then(|s| folders::place(&self.folders, s))
+                .map(String::from);
+        }
+        units.sort_by(|a, b| (b.at, b.id()).cmp(&(a.at, a.id())));
         units
     }
 
@@ -251,13 +276,6 @@ impl<'a> Shelf<'a> {
             .iter()
             .filter_map(|t| self.open_need(self.record(t)?))
             .min_by_key(|n| (n.by.is_none(), n.by.clone()))
-    }
-
-    fn section(&self, unit: &Unit) -> Option<&str> {
-        self.record(self.lead(unit))
-            .filter(|_| self.sorted)
-            .and_then(|r| r.section.as_deref())
-            .and_then(|s| folders::place(&self.folders, s))
     }
 
     fn any(&self, unit: &Unit, label: &str) -> bool {
@@ -310,7 +328,7 @@ impl<'a> Shelf<'a> {
             .unwrap_or_default();
         let need = self.need(unit).cloned();
         let amount = record.and_then(|r| fact(r, "amount")).map(String::from);
-        let section = self.section(unit).map(String::from);
+        let section = unit.section.clone();
         let code = record
             .filter(|r| {
                 // A parcel on its way carries the password its delivery asks for.
@@ -344,7 +362,7 @@ impl<'a> Shelf<'a> {
             thing: unit.thing.clone(),
             who,
             domain,
-            at: self.run.local(self.newest(unit)),
+            at: self.run.local(unit.at),
             unread: self.any(unit, "UNREAD"),
             starred: self.any(unit, "STARRED"),
             files: all.iter().any(|l| l.head.files.iter().any(|p| !p.inline)),
@@ -391,10 +409,7 @@ impl<'a> Shelf<'a> {
     fn within<'u>(&self, units: &'u [Unit], section: &str) -> Vec<&'u Unit> {
         units
             .iter()
-            .filter(|u| {
-                self.section(u) == Some(section)
-                    && u.threads.iter().any(|t| self.held.contains_key(t))
-            })
+            .filter(|u| u.held && u.section.as_deref() == Some(section))
             .collect()
     }
 
@@ -434,11 +449,11 @@ impl<'a> Shelf<'a> {
                 section
             })
             .collect();
-        all.sort_by_key(|u| Reverse(self.newest(u)));
+        all.sort_by_key(|u| Reverse(u.at));
         let mut senders: Vec<MailSender> = Vec::new();
         for unit in all
             .iter()
-            .filter(|u| self.newest(u) > self.run.now() - WEEK)
+            .filter(|u| u.at > self.run.now() - WEEK)
         {
             let item = self.item(unit);
             if senders.len() < 6 && !senders.iter().any(|s| s.who == item.who) {
@@ -508,7 +523,7 @@ pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
         .iter()
         .filter(|u| {
             shelf.any(u, "INBOX")
-                && shelf.section(u).is_none()
+                && u.section.is_none()
                 && !needs.iter().any(|n| n.id() == u.id())
         })
         .collect();
@@ -572,20 +587,20 @@ pub(crate) fn list(
     let units = shelf.units(false);
     let mut matching = units
         .iter()
-        .filter(|u| u.threads.iter().any(|t| shelf.held.contains_key(t)))
+        .filter(|u| u.held)
         .filter(|u| label.is_none_or(|l| shelf.any(u, l)))
-        .filter(|u| before.is_none_or(|before| (shelf.newest(u), u.id()) < before));
+        .filter(|u| before.is_none_or(|before| (u.at, u.id()) < before));
     let page: Vec<&Unit> = matching.by_ref().take(PAGE).collect();
     let next = matching
         .next()
         .and(page.last())
-        .map(|u| format!("{}:{}", shelf.newest(u), u.id()));
+        .map(|u| format!("{}:{}", u.at, u.id()));
     Ok((page.iter().map(|u| shelf.item(u)).collect(), next))
 }
 
 /// Every word must be somewhere in what is held or recorded of a conversation or thing.
 pub(crate) fn search(run: &Run, text: &str) -> Result<MailSearch, AppError> {
-    let shelf = Shelf::load(run)?;
+    let shelf = Shelf::read(run, record::all)?;
     let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
     let units = shelf.units(true);
     if words.is_empty() {
@@ -594,16 +609,17 @@ pub(crate) fn search(run: &Run, text: &str) -> Result<MailSearch, AppError> {
             more: 0,
         });
     }
+    // Read once: asked for each of thousands of conversations they would take a second.
+    let said = run.db(|db| record::all_said(db, &shelf.address))?;
     let mut found = Vec::new();
     for unit in &units {
         let mut hay = String::new();
         for thread in &unit.threads {
-            let (letters, said) = run.db(|db| {
-                Ok((
-                    store::thread(db, thread)?,
-                    record::said(db, &shelf.address, thread)?,
-                ))
-            })?;
+            let letters = if shelf.held.contains_key(thread) {
+                run.db(|db| store::thread(db, thread))?
+            } else {
+                Vec::new()
+            };
             for letter in &letters {
                 let head = &letter.head;
                 let from = &head.from;
@@ -626,8 +642,8 @@ pub(crate) fn search(run: &Run, text: &str) -> Result<MailSearch, AppError> {
                     hay.push('\n');
                 }
             }
-            for line in said {
-                hay.push_str(&line.text);
+            for line in said.get(thread).into_iter().flatten() {
+                hay.push_str(line);
                 hay.push('\n');
             }
         }
@@ -652,7 +668,7 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
             for section in shelf.sections(&folder.id) {
                 within.extend(shelf.within(&units, &section.id));
             }
-            within.sort_by_key(|u| Reverse(shelf.newest(u)));
+            within.sort_by_key(|u| Reverse(u.at));
             MailSortingFolder {
                 id: folder.id.clone(),
                 name: folder.name.clone(),
@@ -704,7 +720,13 @@ pub(crate) fn beside(
     run: &Run,
     thread: &str,
 ) -> Result<(Option<MailRecord>, Option<MailThing>), AppError> {
-    let shelf = Shelf::load(run)?;
+    let mut shelf = Shelf::load(run)?;
+    // One whose mail is gone is opened from a search.
+    if !shelf.records.contains_key(thread)
+        && let Some(r) = run.db(|db| record::one(db, &shelf.address, thread))?
+    {
+        shelf.records.insert(thread.into(), r);
+    }
     let found = shelf.record(thread).filter(|r| shelf.sorted && !r.trashed);
     let Some(r) = found else {
         return Ok((None, None));

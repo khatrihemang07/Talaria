@@ -4,6 +4,7 @@
 //!
 //! Everything in it is kept by the mailbox's address: another address sees nothing of it.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -215,6 +216,25 @@ pub(crate) fn all(db: &Connection, address: &str) -> rusqlite::Result<Vec<Record
     found.collect()
 }
 
+/// The records of what is held, and of those whose mail is gone only what asks something or is
+/// part of a thing.
+pub(crate) fn shown(db: &Connection, address: &str) -> rusqlite::Result<Vec<Record>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM record WHERE address = ?1 AND (need IS NOT NULL
+         OR thing IS NOT NULL OR thread IN (SELECT thread FROM mail))"
+    );
+    let mut statement = db.prepare(&sql)?;
+    let found = statement.query_map([address], record)?;
+    found.collect()
+}
+
+/// The newest mail each conversation was read from, and nothing else of the records.
+pub(crate) fn read_to(db: &Connection, address: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut statement = db.prepare("SELECT thread, mail FROM record WHERE address = ?1")?;
+    let found = statement.query_map([address], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    found.collect()
+}
+
 pub(crate) fn one(
     db: &Connection,
     address: &str,
@@ -387,6 +407,20 @@ pub(crate) fn said(
         })
     })?;
     found.collect()
+}
+
+/// Every line of talk of an address, by conversation.
+pub(crate) fn all_said(
+    db: &Connection,
+    address: &str,
+) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+    let mut statement = db.prepare("SELECT thread, text FROM said WHERE address = ?1 ORDER BY n")?;
+    let mut found = statement.query([address])?;
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    while let Some(row) = found.next()? {
+        out.entry(row.get(0)?).or_default().push(row.get(1)?);
+    }
+    Ok(out)
 }
 
 /// Keeps a line of the talk and gives its number, by which Undo takes it back.

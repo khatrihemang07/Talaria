@@ -104,10 +104,7 @@ fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
             held.entry(letter.thread.clone()).or_default().push(letter);
         }
     }
-    let read: HashMap<String, String> = record::all(db, address)?
-        .into_iter()
-        .map(|r| (r.thread, r.mail))
-        .collect();
+    let read: HashMap<String, String> = record::read_to(db, address)?.into_iter().collect();
     Ok(held
         .into_iter()
         .filter(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)))
