@@ -591,6 +591,16 @@ pub(crate) fn going<'a>(profile: &'a crate::profile::Profile, job: &'a Job) -> O
         .map(Going::Uploaded)
 }
 
+/// The posting as a session is given it: an old job's in the sections it was cleaned into.
+fn given(db: &Connection, job: i64) -> rusqlite::Result<String> {
+    let sections = reading::kept(db, job)?
+        .filter(|k| k.cleaned)
+        .and_then(|k| k.reading)
+        .map(|r| r.text())
+        .filter(|text| !text.is_empty());
+    sections.map_or_else(|| store::description(db, job), Ok)
+}
+
 /// The job as the work needs it.
 pub(crate) fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
     let profile = store::profile(db)?;
@@ -602,7 +612,7 @@ pub(crate) fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<B
         link: job.link.clone(),
         title: job.title.clone(),
         company: job.company.clone(),
-        description: store::description(db, job.id)?,
+        description: given(db, job.id)?,
         profile: profile.lines(&job.company),
         resume: resume.as_ref().map(|r| r.file(run)),
         resume_text: resume.as_ref().map_or("", Going::text).to_owned(),

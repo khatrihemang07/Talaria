@@ -53,6 +53,9 @@ pub(crate) struct Kept {
     pub tries: u32,
     /// The company's own version was asked for.
     pub company_asked: bool,
+    /// The sections were made from an old job's stored text, which stays as it was: a session is
+    /// given them, and what is claimed is still held to the text itself.
+    pub cleaned: bool,
 }
 
 impl Reading {

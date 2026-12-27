@@ -7,7 +7,7 @@ use crate::actions::halt;
 use crate::posting;
 use crate::reach::Posting;
 use crate::reading;
-use crate::run::{self, Memory};
+use crate::run::{self, Memory, squash};
 use crate::store::{self, Event, Job};
 use crate::types::{ApplyDoingKind, ApplyState, ApplyStop};
 
@@ -124,8 +124,10 @@ pub(crate) fn keep(
     else {
         return Ok(());
     };
-    // The site the job led to names the company, never over what the user said.
-    if !job.company_set && !posting.company.trim().is_empty() {
+    // The site the job led to names the company, never over what the user said. The name must
+    // stand on the page: answers kept for a company are given to it by that name.
+    let named = squash(&posting.company);
+    if !job.company_set && !named.is_empty() && squash(posting.text()).contains(&named) {
         job.company.clone_from(&posting.company);
     }
     if job.number.is_none() {

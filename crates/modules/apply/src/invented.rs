@@ -1152,6 +1152,7 @@ fn posting_of(db: &Connection, job: &mut Job, sample: &Sample) -> rusqlite::Resu
         reading: Some(reading),
         company_asked: true,
         tries: 0,
+        cleaned: false,
     };
     reading::keep(db, job.id, &kept)?;
     store::save(db, job)

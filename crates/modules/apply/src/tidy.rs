@@ -82,13 +82,10 @@ pub(crate) fn start(run: &Arc<Run>) {
                 return Ok(());
             };
             read.original.clone_from(&brief.description);
-            let text = read.text();
-            if !text.is_empty() {
-                store::set_description(db, job.id, &text)?;
-            }
             read.mark(&mut job);
             let mut kept = reading::kept(db, id)?.unwrap_or_default();
             kept.reading = Some(read);
+            kept.cleaned = true;
             reading::keep(db, id, &kept)?;
             store::save(db, &job)
         });

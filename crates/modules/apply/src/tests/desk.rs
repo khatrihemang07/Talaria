@@ -768,6 +768,7 @@ fn the_companys_own_version_leads_and_says_where_it_differs() {
         desk.version(Posting {
             company: "Umbra".into(),
             description: "The company's words.".into(),
+            page: "Umbra. The company's words.".into(),
             reading: Some(theirs.clone()),
             same_job: true,
             ..Posting::default()
