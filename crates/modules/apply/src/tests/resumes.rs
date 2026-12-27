@@ -599,3 +599,32 @@ fn a_stretched_skill_is_never_claimed_without_the_profile() {
     world.run();
     assert_eq!(world.stop_of(&next), "applied");
 }
+
+#[test]
+fn every_stretched_skill_an_answer_names_needs_the_profile() {
+    let world = World::ready().linked();
+    world.fact("Rust experience", "2 years");
+    *world.giver().stretched.lock().unwrap() = vec!["Rust".into(), "Scala".into()];
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let proposed = vec![
+            name(),
+            // Stated for both it names, or only Rust.
+            ask("Years of Rust?", Some("2"), ApplyBasis::Stated),
+            ask("Years of Rust and Scala?", Some("2"), ApplyBasis::Stated),
+        ];
+        desk.answer(form, proposed).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = world.tailor();
+    world.run();
+    let job = world.over(&id);
+    let open: Vec<&str> = job["open"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| q["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(open, ["Years of Rust and Scala?"]);
+}

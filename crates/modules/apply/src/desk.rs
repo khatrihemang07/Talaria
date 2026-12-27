@@ -224,10 +224,9 @@ fn states_skill(judged: &Judged, skill: &str, proposed: &Proposed, value: &str) 
 /// An answer that claims a stretched skill and rests on nothing that states it is not given.
 fn never_used(judged: &Judged, proposed: &Proposed, value: &str) -> Option<Verdict> {
     let question = &proposed.question;
-    let skill = claims::claimed(question, value, judged.stretched)?;
-    if states_skill(judged, skill, proposed, value) {
-        return None;
-    }
+    let skill = claims::claimed(question, value, judged.stretched)
+        .into_iter()
+        .find(|skill| !states_skill(judged, skill, proposed, value))?;
     let note = if proposed.required {
         format!(
             "\"{question}\": the user has not used {skill}, so only they can answer this; it is \
