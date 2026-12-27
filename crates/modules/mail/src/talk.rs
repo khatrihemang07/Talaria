@@ -156,7 +156,7 @@ fn follow(
     (mut outcome, text): (String, String),
 ) -> Result<(), AppError> {
     // A question can only be answered, whatever the mail led AI to say.
-    if words.contains('?') && matches!(outcome.as_str(), "done" | "dropped") {
+    if tidy::asks(words) && matches!(outcome.as_str(), "done" | "dropped") {
         outcome = if text.is_empty() { "note" } else { "answer" }.into();
     }
     if outcome == "note" {
@@ -348,7 +348,10 @@ pub(crate) fn preview(
     if asked.0.is_empty() {
         return ready(Vec::new());
     }
-    if run.ctx.ai().ready().is_err() {
+    let address = run.known_address().unwrap_or_default().to_lowercase();
+    // Nothing kept goes to AI before reading is let start.
+    let started = run.db(|db| Ok(record::flag(db, &address, read::STARTED)?.is_some()))?;
+    if !started || run.ctx.ai().ready().is_err() {
         return answered(Vec::new(), true);
     }
     let address = run.known_address().unwrap_or_default().to_lowercase();

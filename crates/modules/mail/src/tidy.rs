@@ -543,6 +543,24 @@ const OTHERWISE: [&str; 13] = [
     "nahi", "nahin",
 ];
 
+/// Words that open a question, also where no mark closes it.
+const OPENS: [&str; 17] = [
+    "what", "when", "who", "where", "why", "how", "which", "is", "are", "do", "does", "did", "can",
+    "could", "should", "will", "would",
+];
+
+/// Whether words ask something: they can be answered, and decide nothing.
+pub(crate) fn asks(words: &str) -> bool {
+    let lower = words.to_lowercase().replace('’', "'");
+    // `Did it.` says what was done.
+    if DONE.contains(&lower.trim().trim_end_matches(['.', '!', ' '])) {
+        return false;
+    }
+    let first = lower.split_whitespace().next().unwrap_or_default();
+    let first = first.split('\'').next().unwrap_or_default();
+    lower.contains('?') || OPENS.contains(&first.trim_matches(|c: char| !c.is_alphabetic()))
+}
+
 /// What the user's words ask for, without AI.
 enum Meant {
     Done,
@@ -606,7 +624,7 @@ const AGAINST: [&str; 12] = [
 fn meant(words: &str) -> Meant {
     let lower = words.to_lowercase().replace('’', "'");
     // A question asks for nothing to be done.
-    if lower.ends_with('?') {
+    if asks(&lower) {
         return Meant::Note;
     }
     let bare = lower.trim_end_matches(['.', '!', ' ']);
@@ -707,7 +725,8 @@ pub(crate) fn say(run: &Arc<Run>, input: MailSayInput) -> Result<Change, AppErro
             .any(|w| lower.contains(w));
     let mut meant = meant(&words);
     let refuses = REFUSING.iter().any(|w| has(&lower, w))
-        && !["not terrible", "not bad", "not toxic", "?"]
+        && !asks(&lower)
+        && !["not terrible", "not bad", "not toxic"]
             .iter()
             .any(|w| lower.contains(w));
     if matches!(meant, Meant::Note) && refuses && !reminder && run.ctx.ai().ready().is_err() {
