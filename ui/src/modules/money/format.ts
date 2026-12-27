@@ -12,6 +12,9 @@ export function rupees(paise: number, full = false): string {
   return `${paise < 0 ? '−' : ''}₹${text}`;
 }
 
+/** An average, or how far from one: its paise say nothing. */
+export const aboutRupees = (paise: number) => rupees(Math.round(paise / 100) * 100);
+
 const MONTHS = [
   'January',
   'February',

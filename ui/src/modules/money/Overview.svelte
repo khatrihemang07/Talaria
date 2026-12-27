@@ -5,7 +5,7 @@
   import type { MoneyData } from './adapter';
   import Chart from './Chart.svelte';
   import Face from './Face.svelte';
-  import { dayShort, monthFull, monthName, plural, rupees } from './format';
+  import { aboutRupees, dayShort, monthFull, monthName, plural, rupees } from './format';
   import { goTo, PAYEE, SELECTED, showList } from './go';
   import { lookOf } from './looks';
   import Minis from './Minis.svelte';
@@ -25,7 +25,7 @@
   );
 
   const against = (change: number | null) =>
-    change === null ? '' : Math.abs(change) < 100 ? 'as usual' : `${rupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'}`;
+    change === null ? '' : Math.abs(change) < 100 ? 'as usual' : `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'}`;
 
   const list = (what: Parameters<typeof showList>[1] = {}) =>
     showList(host, { tmonth: month.month, ...what });

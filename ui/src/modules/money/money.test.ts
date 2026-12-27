@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle, waitingList } from '../../test/render';
-import { rupees } from './format';
+import { aboutRupees, rupees } from './format';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 
@@ -36,6 +36,7 @@ describe('amounts', () => {
     [-64000, '−₹640'],
   ])('writes %i paise', (paise, said) => expect(rupees(paise)).toBe(said));
   it('shows paise always in full', () => expect(rupees(64000, true)).toBe('₹640.00'));
+  it('writes an average in whole rupees', () => expect(aboutRupees(10702033)).toBe('₹1,07,020'));
 });
 
 describe('Overview', () => {

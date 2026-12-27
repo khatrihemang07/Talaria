@@ -3,7 +3,7 @@
   shown. Pressing a column opens its month.
 -->
 <script lang="ts">
-  import { monthFull, plural, rupees, shortMonth } from './format';
+  import { aboutRupees, monthFull, plural, rupees, shortMonth } from './format';
   import { lookOf } from './looks';
   import { tip, type Tip } from './tip';
   import type { MoneyCategory, MoneyStack } from './types';
@@ -106,7 +106,7 @@
   </div>
   {#if usual !== null}
     <div class="line" style:--at={share(usual) / 100}>
-      <span><span>Usual</span> <b>{rupees(usual)}</b></span>
+      <span><span>Usual</span> <b>{aboutRupees(usual)}</b></span>
     </div>
   {/if}
 </div>
