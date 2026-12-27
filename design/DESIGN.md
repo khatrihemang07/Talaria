@@ -102,6 +102,8 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 - Every item opens in the same frame: tile, module, "2 of 5", previous and next (a sideways swipe on the phone), close; title, one meta line, content; footer actions with the main one first.
 - The top edge is fixed at 9vh, so content changing height never moves the header.
 - Finishing an item brings the next into its place. The waiting list wraps to what was skipped; any list closes after its last. Undo puts the item back where it was.
+- Going through what waits follows it as it changes: what is settled meanwhile is passed over, what begins to wait is taken in, and it closes once nothing waits, saying so. An item opened on purpose that has gone says it is gone.
+- While an action is under way its main button says so ("Adding…").
 - A change that is only a correction (recategorising) stays on the item.
 - After finishing, Return and action keys are ignored for 400ms and while held.
 - Focus is trapped inside; on closing it returns to the row shown, else its neighbour, else navigation.

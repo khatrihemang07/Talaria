@@ -357,6 +357,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       ),
     );
   });
+  money.onChange(() => changed());
   money.onAmend((token, title) => {
     const found = activity.find((a) => a.undo?.token === token);
     if (found) Object.assign(found, { title, undo: null });
