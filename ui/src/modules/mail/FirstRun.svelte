@@ -114,7 +114,13 @@
     button?.focus();
     host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids: [item.id] } }, button);
   }
-  const turnOn = () => once.run(() => send(host, acts.sortingOn()));
+  // The inbox it becomes is read from its top, not from where this page was left.
+  const turnOn = () => {
+    const scroller = element?.closest('[data-scroller]');
+    void once.run(async () => {
+      if ((await send(host, acts.sortingOn())) && scroller) scroller.scrollTop = 0;
+    });
+  };
 </script>
 
 {#snippet rows(items: MailItem[], label: string)}
