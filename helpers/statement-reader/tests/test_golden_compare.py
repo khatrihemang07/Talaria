@@ -37,7 +37,7 @@ def test_differences_are_reported_as_numbers_only():
     wrong = result(statements=[{"transactions": [tx(700, "debit")], "checks": [
         {"name": "balance_chain", "outcome": "failed", "detail": {}}]}])
     assert compare(EXPECTED, wrong) == [
-        "s0.transactions: 1 != 2", "s0.debit_paise: 700 != 500", "s0.credit_paise: 0 != 200",
+        "s0.transactions: 1 != 2", "s0.debit_paise differs", "s0.credit_paise differs",
         "s0.check.balance_chain: failed != passed"]
 
 
@@ -64,7 +64,7 @@ def test_payment_history_sections_compare_per_instrument():
            "statements": [section("A", [tx(300, "debit"), tx(50, "credit")]), section("B", [tx(7, "debit")])]}
     assert compare(expected, got) == []
     got["statements"][0]["transactions"].pop()
-    assert compare(expected, got) == ["s0.transactions: 1 != 2", "s0.credit_paise: 0 != 50"]
+    assert compare(expected, got) == ["s0.transactions: 1 != 2", "s0.credit_paise differs"]
 
 
 def _result(*descriptions):

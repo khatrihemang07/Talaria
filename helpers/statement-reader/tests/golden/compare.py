@@ -1,5 +1,5 @@
-"""Compares a Result with the expected counts for a real file. Output is numbers and enum
-names only: never descriptions, amounts of single Transactions, names or account numbers."""
+"""Compares a Result with the expected counts for a real file. Output is counts and enum
+names only: never descriptions, amounts, names or account numbers."""
 
 from __future__ import annotations
 
@@ -60,8 +60,11 @@ def compare(expected: dict, result: dict) -> list[str]:
 
 
 def _statement_failures(index: int, want: dict, got: dict) -> list[str]:
-    failures = [f"s{index}.{key}: {got[key]} != {want[key]}"
-                for key in ("transactions", "debit_paise", "credit_paise") if got[key] != want[key]]
+    failures = []
+    if got["transactions"] != want["transactions"]:
+        failures.append(f"s{index}.transactions: {got['transactions']} != {want['transactions']}")
+    failures += [f"s{index}.{key} differs"  # a sum of money is never printed
+                 for key in ("debit_paise", "credit_paise") if got[key] != want[key]]
     if "mask" in want and got["mask"] != want["mask"]:
         failures.append(f"s{index}.mask differs")
     if want.get("has_period") and not got["has_period"]:
