@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use talaria_core::{AppError, Change};
 
 use crate::count;
+use crate::ids::Key;
 use crate::model::{Before, Category, State};
 use crate::passwords;
 use crate::run::{Run, about};
@@ -96,7 +97,9 @@ impl<'a> Changes<'a> {
         Ok(())
     }
 
-    pub fn choice(&mut self, key: &str, value: Option<&str>) -> Result<(), AppError> {
+    pub fn choice(&mut self, key: Key, value: Option<&str>) -> Result<(), AppError> {
+        let key = key.to_string();
+        let key = key.as_str();
         let before = self.store.data.choices.get(key).cloned();
         if before.as_deref() == value {
             return Ok(());

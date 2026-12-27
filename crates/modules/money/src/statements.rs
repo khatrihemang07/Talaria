@@ -3,6 +3,7 @@
 use talaria_core::{AppError, Change, ItemRef};
 
 use crate::count;
+use crate::ids::Id;
 use crate::model::{State, Statement};
 use crate::passwords::{self, Password};
 use crate::run::{Inner, Notice, Run, about, counted};
@@ -12,9 +13,8 @@ use crate::types::{MoneyAcceptInput, MoneyPasswordInput};
 use crate::undo::Step;
 
 fn statement(store: &Store, id: &str) -> Result<Statement, AppError> {
-    id.strip_prefix('s')
-        .and_then(|n| n.parse().ok())
-        .and_then(|n: u64| store.data.statements.get(&n))
+    Id::statement(id)
+        .and_then(|n| store.data.statements.get(&n))
         .cloned()
         .ok_or_else(|| AppError::not_found("That statement is not here any more."))
 }
@@ -36,7 +36,7 @@ fn change(message: &str, undo: String, title: &str, detail: String, id: u64) -> 
         undo: Some(undo),
         title: title.into(),
         detail,
-        item: Some(ItemRef::new("money", &format!("s{id}"))),
+        item: Some(ItemRef::new("money", &Id::Statement(id).to_string())),
     }
 }
 
@@ -150,18 +150,16 @@ pub(crate) fn accept(run: &Run, input: MoneyAcceptInput) -> Result<Change, AppEr
             let mut made = Made::nothing();
             let groups = unknown(store, &s);
             let mut names = Vec::new();
-            for (n, sections) in groups.iter().enumerate() {
+            for (n, sections) in (0..).zip(&groups) {
                 let section = &answer.statements[sections[0]];
                 let chosen = input
                     .accounts
                     .iter()
-                    .find(|a| a.id == format!("n{n}"))
+                    .find(|a| a.id == Id::NewAccount(n).to_string())
                     .ok_or_else(|| AppError::validation("Say which each account is."))?;
                 let id = if let Some(same) = &chosen.same {
-                    let mut account = same
-                        .strip_prefix('a')
-                        .and_then(|n| n.parse().ok())
-                        .and_then(|n: u64| store.data.accounts.get(&n))
+                    let mut account = Id::account(same)
+                        .and_then(|n| store.data.accounts.get(&n))
                         .filter(|a| a.live)
                         .cloned()
                         .ok_or_else(|| AppError::validation("That account is not here."))?;

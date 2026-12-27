@@ -194,6 +194,9 @@ record!(Choice, "choice", key);
 pub(crate) struct Upload {
     pub id: String,
     pub done: bool,
+    /// Why the file was refused, said again to a part sent again.
+    #[serde(default)]
+    pub refused: Option<String>,
 }
 record!(Upload, "upload", id);
 

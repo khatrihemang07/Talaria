@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use talaria_core::AppError;
 
+use crate::ids::Key;
 use crate::model::{Account, Category, Choice, Pending, Record, Statement, Transaction, Upload};
 use crate::undo::Step;
 
@@ -38,10 +39,8 @@ pub(crate) struct Data {
 }
 
 impl Data {
-    pub fn choice(&self, kind: &str, id: impl std::fmt::Display) -> Option<&str> {
-        self.choices
-            .get(&format!("{kind}:{id}"))
-            .map(String::as_str)
+    pub fn choice(&self, key: Key) -> Option<&str> {
+        self.choices.get(&key.to_string()).map(String::as_str)
     }
 
     /// The user's categories in their order.
@@ -52,7 +51,8 @@ impl Data {
     }
 
     pub fn account_name<'a>(&'a self, account: &'a Account) -> &'a str {
-        self.choice("account", account.id).unwrap_or(&account.name)
+        self.choice(Key::Account(account.id))
+            .unwrap_or(&account.name)
     }
 }
 

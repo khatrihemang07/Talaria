@@ -6,6 +6,7 @@ use talaria_core::{
 
 use crate::book::{Book, noted};
 use crate::derive::Way;
+use crate::ids::Id;
 use crate::model::State;
 use crate::run::{Inner, Run};
 use crate::text::{days, month_name, month_number, month_of, rupees, total};
@@ -190,7 +191,7 @@ fn reading(inner: &Inner) -> MoneyReading {
                 _ => return None,
             };
             Some(MoneyFailed {
-                id: format!("s{}", s.id),
+                id: Id::Statement(s.id).to_string(),
                 file: crate::text::mask(&s.file, None),
                 reason: reason.clone(),
             })
@@ -252,7 +253,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
                 .accounts
                 .iter()
                 .map(|a| MoneyAccountName {
-                    id: format!("a{}", a.id),
+                    id: Id::Account(a.id).to_string(),
                     name: a.name.clone(),
                 })
                 .collect(),
@@ -342,7 +343,7 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
         let waiting = stop_rows(inner)
             .into_iter()
             .filter_map(|row| {
-                let id: u64 = row.id.strip_prefix('s')?.parse().ok()?;
+                let id = Id::statement(&row.id)?;
                 let since = &inner.store.data.statements.get(&id)?.since;
                 let ago = since.get(..10).and_then(days).map_or(0, |d| today - d);
                 Some(Timed {

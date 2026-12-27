@@ -1,13 +1,20 @@
 //! A file arriving, in parts: a paired device's request is limited. Once all are here it is
-//! kept and waits for the queue.
+//! kept and waits for the queue. The bytes are written, put together and hashed as they arrive,
+//! with no lock on what is held; only keeping the finished file takes it.
 
-use std::fs;
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
-use talaria_core::AppError;
+use talaria_core::{AppError, ErrorCode};
+
+use crate::ids::Id;
 
 use crate::model::{State, Statement, Upload};
 use crate::passwords::write_private;
@@ -21,6 +28,9 @@ const LARGEST: usize = 20 * 1024 * 1024;
 const PART: usize = 700_000;
 const PARTS: u32 = 40;
 const MOST_WAITING: usize = 200;
+/// Files begun and not finished, and what their parts come to together.
+const MOST_HALF: usize = 10;
+const MOST_HALF_BYTES: u64 = 60_000_000;
 
 /// A failure to write is told as a refusal, so that a full disk does not set the module aside.
 fn no_room(e: std::io::Error) -> AppError {
@@ -30,7 +40,25 @@ fn no_room(e: std::io::Error) -> AppError {
     }
 }
 
-/// Parts of files never finished are cleared away after a restart and a day.
+/// How far the parts of one file have been put together.
+#[derive(Default)]
+struct Half {
+    next: u32,
+    hash: Sha256,
+    size: usize,
+}
+
+/// The files being put together. Lost with a restart: the parts on disk are read again.
+#[derive(Default)]
+pub(crate) struct Halves(Mutex<HashMap<String, Half>>);
+
+/// A whole file, on disk.
+struct Whole {
+    file: PathBuf,
+    hash: String,
+}
+
+/// Parts of files never finished are cleared away after a day.
 pub(crate) fn clear_old(dir: &Path) {
     let old = |p: &PathBuf| {
         fs::metadata(p)
@@ -48,6 +76,22 @@ pub(crate) fn clear_old(dir: &Path) {
     }
 }
 
+/// How many files are half sent, and the bytes of their parts.
+fn half_sent(dir: &Path) -> (usize, u64) {
+    let folders = fs::read_dir(dir.join("uploads"))
+        .into_iter()
+        .flatten()
+        .flatten();
+    folders.fold((0, 0), |(count, size), folder| {
+        let parts = fs::read_dir(folder.path()).into_iter().flatten().flatten();
+        let bytes: u64 = parts
+            .filter(|p| p.file_name() != "whole")
+            .filter_map(|p| Some(p.metadata().ok()?.len()))
+            .sum();
+        (count + 1, size + bytes)
+    })
+}
+
 fn extension(name: &str) -> &'static str {
     let lower = name.to_lowercase();
     ["pdf", "csv", "xlsx", "xls"]
@@ -56,25 +100,44 @@ fn extension(name: &str) -> &'static str {
         .unwrap_or("file")
 }
 
-/// The whole file once every part is here.
-fn gather(folder: &Path, parts: u32) -> Result<Option<Vec<u8>>, AppError> {
-    let mut all = Vec::new();
-    if (0..parts).any(|n| !folder.join(n.to_string()).is_file()) {
-        return Ok(None);
+/// Adds the parts that now follow on. The whole file once the last one has.
+fn gather(half: &mut Half, folder: &Path, parts: u32) -> Result<Option<Whole>, AppError> {
+    let file = folder.join("whole");
+    if half.next == 0 {
+        let _ = fs::remove_file(&file);
     }
-    for n in 0..parts {
-        all.extend(fs::read(folder.join(n.to_string())).map_err(no_room)?);
-        if all.len() > LARGEST {
+    while half.next < parts && folder.join(half.next.to_string()).is_file() {
+        let bytes = fs::read(folder.join(half.next.to_string())).map_err(no_room)?;
+        half.size += bytes.len();
+        if half.size > LARGEST {
             return Err(AppError::validation("A file can be 20 MB at most."));
         }
+        let mut whole = OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(&file)
+            .map_err(no_room)?;
+        whole.write_all(&bytes).map_err(no_room)?;
+        half.hash.update(&bytes);
+        half.next += 1;
+        if half.next == parts {
+            whole.sync_all().map_err(no_room)?;
+        }
     }
-    Ok(Some(all))
+    Ok((half.next == parts).then(|| Whole {
+        file,
+        hash: hex(&half.hash.clone().finalize()),
+    }))
 }
 
 /// Keeps the file and puts it in the queue.
-fn keep(run: &Run, store: &mut Store, name: &str, bytes: &[u8]) -> Result<(), AppError> {
-    let hash = hex(&Sha256::digest(bytes));
-    let same = store.data.statements.values().find(|s| s.hash == hash);
+fn keep(run: &Run, store: &mut Store, name: &str, whole: &Whole) -> Result<(), AppError> {
+    let same = store
+        .data
+        .statements
+        .values()
+        .find(|s| s.hash == whole.hash);
     if let Some(s) = same
         && !matches!(s.state, State::Removed | State::LeftOut | State::Failed)
     {
@@ -90,14 +153,16 @@ fn keep(run: &Run, store: &mut Store, name: &str, bytes: &[u8]) -> Result<(), Ap
         Some(s) => s.id,
         None => store.next()?,
     };
-    let kept = format!("s{id}.{}", extension(name));
-    write_private(&run.dir.join("files").join(&kept), bytes).map_err(no_room)?;
+    let kept = format!("{}.{}", Id::Statement(id), extension(name));
+    let files = run.dir.join("files");
+    fs::create_dir_all(&files).map_err(no_room)?;
+    fs::rename(&whole.file, files.join(&kept)).map_err(no_room)?;
     let now = run.now();
     store.put_statement(Statement {
         id,
         file: clean(name.rsplit(['/', '\\']).next().unwrap_or_default(), 120),
         kept,
-        hash,
+        hash: whole.hash.clone(),
         added: now.clone(),
         state: State::Waiting,
         since: now,
@@ -110,7 +175,29 @@ fn keep(run: &Run, store: &mut Store, name: &str, bytes: &[u8]) -> Result<(), Ap
     })
 }
 
-/// Takes one part. The same part twice changes nothing.
+/// Keeps a whole file, unless it is refused.
+fn take(run: &Run, name: &str, upload: &str, whole: &Whole) -> Result<(), AppError> {
+    run.with(|inner| {
+        if inner.waiting().count() >= MOST_WAITING {
+            return Err(AppError::validation(
+                "200 files are waiting. Add more once some are read.",
+            ));
+        }
+        if inner.reading.is_none() && inner.waiting().next().is_none() {
+            inner.done = 0;
+        }
+        inner.store.atomic(|store| {
+            keep(run, store, name, whole)?;
+            store.put_upload(Upload {
+                id: upload.into(),
+                done: true,
+                refused: None,
+            })
+        })
+    })
+}
+
+/// Takes one part. The same part twice changes nothing, and a file once refused stays refused.
 pub(crate) fn add(run: &Run, input: MoneyFileInput) -> Result<(), AppError> {
     let bad = || AppError::validation("That file was not sent properly. Add it again.");
     if input.upload.is_empty()
@@ -124,45 +211,51 @@ pub(crate) fn add(run: &Run, input: MoneyFileInput) -> Result<(), AppError> {
     }
     let bytes = STANDARD.decode(input.data.as_bytes()).map_err(|_| bad())?;
     let upload = hex(&Sha256::digest(input.upload.as_bytes())[..16]);
-    run.with(|inner| {
-        if inner
-            .store
-            .data
-            .uploads
-            .get(&upload)
-            .is_some_and(|u| u.done)
-        {
-            return Ok(());
-        }
-        let folder = run.dir.join("uploads").join(&upload);
-        write_private(&folder.join(input.part.to_string()), &bytes).map_err(no_room)?;
-        let whole = gather(&folder, input.parts);
-        let whole = match whole {
-            Ok(None) => return Ok(()),
-            Ok(Some(whole)) => whole,
-            Err(e) => {
-                let _ = fs::remove_dir_all(&folder);
-                return Err(e);
-            }
-        };
-        if inner.waiting().count() >= MOST_WAITING {
+    let before = run.with(|inner| Ok(inner.store.data.uploads.get(&upload).cloned()))?;
+    if let Some(before) = before.filter(|u| u.done) {
+        return before
+            .refused
+            .map_or(Ok(()), |why| Err(AppError::validation(why)));
+    }
+    clear_old(&run.dir);
+    let folder = run.dir.join("uploads").join(&upload);
+    let part = folder.join(input.part.to_string());
+    if !part.is_file() {
+        let (files, size) = half_sent(&run.dir);
+        let new = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if (!folder.exists() && files >= MOST_HALF) || size.saturating_add(new) > MOST_HALF_BYTES {
             return Err(AppError::validation(
-                "200 files are waiting. Add more once some are read.",
+                "Too many files are half sent. Try again later.",
             ));
         }
-        if inner.reading.is_none() && inner.waiting().next().is_none() {
-            inner.done = 0;
-        }
-        let kept = inner.store.atomic(|store| {
-            keep(run, store, &input.name, &whole)?;
-            store.put_upload(Upload {
-                id: upload.clone(),
-                done: true,
+        write_private(&part, &bytes).map_err(no_room)?;
+    }
+    let mut halves = run.halves.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let half = halves.entry(upload.clone()).or_default();
+    let done = match gather(half, &folder, input.parts) {
+        Ok(None) => return Ok(()),
+        Ok(Some(whole)) => take(run, &input.name, &upload, &whole),
+        Err(e) => Err(e),
+    };
+    halves.remove(&upload);
+    // A full disk may pass: only a refusal is remembered.
+    let refused = match &done {
+        Err(e) if e.code == ErrorCode::Validation && e.details.is_none() => Some(e.message.clone()),
+        _ => None,
+    };
+    let _ = fs::remove_dir_all(&folder);
+    if refused.is_some() {
+        run.with(|inner| {
+            inner.store.atomic(|store| {
+                store.put_upload(Upload {
+                    id: upload.clone(),
+                    done: true,
+                    refused,
+                })
             })
-        });
-        let _ = fs::remove_dir_all(&folder);
-        kept
-    })?;
+        })?;
+    }
+    done?;
     run.wake();
     Ok(())
 }

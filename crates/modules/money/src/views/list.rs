@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use talaria_core::AppError;
 
-use crate::actions::number;
 use crate::book::{Book, Item, noted};
 use crate::derive::Way;
+use crate::ids::{Id, Key};
 use crate::run::Run;
 use crate::store::Data;
 use crate::text::{day_and_month, grouped, mask, month_name, month_number};
@@ -48,7 +48,9 @@ fn hay(book: &Book, data: &Data, item: &Item) -> String {
         book.face(item).name,
         book.account_name(item.account),
         category.map(|c| c.name.clone()).unwrap_or_default(),
-        data.choice("note", item.id).unwrap_or_default().to_string(),
+        data.choice(Key::Note(item.id))
+            .unwrap_or_default()
+            .to_string(),
         way.into(),
         amounts(item.amount),
     ];
@@ -99,7 +101,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
         if input.month.is_some() && month.is_none() {
             return Err(AppError::validation("That is not a month."));
         }
-        let account = input.account.as_deref().map(|a| number(a, 'a'));
+        let account = input.account.as_deref().map(|a| Id::account(a));
         let payee = input.payee.as_deref().map(|p| book.key_of(p));
         let words: Vec<String> = input
             .search
@@ -259,7 +261,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
     run.with(|inner| {
         let book = inner.book();
         let data = &inner.store.data;
-        let item = number(id, 't')
+        let item = Id::transaction(id)
             .and_then(|n| book.item(n))
             .ok_or_else(|| AppError::not_found("That transaction is not here any more."))?;
         let noted = noted(data);
@@ -298,7 +300,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             row: book.row(item, &noted),
             account,
             time: item.time.clone(),
-            note: data.choice("note", item.id).unwrap_or_default().into(),
+            note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
             transfer,
             can_unlink: item.line.way == Way::Transfer,

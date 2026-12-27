@@ -18,6 +18,8 @@ use talaria_core::{AppError, ItemRef, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
+use crate::ids::Id;
+use crate::intake::Halves;
 use crate::model::{Category, Pending, State, Statement};
 use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
@@ -69,6 +71,7 @@ pub(crate) struct Run {
     inner: Mutex<Option<Inner>>,
     bell: Condvar,
     stopped: AtomicBool,
+    pub halves: Halves,
     /// Ends when the queue's thread has.
     gone: Mutex<Option<mpsc::Receiver<()>>>,
 }
@@ -162,7 +165,7 @@ fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
         kind: "statement".into(),
         title: title.into(),
         detail: detail.into(),
-        item: id.map(|id| ItemRef::new("money", &format!("s{id}"))),
+        item: id.map(|id| ItemRef::new("money", &Id::Statement(id).to_string())),
         failed: true,
     }
 }
@@ -228,6 +231,7 @@ impl Run {
             inner: Mutex::new(Some(inner)),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
+            halves: Halves::default(),
             gone: Mutex::new(Some(gone)),
         });
         let queue = run.clone();

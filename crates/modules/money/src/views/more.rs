@@ -7,6 +7,7 @@ use talaria_core::AppError;
 use crate::book::{Book, UNSORTED};
 use crate::count;
 use crate::derive::Way;
+use crate::ids::Id;
 use crate::model::{State, Statement};
 use crate::passwords;
 use crate::reader::{Direction, Section};
@@ -219,7 +220,7 @@ fn stop_row(inner: &Inner, s: &Statement) -> Option<MoneyStopRow> {
         _ => return None,
     };
     Some(MoneyStopRow {
-        id: format!("s{}", s.id),
+        id: Id::Statement(s.id).to_string(),
         kind,
         title,
         detail,
@@ -321,10 +322,8 @@ fn failures(section: &Section) -> Vec<MoneyCheck> {
 pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
     run.with(|inner| {
         let gone = || AppError::not_found("That statement no longer waits.");
-        let s = id
-            .strip_prefix('s')
-            .and_then(|n| n.parse().ok())
-            .and_then(|n: u64| inner.store.data.statements.get(&n))
+        let s = Id::statement(id)
+            .and_then(|n| inner.store.data.statements.get(&n))
             .filter(|s| s.state.stop())
             .ok_or_else(gone)?;
         let row = stop_row(inner, s).ok_or_else(gone)?;
@@ -332,11 +331,11 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
         let accounts = if s.state == State::Account {
             unknown(&inner.store, s)
                 .iter()
-                .enumerate()
-                .map(|(n, group)| {
+                .zip(0..)
+                .map(|(group, n)| {
                     let section = &sections[group[0]];
                     MoneyNewAccount {
-                        id: format!("n{n}"),
+                        id: Id::NewAccount(n).to_string(),
                         name: mask(&count::suggested(&inner.store, section), None),
                         kind: count::kind_of(section),
                         ending: count::visible_digits(section)
@@ -404,7 +403,7 @@ fn accounts(book: &Book) -> Vec<MoneyAccount> {
                 .collect();
             let last = a.covered.last();
             MoneyAccount {
-                id: format!("a{}", a.id),
+                id: Id::Account(a.id).to_string(),
                 name: a.name.clone(),
                 kind: a.kind,
                 ending: a.ending.clone(),
@@ -475,7 +474,7 @@ fn statements(inner: &Inner, book: &Book) -> Vec<MoneyStatement> {
                 )
             };
             MoneyStatement {
-                id: format!("s{}", s.id),
+                id: Id::Statement(s.id).to_string(),
                 file: mask(&s.file, None),
                 about: if s.payments() {
                     "PhonePe names".into()
@@ -520,7 +519,7 @@ pub(crate) fn holdings(run: &Run) -> Result<MoneyHoldings, AppError> {
                 .into_iter()
                 .filter(|p| !p.removed)
                 .map(|p| MoneySavedPassword {
-                    id: format!("w{}", p.id),
+                    id: Id::Password(p.id).to_string(),
                     name: mask(&p.name, None),
                     opened: p.opened,
                 })

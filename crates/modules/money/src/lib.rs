@@ -13,6 +13,7 @@ mod book;
 mod contracts;
 mod count;
 mod derive;
+mod ids;
 mod intake;
 #[cfg(feature = "invented")]
 mod invented;

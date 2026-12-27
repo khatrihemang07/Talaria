@@ -13,6 +13,7 @@ use talaria_core::AppError;
 
 use crate::book::Book;
 use crate::count;
+use crate::ids::{Id, Key};
 use crate::model::{State, Statement};
 use crate::passwords::{self, Password, write_private};
 use crate::reader::{self, Answer, Ask, Reader};
@@ -272,7 +273,7 @@ fn keep(
     answer: Option<Answer>,
 ) -> Result<u64, AppError> {
     let id = store.next()?;
-    let kept = format!("s{id}.pdf");
+    let kept = format!("{}.pdf", Id::Statement(id));
     write_private(&run.dir.join("files").join(&kept), name.as_bytes()).map_err(failed)?;
     store.put_statement(Statement {
         id,
@@ -341,11 +342,14 @@ fn place(store: &mut Store) -> Result<(), AppError> {
             .iter()
             .find(|p| item.printed.iter().any(|t| t.1.contains(p.0)));
         if let Some((_, name, category)) = said
-            && !store.data.choices.contains_key(&format!("payee:{key}"))
+            && !store
+                .data
+                .choices
+                .contains_key(&Key::Payee(key).to_string())
         {
-            store.set_choice(&format!("payee:{key}"), *category)?;
+            store.set_choice(&Key::Payee(key).to_string(), *category)?;
             if let Some(name) = name {
-                store.set_choice(&format!("name:{key}"), Some(name))?;
+                store.set_choice(&Key::Name(key).to_string(), Some(name))?;
             }
         }
     }
