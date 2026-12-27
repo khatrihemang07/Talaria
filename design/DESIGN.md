@@ -10,10 +10,10 @@ The written form of `design/reference/talaria.html`, which wins where the two di
 - Only what is worth copying can be selected. Empty parts of the header and sidebar drag the Mac window.
 - Fixed bars never slice content: scrolled content fades out under the header (14px mask).
 - Touch targets are at least 44px at iPad and phone sizes. A settings row with a switch is all target, with one control.
-- Large system text cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
+- Large text, the system's or the chosen size, cuts nothing: bars grow with their content, words that carry meaning wrap (two lines), figures wrap rather than lose digits.
 - The line being typed stays in view above a sheet's footer and the keyboard.
 - After an action, presses are ignored for 400ms, scrim and all, so a double press cannot reach what moved under it.
-- On a narrow phone: a 56px bar with Search stays on top, gaining a small title once the large one has scrolled away; filters are a sideways row of chips; New is a button above the tabs that hides going down the page; row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most.
+- On a narrow phone: a 56px bar with Search stays on top, gaining a small title once the large one has scrolled away; filters are a sideways row of chips; New is a button above the tabs that hides going down the page; row buttons sit the same way for a whole list; tab and rail labels break between words only and grow to 1.15 times at most, system text and chosen size together.
 - Dialogs and sheets stay inside all four safe areas and fit a 400px-tall screen with header and footer in view.
 - Nothing is drawn at launch until the navigation is known, for one second at most.
 - A change of layout (rotating, resizing) keeps what is open, its draft and the page beneath.
@@ -62,7 +62,7 @@ Figtree Variable, bundled. Body 15px/1.45 at weight 450.
 | Key hints, tab labels, rail badge | 12 / 550 or more |
 | Big figures | 26 to 36 / 700, tabular numbers |
 
-Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
+Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra large 1.2 (`--ts`), with the system's text size still applying on top. Every size above is Standard and the same on the Mac and a phone, is multiplied by `--ts`, and never goes under 12px. Phone sizes in `responsive.css` are written as what they are at Large (16.5 and 14.5 among them) divided by 1.1. A browser's touch fields are at least 16px, which it would otherwise zoom in on; the Android app's follow the size. An HTML mail keeps its own design; a plain-text mail follows the size.
 
 ## Spacing, shape, depth
 
@@ -120,7 +120,8 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Reply | Who it goes to; "Reply to all" only when that changes anyone; tone, "What should it say?" and "Write with AI" only with AI. The user's words and AI's are kept apart. The field stays above the footer. |
 | Sending | The mail stays in its conversation: Waiting with Undo (also after a reload and on another device), Sending, a still line saying why it is queued, or Not sent with Try again and Discard. A mail taken back reads "Not sent. You took it back." with Edit, Send and Discard. Undo and Edit put the words back in the box, once, and never over what is being written. |
 | Could not fetch | A first load that failed says so, with Try again. Never an empty inbox. |
-| Google account | A panel above Mail's other settings: the steps, a file button whose file is never shown, connecting, connected with the last check, signed out, and disconnect with a confirmation. Connecting is done on the Mac. |
+| Settings | A Google account row saying how the account stands, then Check now and Check for mail, then a "Writing" group with About you and Writing tone. |
+| Google account | A subpage of Mail's settings: the steps, a file button whose file is never shown, connecting, connected with the last check, signed out, the permission link, and disconnect with a confirmation. Connecting is done on the Mac. |
 
 ## Auto Apply
 
@@ -131,7 +132,8 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Add links | One large box; each pasted link lands on its own line. Review before sending, and the resume (Best match first). |
 | Questions | Each question once, with the jobs that wait. Chips, a select beyond six options, else a field with the suggestion in it. A quiet "Saved to" line opens the choice; a replaced fact shows old and new. Return moves to the next, ⌘Return sends. What is answered goes; the rest stays. |
 | A job | First where it stands, in plain words, with one main action for why it stopped. Send application and Apply anyway are deliberate. What needs the Mac is said elsewhere, not offered. Then answers it chose with why, the rest folded, ticked boxes, page pictures (read when shown, pressed to enlarge), the posting and what it did, folded. Copy link, Not applying and Remove are quiet buttons at the end. |
-| Settings | Pause, a waiting import (what it holds, facts to read, Accept or Discard), profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15), limits, resumes, sign-ins without passwords. Last, "Get sign-up codes from Mail" with one line on what it does; while Mail could give nothing the line says why, and the switch can only be turned off. |
+| Settings | Pause, "Get sign-up codes from Mail" with one line on what it does (while Mail could give nothing the line says why, and the switch can only be turned off), a waiting import (what it holds, facts to read, Accept or Discard), then a row each for Profile, Limits, Resumes and Sign-ins. |
+| Settings subpages | Profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15, Import: what comes in is read through on Auto Apply's page), limits, resumes, sign-ins without passwords. |
 | Home | Jobs applied to this week; no bar. |
 
 ## Layouts
@@ -141,8 +143,27 @@ Phones use 16.5 and 14.5. Fields are at least 16px on touch devices.
 | Navigation | Sidebar 200 to 340, or a 64px rail | Sidebar starting at 200 | Bottom tabs, always ending in More |
 | Home | Waiting and lists beside a 300px figures panel | Figures across, under waiting | One column, mini figures |
 | Item | Centred dialog, 760px | Same | Bottom sheet as tall as its content |
-| Settings | Two panes, 900 by 680 | Same | Full screen, panes push |
+| Settings | Two panes, 900 by 680 | Same | Full screen, pages and subpages push |
 | Toasts | Bottom centre of the content, inside an open item or settings | Same | Above the tabs, or in the sheet |
+
+### Settings
+
+Five pages, then one for each module, marked "Off" while it is off. Each setting appears once.
+
+| Page | Holds |
+|---|---|
+| General | Menu bar icon and Open at login (under the Mac's name on a companion), Version, Shortcuts (a subpage, not on touch) |
+| Appearance | Theme, Text size, Landscape light, Home figures |
+| AI | Found tools, connections, AI for each module, a Usage row |
+| Devices | The Mac, whether it is ready and what it lacks, paired devices, Add a device, Browser access |
+| Data | Data folder, Remove data for each module |
+| *Modules* | The module's switch, what it needs, "Set up AI" when that is what it waits for, then its settings |
+
+With no engine there are only General, Appearance and Devices. "Choose modules" on Home opens the first module's page, or the list on a phone.
+
+A long page leads to subpages by summary rows: name, one line on what is inside, chevron, one button. What needs attention there (a conflict, a gap, signed out) is said in that line, so no subpage hides it. A subpage has its name in the header with a back arrow, and the list keeps its page current. Back goes from subpage to page to list, focus returning to the row that was left; on the Mac, Escape still closes Settings. Search opens the subpage that holds what was searched for.
+
+These pages and subpages replace the settings pages of `talaria.html`.
 
 Header band: at least 92px on Home and 60px on a module (on the phone, as tall as its words), 36% of the height when nothing is waiting. The hills stay under the words and melt into the page.
 
@@ -170,7 +191,7 @@ The screens of `design/prototypes/devices/`. What differs by device follows the 
 | Screen | Rules |
 |---|---|
 | Connect to your Mac | Replaces Home; no module tabs. Phone: four numbered steps, Scan the code, Type it instead. Browser: the 8-digit code only. What went wrong is said beside the field. |
-| Settings, Devices | The Mac first, then a row per device with Remove. Then Add a device and Browser access. Not connected: this device, and Connect. |
+| Settings, Devices | The Mac first, with whether it is ready and what it lacks, then a row per device with Remove. Then Add a device and Browser access. Not connected: this device, and Connect. |
 | Add a device | A dialog. Android phone or iPad and browser. QR code dark on white in both themes, then address, code and time left. It closes itself with a toast and Undo. A code that ran out offers New code; Tailscale problems say what to do. |
 | Not answering | A banner: what age the screen is, Try again, Why?. Everything that changes something is off, this device's theme excepted. A saved copy never clears it. On the Mac itself the engine wording stays. |
 | Another version | The module keeps its saved copy, read only, under a banner naming which side to update. A differing core shows only that message. |
