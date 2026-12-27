@@ -43,6 +43,9 @@ export function aboutOf(id: string): About {
 /** The draft that asks a page's body to save its PDF. */
 export const saveKey = (page: string) => `resume:save:${page}`;
 
+/** An entry's details while they are being changed. */
+export const editKey = (entry: string) => `resume:entry:${entry}`;
+
 export const entryId = (id: string) => `entry:${id}`;
 export const pageId = (id: string) => `page:${id}`;
 /** A kind of role that has no page yet. */

@@ -3,9 +3,9 @@
   import { tick, untrack } from 'svelte';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
-  import { acts } from './adapter';
+  import { acts, editKey } from './adapter';
   import { changer } from './change.svelte';
-  import EntryFields, { type EntryValue, inputOf, entryValue, wrong } from './EntryFields.svelte';
+  import EntryFields, { type EntryValue, entryValue } from './EntryFields.svelte';
   import HighlightCard from './HighlightCard.svelte';
   import HighlightForm from './HighlightForm.svelte';
   import { markSeenOnLeaving } from './seen';
@@ -15,20 +15,18 @@
 
   let { read, host }: { read: ItemRead<ResumeEntry>; host: BodyHost } = $props();
   const app = useApp();
-  const saving = changer(app);
   const repo = changer(app);
   const removing = changer(app);
 
   const entry = $derived(read.state === 'missing' ? undefined : read.value);
   const suggested = $derived(entry?.highlights.filter((h) => h.mark === 'suggested') ?? []);
 
-  const editKey = $derived(`resume:entry:${entry?.id}`);
+  const key = $derived(editKey(entry?.id ?? ''));
   const addKey = $derived(`resume:highlight:new:${entry?.id}`);
-  const editing = $derived(host.draft(editKey) !== undefined);
+  const editing = $derived(host.draft(key) !== undefined);
   const value = $derived<EntryValue | null>(
-    entry ? { ...entryValue(entry), ...JSON.parse(host.draft(editKey) || '{}') } : null,
+    entry ? { ...entryValue(entry), ...JSON.parse(host.draft(key) || '{}') } : null,
   );
-  let problem = $state<ReturnType<typeof wrong>>(null);
   let adding = $state(false);
   const showAdd = $derived(adding || host.draft(addKey) !== undefined);
 
@@ -41,25 +39,19 @@
     root?.querySelector<HTMLElement>(selector)?.focus();
   }
   function set(patch: Partial<EntryValue>) {
-    host.setDraft(editKey, JSON.stringify({ ...value, ...patch }));
-    problem = null;
+    host.setDraft(key, JSON.stringify({ ...value, ...patch }));
+    host.clearProblem();
   }
   async function edit() {
-    host.setDraft(editKey, '{}');
+    host.setDraft(key, '{}');
     await focus('#resume-entry-name');
   }
-  function cancel() {
-    host.setDraft(editKey, undefined);
-    problem = null;
-    void focus('[data-edit-details]');
-  }
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    if (!entry || !value) return;
-    problem = wrong(value);
-    if (problem) return void document.getElementById(problem.field)?.focus();
-    if (await saving.run(acts.entrySave(inputOf(entry.id, value)))) cancel();
-  }
+  // Saved or cancelled from below, the focus goes back to the button that opened the fields.
+  let wasEditing = false;
+  $effect(() => {
+    if (wasEditing && !editing) void focus('[data-edit-details]');
+    wasEditing = editing;
+  });
   async function added() {
     adding = false;
     await focus('[data-add]');
@@ -73,14 +65,9 @@
 {:else}
   <div class="r-entrybody" bind:this={root}>
     {#if editing}
-      <form class="r-form" aria-label="Details" onsubmit={save}>
-        <EntryFields {value} {set} {problem} />
-        {#if saving.refused}<p class="err" role="alert">{saving.refused}</p>{/if}
-        <div class="actions">
-          <button type="submit" class="btn primary" disabled={saving.off}>Save details</button>
-          <button type="button" class="btn" onclick={cancel}>Cancel</button>
-        </div>
-      </form>
+      <div class="r-form">
+        <EntryFields {value} {set} problem={host.problem} />
+      </div>
     {:else}
       <div class="r-details">
         <p class="grow">

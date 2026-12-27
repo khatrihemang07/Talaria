@@ -143,7 +143,7 @@
           <textarea class="field" id="resume-say" rows="2" placeholder="Shorter summary, or lead with the payments work" value={say} use:grow={say} oninput={(e) => host.setDraft(sayKey, e.currentTarget.value || undefined)} onkeydown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void tell(); } }}></textarea>
           <div class="actions">
             <button type="submit" class="btn" disabled={changing.off || !say.trim()}>Change</button>
-            <span class="sub">Or press a line on the page to edit it.</span>
+            <span class="sub">Or press a line to edit it.</span>
           </div>
           {#if changing.refused}<p class="err" role="alert">{changing.refused}</p>{/if}
         </form>

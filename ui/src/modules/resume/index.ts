@@ -11,6 +11,7 @@ import { SETTING } from '../../shell/setting-names';
 import {
   aboutOf,
   acts,
+  editKey,
   entryId,
   idOf,
   isTell,
@@ -162,12 +163,35 @@ function entry(data: ResumeData, id: string, context: ItemContext): ItemView {
     open: { module: 'resume', id: tellId({ entry: id }) },
   };
   const close: Action = { label: 'Close', main: true, close: true };
+  // While its details are being changed, saving them is the one thing to do.
+  const key = editKey(id);
+  const draft = full && context.drafts.get(key);
+  const value = () => ({ ...entryValue(full!), ...JSON.parse(context.drafts.get(key) || '{}') });
+  const save: Action = {
+    label: 'Save details',
+    style: 'primary',
+    main: true,
+    stays: true,
+    spends: true,
+    check: () => wrong(value()),
+    act: () => acts.entrySave(inputOf(id, value())),
+  };
+  const cancel: Action = {
+    label: 'Cancel',
+    run: () => context.drafts.set(key, undefined),
+  };
   return {
     title: name,
     meta: joined(full?.role ?? row?.role, full?.dates ?? row?.dates),
     name,
     body: { component: EntryBody, props: { read: got } },
-    actions: got.state === 'missing' ? [close] : [tell, { label: 'Done', close: true }],
+    actions:
+      got.state === 'missing'
+        ? [close]
+        : draft !== undefined
+          ? [save, cancel]
+          : [tell, { label: 'Done', close: true }],
+    ...(draft !== undefined ? { drafts: [key], hints: ['⌘↵ save'] } : {}),
     commands: full
       ? [
           { label: 'Tell more', icon: 'plus', action: tell },
