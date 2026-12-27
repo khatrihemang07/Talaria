@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use talaria_core::{
-    AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered,
-};
+use talaria_core::{AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered};
 
 use super::{World, ask, fill, name, page, until};
 use crate::reach::{Brief, Claim, Desk, Halt};
@@ -215,7 +213,11 @@ fn a_resume_is_made_for_the_job_kept_and_sent() {
     let world = World::ready().linked();
     let sessions = watching(&world);
     let id = world.tailor();
-    until(|| world.query("list", json!({}))["tailoring"].as_bool()?.then_some(()));
+    until(|| {
+        world.query("list", json!({}))["tailoring"]
+            .as_bool()?
+            .then_some(())
+    });
     world.run();
     assert_eq!(world.stop_of(&id), "applied");
 
@@ -323,7 +325,10 @@ fn when_resume_cannot_answer_an_uploaded_one_goes_and_the_job_says_why() {
 fn a_resume_that_is_off_or_too_slow_is_done_without() {
     let world = World::ready().linked();
     world
-        .call("module_set_enabled", json!({"id": "resume", "enabled": false}))
+        .call(
+            "module_set_enabled",
+            json!({"id": "resume", "enabled": false}),
+        )
         .unwrap();
     let id = world.tailor();
     world.run();
@@ -369,7 +374,8 @@ fn with_no_resume_at_all_the_job_stops_and_says_what_to_do() {
 #[test]
 fn a_posting_outside_the_limits_asks_for_nothing() {
     let world = World::ready().linked();
-    let limits = json!({"maxYears": null, "places": ["France"], "remote": true, "graduationYear": null});
+    let limits =
+        json!({"maxYears": null, "places": ["France"], "remote": true, "graduationYear": null});
     world.act("limits_save", limits);
     *world.fake.read.lock().unwrap() = Arc::new(|brief| crate::reach::Posting {
         country: "India".into(),
@@ -515,7 +521,11 @@ fn a_stretched_skill_is_never_claimed_without_the_profile() {
             skill("How many years of Rust do you have?", "2", supported),
             skill("Have you used Rust?", "Yes", default),
             skill("Rate your Rust", "Advanced", supported),
-            skill("Which languages have you worked with?", "C++\nRust", supported),
+            skill(
+                "Which languages have you worked with?",
+                "C++\nRust",
+                supported,
+            ),
             skill("Your Rust level", "Intermediate", ApplyBasis::Stated),
         ];
         kept.lock()

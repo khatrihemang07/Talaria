@@ -602,7 +602,7 @@ export function fakeApply(options: FakeApply = {}) {
         });
       }
       case 'resume_open':
-        return { message: 'Opening the resume.', undo: null };
+        return done('Opening the resume.');
       case 'open_browser':
         return done('');
       case 'pick': {

@@ -388,7 +388,10 @@ mod tests {
             ("Have you used Java?", "Yes"),
             ("Are you comfortable with Java?", "Yes"),
             ("Are you willing to share your Java experience?", "Yes"),
-            ("Are you able to work with Java?", "Yes, I have used it for years"),
+            (
+                "Are you able to work with Java?",
+                "Yes, I have used it for years",
+            ),
             ("Which of these have you worked with?", "C++\nJava"),
             ("What is your strongest language?", "Java"),
             ("Anything else?", "I used Java at work"),
@@ -400,9 +403,12 @@ mod tests {
             ("Are you able to learn Java?", "Yes"),
             ("Skills", "C++, Java"),
             ("Years of JavaScript", "2"),
-            ("Why this company?", "I like the work your team does on services and I would \
+            (
+                "Why this company?",
+                "I like the work your team does on services and I would \
               be glad to take up Java there, since it is close to the languages that I write \
-              today and enjoy."),
+              today and enjoy.",
+            ),
         ] {
             assert!(!claim(question, value), "{question} {value}");
         }

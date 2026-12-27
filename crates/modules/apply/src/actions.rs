@@ -692,7 +692,16 @@ fn resume_open(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
                 let now = shown.now();
                 let text = e.message;
                 let _ = shown.db(|db| {
-                    store::add(db, job.id, now, &Event::Step { text, trouble: true }).map(drop)
+                    store::add(
+                        db,
+                        job.id,
+                        now,
+                        &Event::Step {
+                            text,
+                            trouble: true,
+                        },
+                    )
+                    .map(drop)
                 });
                 shown.changed();
             }

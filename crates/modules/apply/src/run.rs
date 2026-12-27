@@ -917,7 +917,8 @@ impl Run {
             if store::meta(db, "tell")?.is_none() || memory.lacks.is_none() {
                 return Ok(0);
             }
-            let held = store::meta(db, "paused")?.is_some() || !missing(db, memory, linked)?.is_empty();
+            let held =
+                store::meta(db, "paused")?.is_some() || !missing(db, memory, linked)?.is_empty();
             let jobs = store::jobs(db)?;
             if !held && jobs.iter().any(|j| j.state == ApplyState::Queued) {
                 return Ok(0);

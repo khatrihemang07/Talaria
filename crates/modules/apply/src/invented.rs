@@ -17,8 +17,8 @@ use crate::codes::{self, Mails, Outcome, Patience};
 use crate::logins::{Saved, Signup, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
-use crate::resumes::Made;
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Seen};
+use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Event, Job, Page};
 use crate::types::{ApplyBasis, ApplyConflict, ApplyLimits, ApplyMissing, ApplyState, ApplyStop};
@@ -592,8 +592,11 @@ fn tailored(db: &Connection, folder: &Path, job: &mut Job) -> rusqlite::Result<(
         text: text.into(),
         ..Made::default()
     };
-    write_private(&folder.join(&made.file), format!("%PDF-1.4\n{text}").as_bytes())
-        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    write_private(
+        &folder.join(&made.file),
+        format!("%PDF-1.4\n{text}").as_bytes(),
+    )
+    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     job.tailor = true;
     job.sent_with = Some(made.name.clone());
     job.sent_resume = Some("made".into());

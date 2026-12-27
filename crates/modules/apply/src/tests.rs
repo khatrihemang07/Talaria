@@ -237,7 +237,7 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
-            patience: Mutex::new(Duration::from_secs(600)),
+            patience: Mutex::new(Duration::from_mins(10)),
         });
         let dir = tempfile::tempdir().unwrap();
         let engine = open(dir.path(), &fake);

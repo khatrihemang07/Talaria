@@ -221,6 +221,27 @@ fn states_skill(judged: &Judged, skill: &str, proposed: &Proposed, value: &str) 
         })
 }
 
+/// An answer that claims a stretched skill and rests on nothing that states it is not given.
+fn never_used(judged: &Judged, proposed: &Proposed, value: &str) -> Option<Verdict> {
+    let question = &proposed.question;
+    let skill = claims::claimed(question, value, judged.stretched)?;
+    if states_skill(judged, skill, proposed, value) {
+        return None;
+    }
+    let note = if proposed.required {
+        format!(
+            "\"{question}\": the user has not used {skill}, so only they can answer this; it is \
+             asked of them. In a long answer, do not say {skill} was used."
+        )
+    } else {
+        format!("Leave \"{question}\" blank: the user has not used {skill}.")
+    };
+    Some(Verdict::Not {
+        note: Some(note),
+        suggested: None,
+    })
+}
+
 /// What an accepted answer rests on, whatever the agent said, and why.
 fn rests_on(
     judged: &Judged,
@@ -330,20 +351,8 @@ fn judge(judged: &mut Judged, proposed: &Proposed, reminded: &mut HashSet<String
             suggested: Some(value.into()),
         };
     }
-    if let Some(skill) = claims::claimed(question, value, judged.stretched)
-        && !states_skill(judged, skill, proposed, value)
-    {
-        return Verdict::Not {
-            note: Some(if proposed.required {
-                format!(
-                    "\"{question}\": the user has not used {skill}, so only they can answer this; \
-                     it is asked of them. In a long answer, do not say {skill} was used."
-                )
-            } else {
-                format!("Leave \"{question}\" blank: the user has not used {skill}.")
-            }),
-            suggested: None,
-        };
+    if let Some(refused) = never_used(judged, proposed, value) {
+        return refused;
     }
     if !offered(value, &proposed.options, proposed.many) {
         return refuse(format!(

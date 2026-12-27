@@ -1068,7 +1068,11 @@ fn auto_apply_takes_a_tailored_resume_from_resume_once_that_is_allowed() {
             .clone();
         Some(query(&engine, "apply", "job", json!({"id": row["id"]})))
     });
-    assert_eq!(job["resume"], "Tailored for this job", "{}", job["resumeWhy"]);
+    assert_eq!(
+        job["resume"], "Tailored for this job",
+        "{}",
+        job["resumeWhy"]
+    );
     let pages = query(&engine, "resume", "overview", Value::Null);
     assert!(pages.to_string().contains("Cedarworks"), "{pages}");
 }

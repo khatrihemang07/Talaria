@@ -23,7 +23,7 @@ pub(crate) const OFFER: &str = "resume";
 /// The setting of ours that allows it.
 pub(crate) const SETTING: &str = "resumes";
 /// How long a page may take to be made.
-pub(crate) const WAIT: Duration = Duration::from_secs(600);
+pub(crate) const WAIT: Duration = Duration::from_mins(10);
 /// The folder of the PDFs that were handed over.
 pub(crate) const FOLDER: &str = "made";
 
