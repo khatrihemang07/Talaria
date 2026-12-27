@@ -82,7 +82,13 @@ pub(crate) fn registrable(domain: &str) -> Option<String> {
             "co", "com", "net", "org", "gov", "ac", "edu", "res", "gen", "ind", "firm",
         ]
         .contains(&second);
-    let kept = if country && parts.len() >= 3 { 3 } else { 2 };
+    // Every bank in India has its own name under `bank.in`.
+    let bank = second == "bank" && parts[parts.len() - 1] == "in";
+    let kept = if (country || bank) && parts.len() >= 3 {
+        3
+    } else {
+        2
+    };
     Some(parts[parts.len() - kept..].join("."))
 }
 

@@ -53,6 +53,58 @@ pub(crate) fn amount(text: &str) -> Option<(usize, String)> {
     })
 }
 
+/// The amount a bill asks, among what is said of it: never one called the minimum, the one
+/// called total when one is, and none when it cannot be told.
+pub(crate) fn owed(said: &[String]) -> Option<String> {
+    let mut found: Vec<(bool, String)> = Vec::new();
+    for text in said {
+        let mut from = 0;
+        while let Some((at, shown)) = amount(&text[from..]) {
+            let at = from + at;
+            let digits = &shown['₹'.len_utf8()..];
+            let end = text[at..]
+                .find(digits)
+                .map_or(text.len(), |n| at + n + digits.len());
+            // The words beside it, up to the next amount or the end of its clause.
+            let lower = text.to_lowercase();
+            let clause = |c: char| ".;,".contains(c);
+            let before: Vec<&str> = lower
+                .get(from..at)
+                .unwrap_or_default()
+                .rsplit(clause)
+                .next()
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect();
+            let before = before
+                .iter()
+                .rev()
+                .take(4)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let after = lower.get(end..).unwrap_or_default();
+            let after = after.trim_start_matches(".00");
+            let after = after.split(clause).next().unwrap_or_default();
+            let after = after
+                .split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let least = |s: &str| has(s, "minimum") || has(s, "min");
+            if !least(&before) && !least(&after) {
+                found.push((has(&before, "total") || has(&after, "total"), shown));
+            }
+            from = end.max(at + 1);
+        }
+    }
+    let called: Vec<&String> = found.iter().filter(|f| f.0).map(|f| &f.1).collect();
+    let any: Vec<&String> = found.iter().map(|f| &f.1).collect();
+    let among = if called.is_empty() { any } else { called };
+    let first = among.first()?;
+    among.iter().all(|a| a == first).then(|| (*first).clone())
+}
+
 /// A text with its amounts in rupees as they are shown: `₹2,480`, paise only where there are any.
 pub(crate) fn rupees(text: &str) -> String {
     let mut out = String::new();
