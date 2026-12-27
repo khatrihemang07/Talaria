@@ -462,7 +462,7 @@ fn act(
 ) -> rusqlite::Result<Option<Outcome>> {
     let running = job.state == ApplyState::Running;
     let words = [text.to_owned()];
-    let hand = |db: &Connection, job: &Job| {
+    let hand = |db: &Connection, job: &Job| -> rusqlite::Result<Outcome> {
         let mut handed: Vec<Handed> = list(db, "handed")?;
         handed.push(Handed {
             job: job.id,
@@ -470,7 +470,7 @@ fn act(
             text: text.into(),
         });
         keep(db, "handed", &handed)?;
-        rusqlite::Result::Ok(did(
+        Ok(did(
             "I am passing that on before its next step.",
             "Told what to change",
         ))

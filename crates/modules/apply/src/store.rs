@@ -733,6 +733,8 @@ pub(crate) struct Record {
     pub click_attempt: u32,
     /// How many pages were written down before that click.
     before_click: usize,
+    /// How many there were when the user asked for a second application.
+    before_again: usize,
     /// The last page that got an answer.
     answered_page: Option<u32>,
     /// This attempt has given an answer.
@@ -755,7 +757,15 @@ pub(crate) struct Record {
 impl Record {
     /// The pages before the last click and those since.
     pub fn at_the_click(&self) -> (Pages<'_>, Pages<'_>) {
-        self.pages.split_at(self.before_click.min(self.pages.len()))
+        let (earlier, since) = self.pages.split_at(self.before_click.min(self.pages.len()));
+        (&earlier[self.compared_from().min(earlier.len())..], since)
+    }
+
+    /// The first page a sentence after the last click is compared with. A second application's
+    /// confirmation may be word for word the first one's, so once it is clicked what was seen
+    /// before the user asked for it does not count. Without a click everything does.
+    fn compared_from(&self) -> usize {
+        if self.clicked { self.before_again } else { 0 }
     }
 
     /// The sentences that say the application went through and were not there before, as
@@ -778,7 +788,7 @@ impl Record {
         } else {
             &after[after.len().saturating_sub(1)..]
         };
-        let earlier: Vec<String> = self.pages[..before]
+        let earlier: Vec<String> = self.pages[self.compared_from().min(before)..before]
             .iter()
             .map(|(_, p)| squash(&p.text))
             .collect();
@@ -909,8 +919,8 @@ impl Record {
                 kind: ApplyDoingKind::Words,
                 ..
             }
-            | Event::Message { .. }
-            | Event::Again => {}
+            | Event::Message { .. } => {}
+            Event::Again => self.before_again = self.pages.len(),
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());

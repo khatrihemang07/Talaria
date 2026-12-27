@@ -191,6 +191,31 @@ fn the_word_ends_with_the_click_it_allowed() {
 }
 
 #[test]
+fn the_first_confirmation_seen_again_confirms_no_second_application() {
+    let world = World::ready();
+    let id = applied(&world);
+    let rulings = Arc::new(Mutex::new(Vec::new()));
+    let kept = rulings.clone();
+    world.attempt(move |_, desk, _| {
+        // The site still shows what it said of the first one.
+        page(desk, WORDS);
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        page(desk, WORDS);
+        let claim = || Claim::Applied(WORDS.into());
+        kept.lock().unwrap().push(desk.end(claim()).unwrap());
+        assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+        page(desk, WORDS);
+        kept.lock().unwrap().push(desk.end(claim()).unwrap());
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "unclear");
+    let rulings = rulings.lock().unwrap();
+    assert!(rulings.iter().all(|r| matches!(r, Ruling::NotYet(_))), "{rulings:?}");
+}
+
+#[test]
 fn a_yes_counts_only_right_after_the_question_and_only_from_the_list() {
     let world = World::ready();
     let id = applied(&world);
@@ -286,7 +311,7 @@ fn what_a_message_does_is_in_activity_with_its_undo() {
         (entry["title"] == "Not applying").then_some(entry)
     });
     world
-        .call("activity_undo", json!({"id": entry["id"]}))
+        .call("undo", json!({"undo": entry["undo"]}))
         .unwrap();
     assert_eq!(world.job(&id)["row"]["state"], "queued");
 }
