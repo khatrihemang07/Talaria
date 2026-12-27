@@ -238,7 +238,7 @@ fn attempts(
                         None,
                         line::of(job, lines),
                         false,
-                        since(run.now()),
+                        list::running_for(job, lines),
                     ),
                     None if latest => (
                         job.state,
@@ -500,7 +500,7 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
         let Some(job) = running else {
             return Ok(live);
         };
-        live.seconds = list::running_for(run, job);
+        live.seconds = list::running_for(job, &lines);
         live.words.clone_from(&memory.live.words);
         live.picture = memory.live.picture().0;
         live.clicked = job.sum.click.is_some();

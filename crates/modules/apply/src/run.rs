@@ -748,7 +748,7 @@ impl Run {
             job.page_open = false;
             store::save(db, &job)?;
             store::add(db, job.id, now, &Event::Attempt)?;
-            memory.live.begin(job.id, job.attempt);
+            memory.live.begin(job.id, job.attempt, now);
             let halt = Halt::default();
             memory.running = Some((job.id, halt.clone()));
             let brief = brief(self, db, &job)?;
@@ -773,7 +773,6 @@ impl Run {
     }
 
     fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
-        let now = self.now();
         if !read {
             let posting = self.reach.read(&brief, halt);
             if halt.halted() {
@@ -783,6 +782,7 @@ impl Run {
                 Ok(posting) => posting,
                 Err(e) => return self.trouble(id, session, &e),
             };
+            let now = self.moment(id);
             let goes_on = self.on_job(id, session, |db, memory, job| {
                 if let Some(usd) = posting.usd {
                     store::add(db, job.id, now, &Event::Spent(usd))?;
@@ -824,7 +824,7 @@ impl Run {
         // The browser and AI did their part.
         let _ = self.memory(|m| m.hold = None);
         // The session is over and said nothing.
-        let now = self.now();
+        let now = self.moment(id);
         let _ = self.on_job(id, session, |db, memory, job| {
             stuck(db, memory, job, "the session ended without a word", now)
         });
@@ -836,7 +836,7 @@ impl Run {
         if !resumes::allowed(&self.ctx) {
             return true;
         }
-        let wanted = self.on_job(id, session, |db, _, job| {
+        let wanted = self.on_job(id, session, |db, memory, job| {
             let profile = store::profile(db)?;
             // What was approved goes as it was seen.
             if job.made.is_some() || job.approved || chosen(&profile, job).is_some() {
@@ -848,7 +848,8 @@ impl Run {
                 text: "Making the resume".into(),
                 trouble: false,
             };
-            store::add(db, job.id, self.now(), &step)?;
+            let now = memory.live.moment(job.id).unwrap_or_else(|| self.now());
+            store::add(db, job.id, now, &step)?;
             Ok(Some((job.clone(), store::description(db, job.id)?)))
         });
         let Ok(Some(wanted)) = wanted else {
@@ -859,7 +860,7 @@ impl Run {
         };
         self.changed();
         let asked = resumes::ask(self, &job, &posting, halt);
-        let now = self.now();
+        let now = self.moment(id);
         let goes_on = self.on_job(id, session, |db, memory, job| {
             match asked {
                 Asked::Halted => return Ok(false),
@@ -889,7 +890,7 @@ impl Run {
     /// The browser or AI failed. A fault of the world puts the job back and holds the queue; one
     /// of this page is the job's own.
     fn trouble(&self, id: i64, session: u32, error: &AppError) {
-        let now = self.now();
+        let now = self.moment(id);
         let _ = self.on_job(id, session, |db, memory, job| {
             if store::record(db, job.id, &job.company)?.clicked {
                 return stopped_by_itself(db, memory, job, ApplyStop::Unclear, now);
@@ -1063,6 +1064,13 @@ impl Run {
         if !self.stopped() {
             self.ctx.changed();
         }
+    }
+
+    /// Now, for what is written about a job: while its attempt runs, the time it has taken is
+    /// counted by a clock that only goes forward.
+    pub fn moment(&self, id: i64) -> i64 {
+        let running = self.memory(|m| m.live.moment(id));
+        running.ok().flatten().unwrap_or_else(|| self.now())
     }
 
     pub fn now(&self) -> i64 {

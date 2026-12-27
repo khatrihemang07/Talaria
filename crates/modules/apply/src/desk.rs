@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use talaria_core::AppError;
 
 use crate::claims;
+use crate::codeline;
 use crate::guard::{self, Click};
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
@@ -610,6 +611,7 @@ struct Ending<'a> {
     job: &'a mut Job,
     record: Record,
     now: i64,
+    local: &'a dyn Fn(i64) -> String,
 }
 
 impl Ending<'_> {
@@ -741,9 +743,14 @@ impl Ending<'_> {
             }
             S::Code => {
                 let ruling = self.stop(kind)?;
-                if let Some(line) = &session.no_code {
-                    self.job.why.clone_from(line);
-                    store::save(self.db, self.job)?;
+                // What to do about Mail comes before who the code went to.
+                let line = session.no_code.clone().or_else(|| {
+                    let (at, page) = self.record.pages.last()?;
+                    let local = (self.local)(*at);
+                    codeline::line(&page.text, local.get(11..16).unwrap_or_default())
+                });
+                if let Some(line) = line {
+                    self.saying(kind, line)?;
                 }
                 Ok(ruling)
             }
@@ -781,7 +788,7 @@ impl Ending<'_> {
 
 impl Desk for SessionDesk {
     fn seen(&self, page: Seen) -> Result<u32, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let number = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let newest = record.pages.last().map_or(0, |(_, p)| p.number);
@@ -825,7 +832,7 @@ impl Desk for SessionDesk {
     }
 
     fn answer(&self, page: u32, proposed: Vec<Proposed>) -> Result<Vec<String>, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let mut session = self.state();
         let Session {
             reminded, wrong, ..
@@ -878,7 +885,7 @@ impl Desk for SessionDesk {
     }
 
     fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let wrong: Vec<String> = self.state().wrong.iter().map(|(_, n)| n.clone()).collect();
         let gate = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
@@ -920,7 +927,7 @@ impl Desk for SessionDesk {
         let Some(clicked) = self.state().clicked else {
             return Ok(Gate::Refused("No last click was made.".into()));
         };
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let gate = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
             let said = squash(words);
@@ -953,7 +960,7 @@ impl Desk for SessionDesk {
         if self.state().clicked.is_none() {
             return Ok(());
         }
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         self.on(|db, _, job| {
             let event = Event::NotSent("The button did not click".into());
             store::add(db, job.id, now, &event).map(drop)
@@ -963,7 +970,7 @@ impl Desk for SessionDesk {
     }
 
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let passwords = self.passwords();
         let mut session = self.state();
         let ruling = self.on(|db, memory, job| {
@@ -982,6 +989,7 @@ impl Desk for SessionDesk {
                 job,
                 record,
                 now,
+                local: &|at| self.run.local(at),
             };
             match &claim {
                 Claim::Applied(words) => ending.applied(words),
@@ -1004,7 +1012,7 @@ impl Desk for SessionDesk {
     }
 
     fn step(&self, text: &str, trouble: bool) {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let passwords = self.passwords();
         let _ = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
@@ -1015,7 +1023,7 @@ impl Desk for SessionDesk {
     }
 
     fn doing(&self, what: Doing) {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let passwords = self.passwords();
         // A picture of a page that shows a password is not held on to.
         let holds = |text: &str| {
@@ -1057,7 +1065,7 @@ impl Desk for SessionDesk {
     }
 
     fn spent(&self, usd: f64) {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         // Also once the attempt is over: the cost is known only when the session ends.
         let _ = self.run.with(|db, _| {
             let job = store::job(db, self.job)?;

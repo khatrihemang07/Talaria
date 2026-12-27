@@ -540,3 +540,32 @@ fn what_the_user_tells_a_job_is_among_its_messages() {
     assert_eq!(messages[0]["you"], true);
     assert_eq!(messages[0]["text"], "The apply button is at the bottom.");
 }
+
+#[test]
+fn time_passes_in_an_attempt_although_the_clock_stands_or_is_set_back() {
+    let world = World::ready();
+    let now = world.fake.now.clone();
+    let there = Arc::new(AtomicBool::new(false));
+    let (reached, go) = (there.clone(), Arc::new(AtomicBool::new(false)));
+    let held = go.clone();
+    world.attempt(move |_, desk, halt| {
+        now.fetch_add(-7200, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(1100));
+        desk.step("Looked at the form", false);
+        reached.store(true, Ordering::SeqCst);
+        while !held.load(Ordering::SeqCst) && !halt.halted() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    let live = world.query("live", Value::Null);
+    assert!(live["seconds"].as_u64().unwrap() >= 1, "{live}");
+    assert!(live["doing"][0]["seconds"].as_u64().unwrap() >= 1, "{live}");
+    go.store(true, Ordering::SeqCst);
+    let job = world.over(&id);
+    let seconds = job["attempts"][0]["seconds"].as_u64().unwrap();
+    assert!((1..60).contains(&seconds), "{job}");
+}

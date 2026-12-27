@@ -12,6 +12,7 @@ use talaria_core::{
 mod actions;
 mod browser;
 mod claims;
+mod codeline;
 mod codes;
 mod contracts;
 mod desk;

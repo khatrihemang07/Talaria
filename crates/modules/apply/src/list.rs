@@ -35,21 +35,24 @@ pub(crate) fn lines(
         .as_ref()
         .map(|(id, _)| *id)
         .zip(memory.live.words.clone());
-    Ok(Lines::of(jobs, paused, words))
+    Ok(Lines {
+        elapsed: memory.live.elapsed(),
+        ..Lines::of(jobs, paused, words)
+    })
 }
 
 /// How long the running attempt has taken.
-pub(crate) fn running_for(run: &Run, job: &Job) -> u32 {
-    job.sum
-        .attempt_at
-        .filter(|_| job.state == ApplyState::Running)
-        .map_or(0, |at| {
-            u32::try_from((run.now() - at).max(0)).unwrap_or(u32::MAX)
+pub(crate) fn running_for(job: &Job, lines: &Lines) -> u32 {
+    lines
+        .elapsed
+        .filter(|(id, _)| *id == job.id && job.state == ApplyState::Running)
+        .map_or(0, |(_, passed)| {
+            u32::try_from(passed).unwrap_or(u32::MAX)
         })
 }
 
 pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
-    let seconds = job.sum.seconds.saturating_add(running_for(run, job));
+    let seconds = job.sum.seconds.saturating_add(running_for(job, lines));
     ApplyRow {
         id: job.key(),
         title: job.title.clone(),
@@ -485,7 +488,7 @@ pub(crate) fn list(run: &Run, input: &ApplyListInput) -> Result<ApplyList, AppEr
                 title: job.title.clone(),
                 company: job.company.clone(),
                 site: posting::site(&job.link),
-                seconds: running_for(run, job),
+                seconds: running_for(job, &lines),
                 line: line::of(job, &lines),
             });
         let mut items = items(run, &jobs, &lines);
