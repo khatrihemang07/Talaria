@@ -52,6 +52,10 @@ The session is asked to say in one sentence what it is about to do. Talaria keep
 
 Time in an attempt is counted by a clock that only goes forward.
 
+### Closed, or no way to apply
+
+`closed` stands only when a page of the attempt, or the posting as read, says so in words `guard.rs` knows; the job's line quotes that sentence. A claim nothing says is turned back once, and claimed again is kept as `no_way` ("No way to apply"): the posting gives no way to apply that holds this job, such as an Apply that leads to a site without it. The session can also say so itself (`stop no_way`), once it has looked at a picture. Its line is the session's reason, else "No way to apply was found on" the site. It is over, can be tried again, and reads the posting anew then.
+
 ### Steering
 
 - **Start** queues the ready jobs named, or with none named every ready one the user did not stop. It does not end a pause.
@@ -68,6 +72,10 @@ A row says the specific thing: the question itself (with more than one, their nu
 What a list needs is kept on each job and worked out again in the same transaction as every event written, so listing reads no events. A job's page is read from them: each attempt, how it ended, and its pages with what was done and answered on each.
 
 While a job runs, `live` gives the agent's latest sentence, what it has done, its page and a picture. What is told of an action never holds a saved password, and a picture that shows a secret is dropped.
+
+It also gives what the attempt has cost so far: what is written down, and the session's running estimate (`docs/architecture.md`, AI). A session writes one cost, when its work is over and however it ended: Claude's bill, else the last estimate, else none.
+
+And it says what is waited for and for how long since the last thing shown (a doing, words or a new page): `page` while a browser command runs, `mail` while `mail` waits, `reading` while the posting is read, `resume` while Resume makes one, else `thinking`. None of this is written down.
 
 ### The desk
 
@@ -123,6 +131,8 @@ A password is typed only on an https page (this Mac's own addresses excepted), a
 Pages of the latest five stopped jobs stay open. Older ones are closed and filled again from the saved answers.
 
 A resume is deleted when removed, unless an application was sent with it. A paired device can send one of 750 KB at most; a larger one is added on the Mac.
+
+`apply.db` is at version 3, which an earlier Talaria does not open. On the way there, a job stopped as closed after a session was at its pages, where no page, not the posting and not its line say it is closed, becomes `no_way`.
 
 Only a damaged `apply.db` is set aside, under a name of its own. A newer version, or a passing error, keeps the module from starting and says why.
 

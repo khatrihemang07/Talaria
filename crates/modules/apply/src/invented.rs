@@ -212,7 +212,7 @@ impl Invented {
         }
     }
 
-    /// The slow job, played out over about 40 seconds with a picture after each thing it does.
+    /// The slow job, played out over about 45 seconds with a picture after each thing it does.
     fn play(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<(), AppError> {
         use ApplyDoingKind as K;
         let shot = |kind, filled| Some(drawing::page(kind, filled, false));
