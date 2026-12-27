@@ -14,10 +14,6 @@ import type {
   ApplyStop,
 } from './types';
 
-/** The engine's day, which its moments are read against; a device's own may differ. */
-export const todayOf = (list: object | null | undefined, now: { date: string }) =>
-  (list as { today?: string } | null | undefined)?.today ?? now.date;
-
 /** A moment of the engine's, such as "2026-12-26T09:42": "09:42", "Yesterday", "Tue 22 Dec". */
 export function when(at: string, today: string): string {
   const date = at.slice(0, 10);
@@ -32,8 +28,8 @@ export const jobName = (row: { title: string; company: string; site: string }) =
 /** The title once the posting is read, the site until then. */
 export const titleOf = (row: ApplyRow) => row.title || row.site;
 /** The company, or the job's number on the site while there is none. */
-export const underTitle = (row: { company: string; number: string }) =>
-  row.company || (/^\d+$/.test(row.number) ? `job ${row.number}` : row.number);
+export const underTitle = (row: { company: string; number: string; tail: string }) =>
+  row.company || (row.number ? `job ${row.number}` : row.tail);
 
 export const STATES: Record<ApplyState, string> = {
   ready: 'Ready',

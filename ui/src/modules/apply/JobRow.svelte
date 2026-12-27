@@ -6,7 +6,7 @@
   import type { ApplyRow } from './types';
   import type { Column } from './view';
   import type { ApplyData } from './adapter';
-  import { cellOf, markOf, titleOf, todayOf, underTitle, when } from './words';
+  import { cellOf, markOf, titleOf, underTitle, when } from './words';
 
   let {
     host,
@@ -38,7 +38,7 @@
   function pressed(e: MouseEvent) {
     if (!(e.target as Element).closest('button, label, input, .grip')) open();
   }
-  const today = $derived(todayOf(host.data<ApplyData>().list, host.now));
+  const today = $derived(host.data<ApplyData>().list?.today ?? host.now.date);
   const updated = $derived(row.state === 'running' ? 'Now' : when(row.at, today));
 </script>
 
