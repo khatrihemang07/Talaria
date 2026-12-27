@@ -214,6 +214,9 @@ function senders(found: 'none' | 'some' | 'many'): MoneySender[] {
     ...Array.from({ length: 9 }, (_, i) =>
       sender(`estatement${i + 1}@lender${i + 1}.example`, `Lender ${i + 1}`, 10 - i, 'Statement'),
     ),
+    sender('notice@pay.example', 'Pay', 74, 'Your credit card bill payment was successful', {
+      withoutFile: 74,
+    }),
   ];
 }
 
@@ -728,7 +731,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       reader: state.reader,
       fromMail: state.mail.allowed,
       newSenders: state.mail.allowed
-        ? state.mail.senders.filter((s) => s.state === 'new').length
+        ? state.mail.senders.filter((s) => s.state === 'new' && s.withoutFile < s.mails).length
         : 0,
       empty,
       reading: reading(),

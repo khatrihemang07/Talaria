@@ -69,8 +69,12 @@ const KINDS: [(&str, &[&str]); 4] = [
 const UNSAID: &str = "application/octet-stream";
 /// The largest file handed over.
 const BIGGEST: usize = 20 * 1024 * 1024;
-/// The most mails looked at to find who sends statements, the newest.
+/// The most mails with a file looked at to find who sends statements, the newest.
 const LOOKED: usize = 600;
+/// The most of those that have none: only to say who sends no more than a link.
+const LINKS: usize = 100;
+/// The most ids listed of either.
+const LISTED: usize = 5000;
 /// The most of them that only sorting put with the statements.
 const SORTED: usize = 100;
 /// The most mails answered at once.
@@ -79,7 +83,7 @@ const MOST: usize = 25;
 const SENDERS: usize = 100;
 /// How long an ask may take, in Mail's minutes. The first look goes through many mails; the others
 /// are given up by the asker after three minutes.
-const FIRST: u32 = 4;
+const FIRST: u32 = 8;
 const NEXT: u32 = 2;
 /// How often a lost or busy answer is asked for again.
 const TRIES: u32 = 3;
@@ -630,11 +634,14 @@ fn senders(look: &Look) -> Result<Value, AppError> {
         files: true,
         ..Wanted::default()
     };
-    // Headers do not tell of files, so a second search does.
-    let with: BTreeSet<String> = look.ids(&wanted, LOOKED)?.into_iter().collect();
+    // Headers do not tell of files, so a second search does. Those with a file come first: they
+    // are what is wanted, should the time not do for all.
+    let files = look.ids(&wanted, LISTED)?;
     wanted.files = false;
-    let listed = look.ids(&wanted, LOOKED)?;
-    let known: BTreeSet<&str> = listed.iter().map(String::as_str).collect();
+    let listed = look.ids(&wanted, LISTED)?;
+    let with: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    let links = listed.iter().filter(|id| !with.contains(id.as_str()));
+    let known: BTreeSet<&str> = listed.iter().chain(&files).map(String::as_str).collect();
     let sorted: Vec<String> = look
         .sorted()?
         .into_iter()
@@ -646,8 +653,9 @@ fn senders(look: &Look) -> Result<Value, AppError> {
     let all = sorted
         .iter()
         .map(|id| (id, true))
-        .chain(listed.iter().map(|id| (id, false)))
-        .take(LOOKED);
+        .chain(files.iter().map(|id| (id, false)))
+        .take(LOOKED)
+        .chain(links.take(LINKS).map(|id| (id, false)));
     let own = look.own();
     let mut found: BTreeMap<String, Correspondent> = BTreeMap::new();
     let mut looked = 0;
@@ -668,7 +676,7 @@ fn senders(look: &Look) -> Result<Value, AppError> {
         let file = if whole {
             mail.parts.iter().any(offered)
         } else {
-            with.contains(id)
+            with.contains(id.as_str())
         };
         let one = found
             .entry(sender.address.clone())
@@ -702,7 +710,8 @@ fn senders(look: &Look) -> Result<Value, AppError> {
         one.from = day(one.oldest);
         one.to = day(one.newest);
     }
-    senders.sort_by(|a, b| b.mails.cmp(&a.mails).then(a.address.cmp(&b.address)));
+    let sent = |s: &Correspondent| (s.mails - s.without_file, s.mails);
+    senders.sort_by(|a, b| sent(b).cmp(&sent(a)).then(a.address.cmp(&b.address)));
     Ok(json!({ "senders": senders }))
 }
 

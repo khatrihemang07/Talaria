@@ -69,7 +69,8 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
             MoneySenderState::Off => 2,
         };
         senders.sort_by(|a, b| {
-            (rank(a.state), b.mails, &a.address).cmp(&(rank(b.state), a.mails, &b.address))
+            let files = |s: &MoneySender| s.mails.saturating_sub(s.without_file);
+            (rank(a.state), files(b), &a.address).cmp(&(rank(b.state), files(a), &b.address))
         });
         let post = &inner.post;
         Ok(MoneyMail {

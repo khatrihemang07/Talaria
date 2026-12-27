@@ -15,7 +15,7 @@
   import { reading } from './reading.svelte';
   import { see } from './seen.svelte';
   import Sender from './Sender.svelte';
-  import type { MoneyMail } from './types';
+  import type { MoneyMail, MoneySender } from './types';
 
   let { host }: { host: ScreenHost } = $props();
   const app = useApp();
@@ -26,7 +26,10 @@
   );
   const mail = $derived(asked.value);
   const why = $derived(unavailable(app));
-  const senders = $derived(mail?.senders.filter((s) => s.state !== 'off') ?? []);
+  /** Never sent a file: there is nothing to fetch, so nothing to decide. */
+  const linksOnly = (s: MoneySender) => s.state === 'new' && s.withoutFile >= s.mails;
+  const senders = $derived(mail?.senders.filter((s) => s.state !== 'off' && !linksOnly(s)) ?? []);
+  const links = $derived(mail?.senders.filter(linksOnly) ?? []);
   const off = $derived(mail?.senders.filter((s) => s.state === 'off') ?? []);
   const approved = $derived(senders.some((s) => s.state === 'on'));
 
@@ -37,7 +40,7 @@
   // Seeing the senders here counts as being told of them.
   $effect(() => {
     if (!mail) return;
-    const waiting = mail.senders.filter((s) => s.state === 'new').length;
+    const waiting = mail.senders.filter((s) => s.state === 'new' && !linksOnly(s)).length;
     untrack(() => see(waiting));
   });
 
@@ -77,7 +80,7 @@
         {/if}
       </div>
     </div>
-    {#if senders.length || off.length}
+    {#if senders.length || off.length || links.length}
       <div class="group tx-sets">
         <h3>Senders</h3>
         {#each senders as sender (sender.address)}
@@ -87,6 +90,14 @@
           <details class="tx-off">
             <summary>Turned off ({off.length})</summary>
             {#each off as sender (sender.address)}
+              <Sender {sender} {host} />
+            {/each}
+          </details>
+        {/if}
+        {#if links.length}
+          <details class="tx-off">
+            <summary>Only links, no files ({links.length})</summary>
+            {#each links as sender (sender.address)}
               <Sender {sender} {host} />
             {/each}
           </details>

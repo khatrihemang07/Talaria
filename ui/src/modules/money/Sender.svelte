@@ -50,10 +50,12 @@
     <small>{plural(sender.mails, 'mail')}{span ? `, ${span}` : ''}</small>
     <small class="tx-break">{sender.subject}</small>
     {#if sender.withoutFile}
-      <small class="tx-warn">{sender.withoutFile} of these {sender.withoutFile === 1 ? 'has' : 'have'} only a link, no file.</small>
+      <small class="tx-warn">{sender.withoutFile >= sender.mails ? 'Never a file, so there is nothing to fetch.' : `${sender.withoutFile} of these ${sender.withoutFile === 1 ? 'has' : 'have'} only a link, no file.`}</small>
     {/if}
   </div>
-  <Switch label="Statements from {sender.address}" checked={on} disabled={host.off} onchange={toggle} />
+  {#if sender.state !== 'new' || sender.withoutFile < sender.mails}
+    <Switch label="Statements from {sender.address}" checked={on} disabled={host.off} onchange={toggle} />
+  {/if}
 </div>
 {#if on}
   <button type="button" class="set fact tx-far" aria-label="How far back: {far}" aria-haspopup="dialog" disabled={host.off} onclick={(e) => ask(e.currentTarget, sender.back)}>

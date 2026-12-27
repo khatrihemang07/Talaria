@@ -475,6 +475,31 @@ fn no_more_than_600_mails_are_looked_at_newest_first() {
     assert_eq!(rig.world.google().count("format=metadata") - before, 600);
 }
 
+/// Many notices that never have a file crowd out no old statement.
+#[test]
+fn mails_with_a_file_are_looked_at_before_those_without() {
+    let mut mails: Vec<Message> = (0..150_i64)
+        .map(|n| {
+            let mut m = statement(&format!("n{n}"), "notice@pay.example", 1 + n / 10);
+            m.files.clear();
+            m.header("From", "notice@pay.example")
+        })
+        .collect();
+    mails.push(statement("old", BANK, 1200));
+    let rig = Rig::connected(mails);
+    rig.search.page.store(500, Ordering::SeqCst);
+    let before = rig.world.google().log.len();
+    let senders = rig.senders();
+    let asked = rig.world.google().log[before..].to_vec();
+    let read: Vec<_> = asked
+        .iter()
+        .filter(|l| l.contains("format=metadata"))
+        .collect();
+    assert!(read[0].contains("messages/old"), "{}", read[0]);
+    assert_eq!(read.len(), 101);
+    assert_eq!(addresses(&senders), [BANK, "notice@pay.example"]);
+}
+
 #[test]
 fn statement_mails_come_oldest_first_25_at_a_time() {
     let mut all: Vec<Message> = (1..=27)
@@ -928,11 +953,14 @@ fn what_can_never_be_offered_is_named_as_passed_over() {
 #[test]
 fn a_file_google_will_not_give_is_that_mails_fault() {
     let rig = Rig::connected(vec![statement("b1", BANK, 1)]);
-    rig.world.google().failures.push_back((
-        "/attachments/".into(),
-        400,
-        r#"{"error": {"code": 400}}"#.into(),
-    ));
+    // Asked again with the id the file has by then, and refused again.
+    for _ in 0..2 {
+        rig.world.google().failures.push_back((
+            "/attachments/".into(),
+            400,
+            r#"{"error": {"code": 400}}"#.into(),
+        ));
+    }
     let input = json!({"ask": "file", "id": "b1", "part": "2", "senders": [BANK]});
     assert_eq!(rig.ask(input).unwrap_err().code, ErrorCode::NotFound);
 }

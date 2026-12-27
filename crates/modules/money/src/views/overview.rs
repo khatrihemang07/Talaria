@@ -13,7 +13,7 @@ use crate::run::{Inner, Run};
 use crate::text::{days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
     MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyMonth, MoneyMonthState,
-    MoneyMonthlySeen, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading, MoneySenderState,
+    MoneyMonthlySeen, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading,
     MoneyShare, MoneyStack, MoneyStopKind,
 };
 use crate::views::more::{stop_rows, who_names};
@@ -250,7 +250,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
             from_mail,
             new_senders: if from_mail {
                 let senders = inner.store.data.senders.values();
-                count(senders.filter(|s| s.state == MoneySenderState::New).count())
+                count(senders.filter(|s| s.to_decide()).count())
             } else {
                 0
             },

@@ -220,6 +220,16 @@ pub(crate) struct Sender {
 record!(Sender, "sender", address);
 
 impl Sender {
+    /// Its mails that have a file.
+    pub fn with_file(&self) -> u32 {
+        self.mails.saturating_sub(self.without_file)
+    }
+
+    /// Waits for the user's word. One that never sends a file has nothing to be fetched.
+    pub fn to_decide(&self) -> bool {
+        self.state == MoneySenderState::New && self.with_file() > 0
+    }
+
     /// What Activity calls it: its name, or else the address with long numbers hidden.
     pub fn called(&self) -> String {
         if self.name.is_empty() {

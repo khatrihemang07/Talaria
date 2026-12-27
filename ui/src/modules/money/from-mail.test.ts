@@ -155,6 +155,14 @@ describe('the senders', () => {
     );
   });
 
+  it('folds those that never send a file, with nothing to press', async () => {
+    await subpage(on('many'));
+    await waitFor(() => expect(text(settings())).toContain('Only links, no files (1)'));
+    const row = senderRow('notice@pay.example');
+    expect(text(row)).toContain('there is nothing to fetch');
+    expect(within(row).queryByRole('switch')).toBeNull();
+  });
+
   it('says when none were found, and looks again', async () => {
     const app = await subpage(on('none'));
     await waitFor(() => expect(text(settings())).toContain('No mails with statements were found.'));
