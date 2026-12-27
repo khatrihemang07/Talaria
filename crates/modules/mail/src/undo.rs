@@ -12,7 +12,7 @@ use crate::{actions, marks, record};
 const KEPT: i64 = 1000;
 
 /// One thing to put back as it was.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) enum Step {
     Label {
         mail: String,
@@ -138,7 +138,8 @@ pub(crate) fn apply(run: &Run, token: &str) -> Result<talaria_core::Change, AppE
         let Some(undo) = data.and_then(|d| serde_json::from_str::<Undo>(&d).ok()) else {
             return Ok(None);
         };
-        for step in undo.steps.iter().rev() {
+        let steps = handed_on(&all, token, &undo.steps)?;
+        for step in steps.iter().rev() {
             back(&all, &address, &undo.about, step)?;
         }
         all.execute("DELETE FROM undo WHERE token = ?1", [token])?;
@@ -150,6 +151,67 @@ pub(crate) fn apply(run: &Run, token: &str) -> Result<talaria_core::Change, AppE
         Some(item) => actions::about("Undone.", "Undone", detail, &item),
         None => actions::change("Undone.", "Undone", detail),
     })
+}
+
+/// Whether two steps put back the same thing.
+fn same(a: &Step, b: &Step) -> bool {
+    match (a, b) {
+        (Step::Marks { thread: a, .. }, Step::Marks { thread: b, .. })
+        | (Step::Place { thread: a, .. }, Step::Place { thread: b, .. }) => a == b,
+        (
+            Step::Correction {
+                sender: a,
+                shape: x,
+                ..
+            },
+            Step::Correction {
+                sender: b,
+                shape: y,
+                ..
+            },
+        ) => a == b && x == y,
+        _ => false,
+    }
+}
+
+/// The steps of a change that are still its own to take back. Where a later change stands on the
+/// same, that one still holds, and what was there before goes to it: undone in either order, two
+/// changes leave things as they were before both.
+fn handed_on(db: &Connection, token: &str, steps: &[Step]) -> rusqlite::Result<Vec<Step>> {
+    let mut statement = db.prepare(
+        "SELECT token, data FROM undo
+         WHERE rowid > (SELECT rowid FROM undo WHERE token = ?1) ORDER BY rowid",
+    )?;
+    let mut later: Vec<(String, Undo)> = statement
+        .query_map([token], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .filter_map(|row| match row {
+            Ok((token, data)) => serde_json::from_str(&data).ok().map(|u| Ok((token, u))),
+            Err(e) => Some(Err(e)),
+        })
+        .collect::<rusqlite::Result<_>>()?;
+    let mut own = Vec::new();
+    for (n, step) in steps.iter().enumerate() {
+        let next = later
+            .iter_mut()
+            .find_map(|(_, undo)| undo.steps.iter_mut().find(|s| same(s, step)));
+        let Some(held) = next else {
+            own.push(step.clone());
+            continue;
+        };
+        // The oldest of this change's own says how it was.
+        if !steps[..n].iter().any(|earlier| same(earlier, step)) {
+            *held = step.clone();
+        }
+    }
+    for (token, undo) in &later {
+        db.execute(
+            "UPDATE undo SET data = ?2 WHERE token = ?1",
+            [token, &record::text(undo)],
+        )?;
+    }
+    Ok(own)
 }
 
 fn back(db: &Connection, address: &str, about: &str, step: &Step) -> rusqlite::Result<()> {

@@ -244,3 +244,31 @@ fn an_answer_about_a_conversation_carries_no_address() {
     until(|| (record(&world, "t1")["said"][1]["who"] == "talaria").then_some(()));
     assert_eq!(record(&world, "t1")["said"][1]["text"], "Sign in at [link] to keep it.");
 }
+
+/// Both taken back, the oldest first: it is as before either.
+#[test]
+fn two_changes_undone_in_the_other_order_leave_things_as_they_were() {
+    let world = ruled(vec![mail(1, "Hello", "Hello there.")]);
+    let done = world.act("done", json!({"ids": ["t1"]}));
+    let dropped = world.act("drop", json!({"ids": ["t1"], "reason": "No."}));
+    world.undo(&done).unwrap();
+    assert_eq!(record(&world, "t1")["dropped"], true, "the second still stands");
+    world.undo(&dropped).unwrap();
+    let shown = record(&world, "t1");
+    assert_eq!(shown["done"], false, "{shown}");
+    assert_eq!(shown["dropped"], false, "{shown}");
+    assert_eq!(shown["reason"], "", "{shown}");
+
+    let to = |section: &str| {
+        world.act(
+            "move",
+            json!({"ids": ["t1"], "section": section, "only": false}),
+        )
+    };
+    let first = to("reading");
+    let second = to("social");
+    world.undo(&first).unwrap();
+    assert_eq!(record(&world, "t1")["place"], "social", "the second still stands");
+    world.undo(&second).unwrap();
+    assert_eq!(record(&world, "t1")["place"], Value::Null);
+}
