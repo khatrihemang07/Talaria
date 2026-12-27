@@ -229,6 +229,28 @@ describe('Transactions', () => {
     await waitFor(() => expect(pill()).toBeTruthy());
   });
 
+  it('makes a category from the picker and files the payment under it', async () => {
+    const app = await list();
+    await app.user.click(row(/^Cedar Electronics|^Loom and Thread/));
+    await waitFor(() =>
+      expect(within(pane()).getByRole('button', { name: /^Category: Shopping/ })).toBeTruthy(),
+    );
+    await app.user.click(within(pane()).getByRole('button', { name: /^Category: Shopping/ }));
+    const picker = () => dialog(/^Category for|^New category|^Move to/);
+    await app.user.click(within(picker()).getByRole('button', { name: 'New category' }));
+    const name = within(picker()).getByRole('textbox', { name: 'New category name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await app.user.type(name, 'groceries{Enter}');
+    expect(text(picker())).toContain('That name is taken.');
+    await app.user.clear(name);
+    await app.user.type(name, 'Gadgets{Enter}');
+    await app.user.click(await within(picker()).findByRole('button', { name: 'Only this one' }));
+    await waitFor(() =>
+      expect(within(pane()).getByRole('button', { name: /^Category: Gadgets/ })).toBeTruthy(),
+    );
+    expect(acts(app, 'categorise')[0]!.category).toBe(acts(app, 'category_save')[0]!.id);
+  });
+
   it('moves several ticked payments at once', async () => {
     const app = await list();
     const boxes = () =>
