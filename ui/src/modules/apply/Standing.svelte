@@ -25,7 +25,9 @@
       : row.again
         ? 'You stopped it'
         : stop
-          ? STOPS[stop].title
+          ? job.same
+            ? 'You have this posting here already'
+            : STOPS[stop].title
           : row.state === 'running' && host.off
             ? 'Was applying when last seen'
             : STATES[row.state],

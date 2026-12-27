@@ -49,6 +49,11 @@ export function actionsFor(
     );
   }
 
+  const anyway: Action = {
+    label: 'Apply anyway',
+    deliberate: true,
+    act: () => acts.applyAnyway(id),
+  };
   switch (stop) {
     case null:
       return only(DONE);
@@ -96,13 +101,22 @@ export function actionsFor(
       return only(main(again), dropping);
     case 'not_eligible':
       return only(
-        main({ label: 'Apply anyway', deliberate: true, act: () => acts.applyAnyway(id) }),
+        main(anyway),
         DONE_PLAIN,
       );
+    case 'already_applied':
+      // Only a twin found here can be gone past, not a site that says so itself. The job's line
+      // says that this may be a second application.
+      return job.same
+        ? only(DONE, anyway)
+        : only(DONE);
     case 'company_limit':
       return only(DONE, again);
     case 'not_applying':
-      return only(main({ ...again, label: 'Apply after all' }), DONE_PLAIN);
+      // Trying again would only stop at its twin once more.
+      return job.same
+        ? only(DONE, anyway)
+        : only(main({ ...again, label: 'Apply after all' }), DONE_PLAIN);
     default:
       return only(DONE);
   }

@@ -1059,6 +1059,15 @@ describe('a job', () => {
     expect(main()!.textContent?.trim()).toBe('Done');
   });
 
+  it('that is the same as another here can be sent all the same, on purpose', async () => {
+    const app = await at(/Search Engineer at Sable/);
+    expect(
+      pane().getByRole('heading', { name: 'You have this posting here already' }),
+    ).toBeTruthy();
+    expect(main()!.textContent?.trim()).toBe('Done');
+    await done(app, 'apply_anyway', { id: 'twin' }, 'Apply anyway');
+  });
+
   it('at a company that takes no more can be tried later', async () => {
     const app = await at(/Cloud Engineer at Vantage/);
     await done(app, 'try_again', { id: 'limit' }, 'Try again');

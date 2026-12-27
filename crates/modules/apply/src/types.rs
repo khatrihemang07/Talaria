@@ -550,6 +550,9 @@ pub(crate) struct ApplyJob {
     pub open: Vec<ApplyQuestion>,
     /// Other jobs at the same company, when the user is to pick.
     pub rivals: Vec<ApplyRow>,
+    /// Stopped because another job here is the same posting: applying anyway may be a second
+    /// application.
+    pub same: bool,
     /// The half-filled page is still open in the engine's browser.
     pub page_open: bool,
     /// Newest first.

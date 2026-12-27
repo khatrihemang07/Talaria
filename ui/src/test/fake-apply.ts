@@ -219,6 +219,7 @@ const detail = (extra: Detail = {}): Detail => ({
   others: 0,
   attempts: [applyAttempt()],
   messages: [],
+  same: false,
   pageOpen: true,
   ...extra,
 });
@@ -432,6 +433,17 @@ export function applyJobs(): Job[] {
         at: '2026-12-21T11:00',
       },
       detail({ attempts: [] }),
+    ),
+    applyJob(
+      {
+        id: 'twin',
+        stop: 'already_applied',
+        title: 'Search Engineer',
+        company: 'Sable',
+        line: 'Same as API Engineer at Sable. Apply anyway may send a second application',
+        at: '2026-12-21T10:00',
+      },
+      detail({ attempts: [], same: true }),
     ),
     applyJob(
       {
