@@ -726,8 +726,7 @@ fn a_job_that_leads_to_one_already_sent_stops_before_it_is_filled() {
         json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
     );
     assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
-    let second = until(|| (held.lock().unwrap().len() == 2).then_some(()));
-    let _ = second;
+    until(|| (held.lock().unwrap().len() == 2).then_some(()));
     let rows = world.query("list", json!({"stage": "over"}))["rows"].clone();
     assert_eq!(rows[0]["stop"], "already_applied", "{rows}");
     assert_eq!(rows[0]["line"], "The same posting as Backend at Umbra");
