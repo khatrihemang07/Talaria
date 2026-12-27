@@ -38,7 +38,7 @@ A repository is read by Claude with `Read`, `Glob` and `Grep` alone, in its fold
 5. **Judge.** AI reads the page beside its highlights and says what a recruiter would miss and which lines claim more than their highlight. Those lines are left out, and a headline so judged gives way as above. A reading that fails is asked for once more; if it fails again the page is not made, as nothing unread is sent. With faults that matter, the page is written once more, and the better one is kept.
 6. **Kept**, with the PDF, wants, gaps and stretched skills.
 
-A page never changes by itself. When highlights changed since, it says so and offers Make again.
+A page never changes by itself. Striking a skill takes it off every page at once, without AI, except those Auto Apply was given; Undo puts it back. When highlights changed since, it says so and offers Make again.
 
 **Changing a page.** A line is edited in place, taken out, or swapped for one that did not fit; the page is fitted and drawn again, without AI. The user's own words are not checked. Or the user says what to change, sees old against new, and keeps or drops it; what AI writes there is checked as above. The drawing shown meanwhile is the page that keeping gives, only what is on it is listed as changed, and when nothing is left the change says why. A skill asked for that is not theirs comes in only as a stretched skill, else one line says nothing in their work shows it and to tell it first. A change of the user's that no longer fits one page is refused and nothing changes. A wording the user wrote is preferred for that highlight until what the highlight says changes.
 

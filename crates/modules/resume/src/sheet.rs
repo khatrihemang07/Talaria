@@ -11,6 +11,7 @@ use crate::model::{Content, HEADLINE, Page, SUMMARY};
 use crate::paper::{Block, Choice, Contact, Head, PaperError, Section, Sheet, fit};
 use crate::run::Run;
 use crate::store::private;
+use crate::types::ResumeMet;
 
 pub(crate) use crate::paper::draw;
 
@@ -206,6 +207,11 @@ pub(crate) fn strike(content: &mut Content, struck: &[String]) -> bool {
             .iter()
             .any(|x| check::norm(x) == check::norm(&s.name))
     });
+    for want in &mut content.wants {
+        if want.met == ResumeMet::Stretched && named(&want.text) {
+            want.met = ResumeMet::Gap;
+        }
+    }
     gone || content.stretched.len() < before
 }
 

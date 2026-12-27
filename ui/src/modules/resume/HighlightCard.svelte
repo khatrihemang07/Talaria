@@ -34,11 +34,11 @@
   let was = false;
   $effect(() => {
     const open = editing;
-    if (was && !open)
+    // Not where another form has been opened, which takes the focus itself.
+    if (was && !open && host.draft(OPEN) === undefined)
       untrack(async () => {
         await tick();
-        if (document.activeElement === document.body)
-          card?.querySelector<HTMLElement>(`[data-edit="${part}"]`)?.focus();
+        card?.querySelector<HTMLElement>(`[data-edit="${part}"]`)?.focus();
       });
     was = open;
   });
@@ -64,10 +64,18 @@
     const input = { text, entry: h.entry, highlight: h.id, gap: null, repo: null, file: null };
     if (await change.run(acts.tell(input))) host.setDraft(answerKey, undefined);
   }
+  /** Once an estimate is decided: the question's field, else the highlight's name. */
+  const onward = () =>
+    (document.documentElement.dataset.touched
+      ? null
+      : card?.querySelector<HTMLElement>('.r-answer input:not([data-estimate])')) ??
+    card?.querySelector<HTMLElement>('[data-edit="title"]');
+  /** The estimate that was the user's own has nothing it was worked out from. */
+  const own = $derived(h.estimate?.working === 'Your own number');
   async function accept(event?: SubmitEvent) {
     event?.preventDefault();
     const text = (changing ?? h.estimate?.text ?? '').trim();
-    if (text && (await change.run(acts.estimateAccept(h.id, text)))) {
+    if (text && (await change.run(acts.estimateAccept(h.id, text), onward))) {
       host.setDraft(estimateKey, undefined);
       if (estimating) done();
     }
@@ -145,12 +153,12 @@
         {#if !estimating}
           <p>Estimate: <b>{h.estimate.text}</b></p>
         {/if}
-        <p class="sub">Worked out from {h.estimate.working}. Not used until you say so.</p>
+        <p class="sub">{own ? 'Your own number' : `Worked out from ${h.estimate.working}`}. Not used until you say so.</p>
         {#if !estimating}
           <div class="actions">
             <button type="button" class="btn" disabled={change.off} onclick={() => accept()}>Use this</button>
             <button type="button" class="btn plain" disabled={change.off} data-change onclick={() => estimate(true)}>Change</button>
-            <button type="button" class="btn plain" aria-label="No, do not use this estimate" disabled={change.off} onclick={() => change.run(acts.estimateDrop(h.id))}>No</button>
+            <button type="button" class="btn plain" aria-label="No, do not use this estimate" disabled={change.off} onclick={() => change.run(acts.estimateDrop(h.id), onward)}>No</button>
           </div>
         {:else}
           <form class="r-answer" onsubmit={accept}>
@@ -161,7 +169,7 @@
         {/if}
       </div>
     {:else if h.estimate?.accepted}
-      <p class="sub">Estimate you accepted: {h.estimate.text} (from {h.estimate.working})</p>
+      <p class="sub">{own ? `Your own number: ${h.estimate.text}` : `Estimate you accepted: ${h.estimate.text} (from ${h.estimate.working})`}</p>
     {/if}
 
     {#if h.readsAs}
