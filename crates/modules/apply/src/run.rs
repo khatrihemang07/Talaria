@@ -22,14 +22,14 @@ use crate::live::{self, Live};
 use crate::logins::Vault;
 use crate::posting;
 use crate::proof;
-use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::reach::{Brief, Desk as _, Halt, Posting, Reach};
 use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
 use crate::theirs;
 use crate::tidy;
-use crate::types::{ApplyMissing, ApplyState, ApplyStop};
+use crate::types::{ApplyBusyWith, ApplyMissing, ApplyState, ApplyStop};
 
 /// The most jobs at one company that wait before the user picks.
 const RIVALS: usize = 3;
@@ -140,6 +140,7 @@ pub(crate) fn why(stop: ApplyStop) -> &'static str {
         S::CompanyLimit => "The company takes no more for now",
         S::AlreadyApplied => "You have applied before",
         S::NotApplying => "Not applying",
+        S::NoWay => "No way to apply",
     }
 }
 
@@ -843,7 +844,9 @@ impl Run {
     fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
         if !read {
             let desk = SessionDesk::new(self.clone(), id, session, &brief);
+            desk.busy(ApplyBusyWith::Reading);
             let posting = self.reach.read(&brief, &desk, halt);
+            desk.busy(ApplyBusyWith::Thinking);
             if halt.halted() {
                 return;
             }
@@ -883,7 +886,9 @@ impl Run {
             return;
         };
         let desk = Arc::new(SessionDesk::new(self.clone(), id, session, &brief));
-        let result = self.reach.attempt(&brief, desk, halt);
+        let result = self.reach.attempt(&brief, desk.clone(), halt);
+        // Also of a session that was stopped: it cost what it cost.
+        desk.settle();
         if halt.halted() {
             return;
         }
@@ -919,6 +924,8 @@ impl Run {
             };
             let now = memory.live.moment(job.id).unwrap_or_else(|| self.now());
             store::add(db, job.id, now, &step)?;
+            memory.live.busy = ApplyBusyWith::Resume;
+            memory.live.showed();
             Ok(Some((job.clone(), store::description(db, job.id)?)))
         });
         let Ok(Some(wanted)) = wanted else {
@@ -931,6 +938,8 @@ impl Run {
         let asked = resumes::ask(self, &job, &posting, halt);
         let now = self.moment(id);
         let goes_on = self.on_job(id, session, |db, memory, job| {
+            memory.live.busy = ApplyBusyWith::Thinking;
+            memory.live.showed();
             match asked {
                 Asked::Halted => return Ok(false),
                 Asked::Paused => {

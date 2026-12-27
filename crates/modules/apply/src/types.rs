@@ -60,6 +60,8 @@ pub fn types(types: Types) -> Types {
         .register::<ApplyCheckInput>()
         .register::<ApplyChecked>()
         .register::<ApplyLive>()
+        .register::<ApplyBusy>()
+        .register::<ApplyBusyWith>()
         .register::<ApplyLivePicture>()
         .register::<ApplyStartInput>()
         .register::<ApplyReorderInput>()
@@ -125,6 +127,8 @@ pub(crate) enum ApplyStop {
     AlreadyApplied,
     /// The user does not want it.
     NotApplying,
+    /// The posting gives no way to apply that holds this job.
+    NoWay,
 }
 
 /// The five stages of the strip. A running job is queued; a job the user stopped is ready.
@@ -467,6 +471,34 @@ pub(crate) struct ApplyLive {
     pub paused: bool,
     /// How the last job ended, for whoever was watching.
     pub ended: Option<ApplyRow>,
+    /// This attempt's cost so far, in dollars: what is recorded and the session's running
+    /// estimate. None when nothing is known.
+    pub usd: Option<f64>,
+    /// What is waited for now; none while nothing runs.
+    pub busy: Option<ApplyBusy>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+pub(crate) struct ApplyBusy {
+    pub what: ApplyBusyWith,
+    /// Since the last thing shown: a doing, words or a new page.
+    pub seconds: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApplyBusyWith {
+    /// The session decides what to do.
+    #[default]
+    Thinking,
+    /// A command of the browser's runs.
+    Page,
+    /// The command that reads mail waits for one.
+    Mail,
+    /// AI reads the posting.
+    Reading,
+    /// Resume makes a resume.
+    Resume,
 }
 
 #[derive(Debug, Serialize, Type)]

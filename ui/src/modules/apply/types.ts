@@ -446,7 +446,7 @@ export type ApplyStartInput = {
 
 export type ApplyState = "ready" | "queued" | "running" | "applied" | "stopped";
 
-export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "no_way" | "not_eligible" | "company_limit" | "already_applied" | "not_applying";
+export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "not_eligible" | "company_limit" | "already_applied" | "not_applying" | "no_way";
 
 export type ApplyTellInput = {
 	id: string,
@@ -514,4 +514,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "1c7c46758e0b";
+export const CONTRACT = "340215188ed7";

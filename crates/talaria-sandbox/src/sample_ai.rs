@@ -41,6 +41,7 @@ fn usage(request: &AiRequest, priced: bool) -> AiUsage {
                 + dollars(written, 3.75)
                 + dollars(output, 15.0)
         }),
+        estimated: false,
         raw: None,
     }
 }

@@ -17,7 +17,7 @@ use talaria_core::{
 use crate::Config;
 use crate::error::Failure;
 use crate::process::{self, Ended, Lines, Spec};
-use crate::transcript::{self, Transcript};
+use crate::transcript::{self, Heard, Transcript};
 
 const ALL: [AiTool; 3] = [AiTool::Claude, AiTool::Codex, AiTool::CommandCode];
 
@@ -335,6 +335,10 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
                 args.extend(["--settings".into(), file.path().into()]);
                 files.push(file);
             }
+            // What each message used, as it grows: only of use to someone who listens.
+            if request.listener.is_some() {
+                args.push("--include-partial-messages".into());
+            }
             // Added to Claude's own system prompt, not in place of it: with full access it needs
             // what that says about using its tools, and the other two keep theirs too.
             if !instructions.is_empty() {
@@ -375,10 +379,10 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
 /// Why there is no answer, and the exit code if the tool got as far as leaving.
 type Unanswered = (Failure, Option<i32>);
 
-/// Hands a run's words to its listener on a thread of their own, so that reading what the tool
-/// prints never waits for whoever listens.
+/// Hands a run's words and running total to its listener on a thread of their own, so that
+/// reading what the tool prints never waits for whoever listens.
 struct Ear {
-    words: mpsc::Sender<String>,
+    words: mpsc::Sender<Heard>,
     heard: mpsc::Receiver<()>,
 }
 
@@ -387,11 +391,14 @@ const HEARD: Duration = Duration::from_millis(500);
 
 impl Ear {
     fn open(listener: AiListener) -> Self {
-        let (words, said) = mpsc::channel::<String>();
+        let (words, said) = mpsc::channel();
         let (done, heard) = mpsc::channel();
         thread::spawn(move || {
-            for words in said {
-                listener.hear(&words);
+            for said in said {
+                match said {
+                    Heard::Words(words) => listener.hear(&words),
+                    Heard::Usage(usage) => listener.hear_usage(&usage),
+                }
             }
             let _ = done.send(());
         });
@@ -482,21 +489,22 @@ fn asked(
     };
     let mut transcript = Transcript::of(tool);
     let ear = request.listener.clone().map(Ear::open);
-    transcript.words = ear.as_ref().map(|ear| ear.words.clone());
+    transcript.ear = ear.as_ref().map(|ear| ear.words.clone());
     let finished = process::run(spec, transcript, deadline, call.stop, config.kill_grace)
         .map_err(not_started)?;
     drop(files);
 
     // Also of a run that was cut short.
     let mut said = finished.out;
-    said.words = None;
+    said.ear = None;
     if let Some(ear) = ear {
         ear.close();
     }
     report.version.clone_from(&said.version);
     report.model.clone_from(&said.model);
     report.first_output = said.first_output;
-    report.usage.clone_from(&said.usage);
+    // A run that was cut short never says its bill: what it streamed tells about what it was.
+    report.usage = said.usage.clone().or_else(|| said.estimate());
 
     let code = match finished.ended {
         Ended::Stopped => return Err(fail(Failure::Stopped)),

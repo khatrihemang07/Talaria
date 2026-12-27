@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use talaria_core::AppError;
 
 use crate::reading::Reading;
-use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
+use crate::types::{ApplyBasis, ApplyBusyWith, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// Asks work to stop. Clones share one flag.
 #[derive(Debug, Clone, Default)]
@@ -236,9 +236,15 @@ pub(crate) trait Desk: Send + Sync {
     fn doing(&self, what: Doing) {
         let _ = what;
     }
-    /// What AI cost for this attempt, in dollars. It may come after the attempt has ended.
-    fn spent(&self, usd: f64) {
+    /// What AI has cost for this attempt so far, in dollars: an estimate while the session runs
+    /// and, where it is said, the bill at its end. Each takes the place of the one before; the
+    /// last is written down once the attempt's work has returned. `None` when it cannot be told.
+    fn spending(&self, usd: Option<f64>) {
         let _ = usd;
+    }
+    /// What is waited for from now on, until something new is shown.
+    fn busy(&self, what: ApplyBusyWith) {
+        let _ = what;
     }
     /// The saved sign-in for the page's address, if there is one.
     fn login(&self, address: &str) -> Option<Login>;
