@@ -949,3 +949,103 @@ describe('on a phone', () => {
     expect(card.textContent).toMatch(/usual/);
   });
 });
+
+describe('what was typed while the Mac was away', () => {
+  const companion = {
+    platform: 'android' as const,
+    name: 'Phone',
+    role: 'companion' as const,
+    engineName: 'Sam’s Mac',
+  };
+  async function away() {
+    const app = await phoneList(390, { device: companion });
+    await app.user.click(first(/^Maple Residency/));
+    const item = () => dialog('Maple Residency');
+    await within(item()).findByRole('textbox', { name: 'Note' });
+    return { app, item };
+  }
+  const note = (item: () => HTMLElement) =>
+    within(item()).getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement;
+  async function returns(app: App) {
+    app.engine.recover();
+    app.engine.changed();
+    await waitFor(() => expect(screen.queryByText(/Your Mac is not answering/)).toBeNull());
+  }
+  async function reopen(app: App) {
+    await back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await app.user.click(first(/^Maple Residency/));
+  }
+  /** The note is typed, and the Mac goes before it is left. */
+  async function typedAway() {
+    const { app, item } = await away();
+    await app.user.type(note(item), 'Paid early');
+    app.engine.drop();
+    await app.user.tab();
+    await waitFor(() => expect(within(item()).getByText('Not saved')).toBeTruthy());
+    return { app, item };
+  }
+
+  it('is marked "Not saved" with Save, also when opened again', async () => {
+    const { app, item } = await typedAway();
+    await reopen(app);
+    await waitFor(() => expect(note(item).value).toBe('Paid early'));
+    expect(within(item()).getByText('Not saved')).toBeTruthy();
+    await returns(app);
+    const save = () =>
+      within(item()).getByRole('button', { name: 'Save note' }) as HTMLButtonElement;
+    await waitFor(() => expect(save().disabled).toBe(false));
+    await app.user.click(save());
+    await waitFor(() => expect(within(item()).queryByText('Not saved')).toBeNull());
+    expect(acts(app, 'note').at(-1)).toMatchObject({ text: 'Paid early' });
+  });
+
+  it('never replaces a newer note without saying what is there', async () => {
+    const { app, item } = await typedAway();
+    await returns(app);
+    // Another device writes one meanwhile.
+    const row = app.engine.money.query('transactions', { month: '2026-11', search: 'Maple' }) as {
+      days: { rows: { id: string }[] }[];
+    };
+    app.engine.money.act('note', { id: row.days[0]!.rows[0]!.id, text: 'Paid by cheque' });
+    app.engine.changed();
+    await waitFor(() => expect(text(item())).toContain('It now says “Paid by cheque”.'));
+    const sent = acts(app, 'note').length;
+    await app.user.click(note(item));
+    await app.user.tab();
+    expect(acts(app, 'note')).toHaveLength(sent);
+    await app.user.click(within(item()).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(note(item).value).toBe('Paid by cheque'));
+  });
+
+  it('keeps a payee’s new name the same way', async () => {
+    const { app, item } = await away();
+    await app.user.click(within(item()).getByRole('button', { name: 'Rename payee' }));
+    const field = within(item()).getByRole('textbox', { name: 'Payee name' });
+    await app.user.clear(field);
+    await app.user.type(field, 'Landlord');
+    app.engine.drop();
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(text(item())).toContain('Not saved: “Landlord”'));
+    await returns(app);
+    await app.user.click(within(item()).getByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(within(dialog('Landlord')).queryByText(/Not saved/)).toBeNull());
+  });
+});
+
+describe('a search', () => {
+  it('is of every month, with no month to choose while it lasts', async () => {
+    const app = await open();
+    await place(app, 'Transactions');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
+    await app.user.type(
+      screen.getByRole('searchbox', { name: 'Search all transactions' }),
+      'maple',
+    );
+    const filters = screen.getByRole('group', { name: 'Filters' });
+    await waitFor(() => expect(text(filters)).toContain('All months'));
+    expect(within(filters).queryByRole('button', { name: /All months|November/ })).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
+  });
+});

@@ -12,6 +12,7 @@
   import Picker from './Picker.svelte';
   import Pill from './Pill.svelte';
   import type { MoneyRow, MoneyTransaction } from './types';
+  import Unsaved from './Unsaved.svelte';
 
   let {
     t,
@@ -37,13 +38,39 @@
   );
 
   const noteKey = $derived(`money:note:${row.id}`);
-  const note = $derived(host.draft(noteKey) ?? t.note);
-  async function saveNote(id: string, key: string, was: string) {
+  /** What the note said when the typing began. */
+  const wasKey = $derived(`money:note-was:${row.id}`);
+  const typed = $derived(host.draft(noteKey));
+  const note = $derived(typed ?? t.note);
+  let typing = $state(false);
+  let saving = $state(false);
+  const unsaved = $derived(
+    typed !== undefined && !typing && !saving && typed.trim() !== t.note,
+  );
+  const changed = $derived(host.draft(wasKey) !== undefined && host.draft(wasKey) !== t.note);
+
+  function type(text: string) {
+    if (host.draft(wasKey) === undefined) host.setDraft(wasKey, t.note);
+    host.setDraft(noteKey, text);
+  }
+  function forget(key: string, was: string) {
+    host.setDraft(key, undefined);
+    host.setDraft(was, undefined);
+  }
+  async function saveNote(id: string, key: string, was: string, saved: string) {
     const text = host.draft(key)?.trim();
     if (text === undefined) return;
-    if (text === was || (await host.act('note', { id, text }))) {
-      if (host.draft(key)?.trim() === text) host.setDraft(key, undefined);
+    saving = true;
+    if (text === saved || (await host.act('note', { id, text }))) {
+      if (host.draft(key)?.trim() === text) forget(key, was);
     }
+    saving = false;
+  }
+  /** Leaving the box saves, unless that would replace what the user has not seen. */
+  function leave() {
+    typing = false;
+    if (changed && typed?.trim() !== t.note) return;
+    void saveNote(row.id, noteKey, wasKey, t.note);
   }
 
   const category = (anchor: HTMLElement) =>
@@ -97,9 +124,13 @@
     placeholder="Add a note"
     value={note}
     readonly={host.off}
-    oninput={(e) => host.setDraft(noteKey, e.currentTarget.value)}
-    onblur={() => saveNote(row.id, noteKey, t.note)}
+    onfocus={() => (typing = true)}
+    oninput={(e) => type(e.currentTarget.value)}
+    onblur={leave}
   ></textarea>
+  {#if unsaved}
+    <Unsaved what="note" newer={changed ? t.note : null} off={host.off} save={() => saveNote(row.id, noteKey, wasKey, t.note)} discard={() => forget(noteKey, wasKey)} />
+  {/if}
 
   <details class="tx-printed">
     <summary><span>What the statement printed</span><Icon name="down" /></summary>
