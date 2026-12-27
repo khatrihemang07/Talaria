@@ -507,7 +507,7 @@ fn passed_bills(
     };
     let mut statement = db.prepare(
         "SELECT thread, thing, need, headline, how FROM record
-         WHERE address = ?1 AND section = 'banking/to-pay'",
+         WHERE address = ?1 AND section = 'banking/to-pay' AND done = 0 AND dropped = 0",
     )?;
     let owed = statement
         .query_map([address], |r| {
