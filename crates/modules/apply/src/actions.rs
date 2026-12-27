@@ -191,7 +191,9 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         order: 0,
         again: false,
         company_set: false,
-        reached: None,
+        reached: Vec::new(),
+        same_as: None,
+        twice: false,
         pay: None,
         experience: None,
         fit: None,
@@ -504,16 +506,32 @@ fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
 }
 
 fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
+    let now = run.now();
+    let second = views::one(run, id)?.same_as.is_some();
     let job = queue_again(
         run,
         id,
-        |job| (job.stop != Some(ApplyStop::NotEligible)).then_some("No rule stopped that job."),
-        |_, job| {
-            job.anyway = true;
+        |job| {
+            (job.stop != Some(ApplyStop::NotEligible) && job.same_as.is_none())
+                .then_some("No rule stopped that job.")
+        },
+        |db, job| {
+            // Sending the same posting again is said on its own, never by the way.
+            if job.same_as.take().is_some() {
+                job.twice = true;
+                store::add(db, job.id, now, &Event::Cleared)?;
+            } else {
+                job.anyway = true;
+            }
             Ok(())
         },
     )?;
-    Ok(about("Queued again.", "Applying anyway", &job))
+    let message = if second {
+        "Queued again. This may be the second application for this posting."
+    } else {
+        "Queued again."
+    };
+    Ok(about(message, "Applying anyway", &job))
 }
 
 fn send(run: &Run, id: &str) -> Result<Change, AppError> {

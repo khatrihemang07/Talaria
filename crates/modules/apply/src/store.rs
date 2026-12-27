@@ -315,9 +315,16 @@ pub(crate) struct Job {
     /// Ready because the user stopped it: never started with the rest.
     #[serde(default)]
     pub again: bool,
-    /// The employer's own address of the posting, once an attempt got there from another site.
+    /// Every address an attempt got to that can say which posting this is: what another job is
+    /// compared with.
     #[serde(default)]
-    pub reached: Option<String>,
+    pub reached: Vec<String>,
+    /// The other job this one stopped as being.
+    #[serde(default)]
+    pub same_as: Option<String>,
+    /// The user said to apply although it may be the second application.
+    #[serde(default)]
+    pub twice: bool,
     /// The user said which company it is, and no reading changes that.
     #[serde(default)]
     pub company_set: bool,

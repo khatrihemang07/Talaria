@@ -16,6 +16,11 @@ pub(crate) fn away(job: &Job, address: &str) -> bool {
     posting::employers(address) && posting::site(address) != posting::site(&job.link)
 }
 
+/// The most addresses kept of a job.
+const ADDRESSES: usize = 20;
+/// The job has been sent, or waits to be looked at before it is.
+pub(crate) const MAYBE_TWICE: &str = "Apply anyway may send a second application";
+
 fn id<'a>(job: &'a Job, address: &'a str, company: &'a str) -> posting::Id<'a> {
     posting::Id {
         address,
@@ -25,48 +30,71 @@ fn id<'a>(job: &'a Job, address: &'a str, company: &'a str) -> posting::Id<'a> {
     }
 }
 
-/// Another job that was sent, or waits to be looked at before it is, and is the one at
-/// `reached`.
-fn twin(db: &Connection, job: &Job, reached: &str) -> rusqlite::Result<Option<Job>> {
+/// Every address that says which posting a job is: its link's, and all it got to.
+fn addresses(job: &Job) -> Vec<String> {
+    [posting::address(&job.link), job.address.clone()]
+        .into_iter()
+        .chain(job.reached.iter().cloned())
+        .filter(|a| posting::identifies(a))
+        .collect()
+}
+
+/// A last click was made, or may have been.
+fn sent(job: &Job) -> bool {
+    job.applied.is_some() || job.sum.click.is_some()
+}
+
+/// Another job that was or may have been sent, or waits to be looked at before it is, and is
+/// this one: compared on every address either of them got to.
+pub(crate) fn twin(db: &Connection, job: &Job) -> rusqlite::Result<Option<Job>> {
+    if job.twice {
+        return Ok(None);
+    }
     let company = job.company_key();
+    let mine = addresses(job);
     Ok(store::all_jobs(db)?.into_iter().find(|other| {
-        let sent = other.applied.is_some();
         let waits = !other.removed && other.stop == Some(ApplyStop::Review);
+        if other.id == job.id || !sent(other) && !waits {
+            return false;
+        }
         let theirs = other.company_key();
-        let same = |address: &str| {
-            // A sign-in page has one address for every job: a title must say which.
-            !job.title.is_empty()
-                && !other.title.is_empty()
-                && posting::same(&id(job, reached, &company), &id(other, address, &theirs))
-        };
-        other.id != job.id
-            && (sent || waits)
-            && (same(&other.address) || other.reached.as_deref().is_some_and(same))
+        let their_addresses = addresses(other);
+        // A title must say which: many jobs may share one page on the way.
+        !job.title.is_empty()
+            && !other.title.is_empty()
+            && mine.iter().any(|a| {
+                their_addresses
+                    .iter()
+                    .any(|b| posting::same(&id(job, a, &company), &id(other, b, &theirs)))
+            })
     }))
 }
 
 /// Stops a job that turned out to be another one. What it says when it did.
-fn stop_as(
+pub(crate) fn stop_as(
     db: &Connection,
     memory: &mut Memory,
     job: &mut Job,
     other: &Job,
     now: i64,
 ) -> rusqlite::Result<String> {
-    let kind = if other.applied.is_some() {
+    let kind = if sent(other) {
         ApplyStop::AlreadyApplied
     } else {
         ApplyStop::NotApplying
     };
     run::stopped_by_itself(db, memory, job, kind, now)?;
-    job.why = format!("The same posting as {}", other.about());
+    job.same_as = Some(other.key());
+    job.why = format!("The same posting as {}. {MAYBE_TWICE}", other.about());
     store::save(db, job)?;
-    Ok(format!("{}. Nothing is filled for this one.", job.why))
+    Ok(format!(
+        "This is the same posting as {}. Nothing is sent for this one.",
+        other.about()
+    ))
 }
 
-/// The attempt got to a page of the employer's. Every one is compared until the posting itself
-/// is known, since a sign-in may stand in front of it. Says why the job stops there, when it
-/// does.
+/// The attempt got to a page. Its address is kept for the job, and compared with what every
+/// other job got to. Says why the job stops there, when it does.
 pub(crate) fn reached(
     db: &Connection,
     memory: &mut Memory,
@@ -74,24 +102,25 @@ pub(crate) fn reached(
     address: &str,
     now: i64,
 ) -> rusqlite::Result<Option<String>> {
-    let known = reading::kept(db, job.id)?.is_some_and(|k| k.company_asked);
-    if known || !away(job, address) || !posting::identifies(address) {
+    if posting::google(address) || !posting::identifies(address) {
         return Ok(None);
     }
     let address = posting::address(address);
-    job.reached.get_or_insert_with(|| address.clone());
-    if !job.company_set && job.company.is_empty() {
+    if !job.reached.contains(&address) && job.reached.len() < ADDRESSES {
+        job.reached.push(address.clone());
+    }
+    if away(job, &address) && !job.company_set && job.company.is_empty() {
         job.company = posting::company_of(&address).unwrap_or_default();
     }
     store::save(db, job)?;
-    match twin(db, job, &address)? {
+    match twin(db, job)? {
         Some(other) => stop_as(db, memory, job, &other, now).map(Some),
         None => Ok(None),
     }
 }
 
 /// Whether the employer's version is still to be read from this page. It is asked for once.
-pub(crate) fn wanted(db: &Connection, job: &mut Job, address: &str) -> rusqlite::Result<bool> {
+pub(crate) fn wanted(db: &Connection, job: &Job, address: &str) -> rusqlite::Result<bool> {
     if !away(job, address) || !posting::identifies(address) {
         return Ok(false);
     }
@@ -105,9 +134,6 @@ pub(crate) fn wanted(db: &Connection, job: &mut Job, address: &str) -> rusqlite:
     }
     kept.company_asked = true;
     reading::keep(db, job.id, &kept)?;
-    // This is the posting itself.
-    job.reached = Some(posting::address(address));
-    store::save(db, job)?;
     Ok(true)
 }
 
@@ -160,8 +186,7 @@ pub(crate) fn keep(
     let record = store::record(db, job.id, &job.company)?;
     if record.answers.is_empty()
         && !record.clicked
-        && let Some(reached) = job.reached.clone()
-        && let Some(other) = twin(db, job, &reached)?
+        && let Some(other) = twin(db, job)?
     {
         halt(memory, job.id);
         stop_as(db, memory, job, &other, now)?;

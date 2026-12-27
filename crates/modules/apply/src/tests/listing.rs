@@ -55,5 +55,8 @@ fn startable_counts_every_ready_job_the_user_did_not_stop() {
     let id = world.add("gamma", "one");
     world.act("stop", json!({"id": id}));
     // One that never ran is only moved back, and starts with the rest.
-    assert_eq!((&stages()["ready"], &stages()["startable"]), (&json!(3), &json!(3)));
+    assert_eq!(
+        (&stages()["ready"], &stages()["startable"]),
+        (&json!(3), &json!(3))
+    );
 }
