@@ -53,7 +53,7 @@ fn listed(names: &[String]) -> String {
 /// uploaded. Clicks are told only when nothing else was done.
 pub(super) fn sentences(deeds: &[Deed]) -> Vec<(ApplyDoingKind, String, Vec<ApplyGave>)> {
     let of = |act: Act| deeds.iter().filter(move |d| d.act == act);
-    let gave = |deed: &Deed| {
+    let put = |deed: &Deed| {
         let question = if deed.group.is_empty() {
             &deed.label
         } else {
@@ -64,7 +64,7 @@ pub(super) fn sentences(deeds: &[Deed]) -> Vec<(ApplyDoingKind, String, Vec<Appl
             value: value.clone(),
         })
     };
-    let named = |act: Act| -> Vec<String> {
+    let labels_of = |act: Act| -> Vec<String> {
         of(act)
             .map(|d| tidy(&d.label))
             .filter(|l| !l.is_empty())
@@ -73,13 +73,13 @@ pub(super) fn sentences(deeds: &[Deed]) -> Vec<(ApplyDoingKind, String, Vec<Appl
     let mut said = Vec::new();
     let filled: Vec<&Deed> = of(Act::Filled).collect();
     if !filled.is_empty() {
-        let names = named(Act::Filled);
+        let names = labels_of(Act::Filled);
         let text = if names.is_empty() {
             "Filled in the form".into()
         } else {
             format!("Filled {}", listed(&names))
         };
-        let given = filled.iter().filter_map(|d| gave(d)).collect();
+        let given = filled.iter().filter_map(|d| put(d)).collect();
         said.push((ApplyDoingKind::Filled, text, given));
     }
     let chosen: Vec<&Deed> = of(Act::Chosen).collect();
@@ -101,11 +101,11 @@ pub(super) fn sentences(deeds: &[Deed]) -> Vec<(ApplyDoingKind, String, Vec<Appl
             0 => text,
             more => format!("{text} and {more} more"),
         };
-        let given = chosen.iter().filter_map(|d| gave(d)).collect();
+        let given = chosen.iter().filter_map(|d| put(d)).collect();
         said.push((ApplyDoingKind::Filled, text, given));
     }
     for (act, verb) in [(Act::Ticked, "Ticked"), (Act::Unticked, "Unticked")] {
-        let names = named(act);
+        let names = labels_of(act);
         if !names.is_empty() {
             let text = format!("{verb} {}", listed(&names));
             said.push((ApplyDoingKind::Filled, text, Vec::new()));
@@ -115,7 +115,7 @@ pub(super) fn sentences(deeds: &[Deed]) -> Vec<(ApplyDoingKind, String, Vec<Appl
         let text = "Uploaded your resume".into();
         said.push((ApplyDoingKind::Uploaded, text, Vec::new()));
     }
-    let clicked = named(Act::Clicked);
+    let clicked = labels_of(Act::Clicked);
     if said.is_empty() && !clicked.is_empty() {
         let text = format!("Clicked {}", listed(&clicked));
         said.push((ApplyDoingKind::Clicked, text, Vec::new()));
@@ -138,10 +138,17 @@ mod tests {
 
     #[test]
     fn what_one_round_did_is_said_a_sentence_to_a_kind() {
-        let mut deeds: Vec<Deed> = ["First name *", "Email:", "Phone", "City", "Notice", "Degree"]
-            .iter()
-            .map(|label| deed(Act::Filled, label, Some("x1")))
-            .collect();
+        let mut deeds: Vec<Deed> = [
+            "First name *",
+            "Email:",
+            "Phone",
+            "City",
+            "Notice",
+            "Degree",
+        ]
+        .iter()
+        .map(|label| deed(Act::Filled, label, Some("x1")))
+        .collect();
         deeds.push(deed(Act::Chosen, "Country", Some("India")));
         deeds.push(deed(Act::Ticked, "I agree", None));
         deeds.push(deed(Act::Uploaded, "Resume", None));

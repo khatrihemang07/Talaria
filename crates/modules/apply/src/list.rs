@@ -46,9 +46,7 @@ pub(crate) fn running_for(job: &Job, lines: &Lines) -> u32 {
     lines
         .elapsed
         .filter(|(id, _)| *id == job.id && job.state == ApplyState::Running)
-        .map_or(0, |(_, passed)| {
-            u32::try_from(passed).unwrap_or(u32::MAX)
-        })
+        .map_or(0, |(_, passed)| u32::try_from(passed).unwrap_or(u32::MAX))
 }
 
 pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
@@ -251,9 +249,7 @@ fn matches(input: &ApplyListInput, row: &ApplyRow, skip: Option<ApplyColumn>) ->
             &row.number,
             &row.tail,
         ];
-        let held = fields
-            .map(|s| s.to_lowercase())
-            .join(" ");
+        let held = fields.map(|s| s.to_lowercase()).join(" ");
         if !search
             .to_lowercase()
             .split_whitespace()

@@ -26,6 +26,7 @@ What Auto Apply does is in `docs/modules/apply.md`; its queries and actions are 
 
 - Sam Rivers, with a profile, two added resumes and sign-ins, and 60 jobs in every state over three weeks: several at one company, a few tried twice, two ready and unread, one the user stopped. The one up for review goes with a resume tailored for it.
 - A queued job runs at launch and plays itself out over about 40 seconds: the agent's sentences, each thing it does, and a drawn picture that changes with it.
+- Read jobs hold an invented posting in sections, with facts, things to watch for and fit. A few have a company's version that differs from the job board's; some a bond, shifts or travel; some a requirement that is not met; a few say very little.
 - Nothing is opened or sent: an invented browser fills an invented form. A link with `question`, `captcha`, `code`, `closed` or `senior` in it stops accordingly, and one with `slow` in it is played out like the one at launch.
 - With "Use resumes from Resume" on, new jobs get theirs from the Sandbox's Resume. A general one is there already; tailoring needs a connection, as above.
 

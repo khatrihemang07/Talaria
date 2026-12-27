@@ -102,7 +102,8 @@ mod tests {
     #[test]
     fn one_tidy_sentence_is_shown_once() {
         let voice = Voice::default();
-        let said = voice.sentence("\n**Uploaded** the resume, now filling `My Information`. Then more.");
+        let said =
+            voice.sentence("\n**Uploaded** the resume, now filling `My Information`. Then more.");
         assert_eq!(
             said.as_deref(),
             Some("Uploaded the resume, now filling My Information.")
@@ -124,11 +125,11 @@ mod tests {
             vec!["Your sign-in code is 582014. Please keep it to yourself today.".into()],
         );
         for (words, said) in [
+            ("Typing Invented-pw@9x now.", Some("Typing (password) now.")),
             (
-                "Typing Invented-pw@9x now.",
-                Some("Typing (password) now."),
+                "Entering 582014 in the box.",
+                Some("Entering (code) in the box."),
             ),
-            ("Entering 582014 in the box.", Some("Entering (code) in the box.")),
             ("It says please keep it to yourself today.", None),
         ] {
             assert_eq!(voice.sentence(words).as_deref(), said, "{words}");

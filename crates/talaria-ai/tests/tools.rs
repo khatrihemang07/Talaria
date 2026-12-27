@@ -856,7 +856,9 @@ const TALKING: &str = r#"{"type":"assistant","message":{"content":[{"type":"thin
 {"type":"assistant","message":{"content":[{"type":"text","text":"Filled, moving on."}]}}
 {"type":"result","subtype":"success","is_error":false,"result":"Done."}"#;
 
-fn listening(hear: impl Fn(&str) + Send + Sync + 'static) -> Result<talaria_core::AiAnswer, talaria_core::AppError> {
+fn listening(
+    hear: impl Fn(&str) + Send + Sync + 'static,
+) -> Result<talaria_core::AiAnswer, talaria_core::AppError> {
     let bench = Bench::new();
     bench.tool("claude", TALKING, "");
     let mut request = bench.request();

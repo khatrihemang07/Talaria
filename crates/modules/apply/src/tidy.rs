@@ -8,6 +8,7 @@ use crate::reach::{Brief, Halt};
 use crate::reading;
 use crate::run::{self, Run};
 use crate::store::{self, Job};
+use crate::types::ApplyMissing;
 
 /// How often a job's text is given before it is left as it is.
 const TRIES: u32 = 2;
@@ -30,7 +31,12 @@ fn next(run: &Run, db: &rusqlite::Connection) -> rusqlite::Result<Option<(Job, B
 /// Cleans one job's text beside the queue, if none is being cleaned.
 pub(crate) fn start(run: &Arc<Run>) {
     let found = run.with(|db, memory| {
-        if memory.cleaning.is_some() || memory.clean_off || memory.lacks.as_ref().is_none_or(|l| !l.is_empty())
+        if memory.cleaning.is_some()
+            || memory.clean_off
+            || memory
+                .lacks
+                .as_ref()
+                .is_none_or(|l| l.contains(&ApplyMissing::Ai))
         {
             return Ok(None);
         }

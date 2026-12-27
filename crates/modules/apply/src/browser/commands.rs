@@ -146,7 +146,11 @@ fn signature(out: &Out) -> (String, String, Vec<String>, Vec<String>) {
     let fields = out
         .fields
         .iter()
-        .map(|f| f.split_once(':').map_or(f.as_str(), |(name, _)| name).to_owned())
+        .map(|f| {
+            f.split_once(':')
+                .map_or(f.as_str(), |(name, _)| name)
+                .to_owned()
+        })
         .collect();
     let (_, buttons) = snapshot::controls(&out.snapshot);
     (out.url.clone(), out.title.clone(), fields, buttons)
@@ -662,8 +666,7 @@ impl Work {
         // After a mail was read, a box of one character may spell its code.
         if !self.read.is_empty() {
             let plain = value.to_lowercase();
-            let own =
-                format!("{}\n{}", self.brief.profile, self.brief.resume_text).to_lowercase();
+            let own = format!("{}\n{}", self.brief.profile, self.brief.resume_text).to_lowercase();
             let mailed = self.read.iter().any(|m| {
                 format!("{}\n{}", m.head.subject, m.text)
                     .to_lowercase()
@@ -693,8 +696,9 @@ impl Work {
             };
             let act = match (action.act.as_str(), kind) {
                 ("fill" | "type", _) => Act::Filled,
-                ("select", _) | ("check", "radio") => Act::Chosen,
-                ("click", "radio" | "option" | "menuitemradio") => Act::Chosen,
+                ("select", _)
+                | ("check", "radio")
+                | ("click", "radio" | "option" | "menuitemradio") => Act::Chosen,
                 ("check", _) | ("click", "checkbox") => Act::Ticked,
                 ("uncheck", _) => Act::Unticked,
                 ("upload", _) => Act::Uploaded,
@@ -750,7 +754,12 @@ impl Work {
             self.desk.looked();
         }
         if restart {
-            self.did(ApplyDoingKind::Read, "Opened the posting again", Vec::new(), Vec::new());
+            self.did(
+                ApplyDoingKind::Read,
+                "Opened the posting again",
+                Vec::new(),
+                Vec::new(),
+            );
         }
         if let Some(reply) = self.arrive(&out, false) {
             return reply;
@@ -856,6 +865,29 @@ impl Work {
             .collect()
     }
 
+    /// Tells of a button that was pressed, and of the page it led to when that is another one.
+    fn pressed(
+        &mut self,
+        out: &Out,
+        was: &(String, String, Vec<String>, Vec<String>),
+        label: &str,
+        sends: bool,
+    ) -> Option<Reply> {
+        let moved = signature(out) != *was;
+        // A last click is told of by the desk, which wrote it down before it was made.
+        if !sends {
+            let pressed = format!("Pressed {}", words::tidy(label));
+            // A picture of the next page is that page's own.
+            let picture = if moved {
+                Vec::new()
+            } else {
+                self.glance.clone()
+            };
+            self.did(ApplyDoingKind::Clicked, &pressed, Vec::new(), picture);
+        }
+        moved.then(|| self.arrive(out, true)).flatten()
+    }
+
     fn click(&mut self, rest: &[String], input: &str, last: bool) -> Reply {
         let Some(target) = rest.first().and_then(|r| reference(r)) else {
             return no("Name the button's ref, as in: talaria-apply next 12");
@@ -942,18 +974,7 @@ impl Work {
                     }
                     return no(format!("{why}\n{}", self.show(&out, None)));
                 }
-                let moved = signature(&out) != was;
-                // A last click is told of by the desk, which wrote it down before it was made.
-                if !sends {
-                    let pressed = format!("Pressed {}", words::tidy(&element.label));
-                    let picture = if moved {
-                        Vec::new()
-                    } else {
-                        self.glance.clone()
-                    };
-                    self.did(ApplyDoingKind::Clicked, &pressed, Vec::new(), picture);
-                }
-                if moved && let Some(reply) = self.arrive(&out, true) {
+                if let Some(reply) = self.pressed(&out, &was, &element.label, sends) {
                     return reply;
                 }
                 if let Some(file) = &file
@@ -1051,7 +1072,12 @@ impl Work {
         boxes.push((password, secret, true));
         let reply = self.type_login(boxes);
         if reply.ok {
-            self.did(ApplyDoingKind::SignedIn, "Signed in", Vec::new(), self.glance.clone());
+            self.did(
+                ApplyDoingKind::SignedIn,
+                "Signed in",
+                Vec::new(),
+                self.glance.clone(),
+            );
         }
         reply
     }

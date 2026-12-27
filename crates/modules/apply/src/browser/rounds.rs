@@ -488,6 +488,9 @@ fn nothing_typed_on_a_sign_in_page_is_told() {
     );
     let mut stand = Stand::new(look.clone(), look);
     stand.say(&["page"], "");
-    stand.say(&["do"], r#"[{"ref": 1, "act": "fill", "value": "sam@example.com"}]"#);
+    stand.say(
+        &["do"],
+        r#"[{"ref": 1, "act": "fill", "value": "sam@example.com"}]"#,
+    );
     assert_eq!(done(&stand), ["Filled Email []"]);
 }

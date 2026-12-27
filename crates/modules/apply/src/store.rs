@@ -813,11 +813,12 @@ impl Record {
                 self.step = Some(text.clone());
                 self.steps.push((at, text, trouble));
             }
-            // The agent's words say nothing of where a job stands.
+            // Neither the agent's words nor a message says where a job stands.
             Event::Doing {
                 kind: ApplyDoingKind::Words,
                 ..
-            } => {}
+            }
+            | Event::Message { .. } => {}
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());
@@ -829,7 +830,6 @@ impl Record {
                 self.seconds = self.seconds.saturating_add(ended.seconds);
             }
             Event::Spent(usd) => self.usd = Some(self.usd.unwrap_or(0.0) + usd),
-            Event::Message { .. } => {}
         }
     }
 

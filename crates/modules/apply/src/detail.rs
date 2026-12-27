@@ -123,17 +123,16 @@ impl Story {
         let Some(last) = self.attempts.last_mut() else {
             return;
         };
-        match last.pages.iter_mut().find(|p| p.page.number == page.number) {
-            Some(shown) => shown.page = page,
-            None => {
-                let early = std::mem::take(&mut last.early);
-                last.pages.push(Shown {
-                    page,
-                    at,
-                    doing: early,
-                    answers: Vec::new(),
-                });
-            }
+        if let Some(shown) = last.pages.iter_mut().find(|p| p.page.number == page.number) {
+            shown.page = page;
+        } else {
+            let early = std::mem::take(&mut last.early);
+            last.pages.push(Shown {
+                page,
+                at,
+                doing: early,
+                answers: Vec::new(),
+            });
         }
     }
 
@@ -491,7 +490,10 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             facts: reading
                 .as_ref()
                 .map_or_else(|| marked(&job), |r| r.facts.clone()),
-            watch: reading.as_ref().map(|r| r.watch.clone()).unwrap_or_default(),
+            watch: reading
+                .as_ref()
+                .map(|r| r.watch.clone())
+                .unwrap_or_default(),
             fit: reading.as_ref().map(|r| r.fit.clone()).unwrap_or_default(),
             told: record
                 .applying()

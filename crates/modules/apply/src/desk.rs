@@ -11,7 +11,9 @@ use crate::codeline;
 use crate::guard::{self, Click};
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
-use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Login, Posting, Proposed, Ruling, Seen};
+use crate::reach::{
+    Arrival, Brief, Claim, Desk, Doing, Gate, Login, Posting, Proposed, Ruling, Seen,
+};
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
 use crate::theirs;
@@ -795,11 +797,13 @@ impl Desk for SessionDesk {
             // The same page, looked at again, keeps its first picture.
             let last = record.pages[record.attempt_pages..].last().map(|(_, p)| p);
             let again = !page.moved
-                && (record.arrived.as_ref().is_some_and(|(_, a)| *a == page.address)
+                && (record
+                    .arrived
+                    .as_ref()
+                    .is_some_and(|(_, a)| *a == page.address)
                     || record.arrived.is_none()
-                        && last.is_some_and(|p| {
-                            p.address == page.address && p.title == page.title
-                        }));
+                        && last
+                            .is_some_and(|p| p.address == page.address && p.title == page.title));
             if !page.picture.is_empty() {
                 memory.live.show(&page.picture);
             }
@@ -882,9 +886,7 @@ impl Desk for SessionDesk {
                 // filled since.
                 let filled = record.arrivals.contains(&number)
                     || same.is_none()
-                        && here.is_some_and(|p| {
-                            p.address == page.address && p.title == page.title
-                        });
+                        && here.is_some_and(|p| p.address == page.address && p.title == page.title);
                 if filled {
                     store::save_picture_after(db, job.id, number, &page.picture)?;
                     memory.live.filled();

@@ -67,7 +67,11 @@ impl Reading {
         job.pay = self.fact("pay").map(String::from);
         job.experience = self.fact("experience").map(String::from);
         let of = u32::try_from(self.fit.len()).unwrap_or(u32::MAX);
-        let met = self.fit.iter().filter(|n| n.how == ApplyNeedMet::Met).count();
+        let met = self
+            .fit
+            .iter()
+            .filter(|n| n.how == ApplyNeedMet::Met)
+            .count();
         job.fit = (of > 0).then(|| ApplyFit {
             met: u32::try_from(met).unwrap_or(u32::MAX),
             of,

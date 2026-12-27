@@ -13,12 +13,14 @@ use talaria_core::AppError;
 
 use crate::codes::{self, Mails, Outcome, Patience};
 use crate::drawing;
+use crate::invented_reading;
 use crate::live;
 use crate::logins::{Saved, Signup, write_private};
-use crate::invented_reading;
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
-use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen};
+use crate::reach::{
+    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen,
+};
 use crate::reading;
 use crate::resumes::Made;
 use crate::run::Run;
@@ -228,7 +230,7 @@ impl Invented {
         if !self.wait(halt, 2) {
             return Ok(());
         }
-                desk.click(posting, "Apply now", false)?;
+        desk.click(posting, "Apply now", false)?;
         did(desk, K::Clicked, "Pressed Apply now", &[], None);
         let details = form("Your details", 1)?;
         says("The form starts with your details.");
@@ -387,12 +389,12 @@ impl Reach for Invented {
     }
 
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
+        use ApplyDoingKind as K;
         let link = brief.link.to_lowercase();
         let desk = desk.as_ref();
         if link.contains("slow") {
             return self.play(brief, desk, halt);
         }
-        use ApplyDoingKind as K;
         let first = Self::page(brief, desk, "Reading the posting", &brief.description, 0)?;
         if !self.wait(halt, 1) {
             return Ok(());
@@ -403,7 +405,13 @@ impl Reach for Invented {
         did(desk, K::Words, words, &[], None);
         let form = Self::page(brief, desk, "Filling your details", "Your details", 2)?;
         let details = [("Full name", "Sam Rivers"), ("Email", "sam@example.com")];
-        did(desk, K::Filled, "Filled Full name and Email", &details, None);
+        did(
+            desk,
+            K::Filled,
+            "Filled Full name and Email",
+            &details,
+            None,
+        );
         did(desk, K::Uploaded, "Uploaded your resume", &[], None);
         desk.answer(
             form,
@@ -446,7 +454,13 @@ impl Reach for Invented {
                 None,
             ));
         }
-        did(desk, K::Filled, "Filled Notice period", &[("Notice period", "30 days")], None);
+        did(
+            desk,
+            K::Filled,
+            "Filled Notice period",
+            &[("Notice period", "30 days")],
+            None,
+        );
         desk.answer(more, proposed)?;
         if !self.wait(halt, 1) {
             return Ok(());
@@ -850,7 +864,10 @@ impl Writer<'_> {
             "Uploaded your resume",
             &[],
         )?;
-        self.says(from + 31, "Uploaded the resume, the rest of the form is filled.")?;
+        self.says(
+            from + 31,
+            "Uploaded the resume, the rest of the form is filled.",
+        )?;
         let after = drawing::page(1, 4, false);
         store::save_picture_after(self.db, self.job.id, self.page, &after)
     }

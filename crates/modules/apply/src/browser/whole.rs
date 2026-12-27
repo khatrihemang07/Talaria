@@ -361,7 +361,11 @@ fn timeline(job: &Value) {
         let (mut last, mut gap) = (0, (0, 0));
         for one in &all {
             let at = one["seconds"].as_u64().unwrap();
-            println!("{at:>4}s {:<9} {}", one["kind"].as_str().unwrap(), one["text"].as_str().unwrap());
+            println!(
+                "{at:>4}s {:<9} {}",
+                one["kind"].as_str().unwrap(),
+                one["text"].as_str().unwrap()
+            );
             gap = gap.max((at - last, last));
             last = at;
         }

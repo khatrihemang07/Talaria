@@ -119,7 +119,8 @@ pub(crate) fn keep(
         store::add(db, job.id, now, &Event::Spent(usd))?;
     }
     let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
-    let (Some(first), Some(theirs), true) = (kept.reading.take(), &posting.reading, posting.same_job)
+    let (Some(first), Some(theirs), true) =
+        (kept.reading.take(), &posting.reading, posting.same_job)
     else {
         return Ok(());
     };

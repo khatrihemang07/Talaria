@@ -24,6 +24,49 @@ fn lines(lines: &[&str]) -> Vec<String> {
     lines.iter().map(|l| (*l).to_string()).collect()
 }
 
+/// What a few postings warn of that the others do not.
+fn watched(company: &str) -> Vec<ApplyNoted> {
+    let (name, value, quote) = match company {
+        "Lumen Harbor" | "Ostrander" | "Pinecrest" => (
+            "bond",
+            "18 months",
+            "New joiners agree to stay for 18 months.",
+        ),
+        "Quillon" | "Marlow Bay" => (
+            "shifts",
+            "Evenings one week a month",
+            "One week a month the team covers evenings.",
+        ),
+        "Greyhollow" => (
+            "travel",
+            "A week each quarter",
+            "Expect a week of travel each quarter.",
+        ),
+        _ => return Vec::new(),
+    };
+    vec![noted(name, value, quote)]
+}
+
+/// A few ask for what the profile does not have, and a few say little.
+fn vary(reading: &mut Reading, company: &str) {
+    if matches!(company, "Lumen Harbor" | "Marlow Bay" | "Cinderpath") {
+        reading.must.push("Kubernetes in production".into());
+        reading.fit.push(need(
+            "Kubernetes in production",
+            ApplyNeedMet::Missing,
+            "Neither your profile nor your resume names it",
+        ));
+    }
+    if matches!(company, "Sundial" | "Tidewater" | "Tessera") {
+        reading.facts.truncate(1);
+        reading.duties.truncate(1);
+        reading.must.truncate(2);
+        reading.nice.clear();
+        reading.company.clear();
+        reading.fit.truncate(2);
+    }
+}
+
 /// The posting of a job. `seed` varies what one says from the next; `rule` is a sentence that
 /// rules it out, when one does.
 pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str) -> Reading {
@@ -52,31 +95,17 @@ pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str
         pay = format!("The pay is {}.", PAY[seed % 3]);
         facts.push(noted("pay", PAY[seed % 3], &pay));
     }
-    if seed % 4 == 0 {
+    if seed.is_multiple_of(4) {
         let who = "Questions go to Asha Verma, hiring lead.";
         facts.push(noted("contact", "Asha Verma, hiring lead", who));
     }
-    // What a few postings hold that the others do not.
-    let watch: Vec<ApplyNoted> = match company {
-        "Lumen Harbor" | "Ostrander" | "Pinecrest" => vec![noted(
-            "bond",
-            "18 months",
-            "New joiners agree to stay for 18 months.",
-        )],
-        "Quillon" | "Marlow Bay" => vec![noted(
-            "shifts",
-            "Evenings one week a month",
-            "One week a month the team covers evenings.",
-        )],
-        "Greyhollow" => vec![noted(
-            "travel",
-            "A week each quarter",
-            "Expect a week of travel each quarter.",
-        )],
-        _ => Vec::new(),
-    };
+    let watch = watched(company);
     let experience = if rule.is_empty() {
-        need("Experience", ApplyNeedMet::Met, "1.5 years of full-time work")
+        need(
+            "Experience",
+            ApplyNeedMet::Met,
+            "1.5 years of full-time work",
+        )
     } else {
         need("Experience", ApplyNeedMet::Missing, "You have 1.5 years")
     };
@@ -88,11 +117,8 @@ pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str
         "{summary}\n\nWhat you will do\nBuild and run services in Go and PostgreSQL.\nReview the \
          work of others.\n\n{asks}\n{office}\nThis is a full time role.\n{pay}\n{posted}"
     );
-    let quoted: String = watch
-        .iter()
-        .filter_map(|w| w.quote.as_deref())
-        .map(|q| format!("\n{q}"))
-        .collect();
+    let quoted: Vec<&str> = watch.iter().filter_map(|w| w.quote.as_deref()).collect();
+    let original = [original.as_str(), &quoted.join("\n")].join("\n");
     let mut reading = Reading {
         site: site.into(),
         summary,
@@ -105,7 +131,7 @@ pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str
         nice: lines(&["React", "Having run a service in production"]),
         skills: lines(&["Go", "PostgreSQL", "React"]),
         company: format!("{company} makes software for small shops. It has about 60 people."),
-        original: original + &quoted,
+        original,
         facts,
         watch,
         fit: vec![
@@ -124,23 +150,7 @@ pub(crate) fn of(company: &str, title: &str, site: &str, seed: usize, rule: &str
         ],
         ..Reading::default()
     };
-    if matches!(company, "Lumen Harbor" | "Marlow Bay" | "Cinderpath") {
-        reading.must.push("Kubernetes in production".into());
-        reading.fit.push(need(
-            "Kubernetes in production",
-            ApplyNeedMet::Missing,
-            "Neither your profile nor your resume names it",
-        ));
-    }
-    // A posting that says little: most of the page stays empty.
-    if matches!(company, "Sundial" | "Tidewater" | "Tessera") {
-        reading.facts.truncate(1);
-        reading.duties.truncate(1);
-        reading.must.truncate(2);
-        reading.nice.clear();
-        reading.company.clear();
-        reading.fit.truncate(2);
-    }
+    vary(&mut reading, company);
     reading
 }
 

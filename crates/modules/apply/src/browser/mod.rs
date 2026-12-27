@@ -33,7 +33,7 @@ use self::commands::{Work, space_name};
 use self::ego::Ego;
 use self::read::{Source, plain};
 use self::serve::{Folder, Server};
-use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Halt, Posting, Reach, Ruling};
+use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Reach, Ruling};
 use crate::session;
 use crate::types::{ApplyDoingKind, ApplyMissing};
 
@@ -328,12 +328,16 @@ impl Reach for Browser {
             crate::posting::site(&brief.link)
         ));
         let (source, picture) = self.read_page(brief, halt)?;
-        desk.arrived(Arrival {
+        let got = desk.arrived(Arrival {
             address: source.address.clone(),
             title: source.title.clone(),
             picture,
             moved: false,
         })?;
+        // A link that led straight to a job already sent: nothing is asked about it.
+        if let Gate::Refused(why) = got {
+            return Err(AppError::validation(why));
+        }
         tell("Reading what it asks for");
         let posting = ask_about(&self.ctx, brief, &source, ("", ""), halt)?;
         tell("Read the posting");

@@ -10,7 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use talaria_core::{
-    AiAccess, AiAnswer, AiBounds, AiFound, AiListener, AiReport, AiRequest, AiStop, AiTool, AppError,
+    AiAccess, AiAnswer, AiBounds, AiFound, AiListener, AiReport, AiRequest, AiStop, AiTool,
+    AppError,
 };
 
 use crate::Config;

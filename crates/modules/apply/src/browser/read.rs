@@ -77,7 +77,7 @@ pub(super) struct Read {
     pub company_about: String,
     pub facts: Vec<Noted>,
     pub watch: Vec<Noted>,
-    pub fit: Vec<Need>,
+    pub fit: Vec<Wanted>,
     pub differences: Vec<String>,
 }
 
@@ -91,7 +91,7 @@ pub(super) struct Noted {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
-pub(super) struct Need {
+pub(super) struct Wanted {
     pub need: String,
     pub how: String,
     pub why: String,
@@ -302,10 +302,7 @@ fn stated(data: &Value) -> Vec<ApplyNoted> {
         text(kind).map(|k| k.replace('_', " ").to_lowercase()),
     );
     for (name, key) in [("posted", "datePosted"), ("closes", "validThrough")] {
-        state(
-            name,
-            text(&data[key]).map(|d| d.chars().take(10).collect()),
-        );
+        state(name, text(&data[key]).map(|d| d.chars().take(10).collect()));
     }
     facts
 }

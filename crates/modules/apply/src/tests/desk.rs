@@ -600,7 +600,10 @@ fn a_page_is_pictured_on_arrival_and_after_it_was_filled() {
     let pages = pages(&job);
     assert_eq!(pages.len(), 2, "{job}");
     let form = &pages[0];
-    assert_eq!((&form["before"], &form["after"]), (&json!(true), &json!(true)));
+    assert_eq!(
+        (&form["before"], &form["after"]),
+        (&json!(true), &json!(true))
+    );
     assert_eq!(form["doing"][0]["text"], "Filled Full name");
     assert_eq!(picture_of(&world, &id, false), STANDARD.encode([1_u8]));
     assert_eq!(picture_of(&world, &id, true), STANDARD.encode([1_u8, 2, 3]));
@@ -628,14 +631,15 @@ fn the_pictures_of_version_1_are_from_after_filling() {
     world.engine = None;
     let path = world.dir.path().join("modules/apply/apply.db");
     let db = rusqlite::Connection::open(path).unwrap();
-    db.execute_batch(
-        "DELETE FROM picture_after; PRAGMA user_version = 1;",
-    )
-    .unwrap();
+    db.execute_batch("DELETE FROM picture_after; PRAGMA user_version = 1;")
+        .unwrap();
     drop(db);
     world.engine = Some(open(world.dir.path(), &world.fake));
     let form = &pages(&world.job(&id))[0];
-    assert_eq!((&form["before"], &form["after"]), (&json!(false), &json!(true)));
+    assert_eq!(
+        (&form["before"], &form["after"]),
+        (&json!(false), &json!(true))
+    );
 }
 
 #[test]
@@ -819,7 +823,10 @@ fn a_job_stopped_before_it_ever_ran_is_only_moved_back() {
     let outcome = world.act("stop", json!({"id": id}));
     assert_eq!(outcome["message"], "Moved back to Ready.");
     let row = world.row(&id);
-    assert_eq!((&row["state"], &row["again"]), (&json!("ready"), &json!(false)));
+    assert_eq!(
+        (&row["state"], &row["again"]),
+        (&json!("ready"), &json!(false))
+    );
     assert_eq!(row["line"], "Not started");
     world.act("start", json!({"ids": []}));
     world.run();

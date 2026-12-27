@@ -20,12 +20,14 @@ use talaria_core::AppError;
 
 use super::commands::{Reply, Work, space_name};
 use super::ego::Ego;
+use super::read::{Read, Source, posting};
 use super::serve::{Folder, Server};
 use super::snapshot::element;
-use super::read::{Read, Source, posting};
 use super::{bounds, resume_name};
 use crate::codes::{Head, Link, Mail, Mails, Patience};
-use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Login, Posting, Proposed, Ruling, Seen};
+use crate::reach::{
+    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Login, Posting, Proposed, Ruling, Seen,
+};
 
 const PASSWORD: &str = "Invented-pw@9x";
 
@@ -1705,10 +1707,21 @@ fn a_job_board_is_read_without_what_surrounds_the_job() {
         ego.round(config, folder.path(), &Halt::default()).unwrap()
     };
     let board = read("board.html");
-    for kept in ["at least 1 year", "2023, 2024 and 2025 batches", "Backend Engineer"] {
+    for kept in [
+        "at least 1 year",
+        "2023, 2024 and 2025 batches",
+        "Backend Engineer",
+    ] {
         assert!(board.clean.contains(kept), "{kept}: {}", board.clean);
     }
-    for gone in ["Premium", "Similar jobs", "Quillon", "Deutsch", "My network", "Accessibility"] {
+    for gone in [
+        "Premium",
+        "Similar jobs",
+        "Quillon",
+        "Deutsch",
+        "My network",
+        "Accessibility",
+    ] {
         assert!(!board.clean.contains(gone), "{gone}: {}", board.clean);
     }
     assert!(board.data.is_null(), "{}", board.data);
@@ -1733,7 +1746,10 @@ fn each_page_from_a_job_board_to_the_send_is_pictured_and_told() {
     ]);
     let next = hand.named("Next");
     hand.must(&["next", &next], ANSWERED);
-    let (notice, years) = (hand.after("Notice period"), hand.after("Years of professional"));
+    let (notice, years) = (
+        hand.after("Notice period"),
+        hand.after("Years of professional"),
+    );
     let privacy = hand.named_checkbox();
     let actions = json!([
         {"ref": notice, "act": "select", "value": "1 month"},
