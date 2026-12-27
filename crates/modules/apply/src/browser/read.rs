@@ -15,6 +15,11 @@ use crate::types::{ApplyNeed, ApplyNeedMet, ApplyNoted};
 const ITEM: usize = 400;
 /// The most items of a section.
 const ITEMS: usize = 30;
+/// The most of the page's own words that are kept, and of each thing that names the job.
+const ORIGINAL: usize = 30_000;
+const TITLE: usize = 200;
+const NAME: usize = 100;
+const CODE: usize = 60;
 
 /// A posting's page as the browser gave it.
 #[derive(Debug, Default)]
@@ -217,7 +222,11 @@ fn on_page(sentence: Option<String>, page: &str) -> Option<String> {
 }
 
 fn cut(text: &str) -> String {
-    text.trim().chars().take(ITEM).collect()
+    short(text, ITEM)
+}
+
+fn short(text: &str, most: usize) -> String {
+    text.trim().chars().take(most).collect()
 }
 
 fn items(list: Vec<String>) -> Vec<String> {
@@ -344,7 +353,7 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
             why: cut(&n.why),
         })
     });
-    let original = source.original();
+    let original = short(&source.original(), ORIGINAL);
     let mut reading = Reading {
         site: crate::posting::site(&source.address),
         summary: cut(&read.summary),
@@ -370,19 +379,25 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
         }
     };
     Posting {
-        title: or(read.title, &source.title),
-        company: or(
-            read.company,
-            data["hiringOrganization"]["name"].as_str().unwrap_or(""),
+        title: short(&or(read.title, &source.title), TITLE),
+        company: short(
+            &or(
+                read.company,
+                data["hiringOrganization"]["name"].as_str().unwrap_or(""),
+            ),
+            NAME,
         ),
-        place: read.place,
-        country: read.country,
+        place: short(&read.place, NAME),
+        country: short(&read.country, CODE),
         remote: read.remote,
         years,
         graduation,
         closed: read.closed,
         closed_quote,
-        number: read.number.filter(|n| !n.trim().is_empty()),
+        number: read
+            .number
+            .filter(|n| !n.trim().is_empty())
+            .map(|n| short(&n, CODE)),
         description: original,
         page: source.all().trim().to_owned(),
         address: source.address.clone(),
@@ -481,5 +496,35 @@ mod tests {
     fn who_one_is_and_pay_are_not_sent_to_judge_the_fit() {
         let profile = "Full name: Sam Example\nEmail: sam@example.com\nExpected pay: 12 LPA\nDegree: B.Tech\nYears of experience: 2";
         assert_eq!(able(profile), "Degree: B.Tech\nYears of experience: 2");
+    }
+
+    #[test]
+    fn one_posting_stores_only_so_much() {
+        let long = "word ".repeat(20_000);
+        let read = Read {
+            title: long.clone(),
+            company: long.clone(),
+            place: long.clone(),
+            country: long.clone(),
+            number: Some(long.clone()),
+            summary: long.clone(),
+            company_about: long.clone(),
+            duties: vec![long.clone(); 100],
+            differences: vec![long.clone(); 100],
+            ..Read::default()
+        };
+        let source = Source {
+            page: long.clone(),
+            data: json!({"@type": "JobPosting", "description": long, "datePosted": long}),
+            ..Source::default()
+        };
+        let posting = posting(read, &source);
+        let reading = posting.reading.clone().unwrap_or_default();
+        assert!(posting.title.len() <= 200 && posting.company.len() <= 100);
+        assert!(posting.place.len() <= 100 && posting.country.len() <= 60);
+        assert!(posting.number.unwrap_or_default().len() <= 60);
+        assert!(posting.description.len() <= 30_000 && reading.original.len() <= 30_000);
+        let stored = serde_json::to_string(&reading).unwrap_or_default();
+        assert!(stored.len() < 80_000, "{}", stored.len());
     }
 }

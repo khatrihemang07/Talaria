@@ -841,6 +841,7 @@ impl Desk for SessionDesk {
                 return Ok(Gate::Go);
             }
             let number = record.newest + 1;
+            let title: String = page.title.chars().take(LINE).collect();
             if let Some((left, after)) = memory.live.turn_to(number) {
                 store::keep_picture_after(db, job.id, left, &after)?;
             }
@@ -849,7 +850,7 @@ impl Desk for SessionDesk {
             }
             let event = Event::Arrived {
                 number,
-                title: page.title,
+                title,
                 address: page.address.clone(),
             };
             store::add(db, job.id, now, &event)?;
