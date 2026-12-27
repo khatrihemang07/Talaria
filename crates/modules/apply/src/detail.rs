@@ -1,5 +1,7 @@
 //! One job in full, and the one that runs: their attempts, page by page, from their events.
 
+use std::collections::HashSet;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
@@ -22,6 +24,10 @@ use crate::views;
 fn doing(run: &Run, at: i64, began: i64, event: &Event) -> Option<ApplyDoing> {
     let (kind, text, given) = match event {
         Event::Doing { kind, text, given } => (*kind, text.clone(), given.clone()),
+        // A last click is told of once, by the click itself.
+        Event::Step { text, .. } if text == store::MOVED || text == "Made the last click." => {
+            return None;
+        }
         Event::Step { text, trouble } => {
             let kind = if *trouble {
                 ApplyDoingKind::Trouble
@@ -81,6 +87,20 @@ impl Attempt {
     }
 }
 
+/// A page of which only its arrival is known.
+fn unread(number: u32, title: String, address: String) -> Page {
+    Page {
+        number,
+        title,
+        address,
+        text: String::new(),
+        picture: false,
+        fields: 0,
+        buttons: Vec::new(),
+        sign_in: false,
+    }
+}
+
 /// What a job's events tell, in the shape the job's page shows.
 #[derive(Default)]
 struct Story {
@@ -95,6 +115,25 @@ impl Story {
             at: run.local(at),
             text: text.into(),
         });
+    }
+
+    /// A page of the latest attempt: a new one, or what was written down on one got to.
+    fn page(&mut self, at: i64, page: Page) {
+        let Some(last) = self.attempts.last_mut() else {
+            return;
+        };
+        match last.pages.iter_mut().find(|p| p.page.number == page.number) {
+            Some(shown) => shown.page = page,
+            None => {
+                let early = std::mem::take(&mut last.early);
+                last.pages.push(Shown {
+                    page,
+                    at,
+                    doing: early,
+                    answers: Vec::new(),
+                });
+            }
+        }
     }
 
     /// Puts an answer on the page that asked for it.
@@ -150,17 +189,12 @@ impl Story {
                 }
             }
             match event {
-                Event::Page(page) => {
-                    if let Some(last) = story.attempts.last_mut() {
-                        let early = std::mem::take(&mut last.early);
-                        last.pages.push(Shown {
-                            page,
-                            at,
-                            doing: early,
-                            answers: Vec::new(),
-                        });
-                    }
-                }
+                Event::Arrived {
+                    number,
+                    title,
+                    address,
+                } => story.page(at, unread(number, title, address)),
+                Event::Page(page) => story.page(at, page),
                 Event::Answer(a) => {
                     let meaning = profile::key(&a.question, &job.company);
                     if a.basis == crate::types::ApplyBasis::You
@@ -220,7 +254,7 @@ fn attempts(
     run: &Run,
     job: &Job,
     lines: &Lines,
-    after: &std::collections::HashSet<u32>,
+    pictured: (&HashSet<u32>, &HashSet<u32>),
     attempts: Vec<Attempt>,
 ) -> Vec<ApplyAttempt> {
     let count = attempts.len();
@@ -238,7 +272,7 @@ fn attempts(
                         None,
                         line::of(job, lines),
                         false,
-                        since(run.now()),
+                        list::running_for(job, lines),
                     ),
                     None if latest => (
                         job.state,
@@ -260,16 +294,7 @@ fn attempts(
             // An attempt that never got to a page still says what it did.
             if one.pages.is_empty() && !one.early.is_empty() {
                 one.pages.push(Shown {
-                    page: Page {
-                        number: 0,
-                        title: "The posting".into(),
-                        address: job.link.clone(),
-                        text: String::new(),
-                        picture: false,
-                        fields: 0,
-                        buttons: Vec::new(),
-                        sign_in: false,
-                    },
+                    page: unread(0, "The posting".into(), job.link.clone()),
                     at: one.at,
                     doing: std::mem::take(&mut one.early),
                     answers: Vec::new(),
@@ -292,8 +317,8 @@ fn attempts(
                         title: p.page.title,
                         site: posting::site(&p.page.address),
                         at: run.local(p.at),
-                        before: p.page.picture,
-                        after: after.contains(&p.page.number),
+                        before: pictured.0.contains(&p.page.number),
+                        after: pictured.1.contains(&p.page.number),
                         doing: p.doing,
                         answers: p.answers.into_iter().map(|(_, a)| a).collect(),
                     })
@@ -308,12 +333,12 @@ fn attempts(
 /// Each site the pages were on, once, in the order first seen.
 fn route(record: &Record) -> Vec<ApplyHop> {
     let mut hops: Vec<ApplyHop> = Vec::new();
-    for (_, page) in &record.pages {
-        let site = posting::site(&page.address);
+    for address in &record.visited {
+        let site = posting::site(address);
         if !site.is_empty() && !hops.iter().any(|h| h.site == site) {
             hops.push(ApplyHop {
                 site,
-                address: page.address.clone(),
+                address: address.clone(),
             });
         }
     }
@@ -424,6 +449,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let resume_why = resume_why(&job, going.as_ref());
         let description = store::description(db, job.id)?;
         let story = Story::of(run, &job, store::events(db, job.id)?);
+        let before = store::pages_before(db, job.id)?;
         let after = store::pages_after(db, job.id)?;
         Ok(ApplyJob {
             row: list::row(run, &job, &lines),
@@ -468,7 +494,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             open,
             rivals,
             page_open: job.page_open,
-            attempts: attempts(run, &job, &lines, &after, story.attempts),
+            attempts: attempts(run, &job, &lines, (&before, &after), story.attempts),
             messages: story.messages,
         })
     })
@@ -500,7 +526,7 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
         let Some(job) = running else {
             return Ok(live);
         };
-        live.seconds = list::running_for(run, job);
+        live.seconds = list::running_for(job, &lines);
         live.words.clone_from(&memory.live.words);
         live.picture = memory.live.picture().0;
         live.clicked = job.sum.click.is_some();
@@ -512,11 +538,20 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
         let began = job.sum.attempt_at.unwrap_or(job.at);
         for (_, at, event) in &events[from..] {
             live.doing.extend(doing(run, *at, began, event));
-            if let Event::Page(page) = event {
+            let at = match event {
+                Event::Page(p) => Some((p.number, &p.title, &p.address)),
+                Event::Arrived {
+                    number,
+                    title,
+                    address,
+                } => Some((*number, title, address)),
+                _ => None,
+            };
+            if let Some((number, title, address)) = at {
                 live.page = Some(ApplyPlace {
-                    number: page.number,
-                    title: page.title.clone(),
-                    site: posting::site(&page.address),
+                    number,
+                    title: title.clone(),
+                    site: posting::site(address),
                 });
             }
         }

@@ -197,7 +197,7 @@ pub(crate) fn company_save(run: &Run, input: &ApplyCompanyInput) -> Result<Chang
 /// then it may have been sent, and it waits for the user's word like any such job.
 pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
     let number = views::number(id)?;
-    let now = run.now();
+    let now = run.moment(number);
     let stopped = run.with(|db, memory| {
         let Some(mut job) = store::job(db, number)?.filter(|j| !j.removed) else {
             return Ok(None);

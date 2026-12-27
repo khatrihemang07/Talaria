@@ -13,7 +13,7 @@ pub(crate) use hub::Hub;
 pub(crate) use record::{Record, asking_from};
 pub(crate) use runner::NoAi;
 pub use runner::{
-    AiAccess, AiAnswer, AiBounds, AiFate, AiPurpose, AiReport, AiRequest, AiRunner, AiStop,
+    AiAccess, AiAnswer, AiBounds, AiFate, AiListener, AiPurpose, AiReport, AiRequest, AiRunner, AiStop,
     AiTrigger, AiUsage,
 };
 pub(crate) use store::usable;

@@ -2,6 +2,8 @@
 //! connection; `talaria-ai` does.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,6 +64,31 @@ pub enum AiFate {
     Dropped,
 }
 
+/// Hears the text of a tool's answer as it arrives: its words, not its thinking or what it runs.
+/// A tool that does not stream calls it never, or at the end. It is called on a thread of its
+/// own, so a slow or faulty one does not harm the run.
+#[derive(Clone)]
+pub struct AiListener(Arc<dyn Fn(&str) + Send + Sync>);
+
+impl AiListener {
+    /// A listener that hears with `hear`.
+    pub fn new(hear: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(hear))
+    }
+
+    /// Hands it some words. A panic in it stays there.
+    pub fn hear(&self, words: &str) {
+        // Nothing of the run is left half done by a listener that fails.
+        let _ = catch_unwind(AssertUnwindSafe(|| (self.0)(words)));
+    }
+}
+
+impl fmt::Debug for AiListener {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AiListener")
+    }
+}
+
 /// Something to ask AI.
 #[derive(Debug, Clone)]
 pub struct AiRequest {
@@ -94,6 +121,8 @@ pub struct AiRequest {
     pub time_limit: Duration,
     /// What it is held to. Only with [`AiAccess::Full`].
     pub bounds: Option<AiBounds>,
+    /// Who hears its words as they arrive. They are no part of any record.
+    pub listener: Option<AiListener>,
 }
 
 impl AiRequest {
@@ -119,6 +148,7 @@ impl AiRequest {
             folder: None,
             time_limit: Duration::from_mins(10),
             bounds: None,
+            listener: None,
         }
     }
 }

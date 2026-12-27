@@ -1,6 +1,8 @@
 //! The attempt under way, as far as it is only in memory, and the writing down of how each
 //! attempt ended, whatever ended it.
 
+use std::time::Instant;
+
 use rusqlite::Connection;
 
 use crate::line;
@@ -26,17 +28,35 @@ pub(crate) struct Live {
     after: Option<(u32, Vec<u8>)>,
     /// The job whose attempt ended last.
     pub ended: Option<i64>,
+    /// When the attempt began, by the engine's clock and by one that only goes forward.
+    since: Option<(i64, Instant)>,
 }
 
 impl Live {
     /// A new attempt at a job.
-    pub fn begin(&mut self, job: i64, session: u32) {
+    pub fn begin(&mut self, job: i64, session: u32, now: i64) {
         *self = Self {
             open: Some((job, session)),
+            since: Some((now, Instant::now())),
             taken: self.taken,
             ended: self.ended,
             ..Self::default()
         };
+    }
+
+    /// The job under way and how long its attempt has taken. A clock that is set, or stands
+    /// still as the Sandbox's does, changes nothing about it.
+    pub fn elapsed(&self) -> Option<(i64, i64)> {
+        let (job, _) = self.open?;
+        let (_, from) = self.since?;
+        Some((job, i64::try_from(from.elapsed().as_secs()).unwrap_or(0)))
+    }
+
+    /// The moment it is for the job under way: when its attempt began, and the time passed.
+    pub fn moment(&self, job: i64) -> Option<i64> {
+        let (id, passed) = self.elapsed()?;
+        let (began, _) = self.since?;
+        (id == job).then_some(began + passed)
     }
 
     /// The latest picture and its number; 0 and none before the first of an attempt.
@@ -50,6 +70,11 @@ impl Live {
     pub fn show(&mut self, picture: &[u8]) {
         self.taken += 1;
         self.picture = Some(picture.to_vec());
+    }
+
+    /// The picture of the whole filled page is kept: what was seen of it is not needed.
+    pub fn filled(&mut self) {
+        self.after = None;
     }
 
     /// The session is on this page now. Gives the picture from after of the one it left.
@@ -115,12 +140,13 @@ pub(crate) fn settle(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite
     if goes_on {
         return Ok(());
     }
+    let now = memory.live.moment(id).unwrap_or(now);
     memory.live.open = None;
     memory.live.ended = Some(id);
     // Nobody is shown the page of an attempt that is over.
     memory.live.picture = None;
     if let Some((page, picture)) = memory.live.after.take() {
-        store::save_picture_after(db, id, page, &picture)?;
+        store::keep_picture_after(db, id, page, &picture)?;
     }
     if let Some(job) = job {
         let hold = memory.hold.as_ref().map(|h| h.reason.as_str());

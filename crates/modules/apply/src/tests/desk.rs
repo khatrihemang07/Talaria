@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::reach::Doing;
+use crate::reach::{Arrival, Doing};
 use crate::types::{ApplyDoingKind, ApplyGave};
 
 impl World {
@@ -81,8 +81,10 @@ fn links_added_to_wait_run_only_once_started() {
     assert_eq!(row["state"], "ready");
     assert_eq!(row["stage"], "ready");
     assert_eq!(row["line"], "Not started");
-    assert_eq!(row["number"], "one");
+    // A word at the end of a path is no job number.
+    assert_eq!((&row["number"], &row["tail"]), (&json!(""), &json!("one")));
     let list = world.query("list", json!({}));
+    assert_eq!(list["today"], "2026-12-26");
     assert_eq!(list["stages"]["ready"], 2);
     assert_eq!(list["held"], Value::Null);
     assert!(world.ran().is_empty());
@@ -537,4 +539,100 @@ fn what_the_user_tells_a_job_is_among_its_messages() {
     let messages = world.job(&id)["messages"].clone();
     assert_eq!(messages[0]["you"], true);
     assert_eq!(messages[0]["text"], "The apply button is at the bottom.");
+}
+
+#[test]
+fn time_passes_in_an_attempt_although_the_clock_stands_or_is_set_back() {
+    let world = World::ready();
+    let now = world.fake.now.clone();
+    let there = Arc::new(AtomicBool::new(false));
+    let (reached, go) = (there.clone(), Arc::new(AtomicBool::new(false)));
+    let held = go.clone();
+    world.attempt(move |_, desk, halt| {
+        now.fetch_add(-7200, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(1100));
+        desk.step("Looked at the form", false);
+        reached.store(true, Ordering::SeqCst);
+        while !held.load(Ordering::SeqCst) && !halt.halted() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    let live = world.query("live", Value::Null);
+    assert!(live["seconds"].as_u64().unwrap() >= 1, "{live}");
+    assert!(live["doing"][0]["seconds"].as_u64().unwrap() >= 1, "{live}");
+    go.store(true, Ordering::SeqCst);
+    let job = world.over(&id);
+    let seconds = job["attempts"][0]["seconds"].as_u64().unwrap();
+    assert!((1..60).contains(&seconds), "{job}");
+}
+
+fn arrival(picture: u8) -> Arrival {
+    Arrival {
+        address: "https://jobs.globex.example/apply".into(),
+        title: "Form".into(),
+        picture: vec![picture],
+        ..Arrival::default()
+    }
+}
+
+fn picture_of(world: &World, id: &str, after: bool) -> Value {
+    world.query("picture", json!({"id": id, "page": 1, "after": after}))["data"].clone()
+}
+
+#[test]
+fn a_page_is_pictured_on_arrival_and_after_it_was_filled() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        assert_eq!(desk.arrived(arrival(1)).unwrap(), Gate::Go);
+        // Looked at again, it is the same page.
+        desk.arrived(arrival(2)).unwrap();
+        desk.doing(doing(ApplyDoingKind::Filled, "Filled Full name", vec![], 7));
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    let job = world.over(&id);
+    let pages = pages(&job);
+    assert_eq!(pages.len(), 2, "{job}");
+    let form = &pages[0];
+    assert_eq!((&form["before"], &form["after"]), (&json!(true), &json!(true)));
+    assert_eq!(form["doing"][0]["text"], "Filled Full name");
+    assert_eq!(picture_of(&world, &id, false), STANDARD.encode([1_u8]));
+    assert_eq!(picture_of(&world, &id, true), STANDARD.encode([1_u8, 2, 3]));
+}
+
+#[test]
+fn what_said_nothing_is_left_out_of_an_old_record() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        page(desk, "The form");
+        desk.step("Moved on.", false);
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    assert!(!world.over(&id).to_string().contains("Moved on."));
+}
+
+#[test]
+fn the_pictures_of_version_1_are_from_after_filling() {
+    let mut world = World::ready();
+    let id = world.add("globex", "one");
+    world.run();
+    world.over(&id);
+    world.engine = None;
+    let path = world.dir.path().join("modules/apply/apply.db");
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(
+        "DELETE FROM picture_after; PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    drop(db);
+    world.engine = Some(open(world.dir.path(), &world.fake));
+    let form = &pages(&world.job(&id))[0];
+    assert_eq!((&form["before"], &form["after"]), (&json!(false), &json!(true)));
 }

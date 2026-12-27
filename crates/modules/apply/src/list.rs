@@ -35,21 +35,24 @@ pub(crate) fn lines(
         .as_ref()
         .map(|(id, _)| *id)
         .zip(memory.live.words.clone());
-    Ok(Lines::of(jobs, paused, words))
+    Ok(Lines {
+        elapsed: memory.live.elapsed(),
+        ..Lines::of(jobs, paused, words)
+    })
 }
 
 /// How long the running attempt has taken.
-pub(crate) fn running_for(run: &Run, job: &Job) -> u32 {
-    job.sum
-        .attempt_at
-        .filter(|_| job.state == ApplyState::Running)
-        .map_or(0, |at| {
-            u32::try_from((run.now() - at).max(0)).unwrap_or(u32::MAX)
+pub(crate) fn running_for(job: &Job, lines: &Lines) -> u32 {
+    lines
+        .elapsed
+        .filter(|(id, _)| *id == job.id && job.state == ApplyState::Running)
+        .map_or(0, |(_, passed)| {
+            u32::try_from(passed).unwrap_or(u32::MAX)
         })
 }
 
 pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
-    let seconds = job.sum.seconds.saturating_add(running_for(run, job));
+    let seconds = job.sum.seconds.saturating_add(running_for(job, lines));
     ApplyRow {
         id: job.key(),
         title: job.title.clone(),
@@ -65,7 +68,10 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
         number: job
             .number
             .clone()
-            .unwrap_or_else(|| posting::tail(&job.link)),
+            .or_else(|| Some(posting::tail(&job.link)))
+            .filter(|n| n.chars().any(|c| c.is_ascii_digit()))
+            .unwrap_or_default(),
+        tail: posting::tail(&job.link),
         added: run.local(job.added),
         at: run.local(job.at),
         applied: job.applied.map(|at| run.local(at)),
@@ -237,7 +243,15 @@ fn matches(input: &ApplyListInput, row: &ApplyRow, skip: Option<ApplyColumn>) ->
         return false;
     }
     if let Some(search) = &input.search {
-        let held = [&row.title, &row.company, &row.place, &row.site, &row.number]
+        let fields = [
+            &row.title,
+            &row.company,
+            &row.place,
+            &row.site,
+            &row.number,
+            &row.tail,
+        ];
+        let held = fields
             .map(|s| s.to_lowercase())
             .join(" ");
         if !search
@@ -310,7 +324,7 @@ fn key(column: ApplyColumn, item: &Item) -> Option<Key> {
     let moment = |at: i64| Some(Key::Number(at as f64));
     match column {
         C::Job if row.company.is_empty() && row.title.is_empty() => {
-            text(&format!("{} {}", row.site, row.number))
+            text(&format!("{} {}", row.site, row.tail))
         }
         C::Job => text(&format!("{} {}", row.company, row.title)),
         C::State => text(&format!("{}{}", rank(row.stage), value(C::State, row))),
@@ -474,7 +488,7 @@ pub(crate) fn list(run: &Run, input: &ApplyListInput) -> Result<ApplyList, AppEr
                 title: job.title.clone(),
                 company: job.company.clone(),
                 site: posting::site(&job.link),
-                seconds: running_for(run, job),
+                seconds: running_for(job, &lines),
                 line: line::of(job, &lines),
             });
         let mut items = items(run, &jobs, &lines);
@@ -495,6 +509,7 @@ pub(crate) fn list(run: &Run, input: &ApplyListInput) -> Result<ApplyList, AppEr
         items.retain(|i| !input.folded.contains(&i.row.group));
         let next = (items.len() > start + PAGE).then(|| (start + PAGE).to_string());
         Ok(ApplyList {
+            today: date(today),
             stages,
             week,
             now,

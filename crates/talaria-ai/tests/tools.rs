@@ -4,12 +4,14 @@
 mod common;
 
 use std::fs;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
 use talaria_core::{
-    AiAccess, AiBounds, AiFound, AiReport, AiRunner, AiStop, AiTarget, AiTool, ErrorCode,
+    AiAccess, AiBounds, AiFound, AiListener, AiReport, AiRunner, AiStop, AiTarget, AiTool,
+    ErrorCode,
 };
 
 const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model","claude_code_version":"9.1.2"}
@@ -847,4 +849,40 @@ fn only_claude_is_given_a_request_with_bounds() {
         assert_eq!(bench.read("args"), "", "{name} must not run");
     }
     refused(common::endpoint("https://ai.example.com/v1"), &Bench::new());
+}
+
+const TALKING: &str = r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Hidden thought."},{"type":"text","text":"Uploading the resume now."},{"type":"tool_use","name":"Bash","input":{"command":"echo secret"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"secret"}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Filled, moving on."}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"Done."}"#;
+
+fn listening(hear: impl Fn(&str) + Send + Sync + 'static) -> Result<talaria_core::AiAnswer, talaria_core::AppError> {
+    let bench = Bench::new();
+    bench.tool("claude", TALKING, "");
+    let mut request = bench.request();
+    request.listener = Some(AiListener::new(hear));
+    bench
+        .runner()
+        .run("c1", &target(AiTool::Claude), &request, &AiStop::default())
+}
+
+#[test]
+fn a_listener_hears_the_text_as_it_arrives_and_nothing_else() {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let kept = heard.clone();
+    listening(move |text| kept.lock().unwrap().push(text.to_owned())).unwrap();
+    assert_eq!(
+        *heard.lock().unwrap(),
+        ["Uploading the resume now.", "Filled, moving on."]
+    );
+}
+
+#[test]
+fn a_listener_that_panics_or_is_slow_does_not_harm_the_run() {
+    let answer = listening(|_| panic!("a listener's own fault")).unwrap();
+    assert_eq!(answer.text, "Done.");
+    let started = Instant::now();
+    let answer = listening(|_| std::thread::sleep(Duration::from_secs(30))).unwrap();
+    assert_eq!(answer.text, "Done.");
+    assert!(started.elapsed() < Duration::from_secs(8));
 }

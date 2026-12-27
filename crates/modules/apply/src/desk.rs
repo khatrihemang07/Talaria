@@ -7,10 +7,11 @@ use rusqlite::Connection;
 use talaria_core::AppError;
 
 use crate::claims;
+use crate::codeline;
 use crate::guard::{self, Click};
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
-use crate::reach::{Brief, Claim, Desk, Doing, Gate, Login, Proposed, Ruling, Seen};
+use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Login, Proposed, Ruling, Seen};
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
 use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
@@ -461,7 +462,7 @@ fn secrets(record: &Record, passwords: &[String]) -> Vec<String> {
 }
 
 /// A box for something that is never shown: a password or a code that proves who the user is.
-fn secret_box(question: &str) -> bool {
+pub(crate) fn secret_box(question: &str) -> bool {
     let question = squash(question);
     [
         "password",
@@ -610,6 +611,7 @@ struct Ending<'a> {
     job: &'a mut Job,
     record: Record,
     now: i64,
+    local: &'a dyn Fn(i64) -> String,
 }
 
 impl Ending<'_> {
@@ -741,9 +743,14 @@ impl Ending<'_> {
             }
             S::Code => {
                 let ruling = self.stop(kind)?;
-                if let Some(line) = &session.no_code {
-                    self.job.why.clone_from(line);
-                    store::save(self.db, self.job)?;
+                // What to do about Mail comes before who the code went to.
+                let line = session.no_code.clone().or_else(|| {
+                    let (at, page) = self.record.pages.last()?;
+                    let local = (self.local)(*at);
+                    codeline::line(&page.text, local.get(11..16).unwrap_or_default())
+                });
+                if let Some(line) = line {
+                    self.saying(kind, line)?;
                 }
                 Ok(ruling)
             }
@@ -780,28 +787,84 @@ impl Ending<'_> {
 }
 
 impl Desk for SessionDesk {
+    fn arrived(&self, page: Arrival) -> Result<Gate, AppError> {
+        let now = self.run.moment(self.job);
+        let gate = self.on(|db, memory, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            // The same page, looked at again, keeps its first picture.
+            let last = record.pages[record.attempt_pages..].last().map(|(_, p)| p);
+            let again = !page.moved
+                && (record.arrived.as_ref().is_some_and(|(_, a)| *a == page.address)
+                    || record.arrived.is_none()
+                        && last.is_some_and(|p| {
+                            p.address == page.address && p.title == page.title
+                        }));
+            if !page.picture.is_empty() {
+                memory.live.show(&page.picture);
+            }
+            if again {
+                return Ok(Gate::Go);
+            }
+            let number = record.newest + 1;
+            if let Some((left, after)) = memory.live.turn_to(number) {
+                store::keep_picture_after(db, job.id, left, &after)?;
+            }
+            if !page.picture.is_empty() {
+                store::save_picture(db, job.id, number, &page.picture)?;
+            }
+            let event = Event::Arrived {
+                number,
+                title: page.title,
+                address: page.address,
+            };
+            store::add(db, job.id, now, &event)?;
+            Ok(Gate::Go)
+        })?;
+        self.run.changed();
+        Ok(gate.unwrap_or_else(|| Gate::Refused(GONE.into())))
+    }
+
     fn seen(&self, page: Seen) -> Result<u32, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let number = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
-            let newest = record.pages.last().map_or(0, |(_, p)| p.number);
-            // The same page again is the one written down, unless a click came between. An
-            // attempt writes its own pages down.
+            // The same page again is the one written down, unless a click came between or the
+            // session got to it anew. An attempt writes its own pages down.
             let here = record.pages[record.attempt_pages..].last().map(|(_, p)| p);
+            let got_to = record
+                .arrived
+                .as_ref()
+                .filter(|(_, address)| *address == page.address)
+                .map(|(number, _)| *number);
             let same = here.filter(|p| {
-                p.text == page.text
+                got_to.is_none()
+                    && p.text == page.text
                     && p.address == page.address
                     && p.sign_in == page.sign_in
                     && !(record.clicked && record.unread_since_click())
                     && (p.picture || page.picture.is_empty())
             });
-            let number = same.map_or_else(|| newest + 1, |p| p.number);
+            let number = got_to
+                .or_else(|| same.map(|p| p.number))
+                .unwrap_or(record.newest + 1);
             if let Some((left, after)) = memory.live.turn_to(number) {
-                store::save_picture_after(db, job.id, left, &after)?;
+                store::keep_picture_after(db, job.id, left, &after)?;
             }
             let picture = !page.picture.is_empty();
             if picture {
-                store::save_picture(db, job.id, number, &page.picture)?;
+                // A page that was pictured before, also under an earlier number, has been
+                // filled since.
+                let filled = record.arrivals.contains(&number)
+                    || same.is_none()
+                        && here.is_some_and(|p| {
+                            p.address == page.address && p.title == page.title
+                        });
+                if filled {
+                    store::save_picture_after(db, job.id, number, &page.picture)?;
+                    memory.live.filled();
+                } else {
+                    store::save_picture(db, job.id, number, &page.picture)?;
+                }
                 memory.live.show(&page.picture);
             }
             if same.is_none() {
@@ -825,7 +888,7 @@ impl Desk for SessionDesk {
     }
 
     fn answer(&self, page: u32, proposed: Vec<Proposed>) -> Result<Vec<String>, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let mut session = self.state();
         let Session {
             reminded, wrong, ..
@@ -878,7 +941,7 @@ impl Desk for SessionDesk {
     }
 
     fn click(&self, page: u32, label: &str, last: bool) -> Result<Gate, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let wrong: Vec<String> = self.state().wrong.iter().map(|(_, n)| n.clone()).collect();
         let gate = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
@@ -920,7 +983,7 @@ impl Desk for SessionDesk {
         let Some(clicked) = self.state().clicked else {
             return Ok(Gate::Refused("No last click was made.".into()));
         };
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let gate = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
             let said = squash(words);
@@ -953,7 +1016,7 @@ impl Desk for SessionDesk {
         if self.state().clicked.is_none() {
             return Ok(());
         }
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         self.on(|db, _, job| {
             let event = Event::NotSent("The button did not click".into());
             store::add(db, job.id, now, &event).map(drop)
@@ -963,7 +1026,7 @@ impl Desk for SessionDesk {
     }
 
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let passwords = self.passwords();
         let mut session = self.state();
         let ruling = self.on(|db, memory, job| {
@@ -982,6 +1045,7 @@ impl Desk for SessionDesk {
                 job,
                 record,
                 now,
+                local: &|at| self.run.local(at),
             };
             match &claim {
                 Claim::Applied(words) => ending.applied(words),
@@ -1004,7 +1068,7 @@ impl Desk for SessionDesk {
     }
 
     fn step(&self, text: &str, trouble: bool) {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let passwords = self.passwords();
         let _ = self.on(|db, _, job| {
             let record = store::record(db, job.id, &job.company)?;
@@ -1015,7 +1079,7 @@ impl Desk for SessionDesk {
     }
 
     fn doing(&self, what: Doing) {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         let passwords = self.passwords();
         // A picture of a page that shows a password is not held on to.
         let holds = |text: &str| {
@@ -1029,8 +1093,14 @@ impl Desk for SessionDesk {
                 .iter()
                 .any(|g| holds(&g.question) || holds(&g.value));
         let _ = self.on(|db, memory, job| {
-            let record = store::record(db, job.id, &job.company)?;
-            let text = scrubbed(&what.text, &secrets(&record, &passwords));
+            if let Some(picture) = what.picture.as_ref().filter(|p| !shows && !p.is_empty()) {
+                memory.live.acted(picture.clone());
+            }
+            // Answers stay: what was put in is what this is about.
+            let text = scrubbed(&what.text, &passwords);
+            if text.is_empty() {
+                return Ok(());
+            }
             let given = what
                 .given
                 .iter()
@@ -1040,9 +1110,6 @@ impl Desk for SessionDesk {
                     value: scrubbed(&g.value, &passwords),
                 })
                 .collect();
-            if let Some(picture) = what.picture.as_ref().filter(|p| !shows && !p.is_empty()) {
-                memory.live.acted(picture.clone());
-            }
             if what.kind == ApplyDoingKind::Words {
                 memory.live.words = Some(text.clone());
             }
@@ -1057,7 +1124,7 @@ impl Desk for SessionDesk {
     }
 
     fn spent(&self, usd: f64) {
-        let now = self.run.now();
+        let now = self.run.moment(self.job);
         // Also once the attempt is over: the cost is known only when the session ends.
         let _ = self.run.with(|db, _| {
             let job = store::job(db, self.job)?;

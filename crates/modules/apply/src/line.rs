@@ -23,6 +23,8 @@ pub(crate) struct Lines {
     pub rivals: HashMap<String, usize>,
     /// The running job and the agent's latest sentence.
     pub words: Option<(i64, String)>,
+    /// The running job and how long its attempt has taken.
+    pub elapsed: Option<(i64, i64)>,
 }
 
 /// The order in which the queued are run: one whose turn failed lets the others go first.
@@ -57,6 +59,7 @@ impl Lines {
             paused,
             rivals,
             words,
+            elapsed: None,
         }
     }
 }

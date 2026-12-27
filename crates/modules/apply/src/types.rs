@@ -233,6 +233,8 @@ pub(crate) struct ApplyListInput {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApplyList {
+    /// The engine's local date, `2026-12-26`: what the interface calls today.
+    pub today: String,
     /// Counts over everything, not filtered.
     pub stages: ApplyStages,
     pub week: ApplyWeek,
@@ -330,8 +332,10 @@ pub(crate) struct ApplyRow {
     /// The specific thing about this job: the question itself, the quoted words, where it got
     /// stuck, its place in line.
     pub line: String,
-    /// What names it before the posting is read: its number, or the end of its path.
+    /// The posting's own number or code; empty when there is none with a digit in it.
     pub number: String,
+    /// The end of the link's path: tells rows apart before their posting is read.
+    pub tail: String,
     pub added: String,
     /// When it last changed.
     pub at: String,

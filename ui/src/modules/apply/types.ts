@@ -196,6 +196,7 @@ export type ApplyLine = {
 export type ApplyLineKind = "new" | "here" | "twice" | "not_a_link";
 
 export type ApplyList = {
+	today: string,
 	stages: ApplyStages,
 	week: ApplyWeek,
 	now: ApplyNow | null,
@@ -393,6 +394,7 @@ export type ApplyRow = {
 	group: string,
 	line: string,
 	number: string,
+	tail: string,
 	added: string,
 	at: string,
 	applied: string | null,
@@ -499,4 +501,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "dfa42cab6970";
+export const CONTRACT = "a73bbd0d2ad6";

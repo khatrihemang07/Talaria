@@ -119,6 +119,17 @@ pub(crate) struct Doing {
     pub picture: Option<Vec<u8>>,
 }
 
+/// A page the session has just got to, before anything is done on it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Arrival {
+    pub address: String,
+    pub title: String,
+    /// What shows of it, as WebP; none when it was not looked at or shows a secret.
+    pub picture: Vec<u8>,
+    /// A click led here, so it is another page even under the same address and title.
+    pub moved: bool,
+}
+
 /// Whether a click may happen. A refusal says what to do instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Gate {
@@ -156,6 +167,12 @@ pub(crate) struct Login {
 
 /// The rules and the record of one attempt.
 pub(crate) trait Desk: Send + Sync {
+    /// Keeps the picture of a page as it was got to. Refused when the job turns out to be one
+    /// that is not to be filled: the session then ends with what the refusal says.
+    fn arrived(&self, page: Arrival) -> Result<Gate, AppError> {
+        let _ = page;
+        Ok(Gate::Go)
+    }
     /// Writes down a page before anything is done on it, and returns its number.
     fn seen(&self, page: Seen) -> Result<u32, AppError>;
     /// Writes down answers. Returns what is wrong with each one refused, or left for the user.
@@ -174,8 +191,8 @@ pub(crate) trait Desk: Send + Sync {
     fn looked(&self);
     /// Something worth reading later. Never a password, a code or page text.
     fn step(&self, text: &str, trouble: bool);
-    /// What the session does or says, for whoever watches and for the record. Scrubbed as
-    /// [`Desk::step`] is.
+    /// What the session does or says, for whoever watches and for the record, with every saved
+    /// password left out. One without words only brings a picture.
     fn doing(&self, what: Doing) {
         let _ = what;
     }

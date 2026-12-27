@@ -11,7 +11,7 @@ use talaria_core::AppError;
 
 use super::commands::Work;
 use super::ego::Ego;
-use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Proposed, Ruling, Seen};
+use crate::reach::{Brief, Claim, Desk, Doing, Gate, Halt, Login, Proposed, Ruling, Seen};
 
 #[derive(Default)]
 struct Noted(Mutex<(Vec<String>, Vec<Seen>)>, Mutex<Option<Login>>);
@@ -52,7 +52,19 @@ impl Desk for Noted {
         Ok(Ruling::Over)
     }
     fn looked(&self) {}
-    fn step(&self, _: &str, _: bool) {}
+    fn step(&self, text: &str, _: bool) {
+        self.say(format!("step {text}"));
+    }
+    fn doing(&self, what: Doing) {
+        if !what.text.is_empty() {
+            let given: Vec<String> = what
+                .given
+                .iter()
+                .map(|g| format!("{}={}", g.question, g.value))
+                .collect();
+            self.say(format!("did {} [{}]", what.text, given.join(", ")));
+        }
+    }
     fn login(&self, _: &str) -> Option<Login> {
         self.say("login");
         self.1.lock().unwrap().clone()
@@ -434,4 +446,48 @@ fn a_google_sign_in_with_no_button_on_the_page_says_so_and_keeps_no_account_back
     let said = stand.desk.said();
     assert!(said.contains(&"new_login".into()), "{said:?}");
     assert!(!said.contains(&"google button".into()), "{said:?}");
+}
+
+fn done(stand: &Stand) -> Vec<String> {
+    let said = stand.desk.said();
+    let did = said.iter().filter_map(|s| s.strip_prefix("did "));
+    did.map(str::to_owned).collect()
+}
+
+const BOXES: &str = "root\n  textbox \"First name *\" [ref=1]\n  textbox \"Email\" [ref=2]\n  combobox \"Country\" [ref=3]\n  checkbox \"I agree\" [ref=4]\n  textbox \"Verification code\" [ref=5]\n  button \"Continue\" [ref=6]";
+
+#[test]
+fn what_is_done_is_told_from_the_labels_and_every_click() {
+    let look = page("https://a.example/", BOXES);
+    let mut stand = Stand::new(look.clone(), look);
+    stand.say(&["page"], "");
+    let (ok, text) = stand.say(
+        &["do"],
+        r#"[{"ref": 1, "act": "fill", "value": "Sam"}, {"ref": 2, "act": "fill", "value": "sam@example.com"}, {"ref": 3, "act": "select", "value": "India"}, {"ref": 4, "act": "check"}, {"ref": 5, "act": "fill", "value": "4471"}]"#,
+    );
+    assert!(ok, "{text}");
+    assert!(stand.say(&["next", "6"], "[]").0);
+    assert_eq!(
+        done(&stand),
+        [
+            "Filled First name, Email and Verification code [First name=Sam, Email=sam@example.com]",
+            "Chose India for Country [Country=India]",
+            "Ticked I agree []",
+            "Pressed Continue []",
+        ]
+    );
+    let said = stand.desk.said();
+    assert!(!said.iter().any(|s| s.contains("Moved on")), "{said:?}");
+}
+
+#[test]
+fn nothing_typed_on_a_sign_in_page_is_told() {
+    let look = asking(
+        "https://a.example/",
+        "root\n  textbox \"Email\" [ref=1]\n  textbox \"Password\" [ref=2]\n  button \"Sign in\" [ref=3]",
+    );
+    let mut stand = Stand::new(look.clone(), look);
+    stand.say(&["page"], "");
+    stand.say(&["do"], r#"[{"ref": 1, "act": "fill", "value": "sam@example.com"}]"#);
+    assert_eq!(done(&stand), ["Filled Email []"]);
 }

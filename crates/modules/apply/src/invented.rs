@@ -1107,6 +1107,11 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             stops += i64::from(sample.stop.is_some());
             let mut job = sample_job(&sample, now, stops);
             let (stop, unread, at) = (sample.stop, sample.company.is_empty(), job.at);
+            if stop == Some(ApplyStop::Code) {
+                let time = run.local(at - 30);
+                let time = time.get(11..16).unwrap_or_default();
+                job.why = format!("Code sent to s…@example.com at {time}");
+            }
             store::insert(db, &mut job)?;
             let rule = job.rule.clone().unwrap_or_default();
             if !unread {

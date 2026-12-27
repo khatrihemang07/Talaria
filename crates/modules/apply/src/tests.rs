@@ -1532,9 +1532,10 @@ fn a_job_stopped_for_a_code_says_what_to_do_when_mail_could_not_be_asked() {
     let asked = world.add("initech", "two");
     world.run();
     assert_eq!(world.over(&without)["row"]["line"], line);
+    // With nothing to do about Mail, the page's own words.
     assert_eq!(
         world.over(&asked)["row"]["line"],
-        "Asks for a code from your mail"
+        "“Enter the code we sent you”"
     );
 }
 
