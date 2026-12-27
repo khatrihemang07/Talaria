@@ -26,8 +26,8 @@ use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
-    ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits,
-    ApplyMissing, ApplyState, ApplyStop,
+    ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing,
+    ApplyState, ApplyStop,
 };
 
 const HOUR: i64 = 3600;
@@ -213,6 +213,8 @@ impl Invented {
     }
 
     /// The slow job, played out over about 45 seconds with a picture after each thing it does.
+    // A script: one thing after another, read from the top.
+    #[allow(clippy::too_many_lines)]
     fn play(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<(), AppError> {
         use ApplyDoingKind as K;
         let shot = |kind, filled| Some(drawing::page(kind, filled, false));

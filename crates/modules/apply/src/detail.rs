@@ -15,9 +15,9 @@ use crate::resumes::Made;
 use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
 use crate::types::{
-    ApplyAnswer, ApplyAttempt, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop, ApplyJob,
-    ApplyBusy, ApplyLive, ApplyLivePicture,ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage, ApplyPicture,
-    ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
+    ApplyAnswer, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop,
+    ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage,
+    ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
 };
 use crate::views;
 

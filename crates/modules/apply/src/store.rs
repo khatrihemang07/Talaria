@@ -208,7 +208,10 @@ fn no_way_after_all(db: &Connection) -> rusqlite::Result<()> {
         let said = job.why.starts_with('“')
             || guard::says_closed(&job.why)
             || guard::says_closed(&description(db, id)?)
-            || record.pages.iter().any(|(_, p)| guard::says_closed(&p.text));
+            || record
+                .pages
+                .iter()
+                .any(|(_, p)| guard::says_closed(&p.text));
         // With no page of a session's, it was the reading of the posting that found it closed.
         if !said && !record.pages.is_empty() {
             job.stop = Some(ApplyStop::NoWay);

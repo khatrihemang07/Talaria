@@ -1399,8 +1399,10 @@ fn an_added_invented_link_ends_as_its_words_say() {
     assert_eq!(list["missing"], json!([]));
     let none = world.query("list", json!({"search": "wexmoor"}))["rows"][0].clone();
     assert_eq!(none["stop"], "no_way", "{none}");
-    let links = ["backend", "question", "captcha", "closed", "senior", "noway"]
-        .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
+    let links = [
+        "backend", "question", "captcha", "closed", "senior", "noway",
+    ]
+    .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
     world.act(
         "add",
         json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null, "start": true}),
@@ -1473,7 +1475,13 @@ fn the_invented_run_gives_a_running_cost_and_what_is_waited_for() {
     let apply = Apply::new(Setup::invented(clock).pace(Duration::from_millis(60)));
     let engine = Engine::new(dir.path(), vec![Box::new(apply)], device).unwrap();
     let params = json!({"id": "apply", "enabled": true});
-    api::dispatch(&engine, &Caller::here(&engine), "module_set_enabled", params).unwrap();
+    api::dispatch(
+        &engine,
+        &Caller::here(&engine),
+        "module_set_enabled",
+        params,
+    )
+    .unwrap();
     let world = World {
         dir,
         fake: World::empty().fake,
@@ -1500,7 +1508,10 @@ fn the_invented_run_gives_a_running_cost_and_what_is_waited_for() {
         }
         (!live["ended"].is_null()).then_some(())
     });
-    assert!(waited.contains("page") && waited.contains("thinking"), "{waited:?}");
+    assert!(
+        waited.contains("page") && waited.contains("thinking"),
+        "{waited:?}"
+    );
     assert!(costs.first() < costs.last(), "{costs:?}");
 }
 

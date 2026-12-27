@@ -76,7 +76,11 @@ fn the_cost_runs_along_and_is_written_once_when_the_user_stops_it() {
     about(&live(&world)["usd"], 0.06);
     world.act("stop", json!({"id": id}));
     until(|| live(&world)["job"].is_null().then_some(()));
-    until(|| world.job(&id)["row"]["usd"].as_f64().filter(|usd| *usd > 0.02));
+    until(|| {
+        world.job(&id)["row"]["usd"]
+            .as_f64()
+            .filter(|usd| *usd > 0.02)
+    });
     let job = world.job(&id);
     about(&job["row"]["usd"], 0.06);
     about(&job["attempts"][0]["usd"], 0.06);
@@ -95,11 +99,7 @@ fn a_finished_attempt_is_charged_its_last_figure_only() {
     let id = world.add("globex", "one");
     world.run();
     world.over(&id);
-    until(|| {
-        world.job(&id)["row"]["usd"]
-            .as_f64()
-            .filter(|u| *u > 0.02)
-    });
+    until(|| world.job(&id)["row"]["usd"].as_f64().filter(|u| *u > 0.02));
     about(&world.job(&id)["attempts"][0]["usd"], 0.26);
 }
 

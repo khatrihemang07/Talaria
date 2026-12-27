@@ -1322,7 +1322,8 @@ impl Desk for SessionDesk {
 
     fn busy(&self, what: ApplyBusyWith) {
         let changed = self.run.memory(|m| {
-            m.live.is_of(self.job, self.session) && std::mem::replace(&mut m.live.busy, what) != what
+            m.live.is_of(self.job, self.session)
+                && std::mem::replace(&mut m.live.busy, what) != what
         });
         if matches!(changed, Ok(true)) {
             self.run.changed();

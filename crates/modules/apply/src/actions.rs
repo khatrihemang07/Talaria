@@ -438,10 +438,7 @@ fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> 
     if matches!(
         job.stop,
         Some(
-            ApplyStop::Closed
-                | ApplyStop::NoWay
-                | ApplyStop::NotEligible
-                | ApplyStop::NotApplying
+            ApplyStop::Closed | ApplyStop::NoWay | ApplyStop::NotEligible | ApplyStop::NotApplying
         )
     ) {
         job.read = false;

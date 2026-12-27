@@ -36,7 +36,10 @@ fn closed_that_nothing_says_is_turned_back_once_and_then_is_no_way_to_apply() {
     assert!(first.contains("stop no_way"), "{first}");
     assert_eq!(rulings[1], Ruling::Over);
     let row = &job["row"];
-    assert_eq!((&row["stop"], &row["stage"]), (&json!("no_way"), &json!("over")));
+    assert_eq!(
+        (&row["stop"], &row["stage"]),
+        (&json!("no_way"), &json!("over"))
+    );
     assert_eq!(row["line"], why);
 }
 
@@ -86,7 +89,10 @@ fn no_way_needs_a_picture_looked_at_and_says_why_without_passwords() {
     let job = ran(&world);
     assert_eq!(job["row"]["stop"], "no_way");
     let line = job["row"]["line"].as_str().unwrap();
-    assert!(line.starts_with("No form, even as") && !line.contains(PASSWORD), "{line}");
+    assert!(
+        line.starts_with("No form, even as") && !line.contains(PASSWORD),
+        "{line}"
+    );
 }
 
 #[test]

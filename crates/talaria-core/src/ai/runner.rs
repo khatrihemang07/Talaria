@@ -71,8 +71,10 @@ pub enum AiFate {
 #[derive(Clone)]
 pub struct AiListener {
     words: Arc<dyn Fn(&str) + Send + Sync>,
-    usage: Option<Arc<dyn Fn(&AiUsage) + Send + Sync>>,
+    usage: Option<HearUsage>,
 }
+
+type HearUsage = Arc<dyn Fn(&AiUsage) + Send + Sync>;
 
 impl AiListener {
     /// A listener that hears with `hear`.

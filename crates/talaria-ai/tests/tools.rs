@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
 use talaria_core::{
-    AiAccess, AiBounds, AiFound, AiListener, AiReport, AiRunner, AiStop, AiTarget, AiTool,
-    AiUsage, ErrorCode,
+    AiAccess, AiBounds, AiFound, AiListener, AiReport, AiRunner, AiStop, AiTarget, AiTool, AiUsage,
+    ErrorCode,
 };
 
 const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model","claude_code_version":"9.1.2"}
@@ -925,8 +925,7 @@ fn counted(stream: &str, after: &str, limit: Duration) -> (AiReport, Vec<AiUsage
     let mut request = bench.request();
     request.time_limit = limit;
     request.listener = Some(
-        AiListener::new(|_| {})
-            .with_usage(move |usage| kept.lock().unwrap().push(usage.clone())),
+        AiListener::new(|_| {}).with_usage(move |usage| kept.lock().unwrap().push(usage.clone())),
     );
     let mut report = AiReport::default();
     let _ = bench.runner().run_reporting(
@@ -973,13 +972,11 @@ fn the_listener_hears_the_running_total_and_then_the_bill() {
     let stream = format!("{}{bill}\n", two_messages());
     let (report, heard) = counted(&stream, "", Duration::from_secs(10));
     assert_eq!(heard.len(), 5, "{heard:?}");
-    for (usage, expected) in heard.iter().zip([
-        0.635_333_9,
-        0.750_213_9,
-        0.753_872_86,
-        0.753_971_36,
-        0.9,
-    ]) {
+    for (usage, expected) in
+        heard
+            .iter()
+            .zip([0.635_333_9, 0.750_213_9, 0.753_872_86, 0.753_971_36, 0.9])
+    {
         about(usage.usd, expected);
     }
     assert!(heard[3].estimated && !heard[4].estimated);
@@ -1041,7 +1038,10 @@ fn each_model_has_its_price() {
     }
     // A long message of Haiku's costs five times as much: over 100 000 tokens read in all.
     about(cost("claude-haiku-5-5", 100_000, 0, 0, 0, 1000), 0.0105);
-    about(cost("claude-haiku-5-5", 60_000, 40_001, 0, 0, 1000), 0.034_500_05);
+    about(
+        cost("claude-haiku-5-5", 60_000, 40_001, 0, 0, 1000),
+        0.034_500_05,
+    );
     assert_eq!(cost("claude-invented-9", 1000, 0, 0, 0, 1000), None);
 }
 
