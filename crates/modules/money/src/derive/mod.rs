@@ -114,7 +114,7 @@ pub(crate) struct Derived {
     /// Keys that now belong to another payee, to that payee's key.
     pub joined: HashMap<String, String>,
     /// How many card bill payments the receipts here cover only in part.
-    #[cfg_attr(not(test), allow(dead_code))] // Nothing shows it yet.
+    #[cfg_attr(not(test), allow(dead_code))] // For measuring on real statements.
     pub partly: usize,
 }
 
