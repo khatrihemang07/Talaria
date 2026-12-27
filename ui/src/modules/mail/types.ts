@@ -13,6 +13,8 @@ export type MailAiUse = {
 	usd: number | null,
 };
 
+export type MailAsking = { state: "idle" } | { state: "busy" } | { state: "failed"; reason: string };
+
 export type MailBig = {
 	over: string,
 	big: string,
@@ -261,6 +263,7 @@ export type MailRecord = {
 	reason: string,
 	ignored: boolean,
 	said: MailSaid[],
+	asking: MailAsking,
 	offerIgnore: string | null,
 	keptFromAi: boolean,
 	application: Application | null,
@@ -460,4 +463,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "be554c3e5f53";
+export const CONTRACT = "26301d0158b6";

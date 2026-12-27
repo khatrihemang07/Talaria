@@ -9,12 +9,12 @@ A small Gmail client: read, reply, write, archive and save attachments, with a r
 | Needs | Nothing to be turned on. Without a Google account it shows how to connect one |
 | Connection | Gmail API. The user's own Google project; they choose its **Desktop app** client file. Scope `gmail.modify`, which cannot delete for ever. The name mails are from is read once, at connecting, from Gmail's own setting |
 | Holds | Conversations active in the last 30 days, whole: received, sent, archived. Never spam, trash or drafts. Older ones are dropped |
-| Leaves the Mac | Nothing but calls to Google, image downloads, what is given to the AI connection when the user asks for a reply, and what an Auto Apply session reads where the user allowed it (below) |
+| Leaves the Mac | Nothing but calls to Google, image downloads, what is given to the AI connection when the user asks for a reply, asks about a conversation or (unless turned off) when mail is read to sort it (never a code or a password reset, `mail-folders.md`), senders' icons from their own sites, and what an Auto Apply session reads where the user allowed it (below) |
 | Secrets | The client's secret and the refresh token, in owner-only files in the module's folder |
 | By itself | Checks every 5 minutes (5, 15, 30, 60), at start, when the Mac wakes, and on Check now |
 | Waiting items | A mail that failed for good, until it is sent again or discarded: nothing else decides yet which mail needs an answer |
 | Home | Unread conversations in the inbox, and the newest unread ones |
-| AI | `AiAccess::Answer`, purpose `reply`, only when asked. Never sends |
+| AI | `AiAccess::Answer`. Purpose `reply`, only when asked; `read` and `ask` for sorting (`mail-folders.md`). Never sends |
 
 ## The list
 
@@ -108,7 +108,7 @@ The Sandbox's invented mailbox always has two such mails just arrived: one with 
 
 ## Settings
 
-On the Mail page: a Google account row saying how the account stands (Not connected; signed out and why; connecting; getting mail; behind and why; or connected and when last checked), Check now once connected, Check for mail, then a "Writing" group with About you and Writing tone.
+On the Mail page: a Google account row saying how the account stands (Not connected; signed out and why; connecting; getting mail; behind and why; or connected and when last checked), Check now once connected, Check for mail, Read mail with AI to sort it and Show senders' icons (both on), then a "Writing" group with About you and Writing tone.
 
 The row opens the Google account subpage: the steps and the client file, connecting and Cancel, how the account stands, disconnect with its confirmation, and the link that ends Talaria's permission at Google. "Connect Google account" and "Sign in again" in Mail open it directly.
 

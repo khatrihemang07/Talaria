@@ -1080,3 +1080,44 @@ fn auto_apply_takes_a_tailored_resume_from_resume_once_that_is_allowed() {
     let pages = query(&engine, "resume", "overview", Value::Null);
     assert!(pages.to_string().contains("Cedarworks"), "{pages}");
 }
+
+/// The invented mail can be sorted again, asked about and tried on a new folder.
+#[test]
+fn mail_is_read_and_asked_about_with_made_up_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let target = json!({"kind": "tool", "tool": "claude", "model": null, "token_file": null});
+    let draft = json!({"id": null, "name": "Sample", "target": target, "key": null});
+    call(&engine, "ai_connection_save", json!({ "draft": draft }));
+    let conversation = |id: &str| query(&engine, "mail", "conversation", json!({ "id": id }));
+    act(&engine, "mail", "sorting_again", Value::Null);
+    until(|| {
+        let shown = conversation("t-sale");
+        (shown["record"]["how"] == "ai").then_some(())
+    });
+    until(|| {
+        let overview = query(&engine, "mail", "overview", Value::Null);
+        (overview["sorting"]["left"] == 0).then_some(())
+    });
+    assert_eq!(conversation("t-sale")["record"]["place"], "shopping/offers");
+    assert_eq!(conversation("t-code")["record"]["place"], "accounts/codes");
+    act(
+        &engine,
+        "mail",
+        "say",
+        json!({"id": "t-photos", "text": "What is this?"}),
+    );
+    until(|| {
+        let said = conversation("t-photos")["record"]["said"].clone();
+        (said.as_array()?.len() == 2).then_some(())
+    });
+    let folder = json!({"name": "Recipes", "about": "Slow recipes"});
+    let preview = until(|| {
+        Some(query(&engine, "mail", "folder_preview", folder.clone()))
+            .filter(|p| p["ready"] == true)
+    });
+    assert!(
+        !preview["items"].as_array().unwrap().is_empty(),
+        "{preview}"
+    );
+}

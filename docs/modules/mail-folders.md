@@ -59,6 +59,12 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 - **Checked by code:** an unknown section means unsure. An amount, date, number or quoted sentence that the mail does not hold is dropped, and a headline or detail that carries one is replaced by the subject. Dates are the Mac's local time. Control and unseen characters are removed. Lengths are cut.
 - A request that fails is halved until one mail is left; one that fails three times stays unsure with Gmail's snippet as its summary.
 - Senders in `quiet` are placed by corrections and rules only.
+- A mail's line `Bulk: yes` follows its subject when it was sent to many. The place `accounts/codes` is never offered: codes do not reach AI.
+- A request the service fails (rather than a bad answer) counts against a mail only once another request succeeds, so a service that is down marks nothing unsure.
+- While the mailbox loads for the first time only full requests go (8 mails, or 20,000 characters).
+- When both headline and detail carry something the mail does not hold, the headline is the subject and the detail is left empty rather than said twice.
+- When the user's own reply is the newest mail, nothing is asked again and nobody is waited for.
+- The Sandbox answers readings, questions and previews by a few words of each mail.
 - The setting `reading` turns it off. Then, or without AI, the headline is the subject and the detail Gmail's snippet.
 
 **Light work** is a mark a module sets on a purpose (`AiPurpose.light`). A connection may name a model for light work; for Claude it is Haiku unless the user says otherwise, for other tools and endpoints the connection's own model. Purposes without the mark change in nothing.
@@ -67,9 +73,11 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 
 `say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason; anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
 
+`conversation` gives `record.asking`: `idle`, `busy` or `failed` with the reason. A question is entered in Activity as "Noted" with an Undo, which is withdrawn once the answer changes nothing; when AI says done or dropped the same entry takes that title and its Undo takes back the words and the deed. A conversation with a code, or of a quiet sender, is never asked about: the words stay a note.
+
 Ignoring a company: its records no longer need the user, now and later; they still arrive, are read and placed. `unignore` takes it back.
 
-Done and dropped also archive in Gmail through the outbox. Undo brings back both.
+Done and dropped also archive in Gmail through the outbox. Undo brings back both. A conversation archived in Gmail itself counts as done; one trashed or deleted there asks nothing, also when only a full reload finds out.
 
 ## Queries
 
@@ -102,4 +110,4 @@ Done, Not doing it, Moved, Trashed, Starred, Folder changes, Sorting turned on, 
 
 ## Icons (`icons.rs`)
 
-`https://<domain>/favicon.ico` and the icons the start page names, for the sender's registrable domain, once, through the address checks and limits of `images.rs`, at most 100 KB, PNG, ICO, JPEG or WebP, never SVG; kept small, also "none", asked again after 60 days. Only for conversations placed outside codes, junk and unsure, only after sorting is on, never for free mail services or shared senders (a list), and by the setting `icons`. Read by the query `icon { domain }`.
+`https://<domain>/favicon.ico` and the icons the start page names, for the sender's registrable domain, once, through the address checks and limits of `images.rs`, at most 100 KB, PNG, ICO, JPEG or WebP, never SVG; kept small, also "none", asked again after 60 days. Only for conversations placed outside codes, junk and unsure, only after sorting is on, never for free mail services or shared senders (a list), and by the setting `icons`. Read by the query `icon { domain }`, which gives `picture`, a `data:` URL or null. The invented mailbox of the Sandbox never asks the web.
