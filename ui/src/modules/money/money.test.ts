@@ -413,6 +413,18 @@ describe('a stopped statement', () => {
     expect(acts(app, 'password').at(-1)).toMatchObject({ keep: true });
   });
 
+  it('has the keyboard in the password box once the statement is read', async () => {
+    const app = await open();
+    const release = app.engine.hold('module_query');
+    await app.user.click(screen.getByRole('button', { name: /^Enter password/ }));
+    const item = () => dialog('A statement needs a password');
+    await waitFor(() => expect(item()).toBeTruthy());
+    release();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(item()).getByLabelText('Statement password')),
+    );
+  });
+
   it('accepts a new account, renamed', async () => {
     const app = await open();
     await app.user.click(screen.getByRole('button', { name: /^Look/ }));
