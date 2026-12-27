@@ -28,6 +28,8 @@ pub(super) enum What {
     Yono,
     TaxRefund,
     Emi,
+    /// A card purchase moved into instalments.
+    EmiMoved,
     /// A move to or from a numbered account.
     Account,
     Reversal,
@@ -58,7 +60,7 @@ impl What {
             Self::Standing => "Standing instruction",
             Self::Yono => "YONO transfer",
             Self::TaxRefund => "Tax refund",
-            Self::Emi => "Card EMI",
+            Self::Emi | Self::EmiMoved => "Card EMI",
             Self::Receipt => "Card bill",
             Self::Account => "Account ending",
             Self::Reversal => "UPI reversal",
@@ -85,6 +87,7 @@ struct Shape {
 struct Raw {
     strip: Vec<String>,
     account: String,
+    holder: String,
     format: Vec<Shape>,
 }
 
@@ -97,6 +100,7 @@ struct Shapes {
 struct Formats {
     strip: Vec<Regex>,
     account: Option<Regex>,
+    holder: Option<Regex>,
     bank: Shapes,
     card: Shapes,
 }
@@ -132,6 +136,7 @@ fn formats() -> &'static Formats {
     FORMATS.get_or_init(|| Formats {
         strip: raw().strip.iter().filter_map(|p| one(p)).collect(),
         account: one(&raw().account),
+        holder: one(&raw().holder),
         bank: shapes("bank"),
         card: shapes("card"),
     })
@@ -157,10 +162,25 @@ pub(super) struct Parsed {
 
 /// A bank's cut leaves at least this many characters.
 const CUT_AT: usize = 7;
+/// State Bank cuts an account holder's name at about twenty letters.
+const HOLDER_CUT_AT: usize = 18;
 /// No real row is longer; more is not read.
 const LONGEST: usize = 400;
 
 pub(super) fn parse(text: &str, card: bool) -> Parsed {
+    let mut parsed = shaped(text, card);
+    let nameless =
+        parsed.names.is_empty() && matches!(parsed.what, What::Account | What::Other | What::Net);
+    let holder = formats().holder.as_ref().filter(|_| nameless && !card);
+    if let Some(found) = holder.and_then(|re| re.captures(text.trim())) {
+        let name = found["name"].trim().to_owned();
+        let cut = name.chars().count() >= HOLDER_CUT_AT;
+        parsed.names.push((name, cut));
+    }
+    parsed
+}
+
+fn shaped(text: &str, card: bool) -> Parsed {
     let formats = formats();
     let mut text: String = text.trim().chars().take(LONGEST).collect();
     let account = formats.account.as_ref().filter(|_| !card);

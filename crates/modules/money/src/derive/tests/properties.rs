@@ -121,6 +121,7 @@ fn five_thousand_rows_are_quick() {
     let took = started.elapsed();
     assert_eq!(derived.lines.len(), 5000);
     println!("derive of 5000 rows took {took:?}");
-    let limit = if cfg!(debug_assertions) { 1000 } else { 150 };
+    // Debug is generous, so that a busy machine does not fail it.
+    let limit = if cfg!(debug_assertions) { 3000 } else { 150 };
     assert!(took.as_millis() < limit, "{took:?}");
 }

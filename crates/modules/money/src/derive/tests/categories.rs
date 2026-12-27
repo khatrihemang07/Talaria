@@ -256,3 +256,56 @@ fn a_reversal_goes_back_to_who_was_paid() {
     let lone = &derived.payees[key(&derived, 3)];
     assert_eq!((lone.name.as_str(), lone.placed), ("UPI reversal", true));
 }
+
+#[test]
+fn a_purchase_moved_to_instalments_is_cancelled() {
+    let row = |id, date, out, rupees, text| {
+        let mut held = on(CARD, paid(id, date, rupees, text));
+        held.out = out;
+        held
+    };
+    let moved = "TRANSFER TO MERCHANT EMI";
+    let derived = run(&[
+        row(1, "2026-01-05", true, 9000, "CROMA SPRINGFIELD IN"),
+        row(2, "2026-03-01", true, 9000, "DECATHLON SPRINGFIELD IN"),
+        row(3, "2026-03-02", false, 9000, moved),
+        row(4, "2026-03-03", false, 9000, moved),
+        row(5, "2026-03-04", false, 9000, moved),
+        row(6, "2026-06-30", false, 700, moved),
+        row(7, "2026-03-05", true, 1600, "FP EMI 01/06(EXCL TAX 12.34)"),
+    ]);
+    // Nearest first, each once.
+    for (back, purchase) in [(3, 2), (4, 1)] {
+        assert_eq!(way(&derived, back), Way::Refund);
+        assert_eq!(key(&derived, back), key(&derived, purchase));
+        assert_eq!(category(&derived, back), category(&derived, purchase));
+    }
+    assert_eq!(way(&derived, 5), Way::Aside);
+    assert_eq!(way(&derived, 6), Way::Aside);
+    assert_eq!(
+        (name(&derived, 7), category(&derived, 7)),
+        ("Card EMI", "loans")
+    );
+}
+
+#[test]
+fn plain_words_in_their_other_forms() {
+    for (text, expected) in [
+        ("Lumen Petroleums", "travel"),
+        ("Lumen Petrol Eums", "travel"),
+        ("Orla Foo Ds", "eating_out"),
+        ("Quill Bazaar", "groceries"),
+        ("Quill Supermart", "groceries"),
+        ("Zed And Co", "unsorted"),
+        ("Zed & Co", "unsorted"),
+        ("Zed Traders", "unsorted"),
+        ("Zed Enterprise", "unsorted"),
+        ("Zed Agency", "unsorted"),
+        ("Zed Electronics", "unsorted"),
+    ] {
+        let derived = run(&[paid(1, "2026-03-01", 100, &upi(text, "q@okx", "a"))]);
+        let payee = &derived.payees[key(&derived, 1)];
+        assert_eq!(payee.category, expected, "{text}");
+        assert_eq!(payee.kind, MoneyKind::Shop, "{text}");
+    }
+}

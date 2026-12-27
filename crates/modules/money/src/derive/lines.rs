@@ -9,6 +9,8 @@ use super::transfers::{Found, mentions, references};
 use super::{Choices, Derived, Line, MoneyAccountKind, MoneyKind, Payee, Way};
 
 const UNSORTED: &str = "unsorted";
+/// How long after a purchase it can be moved to instalments.
+const MOVED_WITHIN: i64 = 90;
 
 /// The category, or where the payees of a removed one went. None when that leads nowhere.
 fn follow<'a>(choices: &'a Choices, category: &'a str) -> Option<String> {
@@ -61,7 +63,7 @@ fn way(row: &Row<'_>, i: usize, found: &Found) -> Way {
         Way::Loan
     } else if found.other.contains_key(&i) {
         Way::Transfer
-    } else if row.receipt() {
+    } else if row.receipt() || (row.what == What::EmiMoved && row.card() && !row.held.out) {
         Way::Aside
     } else if row.held.out {
         Way::Out
@@ -121,6 +123,36 @@ fn undone(rows: &[Row<'_>], ways: &[Way], back: usize) -> Option<usize> {
     })
 }
 
+/// A purchase moved to instalments is paid by the month, so the credit that moves it cancels
+/// it: the nearest purchase of that amount on that card in the days before, each used once.
+fn moved(rows: &[Row<'_>], ways: &[Way]) -> HashMap<usize, usize> {
+    let mut cancelled = HashMap::new();
+    let mut used = HashSet::new();
+    let credit = |i: &usize| rows[*i].what == What::EmiMoved && ways[*i] == Way::Aside;
+    for back in (0..rows.len()).filter(credit) {
+        let row = &rows[back];
+        let purchase = (0..rows.len())
+            .filter(|&i| {
+                let held = rows[i].held;
+                ways[i] == Way::Out
+                    && !matches!(rows[i].what, What::Emi | What::Charge | What::Interest)
+                    && held.account == row.held.account
+                    && held.amount == row.held.amount
+                    && !used.contains(&i)
+                    && row
+                        .day
+                        .zip(rows[i].day)
+                        .is_some_and(|(to, from)| (0..=MOVED_WITHIN).contains(&(to - from)))
+            })
+            .max_by_key(|&i| (rows[i].day, i));
+        if let Some(purchase) = purchase {
+            used.insert(purchase);
+            cancelled.insert(back, purchase);
+        }
+    }
+    cancelled
+}
+
 pub(super) fn lines(
     rows: &[Row<'_>],
     grouped: &Grouped,
@@ -151,11 +183,13 @@ pub(super) fn lines(
         partly: found.partly,
         ..Derived::default()
     };
+    let cancelled = moved(rows, &ways);
     // For each payee, what its payments so far were set apart as; none once they differ.
     let mut apart: HashMap<&str, Option<&str>> = HashMap::new();
     for (i, (row, own_key)) in rows.iter().zip(&grouped.keys).enumerate() {
         let reversal = ways[i] == Way::In && row.what == What::Reversal;
-        let paid = reversal.then(|| undone(rows, &ways, i)).flatten();
+        let undone = reversal.then(|| undone(rows, &ways, i)).flatten();
+        let paid = cancelled.get(&i).copied().or(undone);
         let key = paid.map_or(own_key, |at| &grouped.keys[at]);
         let id = row.held.id;
         let Some(group) = grouped.groups.get(key) else {
@@ -186,8 +220,13 @@ pub(super) fn lines(
             .flatten();
         let only_this = only.is_some();
         let category = spent.then(|| {
-            only.or_else(|| said.category(key))
-                .unwrap_or_else(|| shipped(choices, special, group).0)
+            // Money back that undoes one payment goes where that one went.
+            only.or_else(|| {
+                let id = paid.map(|at| rows[at].held.id)?;
+                follow(choices, choices.transactions.get(&id)?)
+            })
+            .or_else(|| said.category(key))
+            .unwrap_or_else(|| shipped(choices, special, group).0)
         });
         let other = found.other.get(&i).map(|&at| rows[at].held.id);
         derived.lines.insert(

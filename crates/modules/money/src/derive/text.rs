@@ -174,20 +174,33 @@ pub(super) fn is_business(names: &[&str], ids: &[&str]) -> bool {
                 .any(|w| word.eq_ignore_ascii_case(w))
         })
     };
-    ids.iter().any(|id| words.business_ids.is_match(id)) || names.iter().any(business)
+    let company = |name: &&str| (spaced(&name.replace('&', " and ")) + " ").contains(" and co ");
+    ids.iter().any(|id| words.business_ids.is_match(id))
+        || names.iter().any(|name| business(name) || company(name))
 }
 
 /// What a shop sells, when a whole word of its name says so.
 pub(super) fn category_of(name: &str) -> Option<&'static str> {
     let listed = &words().raw.category_words;
-    name.split(|c: char| !c.is_alphanumeric())
-        .rev()
-        .find_map(|word| {
-            listed
-                .iter()
-                .find(|(_, list)| list.iter().any(|w| word.eq_ignore_ascii_case(w)))
-        })
-        .map(|(category, _)| category.as_str())
+    let find = |word: &str| {
+        listed
+            .iter()
+            .find(|(_, list)| list.iter().any(|w| word.eq_ignore_ascii_case(w)))
+            .map(|(category, _)| category.as_str())
+    };
+    let parts: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect();
+    // Card rows can print a space inside a word, so two parts may be one.
+    (0..parts.len()).rev().find_map(|i| {
+        let joined = i
+            .checked_sub(1)
+            .map(|before| parts[before].to_owned() + parts[i]);
+        joined
+            .and_then(|word| find(&word))
+            .or_else(|| find(parts[i]))
+    })
 }
 
 /// The words of a text, lower-cased, each after one space.

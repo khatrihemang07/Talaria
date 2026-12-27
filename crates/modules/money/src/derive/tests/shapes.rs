@@ -272,8 +272,9 @@ fn a_move_to_a_numbered_account() {
         ),
         on(SECOND, got(5, "2026-03-09", 800, "NEFT UTR 00")),
     ]);
-    assert_eq!(name(&derived, 1), "Account ending 1234");
-    assert_eq!(name(&derived, 3), "Account ending 1234");
+    // No own account has these digits: the printed name is who holds it.
+    assert_eq!(name(&derived, 1), "Asha Kumari");
+    assert_eq!(key(&derived, 1), key(&derived, 3));
     assert_eq!(
         (name(&derived, 2), category(&derived, 2)),
         ("Lantern Finance", "loans")
@@ -306,5 +307,51 @@ fn a_point_of_sale_row_gives_the_merchant_without_the_city() {
         "POS ATM PURCH 000000 CORNER BOOKS SPRINGFIELD",
     ] {
         assert_eq!(named(text), "Corner Books", "{text}");
+    }
+}
+
+#[test]
+fn the_holder_printed_after_of_mr_is_the_payee() {
+    let derived = run(&[
+        paid(
+            1,
+            "2026-03-04",
+            500,
+            "WDL TFR OF Mr. ORLA FENWICK QUILL AT 00000 MAIN",
+        ),
+        paid(
+            2,
+            "2026-03-05",
+            500,
+            "NEFT-HARBN00000000-Orla Fenwick Quillerton-x-0",
+        ),
+        paid(
+            3,
+            "2026-03-06",
+            500,
+            "TO TRANSFER-INB 00000 OF Mr. ORLA FENWICK QUILL AT 00000 MAIN",
+        ),
+        paid(4, "2026-03-07", 500, "DIRECT DR 00000001234 AT 00000 MAIN"),
+        paid(
+            5,
+            "2026-03-08",
+            500,
+            "WDL TFR 00000006677 OF Mr. TARUN VELK AT 00000 MAIN",
+        ),
+    ]);
+    assert_eq!(name(&derived, 1), "Orla Fenwick Quillerton");
+    assert_eq!(key(&derived, 1), key(&derived, 3));
+    assert_eq!(derived.payees[key(&derived, 1)].kind, MoneyKind::Person);
+    assert_eq!(name(&derived, 5), "Lantern Finance");
+}
+
+#[test]
+fn a_upi_id_that_begins_like_a_brand_is_that_brand() {
+    for text in [
+        upi("", "amazonpay@apl", "a"),
+        "UPI/amznpayments@apl/UPI/Cedar Bank/000000000000/AXL0000".to_owned(),
+        "000000000000 UPI/000000000000/a/amazonpay@apl/Cedar/AXL0000/".to_owned(),
+    ] {
+        assert_eq!(named(&text), "Amazon", "{text}");
     }
 }
