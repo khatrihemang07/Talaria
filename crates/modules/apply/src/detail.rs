@@ -472,9 +472,10 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let description = store::description(db, job.id)?;
         let reading = reading::kept(db, job.id)?.and_then(|k| k.reading);
         let events = store::events(db, job.id)?;
-        // The question can still be answered only while nothing was said or done since, and a
-        // job that is running or could simply be started is not asked about.
-        let asks = twice::standing(&events, None) && job.state != ApplyState::Running;
+        // The question can still be answered only while nothing was said or done since: by
+        // message, by the user's own hand or by what settled the job.
+        let asks = twice::standing(&events, None) == Some(store::acts(db, job.id)?)
+            && job.state != ApplyState::Running;
         let mut story = Story::of(run, &job, events);
         if asks && let Some(last) = story.messages.last_mut() {
             last.asks = Some(ApplyAsks::ApplyAgain);

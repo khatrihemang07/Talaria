@@ -73,6 +73,12 @@ pub(crate) struct Memory {
     pub asked_of: Option<String>,
     /// When to ask Mail again, after it could not be reached.
     pub ask_again: Option<i64>,
+    /// Whether Mail could give when last looked.
+    pub mail_ready: bool,
+    /// When Mail was last asked, whatever came of it.
+    pub asked_at: Option<i64>,
+    /// When the last round that brought all Mail had was asked.
+    pub round: Option<i64>,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -856,9 +862,11 @@ impl Run {
             if waits || lacks || store::meta(db, "paused")?.is_some() {
                 return Ok(None);
             }
+            // A job with a message not read yet waits for that: it may say not to.
+            let unread = messages::unread(db)?;
             let next = store::jobs(db)?
                 .into_iter()
-                .filter(|j| j.state == ApplyState::Queued)
+                .filter(|j| j.state == ApplyState::Queued && !unread.contains(&j.id))
                 .min_by_key(line::turn);
             let Some(mut job) = next else {
                 return Ok(None);

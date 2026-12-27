@@ -107,12 +107,23 @@ pub(crate) fn explain_schema() -> Value {
     })
 }
 
-/// A message that waits to be read.
+/// A message that waits to be read, and how its job stood as it was written: a message never
+/// overrides what happened after it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 struct Waiting {
     job: i64,
     event: i64,
+    state: ApplyState,
+    stop: Option<ApplyStop>,
+    /// The job's [`store::acts`].
+    acts: u32,
 }
+
+const STALE: &str =
+    "This job has changed since you wrote that. Say it again if you still want it.";
+/// Said of a job that was stopped because a message about it could not be read.
+const SAFE: &str = "I could not read that, so I stopped this job to be safe. Start it again if it \
+                    should go on.";
 
 /// Words for a running session that it has not been given yet.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,6 +148,11 @@ fn keep<T: Serialize>(db: &Connection, key: &str, all: &[T]) -> rusqlite::Result
 /// Whether a message of the job waits to be read, or is being read.
 pub(crate) fn reading(db: &Connection, job: i64) -> rusqlite::Result<bool> {
     Ok(list::<Waiting>(db, "unread")?.iter().any(|w| w.job == job))
+}
+
+/// The jobs that have a message not read yet.
+pub(crate) fn unread(db: &Connection) -> rusqlite::Result<Vec<i64>> {
+    Ok(list::<Waiting>(db, "unread")?.iter().map(|w| w.job).collect())
 }
 
 /// Whether the session of this attempt has words it has not been given.
@@ -173,6 +189,7 @@ pub(crate) fn answer(
         you: false,
         text: text.into(),
         asks,
+        acts: store::acts(db, job)?,
     };
     store::add(db, job, now, &message).map(drop)
 }
@@ -193,10 +210,19 @@ pub(crate) fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError>
             you: true,
             text,
             asks: None,
+            acts: 0,
         };
         let event = store::add(db, job.id, now, &message)?;
+        // As it stands now, under the lock that keeps the message.
+        let stands = store::job(db, job.id)?;
         let mut waiting: Vec<Waiting> = list(db, "unread")?;
-        waiting.push(Waiting { job: job.id, event });
+        waiting.push(Waiting {
+            job: job.id,
+            event,
+            state: stands.as_ref().map_or(job.state, |j| j.state),
+            stop: stands.as_ref().map_or(job.stop, |j| j.stop),
+            acts: store::acts(db, job.id)?,
+        });
         if let Some(asker) = asker {
             memory.askers.insert(event, asker);
         }
@@ -354,7 +380,7 @@ fn go_on(
         store::save(db, job)?;
         return Ok(if words.iter().any(|w| twice::declines(w)) {
             say(LEFT)
-        } else if matches!(twice, Twice::Sent | Twice::SiteSays) {
+        } else if job.state == ApplyState::Applied {
             // A mere fact or wish is no wish to apply again: no question, so no later "ok"
             // answers one.
             say(twice.noted())
@@ -468,14 +494,29 @@ fn end_job(
 
 /// Acts on what is meant, with the job as it stands now. `None` for a question about the job,
 /// which is answered from its record and does nothing.
+#[allow(clippy::too_many_lines)] // One intent after another.
 fn act(
     db: &Connection,
     memory: &mut Memory,
     job: &mut Job,
     meant: &Meant,
     text: &str,
+    then: &Waiting,
     now: i64,
 ) -> rusqlite::Result<Option<Outcome>> {
+    // What queues, sends, approves or applies again is done only for the job as the user saw
+    // it. Stopping, not applying and looking first are safe whenever they come.
+    if matches!(
+        meant.intent,
+        Intent::GoOn
+            | Intent::Send
+            | Intent::ApplyAgain
+            | Intent::MarkSent
+            | Intent::GeneralResume
+    ) && changed(db, job, then)?
+    {
+        return Ok(Some(say(STALE)));
+    }
     let running = job.state == ApplyState::Running;
     let words = [text.to_owned()];
     let hand = |db: &Connection, job: &Job| -> rusqlite::Result<Outcome> {
@@ -503,8 +544,11 @@ fn act(
         }
         Intent::GoOn | Intent::ApplyAgain | Intent::Send if running => hand(db, job)?,
         Intent::GoOn => go_on(db, memory, job, &words, now)?,
+        // Only a form that was up for review as the user wrote.
         Intent::Send
-            if job.state == ApplyState::Stopped
+            if then.state == ApplyState::Stopped
+                && then.stop == Some(ApplyStop::Review)
+                && job.state == ApplyState::Stopped
                 && job.stop == Some(ApplyStop::Review)
                 && went(db, job)?.is_none() =>
         {
@@ -547,6 +591,12 @@ fn act(
         Intent::ReviewFirst | Intent::GeneralResume => options(db, job, meant.intent, now)?,
     };
     Ok(Some(outcome))
+}
+
+/// Whether the user acted on the job since the message, or it stopped, was sent or came up for
+/// review.
+fn changed(db: &Connection, job: &Job, then: &Waiting) -> rusqlite::Result<bool> {
+    Ok(store::acts(db, job.id)? != then.acts)
 }
 
 /// The job's state in this code's words.
@@ -709,7 +759,8 @@ fn next(run: &Run) -> Result<Option<Next>, AppError> {
                 keep(db, "unread", &waiting)?;
                 continue;
             };
-            let meant = if twice::standing(&events, Some(first.event)) {
+            let asked = twice::standing(&events, Some(first.event));
+            let meant = if asked == Some(store::acts(db, job.id)?) {
                 if twice::plain_yes(&message) {
                     Some(Ok(Meant {
                         intent: Intent::ApplyAgain,
@@ -756,6 +807,43 @@ fn answered(
     Ok(memory.askers.remove(&waiting.event))
 }
 
+/// What a message did itself is no act the ones written after it did not see.
+fn carry_over(db: &Connection, job: i64, from: u32) -> rusqlite::Result<()> {
+    let to = store::acts(db, job)?;
+    let mut all: Vec<Waiting> = list(db, "unread")?;
+    for waiting in all.iter_mut().filter(|w| w.job == job && w.acts == from) {
+        waiting.acts = to;
+    }
+    keep(db, "unread", &all)
+}
+
+/// A message that could not be read may have said to stop: a job that is running or in line is
+/// stopped, unless a last click counts already.
+fn could_not_read(run: &Run, waiting: Waiting, otherwise: &str) -> Result<(), AppError> {
+    let now = run.moment(waiting.job);
+    let stopped = run.with(|db, memory| {
+        let Some(job) = store::job(db, waiting.job)?.filter(|j| !j.removed) else {
+            return Ok(None);
+        };
+        let alive = matches!(job.state, ApplyState::Queued | ApplyState::Running);
+        if !alive || store::record(db, job.id, &job.company)?.clicked {
+            answered(db, memory, waiting, now, otherwise, None)?;
+            return Ok(None);
+        }
+        let stopped = steer::stop_in(db, memory, job.id, now)?;
+        let asker = answered(db, memory, waiting, now, SAFE, None)?;
+        Ok(stopped.map(|(job, _)| (job, asker)))
+    })?;
+    if let Some((job, asker)) = stopped {
+        let done = Done {
+            title: "Stopped",
+            undo: None,
+        };
+        record(run, &done, &job, asker.as_ref());
+    }
+    Ok(())
+}
+
 /// Answers a message that only needs words.
 fn finish(run: &Run, waiting: Waiting, reply: &str) -> Result<(), AppError> {
     let now = run.moment(waiting.job);
@@ -773,8 +861,12 @@ fn yes(
     memory: &mut Memory,
     job: &mut Job,
     text: &str,
+    then: &Waiting,
     now: i64,
 ) -> rusqlite::Result<Outcome> {
+    if changed(db, job, then)? {
+        return Ok(say(STALE));
+    }
     if job.state == ApplyState::Running {
         return Ok(say("It is running now."));
     }
@@ -794,15 +886,22 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
             return Ok(Some(None));
         };
         let text = &next.heard.message;
+        // As it waits now: an earlier message may have carried it over.
+        let then = list::<Waiting>(db, "unread")?
+            .into_iter()
+            .find(|w| w.event == waiting.event)
+            .unwrap_or(waiting);
+        let before = store::acts(db, job.id)?;
         let outcome = if next.meant.is_some() {
-            Some(yes(db, memory, &mut job, text, now)?)
+            Some(yes(db, memory, &mut job, text, &then, now)?)
         } else {
-            act(db, memory, &mut job, meant, text, now)?
+            act(db, memory, &mut job, meant, text, &then, now)?
         };
         let Some(outcome) = outcome else {
             return Ok(None);
         };
         let asker = answered(db, memory, waiting, now, &outcome.reply, outcome.asks)?;
+        carry_over(db, job.id, before)?;
         Ok(Some(outcome.done.map(|done| (done, job, asker))))
     })?;
     let Some(done) = found else {
@@ -866,6 +965,8 @@ pub(crate) fn read_next(run: &Arc<Run>) -> bool {
         Some(Ok(meant)) => Ok(meant.clone()),
         Some(Err(reply)) => {
             let done = finish(run, next.waiting, reply);
+            // The job may have waited for this.
+            run.ring();
             run.changed();
             return done.is_ok();
         }
@@ -880,7 +981,7 @@ pub(crate) fn read_next(run: &Arc<Run>) -> bool {
             Ok(false) => explain(run, &next),
             Err(error) => Err(error),
         },
-        Err(error) => finish(run, next.waiting, &cannot(&error)),
+        Err(error) => could_not_read(run, next.waiting, &cannot(&error)),
     };
     run.flush();
     run.ring();
@@ -892,7 +993,9 @@ pub(crate) fn read_next(run: &Arc<Run>) -> bool {
 pub(crate) fn give_up(run: &Run) {
     let waiting = run.db(|db| Ok(list::<Waiting>(db, "unread")?.first().copied()));
     if let Ok(Some(waiting)) = waiting {
-        let _ = finish(run, waiting, "I could not read that. Say it again.");
+        let _ = could_not_read(run, waiting, "I could not read that. Say it again.");
+        run.flush();
+        run.ring();
         run.changed();
     }
 }
@@ -936,17 +1039,11 @@ pub(crate) fn undelivered(
     answer(db, id, now, &outcome.reply, outcome.asks)
 }
 
-/// What Talaria closed on: a message not yet read is not acted on, and words a session never got
-/// are said to the job as it was left.
+/// What Talaria closed on: words a session never got are said to the job as it was left. A
+/// message not yet read stays, and is read before its job may run.
 pub(crate) fn restarted(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite::Result<()> {
     for handed in list::<Handed>(db, "handed")? {
         undelivered(db, memory, handed.job, now)?;
     }
-    for waiting in list::<Waiting>(db, "unread")? {
-        if store::job(db, waiting.job)?.is_some_and(|j| !j.removed) {
-            let closed = "Talaria closed before I read this. Say it again if it still matters.";
-            answer(db, waiting.job, now, closed, None)?;
-        }
-    }
-    store::set_meta(db, "unread", None)
+    Ok(())
 }

@@ -182,6 +182,7 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
                 you: true,
                 text: text.clone(),
                 asks: None,
+                acts: 0,
             };
             add(db, id, job.at, &message)?;
         }
@@ -412,6 +413,9 @@ pub(crate) struct Job {
     /// What its mails come to, worked out as it is read.
     #[serde(skip)]
     pub replies: Standing,
+    /// The mail that settled it was sent, by its id here, and when that made it applied.
+    #[serde(default)]
+    pub settled_by: Option<(i64, Option<i64>)>,
 }
 
 /// What the list says of a job, kept on it so that listing reads no events.
@@ -446,6 +450,9 @@ pub(crate) struct Sum {
     /// When the application was last sent, as far as a click says.
     #[serde(default)]
     pub clicked_at: Option<i64>,
+    /// A second application was made.
+    #[serde(default)]
+    pub applied_again: bool,
 }
 
 impl Job {
@@ -554,12 +561,16 @@ pub(crate) fn jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
     Ok(jobs)
 }
 
+/// A job's row as it is, without what its mails come to: reading that reads every kept mail.
+fn kept_row(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
+    db.query_row("SELECT data FROM job WHERE id = ?1", [id], |r| {
+        row(id, &r.get::<_, String>(0)?)
+    })
+    .optional()
+}
+
 pub(crate) fn job(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
-    let mut job = db
-        .query_row("SELECT data FROM job WHERE id = ?1", [id], |r| {
-            row(id, &r.get::<_, String>(0)?)
-        })
-        .optional()?;
+    let mut job = kept_row(db, id)?;
     if let Some(job) = &mut job {
         heard::stamp(db, std::slice::from_mut(job))?;
     }
@@ -580,9 +591,40 @@ fn write(db: &Connection, job: &Job) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Keeps a job. One that ends up elsewhere than it was counts as [`acted`] on, whoever saved it
+/// and why: stopped, applied, removed, or put back to wait by the user. Waiting for its turn and
+/// taking it are the queue's, and do not count.
 pub(crate) fn save(db: &Connection, job: &Job) -> rusqlite::Result<()> {
+    let old = kept_row(db, job.id)?;
     write(db, job)?;
+    if old.is_some_and(|old| turned(&old, job)) {
+        acted(db, job.id)?;
+    }
     touch(db, job.id)
+}
+
+fn turned(old: &Job, new: &Job) -> bool {
+    let in_line = |s| matches!(s, ApplyState::Queued | ApplyState::Running);
+    old.removed != new.removed
+        || old.applied != new.applied
+        || old.stop != new.stop
+        || old.state != new.state && !(in_line(old.state) && in_line(new.state))
+}
+
+fn acts_of(job: i64) -> String {
+    format!("acts-{job}")
+}
+
+/// How often the job was acted on by the user or settled. A question the agent asked, and a
+/// message the user wrote, hold only while this stands as it did.
+pub(crate) fn acts(db: &Connection, job: i64) -> rusqlite::Result<u32> {
+    Ok(u32::try_from(number(db, &acts_of(job))?).unwrap_or(u32::MAX))
+}
+
+/// For an act on a job that leaves it where it was.
+pub(crate) fn acted(db: &Connection, job: i64) -> rusqlite::Result<()> {
+    let next = number(db, &acts_of(job))? + 1;
+    set_meta(db, &acts_of(job), Some(&next.to_string()))
 }
 
 fn touch(db: &Connection, job: i64) -> rusqlite::Result<()> {
@@ -716,6 +758,9 @@ pub(crate) enum Event {
         /// What the agent's question asks leave for.
         #[serde(default)]
         asks: Option<ApplyAsks>,
+        /// The job's [`acts`] as the question was asked.
+        #[serde(default)]
+        acts: u32,
     },
     /// The user asked for a second application.
     Again,
@@ -796,6 +841,8 @@ pub(crate) struct Record {
     /// before it. Starting over does not forget that it was made.
     clicked_at: Option<i64>,
     clicked_before: Option<i64>,
+    /// The user asked for a second application.
+    applied_again: bool,
 }
 
 impl Record {
@@ -876,6 +923,7 @@ impl Record {
             trouble: self.trouble.clone(),
             click: self.click.clone().filter(|_| self.clicked),
             clicked_at: self.clicked_at,
+            applied_again: self.applied_again,
         }
     }
 
@@ -969,7 +1017,15 @@ impl Record {
                 ..
             }
             | Event::Message { .. } => {}
-            Event::Again => self.before_again = self.pages.len(),
+            // Nothing of the first application says anything of this one: no page it was
+            // confirmed on, no click and no answer.
+            Event::Again => {
+                self.before_again = self.pages.len();
+                self.before_click = self.pages.len();
+                self.answered_page = None;
+                self.attempt_answered = false;
+                self.applied_again = true;
+            }
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());

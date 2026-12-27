@@ -5,11 +5,13 @@
 use crate::store::Event;
 use crate::types::ApplyAsks;
 
-/// Words that turn a sentence round, or make it hang on something.
-const NEGATIONS: [&str; 22] = [
-    "not", "no", "never", "nothing", "nor", "neither", "without", "dont", "cant", "wont", "doesnt",
-    "didnt", "isnt", "wasnt", "arent", "shouldnt", "couldnt", "wouldnt", "havent", "hasnt", "if",
-    "unless",
+/// Words that turn a sentence round, or make it hang on something or on a time. "once" does too,
+/// but for "once more".
+const NEGATIONS: [&str; 31] = [
+    "not", "no", "never", "nothing", "nor", "neither", "without", "dont", "cant", "cannot", "wont",
+    "doesnt", "didnt", "isnt", "wasnt", "arent", "shouldnt", "couldnt", "wouldnt", "havent",
+    "hasnt", "if", "unless", "after", "when", "until", "before", "later", "maybe", "perhaps",
+    "instead",
 ];
 /// First words of a question that was written without its mark.
 const ASKING: [&str; 12] = [
@@ -40,8 +42,8 @@ const SENDING: [&str; 7] = [
     "application",
 ];
 /// The words that say no, of those that cast doubt.
-const REFUSALS: [&str; 9] = [
-    "not", "no", "never", "nor", "neither", "dont", "cant", "wont", "shouldnt",
+const REFUSALS: [&str; 10] = [
+    "not", "no", "never", "nor", "neither", "dont", "cant", "cannot", "wont", "shouldnt",
 ];
 /// Plainly yes, to the question just asked.
 const YES: [&str; 7] = [
@@ -95,6 +97,10 @@ pub(crate) fn doubtful(message: &str) -> bool {
             .first()
             .is_some_and(|first| ASKING.contains(&first.as_str()))
         || said.iter().any(|word| NEGATIONS.contains(&word.as_str()))
+        || said
+            .iter()
+            .enumerate()
+            .any(|(n, word)| word == "once" && said.get(n + 1).is_none_or(|next| next != "more"))
 }
 
 fn says_again(said: &[String]) -> bool {
@@ -144,22 +150,24 @@ pub(crate) fn anyway(message: &str) -> bool {
 }
 
 /// Whether the agent's question for a second application still stands: it was the last message
-/// before `upto` (before now, without it), and nothing has been tried or sent since.
-pub(crate) fn standing(events: &[(i64, i64, Event)], upto: Option<i64>) -> bool {
-    let mut stands = false;
-    let mut answers = false;
+/// before `upto` (before now, without it), and nothing has been tried or sent since. Gives how
+/// often the job had been acted on as it was asked; it holds only while that is still so.
+pub(crate) fn standing(events: &[(i64, i64, Event)], upto: Option<i64>) -> Option<u32> {
+    let mut stands = None;
+    let mut answers = None;
     for (id, _, event) in events {
         match event {
             _ if Some(*id) == upto => answers = stands,
             Event::Message {
                 you: false,
                 asks: Some(ApplyAsks::ApplyAgain),
+                acts,
                 ..
-            } => stands = true,
-            Event::Message { .. } => stands = false,
+            } => stands = Some(*acts),
+            Event::Message { .. } => stands = None,
             Event::Attempt | Event::Click(_) | Event::Cleared | Event::Again => {
-                stands = false;
-                answers = false;
+                stands = None;
+                answers = None;
             }
             _ => {}
         }
@@ -208,9 +216,21 @@ mod tests {
             ("No, apply again", "apply again"),
             ("Apply again is not what I want", "Apply again"),
             ("Apply again if they write", "Apply again"),
+            // It hangs on a time or a doubt.
+            ("I cannot say apply again", "apply again"),
+            ("Apply again after Friday", "Apply again"),
+            ("Apply again when they open", "Apply again"),
+            ("Apply again until it works", "Apply again"),
+            ("Ask me before you apply again", "apply again"),
+            ("Apply again once I say so", "Apply again"),
+            ("Apply again later", "Apply again"),
+            ("Maybe apply again", "apply again"),
+            ("Perhaps apply again", "apply again"),
+            ("Apply again instead", "Apply again"),
         ] {
             assert!(!asked_again(message, quote), "{message}");
         }
+        assert!(asked_again("Apply once more", "Apply once more"));
     }
 
     #[test]
@@ -265,6 +285,7 @@ mod tests {
             you,
             text: String::new(),
             asks: asks.then_some(ApplyAsks::ApplyAgain),
+            acts: 7,
         }
     }
 
@@ -274,15 +295,13 @@ mod tests {
 
     #[test]
     fn a_question_stands_until_something_is_said_or_tried() {
-        assert!(standing(&events(vec![said(false, true)]), None));
+        assert_eq!(standing(&events(vec![said(false, true)]), None), Some(7));
         let answered = events(vec![said(false, true), said(true, false)]);
-        assert!(standing(&answered, Some(2)));
-        assert!(!standing(&answered, None));
+        assert_eq!(standing(&answered, Some(2)), Some(7));
+        assert_eq!(standing(&answered, None), None);
         // Asked after the yes was written: the user had not seen it.
-        assert!(!standing(
-            &events(vec![said(true, false), said(false, true)]),
-            Some(1)
-        ));
+        let later = events(vec![said(true, false), said(false, true)]);
+        assert_eq!(standing(&later, Some(1)), None);
         for between in [
             said(true, false),
             said(false, false),
@@ -291,9 +310,9 @@ mod tests {
             Event::Click("Submit".into()),
         ] {
             let list = events(vec![said(false, true), between, said(true, false)]);
-            assert!(!standing(&list, Some(3)));
+            assert_eq!(standing(&list, Some(3)), None);
         }
         let after = events(vec![said(false, true), said(true, false), Event::Attempt]);
-        assert!(!standing(&after, Some(2)));
+        assert_eq!(standing(&after, Some(2)), None);
     }
 }

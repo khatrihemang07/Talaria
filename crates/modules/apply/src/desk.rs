@@ -58,8 +58,9 @@ pub(crate) struct SessionDesk {
 }
 
 const GONE: &str = "This session is over. Stop.";
-const SAID: &str = "Nothing was done: the user has said something about this job. Read it, then \
-                    do this again.";
+pub(crate) const SAID: &str = "Nothing was done: the user has said something about this job. \
+                               Read it, then do this again.";
+pub(crate) const WRITTEN: &str = "The user has just written. Wait (sleep 5), then run this again.";
 const STILL: &str = "Talaria is still reading the company's version of the posting. Wait (sleep \
                      15), then run the same command again.";
 /// How long a last click waits for that in one go.
@@ -1142,6 +1143,10 @@ impl Desk for SessionDesk {
                 return Ok((Gate::Refused(why), false));
             }
             // Nothing is sent over words of the user's that the session has not had.
+            // Nor over a message that is not read yet: it may say not to.
+            if last && messages::reading(db, job.id)? {
+                return Ok((Gate::Refused(WRITTEN.into()), false));
+            }
             if last && messages::pending(db, job.id, job.attempt)? {
                 return Ok((Gate::Refused(SAID.into()), false));
             }

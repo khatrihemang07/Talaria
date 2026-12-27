@@ -99,6 +99,13 @@ fn said(text: &str, empty: &str) -> Result<String, AppError> {
 
 #[allow(clippy::too_many_lines)] // One action after another.
 pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
+    // Every act on a job counts, whatever it does: what the agent asked and what the user wrote
+    // before it hold no longer. Writing to the job and looking at it are no such acts.
+    let on = value
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| views::number(id).ok())
+        .filter(|_| !matches!(name, "tell" | "open_browser" | "resume_open"));
     let changed = match name {
         "add" => add(run, read(value)?),
         "start" => steer::start(run, &read(value)?),
@@ -145,6 +152,11 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "import_drop" => import_drop(run),
         _ => Err(AppError::not_found(format!("Auto Apply cannot {name}."))),
     };
+    if let Some(job) = on
+        && changed.is_ok()
+    {
+        run.db(|db| store::acted(db, job))?;
+    }
     run.flush();
     run.ring();
     changed
@@ -213,6 +225,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         fit: None,
         sum: store::Sum::default(),
         replies: heard::Standing::default(),
+        settled_by: None,
     }
 }
 
@@ -369,6 +382,7 @@ fn answer(run: &Run, input: ApplyAnswerInput) -> Result<Change, AppError> {
                     consent: false,
                 };
                 store::add(db, job.id, now, &Event::Answer(answer))?;
+                store::acted(db, job.id)?;
             }
             if *scope == ApplyScope::Job {
                 continue;
@@ -571,7 +585,6 @@ pub(crate) fn end_job(
             job.stop = None;
             job.again = false;
             job.applied = Some(now);
-            job.twice = false;
             job.why = String::new();
             job.at = now;
         }
@@ -585,6 +598,8 @@ pub(crate) fn end_job(
         Ending::Removed => job.removed = true,
     }
     job.page_open = false;
+    // However the user ends it, a word for a second application ends too.
+    job.twice = false;
     halt(memory, job.id);
     memory.closing.push(job.space());
     store::save(db, &job)?;
@@ -690,6 +705,7 @@ fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
         job.approved &= before.approved;
         job.at = now;
         store::save(db, &job)?;
+        store::acted(db, job.id)?;
         Ok(Some(job))
     })?;
     let job = undone.ok_or_else(late)?;
@@ -822,6 +838,7 @@ fn pick(run: &Run, input: ApplyPickInput) -> Result<Change, AppError> {
             } else {
                 job.stop = Some(ApplyStop::NotApplying);
                 job.page_open = false;
+                job.twice = false;
                 memory.closing.push(job.space());
             }
             job.at = now;

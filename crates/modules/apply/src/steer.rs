@@ -250,6 +250,8 @@ pub(crate) fn stop_in(
     let running = job.state == ApplyState::Running;
     halt(memory, job.id);
     job.approved = false;
+    // The word for a second application ends with the user's Stop.
+    job.twice = false;
     let record = store::record(db, job.id, &job.company)?;
     if let Some(sentence) = proof::after_the_click(&job, &record) {
         run::applied(db, memory, &mut job, &sentence, now)?;

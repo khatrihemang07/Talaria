@@ -4,7 +4,7 @@ use super::*;
 
 impl World {
     /// AI says this of every message from now on.
-    fn means(&self, intent: Intent, quote: &str) {
+    pub(super) fn means(&self, intent: Intent, quote: &str) {
         let quote = quote.to_string();
         *self.fake.means.lock().unwrap() = Arc::new(move |_| {
             Ok(Meant {
@@ -196,7 +196,7 @@ fn the_word_ends_with_the_click_it_allowed() {
         until(|| (world.runs() == 3).then_some(()));
         assert_eq!(world.stop_of(&id), "captcha", "{second:?}");
         let job = world.say(&id, MORE);
-        assert_eq!(answered(&job), NOTED, "{second:?}");
+        assert!(asks(&job), "{second:?}: {job}");
         assert_eq!(job["row"]["stop"], "captcha", "{second:?}");
         assert_eq!(world.runs(), 3, "{second:?}");
     }
@@ -452,11 +452,14 @@ fn ai_that_cannot_be_asked_does_nothing_and_says_why() {
     let id = world.add("globex", "backend");
     *world.fake.means.lock().unwrap() = Arc::new(|_| Err(network()));
     let job = world.say(&id, "Skip it");
+    // In line, so it is stopped: the message may have said to.
+    assert_eq!(answered(&job), SAFE);
+    assert_eq!(job["row"]["state"], "ready");
+    let job = world.say(&id, "Skip it");
     assert_eq!(
         answered(&job),
         "I cannot read that now: The usage limit is reached. Say it again later."
     );
-    assert_eq!(job["row"]["state"], "queued");
 }
 
 fn network() -> AppError {
@@ -498,41 +501,349 @@ fn two_messages_are_read_one_at_a_time_and_in_order() {
     assert_eq!(read, ["one", "two"]);
 }
 
-#[test]
-fn a_message_is_acted_on_as_the_job_stands_once_it_is_read() {
-    let world = World::ready();
-    let id = world.add("globex", "backend");
-    let go = holding_ai(&world, Intent::GoOn);
-    world.act("tell", json!({"id": id, "text": "Apply to it"}));
-    // It is applied to while the message is read.
-    world.run();
-    assert_eq!(world.stop_of(&id), "applied");
-    go.store(true, Ordering::SeqCst);
-    let job = until(|| {
-        let job = world.job(&id);
+/// Gives the job once every message of it was read.
+fn read(world: &World, id: &str) -> Value {
+    until(|| {
+        let job = world.job(id);
         (job["reading"] == false).then_some(job)
-    });
-    assert_eq!(answered(&job), NOTED);
-    assert_eq!(world.runs(), 1);
+    })
+}
+
+const STALE: &str =
+    "This job has changed since you wrote that. Say it again if you still want it.";
+const SAFE: &str = "I could not read that, so I stopped this job to be safe. Start it again if it \
+                    should go on.";
+
+#[test]
+fn a_message_never_overrides_a_later_act() {
+    for intent in [
+        Intent::GoOn,
+        Intent::Send,
+        Intent::ApplyAgain,
+        Intent::MarkSent,
+        Intent::GeneralResume,
+    ] {
+        let world = World::ready();
+        let id = world.add("globex", "backend");
+        let go = holding_ai(&world, intent);
+        world.act("tell", json!({"id": id, "text": "Apply to it again"}));
+        world.act("not_applying", json!({"id": id}));
+        go.store(true, Ordering::SeqCst);
+        let job = read(&world, &id);
+        assert_eq!(answered(&job), STALE, "{intent:?}");
+        assert_eq!(job["row"]["stop"], "not_applying", "{intent:?}");
+    }
+    // What only holds back is done whenever it is read.
+    for (intent, said) in [
+        (Intent::NotApplying, "You are not applying to this job."),
+        (Intent::ReviewFirst, "I will show it to you before it is sent."),
+    ] {
+        let world = World::ready();
+        let id = world.add("globex", "backend");
+        let go = holding_ai(&world, intent);
+        world.act("tell", json!({"id": id, "text": "Wait"}));
+        world.act("company_save", json!({"id": id, "company": "Globex"}));
+        go.store(true, Ordering::SeqCst);
+        assert_eq!(answered(&read(&world, &id)), said);
+    }
 }
 
 #[test]
-fn a_message_not_read_when_talaria_closed_does_nothing() {
-    let mut world = World::ready();
+fn what_one_message_did_does_not_make_the_next_stale() {
+    let world = World::ready();
     let id = world.add("globex", "backend");
     world.act("not_applying", json!({"id": id}));
     let go = holding_ai(&world, Intent::GoOn);
     world.act("tell", json!({"id": id, "text": "Apply to it"}));
+    world.act("tell", json!({"id": id, "text": "My notice period is 15 days"}));
+    go.store(true, Ordering::SeqCst);
+    let job = read(&world, &id);
+    assert_eq!(answered(&job), "It is first in the queue, with that. The queue is paused.");
+}
+
+#[test]
+fn send_it_counts_only_for_a_form_that_was_up_for_review_as_it_was_written() {
+    let world = World::ready();
+    let there = Arc::new(AtomicBool::new(false));
+    let go_on = Arc::new(AtomicBool::new(false));
+    let (reached, held) = (there.clone(), go_on.clone());
+    world.attempt(move |_, desk, _| {
+        reached.store(true, Ordering::SeqCst);
+        while !held.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        let claim = Claim::Stopped(ApplyStop::Review, "Ready".into());
+        desk.end(claim).unwrap();
+    });
+    world.act(
+        "add",
+        json!({"links": "https://jobs.globex.example/roles/backend", "review": true,
+            "tailor": false, "resume": null, "start": true}),
+    );
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    let go = holding_ai(&world, Intent::Send);
+    world.act("tell", json!({"id": "j1", "text": "Send it"}));
+    go_on.store(true, Ordering::SeqCst);
+    assert_eq!(world.stop_of("j1"), "review");
+    go.store(true, Ordering::SeqCst);
+    let job = read(&world, "j1");
+    assert_eq!(answered(&job), STALE);
+    assert_eq!(job["row"]["stop"], "review");
+    assert_eq!(world.runs(), 1);
+}
+
+#[test]
+fn a_message_not_read_when_talaria_closed_is_read_before_its_job_runs() {
+    let mut world = World::ready();
+    let id = world.add("globex", "backend");
+    let go = holding_ai(&world, Intent::Stop);
+    world.act("tell", json!({"id": id, "text": "Stop"}));
     until(|| (world.fake.heard.lock().unwrap().len() == 1).then_some(()));
     world.restart();
+    world.run();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(world.job(&id)["reading"], true);
+    assert_eq!(world.runs(), 0);
     go.store(true, Ordering::SeqCst);
-    let job = world.job(&id);
-    assert_eq!(job["reading"], false);
+    assert_eq!(read(&world, &id)["row"]["state"], "ready");
+    assert_eq!(world.runs(), 0);
+}
+
+#[test]
+fn the_queue_takes_the_next_job_while_one_has_a_message_unread() {
+    let world = World::ready();
+    let first = world.add("globex", "backend");
+    let second = world.add("initech", "backend");
+    let go = holding_ai(&world, Intent::Unclear);
+    world.act("tell", json!({"id": first, "text": "Wait"}));
+    world.run();
+    assert_eq!(world.stop_of(&second), "applied");
+    assert_eq!(world.job(&first)["row"]["state"], "queued");
+    assert_eq!(world.runs(), 1);
+    go.store(true, Ordering::SeqCst);
+    assert_eq!(world.stop_of(&first), "applied");
+}
+
+#[test]
+fn nothing_is_sent_over_a_message_that_is_not_read() {
+    let world = World::ready();
+    let refused = Arc::new(Mutex::new(Vec::new()));
+    let kept = refused.clone();
+    let (there, go_on) = listening(&world, move |desk| {
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        kept.lock()
+            .unwrap()
+            .push(desk.click(form, "Submit", true).unwrap());
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    let go = holding_ai(&world, Intent::Unclear);
+    world.act("tell", json!({"id": id, "text": "Do not send it"}));
+    go_on.store(true, Ordering::SeqCst);
+    until(|| (!refused.lock().unwrap().is_empty()).then_some(()));
+    assert_eq!(
+        refused.lock().unwrap()[0],
+        Gate::Refused("The user has just written. Wait (sleep 5), then run this again.".into())
+    );
+    go.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn a_message_that_cannot_be_read_stops_a_running_job_but_no_clicked_one() {
+    let world = World::ready();
+    let (there, _) = listening(&world, |_| {});
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    *world.fake.means.lock().unwrap() = Arc::new(|_| Err(network()));
+    let job = world.say(&id, "Do not send it");
+    assert_eq!(answered(&job), SAFE);
+    assert_eq!(job["row"]["state"], "ready");
+
+    let world = World::ready();
+    let there = holding(&world, true);
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    *world.fake.means.lock().unwrap() = Arc::new(|_| Err(network()));
+    let job = world.say(&id, "Do not send it");
     assert_eq!(
         answered(&job),
-        "Talaria closed before I read this. Say it again if it still matters."
+        "I cannot read that now: The usage limit is reached. Say it again later."
     );
-    assert_eq!(job["row"]["stop"], "not_applying");
+    assert_eq!(job["row"]["state"], "running");
+}
+
+/// A second application that was asked for and waits its turn.
+fn asked_twice(world: &World) -> String {
+    let id = applied(world);
+    world.act("pause", Value::Null);
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.job(&id)["row"]["state"], "queued");
+    id
+}
+
+#[test]
+fn the_word_for_a_second_application_ends_when_the_user_takes_it_back() {
+    for act in ["stop", "not_applying", "mark_applied"] {
+        for by_message in [false, true] {
+            let world = World::ready();
+            let id = asked_twice(&world);
+            if by_message {
+                let intent = match act {
+                    "stop" => Intent::Stop,
+                    "not_applying" => Intent::NotApplying,
+                    _ => Intent::MarkSent,
+                };
+                world.means(intent, "");
+                world.say(&id, "That");
+            } else {
+                world.act(act, json!({"id": id}));
+            }
+            let state = world.job(&id)["row"]["state"].clone();
+            world.means(Intent::GoOn, "");
+            let job = world.say(&id, "Use the other resume");
+            assert_eq!(job["row"]["state"], state, "{act} {by_message}: {job}");
+            assert_eq!(asks(&job), act != "mark_applied", "{act} {by_message}");
+        }
+    }
+}
+
+#[test]
+fn a_question_ends_with_any_act_on_the_job() {
+    for act in ["mark_applied", "not_applying", "company_save"] {
+        let world = World::ready();
+        let id = unclear_job(&world);
+        world.means(Intent::GoOn, "");
+        assert!(asks(&world.say(&id, "Go on")), "{act}");
+        let input = if act == "company_save" {
+            json!({"id": id, "company": "Globex"})
+        } else {
+            json!({"id": id})
+        };
+        world.act(act, input);
+        let asked = |m: &Value| m["asks"] == "apply_again";
+        assert!(!world.job(&id)["messages"].as_array().unwrap().iter().any(asked), "{act}");
+        world.means(Intent::ApplyAgain, "yes");
+        world.say(&id, "yes");
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(world.runs(), 1, "{act}");
+    }
+}
+
+#[test]
+fn a_second_application_that_did_nothing_is_not_confirmed_by_the_first_ones_page() {
+    let world = World::ready();
+    let id = applied(&world);
+    let rulings = Arc::new(Mutex::new(Vec::new()));
+    let kept = rulings.clone();
+    world.attempt(move |_, desk, _| {
+        page(desk, WORDS);
+        kept.lock()
+            .unwrap()
+            .push(desk.end(Claim::Applied(WORDS.into())).unwrap());
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    until(|| (!rulings.lock().unwrap().is_empty()).then_some(()));
+    assert!(matches!(rulings.lock().unwrap()[0], Ruling::NotYet(_)));
+}
+
+#[test]
+fn a_twin_and_a_site_that_says_so_are_asked_about() {
+    let world = World::ready();
+    let twin = sent_in_some_way(&world, "twin");
+    world.means(Intent::GoOn, "");
+    let job = world.say(&twin, "Go on");
+    assert_eq!(
+        answered(&job),
+        "The same posting was sent already. Should I apply a second time?"
+    );
+    assert!(asks(&job));
+
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        page(desk, "You have already applied to this job");
+        let claim = Claim::Stopped(ApplyStop::AlreadyApplied, String::new());
+        desk.end(claim).unwrap();
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&id), "already_applied");
+    world.means(Intent::GoOn, "");
+    let job = world.say(&id, "Go on");
+    assert_eq!(
+        answered(&job),
+        "The site says you have applied before. Should I apply a second time?"
+    );
+    assert!(asks(&job));
+}
+
+#[test]
+fn a_yes_to_a_running_job_starts_nothing() {
+    let world = World::ready();
+    let (there, _) = listening(&world, |_| {});
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.means(Intent::ApplyAgain, "yes");
+    let job = world.say(&id, "yes");
+    assert_eq!(answered(&job), "I am passing that on before its next step.");
+    assert_eq!(world.runs(), 1);
+}
+
+#[test]
+fn words_not_given_when_talaria_closed_are_said_to_the_job_as_it_was_left() {
+    let mut world = World::ready();
+    let (there, _) = listening(&world, |_| {});
+    let id = world.add("globex", "backend");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.say(&id, "Use the link at the bottom");
+    world.restart();
+    assert_eq!(world.stop_of(&id), "applied");
+    let messages = world.job(&id)["messages"].clone();
+    assert_eq!(messages[2]["text"], "It is first in the queue, with that.");
+}
+
+#[test]
+fn words_not_given_when_a_message_ends_the_job_start_nothing() {
+    for (intent, state) in [
+        (Intent::NotApplying, "stopped"),
+        (Intent::MarkSent, "applied"),
+    ] {
+        let world = World::ready();
+        let (there, _) = listening(&world, |_| {});
+        let id = world.add("globex", "backend");
+        world.run();
+        until(|| there.load(Ordering::SeqCst).then_some(()));
+        world.say(&id, "Use the link at the bottom");
+        world.means(intent, "");
+        let job = world.say(&id, "That");
+        assert_eq!(job["row"]["state"], state);
+        assert_eq!(
+            answered(&job),
+            "It was stopped before I passed that on. It goes with the next try."
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(world.runs(), 1);
+    }
+}
+
+#[test]
+fn not_applying_by_message_takes_back_no_click() {
+    let world = World::ready();
+    let id = unclear_job(&world);
+    world.means(Intent::NotApplying, "");
+    let job = world.say(&id, "Skip it");
+    assert_eq!(answered(&job), "It has been sent, so that cannot be taken back.");
+    assert_eq!(job["row"]["stop"], "unclear");
 }
 
 #[test]

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered};
 
 use super::{NOW, World, fill, name, page, until};
+use crate::messages::Intent;
 use crate::reach::{Brief, Desk, Gate, Halt};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -233,6 +234,24 @@ fn did_it_go_through_is_answered_by_their_own_mail() {
     assert_eq!(job["row"]["state"], "applied");
     assert_eq!(job["confirmation"], "We have your application.");
     assert_eq!(job["row"]["heard"], "received");
+}
+
+#[test]
+fn a_question_ends_when_their_mail_settles_the_job() {
+    let world = World::ready();
+    let id = world.unclear("backend");
+    world.means(Intent::GoOn, "");
+    let job = world.say(&id, "Go on");
+    assert_eq!(job["messages"][1]["asks"], "apply_again");
+    let ran = world.fake.ran.lock().unwrap().len();
+    world.enable_mail();
+    world.follow(true);
+    world.delivers(vec![told(1, "received", 120)]);
+    assert_eq!(world.job(&id)["messages"][1]["asks"], Value::Null);
+    world.means(Intent::ApplyAgain, "yes");
+    let job = world.say(&id, "yes");
+    assert_eq!(job["row"]["state"], "applied");
+    assert_eq!(world.fake.ran.lock().unwrap().len(), ran);
 }
 
 #[test]

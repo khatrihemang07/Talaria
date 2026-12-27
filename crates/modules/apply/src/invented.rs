@@ -12,6 +12,7 @@ use rusqlite::Connection;
 use talaria_core::AppError;
 
 use crate::codes::{self, Mails, Outcome, Patience};
+use crate::desk::{SAID, WRITTEN};
 use crate::drawing;
 use crate::heard;
 use crate::invented_reading;
@@ -128,6 +129,19 @@ impl Invented {
             }
             Outcome::Missing(why) => Outcome::Missing(why),
             Outcome::Nothing => Outcome::Nothing,
+        }
+    }
+
+    /// Makes the last click, as a session does: after what the user said, and waiting while a
+    /// message of theirs is read.
+    fn last_click(&self, desk: &dyn Desk, page: u32, halt: &Halt) -> Result<Gate, AppError> {
+        loop {
+            hear(desk);
+            let gate = desk.click(page, "Submit application", true)?;
+            let again = matches!(&gate, Gate::Refused(why) if why == WRITTEN || why == SAID);
+            if !again || !self.wait(halt, 1) {
+                return Ok(gate);
+            }
         }
     }
 
@@ -308,8 +322,7 @@ impl Invented {
             return Ok(());
         }
         desk.spending(Some(0.21));
-        hear(desk);
-        if desk.click(more, "Submit application", true)? != Gate::Go {
+        if self.last_click(desk, more, halt)? != Gate::Go {
             return held_back(desk);
         }
         let pressed = Some(drawing::page(2, 4, true));
@@ -576,8 +589,7 @@ impl Reach for Invented {
         if !self.wait(halt, 1) {
             return Ok(());
         }
-        hear(desk);
-        match desk.click(more, "Submit application", true)? {
+        match self.last_click(desk, more, halt)? {
             Gate::Go => {
                 if !self.wait(halt, 1) {
                     return Ok(());
@@ -1081,6 +1093,7 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
                 you: true,
                 text: "Send it with the Product engineering resume.".into(),
                 asks: None,
+                acts: 0,
             };
             w.add(again + 610, &message)?;
         }
@@ -1262,6 +1275,7 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         fit: None,
         sum: Sum::default(),
         replies: heard::Standing::default(),
+        settled_by: None,
     }
 }
 
@@ -1396,8 +1410,9 @@ fn talk(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             you: n == 0,
             text: (*text).into(),
             asks,
+            acts: store::acts(db, job.id)?,
         };
-        let later = i64::try_from(n).unwrap_or_default() * 20;
+        let later =i64::try_from(n).unwrap_or_default() * 20;
         store::add(db, job.id, at + 60 + later, &message)?;
     }
     Ok(())
