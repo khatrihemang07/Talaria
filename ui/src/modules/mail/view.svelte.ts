@@ -228,11 +228,10 @@ export class Screen {
     this.picked = [];
     this.dropping = null;
     if (!leaves) return true;
-    if (ids.includes(this.selected ?? '') && next) {
-      this.select(next);
-      // The focus goes with the selection, or the next key is about another row.
-      if (onRow && !wasOpen) queueMicrotask(() => this.focus(next));
-    }
+    if (ids.includes(this.selected ?? '') && next) this.select(next);
+    // The focus goes with the selection, or the next key is about another row. The rows may
+    // already have changed and moved the selection themselves.
+    if (onRow && !wasOpen) queueMicrotask(() => this.focus());
     if (wasOpen) {
       this.open = after;
       if (!after) this.close();
