@@ -114,10 +114,11 @@
 </script>
 
 <!-- The settings the engine describes, by group. -->
-{#snippet rest()}
+{#snippet rest(elsewhere: string[] = [])}
   {#if info && on && (values || app.offline)}
-    {#each groups as [group, defs] (group)}
-      <div class="group">
+    {#each groups as [group, all] (group)}
+      {@const defs = all.filter((d) => !elsewhere.includes(d.key))}
+      <div class="group" hidden={!defs.length}>
         {#if group}<h3>{group}</h3>{/if}
         {#each defs as def (def.key)}
           {@const control_ = def.control}
