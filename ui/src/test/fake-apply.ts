@@ -1,6 +1,7 @@
 /** The fake engine's Auto Apply, with invented jobs: every state and every reason to stop. */
 import type {
   ApplyAnswer,
+  ApplyAsks,
   ApplyAttempt,
   ApplyColumn,
   ApplyDoing,
@@ -219,6 +220,7 @@ const detail = (extra: Detail = {}): Detail => ({
   others: 0,
   attempts: [applyAttempt()],
   messages: [],
+  reading: false,
   same: false,
   pageOpen: true,
   ...extra,
@@ -587,7 +589,12 @@ export type FakeApply = {
   page?: number;
   /** Instead of what the running job is doing. */
   live?: Partial<ApplyLive>;
+  /** A message stays unread until `read` is called. */
+  slow?: boolean;
 };
+
+/** The few words that are plainly a yes: the engine's own list. */
+const YES = ['yes', 'yes please', 'yes, apply again', 'do it', 'go ahead', 'ok', 'sure'];
 
 const invalid = (message: string) => ({ code: 'validation', message, details: null });
 const missingJob = () => ({
@@ -797,7 +804,11 @@ export function fakeApply(options: FakeApply = {}) {
             .map((j) => j.row)
             .filter((r) => r.id !== job.row.id)
         : [];
-    return { ...detail(), ...job.detail, row: job.row, open: openFor(q.id), rivals };
+    const whole = { ...detail(), ...job.detail, row: job.row, open: openFor(q.id), rivals };
+    // A question can be answered only while it is the last thing said.
+    const said = whole.messages ?? [];
+    const messages = said.map((m, i) => (i === said.length - 1 ? m : { ...m, asks: null }));
+    return { ...whole, messages };
   }
 
   function move(id: string, to: Partial<ApplyRow>) {
@@ -809,6 +820,87 @@ export function fakeApply(options: FakeApply = {}) {
   const queue = (id: string) =>
     move(id, { state: 'queued', stop: null, waits: false, again: false, line: 'Waiting its turn' });
   const named = (id: string) => find(id).row.company || find(id).row.site;
+
+  function message(id: string, you: boolean, text: string, asks: ApplyAsks | null = null) {
+    const job = find(id);
+    const messages = [...(job.detail.messages ?? []), { at: `${TODAY}T09:45`, you, text, asks }];
+    job.detail = { ...job.detail, messages };
+  }
+
+  /** What the engine would make of the newest message, in code's own words. */
+  function read(id: string) {
+    const job = find(id);
+    const said = job.detail.messages ?? [];
+    const last = said.at(-1);
+    if (!last?.you) return;
+    const t = last.text.toLowerCase().trim();
+    const asked = said.at(-2)?.asks === 'apply_again';
+    const row = job.row;
+    const running = row.state === 'running';
+    const clicked = row.state === 'applied' || row.stop === 'unclear';
+    const answer = (text: string, asks: ApplyAsks | null = null) => message(id, false, text, asks);
+    const front = () => {
+      queue(id);
+      const moved = find(id);
+      jobs = [moved, ...jobs.filter((j) => j !== moved)];
+    };
+    const twice = () => {
+      front();
+      answer('Applying a second time, as you asked. It is first in the queue.');
+    };
+    const change = (to: Partial<ApplyRow>, then: string) => {
+      if (clicked) return answer('It has been sent already.');
+      move(id, to);
+      if (to.review !== undefined) find(id).detail.review = to.review;
+      answer(running ? 'That counts from its next try.' : then);
+    };
+    job.detail = { ...job.detail, reading: false };
+
+    if (asked && YES.includes(t.replace(/[.!]+$/, ''))) return twice();
+    if (asked && /^no\b/.test(t)) return answer('Left as it is.');
+    if (/\bmark\b.*\bsent\b|\bi sent it\b|it went through/.test(t)) {
+      if (row.state === 'applied') return answer('It is marked as sent already.');
+      move(id, { state: 'applied', stop: null, waits: false, line: 'Applied' });
+      return answer('Marked as sent, on your word.');
+    }
+    if (/before you submit|ask me/.test(t))
+      return change({ review: true }, 'It will wait for you before it sends.');
+    if (/general resume/.test(t)) {
+      const usual = profile.resumes.find((r) => r.usual);
+      return change(
+        { resume: usual?.id ?? null, tailor: false },
+        'It will send your usual resume.',
+      );
+    }
+    if (/^stop\b/.test(t)) {
+      if (!running && row.state !== 'queued') return answer('It is not running.');
+      move(id, { state: 'ready', again: !!running, stop: null, line: 'You stopped it' });
+      return answer('Stopped.');
+    }
+    const plain = !/\?|\bnot\b|don.t|\bnever\b|\bno\b/.test(t);
+    if (plain && /\bapply (it )?again\b/.test(t) && clicked) return twice();
+    if (/apply|redo|try|click|link|date|type|use|go on|go ahead|notice|start/.test(t)) {
+      if (row.state === 'applied')
+        return answer('It has been sent already. Should I apply a second time?', 'apply_again');
+      if (clicked)
+        return answer(
+          'It may have gone through already. Should I apply a second time?',
+          'apply_again',
+        );
+      if (running) return answer('Got it. I will take that into account before the next step.');
+      const busy = jobs.some((j) => j.row.state === 'running');
+      front();
+      return answer(
+        paused
+          ? 'The queue is paused.'
+          : busy
+            ? 'It is first in the queue, after the job running now.'
+            : 'It is first in the queue, with that.',
+      );
+    }
+    if (t.endsWith('?')) return answer(`${row.line}.`);
+    answer('I am not sure what you want done. What should I do with this job?');
+  }
 
   let history = 0;
   function act(name: string, input: unknown) {
@@ -902,8 +994,10 @@ export function fakeApply(options: FakeApply = {}) {
         return done('Answers sent.');
       }
       case 'tell':
-        queue(i.id);
-        return done('It will try again with that.');
+        message(i.id, true, i.text);
+        find(i.id).detail.reading = true;
+        if (!options.slow) read(i.id);
+        return done('Sent.');
       case 'try_again':
         queue(i.id);
         return done(`${named(i.id)} is queued again.`);
@@ -1055,5 +1149,8 @@ export function fakeApply(options: FakeApply = {}) {
       return profile;
     },
     move,
+    read,
+    /** The agent says something of its own, as during a run. */
+    say: (id: string, text: string) => message(id, false, text),
   };
 }
