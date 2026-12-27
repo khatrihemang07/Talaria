@@ -149,10 +149,10 @@
   gap: 4px 10px;
   min-height: 38px;
 }
-.mf-manage .mf-sname {
-  flex: 1 1 9em;
+.mf-manage .mf-line > .mf-sname {
+  flex: 1 1 0;
   width: auto;
-  min-width: 0;
+  min-width: 6em;
   background: none;
 }
 .mf-line small,
@@ -257,12 +257,6 @@
 }
 
 /* ---------- first run ---------- */
-.mf-first {
-  height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  scroll-padding-bottom: 88px;
-}
 .mf-page {
   display: flex;
   flex-direction: column;
@@ -306,73 +300,10 @@
   color: var(--ask);
 }
 .mf-rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.mf-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
+  flex-direction: column;
   border-top: 1px solid var(--line);
-  min-width: 0;
-}
-.mf-face {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--chip);
-  color: var(--text2);
-  font-size: max(12px, calc(12px * var(--ts)));
-  font-weight: 600;
-}
-.mf-words {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: max(12px, calc(13.5px * var(--ts)));
-}
-.mf-who,
-.mf-headline,
-.mf-detail {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mf-who {
-  width: 10em;
-  flex: none;
-}
-.mf-what {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  gap: 8px;
-}
-.mf-headline {
-  flex: 0 1 auto;
-  min-width: 40px;
-}
-.mf-detail {
-  flex: 1 1 0;
-  min-width: 0;
-  color: var(--text2);
-}
-.mf-row.unread :is(.mf-who, .mf-headline) {
-  font-weight: 650;
-}
-.mf-words time {
-  flex: none;
-  color: var(--text2);
-  font-size: max(12px, calc(13px * var(--ts)));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  padding-top: 2px;
 }
 .mf-firstfoot {
   position: sticky;
@@ -383,34 +314,8 @@
   background: linear-gradient(to bottom, transparent, var(--page) 30%);
 }
 
-/* A narrow screen: who and when on one line, the headline and the detail under them. */
 .mf-first.phone .mf-page {
   padding: 20px 12px 0;
-}
-.mf-first.phone .mf-row {
-  min-height: 60px;
-}
-.mf-first.phone .mf-words {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 8px;
-  line-height: 1.35;
-  padding: 6px 0;
-}
-.mf-first.phone .mf-who {
-  width: auto;
-  grid-area: 1 / 1;
-}
-.mf-first.phone .mf-words time {
-  grid-area: 1 / 2;
-}
-.mf-first.phone .mf-what {
-  grid-area: 2 / 1 / 3 / 3;
-  flex-direction: column;
-  gap: 0;
-}
-.mf-first.phone .mf-detail {
-  flex: none;
 }
 .mf-first.phone .mf-firstfoot .btn {
   flex: 1;
@@ -421,7 +326,6 @@
   .mf-pick,
   .mf-pickhead,
   .mf-small,
-  .mf-row,
   .mf-line {
     min-height: 44px;
   }
@@ -435,4 +339,20 @@
 }
 .mf-kept .l {
   overflow-wrap: anywhere;
+}
+
+/* Moving needs less room than a dialog's usual width. */
+@media (min-width: 700px) {
+  .dialog.modal:has(.mf-move) {
+    max-width: 560px;
+  }
+  body:not(.is-phone) .dialog.modal:has(.mf-manage) {
+    max-width: 760px;
+  }
+}
+.mbody > .mf-manage {
+  padding: 14px 20px 20px;
+}
+.group > .mf-newname {
+  margin-top: 8px;
 }

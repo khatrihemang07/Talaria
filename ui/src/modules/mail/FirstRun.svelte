@@ -9,9 +9,9 @@
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { acts, queries } from './adapter';
-  import FolderExample from './FolderExample.svelte';
   import { type Folder, folderIcon, folderTree, guard, mails, send } from './folder-kit.svelte';
   import MovePicker from './MovePicker.svelte';
+  import Row from './Row.svelte';
   import type { MailItem, MailSorting } from './types';
 
   let { host }: { host: ScreenHost } = $props();
@@ -60,7 +60,7 @@
 
   /** The row whose mail is being placed, so that focus has somewhere to go when it leaves. */
   let placing = -1;
-  const buttons = () => [...(element?.querySelectorAll<HTMLElement>('[data-place]') ?? [])];
+  const buttons = () => [...(element?.querySelectorAll<HTMLElement>('.f-verb') ?? [])];
   async function restore() {
     if (placing < 0) return;
     await tick();
@@ -69,23 +69,21 @@
     all[Math.min(placing, all.length - 1)]?.focus({ preventScroll: true });
     placing = -1;
   }
-  function place(item: MailItem, button: HTMLElement) {
-    placing = buttons().indexOf(button);
+  function place(item: MailItem) {
+    const button = element?.querySelector<HTMLElement>(`[data-f="verb-${CSS.escape(item.id)}"]`);
+    placing = button ? buttons().indexOf(button) : -1;
+    button?.focus();
     host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids: [item.id] } }, button);
   }
   const turnOn = () => once.run(() => send(host, acts.sortingOn()));
 </script>
 
-{#snippet rows(items: MailItem[], verb: string)}
-  <ul class="mf-rows">
+{#snippet rows(items: MailItem[], label: string)}
+  <div class="mf-rows">
     {#each items as item (item.id)}
-      <FolderExample {item}>
-        {#snippet action()}
-          <button type="button" class="btn plain mf-small" data-place aria-label="{verb} {item.headline}" disabled={host.off} onclick={(e) => place(item, e.currentTarget)}>{verb}</button>
-        {/snippet}
-      </FolderExample>
+      <Row {item} {host} verb={{ label, aria: `${label} ${item.headline}`, run: () => place(item) }} />
     {/each}
-  </ul>
+  </div>
 {/snippet}
 
 <div class="mf-first" class:phone={host.phone} bind:this={element}>
@@ -103,7 +101,7 @@
       <section class="mf-progress" aria-label="Progress">
         <p role="status">
           {#if sorting.left}
-            <b>{readSoFar} read, {sorting.left} to go.</b> Talaria is reading your mail, newest first. You can turn sorting on now; the rest is sorted as it is read.
+            <b>{readSoFar} read, {sorting.left} to go.</b> Talaria reads newest first, and waits while AI is off or not set up. You can turn sorting on now; the rest is sorted as it is read.
           {:else if readSoFar}
             <b>All read.</b> {mails(inFolders)} {inFolders === 1 ? 'has' : 'have'} a folder{sorting.unsureCount ? `, ${sorting.unsureCount} ${sorting.unsureCount === 1 ? 'is' : 'are'} not sure` : ''}.
           {:else}
