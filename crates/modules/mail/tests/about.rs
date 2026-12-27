@@ -329,3 +329,71 @@ fn a_mail_held_in_doubt_is_never_handed_over() {
     let asked = json!({"companies": ["Kestrel Labs"], "threads": ["t1500"]});
     assert!(ask(&world, asked).unwrap().is_empty());
 }
+
+#[test]
+fn what_is_moved_to_spam_is_no_longer_given() {
+    let world = inbox();
+    start_reading(&world);
+    let asked = json!({"companies": ["Kestrel Labs", "Oakline"]});
+    assert_eq!(
+        threads(&ask(&world, asked.clone()).unwrap()),
+        ["t10", "t20"]
+    );
+    for message in &mut world.google().messages {
+        if message.id == "m20" {
+            message.labels = vec!["SPAM".into()];
+        }
+    }
+    world.google().touch("t20");
+    world.check_until(|| (threads(&ask(&world, asked.clone()).unwrap()) == ["t10"]).then_some(()));
+}
+
+#[test]
+fn a_hundred_at_a_time_newest_first_and_the_rest_before_the_last() {
+    let messages = (1..=105)
+        .map(|n| mail(n, WORK, "Your application", "We have your application."))
+        .collect();
+    let world = world(
+        messages,
+        say_of(vec![(
+            "your application",
+            applied("jobs/applications", "applied", "", "", ""),
+        )]),
+    );
+    start_reading(&world);
+    let asked = json!({"companies": ["Kestrel Labs"]});
+    let first = ask(&world, asked.clone()).unwrap();
+    assert_eq!((first.len(), &first[0]["thread"]), (100, &json!("t1")));
+    let mut older = asked;
+    older["before"] = first[99]["at"].clone();
+    let rest = ask(&world, older).unwrap();
+    // The one the page ended with, again, and the five that did not fit.
+    assert_eq!(rest.len(), 6);
+    assert_eq!(rest[5]["thread"], "t105");
+}
+
+#[test]
+fn no_link_goes_along_in_any_field() {
+    let text = "Kestrel example.com/apply/k9 has your application for Analyst www.kestrel.example \
+                under https://kestrel.example/r/1.";
+    let proof = "has your application for Analyst www.kestrel.example";
+    let world = world(
+        vec![mail(10, WORK, "Your application", text)],
+        say_of(vec![(
+            "Analyst",
+            applied(
+                "jobs/applications",
+                "applied",
+                "example.com/apply/k9",
+                "Analyst www.kestrel.example",
+                proof,
+            ),
+        )]),
+    );
+    start_reading(&world);
+    let mails = ask(&world, json!({"threads": ["t10"]})).unwrap();
+    let told = mails[0].to_string();
+    assert!(!told.contains("www."), "{told}");
+    assert!(!told.contains("://"), "{told}");
+    assert!(!told.contains("example.com/apply"), "{told}");
+}

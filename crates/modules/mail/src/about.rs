@@ -91,6 +91,8 @@ struct Asked {
     threads: Vec<String>,
     /// Only what arrived from this moment on, in seconds since 1970.
     since: i64,
+    /// And none that arrived after this one, to ask on where a page ended.
+    before: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -274,9 +276,18 @@ fn read_from<'a>(letters: &'a [Letter], me: &str, record: &Record) -> Option<&'a
         .find(|l| !l.mine(me) && !l.id.starts_with("local-") && l.at.div_euclid(1000) <= record.at)
 }
 
-/// A code or a sign-in link, or what could be one.
-fn held(letter: &Letter) -> bool {
-    codes::look(&letter.head.subject, &letter.said()).is_some()
+/// Whether any mail the record was made from, up to the one it was read from, holds a code or a
+/// sign-in link, or what could be one: its words may be in the record.
+fn any_held(letters: &[Letter], me: &str, record: &Record) -> bool {
+    letters
+        .iter()
+        .filter(|l| !l.mine(me) && l.at.div_euclid(1000) <= record.at)
+        .any(|l| codes::look(&l.head.subject, &l.said()).is_some())
+}
+
+/// Without web addresses: any of them may be the key to an account.
+fn bare(text: &str) -> String {
+    codes::unlinked(text)
 }
 
 /// The records asked about, newest first, and whether there are more.
@@ -300,10 +311,11 @@ fn found(run: &Run, asked: &Asked) -> Result<(Vec<Told>, bool), AppError> {
             };
             let at = letter.at.div_euclid(1000);
             if at < asked.since
+                || asked.before.is_some_and(|before| at > before)
                 || letter.has(marks::TRASH)
                 || letter.has("SPAM")
                 || record::quiet(db, &address, &letter.head.from.address)?
-                || held(letter)
+                || any_held(&letters, &address, &record)
                 || !wanted.matches(&record, letter)
             {
                 continue;
@@ -321,13 +333,13 @@ fn found(run: &Run, asked: &Asked) -> Result<(Vec<Told>, bool), AppError> {
                 subject: codes::unlinked(&compose::one_line(&letter.head.subject)),
                 at,
                 kind,
-                company: application.company,
-                title: application.title,
-                number: application.number,
-                // Without what could be a code, as Activity keeps a subject.
-                asks: need.map(|n| codes::masked(&n.say)),
+                company: bare(&application.company),
+                title: bare(&application.title),
+                number: bare(&application.number),
+                // Never a link, and without what could be a code, as Activity keeps a subject.
+                asks: need.map(|n| codes::masked(&bare(&n.say))),
                 by: need.and_then(|n| n.by.clone()),
-                sentence: codes::masked(&application.sentence),
+                sentence: codes::masked(&bare(&application.sentence)),
                 address: letter.head.from.address.clone(),
             });
         }
