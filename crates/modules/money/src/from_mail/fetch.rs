@@ -2,7 +2,7 @@
 //! time. No lock is held while Mail is asked, and what is still to do is in the database, so
 //! that quitting at any moment loses and doubles nothing.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -29,7 +29,7 @@ const MOST_LISTED: usize = 2000;
 /// The first pause after a failure, which doubles up to the longest.
 const PAUSE: i64 = 30;
 const LONGEST_PAUSE: i64 = 60 * 60;
-/// After this many tries, a mail whose file cannot be had goes behind the others.
+/// Tries at one mail's file in one look. It is wanted still at the next.
 const TRIES: u32 = 3;
 /// A first search goes through years of mail.
 const SEARCH_LIMIT: Duration = Duration::from_mins(10);
@@ -43,17 +43,41 @@ const LOOK_AROUND: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Job {
-    /// Look for senders.
-    Find,
+    /// Look for senders, and then at those already on where `then_fetch`.
+    Find {
+        then_fetch: bool,
+    },
     /// Look at every sender that is on.
     All,
-    /// One sender's mails; `listed` once Mail has named them all.
-    Look { address: String, listed: bool },
+    Look(Look),
+}
+
+/// One look at a sender's mails.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Look {
+    pub address: String,
+    /// Mail has named them all.
+    listed: bool,
+    /// Which asking for this look it is: one asked anew takes the place of the one before.
+    nth: u64,
+    /// How often each mail's file could not be had in this look.
+    tried: BTreeMap<String, u32>,
+}
+
+impl Job {
+    fn about_the_same(&self, other: &Job) -> bool {
+        match (self, other) {
+            (Job::Find { .. }, Job::Find { .. }) | (Job::All, Job::All) => true,
+            (Job::Look(a), Job::Look(b)) => a.address == b.address,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Post {
-    pub jobs: VecDeque<Job>,
+    jobs: VecDeque<Job>,
+    looks: u64,
     /// This start has had its first look.
     begun: bool,
     /// Why Mail could not give now, and why the last ask failed.
@@ -65,13 +89,61 @@ pub(crate) struct Post {
 }
 
 impl Post {
-    pub fn add(&mut self, job: Job) {
-        let same = |other: &Job| match (&job, other) {
-            (Job::Look { address: a, .. }, Job::Look { address: b, .. }) => a == b,
-            _ => *other == job,
-        };
-        self.jobs.retain(|j| !same(j));
+    pub fn add(&mut self, mut job: Job) {
+        if let Job::Find { then_fetch } = &mut job {
+            *then_fetch |= self.jobs.contains(&Job::Find { then_fetch: true });
+        }
+        self.jobs.retain(|j| !j.about_the_same(&job));
         self.jobs.push_back(job);
+    }
+
+    /// Looks at one sender anew.
+    pub fn look(&mut self, address: String) {
+        self.looks += 1;
+        self.add(Job::Look(Look {
+            address,
+            nth: self.looks,
+            ..Look::default()
+        }));
+    }
+
+    fn looking(&self, address: &str) -> bool {
+        self.jobs
+            .iter()
+            .any(|j| matches!(j, Job::Look(l) if l.address == address))
+    }
+
+    fn finding(&self) -> bool {
+        self.jobs.iter().any(|j| matches!(j, Job::Find { .. }))
+    }
+
+    /// Where this very job stands, if nothing has taken its place.
+    fn place(&self, job: &Job) -> Option<usize> {
+        self.jobs.iter().position(|j| match (j, job) {
+            (Job::Look(a), Job::Look(b)) => a.nth == b.nth,
+            _ => j.about_the_same(job),
+        })
+    }
+
+    fn done(&mut self, job: &Job) {
+        if let Some(at) = self.place(job) {
+            self.jobs.remove(at);
+        }
+    }
+
+    /// Behind the others: one that failed holds none of them up.
+    fn behind(&mut self, job: &Job) {
+        if let Some(job) = self.place(job).and_then(|at| self.jobs.remove(at)) {
+            self.jobs.push_back(job);
+        }
+    }
+
+    fn change(&mut self, job: &Job, change: impl FnOnce(&mut Look)) {
+        if let Some(at) = self.place(job)
+            && let Some(Job::Look(look)) = self.jobs.get_mut(at)
+        {
+            change(look);
+        }
     }
 
     /// What the user asks for is done now, whatever failed before, and shows as under way at
@@ -96,23 +168,22 @@ pub(super) fn since(sender: &Sender, now: i64) -> i64 {
     }
 }
 
-/// What the sender has brought since it was last said.
-fn brought(store: &mut Store) -> Result<Vec<Note>, AppError> {
+/// What each sender whose look is over has brought since it was last said.
+fn brought(store: &mut Store, post: &Post) -> Result<Vec<Note>, AppError> {
+    if post.jobs.contains(&Job::All) {
+        return Ok(Vec::new());
+    }
     let senders: Vec<Sender> = store
         .data
         .senders
         .values()
-        .filter(|s| s.brought > 0)
+        .filter(|s| s.brought > 0 && !post.looking(&s.address))
         .cloned()
         .collect();
     let mut notes = Vec::new();
     for mut sender in senders {
         let n = sender.brought;
-        let who = if sender.name.is_empty() {
-            crate::mask::mask(&sender.address, None)
-        } else {
-            sender.name.clone()
-        };
+        let who = sender.called();
         let what = if n == 1 { "statement" } else { "statements" };
         notes.push(Note {
             kind: "mail".into(),
@@ -149,7 +220,7 @@ fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppE
     // Just turned on, or a search never got through: senders are looked for, nothing fetched.
     if !on || (!inner.post.begun && !found) {
         inner.store.set_meta("mail_on", "1")?;
-        inner.post.add(Job::Find);
+        inner.post.add(Job::Find { then_fetch: true });
     } else if !inner.post.begun || (inner.post.jobs.is_empty() && now >= at + EVERY) {
         inner.post.add(Job::All);
     }
@@ -193,8 +264,10 @@ impl Run {
         let Ok((job, notes)) = self.with(|inner| {
             let job = next(self, inner, allowed)?;
             // What a look brought is said once it is over, however it ended.
-            let notes = if inner.post.jobs.is_empty() {
-                inner.store.atomic(brought)?
+            let said = inner.store.data.senders.values().any(|s| s.brought > 0);
+            let notes = if said {
+                let post = &inner.post;
+                inner.store.atomic(|store| brought(store, post))?
             } else {
                 Vec::new()
             };
@@ -232,15 +305,15 @@ impl Run {
         }
         match job {
             None => false,
-            Some(Job::Find) => self.find(),
+            Some(job @ Job::Find { .. }) => self.find(&job),
             Some(Job::All) => self.all(),
-            Some(Job::Look { address, listed }) => self.look(&address, listed),
+            Some(Job::Look(look)) => self.look(look),
         }
     }
 
     fn all(&self) -> bool {
         let done = self.with(|inner| {
-            inner.post.jobs.pop_front();
+            inner.post.done(&Job::All);
             let on: Vec<String> = inner
                 .store
                 .data
@@ -256,10 +329,7 @@ impl Run {
                 }
             }
             for address in on {
-                inner.post.add(Job::Look {
-                    address,
-                    listed: false,
-                });
+                inner.post.look(address);
             }
             Ok(())
         });
@@ -300,39 +370,66 @@ impl Run {
         }
     }
 
-    /// The answer as what it should be. A failure pauses, longer each time.
+    /// The answer as what it should be. A fault of Mail as a whole pauses, longer each time;
+    /// one of the single thing asked for does not. Either way the job goes behind the others,
+    /// and where it was for a file of `mail`, that counts as a try.
     fn understood<T: serde::de::DeserializeOwned>(
         &self,
         answer: Result<Value, AppError>,
+        job: &Job,
+        mail: Option<&str>,
     ) -> Option<T> {
         let read = answer.and_then(|value| {
             serde_json::from_value(value).map_err(|_| {
                 AppError::new(ErrorCode::Internal, "Mail's answer was not understood.")
             })
         });
+        match read {
+            Ok(value) => {
+                let _ = self.with(|inner| {
+                    inner.post.failures = 0;
+                    inner.post.failed = None;
+                    Ok(())
+                });
+                Some(value)
+            }
+            Err(e) => {
+                self.fail(&e, job, mail);
+                None
+            }
+        }
+    }
+
+    fn fail(&self, error: &AppError, job: &Job, mail: Option<&str>) {
         let now = (self.setup.clock.now)();
-        let (value, failed) = match read {
-            Ok(value) => (Some(value), None),
-            Err(e) => (None, Some(e.message)),
-        };
         let _ = self.with(|inner| {
-            if let Some(why) = &failed {
-                let post = &mut inner.post;
+            let post = &mut inner.post;
+            if let Some(id) = mail
+                && matches!(error.code, ErrorCode::Io | ErrorCode::NotFound)
+            {
+                post.change(job, |look| {
+                    let tried = look.tried.entry(id.into()).or_default();
+                    *tried = tried.saturating_add(1);
+                });
+            }
+            // There is no such thing to give: waiting does not help.
+            let its_own = error.code == ErrorCode::NotFound;
+            if !its_own {
                 post.failures = post.failures.saturating_add(1);
                 let pause = PAUSE << post.failures.saturating_sub(1).min(12);
                 post.paused_until = now + pause.min(LONGEST_PAUSE);
-                post.failed = Some(why.clone());
-                post.busy = None;
+            }
+            post.failed = Some(error.message.clone());
+            post.busy = None;
+            // A list that cannot be had at all is left for the next look.
+            if its_own && mail.is_none() {
+                post.done(job);
             } else {
-                inner.post.failures = 0;
-                inner.post.failed = None;
+                post.behind(job);
             }
             Ok(())
         });
-        if failed.is_some() {
-            self.ctx.changed();
-        }
-        value
+        self.ctx.changed();
     }
 
     fn reading_goes_on(&self) -> bool {
@@ -349,20 +446,20 @@ impl Run {
 
     /// Takes the job off once it is done.
     fn over(&self, inner: &mut Inner, job: &Job) -> Result<(), AppError> {
-        inner.post.jobs.retain(|j| j != job);
+        inner.post.done(job);
         if inner.post.jobs.is_empty() {
             inner.post.busy = None;
         }
         inner.store.atomic(|store| checked(store, self))
     }
 
-    fn find(&self) -> bool {
+    fn find(&self, job: &Job) -> bool {
         self.busy(MoneyMailBusy::Finding);
-        let wanted = |inner: &Inner| inner.post.jobs.contains(&Job::Find);
+        let wanted = |inner: &Inner| inner.post.finding();
         let Some(answer) = self.ask(json!({"ask": "senders"}), SEARCH_LIMIT, wanted) else {
             return true;
         };
-        let Some(found) = self.understood::<Senders>(answer) else {
+        let Some(found) = self.understood::<Senders>(answer, job, None) else {
             return false;
         };
         let found = answers::senders(found);
@@ -371,17 +468,19 @@ impl Run {
                 keep_senders(store, found)?;
                 store.set_meta("mail_found", "1")
             })?;
-            self.over(inner, &Job::Find)
+            let then_fetch = inner.post.jobs.contains(&Job::Find { then_fetch: true });
+            if then_fetch {
+                inner.post.add(Job::All);
+            }
+            self.over(inner, job)
         });
         self.ctx.changed();
         true
     }
 
-    fn look(&self, address: &str, listed: bool) -> bool {
-        let job = Job::Look {
-            address: address.into(),
-            listed,
-        };
+    fn look(&self, look: Look) -> bool {
+        let job = Job::Look(look.clone());
+        let address = look.address.as_str();
         let now = (self.setup.clock.now)();
         let next = self.with(|inner| {
             let data = &inner.store.data;
@@ -391,7 +490,8 @@ impl Run {
                 return Ok(Next::Done);
             };
             // All of the mails are listed first, so that the whole count is known.
-            if !listed && data.wanted.values().filter(|w| w.sender == address).count() < MOST_LISTED
+            if !look.listed
+                && data.wanted.values().filter(|w| w.sender == address).count() < MOST_LISTED
             {
                 let looked = data.looked.iter().filter(|l| l.1.sender == address);
                 let wanted = data.wanted.values().filter(|w| w.sender == address);
@@ -401,11 +501,14 @@ impl Run {
                 return Ok(Next::List(json!({"ask": "mails", "senders": [address],
                     "since": since(sender, now), "skip": skip})));
             }
+            // One whose file failed goes behind those not tried, and after a few tries is
+            // left for the next look.
+            let tried = |id: &str| look.tried.get(id).copied().unwrap_or_default();
             let mail = data
                 .wanted
                 .values()
-                .filter(|w| w.sender == address)
-                .min_by_key(|w| (w.tries / TRIES, w.at, &w.id));
+                .filter(|w| w.sender == address && tried(&w.id) < TRIES)
+                .min_by_key(|w| (tried(&w.id), w.at, &w.id));
             let Some(mail) = mail else {
                 self.over(inner, &job)?;
                 return Ok(Next::Done);
@@ -429,12 +532,7 @@ impl Run {
         // anew meanwhile.
         let on = |inner: &Inner| {
             let sender = inner.store.data.senders.get(address);
-            sender.is_some_and(|s| s.state == MoneySenderState::On)
-                && inner
-                    .post
-                    .jobs
-                    .iter()
-                    .any(|j| matches!(j, Job::Look { address: a, .. } if a == address))
+            sender.is_some_and(|s| s.state == MoneySenderState::On) && inner.post.looking(address)
         };
         match next {
             // The reader has enough, or what is held cannot be read.
@@ -448,22 +546,18 @@ impl Run {
                 let Some(answer) = self.ask(input, ASK_LIMIT, on) else {
                     return true;
                 };
-                let Some(mails) = self.understood::<Mails>(answer) else {
+                let Some(mails) = self.understood::<Mails>(answer, &job, None) else {
                     return false;
                 };
-                let (mails, more) = answers::mails(mails, address);
+                let (mails, passed, more) = answers::mails(mails, address);
+                let now = (self.setup.clock.now)();
                 let kept = self.with(|inner| {
                     let new = inner
                         .store
-                        .atomic(|store| keep_mails(store, address, mails))?;
+                        .atomic(|store| keep_mails(store, address, mails, passed, now))?;
                     // Nothing new, or nothing more: what is wanted now is all there is.
                     if !more || new == 0 {
-                        for j in inner.post.jobs.iter_mut().filter(|j| **j == job) {
-                            *j = Job::Look {
-                                address: address.into(),
-                                listed: true,
-                            };
-                        }
+                        inner.post.change(&job, |look| look.listed = true);
                     }
                     Ok(())
                 });
@@ -474,13 +568,19 @@ impl Run {
                 if self.reading_goes_on() {
                     self.busy(MoneyMailBusy::Fetching);
                 }
-                self.fetch_file(address, mail, &on)
+                self.fetch_file(&job, address, mail, &on)
             }
         }
     }
 
     /// Fetches the first file still wanted of one mail, and keeps it.
-    fn fetch_file(&self, address: &str, mail: Wanted, on: &dyn Fn(&Inner) -> bool) -> bool {
+    fn fetch_file(
+        &self,
+        job: &Job,
+        address: &str,
+        mail: Wanted,
+        on: &dyn Fn(&Inner) -> bool,
+    ) -> bool {
         let Some(file) = mail.files.first().cloned() else {
             return false;
         };
@@ -488,14 +588,7 @@ impl Run {
         let Some(answer) = self.ask(input, ASK_LIMIT, on) else {
             return true;
         };
-        let Some(handed) = self.understood::<Handed>(answer) else {
-            let _ = self.with(|inner| {
-                let Some(mut wanted) = inner.store.data.wanted.get(&mail.id).cloned() else {
-                    return Ok(());
-                };
-                wanted.tries = wanted.tries.saturating_add(1);
-                inner.store.put_wanted(wanted)
-            });
+        let Some(handed) = self.understood::<Handed>(answer, job, Some(&mail.id)) else {
             return false;
         };
         // What cannot be a statement's file is as good as gone.
@@ -508,7 +601,7 @@ impl Run {
             Some(bytes) => match intake::stage(&self.dir, &bytes) {
                 Ok(whole) => Some(whole),
                 Err(e) => {
-                    let _ = self.understood::<Value>(Err(e));
+                    self.fail(&e, job, None);
                     return false;
                 }
             },
@@ -519,9 +612,13 @@ impl Run {
         } else {
             handed.name.as_str()
         };
+        let now = (self.setup.clock.now)();
         let kept = self.with(|inner| {
-            // Not where the sender went off, or a shorter time dropped the mail meanwhile.
-            if !on(inner) || !inner.store.data.wanted.contains_key(&mail.id) {
+            // Not where the sender went off, or a shorter time wants the mail no more.
+            let data = &inner.store.data;
+            let from = data.senders.get(address).map(|s| since(s, now));
+            let still = data.wanted.get(&mail.id);
+            if !on(inner) || still.zip(from).is_none_or(|(w, from)| w.at < from) {
                 return Ok(());
             }
             if inner.waiting().next().is_none() && inner.reading.is_none() {
@@ -538,7 +635,7 @@ impl Run {
         self.wake();
         self.ctx.changed();
         if let Err(e) = kept {
-            let _ = self.understood::<Value>(Err(e));
+            self.fail(&e, job, None);
             return false;
         }
         true
@@ -578,15 +675,25 @@ fn had(store: &mut Store, address: &str, id: &str, new: bool) -> Result<(), AppE
     Ok(())
 }
 
-/// Keeps what Mail listed; how many of them were not known before.
+/// Keeps what Mail listed; how many of them were not known before. A shorter time chosen
+/// while they were listed leaves the older ones out.
 fn keep_mails(
     store: &mut Store,
     address: &str,
     mails: Vec<answers::Mail>,
+    passed: Vec<String>,
+    now: i64,
 ) -> Result<usize, AppError> {
+    let sender = store.data.senders.get(address);
+    let Some(from) = sender.map(|s| since(s, now)) else {
+        return Ok(0);
+    };
+    let known = |store: &Store, id: &str| {
+        store.data.looked.contains_key(id) || store.data.wanted.contains_key(id)
+    };
     let mut new = 0;
     for mail in mails {
-        if store.data.looked.contains_key(&mail.id) || store.data.wanted.contains_key(&mail.id) {
+        if known(store, &mail.id) || mail.at < from {
             continue;
         }
         new += 1;
@@ -601,7 +708,16 @@ fn keep_mails(
                 sender: address.into(),
                 at: mail.at,
                 files: mail.files,
-                tries: 0,
+            })?;
+        }
+    }
+    // Those that can never be offered are not read again.
+    for id in passed {
+        if !known(store, &id) {
+            new += 1;
+            store.put_looked(Looked {
+                id,
+                sender: address.into(),
             })?;
         }
     }

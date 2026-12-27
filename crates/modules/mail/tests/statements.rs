@@ -902,6 +902,41 @@ fn a_subject_cannot_break_a_line() {
     assert!(!rig.handed()[0].contains(['\r', '\n']));
 }
 
+/// Read once, such a mail is named, so that it is not read at every ask.
+#[test]
+fn what_can_never_be_offered_is_named_as_passed_over() {
+    let mut odd = statement("odd", BANK, 3);
+    odd.files = vec![file("2", "statement.pdf", "image/png", PDF)];
+    let failed = "mx.google.com; dmarc=fail header.from=harbourbank.example";
+    let mut forged = statement("forged", BANK, 2);
+    forged.headers.retain(|h| h.0 != "Authentication-Results");
+    let rig = Rig::connected(vec![
+        statement("good", BANK, 1),
+        odd,
+        forged.header("Authentication-Results", failed),
+    ]);
+    let input = json!({"ask": "mails", "senders": [BANK], "since": 0, "skip": []});
+    let answer = rig.ask(input).unwrap();
+    assert_eq!(ids(answer["mails"].as_array().unwrap()), ["good"]);
+    assert_eq!(answer["passed_over"], json!(["odd", "forged"]));
+    // Left out for the moment asked about, which can change: not named.
+    let input = json!({"ask": "mails", "senders": [BANK], "since": NOW, "skip": []});
+    assert_eq!(rig.ask(input).unwrap()["passed_over"], json!([]));
+}
+
+/// The fault of one file is told from a fault of the whole mailbox.
+#[test]
+fn a_file_google_will_not_give_is_that_mails_fault() {
+    let rig = Rig::connected(vec![statement("b1", BANK, 1)]);
+    rig.world.google().failures.push_back((
+        "/attachments/".into(),
+        400,
+        r#"{"error": {"code": 400}}"#.into(),
+    ));
+    let input = json!({"ask": "file", "id": "b1", "part": "2", "senders": [BANK]});
+    assert_eq!(rig.ask(input).unwrap_err().code, ErrorCode::NotFound);
+}
+
 #[test]
 fn a_file_is_checked_all_over_again() {
     let mut zip = statement("zip", BANK, 1);

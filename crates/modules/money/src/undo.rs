@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use talaria_core::{AppError, Change};
 
 use crate::count;
-use crate::from_mail::Job;
+use crate::from_mail;
 use crate::ids::Key;
 use crate::model::{Before, Category, State};
 use crate::passwords::{self, Password};
@@ -244,6 +244,7 @@ fn revert_sender(
     address: &str,
     (state, back, on_at): (MoneySenderState, MoneyBack, i64),
     last: Option<&str>,
+    now: i64,
 ) -> Result<String, AppError> {
     let name = format!("last:sender:{address}");
     if store.meta(&name)? != Some(n.to_string()) {
@@ -258,17 +259,10 @@ fn revert_sender(
     sender.state = state;
     sender.back = back;
     sender.on_at = on_at;
-    let who = sender.name.clone();
-    store.put_sender(sender)?;
-    if state != MoneySenderState::On {
-        store.drop_wanted(address, i64::MAX)?;
-    }
+    let who = sender.called();
+    from_mail::apply(store, sender, now)?;
     store.set_meta(&name, last.unwrap_or(""))?;
-    Ok(if who.is_empty() {
-        "A sender".into()
-    } else {
-        who
-    })
+    Ok(who)
 }
 
 /// Takes one change back and says what it was about.
@@ -290,7 +284,11 @@ fn revert(
             back,
             on_at,
             last,
-        } => revert_sender(store, n, &address, (state, back, on_at), last.as_deref()),
+        } => {
+            let was = (state, back, on_at);
+            let now = (run.setup.clock.now)();
+            revert_sender(store, n, &address, was, last.as_deref(), now)
+        }
         Step::Things(things) => {
             revert_things(run, store, n, &things, words)?;
             let what = things.first().map_or("Something you chose", |t| t.0.what());
@@ -398,10 +396,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         // One that is on again is looked at: what it wants may be more than before.
         if let Some(address) = sender {
             inner.post.now(MoneyMailBusy::Fetching);
-            inner.post.add(Job::Look {
-                address,
-                listed: false,
-            });
+            inner.post.look(address);
         }
         Ok((detail, statement))
     })?;
