@@ -31,6 +31,8 @@ export type MoneyAccountName = {
 	kind: MoneyAccountKind,
 };
 
+export type MoneyBack = "new" | "three" | "six" | "twelve" | "all";
+
 export type MoneyCategoriseInput = {
 	ids: string[],
 	category: string,
@@ -145,6 +147,16 @@ export type MoneyListInput = {
 	after?: string | null,
 };
 
+export type MoneyMail = {
+	allowed: boolean,
+	trouble: string | null,
+	busy: MoneyMailBusy | null,
+	checked: string | null,
+	senders: MoneySender[],
+};
+
+export type MoneyMailBusy = "finding" | "fetching";
+
 export type MoneyMonth = {
 	month: string,
 	state: MoneyMonthState,
@@ -210,6 +222,8 @@ export type MoneyNoteInput = {
 
 export type MoneyOverview = {
 	reader: MoneyReader,
+	fromMail: boolean,
+	newSenders: number,
 	empty: boolean,
 	reading: MoneyReading,
 	stops: MoneyStopRow[],
@@ -305,6 +319,28 @@ export type MoneySavedPassword = {
 	name: string,
 	opened: string | null,
 };
+
+export type MoneySender = {
+	address: string,
+	name: string,
+	state: MoneySenderState,
+	back: MoneyBack,
+	mails: number,
+	from: string | null,
+	to: string | null,
+	subject: string,
+	withoutFile: number,
+	fetched: number,
+	left: number,
+};
+
+export type MoneySenderInput = {
+	address: string,
+	on: boolean,
+	back: MoneyBack,
+};
+
+export type MoneySenderState = "new" | "on" | "off";
 
 export type MoneyShare = {
 	category: string,
@@ -408,6 +444,7 @@ export type MoneyQueries = {
 	who: { input: null; result: MoneyWho };
 	stop: { input: MoneyIdInput; result: MoneyStop };
 	holdings: { input: null; result: MoneyHoldings };
+	mail: { input: null; result: MoneyMail };
 };
 
 /** `module_act` names and inputs. Each returns an `Outcome`. */
@@ -429,6 +466,9 @@ export type MoneyActs = {
 	password_save: { input: MoneyPasswordSaveInput };
 	password_remove: { input: MoneyIdInput };
 	statement_remove: { input: MoneyIdInput };
+	mail_find: { input: null };
+	mail_sender: { input: MoneySenderInput };
+	mail_check: { input: null };
 };
 
-export const CONTRACT = "c64c64f48820";
+export const CONTRACT = "1181ce861f0b";
