@@ -1,0 +1,167 @@
+//! What each printed shape of a savings or card row reads as.
+
+use super::*;
+
+fn named(text: &str) -> String {
+    name(&run(&[paid(1, "2026-03-04", 500, text)]), 1).to_owned()
+}
+
+#[test]
+fn rows_without_a_name_say_what_they_are() {
+    for (text, expected) in [
+        (
+            "WDL TFR ATM WDL ATM CASH 0042 MARKET ROAD",
+            "Cash withdrawal",
+        ),
+        (
+            "NFS/CASH WDL/000000000000/0001/TOWN /04-03-26/1200",
+            "Cash withdrawal",
+        ),
+        ("CSH DEP AT 00000 MAIN", "Cash deposit"),
+        ("CAM/0000ABCD/CASH DEP/04-03-26", "Cash deposit"),
+        ("MAB SB CHARGES FOR FEB", "Bank charge"),
+        ("ATM PENDING AMC 2025", "Bank charge"),
+        ("DCARDFEE0000JAN26-DEC26+GST", "Bank charge"),
+        ("SMSChgsJan26-Mar26+GST", "Bank charge"),
+        ("INTEREST CREDIT", "Interest"),
+        ("000000000000:Int.Pd:01-01-2026 to 31-03-2026", "Interest"),
+        ("CHQ TRANSFER 004512", "Cheque 4512"),
+        ("TO CLEARING-882190", "Cheque 2190"),
+        ("NEFT UTR AB00000000", "NEFT transfer"),
+        ("IMPS000000000000", "IMPS transfer"),
+        ("RTGS UTR NO HARB000", "RTGS transfer"),
+        ("TO TRANSFER-INB 00000000", "Net banking transfer"),
+        ("ACH DEBIT 000000", "Auto debit"),
+        ("NACH-000000000", "Auto debit"),
+        ("STANDING INSTRUCTION 0001", "Standing instruction"),
+        ("YONO 000000", "YONO transfer"),
+        ("OTHPOS POS ATM PURCH", "Card payment"),
+        ("something nobody has seen", "Bank transfer"),
+    ] {
+        assert_eq!(named(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn rows_with_a_name_give_it() {
+    for (text, expected) in [
+        (
+            "UPI/DR/000000000000/QUILL TR/HARB/quilltr@ok/rent nov",
+            "Quill Tr",
+        ),
+        (
+            "Mr Tarun Velk UPI/Tarun V/tarunv@okx/UPI/Cedar Bank/000000000000/AXL0000",
+            "Tarun Velk",
+        ),
+        (
+            "DEP TFR NEFT*HARB0000001*N000000000*NIMBUS LABS PRIVATE LIMITED",
+            "Nimbus Labs",
+        ),
+        (
+            "NEFT-HARBN00000000-Orla Fenwick-rent-000000000",
+            "Orla Fenwick",
+        ),
+        (
+            "MMT/IMPS/000000000000/gift/Orla Fenwick/Cedar Bank",
+            "Orla Fenwick",
+        ),
+        ("RTGS-HARBR00000000-Orla Fenwick-000000", "Orla Fenwick"),
+        ("INF/INFT/000000000/fees/Orla Fenwick", "Orla Fenwick"),
+        ("BIL/000000000000/Metro Water/000000", "Metro Water"),
+        (
+            "VIN/CORNER BOOKS/202603041200/000000000000/",
+            "Corner Books",
+        ),
+        (
+            "WDL TFR OTHPOS000000000000CORNER BOOKS POS ATM PURCH",
+            "Corner Books",
+        ),
+        ("ACH/NIMBUS MUTUAL/000000", "Nimbus Mutual"),
+        ("CLG/Orla Fenwick/004512", "Orla Fenwick"),
+        ("ITDTAX REFUND 2025-26 ABCDE1234F", "Income Tax Department"),
+    ] {
+        assert_eq!(named(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_card_row_is_the_merchant() {
+    for (text, expected) in [
+        ("UPI-000000000000-CORNER B OOKS IN", "Corner Books"),
+        ("CORNER BOOKS SPRINGFIELD IN", "Corner Books"),
+        ("RAZ*Lumen Cycles", "Lumen Cycles"),
+    ] {
+        let derived = run(&[on(CARD, paid(1, "2026-03-04", 500, text))]);
+        assert_eq!(name(&derived, 1), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_message_is_kept_only_when_it_says_something() {
+    let message = |note: &str| {
+        let derived = run(&[paid(
+            1,
+            "2026-03-04",
+            500,
+            &upi("ASHA KUM", "asha@ok", note),
+        )]);
+        derived.lines[&1].message.clone()
+    };
+    assert_eq!(message("rent nov").as_deref(), Some("rent nov"));
+    for empty in ["UPI", "payment", "Paymen", "NA", "Sent", "000000", ""] {
+        assert_eq!(message(empty), None, "{empty}");
+    }
+}
+
+#[test]
+fn a_whole_account_number_or_pan_never_shows() {
+    let derived = run(&[
+        paid(
+            1,
+            "2026-03-04",
+            500,
+            &upi("ASHA KUM", "asha@ok", "to 123456789012 ABCDE1234F"),
+        ),
+        paid(
+            2,
+            "2026-03-04",
+            500,
+            "NEFT*HARB0000001*N0*ACME 9876543210 ABCDE1234F",
+        ),
+    ]);
+    let shown = format!("{:?}{:?}", derived.lines, derived.payees.values());
+    assert!(!shown.contains("123456789012"), "{shown}");
+    assert!(!shown.contains("9876543210"), "{shown}");
+    assert!(!shown.to_lowercase().contains("abcde1234f"), "{shown}");
+}
+
+#[test]
+fn odd_text_does_not_stop_it() {
+    let long = "x/".repeat(20_000);
+    for text in [
+        "",
+        "   ",
+        "///",
+        "UPI/DR///",
+        "नमस्ते दुकान",
+        "مرحبا بكم",
+        "🙂🙂 🙂",
+        &long,
+    ] {
+        for account in [SAVINGS, CARD, LOAN] {
+            let derived = run(&[on(account, paid(1, "2026-03-04", 5, text))]);
+            assert_eq!(derived.lines.len(), 1);
+        }
+    }
+    let derived = run(&[paid(1, "not a date", 5, "x")]);
+    assert_eq!(derived.lines.len(), 1);
+}
+
+#[test]
+fn a_payment_that_speaks_of_charges_is_not_the_banks_charge() {
+    assert_eq!(
+        named("NEFT-HARBN00000000-Orla Housing-maintenance charges-0"),
+        "Orla Housing"
+    );
+    assert_eq!(named("NEFT CHARGES"), "Bank charge");
+}

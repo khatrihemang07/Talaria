@@ -1,0 +1,196 @@
+//! Turns payees and pairs into each transaction's line and each payee's entry.
+
+use std::collections::{HashMap, HashSet};
+
+use super::payees::{Group, Grouped};
+use super::printed::What;
+use super::rows::Row;
+use super::transfers::Found;
+use super::{Choices, Derived, Line, MoneyAccountKind, MoneyKind, Payee, Way};
+
+const UNSORTED: &str = "unsorted";
+
+/// The category, or where the payees of a removed one went. None when that leads nowhere.
+fn follow<'a>(choices: &'a Choices, category: &'a str) -> Option<String> {
+    let mut at = category;
+    let mut seen = HashSet::new();
+    while seen.insert(at) {
+        if at == UNSORTED || choices.categories.contains(at) {
+            return Some(at.to_owned());
+        }
+        at = choices.moved.get(at)?;
+    }
+    None
+}
+
+/// What the user said of a payee, under its key or any it took over.
+struct Said<'a> {
+    choices: &'a Choices,
+    took: HashMap<&'a str, Vec<&'a str>>,
+}
+
+impl<'a> Said<'a> {
+    fn find<T>(&self, key: &str, under: impl Fn(&str) -> Option<T>) -> Option<T> {
+        under(key).or_else(|| self.took.get(key)?.iter().find_map(|old| under(old)))
+    }
+
+    fn category(&self, key: &str) -> Option<String> {
+        let choices = self.choices;
+        self.find(key, |k| follow(choices, choices.payees.get(k)?))
+    }
+
+    fn name(&self, key: &str) -> Option<&'a String> {
+        let choices = self.choices;
+        self.find(key, |k| choices.names.get(k))
+    }
+}
+
+/// What is known without the user: a card bill or loan, a brand or bank, else who it is.
+fn shipped(choices: &Choices, special: Option<&str>, group: &Group) -> (String, bool) {
+    let known = special.or(group.known).and_then(|c| follow(choices, c));
+    if let Some(known) = known {
+        return (known, true);
+    }
+    let person = group.kind == MoneyKind::Person;
+    let guess = person.then(|| follow(choices, "friends")).flatten();
+    (guess.unwrap_or_else(|| UNSORTED.to_owned()), false)
+}
+
+fn way(row: &Row<'_>, i: usize, found: &Found) -> Way {
+    if row.kind == MoneyAccountKind::Loan {
+        Way::Loan
+    } else if found.other.contains_key(&i) {
+        Way::Transfer
+    } else if row.receipt() {
+        Way::Aside
+    } else if row.held.out {
+        Way::Out
+    } else {
+        Way::In
+    }
+}
+
+/// Money in that undoes spending. Never from a person.
+fn is_refund(row: &Row<'_>, group: &Group, paid_before: bool) -> bool {
+    let at_a_shop = group.kind == MoneyKind::Shop
+        && (matches!(row.what, What::Upi | What::Card) || paid_before);
+    group.kind != MoneyKind::Person && (row.refund || at_a_shop)
+}
+
+/// The entry of every payee that some line names.
+fn payees(
+    lines: &HashMap<i64, Line>,
+    grouped: &Grouped,
+    said: &Said<'_>,
+    apart: &HashMap<&str, Option<&str>>,
+) -> HashMap<String, Payee> {
+    let used: HashSet<&String> = lines.values().filter_map(|l| l.payee.as_ref()).collect();
+    let entry = |(key, group): (&String, &Group)| {
+        let chosen = said.category(key);
+        let special = apart.get(key.as_str()).copied().flatten();
+        let (category, known) = shipped(said.choices, special, group);
+        let payee = Payee {
+            name: said.name(key).unwrap_or(&group.read).clone(),
+            read: group.read.clone(),
+            kind: group.kind,
+            placed: chosen.is_some() || known,
+            category: chosen.unwrap_or(category),
+        };
+        (key.clone(), payee)
+    };
+    grouped
+        .groups
+        .iter()
+        .filter(|(key, _)| used.contains(key))
+        .map(entry)
+        .collect()
+}
+
+pub(super) fn lines(
+    rows: &[Row<'_>],
+    grouped: &Grouped,
+    found: &Found,
+    choices: &Choices,
+) -> Derived {
+    let mut said = Said {
+        choices,
+        took: HashMap::new(),
+    };
+    for (old, key) in &grouped.joined {
+        said.took.entry(key).or_default().push(old);
+    }
+    let ways: Vec<Way> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| way(r, i, found))
+        .collect();
+    let mut first_paid: HashMap<&str, &str> = HashMap::new();
+    for ((row, key), way) in rows.iter().zip(&grouped.keys).zip(&ways) {
+        if *way == Way::Out {
+            let first = first_paid.entry(key).or_insert(&row.held.date);
+            *first = (*first).min(row.held.date.as_str());
+        }
+    }
+
+    let mut derived = Derived {
+        partly: found.partly,
+        ..Derived::default()
+    };
+    // For each payee, what its payments so far were set apart as; none once they differ.
+    let mut apart: HashMap<&str, Option<&str>> = HashMap::new();
+    for (i, (row, key)) in rows.iter().zip(&grouped.keys).enumerate() {
+        let id = row.held.id;
+        let Some(group) = grouped.groups.get(key) else {
+            continue;
+        };
+        let mut way = ways[i];
+        // What the user said is no transfer comes in to savings as it is.
+        let kept = !choices.not_transfers.contains(&id) || row.card();
+        let before = first_paid
+            .get(key.as_str())
+            .is_some_and(|d| *d <= row.held.date.as_str());
+        if way == Way::In && kept && is_refund(row, group, before) {
+            way = Way::Refund;
+        }
+        let special = if found.loans.contains(&i) {
+            Some("loans")
+        } else {
+            found.bills.contains(&i).then_some("other")
+        };
+        let has_payee = matches!(way, Way::Out | Way::In | Way::Refund);
+        if way == Way::Out {
+            let one = apart.entry(key).or_insert(special);
+            *one = one.filter(|c| Some(*c) == special);
+        }
+        let spent = matches!(way, Way::Out | Way::Refund);
+        let only = spent
+            .then(|| follow(choices, choices.transactions.get(&id)?))
+            .flatten();
+        let only_this = only.is_some();
+        let category = spent.then(|| {
+            only.or_else(|| said.category(key))
+                .unwrap_or_else(|| shipped(choices, special, group).0)
+        });
+        let other = found.other.get(&i).map(|&at| rows[at].held.id);
+        derived.lines.insert(
+            id,
+            Line {
+                payee: has_payee.then(|| key.clone()),
+                way,
+                other: other.filter(|_| way == Way::Transfer),
+                category,
+                only_this,
+                message: row.message.clone(),
+            },
+        );
+    }
+
+    derived.payees = payees(&derived.lines, grouped, &said, &apart);
+    derived.joined = grouped
+        .joined
+        .iter()
+        .filter(|(_, key)| derived.payees.contains_key(key))
+        .cloned()
+        .collect();
+    derived
+}

@@ -1,0 +1,323 @@
+//! Money between the user's own accounts, card bills and loan payments, strongest evidence
+//! first. What fits more than one way is left alone: a wrong pair hides spending.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use super::rows::Row;
+use super::{MoneyAccountKind, Own, text};
+
+/// A card bill may arrive as receipts adding up to this much more (cashback).
+const EXTRA_PAISE: i64 = 5_000;
+/// The most cards one payment is split over, and the most receipts weighed at once.
+const MAX_SPLIT: usize = 4;
+const MAX_POOL: usize = 24;
+/// A shorter reference or number is too common to be evidence.
+const SURE: usize = 8;
+
+/// What became of the savings and card rows, by position.
+#[derive(Default)]
+pub(super) struct Found {
+    /// A transfer's other side.
+    pub other: HashMap<usize, usize>,
+    /// Payments towards a card bill that no receipt here settles.
+    pub bills: HashSet<usize>,
+    /// Payments into an own loan.
+    pub loans: HashSet<usize>,
+    /// Card bill payments the receipts here cover only in part.
+    pub partly: usize,
+}
+
+struct Sides<'a, 'r> {
+    rows: &'a [Row<'r>],
+    /// Savings debits, and what could receive them: savings credits and card receipts.
+    debits: Vec<usize>,
+    credits: Vec<usize>,
+    /// Credits by amount.
+    by_amount: HashMap<i64, Vec<usize>>,
+}
+
+impl Sides<'_, '_> {
+    fn days_apart(&self, a: usize, b: usize) -> Option<i64> {
+        Some((self.rows[a].day? - self.rows[b].day?).abs())
+    }
+
+    /// Debits and credits of one amount on two accounts, within `days`, that `evidence` holds for.
+    fn pairs(&self, days: i64, evidence: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+        let mut pairs = Vec::new();
+        for &debit in &self.debits {
+            let held = self.rows[debit].held;
+            for &credit in self.by_amount.get(&held.amount).into_iter().flatten() {
+                if self.rows[credit].held.account != held.account
+                    && self.days_apart(debit, credit).is_some_and(|d| d <= days)
+                    && evidence(debit, credit)
+                {
+                    pairs.push((debit, credit));
+                }
+            }
+        }
+        pairs
+    }
+}
+
+/// Takes the pairs in which each side has no other partner and neither is taken.
+fn link(found: &mut Found, pairs: &[(usize, usize)]) {
+    let mut partners: HashMap<usize, usize> = HashMap::new();
+    for &(a, b) in pairs {
+        *partners.entry(a).or_default() += 1;
+        *partners.entry(b).or_default() += 1;
+    }
+    for &(a, b) in pairs {
+        let alone = partners[&a] == 1 && partners[&b] == 1;
+        if alone && !found.other.contains_key(&a) && !found.other.contains_key(&b) {
+            found.other.insert(a, b);
+            found.other.insert(b, a);
+        }
+    }
+}
+
+/// The long numbers a text prints, whole or starred out but for the last four.
+fn numbers(texts: &Row<'_>) -> Vec<(String, bool)> {
+    let mut numbers = Vec::new();
+    for printed in texts.texts() {
+        for word in printed.split(|c: char| !c.is_ascii_alphanumeric() && c != '*') {
+            let digits = word.trim_start_matches(['X', 'x', '*']);
+            let starred = digits.len() < word.len();
+            let all = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+            if all && (digits.len() >= SURE || (starred && digits.len() >= 4)) {
+                numbers.push((digits.to_owned(), starred));
+            }
+        }
+    }
+    numbers
+}
+
+/// Whether the row prints a number of this account.
+fn names(row: &Row<'_>, account: &Own) -> bool {
+    let numbers = numbers(row);
+    account
+        .digits
+        .iter()
+        .filter(|d| d.len() >= 4)
+        .any(|digits| {
+            numbers
+                .iter()
+                .any(|(number, _)| number.ends_with(digits.as_str()))
+        })
+}
+
+fn references(row: &Row<'_>) -> Vec<String> {
+    row.held
+        .reference
+        .iter()
+        .map(|r| r.trim().to_uppercase())
+        .filter(|r| r.len() >= SURE)
+        .collect()
+}
+
+fn mentions(row: &Row<'_>, reference: &str) -> bool {
+    references(row).iter().any(|r| r == reference)
+        || row.texts().any(|printed| {
+            printed
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word.eq_ignore_ascii_case(reference))
+        })
+}
+
+/// The receipts of one to four cards that could settle `amount`, with the extra they carry.
+fn sets(amounts: &[i64], amount: i64) -> Vec<(i64, Vec<usize>)> {
+    fn grow(
+        amounts: &[i64],
+        amount: i64,
+        chosen: &mut Vec<usize>,
+        sum: i64,
+        found: &mut Vec<(i64, Vec<usize>)>,
+    ) {
+        if !chosen.is_empty() && (amount..=amount + EXTRA_PAISE).contains(&sum) {
+            found.push((sum - amount, chosen.clone()));
+        }
+        if chosen.len() == MAX_SPLIT {
+            return;
+        }
+        for next in chosen.last().map_or(0, |&last| last + 1)..amounts.len() {
+            if sum + amounts[next] <= amount + EXTRA_PAISE {
+                chosen.push(next);
+                grow(amounts, amount, chosen, sum + amounts[next], found);
+                chosen.pop();
+            }
+        }
+    }
+    let mut found = Vec::new();
+    grow(amounts, amount, &mut Vec::new(), 0, &mut found);
+    found
+}
+
+/// Card bills: each payment takes the one best set of receipts that no other payment could
+/// take on equal or better terms.
+fn settle_bills(sides: &Sides<'_, '_>, found: &mut Found, bills: &[usize]) {
+    let mut receipts: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for &credit in &sides.credits {
+        let row = &sides.rows[credit];
+        if let Some(day) = row
+            .day
+            .filter(|_| row.card() && !found.other.contains_key(&credit))
+        {
+            receipts.entry(day).or_default().push(credit);
+        }
+    }
+    let near = |debit: usize| -> Vec<usize> {
+        let day = sides.rows[debit].day;
+        day.map(|day| {
+            receipts
+                .range(day - 1..=day + 1)
+                .flat_map(|(_, of)| of)
+                .copied()
+                .collect()
+        })
+        .unwrap_or_default()
+    };
+    let amount = |i: usize| sides.rows[i].held.amount;
+    let open: Vec<usize> = bills
+        .iter()
+        .copied()
+        .filter(|d| !found.other.contains_key(d))
+        .collect();
+    let mut claims: Vec<(usize, i64, Vec<usize>)> = Vec::new();
+    for &debit in &open {
+        let pool = near(debit);
+        if pool.len() > MAX_POOL {
+            continue;
+        }
+        let amounts: Vec<i64> = pool.iter().map(|&i| amount(i)).collect();
+        let mut sets = sets(&amounts, amount(debit));
+        sets.sort_unstable();
+        if let Some((extra, set)) = sets.first()
+            && sets.get(1).is_none_or(|second| second.0 > *extra)
+        {
+            claims.push((debit, *extra, set.iter().map(|&i| pool[i]).collect()));
+        }
+    }
+    let mut wanted: HashMap<usize, Vec<(i64, usize)>> = HashMap::new();
+    for (debit, extra, set) in &claims {
+        for &receipt in set {
+            wanted.entry(receipt).or_default().push((*extra, *debit));
+        }
+    }
+    for (debit, extra, set) in &claims {
+        let rivalled = set.iter().any(|r| {
+            wanted[r]
+                .iter()
+                .any(|(theirs, who)| who != debit && theirs <= extra)
+        });
+        if rivalled || set.iter().any(|r| found.other.contains_key(r)) {
+            continue;
+        }
+        let largest = set
+            .iter()
+            .copied()
+            .max_by_key(|&r| (amount(r), std::cmp::Reverse(sides.rows[r].held.id)));
+        if let Some(largest) = largest {
+            found.other.insert(*debit, largest);
+            for &receipt in set {
+                found.other.insert(receipt, *debit);
+            }
+        }
+    }
+    for debit in open {
+        let free: Vec<i64> = near(debit)
+            .into_iter()
+            .filter(|r| !found.other.contains_key(r))
+            .map(amount)
+            .collect();
+        let short = !free.is_empty() && free.iter().sum::<i64>() < amount(debit);
+        found.partly += usize::from(short && !found.other.contains_key(&debit));
+    }
+}
+
+pub(super) fn find(rows: &[Row<'_>], own: &[Own], refused: &HashSet<i64>) -> Found {
+    let savings = |row: &Row<'_>| row.kind == MoneyAccountKind::Bank;
+    let open = |row: &Row<'_>| !refused.contains(&row.held.id);
+    let debits: Vec<usize> = (0..rows.len())
+        .filter(|&i| savings(&rows[i]) && rows[i].held.out)
+        .collect();
+    let credits: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            let row = &rows[i];
+            !row.held.out && open(row) && (savings(row) || row.receipt())
+        })
+        .collect();
+    let mut by_amount: HashMap<i64, Vec<usize>> = HashMap::new();
+    for &i in &credits {
+        by_amount.entry(rows[i].held.amount).or_default().push(i);
+    }
+    let sides = Sides {
+        rows,
+        debits: debits.iter().copied().filter(|&i| open(&rows[i])).collect(),
+        credits,
+        by_amount,
+    };
+    let account = |i: usize| own.iter().find(|a| a.id == rows[i].held.account);
+    let mut found = Found::default();
+
+    let by_reference = sides.pairs(1, |d, c| {
+        references(&rows[d]).iter().any(|r| mentions(&rows[c], r))
+            || references(&rows[c]).iter().any(|r| mentions(&rows[d], r))
+    });
+    link(&mut found, &by_reference);
+    let by_number = sides.pairs(0, |d, c| account(c).is_some_and(|a| names(&rows[d], a)));
+    link(&mut found, &by_number);
+
+    let bills: Vec<usize> = debits
+        .iter()
+        .copied()
+        .filter(|&i| {
+            rows[i].texts().any(text::pays_card_bill)
+                || own
+                    .iter()
+                    .any(|a| a.kind == MoneyAccountKind::Card && names(&rows[i], a))
+        })
+        .collect();
+    let payable: Vec<usize> = bills.iter().copied().filter(|&i| open(&rows[i])).collect();
+    settle_bills(&sides, &mut found, &payable);
+    link(&mut found, &sides.pairs(1, |_, _| true));
+
+    loans(rows, own, &debits, &mut found);
+    found.bills = bills
+        .into_iter()
+        .filter(|i| !found.other.contains_key(i))
+        .collect();
+    found
+}
+
+/// Payments that name an own loan, or that alone fit what a loan account received.
+fn loans(rows: &[Row<'_>], own: &[Own], debits: &[usize], found: &mut Found) {
+    let mut received: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        if row.kind == MoneyAccountKind::Loan && !row.held.out {
+            received.entry(row.held.amount).or_default().push(i);
+        }
+    }
+    let mut pairs = Vec::new();
+    for &debit in debits.iter().filter(|d| !found.other.contains_key(d)) {
+        let row = &rows[debit];
+        if own
+            .iter()
+            .any(|a| a.kind == MoneyAccountKind::Loan && names(row, a))
+        {
+            found.loans.insert(debit);
+        }
+        for &credit in received.get(&row.held.amount).into_iter().flatten() {
+            if row
+                .day
+                .zip(rows[credit].day)
+                .is_some_and(|(a, b)| (a - b).abs() <= 1)
+            {
+                pairs.push((debit, credit));
+            }
+        }
+    }
+    let mut alone = Found::default();
+    link(&mut alone, &pairs);
+    found
+        .loans
+        .extend(debits.iter().filter(|d| alone.other.contains_key(d)));
+}

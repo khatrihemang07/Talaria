@@ -2,6 +2,16 @@
 //! with, what it was for and what is only a move between the user's own accounts. Pure: the same
 //! input gives the same answer, nothing here is stored, and calling it again is always safe.
 
+mod brands;
+mod lines;
+mod payees;
+mod printed;
+mod rows;
+#[cfg(test)]
+mod tests;
+mod text;
+mod transfers;
+
 use std::collections::{HashMap, HashSet};
 
 use crate::types::{MoneyAccountKind, MoneyKind};
@@ -20,7 +30,7 @@ pub(crate) struct Held {
     pub reference: Option<String>,
     /// Every different way it was printed, fullest first. Never empty.
     pub printed: Vec<String>,
-    /// The full name PhonePe has for it.
+    /// The full name `PhonePe` has for it.
     pub full_name: Option<String>,
 }
 
@@ -60,7 +70,8 @@ pub(crate) enum Way {
     Transfer,
     /// Inside a loan account.
     Loan,
-    /// The receiving side of a card bill the user said is no transfer. Counted nowhere.
+    /// A card receiving a bill payment that nothing here is paired with: none was found, not
+    /// all of it, or the user said it is no transfer. Counted nowhere.
     Aside,
 }
 
@@ -100,4 +111,16 @@ pub(crate) struct Derived {
     pub payees: HashMap<String, Payee>,
     /// Keys that now belong to another payee, to that payee's key.
     pub joined: HashMap<String, String>,
+    /// How many card bill payments the receipts here cover only in part.
+    pub partly: usize,
+}
+
+/// Works out every transaction's line and every payee.
+pub(crate) fn derive(held: &[Held], own: &[Own], choices: &Choices) -> Derived {
+    // In one order, so the answer never depends on the order given.
+    let mut held: Vec<&Held> = held.iter().collect();
+    held.sort_by(|a, b| (&a.date, a.id).cmp(&(&b.date, b.id)));
+    let rows: Vec<rows::Row<'_>> = held.iter().map(|h| rows::read(h, own)).collect();
+    let found = transfers::find(&rows, own, &choices.not_transfers);
+    lines::lines(&rows, &payees::group(&rows), &found, choices)
 }
