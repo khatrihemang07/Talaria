@@ -7,7 +7,7 @@
   import { acts, type ApplyData } from './adapter';
   import GroupHead from './GroupHead.svelte';
   import JobRow from './JobRow.svelte';
-  import { movable, placeFor } from './reorder';
+  import { dropPlace, movable, placeFor } from './reorder';
   import type { ApplyRow } from './types';
   import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, isFiltered, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
 
@@ -77,12 +77,22 @@
     grip.setPointerCapture?.(event.pointerId);
     const peers = peersOf(row);
     const others = peers.filter((r) => r.id !== row.id);
+    const boxOf = (id: string) => document.querySelector(`[data-row="${id}"]`)?.getBoundingClientRect();
+    const scrolled = () => document.getElementById('scroll')?.scrollTop ?? 0;
+    // Where the row was when taken up, and how far the page had scrolled.
+    const from = boxOf(row.id);
+    const start = { y: event.clientY, scroll: scrolled() };
     const move_ = (e: PointerEvent) => {
-      const to = others.filter((r) => {
-        const box = document.querySelector(`[data-row="${r.id}"]`)?.getBoundingClientRect();
-        return box && e.clientY > box.top + box.height / 2;
-      }).length;
-      dragging = { id: row.id, to, before: others[to]?.id ?? null };
+      if (!from) return;
+      const moved = scrolled() - start.scroll;
+      const to = dropPlace(
+        { top: from.top - moved, bottom: from.bottom - moved },
+        e.clientY - start.y + moved,
+        others.flatMap((r) => boxOf(r.id) ?? []),
+      );
+      // Where it already stands shows no landing.
+      const at = peers.findIndex((r) => r.id === row.id);
+      dragging = { id: row.id, to, before: to === at ? null : (others[to]?.id ?? null) };
       const scroller = document.getElementById('scroll');
       const edge = scroller?.getBoundingClientRect();
       if (scroller && edge) {

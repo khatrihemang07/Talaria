@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { modulePane } from './settings-index';
   import ItemRow from '../home/ItemRow.svelte';
   import type { ListAction } from '../lib/modules/types';
@@ -20,6 +21,25 @@
       ? ui.list(app.moduleData(id), app.filters[id] ?? '', { onEngine: app.device.role === 'engine', today: app.now.date })
       : null,
   );
+  /** Just under the notice: where this stands is where the page is being read from. */
+  let mark = $state<HTMLElement>();
+  let said: string | undefined;
+  let had = false;
+  // A notice that comes or goes on a phone leaves what is below it where it was.
+  $effect.pre(() => {
+    const text = view?.notice?.text;
+    const loaded = id in app.data;
+    const changed = text !== said && had && app.mode === 'phone';
+    said = text;
+    had = loaded;
+    const scroller = changed ? document.getElementById('scroll') : null;
+    if (!scroller || !mark) return;
+    const before = mark.getBoundingClientRect().top;
+    void tick().then(() => {
+      if (mark?.isConnected) scroller.scrollTop += mark.getBoundingClientRect().top - before;
+    });
+  });
+
   function run(action: ListAction) {
     const { act } = action;
     if (action.filter !== undefined) app.setFilter(id, action.filter);
@@ -71,6 +91,7 @@
       {#if action}<button type="button" class="btn" disabled={!action.settings && (app.offline || locked)} onclick={() => run(action)}>{action.label}</button>{/if}
     </div>
   {/if}
+  <div bind:this={mark}></div>
   {#if Own}
     <Own host={screenHost(app, id)} />
   {:else}
