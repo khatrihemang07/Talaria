@@ -43,6 +43,12 @@ ureq = { version = "=3.3.0", default-features = false, features = ["rustls"] }
 # Signalling a tool's process group and finding the login shell without unsafe (talaria-ai).
 nix = { version = "=0.31.4", default-features = false, features = ["signal", "user"] }
 base64 = "=0.23.1"
+# Drawing resume pages in the process (crates/modules/resume, ADR 0012).
+comemo = "=0.5.1"
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-svg = "=0.15.1"
 if-addrs = "=0.15.0"
 qrcode = { version = "=0.14.1", default-features = false }
 
