@@ -844,6 +844,7 @@ fn ends_in_one(line: &str) -> bool {
 }
 
 /// Whether a mail is held back from AI, and why. `words` are those its reader sees.
+#[allow(clippy::too_many_lines)] // One question after another.
 pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
     let subject = spelled(&plain(subject));
     let lines: Vec<String> = plain(words)
