@@ -144,8 +144,10 @@ fn beside(
             let first = &brief.description;
             // Without it the first version stands: nothing to tell anyone.
             match ask_about(&ctx, &brief, &source, (&job, first), &halt) {
-                Ok(posting) if !halt.halted() => desk.version(posting),
-                _ => desk.no_version(),
+                // Stopped by the user: nothing was learnt, and it may be asked for again.
+                _ if halt.halted() => desk.no_version(),
+                Ok(posting) => desk.version(posting),
+                Err(_) => desk.version_failed(),
             }
         });
     })

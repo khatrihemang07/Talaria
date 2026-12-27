@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::reach::{Arrival, Posting};
+use crate::reading::Reading;
 
 const BOARD: &str = "https://www.linkedin.example/jobs/view/1";
 const OWN: &str = "https://careers.umbra.example/roles/backend";
@@ -88,6 +89,8 @@ fn a_job_answered_after_the_same_one_was_sent_by_another_link_is_not_sent() {
     let send = |desk: &dyn Desk| drop(fill(desk, vec![name()]));
     let (board, _) = answered_after_the_direct_link(&world, send, &gates);
     until(|| (world.job(&board)["row"]["stop"] == "already_applied").then_some(()));
+    // The job stops inside the click, before the click has returned.
+    until(|| (!gates.lock().unwrap().is_empty()).then_some(()));
     assert!(matches!(gates.lock().unwrap()[0], Gate::Refused(_)));
     let line = world.job(&board)["row"]["line"]
         .as_str()
@@ -116,6 +119,8 @@ fn a_job_whose_last_click_may_have_been_made_counts_as_sent() {
     };
     let (board, _) = answered_after_the_direct_link(&world, unclear, &gates);
     until(|| (world.job(&board)["row"]["stop"] == "already_applied").then_some(()));
+    // The job stops inside the click, before the click has returned.
+    until(|| (!gates.lock().unwrap().is_empty()).then_some(()));
     assert!(matches!(gates.lock().unwrap()[0], Gate::Refused(_)));
 }
 
@@ -184,4 +189,147 @@ fn a_change_of_options_is_not_undone_once_an_attempt_began() {
     });
     let undone = world.call("undo", json!({"undo": changed["undo"]}));
     assert!(undone.is_err(), "{undone:?}");
+}
+
+/// The employer's version asking for this many years.
+fn asking_years(years: u32) -> Posting {
+    let sentence = format!("We need {years} years of experience.");
+    Posting {
+        description: sentence.clone(),
+        years: Some((years, sentence)),
+        reading: Some(Reading {
+            site: "careers.umbra.example".into(),
+            ..Reading::default()
+        }),
+        same_job: true,
+        ..Posting::default()
+    }
+}
+
+/// The board's job, with a limit of 3 years: its first attempt does `first` on the company's
+/// page and stops with a question, which is then answered.
+fn asked_at_the_company(
+    world: &World,
+    first: impl Fn(&dyn Desk) + Send + Sync + 'static,
+    second: impl Fn(&dyn Desk) + Send + Sync + 'static,
+) -> String {
+    *world.fake.read.lock().unwrap() = Arc::new(|_| Posting {
+        title: "Backend".into(),
+        company: "Umbra".into(),
+        description: "Umbra hires.".into(),
+        reading: Some(Reading {
+            site: "linkedin.example".into(),
+            ..Reading::default()
+        }),
+        ..Posting::default()
+    });
+    world.act(
+        "limits_save",
+        json!({"maxYears": 3, "places": [], "remote": true, "graduationYear": null}),
+    );
+    let begun = AtomicBool::new(false);
+    world.attempt(move |_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        if begun.swap(true, Ordering::SeqCst) {
+            second(desk);
+            return;
+        }
+        first(desk);
+        let form = page(desk, "The form");
+        let asked = ask(OFFICE, None, ApplyBasis::You);
+        desk.answer(form, vec![name(), asked]).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))
+            .unwrap();
+    });
+    let id = added(world, BOARD);
+    world.run();
+    assert_eq!(world.stop_of(&id), "questions");
+    world.answer(&world.questions()[0], "Yes");
+    id
+}
+
+#[test]
+fn a_version_read_for_an_attempt_that_is_over_is_kept_and_holds_the_next_last_click() {
+    let world = World::ready();
+    let gates = Arc::new(Mutex::new(Vec::new()));
+    let kept = gates.clone();
+    let waiting = Arc::new(AtomicBool::new(false));
+    let there = waiting.clone();
+    let id = asked_at_the_company(
+        &world,
+        |desk| assert!(desk.wants_version(OWN)),
+        move |desk| {
+            // Under way still, so not asked for again.
+            assert!(!desk.wants_version(OWN));
+            let form = page(desk, "The form");
+            let answer = ask(OFFICE, Some("Yes"), ApplyBasis::You);
+            desk.answer(form, vec![name(), answer]).unwrap();
+            there.store(true, Ordering::SeqCst);
+            let gate = desk.click(form, "Submit application", true).unwrap();
+            kept.lock().unwrap().push(gate);
+        },
+    );
+    until(|| waiting.load(Ordering::SeqCst).then_some(()));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        gates.lock().unwrap().is_empty(),
+        "the last click did not wait"
+    );
+    let first = world.fake.desks.lock().unwrap()[0].clone();
+    first.version(asking_years(8));
+    until(|| (world.job(&id)["row"]["stop"] == "not_eligible").then_some(()));
+    until(|| (!gates.lock().unwrap().is_empty()).then_some(()));
+    assert!(matches!(gates.lock().unwrap()[0], Gate::Refused(_)));
+}
+
+#[test]
+fn a_version_that_was_let_go_is_asked_for_again() {
+    let world = World::ready();
+    let again = Arc::new(Mutex::new(Vec::new()));
+    let kept = again.clone();
+    let id = asked_at_the_company(
+        &world,
+        // The user stopped the reading with the job: nothing was learnt.
+        |desk| {
+            assert!(desk.wants_version(OWN));
+            desk.no_version();
+        },
+        move |desk| kept.lock().unwrap().push(desk.wants_version(OWN)),
+    );
+    until(|| (!again.lock().unwrap().is_empty()).then_some(()));
+    // A session that says nothing is tried again, and that one finds it under way.
+    assert!(again.lock().unwrap()[0], "{id}");
+}
+
+#[test]
+fn what_is_left_of_an_older_reading_does_not_let_the_click_of_a_newer_go() {
+    let world = World::ready();
+    let gates = Arc::new(Mutex::new(Vec::new()));
+    let kept = gates.clone();
+    let waiting = Arc::new(AtomicBool::new(false));
+    let there = waiting.clone();
+    asked_at_the_company(
+        &world,
+        |desk| {
+            assert!(desk.wants_version(OWN));
+            desk.no_version();
+        },
+        move |desk| {
+            assert!(desk.wants_version(OWN));
+            let form = page(desk, "The form");
+            let answer = ask(OFFICE, Some("Yes"), ApplyBasis::You);
+            desk.answer(form, vec![name(), answer]).unwrap();
+            there.store(true, Ordering::SeqCst);
+            let gate = desk.click(form, "Submit application", true).unwrap();
+            kept.lock().unwrap().push(gate);
+        },
+    );
+    until(|| waiting.load(Ordering::SeqCst).then_some(()));
+    let desks = world.fake.desks.lock().unwrap().clone();
+    desks[0].no_version();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(gates.lock().unwrap().is_empty(), "let go by the older one");
+    desks[1].version_failed();
+    until(|| (!gates.lock().unwrap().is_empty()).then_some(()));
+    assert_eq!(gates.lock().unwrap()[0], Gate::Go);
 }

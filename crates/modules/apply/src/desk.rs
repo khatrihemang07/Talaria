@@ -98,7 +98,8 @@ impl SessionDesk {
     /// Before what may be a last click: waits for the employer's version, which may rule the
     /// job out. `false` when it is still being read after a while.
     fn version_read(&self, label: &str, last: bool) -> Result<bool, AppError> {
-        let reading = || matches!(self.run.memory(|m| m.live.reading), Ok(Some(_)));
+        let under_way = |m: &mut Memory| m.readings.iter().any(|(id, _)| *id == self.job);
+        let reading = || matches!(self.run.memory(under_way), Ok(true));
         if !reading() {
             return Ok(true);
         }
@@ -866,9 +867,10 @@ impl Desk for SessionDesk {
 
     fn wants_version(&self, address: &str) -> bool {
         let wanted = self.on(|db, memory, job| {
-            let wanted = theirs::wanted(db, job, address)?;
+            let under_way = memory.readings.iter().any(|(id, _)| *id == job.id);
+            let wanted = !under_way && theirs::wanted(db, job, address)?;
             if wanted {
-                memory.live.reading = Some(job.id);
+                memory.readings.insert((job.id, self.session));
             }
             Ok(wanted)
         });
@@ -876,7 +878,16 @@ impl Desk for SessionDesk {
     }
 
     fn no_version(&self) {
-        let _ = self.run.memory(|m| m.live.reading = None);
+        let _ = self
+            .run
+            .memory(|m| m.readings.remove(&(self.job, self.session)));
+    }
+
+    fn version_failed(&self) {
+        let _ = self.run.with(|db, memory| {
+            memory.readings.remove(&(self.job, self.session));
+            theirs::asked(db, self.job)
+        });
     }
 
     fn version(&self, posting: Posting) {
@@ -884,9 +895,10 @@ impl Desk for SessionDesk {
         // Also once the attempt is over: only a job that is gone or tried anew has no use for it.
         let _ = self.run.with(|db, memory| {
             // Under the lock that keeps what it says, so that no click slips between.
-            memory.live.reading = None;
+            memory.readings.remove(&(self.job, self.session));
+            // Of this attempt or an earlier one, it says the same of the job.
             let job = store::job(db, self.job)?;
-            match job.filter(|j| !j.removed && j.attempt == self.session) {
+            match job.filter(|j| !j.removed) {
                 Some(mut job) => theirs::keep(db, memory, &mut job, &posting, now),
                 None => Ok(()),
             }

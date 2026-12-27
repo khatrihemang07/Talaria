@@ -67,6 +67,8 @@ struct Fake {
     faults: Mutex<VecDeque<AppError>>,
     /// Resume, as it answers.
     giver: Arc<resumes::Shared>,
+    /// The desk of every attempt, so that a test can speak for one that is over.
+    desks: Mutex<Vec<Arc<dyn Desk>>>,
     /// What an old job's text is cleaned into, and the texts that were given.
     cleans: Mutex<Option<crate::reading::Reading>>,
     cleaned: Mutex<Vec<String>>,
@@ -164,6 +166,7 @@ impl Reach for Fake {
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
         self.ran.lock().unwrap().push(brief.link.clone());
         let attempt = self.attempt.lock().unwrap().clone();
+        self.desks.lock().unwrap().push(desk.clone());
         attempt(brief, desk.as_ref(), halt);
         self.fault()
     }
@@ -299,6 +302,7 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
+            desks: Mutex::default(),
             cleans: Mutex::default(),
             cleaned: Mutex::default(),
             patience: Mutex::new(Duration::from_mins(10)),

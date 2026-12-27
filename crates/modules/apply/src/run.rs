@@ -5,6 +5,7 @@
 //! write nothing afterwards: what it leaves behind is recovered at the next start, exactly as after
 //! a crash.
 
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -52,6 +53,9 @@ pub(crate) struct Memory {
     pub resume_ready: Option<bool>,
     /// The attempt under way.
     pub live: Live,
+    /// The readings of an employer's version under way, by the job and the attempt that asked:
+    /// one may outlast its attempt, and the job's last click waits for it.
+    pub readings: HashSet<(i64, u32)>,
     /// The way to stop the cleaning of an old job's text, while one is cleaned.
     pub cleaning: Option<Halt>,
     /// No more old jobs are cleaned until Talaria starts again.

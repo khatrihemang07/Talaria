@@ -552,10 +552,20 @@ fn a_code_from_a_mail_is_in_no_picture_also_one_box_to_a_character() {
         stand.say(&["page"], "");
         let (ok, text) = stand.say(&["mail", "m1"], "");
         assert!(ok, "{text}");
-        let before = stand.desk.said().iter().filter(|s| *s == "pictured").count();
+        let before = stand
+            .desk
+            .said()
+            .iter()
+            .filter(|s| *s == "pictured")
+            .count();
         let (ok, text) = stand.say(&["do"], actions);
         assert!(ok, "{text}");
-        let after = stand.desk.said().iter().filter(|s| *s == "pictured").count();
+        let after = stand
+            .desk
+            .said()
+            .iter()
+            .filter(|s| *s == "pictured")
+            .count();
         assert_eq!(after, before, "{actions}: a picture of the code was kept");
     }
 }

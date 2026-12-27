@@ -124,7 +124,7 @@ pub(crate) fn wanted(db: &Connection, job: &Job, address: &str) -> rusqlite::Res
     if !away(job, address) || !posting::identifies(address) {
         return Ok(false);
     }
-    let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
+    let kept = reading::kept(db, job.id)?.unwrap_or_default();
     let other = kept
         .reading
         .as_ref()
@@ -132,9 +132,14 @@ pub(crate) fn wanted(db: &Connection, job: &Job, address: &str) -> rusqlite::Res
     if kept.company_asked || !other {
         return Ok(false);
     }
-    kept.company_asked = true;
-    reading::keep(db, job.id, &kept)?;
     Ok(true)
+}
+
+/// The employer's version counts as asked for: it was read, or could not be.
+pub(crate) fn asked(db: &Connection, job: i64) -> rusqlite::Result<()> {
+    let mut kept = reading::kept(db, job)?.unwrap_or_default();
+    kept.company_asked = true;
+    reading::keep(db, job, &kept)
 }
 
 /// Keeps what the employer's page says, ahead of what was read first. Nothing is kept of a page
@@ -149,6 +154,7 @@ pub(crate) fn keep(
     if let Some(usd) = posting.usd {
         store::add(db, job.id, now, &Event::Spent(usd))?;
     }
+    asked(db, job.id)?;
     let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
     let (Some(first), Some(theirs), true) =
         (kept.reading.take(), &posting.reading, posting.same_job)

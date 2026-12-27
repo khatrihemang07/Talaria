@@ -18,8 +18,6 @@ pub(crate) struct Live {
     open: Option<(i64, u32)>,
     /// The user ended it.
     pub by_user: bool,
-    /// The job whose employer's version is being read: its last click waits for it.
-    pub reading: Option<i64>,
     /// The agent's latest sentence.
     pub words: Option<String>,
     picture: Option<Vec<u8>>,
