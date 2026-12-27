@@ -17,6 +17,7 @@ use talaria_core::{AppError, Asker, ErrorCode, ItemRef, ModuleContext, Note};
 
 use crate::desk::SessionDesk;
 use crate::guard;
+use crate::heard;
 use crate::line;
 use crate::live::{self, Live};
 use crate::logins::Vault;
@@ -66,6 +67,12 @@ pub(crate) struct Memory {
     pub askers: HashMap<i64, Asker>,
     /// The way to stop the request that reads a message.
     pub hearing: Option<Halt>,
+    /// Mail said that something new came.
+    pub news: bool,
+    /// What Mail was last asked about: the jobs that were sent, as they then were.
+    pub asked_of: Option<String>,
+    /// When to ask Mail again, after it could not be reached.
+    pub ask_again: Option<i64>,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -763,6 +770,8 @@ impl Run {
             })
             .map(drop)
             .map_err(|e| AppError::io("Auto Apply could not start.", e))?;
+        // Mail is asked beside the queue too: it may take its time.
+        heard::begin(self)?;
         // Messages are read beside the queue: a form being filled holds none of them up.
         let run = self.clone();
         thread::Builder::new()
@@ -1110,7 +1119,12 @@ impl Run {
         }
     }
 
-    fn sleep(&self, heard: u64) {
+    /// How often the threads were woken, to sleep until the next time.
+    pub fn rung(&self) -> u64 {
+        *lock(&self.rung)
+    }
+
+    pub fn sleep(&self, heard: u64) {
         let mut rung = lock(&self.rung);
         while *rung == heard && !self.stopped() {
             let (next, timeout) = self

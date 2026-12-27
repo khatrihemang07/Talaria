@@ -32,7 +32,9 @@ What Auto Apply does is in `docs/modules/apply.md`; its queries and actions are 
 - Any job can be written to. An invented reader understands a few phrasings (where to click, a notice period, review first, the general resume, apply again, mark it sent, a question). One job holds an answered question and one waits for a yes to a second application. The slow job hears a message and answers it.
 - With "Use resumes from Resume" on, new jobs get theirs from the Sandbox's Resume. A general one is there already; tailoring needs a connection, as above.
 
-Settings: `mail_codes`, `resumes`.
+- A few applied jobs have heard back by invented mail: received, a test by a day, an interview, an offer, a rejection, and one mail that is only probably about one of several jobs at a company. They stand there with "Follow replies in Mail" off, as after it was turned off.
+
+Settings: `mail_codes`, `resumes`, `replies`.
 
 ## money (Transactions)
 

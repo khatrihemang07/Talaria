@@ -13,6 +13,7 @@ use talaria_core::AppError;
 
 use crate::codes::{self, Mails, Outcome, Patience};
 use crate::drawing;
+use crate::heard;
 use crate::invented_reading;
 use crate::live;
 use crate::logins::{Saved, Signup, write_private};
@@ -28,7 +29,7 @@ use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
     ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing,
-    ApplyState, ApplyStop,
+    ApplyHeard, ApplyState, ApplyStop,
 };
 
 const HOUR: i64 = 3600;
@@ -1240,7 +1241,92 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         experience: None,
         fit: None,
         sum: Sum::default(),
+        replies: heard::Standing::default(),
     }
+}
+
+/// An invented mail about an invented job.
+pub(crate) struct Reply {
+    pub subject: &'static str,
+    pub sentence: &'static str,
+    pub kind: ApplyHeard,
+    pub asks: Option<&'static str>,
+    pub by: Option<String>,
+    /// For a suggestion: the other jobs it could be, and why it is this one.
+    pub others: Vec<i64>,
+    pub why: &'static str,
+}
+
+/// What some of the invented applications heard back.
+fn replies(run: &Run, db: &Connection, now: i64) -> rusqlite::Result<()> {
+    let by = |days: i64| run.local(now + days * DAY).get(..10).map(String::from);
+    let jobs = store::jobs(db)?;
+    let others = |company: &str, id: i64| -> Vec<i64> {
+        jobs.iter()
+            .filter(|j| j.id != id && j.company == company && j.state == ApplyState::Applied)
+            .map(|j| j.id)
+            .collect()
+    };
+    for job in jobs.iter().filter(|j| j.state == ApplyState::Applied) {
+        let reply = |subject, sentence, kind| Reply {
+            subject,
+            sentence,
+            kind,
+            asks: None,
+            by: None,
+            others: Vec::new(),
+            why: "",
+        };
+        let mail = match (job.company.as_str(), job.title.as_str()) {
+            ("Marlow Bay", _) => reply(
+                "We have your application",
+                "Your application is with our team.",
+                ApplyHeard::Received,
+            ),
+            ("Ostrander", _) => Reply {
+                asks: Some("Take the coding test"),
+                by: by(3),
+                ..reply(
+                    "A next step for your application",
+                    "Please complete the coding test this week.",
+                    ApplyHeard::Asks,
+                )
+            },
+            ("Sundial", _) => reply(
+                "Your interview",
+                "We would like to talk with you on Tuesday at 15:00.",
+                ApplyHeard::Interview,
+            ),
+            ("Pellucid", _) => reply(
+                "Your application",
+                "We will not be moving forward with your application.",
+                ApplyHeard::Rejected,
+            ),
+            ("Holloway Labs", _) => Reply {
+                asks: Some("Answer their offer"),
+                by: by(5),
+                ..reply(
+                    "Our offer",
+                    "We are glad to offer you the role.",
+                    ApplyHeard::Offer,
+                )
+            },
+            ("Maplewood", "Data Engineer") => Reply {
+                others: others("Maplewood", job.id),
+                why: "The mail names no job. Of your applications at Maplewood, only this one has \
+                      had no answer.",
+                ..reply(
+                    "About your application",
+                    "We have decided not to take your application further.",
+                    ApplyHeard::Rejected,
+                )
+            },
+            _ => continue,
+        };
+        let sent = job.applied.unwrap_or(job.at);
+        heard::invent(db, job, &mail, sent + 10 * 60)?;
+    }
+    Ok(())
 }
 
 /// Keeps what an invented posting says. A few were found on a job board, and the company's own
@@ -1354,5 +1440,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             }
         }
         store::set_meta(db, "stops", Some(&stops.to_string()))
-    })
+    })?;
+    // Once each job says when it was sent.
+    run.with(|db, _| replies(run, db, now))
 }

@@ -120,6 +120,14 @@ _Avoid_: Blocked, failed, stuck
 What the user writes to an application, or Talaria writes back there. It is kept on the application and acted on by code from what it means.
 _Avoid_: Chat, comment, note, reply
 
+**Asks you**:
+An applied application whose company asked by mail for something, such as a test by a day. It waits under Needs you until the user says it is done.
+_Avoid_: Action required, pending, task
+
+**Suggestion**:
+A mail that is probably about an application, with why. Nothing changes until the user says it is.
+_Avoid_: Match, guess, possible reply
+
 **Profile**:
 The facts about the user that forms are answered from, each kept once.
 _Avoid_: Answer bank, memory, knowledge

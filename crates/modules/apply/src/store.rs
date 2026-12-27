@@ -13,11 +13,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::guard;
+use crate::heard::{self, Standing};
 use crate::profile::{self, Profile};
 use crate::resumes::Made;
 use crate::run::squash;
 use crate::types::{
-    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyStage, ApplyState, ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyHeard, ApplyStage,
+    ApplyState, ApplyStop,
 };
 
 const VERSION: i64 = 3;
@@ -37,6 +39,9 @@ CREATE TABLE IF NOT EXISTS picture_after (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
 CREATE TABLE IF NOT EXISTS reading (job INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+-- What is kept of mails about jobs, each mail once by Mail's id of it.
+CREATE TABLE IF NOT EXISTS mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, mail TEXT NOT NULL UNIQUE, data TEXT NOT NULL);
 -- The jobs whose summary is to be worked out again before the transaction ends.
 CREATE TEMP TABLE IF NOT EXISTS touched (job INTEGER PRIMARY KEY);
 ";
@@ -143,6 +148,9 @@ fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
     }
     if version == 1 || version == 2 {
         no_way_after_all(&all)?;
+        // Each job's summary now says when it was sent.
+        all.execute("INSERT OR IGNORE INTO touched SELECT id FROM job", [])?;
+        summarise(&all)?;
     }
     all.pragma_update(None, "user_version", VERSION)?;
     all.commit()?;
@@ -392,6 +400,9 @@ pub(crate) struct Job {
     /// What its events come to, as far as a list needs it. Only [`summarise`] writes it.
     #[serde(default)]
     pub sum: Sum,
+    /// What its mails come to, worked out as it is read.
+    #[serde(skip)]
+    pub replies: Standing,
 }
 
 /// What the list says of a job, kept on it so that listing reads no events.
@@ -423,6 +434,9 @@ pub(crate) struct Sum {
     /// The button of a last click that may have gone through.
     #[serde(default)]
     pub click: Option<String>,
+    /// When the application was last sent, as far as a click says.
+    #[serde(default)]
+    pub clicked_at: Option<i64>,
 }
 
 impl Job {
@@ -440,6 +454,11 @@ impl Job {
         match self.state {
             ApplyState::Ready => ApplyStage::Ready,
             ApplyState::Queued | ApplyState::Running => ApplyStage::Queued,
+            ApplyState::Applied if self.replies.asking.is_some() => ApplyStage::NeedsYou,
+            ApplyState::Applied if self.replies.heard == Some(ApplyHeard::Rejected) => {
+                ApplyStage::Over
+            }
+            ApplyState::Applied if self.replies.probable_asks => ApplyStage::NeedsYou,
             ApplyState::Applied => ApplyStage::Applied,
             ApplyState::Stopped if self.waits() => ApplyStage::NeedsYou,
             ApplyState::Stopped => ApplyStage::Over,
@@ -514,7 +533,9 @@ fn row(id: i64, data: &str) -> rusqlite::Result<Job> {
 pub(crate) fn all_jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
     let mut statement = db.prepare("SELECT id, data FROM job ORDER BY id")?;
     let found = statement.query_map([], |r| row(r.get(0)?, &r.get::<_, String>(1)?))?;
-    found.collect()
+    let mut jobs = found.collect::<rusqlite::Result<Vec<Job>>>()?;
+    heard::stamp(db, &mut jobs)?;
+    Ok(jobs)
 }
 
 /// The jobs the user sees.
@@ -525,10 +546,15 @@ pub(crate) fn jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
 }
 
 pub(crate) fn job(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
-    db.query_row("SELECT data FROM job WHERE id = ?1", [id], |r| {
-        row(id, &r.get::<_, String>(0)?)
-    })
-    .optional()
+    let mut job = db
+        .query_row("SELECT data FROM job WHERE id = ?1", [id], |r| {
+            row(id, &r.get::<_, String>(0)?)
+        })
+        .optional()?;
+    if let Some(job) = &mut job {
+        heard::stamp(db, std::slice::from_mut(job))?;
+    }
+    Ok(job)
 }
 
 pub(crate) fn insert(db: &Connection, job: &mut Job) -> rusqlite::Result<()> {
@@ -750,6 +776,10 @@ pub(crate) struct Record {
     click: Option<String>,
     step: Option<String>,
     trouble: Option<String>,
+    /// When the latest click was made that was not shown to have sent nothing, and the one
+    /// before it. Starting over does not forget that it was made.
+    clicked_at: Option<i64>,
+    clicked_before: Option<i64>,
 }
 
 impl Record {
@@ -821,6 +851,7 @@ impl Record {
             step: self.step.clone(),
             trouble: self.trouble.clone(),
             click: self.click.clone().filter(|_| self.clicked),
+            clicked_at: self.clicked_at,
         }
     }
 
@@ -894,8 +925,12 @@ impl Record {
                 self.clicked = true;
                 self.before_click = self.pages.len();
                 self.click_attempt = self.attempts;
+                self.clicked_before = self.clicked_at.replace(at);
             }
-            Event::NotSent(_) => self.clicked = false,
+            Event::NotSent(_) => {
+                self.clicked = false;
+                self.clicked_at = self.clicked_before;
+            }
             Event::Step { text, .. } if text == MOVED => {}
             Event::Step { text, trouble } => {
                 if trouble {

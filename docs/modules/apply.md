@@ -1,6 +1,6 @@
 # Auto Apply
 
-Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, track replies, or write resumes or cover letters. A resume is one the user added, or one Resume makes.
+Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, or write resumes or cover letters. With the user's leave it follows what companies answer by mail ("Replies in Mail"). A resume is one the user added, or one Resume makes.
 
 ## Decisions
 
@@ -14,6 +14,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: the posting as read (sections, facts, things to watch for, fit, its own words), every attempt with what it did, said, took and cost, answers and what they rest on, page text, up to two WebP pictures per page (on arrival, and after it was filled) |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
+| Replies | What Mail recorded of mails about these jobs, only once "Follow replies in Mail" is on. See below |
 | From Resume | A PDF for a job, its text and its stretched skills, only once "Use resumes from Resume" is on. Resume is given the job's company, title and posting. See below |
 | Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection. Reading a posting sends the profile's lines without name, contact, birth date, pay and other sensitive ones, and the text of the resume the job would go with, which the form-filling session is sent too |
 | Waiting items | One for all open questions together, and one for each job that waits for something else |
@@ -185,6 +186,18 @@ With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply what
 - A mail goes only into the reply. Kept out of steps, stored pages, errors and answers as passwords are: a value typed that is a word of a mail read, four characters or more with a digit or all in capitals, also one written in groups ("482 913") or typed a box at a time, unless the profile or resume holds it or it is a year from 2020 to 2035; a code (4 to 10 letters or digits, one of them a digit) that is quoted; an opened link, and what it names `code`, `token`, `otp`, `key` or `ticket`. A picture of a page that shows one, or whose boxes spell one, is not kept. That the session repeats nothing else of a mail is an instruction, not something code enforces.
 - When Mail cannot be asked (not allowed, off, not connected, offline) the session stops the job for `code`, and its line says what to do, such as "Allow Auto Apply to get codes from Mail, or enter it yourself". No other interruption.
 - A forgotten password can be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
+
+## Replies in Mail
+
+With "Follow replies in Mail" on (off at first, apart from the codes), Auto Apply asks Mail what it recorded of mails about the jobs that were sent or may have been (ADR 0014, `docs/modules/mail.md`). It asks when Mail says there is news and when those jobs change, on a thread of its own with no lock held. Kept of a mail, in `apply.db`: thread, mail id, sender, subject, time, kind, sentence, what it asks and by when. Never the mail.
+
+**Which job** (`placing.rs`). Alone, only when: its number is one job's number at that company; its title is one job's title there and no other's; its conversation is placed already; or it is a confirmation that came within 15 minutes after the only send to that company. It must be newer than the send, and the company must be the same one by name (legal forms aside). A longer form of the name, or anything else at the company, is a **suggestion** with its reason: nothing changes until Yes, "Another job" or "None of these". Nothing is guessed across companies.
+
+**States** of an applied job, from its mails: Received, Asks you, Interview, Offer, Rejected. The newest decides, but received never takes back a later one. Asks you and Offer stand under Needs you until Done, or a later mail of the same conversation; a day that has passed still asks, and says so. Rejected stands under Over. A suggestion brings a job to Needs you only when its mail asks something. 30 days without a mail, while followed: "No reply", which is no state. A second application keeps the mails of the first, and they say nothing of it.
+
+**Did it go through?** A job stopped as `unclear` becomes Applied when a confirmation, request, interview or rejection with a quoted sentence is placed on it alone; the sentence is its confirmation. Never by a suggestion, also not by Yes to one: the user marks it applied. Saying that the mail is about another job takes it back.
+
+Acts, each with Undo: `mail_yes { id }`, `mail_other { id, job | null }`, `mail_done { id }`. A row gains `heard`, `quiet` and `probable`; a job `mails`, `probable`, `asking` and `follows`. Turned off, what was placed stays and nothing new comes. A mail's words are a stranger's: shown as text, given to no AI, and the reason for nothing but these states.
 
 ## Import
 

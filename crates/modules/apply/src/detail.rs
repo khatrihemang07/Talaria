@@ -6,6 +6,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
 
+use crate::heard;
 use crate::line::{self, Lines};
 use crate::list;
 use crate::messages;
@@ -478,6 +479,18 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         if asks && let Some(last) = story.messages.last_mut() {
             last.asks = Some(ApplyAsks::ApplyAgain);
         }
+        let replies = heard::of(db, run, &job, &jobs, &lines)?;
+        // The mail that answered "Did it go through?" is part of what happened.
+        if let Some(at) = &replies.settled {
+            let place = story.timeline.partition_point(|m| m.at <= *at);
+            story.timeline.insert(
+                place,
+                ApplyMoment {
+                    at: at.clone(),
+                    text: "Their mail confirms it was sent".into(),
+                },
+            );
+        }
         let before = store::pages_before(db, job.id)?;
         let after = store::pages_after(db, job.id)?;
         Ok(ApplyJob {
@@ -525,6 +538,10 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             attempts: attempts(run, &job, &lines, (&before, &after), story.attempts),
             messages: story.messages,
             reading: messages::reading(db, job.id)?,
+            mails: replies.mails,
+            probable: replies.probable,
+            asking: replies.asking,
+            follows: heard::follows(&run.ctx),
         })
     })
 }

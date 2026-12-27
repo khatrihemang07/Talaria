@@ -13,6 +13,7 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{AppError, Change, ItemRef};
 
+use crate::heard;
 use crate::list;
 use crate::logins::{Saved, Signup, Vault, write_private};
 use crate::messages;
@@ -51,6 +52,12 @@ pub(crate) enum Undo {
     Order { was: Vec<(i64, i64)> },
     /// A job's options as they were.
     Options { id: i64, before: Box<Job> },
+    /// A mail as it was, and where the action left it.
+    Mail {
+        id: i64,
+        before: Box<heard::Kept>,
+        after: (heard::Place, bool),
+    },
 }
 
 pub(crate) fn change(message: impl Into<String>, title: &str, detail: impl Into<String>) -> Change {
@@ -75,7 +82,7 @@ pub(crate) fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
-fn late() -> AppError {
+pub(crate) fn late() -> AppError {
     AppError::not_found("That can no longer be undone.")
 }
 
@@ -90,6 +97,7 @@ fn said(text: &str, empty: &str) -> Result<String, AppError> {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One action after another.
 pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
     let changed = match name {
         "add" => add(run, read(value)?),
@@ -106,6 +114,9 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "mark_applied" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::Applied),
         "not_applying" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::NotApplying),
         "remove" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::Removed),
+        "mail_yes" => heard::yes(run, &read::<ApplyIdInput>(value)?.id),
+        "mail_other" => heard::other(run, &read(value)?),
+        "mail_done" => heard::done(run, &read::<ApplyIdInput>(value)?.id),
         "open_browser" => open_browser(run, &read::<ApplyIdInput>(value)?.id),
         "resume_open" => resume_open(run, &read::<ApplyIdInput>(value)?.id),
         "pick" => pick(run, read(value)?),
@@ -201,6 +212,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         experience: None,
         fit: None,
         sum: store::Sum::default(),
+        replies: heard::Standing::default(),
     }
 }
 
@@ -608,6 +620,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         Undo::Job { id, before, after } => undo_job(run, id, *before, after)?,
         Undo::Order { was } => undo_order(run, &was)?,
         Undo::Options { id, before } => undo_options(run, id, &before)?,
+        Undo::Mail { id, before, after } => heard::undo(run, id, *before, &after)?,
         Undo::Profile {
             before,
             change: made,

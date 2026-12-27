@@ -22,6 +22,7 @@ use crate::{Apply, Clock, Setup};
 mod closed;
 mod desk;
 mod fixes;
+mod heard;
 mod listing;
 mod live;
 mod messages;
@@ -76,6 +77,8 @@ struct Fake {
     faults: Mutex<VecDeque<AppError>>,
     /// Resume, as it answers.
     giver: Arc<resumes::Shared>,
+    /// Mail, as it answers.
+    mailbox: Arc<heard::Shared>,
     /// Run once, the next time this thread reads the clock: something that happens between
     /// two steps of an act.
     meanwhile: Mutex<Option<Meanwhile>>,
@@ -266,7 +269,10 @@ fn open(dir: &Path, fake: &Arc<Fake>) -> Engine {
     };
     let apply = Apply::new(setup(fake));
     let resume = resumes::Giver(fake.giver.clone());
-    Engine::new(dir, vec![Box::new(apply), Box::new(resume)], device).unwrap()
+    let mail = heard::Mailbox(fake.mailbox.clone());
+    let modules: Vec<Box<dyn talaria_core::Module>> =
+        vec![Box::new(apply), Box::new(resume), Box::new(mail)];
+    Engine::new(dir, modules, device).unwrap()
 }
 
 /// Looks again until there is something to see.
@@ -342,6 +348,7 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
+            mailbox: Arc::default(),
             meanwhile: Mutex::default(),
             desks: Mutex::default(),
             cleans: Mutex::default(),

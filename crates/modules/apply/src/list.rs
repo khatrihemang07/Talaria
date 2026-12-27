@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use talaria_core::AppError;
 
+use crate::heard;
 use crate::line::{self, Lines};
 use crate::posting;
 use crate::profile;
@@ -51,6 +52,13 @@ pub(crate) fn running_for(job: &Job, lines: &Lines) -> u32 {
 
 pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
     let seconds = job.sum.seconds.saturating_add(running_for(job, lines));
+    // Said only while replies are followed: nothing tells of one otherwise.
+    let silent = heard::follows(&run.ctx)
+        .then(|| heard::silent(job, || run.now()))
+        .flatten();
+    let line = heard::line(run, job)
+        .or_else(|| silent.map(|days| format!("No reply in {days} days")))
+        .unwrap_or_else(|| line::of(job, lines));
     ApplyRow {
         id: job.key(),
         title: job.title.clone(),
@@ -62,7 +70,7 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
         waits: job.waits(),
         stage: job.stage(),
         group: String::new(),
-        line: line::of(job, lines),
+        line,
         number: job
             .number
             .clone()
@@ -83,11 +91,14 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
         attempts: job.sum.attempts,
         seconds: (seconds > 0).then_some(seconds),
         usd: job.sum.usd,
+        heard: job.replies.heard,
+        quiet: silent.is_some(),
+        probable: job.replies.probable.is_some(),
     }
 }
 
 /// The days from 1970 of a date written `2026-12-26` (Howard Hinnant's way).
-fn days(date: &str) -> Option<i64> {
+pub(crate) fn days(date: &str) -> Option<i64> {
     let mut parts = date.get(..10)?.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
     let y = if m <= 2 { y - 1 } else { y };
@@ -178,7 +189,11 @@ fn value(column: ApplyColumn, row: &ApplyRow) -> String {
         C::Job => row.company.clone(),
         // Ready because the user stopped it is told from one not started.
         C::State if row.again => "stopped_by_you".into(),
-        C::State => row.stop.map_or_else(|| name(row.state), name),
+        C::State => row
+            .stop
+            .map(name)
+            .or_else(|| row.heard.map(name))
+            .unwrap_or_else(|| name(row.state)),
         C::Place => row.place.clone(),
         C::Pay => row.pay.clone().unwrap_or_default(),
         C::Experience => row.experience.clone().unwrap_or_default(),
