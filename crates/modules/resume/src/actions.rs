@@ -12,6 +12,7 @@ use talaria_core::{AppError, Change, ItemRef};
 use crate::check;
 use crate::edit;
 use crate::make::{self, about};
+use crate::material::Material;
 use crate::material::skills;
 use crate::model::is_date;
 use crate::model::{
@@ -612,6 +613,19 @@ fn skill_strike(run: &Run, name: &str, struck: bool) -> Result<Change, AppError>
         .stretched
         .into_iter()
         .find(|s| check::norm(&s.name) == id);
+    // Pages that list it lose it at once, drawn before anything is kept. What Auto Apply was given
+    // is a record and stays.
+    let (before, mut pages) = run.db(|db| Ok((Material::read(db)?.print(), db.all::<Page>()?)))?;
+    let mut drawn = Vec::new();
+    for page in &mut pages {
+        let Some(content) = page.content.as_mut().filter(|_| struck && !page.taken) else {
+            continue;
+        };
+        if sheet::strike(content, std::slice::from_ref(&name)) {
+            sheet::one_page(content)?;
+            drawn.push((page.id.clone(), sheet::pdf(page)?));
+        }
+    }
     let ((), token) = changing(run, |changes| {
         if struck {
             let (from, why) = said
@@ -623,13 +637,40 @@ fn skill_strike(run: &Run, name: &str, struck: bool) -> Result<Change, AppError>
                 name: name.clone(),
                 from,
                 why,
-            })
+            })?;
         } else {
-            changes.delete::<Strike>(&id)
+            changes.delete::<Strike>(&id)?;
         }
+        let after = Material::read(changes.db)?.print();
+        for mut page in pages {
+            let was = changes.db.find::<Page>(&page.id)?;
+            // One changed meanwhile is left as it is.
+            let same = was
+                .as_ref()
+                .is_some_and(|w| w.attempt == page.attempt && w.made == page.made);
+            if !same {
+                continue;
+            }
+            let ours = drawn.iter().any(|(id, _)| *id == page.id);
+            let current = page.content.as_mut().filter(|c| c.print == before);
+            let fresh = current.is_some();
+            if let Some(content) = current {
+                // Striking is no news for a page that no longer lists it.
+                content.print.clone_from(&after);
+            }
+            if ours || fresh {
+                changes.put(&page)?;
+            }
+        }
+        Ok(())
     })?;
+    for (id, pdf) in &drawn {
+        sheet::forget(run, id);
+        // It is drawn again when read, if it could not be written.
+        let _ = sheet::write(run, id, pdf);
+    }
     let (message, title) = if struck {
-        ("It will be on no page.", "Skill struck")
+        ("It is off your pages.", "Skill struck")
     } else {
         ("It may be listed again.", "Skill allowed again")
     };

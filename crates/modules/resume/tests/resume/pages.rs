@@ -151,10 +151,18 @@ fn a_skill_stretches_only_from_one_they_have_and_never_into_their_work() {
     assert_eq!(page["stretched"][0]["name"], "Java");
     assert_eq!(page["stretched"].as_array().unwrap().len(), 1);
     assert_eq!(page["wants"][0]["met"], "stretched");
-    // Struck, it is on no page made after.
+    // Struck, it is off the page at once, and one Undo puts it back.
+    let struck = world.act("skill_strike", json!({"name": "Java", "struck": true}));
+    let without = world.page(&id);
+    assert!(lines(&without).join("\n").contains("**Languages:** C++"));
+    assert!(!lines(&without).join("\n").contains("Java"));
+    assert_eq!(
+        (&without["stale"], &without["wants"][0]["met"]),
+        (&json!(false), &json!("gap"))
+    );
+    world.undo(&struck);
+    assert!(lines(&world.page(&id)).join("\n").contains("C++, Java"));
     world.act("skill_strike", json!({"name": "Java", "struck": true}));
-    assert_eq!(world.page(&id)["stale"], true);
-    assert_eq!(world.page(&id)["stretched"][0]["struck"], true);
     world.id_act("make_again", &id);
     let page = world.made(&id);
     assert!(!lines(&page).join("\n").contains("Java"));
