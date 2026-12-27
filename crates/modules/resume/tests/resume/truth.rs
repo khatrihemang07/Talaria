@@ -423,7 +423,26 @@ fn a_term_in_the_head_of_an_entry_is_on_the_page() {
 }
 
 #[test]
-fn every_number_of_an_accepted_estimate_must_be_said() {
+fn a_line_the_writer_ends_with_a_full_stop_stands_without_it() {
+    let world = World::filled();
+    written(&world, |value| {
+        line(value, "Ran the import by night.", &[]);
+        line(value, "Kept the import going, run after run...", &[]);
+    });
+    let (_, page) = world.general();
+    let text = lines(&page);
+    assert!(
+        text.contains(&"Ran the import by night".to_string()),
+        "{text:?}"
+    );
+    assert!(
+        text.contains(&"Kept the import going, run after run...".to_string()),
+        "{text:?}"
+    );
+}
+
+#[test]
+fn only_the_first_number_of_an_accepted_estimate_must_be_said() {
     let world = estimated("job", "about 10 hours a day saved for 4 people");
     written(&world, |value| {
         for line in value["lines"].as_array_mut().unwrap() {
@@ -434,7 +453,8 @@ fn every_number_of_an_accepted_estimate_must_be_said() {
         }
     });
     world.general();
-    assert_eq!(world.ai.requests("write").len(), 2);
+    // The rest of an estimate is the same thing said other ways.
+    assert_eq!(world.ai.requests("write").len(), 1);
 }
 
 #[test]

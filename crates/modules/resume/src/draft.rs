@@ -29,9 +29,13 @@ hard as the truth allows: every claim must stand in the highlight it is written 
 Use the details that make it real: the scale, the hours, who relied on it, what was hard. A plain \
 \"Built X with Y\" is weak when the highlight tells more.
 - Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs.
+- Say a change once: never both as \"from 6 hours to 50 minutes\" and as \"86% shorter\". One \
+figure and the share is best, where the highlight has both: \"cut the nightly run by 86%, to 50 \
+minutes\".
 - Use the posting's own words where they are true of the highlight. A want's terms are what a \
 recruiter searches for: write them exactly, where true. A want that has terms is shown only when \
-one of them stands on the page.
+one of them stands on the page. A term is woven in where it is the natural word, never tacked on \
+between commas; where it would read as pasted, leave it out.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
 on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
 speaking), no em dashes, no first person.
@@ -284,7 +288,11 @@ pub(crate) fn line_wordings(
     let unshown = unshown(names, &allowed.words);
     let mut out: Vec<String> = Vec::new();
     for wording in without(wordings.to_vec(), &unshown) {
-        let wording = check::bold(wording);
+        let mut wording = check::bold(wording);
+        // A bullet ends without a full stop, as a stored text does.
+        if wording.ends_with('.') && !wording.ends_with("..") {
+            wording.pop();
+        }
         if !wording.is_empty() && !out.contains(&wording) && allowed.holds(&wording, &vocabulary) {
             out.push(wording);
         }
@@ -661,7 +669,7 @@ pub(crate) fn every_job(content: &mut Content, material: &Material) {
     }
 }
 
-/// What to say of each job highlight on the page whose lines lack a number of its accepted
+/// What to say of each job highlight on the page whose lines lack the number of its accepted
 /// estimate.
 pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<String> {
     let job = |entry: &str| {
@@ -675,7 +683,8 @@ pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<St
         .filter(|h| job(&h.entry) && !material.preferred.contains_key(&h.id))
         .filter_map(|h| {
             let estimate = h.estimate.as_ref()?;
-            let accepted = number::numbers(&estimate.text);
+            // The first is what it says; the rest say the same another way.
+            let accepted = number::numbers(&estimate.text).into_iter().next()?;
             let shown: Vec<String> = content
                 .lines
                 .iter()
@@ -684,9 +693,7 @@ pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<St
                 .filter_map(|l| crate::sheet::wording(content, &l.id).map(check::plain))
                 .collect();
             let said = number::numbers(&shown.join("\n"));
-            let left_out = !shown.is_empty()
-                && !accepted.is_empty()
-                && !accepted.iter().all(|n| number::said(*n, &said));
+            let left_out = !shown.is_empty() && !number::said(accepted, &said);
             left_out.then(|| {
                 let text = estimate.text.trim().trim_end_matches('.');
                 format!("Say the number you accepted for {}: {text}.", h.title)

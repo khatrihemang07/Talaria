@@ -27,6 +27,8 @@ the line does not: the scale, the result, how, who relied on it.
 - cut: where it is not null, you may instead take about that many characters away, so that the \
 line ends with the row before.
 - Never pad, and never add what the highlight does not say. Truth comes before fullness.
+- A line is not filled by saying its result another way: say a change once, never both as \"from \
+6 hours to 50 minutes\" and as \"86% shorter\".
 - Keep every number the line has, and the estimate where it has it.
 - text: the whole line, or null for a line with nothing more to tell.
 - names: every language, tool, framework, product, employer or client named in text.
