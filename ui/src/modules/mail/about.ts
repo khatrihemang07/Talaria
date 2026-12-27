@@ -55,7 +55,8 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
       item?.place === 'accounts/codes' || record?.place === 'accounts/codes'
         ? 'Not sent to AI: it holds a code.'
         : record?.keptFromAi
-          ? 'Not sent to AI: you keep this sender away from it.'
+          ? // A summary is AI's: it read this mail before the sender was kept from it.
+            `${record.summary ? 'From now on not' : 'Not'} sent to AI: you keep this sender away from it.`
           : '',
     /** Without AI there is no summary, so the mail's own first words stand in. */
     begins: c && !read && !record?.summary ? (c.messages[0]?.snippet ?? '') : '',

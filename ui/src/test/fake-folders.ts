@@ -38,6 +38,8 @@ export type FakeFolders = {
   left?: number;
   unsure?: MailItem[];
   kept?: string[];
+  /** There is an Accounts folder, with the section where codes lie. */
+  codes?: boolean;
   /** What a preview finds, by the folder's name. */
   preview?: Record<string, MailItem[]>;
 };
@@ -81,6 +83,14 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
       travel: [item('t1', 'Kite Air', 'Flight to Goa', 'Sat 9 Jan')],
     } as Record<string, MailItem[]>,
   };
+
+  if (options.codes) {
+    state.folders.push(folder('accounts', 'Accounts', 'Sign-ins and notices', 'key'));
+    state.sections.accounts = [
+      { id: 'accounts/notices', name: 'Notices', about: 'notices' },
+      { id: 'accounts/codes', name: 'Codes', about: 'codes' },
+    ];
+  }
 
   const places = (id: string) =>
     state.sections[id]?.length ? state.sections[id].map((s) => s.id) : [id];

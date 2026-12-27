@@ -58,6 +58,10 @@
     return done;
   }
 
+  /** Where codes lie: it, and so the folder that holds it, stays as it is. */
+  const CODES = 'accounts/codes';
+  const holdsCodes = (f: Folder) => f.id === CODES || f.sections.some((s) => s.id === CODES);
+
   type Named = { id: string; name: string; about: string };
   /** Saved on leaving the field; a refused one goes back to what it was. */
   async function save(of: Named, field: 'name' | 'about', input: HTMLInputElement | HTMLTextAreaElement) {
@@ -188,7 +192,9 @@
                 <div class="mf-line">
                   <input class="field mf-sname" data-f="name-{s.id}" aria-label="Section name, {s.name}" maxlength="40" autocomplete="off" enterkeyhint="done" value={s.name} readonly={host.off} onchange={(e) => save(s, 'name', e.currentTarget)} onkeydown={(e) => keyed(e, s.name)} />
                   {#if s.count !== null}<small>{mails(s.count)}</small>{/if}
-                  <button type="button" class="btn plain mf-small" aria-label="Move or merge {s.name}" aria-expanded={open === s.id} disabled={host.off} onclick={() => choose(s.id)}>Move or merge</button>
+                  {#if s.id !== CODES}
+                    <button type="button" class="btn plain mf-small" aria-label="Move or merge {s.name}" aria-expanded={open === s.id} disabled={host.off} onclick={() => choose(s.id)}>Move or merge</button>
+                  {/if}
                 </div>
                 {#if open === s.id}
                   <div class="mf-where">
@@ -217,7 +223,9 @@
           <button type="button" class="ibtn" data-f="up-{f.id}" aria-label="Move {f.name} up" disabled={i === 0 || off} onclick={() => reorder(f, -1)}><Icon name="up" /></button>
           <button type="button" class="ibtn" data-f="down-{f.id}" aria-label="Move {f.name} down" disabled={i === folders!.length - 1 || off} onclick={() => reorder(f, 1)}><Icon name="down" /></button>
           <button type="button" class="btn mf-small" data-f="hide-{f.id}" aria-label="{f.hidden ? 'Show' : 'Hide'} {f.name}" disabled={off} onclick={() => act(acts.folderHide(f.id, !f.hidden), `hide-${f.id}`)}>{f.hidden ? 'Show' : 'Hide'}</button>
-          {#if f.count || f.sections.length}
+          {#if holdsCodes(f)}
+            <!-- Neither merged nor removed. -->
+          {:else if f.count || f.sections.length}
             <button type="button" class="btn mf-small" aria-label="Merge or remove {f.name}" aria-expanded={open === f.id} disabled={host.off} onclick={() => choose(f.id)}>Merge or remove</button>
           {:else}
             <button type="button" class="btn mf-small" aria-label="Remove {f.name}" disabled={off} onclick={() => remove(f)}>Remove</button>

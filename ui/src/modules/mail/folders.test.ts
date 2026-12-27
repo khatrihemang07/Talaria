@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { type FakeFolders, fakeFolders, item } from '../../test/fake-folders';
-import { dialog, renderApp, settle } from '../../test/render';
+import { fakeEngine } from '../../test/fake-engine';
+import { dialog, places, renderApp, settle } from '../../test/render';
 import { registry } from '..';
 import FirstRun from './FirstRun.svelte';
 
@@ -262,5 +263,42 @@ describe('reading mail', () => {
     const { pane } = await settings('Reading mail');
     await pane().findByRole('switch', { name: "Show senders' icons" });
     expect(pane().getAllByRole('switch', { name: 'Read mail with AI to sort it' })).toHaveLength(1);
+  });
+});
+
+describe('the Codes section', () => {
+  it('is offered neither to move, merge nor remove, nor is the folder that holds it', async () => {
+    const { pane } = await settings('Folders', { on: true, codes: true });
+    const accounts = within(await pane().findByRole('region', { name: 'Accounts' }));
+    expect(accounts.getByRole('button', { name: 'Move or merge Notices' })).toBeTruthy();
+    expect(accounts.queryByRole('button', { name: 'Move or merge Codes' })).toBeNull();
+    expect(accounts.queryByRole('button', { name: /^(Merge or remove|Remove) Accounts/ })).toBeNull();
+  });
+});
+
+describe('a sender kept from AI', () => {
+  async function summaryOf(summary: string) {
+    const engine = fakeEngine({
+      modules: ['mail'],
+      mail: {
+        records: {
+          m1: { section: 'people', who: 'Ada Vale', headline: 'Lunch', summary, keptFromAi: true },
+        },
+      },
+    });
+    const { user } = await renderApp({}, 1440, engine);
+    await user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+    await user.click((await screen.findAllByRole('button', { name: /^People/ }))[0]!);
+    return screen.findByRole('complementary', { name: 'Summary' });
+  }
+
+  it('is not said to have been kept from it, once AI has read the mail', async () => {
+    const panel = await summaryOf('Lunch on Friday, she asks.');
+    await waitFor(() => expect(panel.textContent).toContain('From now on not sent to AI'));
+  });
+
+  it('was never sent, where AI never read it', async () => {
+    const panel = await summaryOf('');
+    await waitFor(() => expect(panel.textContent).toContain('Not sent to AI: you keep'));
   });
 });
