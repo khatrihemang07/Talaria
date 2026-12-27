@@ -121,8 +121,9 @@ export type MailFolderOrderInput = {
 };
 
 export type MailFolderPreviewInput = {
-	name: string,
-	about: string,
+	id?: string | null,
+	name?: string,
+	about?: string,
 	section?: string | null,
 };
 
@@ -273,6 +274,7 @@ export type MailRecord = {
 	asking: MailAsking,
 	offerIgnore: string | null,
 	keptFromAi: boolean,
+	unreadable: boolean,
 	application: Application | null,
 	questions: string[],
 };
@@ -350,11 +352,15 @@ export type MailSender = {
 };
 
 export type MailSorted = {
+	notStarted: boolean,
+	turnedOff: boolean,
 	on: boolean,
 	left: number,
 };
 
 export type MailSorting = {
+	notStarted: boolean,
+	turnedOff: boolean,
 	on: boolean,
 	left: number,
 	folders: MailSortingFolder[],
@@ -458,6 +464,7 @@ export type MailActs = {
 	folder_remove: { input: MailFolderRemoveInput };
 	sorting_on: { input: null };
 	sorting_off: { input: null };
+	sorting_start: { input: null };
 	sorting_again: { input: null };
 	keep_from_ai: { input: MailKeepInput };
 	read_again: { input: MailIdInput };
@@ -475,4 +482,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "515f6268b46a";
+export const CONTRACT = "0b649ff78ea6";
