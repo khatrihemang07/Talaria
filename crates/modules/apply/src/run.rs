@@ -5,7 +5,7 @@
 //! write nothing afterwards: what it leaves behind is recovered at the next start, exactly as after
 //! a crash.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -13,23 +13,25 @@ use std::thread;
 use std::time::Duration;
 
 use rusqlite::Connection;
-use talaria_core::{AppError, ErrorCode, ItemRef, ModuleContext, Note};
+use talaria_core::{AppError, Asker, ErrorCode, ItemRef, ModuleContext, Note};
 
 use crate::desk::SessionDesk;
 use crate::guard;
+use crate::heard;
 use crate::line;
 use crate::live::{self, Live};
 use crate::logins::Vault;
+use crate::messages;
 use crate::posting;
 use crate::proof;
-use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::reach::{Brief, Desk as _, Halt, Posting, Reach};
 use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
 use crate::theirs;
 use crate::tidy;
-use crate::types::{ApplyMissing, ApplyState, ApplyStop};
+use crate::types::{ApplyBusyWith, ApplyMissing, ApplyState, ApplyStop};
 
 /// The most jobs at one company that wait before the user picks.
 const RIVALS: usize = 3;
@@ -61,6 +63,22 @@ pub(crate) struct Memory {
     pub cleaning: Option<Halt>,
     /// No more old jobs are cleaned until Talaria starts again.
     pub clean_off: bool,
+    /// Who sent each message that waits to be read, by its event, to say so in Activity.
+    pub askers: HashMap<i64, Asker>,
+    /// The way to stop the request that reads a message.
+    pub hearing: Option<Halt>,
+    /// Mail said that something new came.
+    pub news: bool,
+    /// What Mail was last asked about: the jobs that were sent, as they then were.
+    pub asked_of: Option<String>,
+    /// When to ask Mail again, after it could not be reached.
+    pub ask_again: Option<i64>,
+    /// Whether Mail could give when last looked.
+    pub mail_ready: bool,
+    /// When Mail was last asked, whatever came of it.
+    pub asked_at: Option<i64>,
+    /// When the last round that brought all Mail had was asked.
+    pub round: Option<i64>,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -113,7 +131,7 @@ pub(crate) fn vault_failed(e: std::io::Error) -> AppError {
 }
 
 /// Keeps in Activity, once the lock is let go, that a job was applied to or stopped.
-fn note(memory: &mut Memory, job: &Job, title: &str, detail: String) {
+pub(crate) fn note(memory: &mut Memory, job: &Job, title: &str, detail: String) {
     memory.notes.push(Note {
         kind: "apply".into(),
         title: title.into(),
@@ -140,6 +158,7 @@ pub(crate) fn why(stop: ApplyStop) -> &'static str {
         S::CompanyLimit => "The company takes no more for now",
         S::AlreadyApplied => "You have applied before",
         S::NotApplying => "Not applying",
+        S::NoWay => "No way to apply",
     }
 }
 
@@ -175,7 +194,12 @@ pub(crate) fn stop(
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
-    let seen = !store::record(db, job.id, &job.company)?.pages.is_empty();
+    let record = store::record(db, job.id, &job.company)?;
+    // The word for a second application was for one last click, and this one had it.
+    if record.clicked {
+        job.twice = false;
+    }
+    let seen = !record.pages.is_empty();
     job.page_open = seen && job.waits();
     if seen && !job.page_open {
         memory.closing.push(job.space());
@@ -245,6 +269,7 @@ pub(crate) fn applied(
     job.again = false;
     job.at = now;
     job.applied = Some(now);
+    job.twice = false;
     job.confirmation = Some(words.into());
     job.page_open = false;
     memory.closing.push(job.space());
@@ -717,7 +742,7 @@ impl Run {
             for mut job in store::jobs(db)? {
                 recover(db, memory, &mut job, now)?;
             }
-            Ok(())
+            messages::restarted(db, memory, now)
         })?;
         run.flush();
         if damaged {
@@ -750,7 +775,42 @@ impl Run {
                 }
             })
             .map(drop)
+            .map_err(|e| AppError::io("Auto Apply could not start.", e))?;
+        // Mail is asked beside the queue too: it may take its time.
+        heard::begin(self)?;
+        // Messages are read beside the queue: a form being filled holds none of them up.
+        let run = self.clone();
+        thread::Builder::new()
+            .name("talaria-apply-messages".into())
+            .spawn(move || {
+                while !run.stopped() {
+                    let heard = *lock(&run.rung);
+                    let read = catch_unwind(AssertUnwindSafe(|| messages::read_next(&run)));
+                    if read.is_err() {
+                        messages::give_up(&run);
+                    }
+                    if !matches!(read, Ok(true)) {
+                        run.sleep(heard);
+                    }
+                }
+            })
+            .map(drop)
             .map_err(|e| AppError::io("Auto Apply could not start.", e))
+    }
+
+    /// Takes the saved passwords out of words that are kept or shown.
+    pub fn scrubbed(&self, text: &str) -> String {
+        let Ok(vault) = self.sheet() else {
+            return String::new();
+        };
+        let sheet = vault.sheet;
+        sheet
+            .logins
+            .into_iter()
+            .filter_map(|l| l.password)
+            .chain(sheet.sign_up.map(|s| s.password))
+            .filter(|p| p.chars().count() > 3)
+            .fold(text.to_owned(), |text, p| text.replace(&p, "[hidden]"))
     }
 
     /// Closes pages, looks for what is missing and runs the next job. `true` when it ran one.
@@ -802,9 +862,11 @@ impl Run {
             if waits || lacks || store::meta(db, "paused")?.is_some() {
                 return Ok(None);
             }
+            // A job with a message not read yet waits for that: it may say not to.
+            let unread = messages::unread(db)?;
             let next = store::jobs(db)?
                 .into_iter()
-                .filter(|j| j.state == ApplyState::Queued)
+                .filter(|j| j.state == ApplyState::Queued && !unread.contains(&j.id))
                 .min_by_key(line::turn);
             let Some(mut job) = next else {
                 return Ok(None);
@@ -843,7 +905,9 @@ impl Run {
     fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
         if !read {
             let desk = SessionDesk::new(self.clone(), id, session, &brief);
+            desk.busy(ApplyBusyWith::Reading);
             let posting = self.reach.read(&brief, &desk, halt);
+            desk.busy(ApplyBusyWith::Thinking);
             if halt.halted() {
                 return;
             }
@@ -883,7 +947,9 @@ impl Run {
             return;
         };
         let desk = Arc::new(SessionDesk::new(self.clone(), id, session, &brief));
-        let result = self.reach.attempt(&brief, desk, halt);
+        let result = self.reach.attempt(&brief, desk.clone(), halt);
+        // Also of a session that was stopped: it cost what it cost.
+        desk.settle();
         if halt.halted() {
             return;
         }
@@ -919,6 +985,7 @@ impl Run {
             };
             let now = memory.live.moment(job.id).unwrap_or_else(|| self.now());
             store::add(db, job.id, now, &step)?;
+            memory.live.busy_with(ApplyBusyWith::Resume);
             Ok(Some((job.clone(), store::description(db, job.id)?)))
         });
         let Ok(Some(wanted)) = wanted else {
@@ -931,6 +998,7 @@ impl Run {
         let asked = resumes::ask(self, &job, &posting, halt);
         let now = self.moment(id);
         let goes_on = self.on_job(id, session, |db, memory, job| {
+            memory.live.busy_with(ApplyBusyWith::Thinking);
             match asked {
                 Asked::Halted => return Ok(false),
                 Asked::Paused => {
@@ -1057,7 +1125,12 @@ impl Run {
         }
     }
 
-    fn sleep(&self, heard: u64) {
+    /// How often the threads were woken, to sleep until the next time.
+    pub fn rung(&self) -> u64 {
+        *lock(&self.rung)
+    }
+
+    pub fn sleep(&self, heard: u64) {
         let mut rung = lock(&self.rung);
         while *rung == heard && !self.stopped() {
             let (next, timeout) = self
@@ -1091,6 +1164,9 @@ impl Run {
                 halt.halt();
             }
             if let Some(halt) = state.memory.cleaning.take() {
+                halt.halt();
+            }
+            if let Some(halt) = state.memory.hearing.take() {
                 halt.halt();
             }
             state.db = None;

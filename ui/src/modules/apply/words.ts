@@ -2,10 +2,13 @@
 
 import type { IconName } from '../../lib/design/icons';
 import { dayBefore, fullDate, shortDate } from '../../shell/dates';
-import { counted } from '../../shell/words';
+import { counted, dollars } from '../../shell/words';
 import type {
   ApplyBasis,
+  ApplyBusy,
+  ApplyBusyWith,
   ApplyColumn,
+  ApplyHeard,
   ApplyLimits,
   ApplyProfile,
   ApplyRow,
@@ -72,6 +75,7 @@ export const STOPS: Record<ApplyStop, Stop> = {
   pick: stop('Which of these should it apply to?', 'Needs a choice', 'fork', 'ask', 'Choose'),
   trouble: stop('Something got in the way', 'Trouble', 'warn', 'bad', 'Look'),
   closed: stop('The posting is closed', 'Closed', 'ban', 'plain'),
+  no_way: stop('There is no way to apply here', 'No way to apply', 'ban', 'plain'),
   not_eligible: stop('The posting rules you out', 'Ruled out', 'ban', 'plain'),
   company_limit: stop(
     'The company takes no more applications for now',
@@ -88,8 +92,38 @@ export const STOPS: Record<ApplyStop, Stop> = {
   not_applying: stop('You are not applying', 'Not applying', 'ban', 'plain'),
 };
 
+/** What a job's mails say of it. An offer asks for an answer, so it is said as what asks. */
+export const HEARD: Record<ApplyHeard, Mark & { means: string }> = {
+  received: {
+    label: 'Received',
+    tone: 'ok',
+    icon: 'check',
+    means: 'They wrote to say it arrived.',
+  },
+  asks: {
+    label: 'Asks you',
+    tone: 'ask',
+    icon: 'clock',
+    means: 'It waits under Needs you until you press Done.',
+  },
+  offer: {
+    label: 'Asks you',
+    tone: 'ask',
+    icon: 'clock',
+    means: 'It waits under Needs you until you press Done.',
+  },
+  interview: {
+    label: 'Interview',
+    tone: 'ok',
+    icon: 'eye',
+    means: 'They asked to talk. The mail has the details.',
+  },
+  rejected: { label: 'Rejected', tone: 'plain', icon: 'ban', means: 'They wrote to say no.' },
+};
+
 /** Applied, or stopped for good: there is nothing left to drop. */
-export const isOver = (row: ApplyRow) => row.stage === 'applied' || row.stage === 'over';
+export const isOver = (row: ApplyRow) =>
+  row.state === 'applied' || row.stage === 'applied' || row.stage === 'over';
 
 export const STAGES: { id: ApplyStage; short: string; name: string }[] = [
   { id: 'ready', short: 'Ready', name: 'Ready to start' },
@@ -112,6 +146,10 @@ export function markOf(row: ApplyRow): Mark {
   if (row.stop) {
     const { short, tone, icon } = STOPS[row.stop];
     return { label: short, tone, icon };
+  }
+  if (row.heard) {
+    const { label, tone, icon } = HEARD[row.heard];
+    return { label, tone, icon };
   }
   const icons: Record<ApplyState, IconName> = {
     ready: 'plus',
@@ -167,7 +205,12 @@ const BANDS: Record<string, string> = {
 export function choiceWords(column: ApplyColumn, key: string): string {
   if (column === 'state') {
     if (key === 'stopped_by_you') return 'Stopped by you';
-    return STOPS[key as ApplyStop]?.short ?? STATES[key as ApplyState] ?? key;
+    return (
+      STOPS[key as ApplyStop]?.short ??
+      HEARD[key as ApplyHeard]?.label ??
+      STATES[key as ApplyState] ??
+      key
+    );
   }
   if (column === 'job') return key || 'Not read yet';
   if (column === 'fit') return key ? key.replace('/', ' of ') : 'Not known';
@@ -206,6 +249,7 @@ export const notedValue = (value: string) =>
   /^\d{4}-\d\d-\d\d$/.test(value)
     ? fullDate(value)
     : value.charAt(0).toUpperCase() + value.slice(1);
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const bare = (text: string) =>
   text
     .toLowerCase()
@@ -232,7 +276,20 @@ export const lasted = (seconds: number) =>
   seconds < 60
     ? `${seconds} s`
     : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
-export const money = (usd: number) => `$${usd.toFixed(2)}`;
+export const money = (usd: number) => capital(dollars(usd));
+/** What a running attempt has cost: an estimate until the bill is there. */
+export const moneySoFar = (usd: number) => (usd < 0.01 ? money(usd) : `About ${dollars(usd)}`);
+
+const BUSY: Record<ApplyBusyWith, string> = {
+  thinking: 'Thinking',
+  page: 'Waiting for the page',
+  mail: 'Waiting for a mail',
+  reading: 'Reading the posting',
+  resume: 'Resume is writing',
+};
+/** A silence in words, once it is long enough to be wondered about. */
+export const busyLine = (busy: ApplyBusy | null) =>
+  busy && busy.seconds >= 5 ? `${BUSY[busy.what]}, ${lasted(busy.seconds)}` : '';
 /** A group by date, or a day of the week strip. */
 export const dayName = (date: string, today: string) =>
   date === today ? 'Today' : date === dayBefore(today) ? 'Yesterday' : shortDate(date);

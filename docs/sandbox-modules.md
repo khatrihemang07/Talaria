@@ -27,12 +27,15 @@ Settings: `frequency`, `about`, `tone`.
 What Auto Apply does is in `docs/modules/apply.md`; its queries and actions are those of the real module. No prerequisite. In the Sandbox:
 
 - Sam Rivers, with a profile, two added resumes and sign-ins, and 60 jobs in every state over three weeks: several at one company, a few tried twice, two ready and unread, one the user stopped. The one up for review goes with a resume tailored for it.
-- A queued job runs at launch and plays itself out over about 40 seconds: the agent's sentences, each thing it does, and a drawn picture that changes with it.
+- A queued job runs at launch and plays itself out over about 45 seconds: the agent's sentences, each thing it does, a drawn picture that changes with it, a cost that grows and what is waited for, once long enough to be said.
 - Read jobs hold an invented posting in sections, with facts, things to watch for and fit. A few have a company's version that differs from the job board's; some a bond, shifts or travel; some a requirement that is not met; a few say very little.
-- Nothing is opened or sent: an invented browser fills an invented form. A link with `question`, `captcha`, `code`, `closed` or `senior` in it stops accordingly, and one with `slow` in it is played out like the one at launch.
+- Nothing is opened or sent: an invented browser fills an invented form. A link with `question`, `captcha`, `code`, `closed`, `noway` or `senior` in it stops accordingly (one of the sample jobs had no way to apply), and one with `slow` in it is played out like the one at launch.
+- Any job can be written to. An invented reader understands a few phrasings (where to click, a notice period, review first, the general resume, apply again, mark it sent, a question). One job holds an answered question and one waits for a yes to a second application. The slow job hears a message and answers it.
 - With "Use resumes from Resume" on, new jobs get theirs from the Sandbox's Resume. A general one is there already; tailoring needs a connection, as above.
 
-Settings: `mail_codes`, `resumes`.
+- A few applied jobs have heard back by invented mail: received, a test by a day, an interview, an offer, a rejection, and one mail that is only probably about one of several jobs at a company. They stand there with "Follow replies in Mail" off, as after it was turned off.
+
+Settings: `mail_codes`, `resumes`, `replies`.
 
 ## money (Transactions)
 

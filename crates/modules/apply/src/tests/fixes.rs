@@ -411,11 +411,11 @@ fn unclear(world: &World) -> String {
 fn neither_not_applying_nor_tell_forgets_a_last_click() {
     let world = World::ready();
     let id = unclear(&world);
-    let told = world.act("tell", json!({"id": id, "text": "Use the other resume."}));
-    assert_eq!(world.job(&id)["row"]["stop"], "unclear", "{told}");
+    let told = world.say(&id, "Use the other resume.");
+    assert_eq!(told["row"]["stop"], "unclear", "{told}");
     world.act("not_applying", json!({"id": id}));
-    world.act("tell", json!({"id": id, "text": "Try once more."}));
-    assert_eq!(world.job(&id)["row"]["stop"], "unclear");
+    let told = world.say(&id, "Try once more.");
+    assert_eq!(told["row"]["stop"], "not_applying", "{told}");
     assert_eq!(world.fake.ran.lock().unwrap().len(), 1);
     let again = world.act("try_again", json!({"id": id}));
     assert!(

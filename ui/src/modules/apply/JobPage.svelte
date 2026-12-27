@@ -45,7 +45,7 @@
       {:else if tab === 'messages'}
         <div class="doc">
           {#if !job.messages.length}<p class="sub">Say what you know or what you want done. Your message is enough.</p>{/if}
-          <Messages {job} {host} />
+          {#key job.row.id}<Messages {job} {host} />{/key}
         </div>
       {:else}
         <JobTab {job} {host} />

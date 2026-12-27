@@ -65,6 +65,8 @@ export type FakeOptions = {
   noMail?: string;
   /** Why Mail could not give Auto Apply codes now, such as being turned off. */
   noCodes?: string;
+  /** Why Mail could give Auto Apply nothing about replies now. */
+  noReplies?: string;
   /** What Auto Apply holds, where it differs from the invented jobs. */
   apply?: FakeApply;
   engine?: Partial<EngineInfo>;
@@ -241,6 +243,13 @@ export function fakeEngine(options: FakeOptions = {}) {
         control: { type: 'toggle', default: false },
       },
       {
+        key: 'replies',
+        label: 'Follow replies in Mail',
+        help: 'Mail hands over mails about your applications for AI to read. Sender, subject, time and one sentence are kept.',
+        group: null,
+        control: { type: 'toggle', default: false },
+      },
+      {
         key: 'resumes',
         label: 'Use resumes from Resume',
         help: 'Resume makes the one each job is sent.',
@@ -250,6 +259,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     ];
     applyInfo.links = [
       { from: 'mail', setting: 'mail_codes', unavailable: options.noCodes ?? null },
+      { from: 'mail', setting: 'replies', unavailable: options.noReplies ?? null },
       { from: 'resume', setting: 'resumes', unavailable: null },
     ];
   }

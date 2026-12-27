@@ -1320,6 +1320,7 @@ fn report() -> AiReport {
             output_tokens: Some(3),
             reasoning_tokens: None,
             usd: Some(0.25),
+            estimated: false,
             raw: Some(json!({
                 "input_tokens": 10,
                 "service_tier": "standard",
@@ -1411,6 +1412,29 @@ fn a_request_is_recorded_when_asked_and_completed_at_the_end() {
     for secret in ["PRIVATE", "ada@example", ADDRESS, "ai.example.com", KEY] {
         assert!(!stored.contains(secret), "{secret} was stored");
     }
+}
+
+#[test]
+fn an_estimate_is_kept_but_never_counted_as_a_reported_cost() {
+    let (w, _) = World::writing();
+    let mut estimated = report();
+    estimated.failure = Some("timed_out");
+    if let Some(usage) = &mut estimated.usage {
+        usage.estimated = true;
+    }
+    let record = w.recorded(
+        asking(),
+        Reply::Said(Box::new(estimated), Some(ErrorCode::Ai)),
+    );
+    assert_eq!(
+        w.row(record, "usd, usd_reported, fresh_input"),
+        texts(&["0.25", "0", "10"])
+    );
+    let total = w.call("ai_usage", json!({"period": "all"}))["total"].clone();
+    assert_eq!((&total["usd"], &total["noCost"]), (&json!(null), &json!(1)));
+    assert_eq!(total["tokensIn"], 115.0);
+    let listed = w.call("ai_requests", Value::Null)["requests"][0].clone();
+    assert_eq!(listed["usd"], json!(null));
 }
 
 #[test]

@@ -9,6 +9,7 @@ use talaria_core::{
     OfferWork, SettingControl, SettingDef,
 };
 
+mod about;
 mod actions;
 mod ai;
 mod codes;
@@ -89,6 +90,8 @@ impl Mail {
     fn open(&mut self, ctx: ModuleContext, seed: bool) -> Result<(), AppError> {
         let run = Run::open(self.setup.clone(), ctx)?;
         run.begin(seed)?;
+        // What was read before is there to be asked for again.
+        about::news(&run);
         self.run = Some(run);
         Ok(())
     }
@@ -229,7 +232,12 @@ impl Module for Mail {
                 #[cfg(feature = "steps")]
                 "test_place",
             ],
-            offers: &[handover::OFFER, statements::OFFER],
+            offers: &[
+                handover::OFFER,
+                statements::OFFER,
+                about::ABOUT,
+                about::PLACED,
+            ],
             takes: &[],
         }
     }
@@ -258,14 +266,19 @@ impl Module for Mail {
         match offer {
             handover::OFFER => handover::offer(self.running()?, to, input),
             statements::OFFER => statements::offer(self.running()?, to, input),
+            about::ABOUT => about::about(self.running()?, to, input),
+            about::PLACED => about::placed(self.running()?, input),
             _ => Err(AppError::not_found(format!(
                 "Mail has nothing to offer called {offer}."
             ))),
         }
     }
 
-    fn offer_ready(&self, _offer: &str) -> Result<(), AppError> {
-        handover::ready(self.running()?)
+    fn offer_ready(&self, offer: &str) -> Result<(), AppError> {
+        match offer {
+            about::ABOUT | about::PLACED => about::ready(self.running()?),
+            _ => handover::ready(self.running()?),
+        }
     }
 
     fn home(&self) -> Result<HomeContribution, AppError> {
@@ -298,11 +311,23 @@ impl Module for Mail {
         if name == "disconnect" {
             return self.disconnect();
         }
-        actions::act(self.running()?, name, input)
+        let run = self.running()?;
+        let done = actions::act(run, name, input)?;
+        // What the user moved may now be, or no longer be, one to hand over.
+        if matches!(
+            name,
+            "move" | "trash" | "restore" | "archive" | "to_inbox" | "say" | "folder_merge"
+        ) {
+            about::news(run);
+        }
+        Ok(done)
     }
 
     fn undo(&mut self, token: &str) -> Result<Change, AppError> {
-        actions::undo(self.running()?, token)
+        let run = self.running()?;
+        let done = actions::undo(run, token)?;
+        about::news(run);
+        Ok(done)
     }
 }
 

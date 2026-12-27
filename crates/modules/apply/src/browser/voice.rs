@@ -8,6 +8,8 @@ use super::commands::{is_code, words_of};
 
 /// The longest sentence shown.
 const LONGEST: usize = 160;
+/// The longest answer to the user, with the dots of a cut one.
+const MESSAGE: usize = 297;
 /// This many words in a row from a mail are the mail's text.
 const RUN: usize = 4;
 
@@ -91,8 +93,9 @@ fn first(words: &str) -> String {
     line[..end].to_string()
 }
 
-fn short(text: &str) -> String {
-    let Some((end, _)) = text.char_indices().nth(LONGEST) else {
+/// At most `most` characters, and three dots where more stood.
+fn short(text: &str, most: usize) -> String {
+    let Some((end, _)) = text.char_indices().nth(most) else {
         return text.to_string();
     };
     let cut = text[..end].rfind(' ').unwrap_or(end);
@@ -110,7 +113,26 @@ impl Voice {
     /// The sentence to show for what the agent wrote, when there is one.
     pub fn sentence(&self, words: &str) -> Option<String> {
         let mut heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut said = first(words);
+        let said = short(&Self::clean(&heard, first(words))?, LONGEST);
+        // What is written for a program, or again, is not shown.
+        if said.is_empty() || said.starts_with(['{', '[']) || said == heard.last {
+            return None;
+        }
+        heard.last.clone_from(&said);
+        Some(said)
+    }
+
+    /// What the agent answers the user with: kept out of it is what is kept out of its
+    /// sentences, and it may be a little longer.
+    pub fn message(&self, words: &str) -> Option<String> {
+        let heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        let said = short(&Self::clean(&heard, line)?, MESSAGE);
+        (!said.is_empty()).then_some(said)
+    }
+
+    /// The words without what is never said; `None` when nothing of them may be.
+    fn clean(heard: &Heard, mut said: String) -> Option<String> {
         for (secret, stands) in &heard.hidden {
             said = if stands == "(password)" {
                 said.replace(secret.as_str(), stands)
@@ -135,12 +157,6 @@ impl Voice {
                 said = without(&said, code, "(code)");
             }
         }
-        let said = short(&said);
-        // What is written for a program, or again, is not shown.
-        if said.is_empty() || said.starts_with(['{', '[']) || said == heard.last {
-            return None;
-        }
-        heard.last.clone_from(&said);
         Some(said)
     }
 }

@@ -69,25 +69,40 @@ function stateBody(j, where){
       RESUMES.map(function(r){ var o = h('option', {value:r, text:r}); if(r === j.resume) o.selected = true; return o; })))));
   return out;
 }
-/* a mail from the job's company: who, when and the sentence that mattered */
+/* a mail from the job's company: who, what, when and the sentence that mattered */
+function opensInMail(m){ toast('Opens in Mail: “' + m.subject + '”'); }
 function mailRowOf(m){
-  return h('button.mailrow', {'data-f':'jm-' + m.id, 'aria-haspopup':'dialog', onclick:function(){ openMail(m); }},
-    h('span.who', null, h('b', {text:m.from}), h('span.quiet2', {text:m.at})), h('span', {text:'“' + m.line + '”'}));
+  return h('button.mailrow', {'data-f':'jm-' + m.id, onclick:function(){ opensInMail(m); }},
+    h('span.who', null, h('b', {text:m.from}), h('span.quiet2', {text:m.at})), h('span.subj', {text:m.subject}), h('span.quote', {text:'“' + m.line + '”'}));
+}
+/* newest first */
+function mailsOf(j){ return S.follow && j.mails ? j.mails.slice().sort(function(a, b){ return b.ts - a.ts; }) : []; }
+function notFollowed(j){
+  if(S.follow || !/^(applied|unclear)$/.test(j.kind)) return null;
+  return h('p.sub.nofollow', null, 'Replies in Mail are not followed. ', h('button.link', {text:'Settings', 'data-f':'to-settings', onclick:openSettings}));
+}
+/* the window shows the newest two */
+function mailsBlock(j){
+  if(S.mix !== 'apart') return notFollowed(j);
+  var list = mailsOf(j);
+  if(!list.length) return notFollowed(j);
+  return h('div.block', null, h('h3', {text:'Mails'}), h('div.mails', null, list.slice(0, 2).map(mailRowOf)),
+    list.length > 2 && h('button.link.earlier', {text:'All ' + list.length + ' mails', onclick:function(){ go('job', j.id); }}));
 }
 /* the user says which job a mail is about, and only then does its state change */
 function placeMail(j, to){
   to = to || j;
-  var m = j.maybe.mail;
+  var was = j.maybe, wasReply = to.reply, wasMails = to.mails;
   delete j.maybe;
-  to.mails = [m].concat(to.mails || []);
-  to.reply = {t:'rejected', line:'Rejected: “We will not take your application further”'};
+  to.mails = [was.mail].concat(to.mails || []);
+  to.reply = was.reply;
   refresh();
-  toast('Placed with ' + to.title + '. It reads Rejected.');
+  toast('Placed with ' + to.title + '. It reads ' + REPLIES[was.reply.t].state + '.', function(){ to.reply = wasReply; to.mails = wasMails; j.maybe = was; refresh(); });
 }
 function anotherJob(j){
   menuBox('Which job is it about?', JOBS.filter(function(x){ return x !== j && x.kind === 'applied' && x.company === j.company; }).map(function(x){
     return [x.title + ', applied ' + shortDate(x.day), 'apply', function(){ placeMail(j, x); }];
-  }));
+  }).concat([['None of these', 'close', function(){ var was = j.maybe; delete j.maybe; refresh(); toast('Left the mail alone.', function(){ j.maybe = was; refresh(); }); }]]));
 }
 /* [main, others, quiet]; each entry is a button. The window leaves the quiet ones to the full page. */
 function stateActions(j){
@@ -104,8 +119,8 @@ function stateActions(j){
   } else if(j.kind === 'running'){ m('Watch it', function(){ closeAll(); openLive(); }); o('Stop', stopJob, ''); }
   else if(replied(j) && j.reply.t === 'asks'){
     m('Done', function(){ var was = j.reply; j.reply = {t:'received', line:'Done by you: ' + was.line}; refresh(); toast('Marked done.', function(){ j.reply = was; refresh(); }); });
-    o('Open the mail', function(){ openMail(j.mails[0]); }, '');
-  } else if(replied(j) && j.reply.t === 'interview'){ m('Open the mail', function(){ openMail(j.mails[0]); }); }
+    o('Open the mail', function(){ opensInMail(mailsOf(j)[0]); }, '');
+  } else if(replied(j) && j.reply.t === 'interview'){ m('Open the mail', function(){ opensInMail(mailsOf(j)[0]); }); }
   else if(j.kind === 'captcha'){ m('Continue', function(){ j.outcome = 'send'; again('You solved the captcha'); }); o('Open the page', function(){ toast('Opened the page in your browser.'); }); }
   else if(j.kind === 'trouble'){ m('Try now', function(){ j.outcome = 'applied'; again('You asked it to try now'); }); o('Remove', function(){ removeJob(j); }); }
   else if(j.kind === 'duplicate'){ o('Open the other job', function(){ closeAll(); openJob(j.same); }, ''); o('Remove', function(){ removeJob(j); }); }
@@ -118,8 +133,8 @@ function stateActions(j){
   });
   else if(j.kind === 'review'){ m('Send application', function(){ j.outcome = 'send'; again('You approved it to be sent'); }); o('See the answers', function(){ go('job', j.id, 'attempts'); }); }
   else if(j.kind === 'unclear'){
-    m('Check Mail for it', function(){ say(j, 'I got the mail, check it'); });
-    o('Mark it sent', function(){ say(j, 'Mark it sent'); }, '');
+    if(S.follow){ m('Check Mail for it', function(){ say(j, 'I got the mail, check it'); }); o('Mark it sent', function(){ say(j, 'Mark it sent'); }, ''); }
+    else m('Mark it sent', function(){ say(j, 'Mark it sent'); });
     o('Try again', function(){ confirmBox('Apply again?', j.company + ' may then get your application twice.', 'Apply again', function(){ j.outcome = 'applied'; again('You chose to apply again'); }); });
   } else if(j.kind === 'stuck'){ m('Try again', function(){ j.outcome = 'applied'; again('You asked it to try again'); }); o('Remove', function(){ removeJob(j); }); }
   else if(j.kind === 'code'){
@@ -142,31 +157,41 @@ function keyFacts(j){
 }
 /* ---------- messages ---------- */
 function suggestions(j){
-  var link = 'The apply link is here: https://careers.example.com/' + slug(j.company || 'job').split('-')[0] + '/apply/' + (4100 + j.seq);
+  var link = 'The apply link is here, just click it';
+  if(j.ask) return ['Yes', 'No'];
   if(j.kind === 'stuck') return [link, 'What went wrong?'];
-  if(j.kind === 'unclear') return ['I got the mail, check it', 'Mark it sent'];
-  if(j.kind === 'running') return ['My notice period is 15 days', 'Ask me before you submit'];
+  if(j.kind === 'unclear') return S.follow ? ['I got the mail, check it', 'Mark it sent'] : ['Mark it sent'];
+  if(j.kind === 'running') return [link, 'My notice period is 15 days', 'Ask me before you submit'];
   if(j.kind === 'applied') return ['Apply again', 'Can you redo this one?', 'What did you send?'];
-  if(/closed|ruled|already|limit|duplicate/.test(j.kind)) return [link, 'Why was it skipped?'];
+  if(/closed|ruled|already|limit|duplicate/.test(j.kind)) return ['Why was it skipped?'];
   if(j.kind === 'ready' || j.kind === 'queued') return ['Use my general resume', 'Ask me before you submit'];
   return [link, 'Mark it sent'];
 }
-function thread(list){
-  return h('ol.thread', null, list.map(function(m){
-    return h('li.' + m.who, null, h('span.who', {text:(m.who === 'you' ? 'You' : 'Talaria') + ' · ' + m.at}), h('p', {text:m.text}),
-      m.quote && h('blockquote', {text:'“' + m.quote + '”'}), m.from && h('small', {text:m.from}));
-  }));
+function messageItem(m){
+  return h('li.' + m.who, null, h('span.who', {text:(m.who === 'you' ? 'You' : 'Talaria') + ' · ' + m.at}), h('p', {text:m.text}),
+    m.quote && h('blockquote', {text:'“' + m.quote + '”'}), m.from && h('small', {text:m.from}));
 }
+function mailItem(m){
+  return h('li.mailin', null, h('button.mailrow', {'data-f':'cm-' + m.id, onclick:function(){ opensInMail(m); }},
+    h('span.who', null, h('b', {text:'Mail from ' + m.from}), h('span.quiet2', {text:m.at})), h('span.subj', {text:m.subject}), h('span.quote', {text:'“' + m.line + '”'})));
+}
+/* messages alone, or with the mails among them, oldest first */
+function entries(j){
+  var list = j.messages.filter(function(m){ return S.follow || !m.aboutMail; }).map(function(m){ return {ts:m.ts || 0, el:messageItem, v:m}; });
+  if(S.mix === 'one') list = list.concat(mailsOf(j).reverse().map(function(m){ return {ts:m.ts, el:mailItem, v:m}; })).sort(function(a, b){ return a.ts - b.ts; });
+  return list;
+}
+function talkName(j){ return S.mix === 'one' && S.follow ? 'Messages and mails' : 'Messages'; }
 function messageBox(j, where, latest){
   var key = 'msg-' + j.id;
   var ta = h('textarea.field', {rows:'2', placeholder:j.kind === 'running' ? 'Tell it something before its next step' : 'Tell Talaria what to do about this job', 'aria-label':'Message', 'data-f':key + where, oninput:function(e){ S.drafts[key] = e.target.value; }});
   ta.value = S.drafts[key] || '';
   function send(){ var t = ta.value.trim(); if(!t){ ta.focus(); return; } S.drafts[key] = ''; ta.value = ''; say(j, t); }
   ta.addEventListener('keydown', function(e){ if(e.key === 'Enter' && !e.shiftKey && (!phone() || e.metaKey || e.ctrlKey)){ e.preventDefault(); send(); } });
-  var shown = latest ? j.messages.slice(-latest) : j.messages;
+  var all = entries(j), shown = latest ? all.slice(-latest) : all;
   return h('div.messages', null,
-    latest && j.messages.length > latest && h('button.link.earlier', {text:'All ' + j.messages.length + ' messages', 'data-f':'earlier' + where, onclick:function(){ go('job', j.id, 'messages'); }}),
-    shown.length ? thread(shown) : null,
+    latest && all.length > latest && h('button.link.earlier', {text:'All ' + all.length + (S.mix === 'one' && mailsOf(j).length ? ' messages and mails' : ' messages'), 'data-f':'earlier' + where, onclick:function(){ go('job', j.id, 'messages'); }}),
+    shown.length ? h('ol.thread', null, shown.map(function(e){ return e.el(e.v); })) : null,
     S.thinking[j.id] && h('p.thinking', {role:'status'}, h('span.spin'), S.thinking[j.id]),
     h('div.compose', null, ta, btn('Send', send, '', {'data-f':key + where + 'send'})),
     h('div.suggest', {role:'group', 'aria-label':'Suggestions'}, suggestions(j).map(function(s){
@@ -175,58 +200,84 @@ function messageBox(j, where, latest){
 }
 /* a small stand-in for the agent: it reads the message, then does the plain thing asked */
 function say(j, text){
-  var t = text.toLowerCase();
-  j.messages.push({who:'you', text:text, at:clock()});
-  var asked = j.askedAgain; j.askedAgain = false;
+  var t = text.toLowerCase().trim();
+  j.messages.push({who:'you', text:text, at:clock(), ts:NOW});
+  /* a question asked back waits for one reply */
+  var asked = j.ask; j.ask = null;
   function reply(wait, working, run){
-    S.thinking[j.id] = working; refresh();
+    S.thinking[j.id] = working; refresh(); showBox();
     setTimeout(function(){
       if(JOBS.indexOf(j) < 0) return;
-      delete S.thinking[j.id]; run(); refresh();
+      delete S.thinking[j.id]; run(); refresh(); showBox();
       var m = j.messages[j.messages.length - 1]; if(m.who === 'agent') $('say').textContent = m.text;
     }, wait / Math.min(S.speed, 10));
   }
-  function answer(a, extra){ j.messages.push(Object.assign({who:'agent', text:a, at:clock()}, extra || {})); }
+  function read_(run){ reply(900, 'Reading your message', run); }
+  function answer(a, extra){ j.messages.push(Object.assign({who:'agent', text:a, at:clock(), ts:NOW}, extra || {})); }
   function front(note, msg){
     if(j.kind === 'running') return;
     j.outcome = 'applied'; moveTo(j, 'queued', true); touch(j); j.timeline.push([j.at, note]);
     if(!running()) startNext();
     if(msg) answer(msg + (running() === j ? ' Starting now.' : S.paused ? ' It is first in the queue, which is paused.' : ' It is first in the queue, after the job running now.'));
   }
-  var plain = /(^|\b)(apply|send|submit) (it |this |to it )?(again|a second time)\b|\breapply\b/.test(t) && !/\?|don.t|do not|not /.test(t);
-  if(j.kind === 'running') return reply(900, 'Reading your message', function(){ heard(text); answer(/notice/.test(t) ? 'Got it. I will use that for Notice period on the next page.' : /before you submit|ask me/.test(t) ? 'Understood. I will stop before Submit and wait for you.' : 'Got it. I will take that into account before the next step.'); if(/before you submit|ask me/.test(t)) holdBeforeSubmit(); });
-  if(j.kind === 'applied'){
-    if(plain || (asked && /^yes\b/.test(t))) return reply(900, 'Reading your message', function(){ j.byWord = j.byMail = false; front('You asked to apply again', 'Applying a second time, as you asked.'); });
-    if(/what .*(send|sent|tell|told)/.test(t)) return reply(900, 'Reading the record', function(){ answer('I sent ' + j.sent.resume + ' and answered 13 questions. You told them 18 lakh a year and 30 days notice. The answers are under Attempts.'); });
-    if(/again|redo|once more|retry|resend/.test(t)) return reply(900, 'Reading your message', function(){ j.askedAgain = true; answer('This one is already sent. Do you want me to apply a second time? ' + j.company + ' would get two applications. Say “Apply again” and I will.'); });
-    if(asked && /^no\b/.test(t)) return reply(600, 'Reading your message', function(){ answer('Left as it is.'); });
-    return reply(900, 'Reading your message', function(){ answer('This one is sent, so I changed nothing. Ask me what was sent, or say “Apply again”.'); });
-  }
-  var link = text.match(/https?:\/\/\S+/);
-  if(link) return reply(1000, 'Reading your message', function(){ j.url2 = link[0]; j.why = ''; front('You gave the apply link', 'Thanks. I will open that link and click Apply there.'); });
-  if(/code/.test(t) && /mail/.test(t) && j.kind === 'code') return reply(1800, 'Looking in Mail for ' + j.company, function(){
-    j.messages.push({who:'agent', at:clock(), text:'I found it and entered it.', quote:'Your code is 482 913. It works for 20 minutes.', from:'From no-reply@litware.example.com, today 09:12'}); S.drafts[j.id + '-code'] = '482913'; j.outcome = 'code'; moveTo(j, 'queued', true); touch(j); j.timeline.push([j.at, 'Code found in your mail']); if(!running()) startNext(); });
-  if(/mail/.test(t)) return reply(2200, 'Looking in Mail for ' + j.company + ' since ' + (j.id === 'unclear' ? 'yesterday' : 'you added it'), function(){
-    var m = MAILS.filter(function(x){ return x.from.indexOf(j.company) === 0 && /applying|application/i.test(x.subject); })[0];
-    if(!m){ answer('I found no mail from ' + j.company + ' that says it arrived. I changed nothing. Say “Mark it sent” if you know it did.'); return; }
-    moveTo(j, 'applied'); touch(j); j.byMail = true; j.sent = sentFor(j); j.sent.words = m.body[1]; delete j.sent.ref;
-    j.timeline.push([j.at, 'Confirmed by mail']);
-    answer('Found it, so I marked the job applied.', {quote:m.body[1] || m.body[0], from:'“' + m.subject + '” from ' + m.address + ', ' + m.at.toLowerCase()});
+  function twice(){ j.byWord = j.byMail = false; delete j.reply; delete j.maybe; front('You asked to apply again', 'Applying a second time, as you asked.'); }
+  var no = /\?|don.t|do not|\bnot\b/.test(t);
+  var plain = /\b(apply|send|submit) (it |this |to it )?(again|a second time)\b|\breapply\b/.test(t) && !no;
+  var click = /apply link|just click|click it|https?:\/\//.test(t);
+  var sent = /mark (it |this )?(as )?sent|i (already )?sent|it went through|it was sent/.test(t);
+  if(asked && /^no\b/.test(t)) return read_(function(){ answer('Left as it is.'); });
+  if(asked && asked.yes && /^yes\b/.test(t)) return read_(asked.yes);
+  if(j.kind === 'running') return read_(function(){
+    if(j.kind !== 'running') return answer('I had already finished by the time I read this.');
+    if(sent) return answer('I am still applying to this one. Press Stop if you have sent it yourself.');
+    if(/\?$/.test(t)) return answer(stepNow() + '.');
+    if(click){ heard(text, ['Clicked the apply link you pointed to', 'I clicked the apply link, going on from there', 'Done, I clicked the apply link. Going on with the form.']); return answer('I see it. I will click it before anything else.'); }
+    if(/before you submit|ask me/.test(t)){ heard(text); holdBeforeSubmit(); return answer('Understood. I will stop before Submit and wait for you.'); }
+    if(/notice|salary|pay|resume/.test(t)){ heard(text); return answer(/notice/.test(t) ? 'Got it. I will use that for Notice period on the next page.' : 'Got it. I will use that before the next step.'); }
+    j.ask = {yes:function(){ heard(text); answer('Got it. I will take that into account before the next step.'); }};
+    answer('I am not sure what you want me to do with that. Should I use it for this application?');
   });
-  if(/mark (it |this )?(as )?sent|i (already )?sent|it went through|it was sent/.test(t)) return reply(700, 'Reading your message', function(){
-    moveTo(j, 'applied'); touch(j); j.byWord = true; j.sent = j.sent || sentFor(j); j.sent.words = ''; delete j.sent.ref;
+  if(sent) return reply(700, 'Reading your message', function(){
+    if(j.kind === 'applied') return answer('It is already marked applied.');
+    moveTo(j, 'applied'); touch(j); j.byWord = true; j.byMail = false; j.sent = j.sent || sentFor(j); j.sent.words = ''; delete j.sent.ref;
     j.timeline.push([j.at, 'You marked it sent']);
     answer('Done. Marked applied, noted as your word, since I saw no confirmation.');
   });
+  if(/^(applied|duplicate|already)$/.test(j.kind)){
+    if(plain) return read_(twice);
+    if(/what .*(send|sent|tell|told)/.test(t)) return reply(900, 'Reading the record', function(){ answer(j.sent ? 'I sent ' + j.sent.resume + ' and answered 13 questions. You told them 18 lakh a year and 30 days notice. The answers are under Attempts.' : 'Nothing was sent this time.'); });
+    if(/skip|why/.test(t) && j.kind !== 'applied') return reply(900, 'Reading the record', function(){ answer(story(j) + '.'); });
+    return read_(function(){
+      j.ask = {yes:twice};
+      answer((/again|redo|once more|retry|resend|apply|click/.test(t) ? 'This one is already sent.' : 'I am not sure what you want done, and this one is already sent.') + ' Should I apply a second time? ' + j.company + ' would get two applications.');
+    });
+  }
+  if(click) return reply(1000, 'Reading your message', function(){ j.why = ''; front('You pointed to the apply link', 'Thanks. I will go back to their page and click it.'); });
+  if(/code/.test(t) && /mail/.test(t) && j.kind === 'code') return reply(1800, 'Looking in Mail for ' + j.company, function(){
+    answer('I found it and entered it.', {quote:'Your code is 482 913. It works for 20 minutes.', from:'From no-reply@litware.example.com, today 09:12'}); S.drafts[j.id + '-code'] = '482913'; j.outcome = 'code'; moveTo(j, 'queued', true); touch(j); j.timeline.push([j.at, 'Code found in your mail']); if(!running()) startNext(); });
+  if(/\bmail/.test(t)){
+    if(!S.follow) return read_(function(){ answer('I do not follow replies in Mail. Turn it on in Settings, or say “Mark it sent” if you know it arrived.'); });
+    return reply(2200, 'Looking in Mail for ' + j.company, function(){
+      if(!settle()) answer('I found no mail from ' + j.company + ' that says it arrived. I changed nothing. If one comes, I will mark the job applied.');
+      else answer('Found it, so I marked the job applied.', {quote:j.sent.words, from:'From careers@trey.example.com'});
+    });
+  }
   if(/resume/.test(t)) return reply(700, 'Reading your message', function(){ j.resume = /general/.test(t) ? 'General' : 'Product engineering'; answer('I will use your ' + j.resume.toLowerCase() + ' resume.'); });
   if(/before you submit|ask me|review/.test(t)) return reply(700, 'Reading your message', function(){ j.review = true; answer('I will fill it and wait for you before sending.'); });
-  if(/\?\s*$/.test(t)) return reply(900, 'Reading the record', function(){
-    answer(/wrong/.test(t) ? (j.why || 'A field would not take its value.') + ' Nothing was sent. If you have the apply link, paste it here.' : /skip|why/.test(t) ? 'The posting says: “' + (j.quote || 'nothing that rules you out') + '”' : stands(j).join('. ') + '.');
+  if(/\b(try|start|retry|continue|apply|go on|go ahead|run)\b/.test(t) && !no) return read_(function(){ front('You asked it to go on', 'Going on with it.'); });
+  if(/\?$/.test(t)) return reply(900, 'Reading the record', function(){
+    answer(/wrong/.test(t) ? (j.why || 'A field would not take its value.') + ' Nothing was sent. If you have the apply link, tell me.' : /skip|why/.test(t) ? 'The posting says: “' + (j.quote || 'nothing that rules you out') + '”' : stands(j).join('. ') + '.');
   });
-  return reply(900, 'Reading your message', function(){
-    if(j.kind === 'ready' || j.kind === 'closed' || j.kind === 'ruled' || j.kind === 'unclear') answer('I am not sure what you want done. Should I ' + (j.kind === 'ready' ? 'start this job' : j.kind === 'unclear' ? 'look in Mail, mark it sent, or apply again' : 'try this job again') + '?');
-    else front('You sent a message', 'Got it.');
+  read_(function(){
+    var what = j.kind === 'ready' ? 'start this job' : j.kind === 'queued' ? 'run this one next' : j.kind === 'unclear' ? null : 'try this job again';
+    j.ask = {yes:what && function(){ front('You said to go on', 'Going on with it.'); }};
+    answer('I am not sure what you want done. ' + (what ? 'Should I ' + what + '?' : 'Should I mark it sent, or apply again?'));
   });
+}
+/* keeps the box and the newest reply in view inside an open dialog */
+function showBox(){
+  var top = stack[stack.length - 1], c = top && top.node.querySelector('.suggest');
+  if(c && !/\blive1\b/.test(top.cls)) c.scrollIntoView({block:'nearest'});
 }
 
 /* ---------- the dialog ---------- */
@@ -237,7 +288,8 @@ function jobKeys(){
 }
 /* what the window puts the cursor on */
 function readyFor(j){
-  return !replied(j) && {questions:'.q .chip, .q input', decision:'.q .chip', code:'input.code', stuck:'.compose textarea'}[j.kind] || '[data-main]';
+  if(maybeMail(j)) return '.maybe .btn';
+  return !replied(j) &&{questions:'.q .chip, .q input', decision:'.q .chip', code:'input.code', stuck:'.compose textarea'}[j.kind] || '[data-main]';
 }
 /* walk: opened from a row's button, so it goes through the jobs that wait */
 function openJob(id, walk){
@@ -272,7 +324,8 @@ function openJob(id, walk){
       standsEl(j),
       stateBody(j, 'd'),
       keyFacts(j),
-      h('div.block', null, h('h3', {text:'Messages'}), messageBox(j, 'd', 4))));
+      mailsBlock(j),
+      h('div.block', null, h('h3', {text:talkName(j)}), messageBox(j, 'd', 4))));
     var foot = h('footer.mf', null, a[0], a[1], h('span.grow'), btn('Open full page', function(){ go('job', j.id); }, a[0] ? '.plain' : '.primary', {'data-f':'full', 'data-main':a[0] ? null : true}));
     add(clear(l.node), [grab, hd, body, foot]);
     sheetSwipe(l, [grab, hd]);
@@ -323,7 +376,9 @@ function jobTab(j){
   var a = stateActions(j), card = standsEl(j, '.card2');
   add(card, [stateBody(j, 'p'), h('div.actions', null, a)]);
   var left = [card];
-  if(S.replies && j.mails && j.mails.length) left.push(h('div.psec.top', null, h('h2', {text:'Mails'}), h('div.mails', null, j.mails.map(mailRowOf))));
+  var mails = mailsOf(j);
+  if(S.mix === 'apart' && mails.length) left.push(h('div.psec.top', null, h('h2', {text:'Mails'}), h('div.mails', null, mails.map(mailRowOf))));
+  else if(notFollowed(j)) left.push(h('div.psec.top', null, notFollowed(j)));
   if(j.timeline.length) left.push(h('div.psec.top', null, h('h2', {text:'Timeline'}), h('ol.timeline', null, j.timeline.map(function(t){ return h('li', null, h('span.d', {text:t[0]}), h('span', {text:t[1]})); }))));
   left.push(description(j));
   if(j.fit){ var c = fitCount(j); left.push(sec('How you fit', h('p.sub', {text:c.met + ' met, ' + c.partly + ' partly, ' + c.missing + ' missing. For your information: this never stops a job.'}), fitList(j.fit))); }
@@ -374,7 +429,7 @@ var SECTION = {
       live && h('div.attempt.now', null, h('h2', {text:'Attempt ' + (j.attempts.length + 1) + ', running now'}), h('p.said', {'data-live':'step', text:stepNow()}), actionList('live-' + j.id + '-' + j.attempts.length, actsSoFar()), btn('Watch it', openLive)),
       j.attempts.map(function(a, i){ return attemptCard(j, a, i, !live && i === j.attempts.length - 1); }).reverse());
   },
-  messages:function(j){ return h('div.doc', null, !j.messages.length && h('p.sub', {text:'Say what you know or what you want done. Your message is enough.'}), messageBox(j, 'p')); }
+  messages:function(j){ return h('div.doc', null, !entries(j).length && h('p.sub', {text:'Say what you know or what you want done. Your message is enough.'}), messageBox(j, 'p')); }
 };
 function answerList(rows){
   return h('dl.answers', null, rows.map(function(r){ return h('div', null, h('dt', {text:r[0]}), h('dd', null, h('span', {text:r[1]}), h('span.src', {text:r[2]}))); }));
@@ -385,7 +440,8 @@ VIEWS.job = function(){
   var named = j.read || j.named;
   if(!SECTION[S.section]) S.section = 'job';
   var tabs = h('div.ptabs', {role:'tablist', 'aria-label':'Sections'}, SECTIONS.map(function(s){
-    return h('button', {role:'tab', 'aria-selected':String(S.section === s[0]), tabindex:S.section === s[0] ? '0' : '-1', 'data-f':'sec-' + s[0], text:s[1], onclick:function(){ S.section = s[0]; refresh(); focusKey('sec-' + s[0]); },
+    return h('button', {role:'tab', 'aria-selected':String(S.section === s[0]), tabindex:S.section === s[0] ? '0' : '-1', 'data-f':'sec-' + s[0], text:s[0] === 'messages' ? talkName(j) : s[1], onclick:function(){ S.section = s[0]; refresh(); focusKey('sec-' + s[0]); },
+      'aria-label':s[0] === 'messages' ? talkName(j) : null,
       onkeydown:function(e){ if(e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; e.preventDefault(); var i = SECTIONS.map(function(x){ return x[0]; }).indexOf(S.section); S.section = SECTIONS[(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3][0]; refresh(); focusKey('sec-' + S.section); }});
   }));
   return {head:headBar(named ? j.company : j.host.replace('www.',''), '', null, true),

@@ -6,9 +6,10 @@ use std::time::Instant;
 use rusqlite::Connection;
 
 use crate::line;
+use crate::messages;
 use crate::run::Memory;
 use crate::store::{self, Ended, Event, Job};
-use crate::types::ApplyState;
+use crate::types::{ApplyBusyWith, ApplyState};
 
 /// What is held about the attempt under way. Pictures of it are never written down, but for the
 /// last of each page after the session acted on it.
@@ -30,6 +31,12 @@ pub(crate) struct Live {
     pub ended: Option<i64>,
     /// When the attempt began, by the engine's clock and by one that only goes forward.
     since: Option<(i64, Instant)>,
+    /// What AI has cost this attempt so far, as far as it is not written down.
+    pub usd: Option<f64>,
+    /// What is waited for.
+    pub busy: ApplyBusyWith,
+    /// When something new was last shown: a doing, words or a page.
+    shown: Option<Instant>,
 }
 
 impl Live {
@@ -38,10 +45,34 @@ impl Live {
         *self = Self {
             open: Some((job, session)),
             since: Some((now, Instant::now())),
+            shown: Some(Instant::now()),
             taken: self.taken,
             ended: self.ended,
             ..Self::default()
         };
+    }
+
+    /// Whether this is the attempt under way.
+    pub fn is_of(&self, job: i64, session: u32) -> bool {
+        self.open == Some((job, session))
+    }
+
+    /// Something new was just shown.
+    pub fn showed(&mut self) {
+        self.shown = Some(Instant::now());
+    }
+
+    /// Waited for from now on, with something just shown.
+    pub fn busy_with(&mut self, what: ApplyBusyWith) {
+        self.busy = what;
+        self.showed();
+    }
+
+    /// How long ago that was.
+    pub fn quiet(&self) -> u32 {
+        self.shown.map_or(0, |at| {
+            u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX)
+        })
     }
 
     /// The job under way and how long its attempt has taken. A clock that is set, or stands
@@ -111,7 +142,8 @@ pub(crate) fn end(
     let mut job = job.clone();
     job.sum = record.sum();
     let seconds = record.attempt_at.map_or(0, |from| (at - from).max(0));
-    let (state, stop) = if job.removed {
+    // The job stands as sent again, but this attempt sent nothing.
+    let (state, stop) = if job.removed || record.taken_back {
         (ApplyState::Stopped, None)
     } else {
         (job.state, job.stop)
@@ -119,7 +151,11 @@ pub(crate) fn end(
     let ended = Ended {
         state,
         stop,
-        line: line::ended(&job, hold),
+        line: if record.taken_back {
+            "You stopped it before it was sent again".into()
+        } else {
+            line::ended(&job, hold)
+        },
         by_user,
         seconds: u32::try_from(seconds).unwrap_or(u32::MAX),
     };
@@ -151,6 +187,8 @@ pub(crate) fn settle(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite
     if let Some(job) = job {
         let hold = memory.hold.as_ref().map(|h| h.reason.as_str());
         end(db, &job, hold, now, memory.live.by_user)?;
+        // What the session was never given is said to the job as it stands now.
+        messages::undelivered(db, memory, id, now)?;
         store::summarise(db)?;
     }
     Ok(())

@@ -21,7 +21,9 @@
     $props();
 
   const label = $derived(`${titleOf(row)}${row.company ? ` at ${row.company}` : ''}`);
-  const word = $derived(row.stage === 'needs_you' && row.stop ? STOPS[row.stop].act : undefined);
+  /** A job that waits for a mail: what it asks is opened, what may be about it is checked. */
+  const heard = $derived(row.heard === 'asks' || row.heard === 'offer' ? 'Open' : row.probable ? 'Check' : 'Open');
+  const word = $derived(row.stage === 'needs_you' ? (row.stop ? STOPS[row.stop].act : heard) : undefined);
   const waits = $derived(row.state === 'ready' || row.state === 'queued');
   const options = (from: HTMLElement) =>
     host.panel({ label: `Options for ${label}`, kind: 'menu', component: RowOptions, props: { id: row.id } }, from);
@@ -32,7 +34,7 @@
 </script>
 
 {#if word}
-  <button type="button" class="rowact" aria-label="{word}: {label}" onclick={() => host.open(row.id, { keys: needs, main: true })}>{word}</button>
+  <button type="button" class="rowact" aria-label="{word}: {label}" onclick={() => host.open(row.id, { keys: needs, main: word !== 'Check' })}>{word}</button>
 {:else}
   <span class="arrows">
     {#if row.again}

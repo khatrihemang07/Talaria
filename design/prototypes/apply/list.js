@@ -3,9 +3,9 @@
 function money(n){ return '$' + n.toFixed(2); }
 function ord(n){ return n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'); }
 function named(j){ return j.read || j.named; }
-function replied(j){ return S.replies && j.kind === 'applied' && j.reply ? j.reply : null; }
-function maybeMail(j){ return S.replies && j.maybe ? j.maybe : null; }
-function noReply(j){ return S.replies && j.kind === 'applied' && !j.reply && !j.maybe && j.day >= 30; }
+function replied(j){ return S.follow && j.kind === 'applied' && j.reply ? j.reply : null; }
+function maybeMail(j){ return S.follow && j.kind === 'applied' && j.maybe ? j.maybe : null; }
+function noReply(j){ return S.follow && j.kind === 'applied' && !j.reply && !j.maybe && j.day >= 30; }
 function mark(j){ var r = replied(j); return r ? REPLIES[r.t] : KINDS[j.kind]; }
 function stateName(j){ return mark(j).state; }
 function stateEl(j){ var m = mark(j); return h('span.state.' + m.tone, {text:m.state}); }
@@ -13,7 +13,7 @@ function stateEl(j){ var m = mark(j); return h('span.state.' + m.tone, {text:m.s
 /* the one line only this job could have */
 function story(j){
   var r = replied(j);
-  if(maybeMail(j)) return 'A mail from them is probably about this job';
+  if(maybeMail(j)) return j.maybe.line;
   if(r) return r.line;
   if(noReply(j)) return 'No reply in ' + j.day + ' days';
   switch(j.kind){
@@ -118,7 +118,7 @@ function dragGrip(j){
   return g;
 }
 
-function actName(j){ return replied(j) ? 'Open' : KINDS[j.kind].act; }
+function actName(j){ return replied(j) ? 'Open' : maybeMail(j) ? 'Check' : j.kind === 'unclear' && !S.follow ? 'Open' : KINDS[j.kind].act; }
 /* opens the window with what is asked ready, to go through all that wait */
 function doAct(j){
   openJob(j.id, true);

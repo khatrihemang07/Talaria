@@ -12,22 +12,25 @@ use rusqlite::Connection;
 use talaria_core::AppError;
 
 use crate::codes::{self, Mails, Outcome, Patience};
+use crate::desk::{SAID, WRITTEN};
 use crate::drawing;
+use crate::heard;
 use crate::invented_reading;
 use crate::live;
 use crate::logins::{Saved, Signup, write_private};
+use crate::messages::{Heard, Intent, Meant};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
 use crate::reach::{
-    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen,
+    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Ruling, Seen,
 };
 use crate::reading;
 use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
-    ApplyBasis, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing, ApplyState,
-    ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyHeard,
+    ApplyLimits, ApplyMissing, ApplyState, ApplyStop,
 };
 
 const HOUR: i64 = 3600;
@@ -66,6 +69,9 @@ pub(crate) fn erase(dir: &Path) -> Result<(), AppError> {
     }
     Ok(())
 }
+
+/// Why an invented job had no way to apply.
+const NO_WAY: &str = "Apply leads to another site that does not hold this job";
 
 /// The browser and AI of the Sandbox.
 #[derive(Clone)]
@@ -126,6 +132,19 @@ impl Invented {
         }
     }
 
+    /// Makes the last click, as a session does: after what the user said, and waiting while a
+    /// message of theirs is read.
+    fn last_click(&self, desk: &dyn Desk, page: u32, halt: &Halt) -> Result<Gate, AppError> {
+        loop {
+            hear(desk);
+            let gate = desk.click(page, "Submit application", true)?;
+            let again = matches!(&gate, Gate::Refused(why) if why == WRITTEN || why == SAID);
+            if !again || !self.wait(halt, 1) {
+                return Ok(gate);
+            }
+        }
+    }
+
     /// Waits, unless told to stop. `false` when told.
     fn wait(&self, halt: &Halt, times: u32) -> bool {
         for _ in 0..times {
@@ -181,7 +200,9 @@ impl Invented {
             every: self.step / 2,
             ..Patience::default()
         };
+        desk.busy(ApplyBusyWith::Mail);
         let found = self.site_mail(&brief.link, asked, patience, halt);
+        desk.busy(ApplyBusyWith::Thinking);
         if halt.halted() {
             return Ok(false);
         }
@@ -207,7 +228,9 @@ impl Invented {
         }
     }
 
-    /// The slow job, played out over about 40 seconds with a picture after each thing it does.
+    /// The slow job, played out over about 45 seconds with a picture after each thing it does.
+    // A script: one thing after another, read from the top.
+    #[allow(clippy::too_many_lines)]
     fn play(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<(), AppError> {
         use ApplyDoingKind as K;
         let shot = |kind, filled| Some(drawing::page(kind, filled, false));
@@ -221,12 +244,22 @@ impl Invented {
                 ..Seen::default()
             })
         };
+        // As a session does: a command of the browser's runs, then it thinks. What the user
+        // says meanwhile reaches it with the command's reply.
+        let on_page = |times| {
+            desk.busy(ApplyBusyWith::Page);
+            let goes_on = self.wait(halt, times);
+            desk.busy(ApplyBusyWith::Thinking);
+            hear(desk);
+            goes_on
+        };
         says("I'll open the posting and find the way to apply.");
         let posting = form("Reading the posting", 0)?;
-        if !self.wait(halt, 2) {
+        if !on_page(2) {
             return Ok(());
         }
         did(desk, K::Read, "Read the posting", &[], shot(0, 1));
+        desk.spending(Some(0.04));
         if !self.wait(halt, 2) {
             return Ok(());
         }
@@ -239,12 +272,13 @@ impl Invented {
             (2, "Filled Email", [("Email", "sam@example.com")]),
             (3, "Filled Phone", [("Phone", "+91 90000 00000")]),
         ] {
-            if !self.wait(halt, 2) {
+            if !on_page(2) {
                 return Ok(());
             }
             did(desk, K::Filled, text, &given, shot(1, filled));
         }
-        if !self.wait(halt, 3) {
+        desk.spending(Some(0.09));
+        if !on_page(3) {
             return Ok(());
         }
         did(desk, K::Uploaded, "Uploaded your resume", &[], shot(1, 4));
@@ -259,7 +293,9 @@ impl Invented {
         did(desk, K::Clicked, "Pressed Continue", &[], None);
         let more = form("A few questions", 2)?;
         says("A few questions about your work follow.");
-        if !self.wait(halt, 3) {
+        desk.spending(Some(0.14));
+        // Long enough for the view to say what it waits for.
+        if !self.wait(halt, 5) {
             return Ok(());
         }
         let notice = [("Notice period", "30 days")];
@@ -273,7 +309,7 @@ impl Invented {
                 None,
             )],
         )?;
-        if !self.wait(halt, 3) {
+        if !on_page(3) {
             return Ok(());
         }
         let country = [("Country", "India")];
@@ -285,15 +321,9 @@ impl Invented {
         if !self.wait(halt, 3) {
             return Ok(());
         }
-        desk.spent(0.21);
-        if desk.click(more, "Submit application", true)? != Gate::Go {
-            let kind = if brief.review && !brief.approved {
-                ApplyStop::Review
-            } else {
-                ApplyStop::Questions
-            };
-            desk.end(Claim::Stopped(kind, String::new()))?;
-            return Ok(());
+        desk.spending(Some(0.21));
+        if self.last_click(desk, more, halt)? != Gate::Go {
+            return held_back(desk);
         }
         let pressed = Some(drawing::page(2, 4, true));
         did(desk, K::Sent, "Pressed Submit application", &[], pressed);
@@ -303,6 +333,94 @@ impl Invented {
         Self::page(brief, desk, "Sent", SENT, 0)?;
         desk.end(Claim::Applied(SENT.into()))?;
         Ok(())
+    }
+}
+
+/// Takes what the user has said, and answers it as a session would.
+fn hear(desk: &dyn Desk) {
+    let words = desk.words();
+    if words.is_empty() {
+        return;
+    }
+    let said = words.join(" ").to_lowercase();
+    if ["apply link", "click", "http"]
+        .iter()
+        .any(|w| said.contains(w))
+    {
+        let text = "Clicked the apply link you pointed to";
+        did(desk, ApplyDoingKind::Clicked, text, &[], None);
+        desk.reply("I see it. I will click it before anything else.");
+    } else {
+        desk.reply("Got it. I will take that into account before the next step.");
+    }
+}
+
+/// Stops where the last click was refused: to be looked at first, or for what is open.
+fn held_back(desk: &dyn Desk) -> Result<(), AppError> {
+    let review = desk.end(Claim::Stopped(ApplyStop::Review, String::new()))?;
+    if review != Ruling::Over {
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))?;
+    }
+    Ok(())
+}
+
+/// What the invented AI makes of a message: the words the prototype shows, and a few near ones.
+fn meant(message: &str) -> Meant {
+    let said = message.to_lowercase().replace('’', "'");
+    let has = |words: &[&str]| words.iter().any(|w| said.contains(w));
+    let asks = said.trim_end().ends_with('?');
+    let intent = if has(&[
+        "again",
+        "redo",
+        "second time",
+        "reapply",
+        "resubmit",
+        "once more",
+    ]) {
+        Intent::ApplyAgain
+    } else if has(&[
+        "mark it sent",
+        "mark it as sent",
+        "mark as sent",
+        "already sent",
+        "i sent",
+        "went through",
+    ]) {
+        Intent::MarkSent
+    } else if has(&[
+        "not applying",
+        "not interested",
+        "skip this",
+        "don't apply",
+        "do not apply",
+    ]) {
+        Intent::NotApplying
+    } else if has(&["before you submit", "before you send", "ask me", "show me"]) {
+        Intent::ReviewFirst
+    } else if has(&["general resume"]) {
+        Intent::GeneralResume
+    } else if asks || has(&["what went", "why "]) {
+        Intent::Question
+    } else if has(&["stop"]) {
+        Intent::Stop
+    } else if has(&["send it", "submit it"]) {
+        Intent::Send
+    } else if has(&[
+        "apply", "click", "http", "try", "go on", "go ahead", "continue", "notice", "salary",
+        "resume",
+    ]) {
+        Intent::GoOn
+    } else {
+        Intent::Unclear
+    };
+    Meant {
+        intent,
+        quote: message.into(),
+        reply: if intent == Intent::Unclear {
+            "I am not sure what you want done. Should I try this job again?".into()
+        } else {
+            String::new()
+        },
     }
 }
 
@@ -401,6 +519,12 @@ impl Reach for Invented {
         }
         desk.click(first, "Apply now", false)?;
         did(desk, K::Clicked, "Pressed Apply now", &[], None);
+        desk.spending(Some(0.06));
+        if link.contains("noway") {
+            desk.looked();
+            desk.end(Claim::Stopped(ApplyStop::NoWay, NO_WAY.into()))?;
+            return Ok(());
+        }
         let words = "The form starts with your details.";
         did(desk, K::Words, words, &[], None);
         let form = Self::page(brief, desk, "Filling your details", "Your details", 2)?;
@@ -465,7 +589,7 @@ impl Reach for Invented {
         if !self.wait(halt, 1) {
             return Ok(());
         }
-        match desk.click(more, "Submit application", true)? {
+        match self.last_click(desk, more, halt)? {
             Gate::Go => {
                 if !self.wait(halt, 1) {
                     return Ok(());
@@ -473,16 +597,31 @@ impl Reach for Invented {
                 Self::page(brief, desk, "Sent", SENT, 0)?;
                 desk.end(Claim::Applied(SENT.into()))?;
             }
-            Gate::Refused(_) => {
-                let kind = if brief.review && !brief.approved {
-                    ApplyStop::Review
-                } else {
-                    ApplyStop::Questions
-                };
-                desk.end(Claim::Stopped(kind, String::new()))?;
-            }
+            Gate::Refused(_) => return held_back(desk),
         }
         Ok(())
+    }
+
+    fn understand(&self, heard: &Heard, halt: &Halt) -> Result<Meant, AppError> {
+        self.wait(halt, 1);
+        Ok(meant(&heard.message))
+    }
+
+    fn explain(&self, heard: &Heard, halt: &Halt) -> Result<String, AppError> {
+        self.wait(halt, 1);
+        let line = |start: &str| heard.prompt.lines().find_map(|l| l.strip_prefix(start));
+        let asked = heard.message.to_lowercase();
+        Ok(match line("Resume: ") {
+            Some(resume) if asked.contains("send") || asked.contains("sent") => {
+                format!("I used your resume “{resume}”. The answers are under Attempts.")
+            }
+            _ => format!(
+                "Here is where it stands: {}.",
+                line("Its line now: ")
+                    .unwrap_or("nothing more is noted")
+                    .trim_end_matches('.')
+            ),
+        })
     }
 
     fn show(&self, _space: &str) -> Result<(), AppError> {
@@ -705,7 +844,7 @@ fn older() -> Vec<Sample> {
         ("Thornbury", "Software Engineer", S::Closed, 2),
         ("Umberfield", "Senior Engineer", S::NotEligible, 6),
         ("Vellum", "Web Developer", S::NotApplying, 9),
-        ("Wexmoor", "Backend Engineer", S::Closed, 11),
+        ("Wexmoor", "Backend Engineer", S::NoWay, 11),
         ("Yarrow", "Staff Engineer", S::NotEligible, 12),
         ("Zephyr Row", "Product Engineer", S::NotApplying, 14),
         ("Amberlin", "Frontend Engineer", S::Closed, 17),
@@ -953,6 +1092,8 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             let message = Event::Message {
                 you: true,
                 text: "Send it with the Product engineering resume.".into(),
+                asks: None,
+                acts: 0,
             };
             w.add(again + 610, &message)?;
         }
@@ -1030,6 +1171,7 @@ fn sample_why(stop: Option<ApplyStop>) -> &'static str {
         Some(S::Stuck) => "Stuck at Filling your details: the Next button does nothing",
         Some(S::Trouble) => "The posting's page stayed blank",
         Some(S::Closed) => "“This position is closed”",
+        Some(S::NoWay) => NO_WAY,
         Some(S::AlreadyApplied) => "“You have already applied to this job”",
         _ => "",
     }
@@ -1132,7 +1274,93 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         experience: None,
         fit: None,
         sum: Sum::default(),
+        replies: heard::Standing::default(),
+        settled_by: None,
     }
+}
+
+/// An invented mail about an invented job.
+pub(crate) struct Reply {
+    pub subject: &'static str,
+    pub sentence: &'static str,
+    pub kind: ApplyHeard,
+    pub asks: Option<&'static str>,
+    pub by: Option<String>,
+    /// For a suggestion: the other jobs it could be, and why it is this one.
+    pub others: Vec<i64>,
+    pub why: &'static str,
+}
+
+/// What some of the invented applications heard back.
+fn replies(run: &Run, db: &Connection, now: i64) -> rusqlite::Result<()> {
+    let by = |days: i64| run.local(now + days * DAY).get(..10).map(String::from);
+    let jobs = store::jobs(db)?;
+    let others = |company: &str, id: i64| -> Vec<i64> {
+        jobs.iter()
+            .filter(|j| j.id != id && j.company == company && j.state == ApplyState::Applied)
+            .map(|j| j.id)
+            .collect()
+    };
+    for job in jobs.iter().filter(|j| j.state == ApplyState::Applied) {
+        let reply = |subject, sentence, kind| Reply {
+            subject,
+            sentence,
+            kind,
+            asks: None,
+            by: None,
+            others: Vec::new(),
+            why: "",
+        };
+        let mail = match (job.company.as_str(), job.title.as_str()) {
+            ("Marlow Bay", _) => reply(
+                "We have your application",
+                "Your application is with our team.",
+                ApplyHeard::Received,
+            ),
+            ("Ostrander", _) => Reply {
+                asks: Some("Take the coding test"),
+                by: by(3),
+                ..reply(
+                    "A next step for your application",
+                    "Please complete the coding test this week.",
+                    ApplyHeard::Asks,
+                )
+            },
+            ("Sundial", _) => reply(
+                "Your interview",
+                "We would like to talk with you on Tuesday at 15:00.",
+                ApplyHeard::Interview,
+            ),
+            ("Pellucid", _) => reply(
+                "Your application",
+                "We will not be moving forward with your application.",
+                ApplyHeard::Rejected,
+            ),
+            ("Holloway Labs", _) => Reply {
+                asks: Some("Answer their offer"),
+                by: by(5),
+                ..reply(
+                    "Our offer",
+                    "We are glad to offer you the role.",
+                    ApplyHeard::Offer,
+                )
+            },
+            ("Maplewood", "Data Engineer") => Reply {
+                others: others("Maplewood", job.id),
+                why: "The mail names no job. Of your applications at Maplewood, only this one has \
+                      had no answer.",
+                ..reply(
+                    "About your application",
+                    "We have decided not to take your application further.",
+                    ApplyHeard::Rejected,
+                )
+            },
+            _ => continue,
+        };
+        let sent = job.applied.unwrap_or(job.at);
+        heard::invent(db, job, &mail, sent + 10 * 60)?;
+    }
+    Ok(())
 }
 
 /// Keeps what an invented posting says. A few were found on a job board, and the company's own
@@ -1160,6 +1388,34 @@ fn posting_of(db: &Connection, job: &mut Job, sample: &Sample) -> rusqlite::Resu
     };
     reading::keep(db, job.id, &kept)?;
     store::save(db, job)
+}
+
+/// The talk two of the invented jobs hold: one answered, one that waits for a yes.
+fn talk(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
+    let talk = match job.company.as_str() {
+        "Quillon" => [
+            "What went wrong?",
+            "The Next button on the second page does nothing, so nothing was sent. If you have \
+             the apply link, tell me.",
+        ],
+        "Brightwater" => [
+            "Can you redo this one?",
+            "It may have gone through already. Should I apply a second time?",
+        ],
+        _ => return Ok(()),
+    };
+    let asks = (job.company == "Brightwater").then_some(ApplyAsks::ApplyAgain);
+    for (n, (text, asks)) in talk.iter().zip([None, asks]).enumerate() {
+        let message = Event::Message {
+            you: n == 0,
+            text: (*text).into(),
+            asks,
+            acts: store::acts(db, job.id)?,
+        };
+        let later = i64::try_from(n).unwrap_or_default() * 20;
+        store::add(db, job.id, at + 60 + later, &message)?;
+    }
+    Ok(())
 }
 
 /// Fills an empty database with the sample day.
@@ -1203,6 +1459,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             }
             if job.attempt > 0 {
                 history(db, &job, at)?;
+                talk(db, &job, at)?;
             }
         }
         // The latest five stopped pages are still open.
@@ -1218,5 +1475,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             }
         }
         store::set_meta(db, "stops", Some(&stops.to_string()))
-    })
+    })?;
+    // Once each job says when it was sent.
+    run.with(|db, _| replies(run, db, now))
 }

@@ -1,11 +1,11 @@
 /** How what AI used is said. What a service did not report is said so, never shown as nothing. */
 import type { AiTotals } from '../lib/client/bindings';
 import { shortDate } from '../shell/dates';
+import { dollars as money } from '../shell/words';
 
 const COUNT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-const DOLLARS = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-export const money = (usd: number) => (usd > 0 && usd < 0.01 ? 'under $0.01' : DOLLARS.format(usd));
+export { money };
 
 /** A count under ten thousand in full. */
 const count = (n: number) => (n < 10_000 ? n.toLocaleString('en-US') : COUNT.format(n));

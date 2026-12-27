@@ -1,9 +1,10 @@
 //! How one module asks another for something it offers (ADR 0008). Modules never import each
 //! other: the engine carries the question and the answer, and only along a link the user allowed.
 
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -54,6 +55,91 @@ pub struct Offers {
     pub(crate) slots: Weak<Vec<Slot>>,
     pub(crate) store: Arc<Mutex<Store>>,
     pub(crate) asker: &'static str,
+    pub(crate) tidings: Arc<Tidings>,
+}
+
+/// That something new came, on its way to whoever takes it. Never what.
+#[derive(Default)]
+pub(crate) struct Tidings(Mutex<Waiting>);
+
+#[derive(Default)]
+struct Waiting {
+    /// `(giver, offer, the one asker it is for, or all who take it)`, each once.
+    news: BTreeSet<(String, String, Option<&'static str>)>,
+    /// A thread is delivering them.
+    busy: bool,
+}
+
+impl Tidings {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns at once and takes no module's lock, so it may be called holding one. What is
+    /// raised again before it is delivered is delivered once.
+    pub(crate) fn raise(
+        self: &Arc<Self>,
+        slots: Weak<Vec<Slot>>,
+        store: Arc<Mutex<Store>>,
+        from: &str,
+        offer: &str,
+        to: Option<&'static str>,
+    ) {
+        let mut waiting = self.waiting();
+        waiting.news.insert((from.into(), offer.into(), to));
+        if waiting.busy {
+            return;
+        }
+        let tidings = self.clone();
+        // Without a thread it waits for the next one raised.
+        waiting.busy = thread::Builder::new()
+            .name("talaria-news".into())
+            .spawn(move || {
+                while let Some((from, offer, to)) = tidings.next() {
+                    deliver(&slots, &store, &tidings, &from, &offer, to);
+                }
+            })
+            .is_ok();
+    }
+
+    fn next(&self) -> Option<(String, String, Option<&'static str>)> {
+        let mut waiting = self.waiting();
+        let next = waiting.news.pop_first();
+        waiting.busy = next.is_some();
+        next
+    }
+}
+
+/// Tells each module the user allowed, one at a time, holding no lock but its own.
+fn deliver(
+    slots: &Weak<Vec<Slot>>,
+    store: &Arc<Mutex<Store>>,
+    tidings: &Arc<Tidings>,
+    from: &str,
+    offer: &str,
+    to: Option<&'static str>,
+) {
+    let Some(all) = slots.upgrade() else {
+        return;
+    };
+    for slot in all
+        .iter()
+        .filter(|s| to.is_none_or(|to| s.manifest.id == to))
+    {
+        let asking = Offers {
+            slots: slots.clone(),
+            store: store.clone(),
+            asker: slot.manifest.id,
+            tidings: tidings.clone(),
+        };
+        if asking.check(&all, from, offer).is_ok() {
+            // One that is off or failed hears nothing.
+            let _ = slot.call(|m| {
+                m.news(from, offer);
+                Ok(())
+            });
+        }
+    }
 }
 
 fn refused(message: String) -> AppError {
@@ -75,6 +161,19 @@ impl Offers {
             return false;
         };
         self.check(&slots, from, offer).is_ok()
+    }
+
+    /// Says, for a module that offers, that something new came for whoever takes `offer`: not
+    /// what. It goes only along links the user allowed (ADR 0014), to [`crate::Module::news`],
+    /// on a thread of its own. It is safe to call while the giver's own lock is held.
+    pub fn news(&self, offer: &str) {
+        self.tidings.raise(
+            self.slots.clone(),
+            self.store.clone(),
+            self.asker,
+            offer,
+            None,
+        );
     }
 
     /// Why the giver of a declared link could not give now, whether or not the user has allowed

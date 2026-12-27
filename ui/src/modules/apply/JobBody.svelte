@@ -3,7 +3,9 @@
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import JobButtons from './JobButtons.svelte';
   import KeyFacts from './KeyFacts.svelte';
+  import Mails from './Mails.svelte';
   import Messages from './Messages.svelte';
+  import Probable from './Probable.svelte';
   import Standing from './Standing.svelte';
   import type { ApplyJob } from './types';
 
@@ -15,7 +17,6 @@
 
   const job = $derived(read.state === 'missing' ? undefined : read.value);
   const row = $derived(job?.row);
-  const talks = $derived(!!job && (job.messages.length > 0 || row?.state === 'stopped' || !!row?.again));
 </script>
 
 {#if !job || !row}
@@ -30,13 +31,18 @@
   {/if}
 {:else}
   <Standing {job} {canOpen} {host} />
+  {#if job.probable}<Probable probable={job.probable} {host} />{/if}
   <KeyFacts {job} {canOpen} {host} />
-  {#if talks}
-    <section class="block" aria-label="Messages">
-      <h3>Messages</h3>
-      <Messages {job} {host} latest={4} />
+  {#if job.mails.length}
+    <section class="block" aria-label="Mails">
+      <h3>Mails</h3>
+      <Mails {job} {host} latest={2} />
     </section>
   {/if}
+  <section class="block" aria-label="Messages">
+    <h3>Messages</h3>
+    {#key row.id}<Messages {job} {host} latest={4} />{/key}
+  </section>
 
   <div class="actions more-actions">
     <JobButtons {job} {host} />

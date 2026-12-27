@@ -31,6 +31,8 @@ A module offers, another asks, and the engine carries it, only along a link the 
 
 `ctx.offers().ask(from, offer, input, limit, done)` returns at once, as `ctx.ai().ask` does. On a thread of its own the engine calls the giver's `offer` under the giver's lock, which only returns the work; the work runs with no lock held, may use the network and ends in an `Offered`: the answer, and what to do as it is handed over, such as recording it. Past `limit`, or if the switch was turned off meanwhile, nothing is handed over and that is not run. There is no API method for an offer.
 
+A giver may also say that something new came, never what: `ctx.offers().news(offer)`, which may be called holding the giver's own lock (ADR 0014). On a thread of its own, holding no lock but each asker's in turn, the engine calls `Module::news(from, offer)` of every module the user allowed to take it; what is said again before it was delivered is delivered once. An asker hears it once also when it starts and when the switch is turned on. It does nothing slow there, and asks by itself.
+
 ## One API
 
 `talaria_core::api::dispatch(engine, caller, method, params)` is the whole API, and `METHODS` beside it lists every method. A `Caller` says who is asking: a paired device's id (none for the engine's own), its name, and for a companion the number it gave the change. `Caller::here(engine)` is the engine's own device.
@@ -88,11 +90,13 @@ Keys are owner-only files, one per connection, on the engine only. No API answer
 
 A request may name a listener (`AiListener`) for the text of the answer as it arrives: a tool's words only, never its thinking or what it runs. Only Claude streams them; any other calls it never. It is called on a thread of its own, so one that is slow or panics does not harm the run. What it hears is in no record of the engine's.
 
+A listener may also hear what the run has used so far (`AiListener::with_usage`). Claude is then asked for partial messages, and `talaria-ai` prices each message's tokens from its own list (`prices.rs`, dated); a model that is not in it leaves the whole run without dollars. The bill Claude gives at the end takes the estimate's place. A run that is stopped, times out or fails never gets one, so its report holds the estimate, marked as such.
+
 ### The record of requests
 
 `ai.db` in the data folder, opened and recovered as `activity.db` is. The hub writes it, so no module can forget: a row when a request is made and its end when it is over, also for connection tests. If the row cannot be stored the request does not run, and a request naming a purpose that is not in `Manifest.ai_purposes` is refused. What is still open at launch was interrupted.
 
-It holds no text of a prompt or an answer, also none a listener heard, no person's name and no address: what a module or a service gives is kept only if it is a number or a short code. A count of tokens that was not reported is empty, not zero, and so is the cost. A runner says what it learned about a run through `AiRunner::run_reporting`; a module says what became of an answer with `Ai::fate`. Removing a module's data keeps its rows without their item and job. `ai_usage` and `ai_requests` read it for Settings, AI.
+It holds no text of a prompt or an answer, also none a listener heard, no person's name and no address: what a module or a service gives is kept only if it is a number or a short code. A count of tokens that was not reported is empty, not zero, and so is the cost. An estimated cost is kept with `usd_reported` 0 and left out of Settings, AI, which counts that request as having no cost reported. A runner says what it learned about a run through `AiRunner::run_reporting`; a module says what became of an answer with `Ai::fate`. Removing a module's data keeps its rows without their item and job. `ai_usage` and `ai_requests` read it for Settings, AI.
 
 ## Platforms
 

@@ -1,6 +1,6 @@
 # Auto Apply
 
-Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, track replies, or write resumes or cover letters. A resume is one the user added, or one Resume makes.
+Applies to jobs from links the user adds: opens the posting, fills the form and sends it. It does not find jobs, or write resumes or cover letters. With the user's leave it follows what companies answer by mail ("Replies in Mail"). A resume is one the user added, or one Resume makes.
 
 ## Decisions
 
@@ -10,10 +10,11 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | States | Ready, Queued, Running, Applied, Stopped. A ready job waits to be started. A stopped job says why, and waits for the user or is over |
 | Sends by itself | Yes. A job can be added to be reviewed first |
 | Runs | One job at a time, in the order the user gave, whenever something is queued and nothing is paused. A stopped job never holds up the others |
-| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
+| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007. `message` (`AiAccess::Answer`) reads what the user writes |
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: the posting as read (sections, facts, things to watch for, fit, its own words), every attempt with what it did, said, took and cost, answers and what they rest on, page text, up to two WebP pictures per page (on arrival, and after it was filled) |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
+| Replies | What Mail recorded of mails about these jobs, only once "Follow replies in Mail" is on. See below |
 | From Resume | A PDF for a job, its text and its stretched skills, only once "Use resumes from Resume" is on. Resume is given the job's company, title and posting. See below |
 | Leaves the Mac | What the forms ask for, to the site; the profile, resume text and pages, to the AI connection. Reading a posting sends the profile's lines without name, contact, birth date, pay and other sensitive ones, and the text of the resume the job would go with, which the form-filling session is sent too |
 | Waiting items | One for all open questions together, and one for each job that waits for something else |
@@ -52,6 +53,10 @@ The session is asked to say in one sentence what it is about to do. Talaria keep
 
 Time in an attempt is counted by a clock that only goes forward.
 
+### Closed, or no way to apply
+
+`closed` stands only when a page of the attempt, or the posting as read, says so in words `guard.rs` knows; the job's line quotes that sentence. A claim nothing says is turned back once, and claimed again is kept as `no_way` ("No way to apply"): the posting gives no way to apply that holds this job, such as an Apply that leads to a site without it. The session can also say so itself (`stop no_way`), once it has looked at a picture. Its line is the session's reason, else "No way to apply was found on" the site. It is over, can be tried again, and reads the posting anew then.
+
 ### Steering
 
 - **Start** queues the ready jobs named, or with none named every ready one the user did not stop. It does not end a pause.
@@ -69,6 +74,10 @@ What a list needs is kept on each job and worked out again in the same transacti
 
 While a job runs, `live` gives the agent's latest sentence, what it has done, its page and a picture. What is told of an action never holds a saved password, and a picture that shows a secret is dropped.
 
+It also gives what the attempt has cost so far: what is written down, and the session's running estimate (`docs/architecture.md`, AI). A session writes one cost, when its work is over and however it ended: Claude's bill, else the last estimate, else none.
+
+And it says what is waited for and for how long since the last thing shown (a doing, words or a new page): `page` while a browser command runs, `mail` while `mail` waits, `reading` while the posting is read, `resume` while Resume makes one, else `thinking`. None of this is written down.
+
 ### The desk
 
 `Desk` (`reach.rs`) keeps every rule, whoever does the work:
@@ -82,9 +91,37 @@ While a job runs, `live` gives the agent's latest sentence, what it has done, it
 - A confirmation new since the last click counts from any page written down after it, not only the last: the job is `applied` whatever the session then says or whatever stops it, and the session is told at once that what the site still asks, such as verifying an address, is optional. "You have already applied" on this posting's own page, new since this attempt's click, says it too.
 - Once a last click counts, every stop the agent or a fault states ends as `unclear`, except `applied`, and `already_applied` and `closed` when the page says so. Questions and review first need the click taken back.
 - An approved job sends what the user saw. A changed or new answer is not sent: the approval is dropped and the job waits to be looked at again. The same value written another way is not a change.
-- "Not applying" and telling what to change do not forget a last click: the job stays `unclear`. Only "It went through" or Try again, which says it may be sent twice, go on.
+- "Not applying" and a message do not forget a last click. Only "It went through", Try again, which says it may be sent twice, or plain words for a second application go on.
 - `Stuck` is refused until the agent has read the page again, looked at a picture and tried another way. Then, if nothing was sent, one fresh attempt starts from the posting and is told what failed. Only then does the job stop.
 - After a crash: before a last click the job is queued once more; after one it stops as `unclear`. It is never sent twice. A ready job stays ready.
+
+### Messages
+
+The user can write to any job that is not removed, in any state (ADR 0013). The message is kept and answered "Sent." at once; Activity says that one was sent and for which job, never the words. At most 2000 characters. Messages are read one at a time, in order, beside the queue.
+
+A request without tools (`message`) is given the message, the six before it, the job's title and company, its state in code's words, the open questions and the intents; never page text, answers, passwords or mail. It returns an intent, the words of the message that show it and, when it cannot tell, one question back. Code then acts from the job as it now stands:
+
+| Meant | Not run or stopped, no last click counts | Running | A last click counts, or applied |
+|---|---|---|---|
+| Do or know this | Kept for the job, which starts anew, first in the queue | Given to the session with its next reply | Kept; nothing runs. Asks about a second application when it may have gone through or a twin was sent; on a sent job says it is kept as a note, and asks nothing |
+| Send it as it is | Up for review: sent, as with Send. Else as above | As above | As above |
+| It is sent | Marked applied, on the user's word | Stopped, then the same | The same; said, when already applied |
+| Apply again | As the first row | As the first row | A second application, see below |
+| Not applying | As the action | Stopped, then the action | "It cannot be taken back" |
+| Stop | Queued: back to Ready. Else "It is not running" | As Stop | As Stop |
+| Review first, general resume | As a change; a stopped job keeps it for its next try | Review first holds for this attempt's last click; the resume from the next try | Said that it has been sent |
+| A question | Answered from the job's record, by a second request without tools, at most 400 characters. It can do nothing | The same | The same |
+| Unclear | The question back | The same | The same |
+
+The general resume is the profile's usual one, or with none added the one Resume gives, untailored. A job that a limit ruled out passes it only when the words plainly say to apply anyway; a twin never. A job whose posting was sent under another job, or that the site says was applied to, asks about a second application. Only a job that now reads Applied keeps a fact as a note.
+
+**A message never overrides a later act.** It is kept with how the job stood. When the user has acted on the job since, or it stopped, was sent or came up for review, whatever queues, sends, approves, applies again or uses another resume does nothing and says the job has changed; stopping, not applying and looking first still hold. "Send it" counts only for a form that was up for review as it was written. The agent's question ends with the same, and with what a mail settles.
+
+**A second application** needs plain words: the quoted words stand in the message, are two or more, speak of applying or sending and say "again" in some way ("try again" does not), and the message is no question and holds no negation, condition, time or doubt ("after", "later", "maybe", "instead" and the like); a no that speaks of it gets "Left as it is"; or the agent's question was the message before, nothing was tried since, and the message is plainly yes. A quote about sending something else, such as a code, a link, a mail or a file, asks too. One such word allows one application: after its last click it counts no more. It also ends with every act of the user on the job but moving it in line and correcting the company's name; Start, Try again and Send are the user's own word for the attempt they start. So do the agent's question and what an earlier message asked for. A message that speaks of applying or sending and says no takes a second application back while it waits, runs or has stopped. Undo never brings one back, and an Undo is refused once the job has been acted on or settled since. Answers and saved facts queue no job whose second application stopped. A note to a second application that has stopped asks again before anything is sent; Send and the job's options work as usual. A click the page shows sent nothing leaves the first one counting. A job that was sent keeps its mails, their states and suggestions meanwhile; a later mail is only suggested. Taking back a second application gives the job back as it stood before it was asked for: stopping it or not applying before its click, also because a message could not be read, leaves an applied job applied with its first confirmation ("Stopped. It stands as sent on Sat 26 Dec.") and an unclear one unclear, its first click counting. One that ends by itself without a click waits as any job does, and starting it, trying it again or sending it says it is a second application. Start all never takes a job that was sent. Nothing of the first application confirms the second. `applied` keeps the first time until a new one replaces it, and the line says "Sent before".
+
+**A running session** gets the words once, at the head of its next command's reply, and may answer once with `reply`, scrubbed as its sentences are, at most 300 characters. No last click is made while words wait. A link in them opens with `open-link`. Words a session never got are said to the job as it stands when the attempt ends; after the user's own Stop they only wait for the next try.
+
+**Nothing is sent over a message that is not read.** No last click is made while one of the job's messages waits or is read, and the queue passes such a job by. A message not yet read when Talaria closes is read after it starts, before its job may run; one of a removed job waits, and is read when Undo brings the job back. When a message cannot be read, a job that is running or in line is stopped, unless a last click counts, and says so; any other is told why and nothing is done.
 
 ### When something else fails
 
@@ -124,6 +161,8 @@ Pages of the latest five stopped jobs stay open. Older ones are closed and fille
 
 A resume is deleted when removed, unless an application was sent with it. A paired device can send one of 750 KB at most; a larger one is added on the Mac.
 
+`apply.db` is at version 3, which an earlier Talaria does not open. On the way there, a job stopped as closed after a session was at its pages, where no page, not the posting and not its line say it is closed, becomes `no_way`.
+
 Only a damaged `apply.db` is set aside, under a name of its own. A newer version, or a passing error, keeps the module from starting and says why.
 
 ## Resumes from Resume
@@ -150,6 +189,20 @@ With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply what
 - When Mail cannot be asked (not allowed, off, not connected, offline) the session stops the job for `code`, and its line says what to do, such as "Allow Auto Apply to get codes from Mail, or enter it yourself". No other interruption.
 - A forgotten password can be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
 
+## Replies in Mail
+
+With "Follow replies in Mail" on (off at first, apart from the codes), Auto Apply asks Mail what it recorded of mails about the jobs that were sent or may have been (ADR 0014, `docs/modules/mail.md`). It asks when Mail says there is news and when those jobs change, on a thread of its own with no lock held. Kept of a mail, in `apply.db`: thread, mail id, sender, subject, time, kind, sentence, what it asks and by when. Never the mail.
+
+**Which job** (`placing.rs`). Alone, only when: its number is one job's number at that company; its title is one job's title there and no other's; its conversation is placed already; or it is a confirmation that came within 15 minutes after the only send to that company. It must be newer than the send, and the company must be the same one by name (legal forms aside). A conversation places its next mail only when that names no other title or number, and no other job at the company was sent since the last one placed, unless it names this one. A longer form of the name, or anything else at the company, is a **suggestion** with its reason: nothing changes until Yes, "Another job" or "None of these". Nothing is guessed across companies. On a job that was applied to a second time nothing is placed alone at all, since a mail may speak of the first: it is suggested, as "You applied there twice". A suggestion that waits on a job is dropped when that job is sent again.
+
+**States** of an applied job, from its mails: Received, Asks you, Interview, Offer, Rejected. The newest decides, but received never takes back a later one. Asks you and Offer stand under Needs you until Done, or a later mail of the same conversation; a day that has passed still asks, and says so. Rejected stands under Over. The State filter counts an offer under `asks`. A suggestion brings a job to Needs you only when its mail asks something. 30 days without a mail: "No reply", which is no state, and said only while the switch is on and Mail could give, Mail has been asked for all it has since the job was sent, and that answer is under two days old. Not knowing is no "No reply". A second application keeps the mails of the first, and they say nothing of it.
+
+**Did it go through?** A job stopped as `unclear` becomes Applied when a confirmation, request, interview or rejection with a quoted sentence is placed on it alone; the sentence is its confirmation. Never by a suggestion itself. The user's Yes, or naming the job, does the same, for an offer too: it is their word, and a job left open might be sent twice. Undo takes it back, and so does saying the mail is about another job. Only a mail that came after the job's last click settles anything: an older one is kept with the job and says nothing of that send. The job keeps which mail settled it.
+
+Acts, each with Undo: `mail_yes { id }`, `mail_other { id, job | null }`, `mail_done { id }`. A row gains `heard`, `quiet` and `probable`; a job `mails`, `probable`, `asking` and `follows`. Turned off, what was placed stays shown, with its states and suggestions, and nothing new comes.
+
+**Asking.** Mail gives at most 100 mails at a time, newest first. A round asks on, page by page and with no lock held, until there are no more, at most 10 pages. It always begins at the oldest send, with no mark of where it got to: Mail reads older mails later than newer ones. It asks on news, when the sent jobs change, and once a day. A mail's words are a stranger's: shown as text, given to no AI, and the reason for nothing but these states.
+
 ## Import
 
 Brings a profile from elsewhere. What it would bring is shown first, without passwords. Nothing uses it until it is accepted; accepting replaces the profile, and dropping it leaves everything as it was.
@@ -173,6 +226,8 @@ Saving a fact under a conflict's name settles it, and under a gap's name fills i
 |---|---|---|
 | Added | Added | How many jobs, or the title and company |
 | Steered | Started, Stopped, Reordered, Changed, Company corrected | Title at company, or how many jobs |
+| Written to | Message sent | Title at company, never the words |
+| Done on a message | Told what to change, Applying again, Sending, Stopped, Changed, Marked applied, Not applying | Title at company; Undo as for the action |
 | Sent by itself | Applied | Title at company |
 | Stopped | Stopped | Title at company, and why in a few words |
 | The user's own changes | Answered, Marked applied, Not applying, Removed, Profile changed | Never an answer |

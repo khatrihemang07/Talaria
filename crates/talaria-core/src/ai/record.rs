@@ -76,6 +76,8 @@ const PROBE: &str = "SELECT id, module, purpose, job, attempt, trigger_by, item_
 /// The tokens read, when any part of them was reported.
 const TOKENS_IN: &str = "CASE WHEN COALESCE(fresh_input, cache_read, cache_write) IS NOT NULL
     THEN IFNULL(fresh_input, 0) + IFNULL(cache_read, 0) + IFNULL(cache_write, 0) END";
+/// Dollars the service said. An estimate is kept beside them and never shown as what was paid.
+const USD: &str = "CASE WHEN usd_reported THEN usd END";
 const SECONDS: &str = "ROUND((julianday(ended_at) - julianday(started_at)) * 86400.0, 3)";
 /// Milliseconds since 1970 as `2026-12-26T10:20:00.000Z`.
 const UTC: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?, 'unixepoch')";
@@ -316,7 +318,8 @@ impl Record {
                 &format!(
                     "UPDATE request SET outcome = ?2, code = ?3, tool_version = ?4, model = ?5,
                          fresh_input = ?6, cache_read = ?7, cache_write = ?8, output = ?9,
-                         reasoning = ?10, usd = ?11, usd_reported = ?11 IS NOT NULL, raw = ?12,
+                         reasoning = ?10, usd = ?11, usd_reported = ?11 IS NOT NULL AND NOT ?16,
+                         raw = ?12,
                          started_at = {}, first_output_at = {}, ended_at = {}
                      WHERE id = ?1",
                     UTC.replace('?', "?13"),
@@ -343,6 +346,7 @@ impl Record {
                     ended.started.map(seconds),
                     report.first_output.map(seconds),
                     seconds(SystemTime::now()),
+                    usage.estimated,
                 ],
             )
         });
@@ -383,7 +387,7 @@ impl Record {
         let groups = self
             .with(|db| {
                 let mut statement = db.prepare(&format!(
-                    "SELECT module, purpose, outcome, {TOKENS_IN}, output, usd, {SECONDS}
+                    "SELECT module, purpose, outcome, {TOKENS_IN}, output, {USD}, {SECONDS}
                      FROM request WHERE ?1 IS NULL OR substr(asked_local, 1, 7) = ?1"
                 ))?;
                 let mut rows = statement.query([month])?;
@@ -441,7 +445,7 @@ impl Record {
                 db.prepare(&format!(
                     "SELECT id, asked_local, module, purpose, connection,
                          COALESCE(model, model_asked), COALESCE(outcome, 'running'), {TOKENS_IN},
-                         output, usd, {SECONDS}, fate, edited
+                         output, {USD}, {SECONDS}, fate, edited
                      FROM request WHERE ?1 IS NULL OR id < ?1 ORDER BY id DESC LIMIT {}",
                     PAGE + 1
                 ))?

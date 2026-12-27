@@ -6,18 +6,21 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
 
+use crate::heard;
 use crate::line::{self, Lines};
 use crate::list;
+use crate::messages;
 use crate::posting;
 use crate::profile::{self, Sensitive};
 use crate::reading::{self, Reading};
 use crate::resumes::Made;
 use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
+use crate::twice;
 use crate::types::{
-    ApplyAnswer, ApplyAttempt, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop, ApplyJob,
-    ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage, ApplyPicture,
-    ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
+    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave,
+    ApplyHop, ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted,
+    ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
 };
 use crate::views;
 
@@ -168,7 +171,11 @@ impl Story {
                 story.attempts.push(Attempt::new(at));
                 continue;
             }
-            if let Event::Message { you, text } = event {
+            if let Event::Again { .. } = event {
+                story.moment(run, at, "You asked to apply a second time");
+                continue;
+            }
+            if let Event::Message { you, text, .. } = event {
                 if you {
                     story.moment(run, at, format!("You said: {text}"));
                 }
@@ -176,6 +183,7 @@ impl Story {
                     at: run.local(at),
                     you,
                     text,
+                    asks: None,
                 });
                 continue;
             }
@@ -416,6 +424,7 @@ fn resume_why(job: &Job, going: Option<&Going>) -> Option<String> {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One field after another.
 pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
     let job = views::one(run, id)?;
     run.with(|db, memory| {
@@ -463,7 +472,27 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let resume_why = resume_why(&job, going.as_ref());
         let description = store::description(db, job.id)?;
         let reading = reading::kept(db, job.id)?.and_then(|k| k.reading);
-        let story = Story::of(run, &job, store::events(db, job.id)?);
+        let events = store::events(db, job.id)?;
+        // The question can still be answered only while nothing was said or done since: by
+        // message, by the user's own hand or by what settled the job.
+        let asks = twice::standing(&events, None) == Some(store::acts(db, job.id)?)
+            && job.state != ApplyState::Running;
+        let mut story = Story::of(run, &job, events);
+        if asks && let Some(last) = story.messages.last_mut() {
+            last.asks = Some(ApplyAsks::ApplyAgain);
+        }
+        let replies = heard::of(db, run, &job, &jobs, &lines)?;
+        // The mail that answered "Did it go through?" is part of what happened.
+        if let Some(at) = &replies.settled {
+            let place = story.timeline.partition_point(|m| m.at <= *at);
+            story.timeline.insert(
+                place,
+                ApplyMoment {
+                    at: at.clone(),
+                    text: "Their mail confirms it was sent".into(),
+                },
+            );
+        }
         let before = store::pages_before(db, job.id)?;
         let after = store::pages_after(db, job.id)?;
         Ok(ApplyJob {
@@ -510,6 +539,11 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             page_open: job.page_open,
             attempts: attempts(run, &job, &lines, (&before, &after), story.attempts),
             messages: story.messages,
+            reading: messages::reading(db, job.id)?,
+            mails: replies.mails,
+            probable: replies.probable,
+            asking: replies.asking,
+            follows: heard::follows(&run.ctx),
         })
     })
 }
@@ -536,6 +570,8 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             queued: list::count(jobs.iter().filter(|j| j.state == ApplyState::Queued)),
             paused: lines.paused,
             ended,
+            usd: None,
+            busy: None,
         };
         let Some(job) = running else {
             return Ok(live);
@@ -550,7 +586,17 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             .rposition(|(_, _, e)| matches!(e, Event::Attempt))
             .unwrap_or(0);
         let began = job.sum.attempt_at.unwrap_or(job.at);
+        live.busy = Some(ApplyBusy {
+            what: memory.live.busy,
+            seconds: memory.live.quiet(),
+        });
+        live.usd = memory.live.usd;
+        // The record numbers pages over every attempt; here they are counted within this one.
+        let mut first = None;
         for (_, at, event) in &events[from..] {
+            if let Event::Spent(usd) = event {
+                live.usd = Some(live.usd.unwrap_or(0.0) + usd);
+            }
             live.doing.extend(doing(run, *at, began, event));
             let at = match event {
                 Event::Page(p) => Some((p.number, &p.title, &p.address)),
@@ -562,8 +608,9 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
                 _ => None,
             };
             if let Some((number, title, address)) = at {
+                let first = *first.get_or_insert(number);
                 live.page = Some(ApplyPlace {
-                    number,
+                    number: number.saturating_sub(first) + 1,
                     title: title.clone(),
                     site: posting::site(address),
                 });

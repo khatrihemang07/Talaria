@@ -221,6 +221,7 @@ impl Engine {
         let Begin::Run(entry) = self.log.begin(&draft, caller, &self.now())? else {
             return self.module_settings(id);
         };
+        let turned_on = value == SettingValue::Bool(true);
         // Asked even when the module is off, so bad values never reach the file.
         let result = slot.with(|running| {
             let result = Self::store_setting(&self.store, slot, running, key, value);
@@ -232,6 +233,12 @@ impl Engine {
         });
         self.changed_unless_refused(&result);
         result?;
+        // A link that was just allowed: what is there already is news to the asker.
+        for take in slot.manifest.takes.iter().filter(|t| t.setting == key) {
+            if turned_on {
+                self.news_for(slot, take);
+            }
+        }
         self.module_settings(id)
     }
 

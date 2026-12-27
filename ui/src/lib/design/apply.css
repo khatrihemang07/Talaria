@@ -1054,6 +1054,10 @@ body.is-phone .modal.appdialog {
 }
 .screen {
   aspect-ratio: 640 / 400;
+  /* In a low window the meters and Stop stay in sight below it. */
+  max-height: 38vh;
+  /* Without this the picture's own size wins over the limit on a phone held sideways. */
+  min-height: 0;
   border-radius: 12px;
   overflow: hidden;
   box-shadow: var(--shadow-s);
@@ -1087,6 +1091,10 @@ body.is-phone .modal.appdialog {
   max-height: 42vh;
   overflow: auto;
 }
+.busy {
+  min-height: 1lh;
+  margin-top: 8px;
+}
 .ended {
   display: flex;
   gap: 12px;
@@ -1103,7 +1111,14 @@ body.is-phone .modal.appdialog {
   align-items: flex-start;
   padding: 24px 0;
 }
-@media (max-width: 1100px) {
+/* Side by side for as long as both fit: below the picture, Stop would be out of sight. */
+body.is-phone .watching {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.is-phone .wleft {
+  position: static;
+}
+@media (max-width: 760px) {
   .watching {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1184,6 +1199,65 @@ body.is-phone .modal.appdialog {
   padding-top: 12px;
   margin: 0;
 }
+/* A job's mails, and one that is probably about it. */
+.maybe {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.mails {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+}
+.mails > * + * {
+  border-top: 1px solid var(--line);
+}
+.mailrow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  min-height: 44px;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+.mailrow .who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  align-items: baseline;
+}
+.mailrow .subj {
+  font-weight: 550;
+}
+.mailrow .quote {
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+.maybe > .mailrow {
+  background: var(--card);
+  border-radius: 8px;
+  box-shadow: var(--shadow-s);
+}
+.mails > :first-child {
+  border-radius: 12px 12px 0 0;
+}
+.mails > :last-child {
+  border-radius: 0 0 12px 12px;
+}
+.mails > :only-child {
+  border-radius: 12px;
+}
+.block > .earlier {
+  align-self: flex-start;
+  margin: 0;
+}
+
 .chat {
   list-style: none;
   display: flex;
@@ -1215,14 +1289,46 @@ body.is-phone .modal.appdialog {
   flex-direction: column;
   gap: 8px;
 }
+.messages:focus:not(:focus-visible) {
+  outline: none;
+}
+.messages .earlier {
+  align-self: flex-start;
+  text-align: left;
+  margin: 0;
+}
+/* Empty, it takes no room, and stays to be heard from. */
+.messages .reading:empty {
+  position: absolute;
+}
+/* Large text: Send goes under a box that has no room beside it. */
 .compose {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: flex-end;
+  justify-content: flex-end;
 }
 .compose textarea.field {
-  flex: 1;
+  flex: 1 1 12em;
   min-width: 0;
+}
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.suggest .chip {
+  min-height: 36px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--fs2);
+  padding: 6px 12px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ctl);
+}
+body.is-touch .suggest .chip {
+  min-height: 44px;
 }
 
 .jobpage {
@@ -1631,7 +1737,9 @@ body.is-phone .pages2 {
   .opt:hover,
   .check2:hover,
   .nowopen:hover,
-  .ptabs button:hover {
+  .ptabs button:hover,
+  .mails button.mailrow:hover,
+  .maybe > button.mailrow:hover {
     background: var(--hover);
   }
   .stage[aria-pressed="true"]:hover,
@@ -1788,6 +1896,10 @@ body.is-phone .watching {
   min-height: 0;
   align-items: stretch;
   grid-template-rows: auto minmax(8em, 1fr);
+}
+/* The larger the words, the smaller the picture, so that the newest step is in sight too. */
+body.is-phone .screen {
+  max-height: max(3.5em, 48vh - 10em);
 }
 body.is-phone .wright {
   min-height: 0;

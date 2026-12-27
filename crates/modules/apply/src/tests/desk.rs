@@ -27,7 +27,7 @@ impl World {
             .collect()
     }
 
-    fn row(&self, id: &str) -> Value {
+    pub(super) fn row(&self, id: &str) -> Value {
         self.job(id)["row"].clone()
     }
 
@@ -441,7 +441,7 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
             Vec::new(),
             9,
         ));
-        desk.spent(0.25);
+        desk.spending(Some(0.25));
         reached.store(true, Ordering::SeqCst);
         while !on.load(Ordering::SeqCst) && !halt.halted() {
             std::thread::sleep(Duration::from_millis(2));
@@ -506,8 +506,10 @@ fn assert_the_record(world: &World, id: &str, job: &Value) {
     );
     let attempt = &job["attempts"][0];
     assert_eq!(attempt["state"], "applied");
-    assert_eq!(attempt["usd"], 0.25);
-    assert_eq!(job["row"]["usd"], 0.25);
+    // The cost is written once the session is over, which may be after the job is.
+    let charged = until(|| Some(world.job(id)).filter(|job| !job["row"]["usd"].is_null()));
+    assert_eq!(charged["attempts"][0]["usd"], 0.25);
+    assert_eq!(charged["row"]["usd"], 0.25);
     let first = &attempt["pages"][0];
     assert_eq!(
         (&first["before"], &first["after"]),
@@ -532,10 +534,7 @@ fn what_the_user_tells_a_job_is_among_its_messages() {
     world.run();
     until(|| there.load(Ordering::SeqCst).then_some(()));
     world.act("stop", json!({"id": id}));
-    world.act(
-        "tell",
-        json!({"id": id, "text": "The apply button is at the bottom."}),
-    );
+    world.say(&id, "The apply button is at the bottom.");
     assert_eq!(world.stop_of(&id), "applied");
     let messages = world.job(&id)["messages"].clone();
     assert_eq!(messages[0]["you"], true);

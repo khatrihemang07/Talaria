@@ -14,13 +14,18 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::{AppError, Caller, Device, Engine, ErrorCode, Now, Platform, api};
 
+use crate::messages::{Heard, Intent, Meant};
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
 
+mod closed;
 mod desk;
 mod fixes;
+mod heard;
 mod listing;
+mod live;
+mod messages;
 mod resumes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.
@@ -55,7 +60,11 @@ fn local(seconds: i64) -> String {
 type Attempt = dyn Fn(&Brief, &dyn Desk, &Halt) + Send + Sync;
 type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
 
-type Meanwhile = (std::thread::ThreadId, Box<dyn FnOnce() + Send>);
+type Means = dyn Fn(&Heard) -> Result<Meant, AppError> + Send + Sync;
+type Explains = dyn Fn(&Heard) -> Result<String, AppError> + Send + Sync;
+
+/// The thread, how many reads of its clock to let by, and what then happens.
+type Meanwhile = (std::thread::ThreadId, u32, Box<dyn FnOnce() + Send>);
 
 struct Fake {
     read: Mutex<Arc<Read>>,
@@ -69,6 +78,8 @@ struct Fake {
     faults: Mutex<VecDeque<AppError>>,
     /// Resume, as it answers.
     giver: Arc<resumes::Shared>,
+    /// Mail, as it answers.
+    mailbox: Arc<heard::Shared>,
     /// Run once, the next time this thread reads the clock: something that happens between
     /// two steps of an act.
     meanwhile: Mutex<Option<Meanwhile>>,
@@ -79,6 +90,11 @@ struct Fake {
     cleaned: Mutex<Vec<String>>,
     /// How long Resume is waited for.
     patience: Mutex<Duration>,
+    /// What AI says a message means, whatever it says, and what it answers about a job.
+    means: Mutex<Arc<Means>>,
+    explains: Mutex<Arc<Explains>>,
+    /// Every request made about a message.
+    heard: Mutex<Vec<Heard>>,
 }
 
 impl Fake {
@@ -177,6 +193,18 @@ impl Reach for Fake {
         self.fault()
     }
 
+    fn understand(&self, heard: &Heard, _: &Halt) -> Result<Meant, AppError> {
+        self.heard.lock().unwrap().push(heard.clone());
+        let means = self.means.lock().unwrap().clone();
+        means(heard)
+    }
+
+    fn explain(&self, heard: &Heard, _: &Halt) -> Result<String, AppError> {
+        self.heard.lock().unwrap().push(heard.clone());
+        let explains = self.explains.lock().unwrap().clone();
+        explains(heard)
+    }
+
     fn show(&self, _space: &str) -> Result<(), AppError> {
         Ok(())
     }
@@ -203,12 +231,15 @@ fn setup(fake: &Arc<Fake>) -> Setup {
             now: {
                 let fake = fake.clone();
                 Arc::new(move || {
-                    let due = fake
-                        .meanwhile
-                        .lock()
-                        .unwrap()
-                        .take_if(|(thread, _)| *thread == std::thread::current().id());
-                    if let Some((_, happens)) = due {
+                    let due = fake.meanwhile.lock().unwrap().take_if(|(thread, skip, _)| {
+                        let mine = *thread == std::thread::current().id();
+                        if mine && *skip > 0 {
+                            *skip -= 1;
+                            return false;
+                        }
+                        mine
+                    });
+                    if let Some((.., happens)) = due {
                         happens();
                     }
                     fake.now.load(Ordering::SeqCst)
@@ -242,7 +273,10 @@ fn open(dir: &Path, fake: &Arc<Fake>) -> Engine {
     };
     let apply = Apply::new(setup(fake));
     let resume = resumes::Giver(fake.giver.clone());
-    Engine::new(dir, vec![Box::new(apply), Box::new(resume)], device).unwrap()
+    let mail = heard::Mailbox(fake.mailbox.clone());
+    let modules: Vec<Box<dyn talaria_core::Module>> =
+        vec![Box::new(apply), Box::new(resume), Box::new(mail)];
+    Engine::new(dir, modules, device).unwrap()
 }
 
 /// Looks again until there is something to see.
@@ -318,11 +352,21 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
+            mailbox: Arc::default(),
             meanwhile: Mutex::default(),
             desks: Mutex::default(),
             cleans: Mutex::default(),
             cleaned: Mutex::default(),
             patience: Mutex::new(Duration::from_mins(10)),
+            means: Mutex::new(Arc::new(|heard: &Heard| {
+                Ok(Meant {
+                    intent: Intent::GoOn,
+                    quote: heard.message.clone(),
+                    reply: String::new(),
+                })
+            })),
+            explains: Mutex::new(Arc::new(|_: &Heard| Ok("It is so.".into()))),
+            heard: Mutex::default(),
         });
         let dir = tempfile::tempdir().unwrap();
         let engine = open(dir.path(), &fake);
@@ -1395,8 +1439,12 @@ fn an_added_invented_link_ends_as_its_words_say() {
     assert_eq!(list["questions"], 3);
     assert_eq!(list["appliedThisWeek"], 7);
     assert_eq!(list["missing"], json!([]));
-    let links = ["backend", "question", "captcha", "closed", "senior"]
-        .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
+    let none = world.query("list", json!({"search": "wexmoor"}))["rows"][0].clone();
+    assert_eq!(none["stop"], "no_way", "{none}");
+    let links = [
+        "backend", "question", "captcha", "closed", "senior", "noway",
+    ]
+    .map(|w| format!("https://jobs.newco-{w}.example/roles/{w}"));
     world.act(
         "add",
         json!({"links": links.join(" "), "review": false, "tailor": false, "resume": null, "start": true}),
@@ -1441,6 +1489,72 @@ fn an_added_invented_link_ends_as_its_words_say() {
     assert_eq!(stop("captcha"), (json!("stopped"), json!("captcha")));
     assert_eq!(stop("closed"), (json!("stopped"), json!("closed")));
     assert_eq!(stop("senior"), (json!("stopped"), json!("not_eligible")));
+    assert_eq!(stop("noway"), (json!("stopped"), json!("no_way")));
+}
+
+/// The Sandbox's slow job says what it costs so far and what is waited for.
+#[cfg(feature = "invented")]
+#[test]
+fn the_invented_run_gives_a_running_cost_and_what_is_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    };
+    let device = Device {
+        version: "0".into(),
+        sandbox: true,
+        device_name: "Test Mac".into(),
+        platform: Platform::Macos,
+        can_be_engine: true,
+        capabilities: std::collections::BTreeSet::new(),
+        engine_prerequisites: Vec::new(),
+        clock: Box::new(|| Now {
+            date: "2026-12-26".into(),
+            time: "10:20".into(),
+        }),
+    };
+    let apply = Apply::new(Setup::invented(clock).pace(Duration::from_millis(60)));
+    let engine = Engine::new(dir.path(), vec![Box::new(apply)], device).unwrap();
+    let params = json!({"id": "apply", "enabled": true});
+    api::dispatch(
+        &engine,
+        &Caller::here(&engine),
+        "module_set_enabled",
+        params,
+    )
+    .unwrap();
+    let world = World {
+        dir,
+        fake: World::empty().fake,
+        engine: Some(engine),
+    };
+    world.act("pause", Value::Null);
+    world.fact("Full name", "Sam Rivers");
+    let pdf = STANDARD.encode("%PDF-1.4\nSam built services in Go at Acme.");
+    world.act(
+        "resume_add",
+        json!({"name": "Backend", "about": "backend", "data": pdf}),
+    );
+    world.add("juniper", "slow");
+    world.run();
+    let mut waited = std::collections::BTreeSet::new();
+    let mut costs = Vec::new();
+    until(|| {
+        let live = world.query("live", Value::Null);
+        if let Some(what) = live["busy"]["what"].as_str() {
+            waited.insert(what.to_string());
+        }
+        if let Some(usd) = live["usd"].as_f64() {
+            costs.push(usd);
+        }
+        (!live["ended"].is_null()).then_some(())
+    });
+    assert!(
+        waited.contains("page") && waited.contains("thinking"),
+        "{waited:?}"
+    );
+    assert!(costs.first() < costs.last(), "{costs:?}");
 }
 
 #[test]
@@ -1529,10 +1643,7 @@ fn what_is_told_queues_the_job_again_and_rivals_leave_out_the_job_itself() {
         .map(|r| r["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(rivals, ids[1..]);
-    world.act(
-        "tell",
-        json!({"id": ids[0], "text": "Use the backend resume."}),
-    );
+    world.say(&ids[0], "Use the backend resume.");
     assert_eq!(world.job(&ids[0])["row"]["state"], "queued");
     let links = "https://jobs.umbra.example/roles/a https://jobs.globex.example/roles/b \
                  https://jobs.globex.example/roles/c";

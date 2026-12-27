@@ -11,6 +11,7 @@ use talaria_core::AppError;
 use crate::claims;
 use crate::codeline;
 use crate::guard::{self, Click};
+use crate::messages;
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
 use crate::proof;
@@ -20,7 +21,7 @@ use crate::reach::{
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
 use crate::theirs;
-use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
+use crate::types::{ApplyBasis, ApplyBusyWith, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// The longest step or reason kept.
 const LINE: usize = 300;
@@ -33,10 +34,16 @@ struct Session {
     stuck: Option<[bool; 3]>,
     /// A picture of the page was looked at.
     looked: bool,
+    /// A claim that the posting is closed, which nothing says, was turned back.
+    doubted_closed: bool,
     /// The last page that was written down when this session's last click was made.
     clicked: Option<u32>,
     /// Why Mail could not be asked for a code.
     no_code: Option<String>,
+    /// What AI has cost so far, to be written down when the attempt's work is over.
+    usd: Option<f64>,
+    /// It was written down.
+    settled: bool,
     /// Values that were not accepted and may still stand in the form, by meaning.
     wrong: Vec<(String, String)>,
 }
@@ -51,6 +58,9 @@ pub(crate) struct SessionDesk {
 }
 
 const GONE: &str = "This session is over. Stop.";
+pub(crate) const SAID: &str = "Nothing was done: the user has said something about this job. \
+                               Read it, then do this again.";
+pub(crate) const WRITTEN: &str = "The user has just written. Wait (sleep 5), then run this again.";
 const STILL: &str = "Talaria is still reading the company's version of the posting. Wait (sleep \
                      15), then run the same command again.";
 /// How long a last click waits for that in one go.
@@ -680,6 +690,69 @@ impl Ending<'_> {
         self.record.pages.last().map_or("", |(_, p)| &p.text)
     }
 
+    /// Stops, with the session's reason as the job's line.
+    fn gave_up(&mut self, kind: ApplyStop) -> rusqlite::Result<Ruling> {
+        let ruling = self.stop(kind)?;
+        if !self.said.trim().is_empty() {
+            let line = self.said.clone();
+            self.saying(kind, line)?;
+        }
+        Ok(ruling)
+    }
+
+    /// Keeps why the session held it to be closed, among what was tried. Only of a claim that
+    /// was accepted.
+    fn tried(&mut self, why: &str) -> rusqlite::Result<()> {
+        let text = scrubbed(why, &[]);
+        if !text.trim().is_empty() {
+            let step = Event::Step {
+                text,
+                trouble: false,
+            };
+            self.memory.live.showed();
+            store::add(self.db, self.job.id, self.now, &step)?;
+        }
+        Ok(())
+    }
+
+    /// A claim that the posting is closed. It stands when a page of this attempt, or the posting
+    /// as read, says so. One that nothing says is turned back once, then kept as what it is.
+    fn closed(
+        &mut self,
+        why: &str,
+        posting: &str,
+        session: &mut Session,
+    ) -> rusqlite::Result<Ruling> {
+        // Once a last click counts it is the page it led to that says why, or nothing does.
+        if self.record.clicked {
+            self.tried(why)?;
+            return self.gave_up(ApplyStop::Closed);
+        }
+        let pages = self.record.pages[self.record.attempt_pages..].iter().rev();
+        let sentence = pages
+            .map(|(_, p)| p.text.as_str())
+            .chain([posting])
+            .find_map(guard::closed_sentence)
+            .map(|s| format!("“{s}”"));
+        let Some(sentence) = sentence else {
+            if std::mem::replace(&mut session.doubted_closed, true) {
+                self.tried(why)?;
+                return self.gave_up(ApplyStop::NoWay);
+            }
+            return Ok(Ruling::NotYet(
+                "No page of this attempt and nothing in the posting says it is closed. If a \
+                 sentence does, look at that page and call stop closed again; else call stop \
+                 no_way \"<what is missing>\"."
+                    .into(),
+            ));
+        };
+        self.tried(why)?;
+        let ruling = self.stop(ApplyStop::Closed)?;
+        self.job.why = sentence;
+        store::save(self.db, self.job)?;
+        Ok(ruling)
+    }
+
     /// Ends the attempt as applied, with these words.
     fn sent(&mut self, words: &str) -> rusqlite::Result<Ruling> {
         run::applied(self.db, self.memory, self.job, words.trim(), self.now)?;
@@ -819,24 +892,12 @@ impl Ending<'_> {
                 run::fault(self.db, self.memory, self.job, &why, self.now)?;
                 Ok(Ruling::Over)
             }
-            S::Closed => {
-                // Why it counts as closed, among what was tried.
-                let text = scrubbed(why, &[]);
-                if !text.trim().is_empty() {
-                    let step = Event::Step {
-                        text,
-                        trouble: false,
-                    };
-                    store::add(self.db, self.job.id, self.now, &step)?;
-                }
-                let ruling = self.stop(kind)?;
-                if !self.said.trim().is_empty() {
-                    let line = self.said.clone();
-                    self.saying(kind, line)?;
-                }
-                Ok(ruling)
-            }
+            S::Closed => self.closed(why, description, session),
             S::Captcha => self.check(),
+            S::NoWay if !session.looked => {
+                not_yet("Look at a picture first: only what is on the screen counts.")
+            }
+            S::NoWay => self.gave_up(kind),
             S::Questions | S::Review | S::AlreadyApplied => self.stop(kind),
         }
     }
@@ -863,6 +924,7 @@ impl Desk for SessionDesk {
             if again {
                 return Ok(Gate::Go);
             }
+            memory.live.showed();
             let number = record.newest + 1;
             let title: String = page.title.chars().take(LINE).collect();
             if let Some((left, after)) = memory.live.turn_to(number) {
@@ -1080,8 +1142,17 @@ impl Desk for SessionDesk {
                 let why = theirs::stop_as(db, memory, job, &other, now)?;
                 return Ok((Gate::Refused(why), false));
             }
+            // Nothing is sent over words of the user's that the session has not had.
+            // Nor over a message that is not read yet: it may say not to.
+            if last && messages::reading(db, job.id)? {
+                return Ok((Gate::Refused(WRITTEN.into()), false));
+            }
+            if last && messages::pending(db, job.id, job.attempt)? {
+                return Ok((Gate::Refused(SAID.into()), false));
+            }
             // Written down, and on disk, before the click is made.
             if last {
+                memory.live.showed();
                 store::add(db, job.id, now, &Event::Click(label.into()))?;
             }
             Ok((Gate::Go, last))
@@ -1098,7 +1169,7 @@ impl Desk for SessionDesk {
             return Ok(Gate::Refused("No last click was made.".into()));
         };
         let now = self.run.moment(self.job);
-        let gate = self.on(|db, _, job| {
+        let gate = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let said = squash(words);
             let shows = |(_, p): &(i64, Page)| {
@@ -1120,6 +1191,7 @@ impl Desk for SessionDesk {
                 ));
             }
             let words = words.trim().chars().take(LINE).collect();
+            memory.live.showed();
             store::add(db, job.id, now, &Event::NotSent(words))?;
             Ok(Gate::Go)
         })?;
@@ -1134,7 +1206,8 @@ impl Desk for SessionDesk {
             return Ok(());
         }
         let now = self.run.moment(self.job);
-        self.on(|db, _, job| {
+        self.on(|db, memory, job| {
+            memory.live.showed();
             let event = Event::NotSent("The button did not click".into());
             store::add(db, job.id, now, &event).map(drop)
         })?;
@@ -1195,9 +1268,13 @@ impl Desk for SessionDesk {
     fn step(&self, text: &str, trouble: bool) {
         let now = self.run.moment(self.job);
         let passwords = self.passwords();
-        let _ = self.on(|db, _, job| {
+        let _ = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let text = scrubbed(text, &secrets(&record, &passwords));
+            // The list leaves these two out.
+            if text != store::MOVED && text != "Made the last click." {
+                memory.live.showed();
+            }
             store::add(db, job.id, now, &Event::Step { text, trouble }).map(drop)
         });
         self.run.changed();
@@ -1226,6 +1303,7 @@ impl Desk for SessionDesk {
             if text.is_empty() {
                 return Ok(());
             }
+            memory.live.showed();
             let given = what
                 .given
                 .iter()
@@ -1248,17 +1326,70 @@ impl Desk for SessionDesk {
         self.run.changed();
     }
 
-    fn spent(&self, usd: f64) {
+    fn words(&self) -> Vec<String> {
+        let given = self.on(|db, _, job| messages::deliver(db, job));
+        given.ok().flatten().unwrap_or_default()
+    }
+
+    fn reply(&self, text: &str) {
         let now = self.run.moment(self.job);
-        // Also once the attempt is over: the cost is known only when the session ends.
-        let _ = self.run.with(|db, _| {
+        let passwords = self.passwords();
+        let text = scrubbed(text, &passwords);
+        let _ = self.on(|db, _, job| messages::answer(db, job.id, now, &text, None));
+        self.run.changed();
+    }
+
+    fn spending(&self, usd: Option<f64>) {
+        {
+            // Held until the view has it too, in the order `end` takes the two locks: a settle
+            // in between would leave the figure written down and still shown beside it.
+            let mut session = self.state();
+            if session.settled {
+                return;
+            }
+            session.usd = usd;
+            let _ = self.run.memory(|m| {
+                if m.live.is_of(self.job, self.session) {
+                    m.live.usd = usd;
+                }
+            });
+        }
+        self.run.changed();
+    }
+
+    /// However the attempt ended: also when the user stopped it or the job was stopped meanwhile.
+    fn settle(&self) {
+        let usd = {
+            let mut session = self.state();
+            session.settled = true;
+            session.usd.take()
+        };
+        let Some(usd) = usd else {
+            return;
+        };
+        let now = self.run.moment(self.job);
+        let _ = self.run.with(|db, memory| {
             let job = store::job(db, self.job)?;
             if job.is_some_and(|j| j.attempt == self.session) {
                 store::add(db, self.job, now, &Event::Spent(usd))?;
+                // Written and no longer running: the live view must not count it twice.
+                if memory.live.is_of(self.job, self.session) {
+                    memory.live.usd = None;
+                }
             }
             Ok(())
         });
         self.run.changed();
+    }
+
+    fn busy(&self, what: ApplyBusyWith) {
+        let changed = self.run.memory(|m| {
+            m.live.is_of(self.job, self.session)
+                && std::mem::replace(&mut m.live.busy, what) != what
+        });
+        if matches!(changed, Ok(true)) {
+            self.run.changed();
+        }
     }
 
     fn login(&self, address: &str) -> Option<Login> {

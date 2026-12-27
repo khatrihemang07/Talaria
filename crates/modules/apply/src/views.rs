@@ -6,6 +6,7 @@ use rusqlite::Connection;
 use talaria_core::{AppError, Figure, HomeContribution, ItemRef, Timed, WaitingItem};
 
 use crate::actions::import_of;
+use crate::heard;
 use crate::line::{self, Lines};
 use crate::list::{self, count};
 use crate::logins::Vault;
@@ -14,7 +15,7 @@ use crate::run::Run;
 use crate::store::{self, Job, Record};
 use crate::types::{
     ApplyFact, ApplyLogin, ApplyProfile, ApplyQuestion, ApplyQuestions, ApplyResume, ApplyScope,
-    ApplyState, ApplyStop, ApplyWaiting,
+    ApplyStage, ApplyState, ApplyStop, ApplyWaiting,
 };
 
 pub(crate) const IMPORT: &str = "import.json";
@@ -218,6 +219,7 @@ fn action(stop: ApplyStop) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One kind of waiting after another.
 pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
     run.with(|db, memory| {
         let jobs = store::jobs(db)?;
@@ -284,6 +286,25 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
                     subtitle: line::of(job, &lines),
                     since: since(run, job.at),
                     action: action(stop).into(),
+                    quick_act: None,
+                },
+            });
+        }
+        // Those their mails ask something of.
+        for job in jobs
+            .iter()
+            .filter(|j| j.state == ApplyState::Applied && j.stage() == ApplyStage::NeedsYou)
+        {
+            let at = heard::since(job).unwrap_or(job.at);
+            let asking = job.replies.asking.is_some();
+            waiting.push(Timed {
+                at: run.local(at),
+                value: WaitingItem {
+                    item: ItemRef::new("apply", &job.key()),
+                    title: job.about(),
+                    subtitle: heard::line(run, job).unwrap_or_else(|| line::of(job, &lines)),
+                    since: since(run, at),
+                    action: if asking { "Open" } else { "Check" }.into(),
                     quick_act: None,
                 },
             });
