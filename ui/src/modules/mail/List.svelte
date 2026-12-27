@@ -42,8 +42,19 @@
     const title = reading.state === 'no_connection' ? 'AI is off.' : 'AI is not reading new mail.';
     return [title, reading.reason];
   });
+  /** Turned off, the inbox is a plain list; this asks for the first run again. */
+  let again = $state(false);
   const firstRun = $derived(
-    place === 'inbox' && !!data.overview && !data.overview.sorting.on && !stands.none && !stands.unfetched && !host.off,
+    place === 'inbox' &&
+      !!data.overview &&
+      !data.overview.sorting.on &&
+      (!data.overview.sorting.turnedOff || again) &&
+      !stands.none &&
+      !stands.unfetched &&
+      !host.off,
+  );
+  const turnedOff = $derived(
+    place === 'inbox' && !!data.overview?.sorting.turnedOff && !data.overview.sorting.on && !again && !stands.none,
   );
   const EMPTY: Record<string, [string, string]> = {
     starred: ['Nothing starred', 'Star a mail to keep it here.'],
@@ -124,6 +135,9 @@
       <span><b>{unread[0]}</b> {unread[1]}</span>
       {#if host.onEngine}<button type="button" class="f-quiet" onclick={() => app.openSettings(modulePane('mail', 'reading'))}>Settings</button>{/if}
     </div>
+  {/if}
+  {#if turnedOff}
+    <p class="quiet">Sorting is off. {#if !host.off}<button type="button" class="link" onclick={() => (again = true)}>See how it would sort</button>{/if}</p>
   {/if}
   <div class="f-body">
     {#if stands.none}

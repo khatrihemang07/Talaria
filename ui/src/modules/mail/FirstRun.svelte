@@ -8,8 +8,20 @@
   import { tick, untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
-  import { acts, queries } from './adapter';
-  import { type Folder, folderIcon, folderTree, guard, mails, send } from './folder-kit.svelte';
+  import type { AiView } from '../../lib/client/bindings';
+  import { SETTING } from '../../shell/setting-names';
+  import { useApp } from '../../shell/store.svelte';
+  import { acts, type MailData, queries } from './adapter';
+  import {
+    type Folder,
+    folderIcon,
+    folderTree,
+    guard,
+    mails,
+    readingModel,
+    readingTime,
+    send,
+  } from './folder-kit.svelte';
   import MovePicker from './MovePicker.svelte';
   import Row from './Row.svelte';
   import type { MailItem, MailSorting } from './types';
@@ -22,6 +34,33 @@
   let failed = $state(false);
   let element = $state<HTMLElement>();
   const once = guard();
+  const app = useApp();
+
+  const reading = $derived(host.data<MailData>().overview?.reading.state);
+  const rulesOnly = $derived(reading === 'off');
+  /** Nothing goes to AI before the user says so. */
+  const starting = $derived(!!sorting?.notStarted && !rulesOnly);
+  let ai = $state.raw<AiView | null>(null);
+  const model = $derived(ai ? readingModel(ai) : undefined);
+  $effect(() => {
+    if (!starting) return;
+    reading;
+    untrack(() => {
+      void app.client
+        .call('ai_view', null)
+        .then((view) => (ai = view))
+        .catch((error) => app.noteFailure(error));
+    });
+  });
+  const startReading = () => once.run(() => send(host, { name: 'sorting_start', input: null }));
+  const byRules = () =>
+    once.run(() =>
+      app.attempt(async () => {
+        await app.client.call('module_setting_set', { id: 'mail', key: 'reading', value: false });
+        delete app.knownSettings.mail;
+        await app.refresh();
+      }),
+    );
 
   let turn = 0;
   async function read() {
@@ -42,7 +81,7 @@
   });
   // Reading goes on behind, so it is asked how far it is.
   $effect(() => {
-    if (!sorting?.left) return;
+    if (!sorting?.left || rulesOnly || starting) return;
     const timer = setInterval(() => void read(), 3000);
     return () => clearInterval(timer);
   });
@@ -88,6 +127,31 @@
 
 <div class="mf-first" class:phone={host.phone} bind:this={element}>
   <div class="mf-page">
+    {#if starting}
+      <header>
+        <h1>Sort your mail</h1>
+        <p>Talaria reads the last 30 days of your mail{sorting?.left ? `, about ${sorting.left} conversations,` : ''} to put each one in a folder. You look over the result before anything is shown sorted.</p>
+      </header>
+      <ul class="mf-terms">
+        {#if model}
+          <li>The sender, subject, date and words of each mail go to {model.name}, your AI connection, read by its model for light work{model.model ? `, ${model.model}` : ''}.</li>
+        {:else if model === null}
+          <li>No AI is set up for Mail yet, so there is nothing to read with.</li>
+        {/if}
+        <li><b>Codes and password resets never go.</b> They are recognised on your Mac.</li>
+        {#if model && sorting?.left}<li>It takes {readingTime(sorting.left)}.</li>{/if}
+        <li>Nothing is moved, marked or deleted in Gmail.</li>
+      </ul>
+      <div class="actions">
+        {#if model === null}
+          <button type="button" class="btn primary" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button>
+        {:else}
+          <button type="button" class="btn primary" disabled={!model || host.off || once.busy} onclick={startReading}>Read my mail</button>
+        {/if}
+        <button type="button" class="btn" disabled={host.off || once.busy} onclick={byRules}>Sort by rules only</button>
+      </div>
+      <p class="sub">By rules only, fixed formats place what they can and the rest stays in your inbox. <button type="button" class="link" onclick={() => host.openSettings('reading')}>What is read, and turning it off</button></p>
+    {:else}
     <header>
       <h1>Your mail, sorted</h1>
       <p>This is where your mail would go. Correct anything in the wrong place, then turn sorting on. Nothing is moved, marked or deleted in Gmail, and you can turn sorting off again.</p>
@@ -100,7 +164,9 @@
     {:else}
       <section class="mf-progress" aria-label="Progress">
         <p role="status">
-          {#if sorting.left}
+          {#if rulesOnly}
+            <b>Reading with AI is off.</b> Fixed rules place what they can, and the rest stays in your inbox.
+          {:else if sorting.left}
             <b>{readSoFar} read, {sorting.left} to go.</b> Talaria reads newest first, and waits while AI is off or not set up. You can turn sorting on now; the rest is sorted as it is read.
           {:else if readSoFar}
             <b>All read.</b> {mails(inFolders)} {inFolders === 1 ? 'has' : 'have'} a folder{sorting.unsureCount ? `, ${sorting.unsureCount} ${sorting.unsureCount === 1 ? 'is' : 'are'} not sure` : ''}.
@@ -108,11 +174,12 @@
             <b>No mail to sort yet.</b> New mail is sorted as it arrives.
           {/if}
         </p>
-        {#if sorting.left}
+        {#if sorting.left && !rulesOnly}
           <progress max={readSoFar + sorting.left} value={readSoFar} aria-label="Mail read"></progress>
         {/if}
       </section>
 
+      {#if !rulesOnly}
       <section class="mf-ai" aria-label="What AI reads">
         <Icon name="shield" />
         <div>
@@ -120,6 +187,7 @@
           <p class="sub">{spent} <button type="button" class="link" onclick={() => host.openSettings('reading')}>What is read, and turning it off</button></p>
         </div>
       </section>
+      {/if}
 
       {#if sorting.unsureCount}
         <section class="mf-card mf-unsure" aria-label="Not sure">
@@ -147,5 +215,6 @@
     <div class="mf-firstfoot">
       <button type="button" class="btn primary" disabled={!sorting || host.off || once.busy} onclick={turnOn}>Turn on sorting</button>
     </div>
+    {/if}
   </div>
 </div>

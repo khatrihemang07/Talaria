@@ -1,4 +1,5 @@
 /** What managing folders, moving mail and the first run share. */
+import type { AiView } from '../../lib/client/bindings';
 import type { IconName } from '../../lib/design/icons';
 import { ICONS } from '../../lib/design/icons';
 import type { ScreenHost } from '../../lib/modules/types';
@@ -80,4 +81,28 @@ export function guard() {
       }
     },
   };
+}
+
+/**
+ * The connection Mail reads with and its model for light work: `null` when there is none. Claude
+ * takes Haiku for it unless told otherwise, others the connection's own model.
+ */
+export function readingModel(ai: AiView) {
+  const choice = ai.modules.find((m) => m.module === 'mail')?.choice ?? { use: 'default' };
+  if (choice.use === 'off') return null;
+  const found = ai.connections.find((c) =>
+    choice.use === 'connection' ? c.id === choice.id : c.isDefault,
+  );
+  if (!found) return null;
+  const { target } = found;
+  const own = target.kind === 'tool' && target.tool === 'claude' ? 'Haiku' : target.model;
+  return { name: found.name, model: found.lightModel || own || '' };
+}
+
+/** Eight mails are read in about twenty seconds. */
+export function readingTime(conversations: number): string {
+  const seconds = Math.ceil(conversations / 8) * 20;
+  if (seconds < 60) return 'less than a minute';
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? 'about a minute' : `about ${minutes} minutes`;
 }

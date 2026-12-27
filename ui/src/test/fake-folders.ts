@@ -36,6 +36,10 @@ type Section = { id: string; name: string; about: string };
 export type FakeFolders = {
   on?: boolean;
   left?: number;
+  notStarted?: boolean;
+  /** No AI connection is set up. */
+  noAi?: boolean;
+  turnedOff?: boolean;
   unsure?: MailItem[];
   kept?: string[];
   /** There is an Accounts folder, with the section where codes lie. */
@@ -55,6 +59,9 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
   const state = {
     on: options.on ?? false,
     left: options.left ?? 0,
+    notStarted: options.notStarted ?? false,
+    turnedOff: options.turnedOff ?? false,
+    reading: 'on' as 'on' | 'off',
     kept: [...(options.kept ?? [])],
     unsure: [...(options.unsure ?? [])],
     folders: [
@@ -123,6 +130,8 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
   const sorting = (): MailSorting => ({
     on: state.on,
     left: state.left,
+    notStarted: state.notStarted,
+    turnedOff: state.turnedOff,
     folders: state.folders.map((f) => ({
       id: f.id,
       name: f.name,
@@ -140,7 +149,13 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
     if (name === 'overview')
       return {
         mailbox: { address: 'sam@example.com', status: { state: 'ready' }, checkedAt: null },
-        sorting: { on: state.on, left: state.left },
+        sorting: {
+          on: state.on,
+          left: state.left,
+          notStarted: state.notStarted,
+          turnedOff: state.turnedOff,
+        },
+        reading: { state: state.reading },
         needs: 0,
         folders: state.on ? overview() : [],
       };
@@ -162,8 +177,10 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
         })),
       };
     }
-    if (name === 'folder_preview')
-      return { ready: true, items: options.preview?.[input.name!] ?? [] };
+    if (name === 'folder_preview') {
+      const of = input.name ?? state.folders.find((f) => f.id === input.id)?.name ?? '';
+      return { ready: true, items: options.preview?.[of] ?? [] };
+    }
     return undefined;
   }
 
@@ -231,6 +248,11 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
       state.folders = state.folders.filter((f) => f.id !== input.id);
       return 'Folder removed.';
     }
+    if (name === 'sorting_start') {
+      state.notStarted = false;
+      return 'Started reading mail.';
+    }
+    if (name === 'sorting_again') return 'Sorting again.';
     if (name === 'sorting_on' || name === 'sorting_off') {
       state.on = name === 'sorting_on';
       return state.on ? 'Sorting turned on.' : 'Sorting turned off.';
@@ -252,6 +274,10 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
     if (p?.module === 'mail' && method === 'module_query') {
       const found = query(p.name!, p.input ?? {});
       if (found !== undefined) return structuredClone(found);
+    }
+    const setting = params as { id?: string; key?: string; value?: unknown };
+    if (method === 'module_setting_set' && setting.key === 'reading') {
+      state.reading = setting.value ? 'on' : 'off';
     }
     if (p?.module === 'mail' && method === 'module_act') {
       const message = act(p.name!, p.input);

@@ -8,7 +8,12 @@ import FirstRun from './FirstRun.svelte';
 
 /** The app as it is, with the first run where Mail's list goes. */
 async function firstRun(options: FakeFolders = {}, width = 1440) {
-  const fake = fakeFolders(options);
+  const claude = {
+    id: 'c1',
+    name: 'Claude',
+    target: { kind: 'tool' as const, tool: 'claude' as const, model: null, token_file: null },
+  };
+  const fake = fakeFolders(options, { ai: { connections: options.noAi ? [] : [claude] } });
   const screens = registry.map((m) =>
     m.id === 'mail'
       ? {
@@ -20,7 +25,7 @@ async function firstRun(options: FakeFolders = {}, width = 1440) {
   );
   const app = await renderApp({}, width, fake.engine, screens);
   await app.user.click(screen.getAllByRole('button', { name: /^Mail/ })[0]!);
-  await screen.findByRole('heading', { name: 'Your mail, sorted' });
+  await screen.findByRole('heading', { name: /^(Your mail, sorted|Sort your mail)$/ });
   return { ...app, ...fake };
 }
 const card = (name: string) => screen.findByRole('region', { name });
@@ -234,7 +239,7 @@ describe('reading mail', () => {
   });
 
   it('leads to the AI settings when none is set up', async () => {
-    const { user, pane } = await settings('Reading mail');
+    const { user, pane } = await settings('Reading mail', { on: true, noAi: true });
     await user.click(await pane().findByRole('button', { name: 'Set up AI' }));
     await pane().findByRole('heading', { name: 'AI' });
   });
@@ -268,10 +273,12 @@ describe('reading mail', () => {
 
 describe('the Codes section', () => {
   it('is offered neither to move, merge nor remove, nor is the folder that holds it', async () => {
-    const { pane } = await settings('Folders', { on: true, codes: true });
+    const { user, pane } = await settings('Folders', { on: true, codes: true });
     const accounts = within(await pane().findByRole('region', { name: 'Accounts' }));
     expect(accounts.getByRole('button', { name: 'Move or merge Notices' })).toBeTruthy();
     expect(accounts.queryByRole('button', { name: 'Move or merge Codes' })).toBeNull();
+    await user.click(accounts.getByRole('button', { name: 'Move or merge Notices' }));
+    expect(accounts.queryByRole('button', { name: 'Codes' })).toBeNull();
     expect(
       accounts.queryByRole('button', { name: /^(Merge or remove|Remove) Accounts/ }),
     ).toBeNull();
@@ -302,5 +309,121 @@ describe('a sender kept from AI', () => {
   it('was never sent, where AI never read it', async () => {
     const panel = await summaryOf('');
     await waitFor(() => expect(panel.textContent).toContain('Not sent to AI: you keep'));
+  });
+});
+
+describe('before AI has read anything', () => {
+  const start = (options: FakeFolders = {}) => firstRun({ notStarted: true, left: 80, ...options });
+
+  it('says what will be read, by which model, for how long, and what never goes', async () => {
+    const { acts } = await start();
+    const page = () => document.body.textContent!;
+    await screen.findByRole('button', { name: 'Read my mail' });
+    await waitFor(() => expect(page()).toContain('Claude'));
+    expect(page()).toContain('last 30 days');
+    expect(page()).toContain('about 80 conversations');
+    expect(page()).toContain('Haiku');
+    expect(page()).toContain('about 4 minutes');
+    expect(page()).toContain('Codes and password resets never go');
+    expect(page()).toContain('Nothing is moved, marked or deleted in Gmail');
+    expect(screen.queryByRole('button', { name: 'Turn on sorting' })).toBeNull();
+    expect(acts).toEqual([]);
+  });
+
+  it('reads only once asked to', async () => {
+    const { user, acts } = await start();
+    await user.click(await screen.findByRole('button', { name: 'Read my mail' }));
+    await screen.findByRole('button', { name: 'Turn on sorting' });
+    expect(acts.map((a) => a.name)).toEqual(['sorting_start']);
+  });
+
+  it('can sort by rules only, which turns reading with AI off', async () => {
+    const { user, acts, engine, state } = await start();
+    await user.click(await screen.findByRole('button', { name: 'Sort by rules only' }));
+    await screen.findByRole('button', { name: 'Turn on sorting' });
+    expect(state.reading).toBe('off');
+    expect(acts).toEqual([]);
+    expect(engine.calls.some((c) => c.method === 'module_setting_set')).toBe(true);
+    expect((await card('Progress')).textContent).toContain('Reading with AI is off');
+  });
+});
+
+describe('sorting turned off', () => {
+  it('leaves a plain inbox with a quiet line that leads to the first run again', async () => {
+    const fake = fakeFolders({ turnedOff: true });
+    const { user } = await renderApp({}, 1440, fake.engine);
+    await user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+    await screen.findByText('Sorting is off.');
+    expect(screen.queryByRole('heading', { name: 'Your mail, sorted' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'See how it would sort' }));
+    await screen.findByRole('heading', { name: 'Your mail, sorted' });
+  });
+});
+
+describe('a changed sentence', () => {
+  it('offers what would move, each with a tick, and moves nothing by itself', async () => {
+    const { user, acts, pane } = await settings('Folders', {
+      on: true,
+      preview: {
+        'Travel and tickets': [
+          item('s1', 'Fern Store', 'Lamp on its way'),
+          item('s2', 'Fern Store', 'Order packed'),
+        ],
+      },
+    });
+    const travel = within(await pane().findByRole('region', { name: 'Travel and tickets' }));
+    const about = travel.getByRole('textbox', { name: 'What goes in Travel and tickets' });
+    await user.clear(about);
+    await user.type(about, 'Trips and lamps{Enter}');
+    const box = await travel.findByRole('checkbox', { name: /Order packed/ });
+    // A press just after a change is ignored.
+    await settle();
+    await user.click(box);
+    expect(acts.map((a) => a.name)).toEqual(['folder_save']);
+    await settle();
+    await user.click(travel.getByRole('button', { name: 'Move 1 mail' }));
+    await waitFor(() =>
+      expect(acts[1]).toEqual({
+        name: 'move',
+        input: { ids: ['s1'], section: 'travel', only: true },
+      }),
+    );
+  });
+});
+
+describe('reading everything again', () => {
+  it('says that it uses AI again and keeps notes and places chosen', async () => {
+    const { user, acts, pane } = await settings('Reading mail');
+    await user.click(await pane().findByRole('button', { name: 'Read everything again' }));
+    const confirm = screen.getByRole('dialog', { name: 'Read everything again?' });
+    expect(confirm.textContent).toContain('uses AI again');
+    expect(confirm.textContent).toContain('Your notes and the places you chose are kept');
+    expect(acts).toEqual([]);
+    await settle();
+    await user.click(within(confirm).getByRole('button', { name: 'Read again' }));
+    await waitFor(() => expect(acts[0]?.name).toBe('sorting_again'));
+  });
+});
+
+describe('a mail AI gave up on', () => {
+  it('offers to have it read again, in the summary', async () => {
+    const engine = fakeEngine({
+      modules: ['mail'],
+      mail: {
+        records: {
+          m1: { section: 'people', who: 'Ada Vale', headline: 'Lunch', unreadable: true },
+        },
+      },
+    });
+    const { user } = await renderApp({}, 1440, engine);
+    await user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+    await user.click((await screen.findAllByRole('button', { name: /^People/ }))[0]!);
+    const panel = await screen.findByRole('complementary', { name: 'Summary' });
+    await user.click(await within(panel).findByRole('button', { name: 'Read again' }));
+    await waitFor(() =>
+      expect(engine.calls.some((c) => (c.params as { name?: string })?.name === 'read_again')).toBe(
+        true,
+      ),
+    );
   });
 });

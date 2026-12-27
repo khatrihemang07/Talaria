@@ -91,6 +91,7 @@ export type FakeRecord = Partial<
       | 'reason'
       | 'offerIgnore'
       | 'keptFromAi'
+      | 'unreadable'
     >
   > & {
     section?: string | null;
@@ -262,7 +263,7 @@ export function fakeMail(options: FakeMail = {}) {
     return {
       mailbox,
       reading: options.reading ?? { state: 'on' },
-      sorting: { on: sorted, left: 0 },
+      sorting: { on: sorted, left: 0, notStarted: false, turnedOff: false },
       needs: items(held()).filter((i) => i.need).length,
       folders:
         sorted && connected
@@ -404,6 +405,7 @@ export function fakeMail(options: FakeMail = {}) {
       asking: { state: 'idle' },
       offerIgnore: r.offerIgnore ?? null,
       keptFromAi: !!r.keptFromAi,
+      unreadable: !!r.unreadable,
       application: null,
       questions: r.questions ?? [],
     };

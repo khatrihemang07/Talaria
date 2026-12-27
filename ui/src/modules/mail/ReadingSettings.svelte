@@ -13,7 +13,7 @@
   import { screenHost } from '../../shell/screen-host';
   import { useApp } from '../../shell/store.svelte';
   import { acts, queries } from './adapter';
-  import { guard, send } from './folder-kit.svelte';
+  import { guard, readingModel, send } from './folder-kit.svelte';
   import type { MailSorting } from './types';
 
   const app = useApp();
@@ -67,16 +67,16 @@
     });
   }
 
-  /** The connection Mail reads with, if it has one. */
-  const connection = $derived.by(() => {
-    if (!ai) return undefined;
-    const choice = ai.modules.find((m) => m.module === 'mail')?.choice ?? { use: 'default' };
-    if (choice.use === 'off') return null;
-    const found = ai.connections.find((c) =>
-      choice.use === 'connection' ? c.id === choice.id : c.isDefault,
+  /** The connection Mail reads with: undefined until asked, null when there is none. */
+  const connection = $derived(ai ? readingModel(ai) : undefined);
+
+  const readAll = () =>
+    host.confirm(
+      'Read everything again?',
+      'AI reads your mail once more, which uses AI again. Your notes and the places you chose are kept.',
+      'Read again',
+      () => void send(host, acts.sortingAgain()),
     );
-    return found ?? null;
-  });
 
   async function turn(on: boolean) {
     await once.run(async () => {
@@ -122,7 +122,10 @@
     <p class="sub">No AI is set up for Mail, so nothing is read and mail is placed only by fixed rules.</p>
     <div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>
   {:else if connection}
-    <p class="sub">Read by {connection.name}, with its model for light work{connection.lightModel ? `, ${connection.lightModel}` : ''}.</p>
+    <p class="sub">Read by {connection.name}, with its model for light work{connection.model ? `, ${connection.model}` : ''}.</p>
+    <div class="actions">
+      <button type="button" class="btn" disabled={off || !values || !value('reading')} onclick={(e) => { e.currentTarget.focus(); readAll(); }}>Read everything again</button>
+    </div>
   {/if}
 </div>
 
