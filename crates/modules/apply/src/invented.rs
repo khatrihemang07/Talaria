@@ -1067,6 +1067,7 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         faults: 0,
         page_open: false,
         stopped,
+        by_user: false,
         why: sample_why(stop).into(),
         told: Vec::new(),
         before: Vec::new(),

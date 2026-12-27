@@ -296,6 +296,9 @@ pub(crate) struct Job {
     pub faults: u32,
     #[serde(default)]
     pub page_open: bool,
+    /// The user's own Stop left it waiting: nothing to tell them of.
+    #[serde(default)]
+    pub by_user: bool,
     /// The order in which jobs stopped.
     #[serde(default)]
     pub stopped: i64,

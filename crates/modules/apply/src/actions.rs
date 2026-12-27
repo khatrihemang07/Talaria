@@ -184,6 +184,7 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         faults: 0,
         page_open: false,
         stopped: 0,
+        by_user: false,
         why: String::new(),
         told: Vec::new(),
         before: Vec::new(),

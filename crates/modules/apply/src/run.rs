@@ -164,6 +164,7 @@ pub(crate) fn stop(
     job.stop = Some(stop);
     job.why = String::new();
     job.again = false;
+    job.by_user = false;
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
@@ -976,7 +977,7 @@ impl Run {
                 return Ok(0);
             }
             store::set_meta(db, "tell", None)?;
-            Ok(jobs.iter().filter(|j| j.waits()).count())
+            Ok(jobs.iter().filter(|j| j.waits() && !j.by_user).count())
         });
         let line = match waiting {
             Ok(1) => "1 job waits for you.".to_string(),

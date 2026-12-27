@@ -58,7 +58,13 @@ pub(crate) fn start(run: &Arc<Run>) {
             memory.cleaning = None;
             let posting = match &cleaned {
                 Ok(Some(posting)) => posting,
-                Ok(None) => return Ok(()),
+                // Nothing here can: it did not count.
+                Ok(None) => {
+                    memory.clean_off = true;
+                    let mut kept = reading::kept(db, id)?.unwrap_or_default();
+                    kept.tries = kept.tries.saturating_sub(1);
+                    return reading::keep(db, id, &kept);
+                }
                 // With AI or the network down, the others are not asked for either.
                 Err(error) => {
                     memory.clean_off |= run::of_the_world(error);

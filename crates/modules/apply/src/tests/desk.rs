@@ -197,10 +197,8 @@ fn a_queued_job_can_be_stopped_and_moved_and_changed() {
         "2nd in line, the queue is paused"
     );
     world.act("stop", json!({"id": ids[1]}));
-    assert_eq!(
-        world.row(&ids[1])["line"],
-        "You stopped it before it started"
-    );
+    // It never ran, so it is only moved back.
+    assert_eq!(world.row(&ids[1])["line"], "Not started");
     world.run();
     assert_eq!(world.stop_of(&ids[0]), "applied");
     assert_eq!(world.ran(), ["three", "one"]);
@@ -796,11 +794,13 @@ fn an_old_jobs_text_is_cleaned_once_and_without_a_page() {
     world.run();
     world.over(&id);
     let raw = world.job(&id)["posting"]["original"].clone();
+    // Set while nothing runs that could take it early.
+    world.engine = None;
     *world.fake.cleans.lock().unwrap() = Some(Reading {
         summary: "Builds services.".into(),
         ..Reading::default()
     });
-    world.restart();
+    world.engine = Some(open(world.dir.path(), &world.fake));
     let job = until(|| {
         let job = world.job(&id);
         (job["posting"]["summary"] == "Builds services.").then_some(job)
@@ -810,4 +810,31 @@ fn an_old_jobs_text_is_cleaned_once_and_without_a_page() {
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(world.fake.cleaned.lock().unwrap().len(), 1);
     assert_eq!(world.ran(), ["one"]);
+}
+
+#[test]
+fn a_job_stopped_before_it_ever_ran_is_only_moved_back() {
+    let world = World::ready();
+    let id = world.add("globex", "one");
+    let outcome = world.act("stop", json!({"id": id}));
+    assert_eq!(outcome["message"], "Moved back to Ready.");
+    let row = world.row(&id);
+    assert_eq!((&row["state"], &row["again"]), (&json!("ready"), &json!(false)));
+    assert_eq!(row["line"], "Not started");
+    world.act("start", json!({"ids": []}));
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+}
+
+#[test]
+fn nothing_is_told_of_a_job_the_user_stopped() {
+    let world = World::ready();
+    let there = held(&world, true);
+    let one = world.add("globex", "one");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.act("stop", json!({"id": one}));
+    assert_eq!(world.stop_of(&one), "unclear");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(world.fake.told.lock().unwrap().is_empty());
 }

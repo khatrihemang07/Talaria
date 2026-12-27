@@ -207,16 +207,22 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
         }
         // Read under the same lock a click is written under, so none slips between.
         let clicked = store::record(db, job.id, &job.company)?.clicked;
+        let running = job.state == ApplyState::Running;
         halt(memory, job.id);
         job.approved = false;
         if clicked {
+            let untold = store::meta(db, "tell")?;
             run::stop(db, memory, &mut job, ApplyStop::Unclear, now)?;
+            // They know: they stopped it.
+            store::set_meta(db, "tell", untold.as_deref())?;
+            job.by_user = true;
             job.why = "You stopped it after the last click, so it may have been sent".into();
         } else {
             job.state = ApplyState::Ready;
             job.stop = None;
             job.why = String::new();
-            job.again = true;
+            // One that never ran is only moved back.
+            job.again = running || job.sum.attempts > 0;
             job.at = now;
             job.page_open = false;
             memory.closing.push(job.space());
@@ -228,6 +234,8 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
         .ok_or_else(|| AppError::validation("That job is not running or in line any more."))?;
     let message = if clicked {
         "Stopped. The last click was made, so it may have been sent."
+    } else if !job.again {
+        "Moved back to Ready."
     } else {
         "Stopped. It waits until you start it again."
     };
