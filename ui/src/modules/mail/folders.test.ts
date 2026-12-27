@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { type FakeFolders, fakeFolders, item } from '../../test/fake-folders';
 import { fakeEngine } from '../../test/fake-engine';
+import { type FakeFolders, fakeFolders, item } from '../../test/fake-folders';
 import { dialog, places, renderApp, settle } from '../../test/render';
 import { registry } from '..';
 import FirstRun from './FirstRun.svelte';
@@ -272,7 +272,9 @@ describe('the Codes section', () => {
     const accounts = within(await pane().findByRole('region', { name: 'Accounts' }));
     expect(accounts.getByRole('button', { name: 'Move or merge Notices' })).toBeTruthy();
     expect(accounts.queryByRole('button', { name: 'Move or merge Codes' })).toBeNull();
-    expect(accounts.queryByRole('button', { name: /^(Merge or remove|Remove) Accounts/ })).toBeNull();
+    expect(
+      accounts.queryByRole('button', { name: /^(Merge or remove|Remove) Accounts/ }),
+    ).toBeNull();
   });
 });
 
