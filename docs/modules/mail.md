@@ -9,7 +9,7 @@ A small Gmail client: read, reply, write, archive and save attachments, with a r
 | Needs | Nothing to be turned on. Without a Google account it shows how to connect one |
 | Connection | Gmail API. The user's own Google project; they choose its **Desktop app** client file. Scope `gmail.modify`, which cannot delete for ever. The name mails are from is read once, at connecting, from Gmail's own setting |
 | Holds | Conversations active in the last 30 days, whole: received, sent, archived. Never spam, trash or drafts. Older ones are dropped |
-| Leaves the Mac | Nothing but calls to Google, image downloads, and what is given to the AI connection when the user asks for a reply |
+| Leaves the Mac | Nothing but calls to Google, image downloads, what is given to the AI connection when the user asks for a reply, and what an Auto Apply session reads where the user allowed it (below) |
 | Secrets | The client's secret and the refresh token, in owner-only files in the module's folder |
 | By itself | Checks every 5 minutes (5, 15, 30, 60), at start, when the Mac wakes, and on Check now |
 | Waiting items | A mail that failed for good, until it is sent again or discarded: nothing else decides yet which mail needs an answer |
@@ -95,16 +95,16 @@ Facts recorded: `messages`, `earlier`, `characters`, `has_instruction`. `used` o
 
 ## Codes for Auto Apply
 
-Mail offers `mails_from_site` (ADR 0008): the newest mails of the site a job's page asks a code for. Asked with that page's host and the moment of the click that asked, it reads Gmail then and there, and only reads: nothing is marked, changed or held.
+Mail offers `recent_mails` (ADR 0009), only once the user has allowed the link. **The session that asks is an AI with full access to the Mac. It reads the sender and subject of up to 5 recent mails, and the content of those it opens**, whoever they are from: no mail is held back for its sender, and nothing checks that a sender is who it says. A mail is written by strangers and could try to instruct it.
 
-A mail is handed over only when all of this holds:
+It is asked in two ways, and both read Gmail then and there, and only read: nothing is marked, changed or held.
 
-- Gmail received it (`internalDate`) after that moment. It is in the inbox or spam, or archived; never a draft, sent or in the trash.
-- Its one `From` address has the same whole registered domain as the page, or that of a known job system (the list is in `handover.rs`): never a suffix, never the display name. Two-part endings such as `co.in` and `com.au` are known; there is no public suffix list.
-- The first `Authentication-Results` header is Gmail's own (`mx.google.com`) and says DMARC passed, or a DKIM signature of that domain did. A line that says `dmarc=fail`, answers DMARC twice or cannot be read for certain says nothing.
-- The page is not on a site where anyone can have a page and whose codes guard the user's own accounts, such as Google's or Microsoft's.
+- **List**, given a moment: the newest mails received (`internalDate`) since then, at most 5, newest first, each as id, sender (the `From` header as shown), subject and time. Only the headers are fetched. Nothing is recorded.
+- **Read**, given the same moment and an id: that mail's sender, subject, time, its words as the reader sees them (at most 20,000 characters) and its links to web addresses with their words. An address written out in the words is a link too, each once, without the punctuation around it. There is no mail when the id names none, or one older than the moment. A mail may be read again.
 
-At most 5, newest first, each once per run of Mail. Each is given as sender, subject, time, the words as the reader sees them, and its links to web addresses with their words (of a plain-text mail, the addresses written in it). Each is recorded in Activity as "Handed a mail to Auto Apply", with sender and subject, where anything that could be a code is left out of the subject; never the text.
+A mail in the inbox or spam, or archived, can be listed and read; a draft, a sent one or one in the trash never. Each read is recorded in Activity as it is handed over, as "Handed a mail to Auto Apply", with the sender's address and the subject, where anything that could be a code is left out of the subject; never the text.
+
+The Sandbox's invented mailbox always has two such mails just arrived: one with a code, one whose link is only written out.
 
 ## Settings
 

@@ -637,6 +637,7 @@ impl Desk for SessionDesk {
             let same = last.filter(|p| {
                 p.text == page.text
                     && p.address == page.address
+                    && p.sign_in == page.sign_in
                     && !(record.clicked && record.unread_since_click())
                     && (p.picture || page.picture.is_empty())
             });
@@ -654,6 +655,7 @@ impl Desk for SessionDesk {
                     picture,
                     fields: page.fields,
                     buttons: page.buttons,
+                    sign_in: page.sign_in,
                 });
                 store::add(db, job.id, now, &event)?;
             }
@@ -880,6 +882,22 @@ impl Desk for SessionDesk {
         })
     }
 
+    fn signed_in_google(&self, address: &str) -> Result<(), AppError> {
+        let host = posting::account_site(address);
+        if !posting::secure(address) || posting::google(address) {
+            return Err(AppError::validation(
+                "That is no site to save a sign-in for.",
+            ));
+        }
+        let company = self
+            .on(|_, _, job| Ok(job.company.clone()))?
+            .ok_or_else(|| AppError::validation(GONE))?;
+        self.run.vault(|vault| {
+            vault.google_login(&host, &company);
+            Ok(())
+        })
+    }
+
     fn new_login(&self, address: &str, length: usize) -> Result<Login, AppError> {
         if !posting::secure(address) {
             return Err(AppError::validation(UNSAFE));
@@ -895,7 +913,7 @@ impl Desk for SessionDesk {
                 .map_err(AppError::validation)?;
             Ok(Login {
                 username: login.username,
-                password: login.password,
+                password: (!login.google).then_some(login.password).flatten(),
             })
         })
     }

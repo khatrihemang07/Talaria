@@ -2,6 +2,8 @@
 
 A module can get something from another without knowing its code. The giver names what it offers in its manifest, the asker names what it takes and which of its own switches allows it, and the engine carries the question and the answer. The switch is off until the user turns it on. The first pair: Mail hands the newest mails of a job site to Auto Apply, which picks the sign-up code or link out of them.
 
+ADR 0009 replaces one part: the Auto Apply session now reads the one mail itself. How an offer works stays as it is here.
+
 An offer is no API method, so a paired device cannot ask for one; turning the switch on is an ordinary setting, which it can. A module asks with a callback, as it asks AI: the giver is called under its lock only to set the work up, the work runs with no lock held, and an answer that takes too long is given up. What is handed over is recorded as it is handed over, or not handed over.
 
 ## Considered options

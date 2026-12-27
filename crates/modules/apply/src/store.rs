@@ -2,6 +2,7 @@
 //! A job's own row says where it stands; what was seen, answered, asked and clicked is only ever
 //! added to.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -385,6 +386,9 @@ pub(crate) struct Page {
     pub fields: usize,
     #[serde(default)]
     pub buttons: Vec<String>,
+    /// What is answered on it only signs in. Pages of earlier versions say nothing of it.
+    #[serde(default)]
+    pub sign_in: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -439,6 +443,8 @@ pub(crate) fn add(db: &Connection, job: i64, at: i64, event: &Event) -> rusqlite
 /// What a job's events come to.
 #[derive(Debug, Default)]
 pub(crate) struct Record {
+    /// The questions, by meaning, answered on a page of an application.
+    applying: HashSet<String>,
     /// The latest answer to each question, in the order first given. Consents too.
     pub answers: Vec<(i64, String, Answer)>,
     /// What waits for an answer, with the number of the event that first asked.
@@ -494,11 +500,19 @@ impl Record {
             Event::Attempt => self.attempt_answered = false,
             Event::Page(page) => self.pages.push((at, page)),
             Event::Answer(answer) => {
-                if !answer.consent {
+                let meaning = profile::key(&answer.question, company);
+                // An email typed to sign in answers nothing the application asks.
+                let sign_in = self
+                    .pages
+                    .iter()
+                    .rev()
+                    .find(|(_, p)| p.number == answer.page)
+                    .is_some_and(|(_, p)| p.sign_in);
+                if !answer.consent && !sign_in {
                     self.attempt_answered = true;
                     self.answered_page = self.answered_page.max(Some(answer.page));
+                    self.applying.insert(meaning.clone());
                 }
-                let meaning = profile::key(&answer.question, company);
                 self.open.retain(|(_, k, _)| *k != meaning);
                 match self.answers.iter_mut().find(|(_, k, _)| *k == meaning) {
                     Some(old) => old.2 = answer,
@@ -530,9 +544,18 @@ impl Record {
         }
     }
 
-    /// The questions answered, without the boxes that were ticked.
+    /// The answers the application was given: without the boxes that were ticked, and without
+    /// what only signed in.
+    pub fn applying(&self) -> impl Iterator<Item = &Answer> {
+        self.answers
+            .iter()
+            .filter(|(_, meaning, a)| !a.consent && self.applying.contains(meaning))
+            .map(|(_, _, a)| a)
+    }
+
+    /// The number of questions of the application answered.
     pub fn answered(&self) -> usize {
-        self.answers.iter().filter(|(_, _, a)| !a.consent).count()
+        self.applying().count()
     }
 }
 

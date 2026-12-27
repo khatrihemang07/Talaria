@@ -543,7 +543,7 @@ describe('a job', () => {
 
   it.each([
     ['closed', 'The posting is closed'],
-    ['captcha', 'Asks for a captcha'],
+    ['captcha', 'Asks for a check only you can do'],
     ['unclear', 'Sent, but nothing confirms it'],
     ['questions', '3 questions for you'],
   ] as const)('does not say %s twice', async (stop, line) => {

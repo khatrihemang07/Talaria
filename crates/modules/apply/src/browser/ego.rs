@@ -26,6 +26,8 @@ const MOST: u64 = 8 * 1024 * 1024;
 /// What a round found.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
+// Each says something else about the page.
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct Out {
     ok: bool,
     kind: String,
@@ -34,6 +36,8 @@ pub(super) struct Out {
     pub refused: Option<String>,
     /// The label of the page worked on.
     pub page: String,
+    /// And of the one that opened it, while it is open.
+    pub opener: Option<String>,
     pub url: String,
     pub title: String,
     pub snapshot: String,
@@ -43,6 +47,10 @@ pub(super) struct Out {
     pub main: String,
     /// What the snapshot leaves out about form fields.
     pub fields: Vec<String>,
+    /// It shows a password box.
+    pub password: bool,
+    /// It takes a file, shown or not.
+    pub file: bool,
     /// A picture was written where it was asked for.
     pub pictured: bool,
     pub notes: Vec<String>,

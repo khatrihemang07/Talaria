@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Sign in, Fulmar Systems</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}label{display:block;margin:10px 0}</style>
+<h1>Sign in to apply</h1>
+<div id="ask"><label>Email * <input id="email" type="email"></label><button type="button" id="send">Mail me a sign-in link</button></div>
+<p id="sent" style="display:none">We mailed you a link. Open it to go on.</p>
+<script>
+const $ = (id) => document.getElementById(id);
+$('send').onclick = () => { $('ask').style.display = 'none'; $('sent').style.display = ''; };
+</script>

@@ -449,8 +449,7 @@ fn action(stop: ApplyStop) -> &'static str {
     match stop {
         ApplyStop::Review => "Review",
         ApplyStop::Pick => "Pick",
-        ApplyStop::Captcha => "Solve",
-        ApplyStop::Code => "Open",
+        ApplyStop::Captcha | ApplyStop::Code => "Open",
         _ => "Look",
     }
 }

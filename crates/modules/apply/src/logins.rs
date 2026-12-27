@@ -79,8 +79,9 @@ impl Vault {
         write_private(&dir.join(NAME), &serde_json::to_vec_pretty(self)?)
     }
 
-    /// The sign-in for a site: the longest one that holds it, the company's own first. On a host
-    /// companies share, only the account of the very same company.
+    /// The sign-in for a site: the longest one that holds it, the company's own first, and of
+    /// equals the one kept last, which is what worked last. On a host companies share, only the
+    /// account of the very same company.
     pub fn find(&self, host: &str, company: &str) -> Option<&Saved> {
         let ours = company_key(company);
         self.sheet
@@ -95,7 +96,10 @@ impl Vault {
                 host == site || host.ends_with(&format!(".{site}"))
             })
             .filter(|l| l.company.as_deref().is_none_or(|c| company_key(c) == ours))
-            .max_by_key(|l| (l.company.is_some(), l.site.len()))
+            .max_by_key(|l| {
+                let site = l.site.to_lowercase();
+                (l.company.is_some(), site.trim_start_matches("www.").len())
+            })
     }
 
     /// Puts an earlier sheet back, keeping the sign-ins made since `last`.
@@ -117,8 +121,36 @@ impl Vault {
         self.sheet.logins.push(login);
     }
 
+    /// Keeps that `host` was signed in to with Google. A password saved for it stays.
+    pub fn google_login(&mut self, host: &str, company: &str) {
+        let company = (!company.is_empty()).then(|| company.to_string());
+        let held = self.sheet.logins.iter().position(|l| {
+            l.google
+                && l.site == host
+                && l.company.as_deref().map(company_key) == company.as_deref().map(company_key)
+        });
+        if let Some(at) = held {
+            let login = self.sheet.logins.remove(at);
+            self.sheet.logins.push(login);
+            return;
+        }
+        let username = self.sheet.sign_up.as_ref().map(|s| s.email.clone());
+        self.add(Saved {
+            id: String::new(),
+            site: host.into(),
+            company,
+            username: username.unwrap_or_default(),
+            password: None,
+            google: true,
+        });
+    }
+
     /// The sign-in for a new account on `host`, with a password of at least `length`, added here.
+    /// A site signed in to with Google gets none: that sign-in is given back.
     pub fn new_login(&mut self, host: &str, company: &str, length: usize) -> Result<Saved, String> {
+        if let Some(login) = self.find(host, company).filter(|l| l.google) {
+            return Ok(login.clone());
+        }
         let Some(signup) = self.sheet.sign_up.clone() else {
             return Err("There is no address and password for new accounts.".into());
         };

@@ -31,8 +31,6 @@ pub(crate) struct Memory {
     pub behind: Option<String>,
     /// How many conversations the first load has so far.
     pub have: u32,
-    /// Mails handed to another module: each is handed over once.
-    pub handed: HashSet<String>,
     pub check_now: bool,
     /// A check is reading the mailbox.
     pub checking: bool,

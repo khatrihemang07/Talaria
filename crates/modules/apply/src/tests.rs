@@ -1457,3 +1457,78 @@ fn a_job_stopped_for_a_code_says_what_to_do_when_mail_could_not_be_asked() {
         "Asks for a code from your mail"
     );
 }
+
+#[test]
+fn an_email_typed_to_sign_in_does_not_make_the_next_apply_a_last_click() {
+    let world = World::ready();
+    world.attempt(|_, desk, _| {
+        let sign_in = desk
+            .seen(Seen {
+                address: "https://jobs.globex.example/signin".into(),
+                title: "Sign in".into(),
+                text: "Sign in to go on".into(),
+                sign_in: true,
+                ..Seen::default()
+            })
+            .unwrap();
+        let email = ask("Email", Some("sam@example.com"), ApplyBasis::Stated);
+        desk.answer(sign_in, vec![email]).unwrap();
+        // Nothing of an application is answered yet: there is nothing to send, and Apply only
+        // opens the form.
+        assert!(matches!(
+            desk.click(sign_in, "Submit application", false).unwrap(),
+            Gate::Refused(_)
+        ));
+        assert_eq!(desk.click(sign_in, "Apply", false).unwrap(), Gate::Go);
+        // Had Apply been a last click, no second one would be allowed here.
+        let (_, gate) = fill(desk, vec![name()]);
+        assert_eq!(gate, Gate::Go);
+    });
+    let id = world.add("globex", "backend");
+    world.run();
+    assert_eq!(world.over(&id)["row"]["state"], "applied");
+}
+
+#[test]
+fn a_site_signed_in_to_with_google_is_saved_and_offered_again_beside_its_password() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    world.attempt(move |_, desk, _| {
+        let at = "https://careers.globex.example/signin";
+        let password = |url: &str| desk.login(url).map(|l| l.password.is_some());
+        let mut kept = kept.lock().unwrap();
+        // An account made with a password earlier.
+        desk.new_login(at, 8).unwrap();
+        kept.push(password(at));
+        desk.signed_in_google(at).unwrap();
+        desk.signed_in_google(at).unwrap();
+        kept.push(password(at));
+        // Signing up where Google is what works makes no second account.
+        let again = desk.new_login(at, 8).unwrap();
+        kept.push(Some(again.password.is_some()));
+        assert!(
+            desk.signed_in_google("https://accounts.google.com/v3")
+                .is_err()
+        );
+        fill(desk, vec![name()]);
+    });
+    world.act("import", json!({"text": IMPORT}));
+    world.act("import_accept", Value::Null);
+    let id = world.add("globex", "backend");
+    world.run();
+    world.over(&id);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [Some(true), Some(false), Some(false)]
+    );
+    let logins = world.query("profile", Value::Null)["logins"].clone();
+    let ours: Vec<&Value> = logins
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|l| l["site"] == "careers.globex.example")
+        .collect();
+    assert_eq!(ours.len(), 2, "{logins}");
+    assert_eq!(ours.iter().filter(|l| l["google"] == true).count(), 1);
+}

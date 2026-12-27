@@ -1,4 +1,4 @@
-//! Reading a message as Gmail gives it with `format=full`.
+//! Reading a message as Gmail gives it, with `format=full` or only its headers.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -152,24 +152,10 @@ pub(crate) fn arrived(message: &Value, fetch: &Fetch) -> Result<Option<Arrived>,
         files: Vec::new(),
     };
     reading.walk(payload, 0)?;
-    let all = |name: &str| {
-        payload["headers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|h| {
-                h["name"]
-                    .as_str()
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
-            })
-            .filter_map(|h| h["value"].as_str().map(String::from))
-            .collect::<Vec<_>>()
-    };
     Ok(Some(Arrived {
         id: id.into(),
         at,
-        from: all("From"),
-        auth: all("Authentication-Results").into_iter().next(),
+        from: compose::one_line(&parse::words(header(payload, "From"))),
         subject: compose::one_line(&parse::words(header(payload, "Subject"))),
         text: reading.text.unwrap_or_default(),
         html: reading.html,

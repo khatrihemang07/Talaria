@@ -3,7 +3,7 @@
 //! Sending works, except to `fail@example.com`, which is refused. Connecting and disconnecting
 //! work without Google.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -68,6 +68,33 @@ impl Invented {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// The mails a sign-up waits for, as having arrived `at`: one with a code, and one whose link is
+/// only written out.
+fn waiting(at: i64) -> Vec<Arrived> {
+    vec![
+        Arrived {
+            id: format!("code-{at}"),
+            at,
+            from: "Globex Careers <no-reply@globex.example>".into(),
+            subject: "Your verification code".into(),
+            text: "Your verification code is 482913. It works for ten minutes.".into(),
+            html: None,
+        },
+        Arrived {
+            id: format!("activate-{at}"),
+            at,
+            from: "Initech Careers <no-reply@initech.example>".into(),
+            subject: "Activate your account".into(),
+            text: String::new(),
+            html: Some(
+                "<p>To activate your account, open this address:</p>\
+                 <p>https://jobs.initech.example/activate?token=invented</p>"
+                    .into(),
+            ),
+        },
+    ]
 }
 
 /// A header of a mail Talaria wrote, unfolded and decoded.
@@ -198,26 +225,23 @@ impl Service for Invented {
         Ok(())
     }
 
-    /// Whoever waits for a code is sent one at once, by the site it waits for.
-    fn arrived(
-        &self,
-        since: i64,
-        site: &str,
-        skip: &HashSet<String>,
-    ) -> Result<Vec<Arrived>, Fault> {
-        let id = format!("code-{site}-{since}");
-        if !self.state().connected || skip.contains(&id) {
+    /// Whoever waits for mail has it at once.
+    fn recent(&self, since: i64, most: usize) -> Result<Vec<Arrived>, Fault> {
+        if !self.state().connected {
             return Ok(Vec::new());
         }
-        Ok(vec![Arrived {
-            id,
-            at: self.now * 1000,
-            from: vec![format!("Careers <no-reply@{site}>")],
-            auth: Some(format!("mx.google.com; dmarc=pass header.from={site}")),
-            subject: "Your verification code".into(),
-            text: "Your verification code is 482913. It works for ten minutes.".into(),
-            html: None,
-        }])
+        let at = since.max(self.now * 1000);
+        let mut mails = waiting(at);
+        mails.truncate(most);
+        Ok(mails)
+    }
+
+    fn arrived(&self, id: &str) -> Result<Option<Arrived>, Fault> {
+        // The id says when the mail arrived, so nothing has to be kept.
+        let at = id.rsplit('-').next().and_then(|at| at.parse().ok());
+        Ok(at
+            .filter(|_| self.state().connected)
+            .and_then(|at| waiting(at).into_iter().find(|mail| mail.id == id)))
     }
 
     fn name(&self) -> String {

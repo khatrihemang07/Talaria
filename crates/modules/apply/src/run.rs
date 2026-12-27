@@ -108,7 +108,7 @@ pub(crate) fn why(stop: ApplyStop) -> &'static str {
     match stop {
         S::Questions => "Has questions for you",
         S::Review => "Ready for you to look at",
-        S::Captcha => "Asks for a captcha",
+        S::Captcha => "Asks for a check only you can do",
         S::Code => "Asks for a code from your mail",
         S::Unclear => "Sent, but nothing confirms it",
         S::Stuck => "Could not get through the form",
@@ -520,10 +520,8 @@ fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
         told: job.told.clone(),
         before: job.before.clone(),
         answered: record
-            .answers
-            .iter()
-            .filter(|(_, _, a)| !a.consent)
-            .map(|(_, _, a)| (a.question.clone(), a.value.clone()))
+            .applying()
+            .map(|a| (a.question.clone(), a.value.clone()))
             .collect(),
         review: job.review,
         approved: job.approved,

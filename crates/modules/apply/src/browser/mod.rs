@@ -400,8 +400,8 @@ impl Reach for Browser {
 
     fn show(&self, space: &str) -> Result<(), AppError> {
         let folder = folder()?;
-        let config =
-            json!({"cmd": "show", "space": space_name(space), "page": "p1", "create": false});
+        // No page is named: the newest is the one worked on.
+        let config = json!({"cmd": "show", "space": space_name(space), "create": false});
         match ego()?.round(config, folder.path(), &Halt::default()) {
             Ok(_) => {}
             // It is the user's already: bringing the browser forward is all that is left.

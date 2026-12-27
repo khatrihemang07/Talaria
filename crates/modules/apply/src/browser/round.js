@@ -16,6 +16,8 @@ const first = (error) => String(error?.message ?? error).split("\n")[0];
 const PROBE = "zq7probe";
 
 let task, page;
+// The tab that opened the one worked on.
+let opener = null;
 const notes = [];
 
 const full = () => page.snapshot({ scope: "full_page" });
@@ -25,6 +27,28 @@ const words = (snapshot) => (snapshot.match(/"[^"\n]*"/g) ?? []).join("").replac
 const empty = (snapshot) => words(snapshot).length < 25 && !/(textbox|combobox|button|checkbox|radio)/.test(snapshot);
 const busy = (snapshot) => words(snapshot).length < 200 && /loading|please wait|just a moment/i.test(words(snapshot));
 
+const labels = async () => (await task.tabs()).map((tab) => tab.label).filter(Boolean);
+
+const gone = async () => !(await labels()).includes(page.label);
+
+// The page worked on has closed, as a sign-in window closes itself: go on with the one that opened
+// it, else the last. `false` when it is still there.
+async function fallBack() {
+  const open_ = await labels();
+  if (open_.includes(page.label)) return false;
+  const label = open_.includes(opener) ? opener : open_.at(-1);
+  if (!label) throw new Error("every page has closed");
+  notes.push(label === opener ? "The page closed itself. This is the one that opened it." : "The page closed itself. This is the last one open.");
+  page = task.page(label);
+  opener = null;
+  return true;
+}
+
+// For what only fails because the page closed under it.
+const unlessGone = async (error) => {
+  if (!(await gone())) throw error;
+};
+
 // Waits until the page stops changing and shows something, at most `CFG.settle` ms.
 async function settle() {
   const end = Date.now() + CFG.settle;
@@ -32,11 +56,15 @@ async function settle() {
   let same = 0;
   for (;;) {
     let now;
+    if (await fallBack()) {
+      last = null;
+      same = 0;
+    }
     try {
       now = await full();
     } catch (error) {
       now = "error " + first(error);
-      await dialogs(undefined, false);
+      await dialogs(undefined, false).catch(unlessGone);
     }
     same = now === last ? same + 1 : 0;
     last = now;
@@ -129,7 +157,7 @@ async function unsent(work) {
     return await work();
   } finally {
     await sleep(300);
-    await dialogs(undefined, false);
+    await dialogs(undefined, false).catch(unlessGone);
     const stopped = await page
       .evaluate(() => {
         for (const [doc, stop] of window.talariaGuards ?? []) doc.removeEventListener("submit", stop, true);
@@ -141,19 +169,23 @@ async function unsent(work) {
   }
 }
 
-// A new tab a click opened becomes the page worked on, and the old one is closed.
+// A new tab a click opened becomes the page worked on. The one that opened it stays open: a sign-in
+// window reports back to it. Any other is closed, so that they do not pile up.
 async function follow(before) {
   await sleep(300);
   const fresh = (await task.tabs()).filter((tab) => tab.label && !before.includes(tab.label));
   if (!fresh.length) return;
-  const old = page;
+  const old = page.label;
   page = task.page(fresh.at(-1).label);
+  opener = old;
   await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
-  await old.close().catch(() => {});
+  for (const tab of await task.tabs()) {
+    // A tab the user opened is theirs.
+    if (!tab.label || tab.label === old || tab.label === page.label || tab.openedBy === "unknown") continue;
+    await task.page(tab.label).close().catch(() => {});
+  }
   notes.push("It opened a new tab, which is the page now.");
 }
-
-const labels = async () => (await task.tabs()).map((tab) => tab.label).filter(Boolean);
 
 async function act({ ref, act, value }) {
   switch (act) {
@@ -187,7 +219,7 @@ async function act({ ref, act, value }) {
     }
     case "click": {
       const before = await labels();
-      await unsent(async () => dialogs(await page.click(ref), false));
+      await unsent(async () => dialogs(await page.click(ref), false)).catch(unlessGone);
       await follow(before);
       return "clicked";
     }
@@ -221,6 +253,8 @@ async function press(ref) {
   try {
     receipt = await page.click(ref, { timeout: 5000 });
   } catch (error) {
+    // It closed under the click, which was therefore made.
+    if (await fallBack()) return;
     if (!/intercept|not visible|not stable|not enabled|timed out|outside|obscur/i.test(error.message)) throw error;
     try {
       receipt = await page.click(ref, { force: true, timeout: 5000 });
@@ -229,8 +263,9 @@ async function press(ref) {
     }
   }
   await sleep(700);
-  await dialogs(receipt, true);
+  await dialogs(receipt, true).catch(unlessGone);
   await follow(before);
+  await fallBack();
 }
 
 // The words of the page and of its frames of the same origin, and what the snapshot leaves out of
@@ -245,6 +280,8 @@ const read = () =>
     walk(document);
     const tidy = (text) => (text ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
     const fields = [];
+    let password = false;
+    let file = false;
     for (const doc of docs) {
       for (const e of doc.querySelectorAll("input,select,textarea")) {
         if (["hidden", "submit", "button", "image", "reset"].includes(e.type)) continue;
@@ -252,6 +289,8 @@ const read = () =>
         // hidden itself behind its label.
         const seen = (x) => x?.getClientRects().length > 0;
         if (e.type !== "file" && !seen(e) && !seen(e.labels?.[0])) continue;
+        password ||= e.type === "password";
+        file ||= e.type === "file";
         const said = [];
         if (e.required || e.getAttribute("aria-required") === "true") said.push("required");
         if (e.type === "checkbox" || e.type === "radio") said.push(e.checked ? "ticked" : "not ticked");
@@ -274,7 +313,7 @@ const read = () =>
     const main = [...document.querySelectorAll("main,[role=main],article")].map((e) => e.innerText).sort((a, b) => b.length - a.length)[0];
     const body = docs.map((doc) => doc.body?.innerText ?? "").join("\n");
     const inner = docs.slice(1).map((doc) => doc.body?.innerText ?? "").join("\n");
-    return { text: body.slice(0, 100000), main: ((main?.length > 300 ? main + "\n" + inner : body)).slice(0, 40000), fields: fields.slice(0, 80) };
+    return { text: body.slice(0, 100000), main: ((main?.length > 300 ? main + "\n" + inner : body)).slice(0, 40000), fields: fields.slice(0, 80), password, file };
   });
 
 async function picture(path) {
@@ -285,8 +324,18 @@ async function picture(path) {
   fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
 }
 
-// The page as it is now. The snapshot comes last: a raw command before it would spoil its refs.
+// The page as it is now, also when it closes while it is being read.
 async function result() {
+  try {
+    return await seen();
+  } catch (error) {
+    if (!(await fallBack())) throw error;
+    return seen();
+  }
+}
+
+// The snapshot comes last: a raw command before it would spoil its refs.
+async function seen() {
   await settle();
   const data = await read().catch(() => ({ text: "", main: "", fields: [] }));
   let pictured = false;
@@ -299,7 +348,7 @@ async function result() {
     }
   }
   const snapshot = await full();
-  return { ok: true, page: page.label, url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
+  return { ok: true, page: page.label, opener, url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
 }
 
 async function open() {
@@ -320,8 +369,13 @@ async function round() {
     return { ok: true };
   }
   const open_ = await labels();
-  const label = open_.includes(CFG.page) ? CFG.page : open_.at(-1);
+  const label = [CFG.page, CFG.opener].find((l) => open_.includes(l)) ?? open_.at(-1);
   page = label ? task.page(label) : await task.newPage();
+  opener = label === CFG.opener ? null : CFG.opener;
+  // What was asked for was meant for a page that is no more.
+  const closed = Boolean(CFG.page) && open_.length > 0 && !open_.includes(CFG.page);
+  const refused = closed && ["press", "do", "type_login"].includes(CFG.cmd);
+  if (closed) notes.push("The page it was on has closed. This is another one: use its refs.");
 
   // Before any navigation or click: these last for this round only.
   for (const name of ["geolocation", "notifications", "camera", "microphone"]) {
@@ -349,15 +403,23 @@ async function round() {
     }
     return result();
   }
-  if (CFG.restart || (CFG.link && /^(about:blank|chrome:\/\/new)/.test(await page.url()))) await open();
+  // A sign-in window that is still blank is left to the site: only the job's own page is sent to it.
+  if (CFG.restart || (CFG.link && !opener && /^(about:blank|chrome:\/\/new)/.test(await page.url()))) await open();
+  if (refused) return { ...(await result()), refused: "Nothing was done: the page it was meant for has closed." };
 
   if (CFG.cmd === "do") {
     for (const [i, action] of CFG.actions.entries()) {
+      const was = page.label;
+      let failed = false;
       try {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: ${await act(action)}`);
-        await full();
+        if (!(await fallBack())) await full();
       } catch (error) {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: failed: ${first(error)}`);
+        failed = true;
+      }
+      // The refs of the rest are those of the page before.
+      if (failed || page.label !== was) {
         const left = CFG.actions.length - i - 1;
         if (left) notes.push(`The ${left} after it were not done.`);
         break;

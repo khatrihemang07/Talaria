@@ -118,6 +118,40 @@ pub(crate) fn apply_label(name: &str) -> bool {
     .contains(&label(name).as_str())
 }
 
+/// A button that signs in with Google. "Apply with Google" is another thing.
+pub(crate) fn google_label(name: &str) -> bool {
+    let name = label(name);
+    [
+        "sign in with google",
+        "sign up with google",
+        "log in with google",
+        "login with google",
+        "continue with google",
+    ]
+    .iter()
+    .any(|start| name.starts_with(start))
+}
+
+/// Whether what is answered on a page only signs in, so that it is no answer of an application.
+/// It asks for a password or offers Google, and is plainly no form: a file to give, more than
+/// four boxes, or a button that applies or sends the application. A bare Submit may sign in, but
+/// only where there is a password. When in doubt the answers count, since a last click too many
+/// is better than one missed.
+pub(crate) fn only_signs_in(
+    password: bool,
+    google: bool,
+    file: bool,
+    fields: usize,
+    buttons: &[String],
+) -> bool {
+    (password || google)
+        && !file
+        && fields <= 4
+        && !buttons
+            .iter()
+            .any(|b| apply_label(b) || submit_label(b) && (!password || label(b) != "submit"))
+}
+
 /// Buttons that end a form that has been filled.
 fn finishing_label(name: &str) -> bool {
     [
@@ -329,6 +363,22 @@ fn holds(page: &str, phrases: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_only_signs_in_when_nothing_on_it_applies() {
+        let signs_in = |password, google, buttons: &[&str]| {
+            let buttons: Vec<String> = buttons.iter().map(|b| (*b).into()).collect();
+            only_signs_in(password, google, false, 3, &buttons)
+        };
+        assert!(signs_in(true, false, &["Sign in"]));
+        assert!(signs_in(true, false, &["Submit"]));
+        assert!(signs_in(false, true, &["Next", "Continue with Google"]));
+        for buttons in [["Apply"], ["Submit application"], ["Send"]] {
+            assert!(!signs_in(true, true, &buttons), "{buttons:?}");
+        }
+        assert!(!signs_in(false, true, &["Submit"]));
+        assert!(!signs_in(false, false, &["Next"]));
+    }
 
     #[test]
     fn a_last_click_is_refused_for_each_reason() {

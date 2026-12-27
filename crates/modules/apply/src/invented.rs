@@ -13,7 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use rusqlite::Connection;
 use talaria_core::AppError;
 
-use crate::codes::{self, Inbox, Mails, Outcome, Patience};
+use crate::codes::{self, Mails, Outcome, Patience};
 use crate::logins::{Saved, Signup, write_private};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
@@ -207,13 +207,26 @@ impl Reach for Invented {
                 every: self.step / 2,
                 ..Patience::default()
             };
-            let site = codes::host(&brief.link).unwrap_or_default();
-            let found = Inbox::default().wait(self.mails.as_ref(), site, asked, patience, halt);
+            let mails = self.mails.as_ref();
+            let found = match codes::recent(mails, asked, patience, halt) {
+                Outcome::Given(list) => {
+                    // The site's own among them, as a session picks it.
+                    let site = codes::host(&brief.link).and_then(talaria_core::registered_domain);
+                    let theirs = list
+                        .iter()
+                        .find(|mail| site.as_ref().is_some_and(|s| mail.sender.contains(s)));
+                    theirs.map_or(Outcome::Nothing, |mail| {
+                        codes::read(mails, asked, &mail.id, patience, halt)
+                    })
+                }
+                Outcome::Missing(line) => Outcome::Missing(line),
+                Outcome::Nothing => Outcome::Nothing,
+            };
             if halt.halted() {
                 return Ok(());
             }
             match found {
-                Outcome::Found(_) => {
+                Outcome::Given(_) => {
                     desk.step("Got a code from Mail.", false);
                     desk.click(page, "Verify", false)?;
                 }
@@ -457,6 +470,7 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             picture: true,
             fields: 0,
             buttons: Vec::new(),
+            sign_in: false,
         }))?;
     }
     for (question, value, basis, reason) in [

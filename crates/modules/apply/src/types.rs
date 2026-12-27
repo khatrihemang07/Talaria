@@ -81,7 +81,7 @@ pub(crate) enum ApplyStop {
     Questions,
     /// Filled, and the user wanted to see it before it is sent.
     Review,
-    /// A captcha.
+    /// A captcha, or another check that it is the user, such as Google asking for a phone.
     Captcha,
     /// A code or link sent by mail.
     Code,
