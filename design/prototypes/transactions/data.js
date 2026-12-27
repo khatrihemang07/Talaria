@@ -33,7 +33,7 @@ function makeData(){
   var mid = [['neha','Neha Chitale'],['imran','Imran Qasmi'],['sandeep','Sandeep Harolikar'],['divya','Divya Pisharody'],['arjun','Arjun Mhatre']];
   big.forEach(function(p){ payee(p[0], p[1], 'person', 'Friends and others', false, p[4]); });
   mid.forEach(function(p){ payee(p[0], p[1], 'person', 'Friends and others', false); });
-  var first = ['Ravi','Selvi','Manju','Babu','Farida','Gopi','Latha','Suresh','Anwar','Rekha','Murali','Shanta','Iqbal','Devi','Nagesh','Pushpa','Salim','Kiran'];
+  var first = ['Ravi','Selvi','Manju','Babu','Farida','Gopi','Latha','Suresh','Anwar','Rekha','Murali','Shobha','Iqbal','Devi','Nagesh','Pushpa','Salim','Kiran'];
   var last = ['Autorickshaw','Vegetables','Flowers','Tender Coconut','Ironing','Tea Stall','K','M','R','S'];
   var tiny = [];
   for(var i = 0; i < 90; i++){
