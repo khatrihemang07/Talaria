@@ -13,7 +13,7 @@ mod fit;
 mod page;
 mod world;
 
-pub(crate) use fit::{SHORT_ROW, placed};
+pub(crate) use fit::{FULL_ROW, placed};
 pub use fit::{Fitted, fit, fit_in_look};
 pub use page::{Drawn, draw};
 
@@ -57,6 +57,8 @@ pub struct Block {
     pub stays: bool,
     /// It is a project: two of them are on the page before anything else competes for it.
     pub project: bool,
+    /// Its section may be the main one, where every entry keeps a line: paid work and research.
+    pub leads: bool,
     /// Its lines.
     pub lines: Vec<Line>,
 }

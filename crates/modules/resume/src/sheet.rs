@@ -10,7 +10,7 @@ use crate::check;
 use crate::draft;
 use crate::model::{Content, HEADLINE, Page, SUMMARY};
 use crate::paper::{
-    Block, Choice, Contact, Head, PaperError, SHORT_ROW, Section, Sheet, fit, placed,
+    Block, Choice, Contact, FULL_ROW, Head, PaperError, Section, Sheet, fit, placed,
 };
 use crate::run::Run;
 use crate::store::private;
@@ -65,6 +65,9 @@ fn parts(content: &Content) -> (Sheet, Vec<Choice>) {
                 stays: group.stays,
                 // By the section, as pages stored before say it no other way.
                 project: part.title == draft::heading(ResumeEntryKind::Project),
+                leads: [ResumeEntryKind::Job, ResumeEntryKind::Research]
+                    .iter()
+                    .any(|&k| part.title == draft::heading(k)),
                 lines: Vec::new(),
             });
             // Every job has a line.
@@ -101,16 +104,26 @@ pub(crate) fn settle(content: &mut Content) -> Result<bool, AppError> {
     Ok(fitted.drawn.pages() <= 1)
 }
 
-/// The shown bullets that fill too little of their last row: the line, how many rows it takes and
-/// the share of the last one it uses.
-pub(crate) fn loose(content: &Content) -> Result<Vec<(String, usize, f64)>, AppError> {
+/// A bullet on the page that fills too little of its last row.
+pub(crate) struct Loose {
+    pub id: String,
+    pub rows: usize,
+    /// The share of its last row that it uses.
+    pub last_row: f64,
+}
+
+pub(crate) fn loose(content: &Content) -> Result<Vec<Loose>, AppError> {
     let drawn = draw(&sheet(content)?).map_err(unfit)?;
     let bullet = |id: &str| content.lines.iter().any(|l| l.bullet && l.id == id);
     Ok(drawn
         .lines()
         .iter()
-        .filter(|p| p.last_row < SHORT_ROW && bullet(&p.id))
-        .map(|p| (p.id.clone(), p.rows, p.last_row))
+        .filter(|p| p.last_row < FULL_ROW && bullet(&p.id))
+        .map(|p| Loose {
+            id: p.id.clone(),
+            rows: p.rows,
+            last_row: p.last_row,
+        })
         .collect())
 }
 
@@ -243,7 +256,7 @@ pub(crate) fn sheet(content: &Content) -> Result<Sheet, AppError> {
     let on = content.shown.iter().filter_map(|(id, wording)| {
         let at = choices.iter().position(|c| &c.id == id)?;
         let held = choices[at].wordings.len();
-        (held > 0).then(|| (at, if *wording < held { *wording } else { 0 }))
+        (held > 0).then_some((at, if *wording < held { *wording } else { 0 }))
     });
     Ok(placed(&sheet, &choices, on))
 }

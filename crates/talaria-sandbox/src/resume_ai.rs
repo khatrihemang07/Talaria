@@ -161,12 +161,12 @@ fn wants(request: &AiRequest) -> Value {
     let mut wants: Vec<Value> = KNOWN
         .into_iter()
         .filter(|k| mentions(from, k))
-        .map(|k| json!({"text": k, "must": true, "word": k, "named": true, "words": [k]}))
+        .map(|k| json!({"text": k, "must": true, "word": k, "named": true, "terms": [k]}))
         .collect();
     if from.to_lowercase().contains("test") {
         wants.push(
             json!({"text": "Automated tests", "must": true, "word": "tests",
-            "named": false, "words": ["tests", "testing"]}),
+            "named": false, "terms": ["tests", "testing"]}),
         );
     }
     let company = posting

@@ -281,17 +281,16 @@ fn estimated(kind: &str, estimate: &str) -> World {
         .as_str()
         .unwrap()
         .to_string();
-    let mut story = highlight(&entry, "Typing", "Automated invoice entry", &[], "");
-    story["estimate"] =
-        json!({"text": estimate, "working": "200 invoices a day, 3 minutes each"});
+    let mut story = highlight(&entry, "Labels", "Automated the seed labels", &[], "");
+    story["estimate"] = json!({"text": estimate, "working": "200 packets a day, 3 minutes each"});
     let mut answer = nothing();
     answer["highlights"] = json!([story]);
     world.ai.answer("tell", answer);
-    world.tell("I automated invoice entry: 200 invoices a day, 3 minutes each.");
+    world.tell("I automated the seed labels: 200 packets a day, 3 minutes each.");
     let h = world
         .highlights(&entry)
         .into_iter()
-        .find(|h| h["title"] == "Typing")
+        .find(|h| h["title"] == "Labels")
         .unwrap();
     world.act("estimate_accept", json!({"id": h["id"], "text": estimate}));
     world
@@ -308,7 +307,10 @@ fn an_accepted_number_missing_from_the_page_has_it_written_again() {
     let missed = marked(&writes[1], "a_recruiter_missed").unwrap();
     assert!(missed.contains(HOURS), "{missed}");
     // Still not there, the page says so.
-    assert!(page["remarks"][0].as_str().unwrap().contains(HOURS), "{page}");
+    assert!(
+        page["remarks"][0].as_str().unwrap().contains(HOURS),
+        "{page}"
+    );
 }
 
 #[test]
@@ -319,8 +321,8 @@ fn the_writing_that_has_the_accepted_number_wins() {
         let mut value = draft(request);
         if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
             for line in value["lines"].as_array_mut().unwrap() {
-                if line["long"] == "Automated invoice entry" {
-                    let text = "Automated invoice entry, saving about 10 hours a day";
+                if line["long"] == "Automated the seed labels" {
+                    let text = "Automated the seed labels, saving about 10 hours a day";
                     (line["long"], line["short"]) = (json!(text), json!(text));
                 }
             }
@@ -333,7 +335,10 @@ fn the_writing_that_has_the_accepted_number_wins() {
         json!({"remarks": ["a", "b", "c"], "unsupported": [], "repeats": [], "rewrite": false}),
     );
     let (_, page) = world.general();
-    assert!(lines(&page).join("\n").contains("about 10 hours a day"), "{page}");
+    assert!(
+        lines(&page).join("\n").contains("about 10 hours a day"),
+        "{page}"
+    );
     assert_eq!(page["remarks"], json!(["a", "b", "c"]));
 }
 
@@ -348,11 +353,11 @@ fn only_a_jobs_number_must_stand_on_the_page() {
 }
 
 /// A must that is no named thing, with the posting's terms for it.
-fn worded(world: &World, words: &[&str]) {
+fn worded(world: &World, terms: &[&str]) {
     world.ai.answer(
         "wants",
-        json!({"company": "Maplewood", "title": "Analyst", "wants": [{"text": "Modelling of demand",
-            "must": true, "word": words[0], "named": false, "words": words}]}),
+        json!({"company": "Maplewood", "title": "Grower", "wants": [{"text": "Care of fruit trees",
+            "must": true, "word": terms[0], "named": false, "terms": terms}]}),
     );
 }
 
@@ -366,45 +371,87 @@ fn a_want_claimed_without_its_words_is_a_gap_with_a_question() {
     let world = World::filled();
     worded(
         &world,
-        &["regression", "forecasting", "a word far too long to be kept as a term", "fourth"],
+        &[
+            "B.Tech",
+            "3 years",
+            "pruning",
+            "grafting",
+            "a term far too long to be kept as it was written",
+            "fourth",
+        ],
     );
     written(&world, claims);
-    let (_, page) = world.tailor("We want regression.");
+    world.ai.answer(
+        "judge",
+        json!({"remarks": ["a", "b", "c", "d"], "unsupported": [], "repeats": [],
+            "rewrite": false}),
+    );
+    let (_, page) = world.tailor("We want pruning.");
     let writes = world.ai.requests("write");
     assert_eq!(writes.len(), 2);
-    let terms = read(&writes[0], "wants")[0]["words"].clone();
+    let long: String = "a term far too long to be kept as it was written"
+        .chars()
+        .take(40)
+        .collect();
     assert_eq!(
-        terms,
-        json!(["regression", "forecasting", "a word far too long to be kept as a term"
-            .chars()
-            .take(40)
-            .collect::<String>()])
+        read(&writes[0], "wants")[0]["terms"],
+        json!(["pruning", "grafting", long])
     );
-    let missed = marked(&writes[1], "a_recruiter_missed").unwrap();
-    assert!(missed.contains("regression"), "{missed}");
+    // The writer is told all of it; the page keeps three remarks, and the gap asks for the term.
+    let missed = read(&writes[1], "a_recruiter_missed");
+    assert_eq!(missed.as_array().unwrap().len(), 5, "{missed}");
+    assert!(missed[0].as_str().unwrap().contains("pruning"), "{missed}");
     assert_eq!(page["wants"][0]["met"], "gap");
-    assert!(page["remarks"][0].as_str().unwrap().contains("regression"));
+    assert_eq!(page["remarks"], json!(["a", "b", "c"]));
     let adding = world.overview()["adding"].clone();
     assert_eq!(adding.as_array().unwrap().len(), 1, "{adding}");
-    assert_eq!(adding[0]["name"], "regression");
-    assert!(adding[0]["question"].as_str().unwrap().contains("regression"));
+    assert_eq!(adding[0]["name"], "pruning");
+    assert!(adding[0]["question"].as_str().unwrap().contains("pruning"));
+}
+
+#[test]
+fn a_term_in_the_head_of_an_entry_is_on_the_page() {
+    let world = World::filled();
+    // The name of the job, and the dates beside it.
+    for term in ["Maplewood", "Jun 2025"] {
+        worded(&world, &[term]);
+        written(&world, claims);
+        let (_, page) = world.tailor(term);
+        assert_eq!(page["wants"][0]["met"], "shown", "{term}: {page}");
+    }
+    assert_eq!(world.overview()["adding"], json!([]));
+}
+
+#[test]
+fn every_number_of_an_accepted_estimate_must_be_said() {
+    let world = estimated("job", "about 10 hours a day saved for 4 people");
+    written(&world, |value| {
+        for line in value["lines"].as_array_mut().unwrap() {
+            if line["long"] == "Automated the seed labels" {
+                let text = "Automated the seed labels, saving about 10 hours a day";
+                (line["long"], line["short"]) = (json!(text), json!(text));
+            }
+        }
+    });
+    world.general();
+    assert_eq!(world.ai.requests("write").len(), 2);
 }
 
 #[test]
 fn a_want_is_shown_once_one_of_its_words_is_on_the_page() {
     let world = World::filled();
-    worded(&world, &["regression", "forecast"]);
+    worded(&world, &["grafting", "pruning"]);
     let tries = std::sync::atomic::AtomicU32::new(0);
     world.ai.on("write", move |request| {
         let mut value = draft(request);
         claims(&mut value);
         if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-            let text = "Rewrote the invoice import in Go that feeds the forecasts";
+            let text = "Rewrote the invoice import in Go that plans the pruning";
             (value["lines"][0]["long"], value["lines"][0]["short"]) = (json!(text), json!(text));
         }
         Ok(value)
     });
-    let (_, page) = world.tailor("We want regression.");
+    let (_, page) = world.tailor("We want pruning.");
     assert_eq!(page["wants"][0]["met"], "shown", "{page}");
     assert_eq!(page["remarks"], json!([]));
     assert_eq!(world.overview()["adding"], json!([]));
@@ -413,26 +460,26 @@ fn a_want_is_shown_once_one_of_its_words_is_on_the_page() {
 #[test]
 fn a_gap_is_asked_once_and_never_for_a_skill_years_or_a_general_resume() {
     let world = World::filled();
-    worded(&world, &["regression"]);
+    worded(&world, &["pruning"]);
     written(&world, |value| {
         claims(value);
-        value["gaps"] = json!([{"name": "Regression models", "question": "Built one?"}]);
+        value["gaps"] = json!([{"name": "Winter pruning", "question": "Done any?"}]);
     });
     world.tailor("One posting.");
     let adding = world.overview()["adding"].clone();
     assert_eq!(adding.as_array().unwrap().len(), 1, "{adding}");
-    assert_eq!(adding[0]["name"], "Regression models");
+    assert_eq!(adding[0]["name"], "Winter pruning");
 
-    for words in [["Postgres"], ["3 years of experience"]] {
+    for terms in [["Postgres"], ["3 years of experience"], ["Master's degree"]] {
         let world = World::filled();
-        worded(&world, &words);
+        worded(&world, &terms);
         written(&world, claims);
         world.tailor("Another.");
-        assert_eq!(world.overview()["adding"], json!([]), "{words:?}");
+        assert_eq!(world.overview()["adding"], json!([]), "{terms:?}");
     }
 
     let world = World::filled();
-    worded(&world, &["regression"]);
+    worded(&world, &["pruning"]);
     written(&world, claims);
     let (_, page) = world.general();
     assert_eq!(page["wants"][0]["met"], "gap");

@@ -29,8 +29,8 @@ hard as the truth allows: every claim must stand in the highlight it is written 
 Use the details that make it real: the scale, the hours, who relied on it, what was hard. A plain \
 \"Built X with Y\" is weak when the highlight tells more.
 - Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs.
-- Use the posting's own words where they are true of the highlight. A want's words are the terms \
-a recruiter searches for: write them exactly, where true. A want that has words is shown only when \
+- Use the posting's own words where they are true of the highlight. A want's terms are what a \
+recruiter searches for: write them exactly, where true. A want that has terms is shown only when \
 one of them stands on the page.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
 on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
@@ -661,7 +661,8 @@ pub(crate) fn every_job(content: &mut Content, material: &Material) {
     }
 }
 
-/// What to say of each job highlight on the page whose accepted number is on none of its lines.
+/// What to say of each job highlight on the page whose lines lack a number of its accepted
+/// estimate.
 pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<String> {
     let job = |entry: &str| {
         let found = material.entries.iter().find(|e| e.id == entry);
@@ -685,7 +686,7 @@ pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<St
             let said = number::numbers(&shown.join("\n"));
             let left_out = !shown.is_empty()
                 && !accepted.is_empty()
-                && !accepted.iter().any(|n| number::said(*n, &said));
+                && !accepted.iter().all(|n| number::said(*n, &said));
             left_out.then(|| {
                 let text = estimate.text.trim().trim_end_matches('.');
                 format!("Say the number you accepted for {}: {text}.", h.title)
@@ -694,9 +695,10 @@ pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<St
         .collect()
 }
 
-/// Words that say nothing but how many years: a gap of those alone is one no telling can fill.
-fn only_years(gap: &str) -> bool {
-    const AROUND: [&str; 18] = [
+/// Words that say nothing but how many years, or which degree: a gap of those alone is one no
+/// telling can fill.
+pub(crate) fn only_years_or_degree(gap: &str) -> bool {
+    const AROUND: [&str; 19] = [
         "a",
         "and",
         "at",
@@ -711,6 +713,7 @@ fn only_years(gap: &str) -> bool {
         "on",
         "professional",
         "relevant",
+        "s",
         "software",
         "total",
         "work",
@@ -718,15 +721,31 @@ fn only_years(gap: &str) -> bool {
     ];
     let words: Vec<String> = gap
         .to_lowercase()
+        // B.Tech and Ph.D. are one word each.
+        .replace('.', "")
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty() && !w.chars().all(|c| c.is_ascii_digit()))
         .map(Into::into)
         .collect();
     let years = |w: &str| matches!(w, "year" | "years" | "yr" | "yrs" | "yoe");
-    words.iter().any(|w| years(w))
+    let degree = |w: &str| {
+        matches!(
+            w,
+            "bachelor"
+                | "bachelors"
+                | "master"
+                | "masters"
+                | "degree"
+                | "btech"
+                | "mtech"
+                | "phd"
+                | "diploma"
+        )
+    };
+    words.iter().any(|w| years(w) || degree(w))
         && words
             .iter()
-            .all(|w| years(w) || AROUND.contains(&w.as_str()))
+            .all(|w| years(w) || degree(w) || AROUND.contains(&w.as_str()))
 }
 
 /// The sections in their order, with the lines and rows in them.
@@ -884,14 +903,18 @@ const MOST_GAPS: usize = 10;
 
 /// Whether telling could fill a gap of this name.
 fn fillable(material: &Material, name: &str) -> bool {
-    !name.is_empty() && material.has_skill(name).is_none() && !only_years(name)
+    !name.is_empty() && material.has_skill(name).is_none() && !only_years_or_degree(name)
 }
 
 /// Once the lines are chosen, what is said of each want and stretched skill is held to the page.
-/// A must whose words are nowhere on it becomes a gap with a question. Says what to tell the
+/// A must whose terms are nowhere on it becomes a gap with a question. Says what to tell the
 /// writer of those it claimed to have shown.
-pub(crate) fn match_page(content: &mut Content, material: &Material, wants: &[Want]) -> Vec<String> {
-    let page: String = content
+pub(crate) fn match_page(
+    content: &mut Content,
+    material: &Material,
+    wants: &[Want],
+) -> Vec<String> {
+    let mut page: String = content
         .shown
         .iter()
         .filter_map(|(id, _)| crate::sheet::wording(content, id))
@@ -905,6 +928,15 @@ pub(crate) fn match_page(content: &mut Content, material: &Material, wants: &[Wa
         .map(check::plain)
         .collect::<Vec<_>>()
         .join("\n");
+    // The names, roles and dates of the entries stand there too. A page that lists its lines is
+    // put together without fitting, so this does not fail.
+    if let Ok(sheet) = crate::sheet::sheet(content) {
+        let blocks = sheet.sections.iter().flat_map(|s| &s.blocks);
+        for head in blocks.filter_map(|b| b.head.as_ref()) {
+            // Writing to a String cannot fail.
+            let _ = write!(page, "\n{}\n{}\n{}", head.name, head.about, head.right);
+        }
+    }
     content.stretched.retain(|s| check::names(&page, &s.name));
     let shown = |id: &str| id == HEADLINE || content.shown.iter().any(|s| s.0 == id);
     let mut by = content.shown_by.iter();
@@ -912,9 +944,8 @@ pub(crate) fn match_page(content: &mut Content, material: &Material, wants: &[Wa
     for (want, met) in wants.iter().zip(&mut content.wants) {
         let by = by.next().and_then(Option::as_deref);
         if !want.named || want.word.is_empty() {
-            let said =
-                want.words.is_empty() || want.words.iter().any(|w| check::shows(&page, w));
-            if let Some(word) = want.words.first().filter(|_| !said && want.must) {
+            let said = want.terms.is_empty() || want.terms.iter().any(|t| check::shows(&page, t));
+            if let Some(word) = want.terms.first().filter(|_| !said && want.must) {
                 if met.met == ResumeMet::Shown {
                     unsaid.push(format!(
                         "Say \"{word}\" where it is true, for: {}.",
@@ -923,7 +954,7 @@ pub(crate) fn match_page(content: &mut Content, material: &Material, wants: &[Wa
                 }
                 let asked = content.gaps.iter().any(|g| {
                     check::norm(&g.name) == check::norm(&want.text)
-                        || want.words.iter().any(|w| check::shows(&g.name, w))
+                        || want.terms.iter().any(|t| check::shows(&g.name, t))
                 });
                 if !asked && content.gaps.len() < MOST_GAPS && fillable(material, word) {
                     content.gaps.push(Gap {
@@ -934,7 +965,7 @@ pub(crate) fn match_page(content: &mut Content, material: &Material, wants: &[Wa
                     });
                 }
             }
-            // What is claimed stands only with a line of the page named, and its words on it.
+            // What is claimed stands only with a line of the page named, and a term on the page.
             if !said || !by.is_some_and(shown) {
                 met.met = ResumeMet::Gap;
             }

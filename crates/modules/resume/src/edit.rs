@@ -526,7 +526,7 @@ fn write(run: &Run, id: &str) -> Result<Allowed, AppError> {
                 must: false,
                 word: word.clone(),
                 named: true,
-                words: Vec::new(),
+                terms: Vec::new(),
             })
             .collect(),
         stretched: stretched.into_iter().map(|s| s.name).collect(),

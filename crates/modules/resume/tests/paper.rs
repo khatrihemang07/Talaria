@@ -28,16 +28,19 @@ fn sheet() -> Sheet {
         head: None,
         stays: false,
         project: false,
+        leads: false,
         lines: vec![line(id, text, false)],
     };
     let entry = |name: &str| Block {
         head: Some(head(name)),
         stays: false,
         project: false,
+        leads: true,
         lines: vec![],
     };
     let project = |name: &str| Block {
         project: true,
+        leads: false,
         ..entry(name)
     };
     Sheet {
@@ -116,6 +119,7 @@ fn one_line(text: &str) -> Sheet {
                 head: None,
                 stays: false,
                 project: false,
+                leads: false,
                 lines: vec![line("x", text, true)],
             }],
         }],
@@ -484,6 +488,47 @@ fn projects_with_the_best_line_of_the_page_still_compete() {
         better_line_won |= has("kettle") && has("lantern1") && !has("harbour");
     }
     assert!(better_line_won);
+}
+
+#[test]
+fn positions_and_the_like_make_no_main_section() {
+    // As a section of positions would be: none of its entries is owed a line.
+    let mut sheet = sheet();
+    for block in &mut sheet.sections[1].blocks {
+        block.leads = false;
+    }
+    let choice = |id: &str, place, rank| Choice {
+        id: id.into(),
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    let all = [
+        choice("first", (1, 0), 0),
+        choice("second", (1, 1), 50),
+        choice("lantern", (2, 0), 1),
+        choice("lantern2", (2, 0), 3),
+    ];
+    let mut told = false;
+    for n in 10..30 {
+        let mut all = all.to_vec();
+        all.extend((0..n).map(|i| {
+            let mut pinned = choice("", (0, 0), 100 + i);
+            (pinned.id, pinned.pinned) = (format!("p{i}"), true);
+            pinned
+        }));
+        let fitted = fit(&sheet, &all).unwrap();
+        if fitted.drawn.pages() > 1 {
+            break;
+        }
+        let shown = ids(&fitted.drawn);
+        let has = |id: &str| shown.iter().any(|s| s == id);
+        assert!(!has("second") || has("lantern2"), "{n}: {shown:?}");
+        told |= has("lantern2") && !has("second");
+    }
+    assert!(told);
 }
 
 #[test]

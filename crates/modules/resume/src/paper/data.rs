@@ -129,8 +129,9 @@ fn breakable(runs: Vec<Run>, longest: usize) -> Vec<Run> {
         .collect()
 }
 
-fn runs(text: &str) -> Vec<Run> {
-    breakable(marked(&clean(text)), LONG_WORD)
+/// The text in runs; a word longer than `longest` gets places to break at.
+fn runs(text: &str, longest: usize) -> Vec<Run> {
+    breakable(marked(&clean(text)), longest)
 }
 
 /// The text as a reader sees it, without markers.
@@ -149,9 +150,9 @@ fn link(url: Option<&String>) -> Option<String> {
 fn row(head: &Head, label: String) -> Row {
     Row {
         label,
-        name: runs(&head.name),
-        about: runs(&head.about),
-        right: runs(&head.right),
+        name: runs(&head.name, LONG_WORD),
+        about: runs(&head.about, LONG_WORD),
+        right: runs(&head.right, LONG_WORD),
         url: link(head.url.as_ref()),
     }
 }
@@ -173,7 +174,7 @@ pub(super) fn page(
                 .any(|b| b.head.is_some() || !b.lines.is_empty())
         })
         .map(|(s, section)| Section {
-            title: runs(&section.title),
+            title: runs(&section.title, LONG_WORD),
             blocks: section
                 .blocks
                 .iter()
@@ -188,7 +189,7 @@ pub(super) fn page(
                             ids.push(l.id.clone());
                             Line {
                                 label: format!("L{}", ids.len() - 1),
-                                runs: runs(&l.text),
+                                runs: runs(&l.text, LONG_WORD),
                                 bullet: l.bullet,
                             }
                         })
@@ -200,13 +201,13 @@ pub(super) fn page(
     let page = Page {
         look,
         spread,
-        name: runs(&sheet.name),
-        headline: runs(&sheet.headline),
+        name: runs(&sheet.name, LONG_WORD),
+        headline: runs(&sheet.headline, LONG_WORD),
         contacts: sheet
             .contacts
             .iter()
             .map(|c| Contact {
-                runs: breakable(marked(&clean(&c.text)), LONG_CONTACT),
+                runs: runs(&c.text, LONG_CONTACT),
                 url: link(c.url.as_ref()),
             })
             .filter(|c| !c.runs.is_empty())

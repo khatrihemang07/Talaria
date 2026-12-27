@@ -527,7 +527,34 @@ fn a_line_that_fills_too_little_of_its_row_is_asked_for_once_more() {
     assert!(asked[0]["room"].as_u64().unwrap() > 20, "{asked}");
     assert!(asked[0]["highlight"]["did"].is_string(), "{asked}");
     // What is read over is what stands on the page.
-    assert!(marked(&world.ai.requests("judge")[0], "lines").unwrap().contains(FULL));
+    assert!(
+        marked(&world.ai.requests("judge")[0], "lines")
+            .unwrap()
+            .contains(FULL)
+    );
+}
+
+#[test]
+fn a_rewording_the_reading_does_not_bear_out_goes_and_the_line_stays() {
+    const FULL: &str =
+        "Rewrote the invoice import in Go and Postgres, cutting each run from 40 minutes to 6";
+    let world = World::filled();
+    filled_with(&world, &[FULL]);
+    world.ai.on("judge", |request| {
+        let all = read(request, "lines");
+        let filled = all.as_array().unwrap().iter().find(|l| l["text"] == FULL);
+        Ok(
+            json!({"remarks": [], "unsupported": filled.map(|l| l["id"].clone()).into_iter()
+            .collect::<Vec<_>>(), "repeats": [], "rewrite": false}),
+        )
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(!text.contains(FULL), "{text}");
+    assert!(
+        text.contains("Rewrote the invoice import in Go, cutting it from 40 minutes to 6"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -563,7 +590,10 @@ fn their_own_words_are_not_filled_and_a_failed_filling_leaves_the_page() {
     world.id_act("make_again", &id);
     assert!(lines(&world.made(&id)).contains(&"Built recipe search".to_string()));
     let asked = read(world.ai.requests("fill").last().unwrap(), "lines");
-    assert!(!asked.to_string().contains("Built recipe search"), "{asked}");
+    assert!(
+        !asked.to_string().contains("Built recipe search"),
+        "{asked}"
+    );
 }
 
 /// Rewrites what is stored of a page, as one made by other rules would read.

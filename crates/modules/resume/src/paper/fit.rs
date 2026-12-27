@@ -4,8 +4,8 @@
 //!
 //! 1. Pinned lines are always in.
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
-//!    head) that is no project, usually the experience. Each of its entries with choices keeps
-//!    its best line.
+//!    head) whose section may lead, such as the experience. Each of its entries with choices
+//!    keeps its best line. Where no such entry has a choice, there is no main section.
 //! 3. The two projects with the best ranked lines then get their best one, while there is room.
 //! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
@@ -27,7 +27,7 @@ use super::page::{Drawn, draw_with};
 use super::{Choice, Line, PaperError, Placed, Sheet, world};
 
 /// The share of the width a bullet's last row should use at least.
-pub(crate) const SHORT_ROW: f64 = 0.75;
+pub(crate) const FULL_ROW: f64 = 0.75;
 /// Under this share, the last row of a wording of several rows is nearly empty.
 const WIDOW: f64 = 0.3;
 /// Normal spacing, the closest one, and the wider ones tried in turn.
@@ -310,7 +310,7 @@ impl Fitter<'_> {
                 let widow = p.rows > 1 && p.last_row < WIDOW;
                 if widow {
                     widows.push((p.last_row, size));
-                } else if !choice.bullet || p.last_row >= SHORT_ROW {
+                } else if !choice.bullet || p.last_row >= FULL_ROW {
                     good.push(size);
                 } else {
                     poor.push((p.last_row, size));
@@ -344,11 +344,15 @@ impl Fitter<'_> {
             self.sheet.sections[s].blocks[b].head.is_some()
         };
         let project = |(s, b): (usize, usize)| self.sheet.sections[s].blocks[b].project;
-        // Projects never make the main section: that would hold every one of them on the page.
+        // Only paid work and research can be main: a main section holds all its entries on the page.
+        let leads = |i: usize| {
+            let (s, b) = self.choices[i].place;
+            self.sheet.sections[s].blocks[b].leads
+        };
         let main = self
             .by_rank
             .iter()
-            .find(|&&i| headed(i) && !project(self.choices[i].place))
+            .find(|&&i| headed(i) && leads(i))
             .map(|&i| self.choices[i].place.0);
         let mut served: HashSet<(usize, usize)> = self
             .choices
@@ -362,9 +366,8 @@ impl Fitter<'_> {
         for &i in &self.by_rank {
             let choice = &self.choices[i];
             let place = choice.place;
-            if choice.pinned {
-                must.push(i);
-            } else if headed(i) && Some(place.0) == main && served.insert(place) {
+            // Pinned, or the best line of an entry of the main section.
+            if choice.pinned || headed(i) && Some(place.0) == main && served.insert(place) {
                 must.push(i);
             } else if projects < PROJECTS && project(place) && served.insert(place) {
                 projects += 1;

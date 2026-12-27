@@ -1,6 +1,8 @@
 //! After the first fit: the bullets that leave much of their last row empty are asked for once
 //! more, all together, each with what its highlight tells.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 use talaria_core::AppError;
@@ -63,7 +65,7 @@ pub(crate) fn to_ask(
     let characters = |share: f64| (share * ROW).round() as u32;
     Ok(sheet::loose(content)?
         .into_iter()
-        .filter_map(|(id, rows, last_row)| {
+        .filter_map(|sheet::Loose { id, rows, last_row }| {
             let written = content.lines.iter().find(|l| l.id == id)?;
             let highlight = written.highlight.as_ref()?;
             let h = material.highlights.iter().find(|h| &h.id == highlight)?;
@@ -79,6 +81,9 @@ pub(crate) fn to_ask(
         .collect())
 }
 
+/// The wordings added, by the line's id.
+pub(crate) type Added = HashMap<String, Vec<String>>;
+
 /// Adds the rewordings that hold as further wordings of their lines, and fits the page again.
 /// An answer that cannot be had leaves the page as it was.
 pub(crate) fn lines(
@@ -88,14 +93,15 @@ pub(crate) fn lines(
     wants: &[Want],
     content: &mut Content,
     asked: Vec<(String, Value)>,
-) {
+) -> Added {
+    let mut added = Added::new();
     let (ids, asked): (Vec<String>, Vec<Value>) = asked.into_iter().unzip();
     let mut prompt = String::new();
     data(&mut prompt, "lines", &asked);
     let mut request = ask::request("fill", INSTRUCTIONS, prompt, schema());
     request.time_limit = ask::PAGE;
     let Ok((answer, _)) = run.ask::<Answer>(page, request) else {
-        return;
+        return added;
     };
     let stretched: Vec<String> = content.stretched.iter().map(|s| s.name.clone()).collect();
     let mut next = content.clone();
@@ -121,6 +127,10 @@ pub(crate) fn lines(
                 .into_iter()
                 .all(|n| number::said(n, &numbers));
             if kept && !line.wordings.contains(&wording) {
+                added
+                    .entry(line.id.clone())
+                    .or_default()
+                    .push(wording.clone());
                 line.wordings.push(wording);
             }
         }
@@ -128,5 +138,8 @@ pub(crate) fn lines(
     }
     if sheet::one_page(&mut next).is_ok() {
         *content = next;
+        added
+    } else {
+        Added::new()
     }
 }

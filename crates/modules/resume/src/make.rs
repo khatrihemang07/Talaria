@@ -2,6 +2,7 @@
 //! dropped if the page was removed or asked for again meanwhile.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,7 +29,7 @@ write I. Quote a few words of a line, never its id. Nothing about years, degrees
 A listed skill needs no line behind it: never remark on that.
 - unsupported: the ids of lines that say something happened which their highlight, or for the \
 summary the record, does not say. Strong wording of a true thing is not a fault, and nor is \
-calling a thing by its ordinary kind, such as SARIMAX a regression model.
+calling a thing by its ordinary kind, such as calling a random forest a classifier.
 - repeats: the ids of lines that tell what a stronger line of the page already tells.
 - rewrite: true only when the faults matter enough to write the page again.";
 
@@ -153,10 +154,22 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
         Ok(Some(content)) => Ok(content),
         Err(e) => Err(e),
     };
+    deliver(run, id, attempt, &made, undo, &said);
+}
+
+/// Keeps what a try came to and says so in Activity, unless the try is not wanted any more.
+pub(crate) fn deliver(
+    run: &Run,
+    id: &str,
+    attempt: u32,
+    made: &Result<Content, AppError>,
+    undo: Option<&str>,
+    said: &str,
+) {
     let Ok(Some(mut page)) = current(run, id, attempt) else {
         return;
     };
-    let pdf = outcome(run, &mut page, &made);
+    let pdf = outcome(run, &mut page, made);
     page.undo = None;
     let stored = run.db(|db| {
         // Asked again, or removed, while it was drawn.
@@ -189,7 +202,7 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
         // It is drawn again when read, if it could not be written.
         let _ = sheet::write(run, id, &pdf);
     }
-    finish(run, &page, undo, &said, made);
+    finish(run, &page, undo, said, made);
 }
 
 /// Says in Activity how it went: on the entry of the act that asked, or as a new one for a page
@@ -230,7 +243,13 @@ struct Tried {
     /// What code asks for and the page does not have.
     missing: usize,
     rewrite: bool,
+    /// All there is to say to a second writing, which is more than the page keeps.
+    told: Vec<String>,
 }
+
+/// The most remarks a page keeps, and the most a second writing is told.
+const KEPT: usize = 3;
+const TOLD: usize = 10;
 
 impl Tried {
     /// Better is fewer false lines, then less missing, then one a recruiter would leave as it is,
@@ -254,6 +273,7 @@ impl Tried {
 
 /// `None` when the try is no longer wanted.
 fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppError> {
+    let started = Instant::now();
     let Some(page) = current(run, id, attempt)? else {
         return Ok(None);
     };
@@ -313,12 +333,17 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
         return Ok(None);
     };
     let mut best = first;
-    if best.rewrite {
+    // Late in a tailoring's time, 150 seconds of it, a second writing would not be done.
+    if best.rewrite && started.elapsed() < run.setup.tailor_time / 11 * 5 {
         if !note(run, id, attempt, "Writing it once more")? {
             return Ok(None);
         }
+        // Should the time run out meanwhile, this one goes.
+        run.hold(id, attempt, best.content.clone());
         // A second try that fails leaves the first.
-        if let Ok(Some(second)) = write(run, id, attempt, &wants, &best.content.remarks)
+        let second = write(run, id, attempt, &wants, &best.told);
+        run.held(id);
+        if let Ok(Some(second)) = second
             && second.score() < best.score()
         {
             best = second;
@@ -353,11 +378,12 @@ fn write(
     draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
     let loose = fill::to_ask(&material, &content)?;
+    let mut filled = fill::Added::new();
     if !loose.is_empty() {
         if !note(run, id, attempt, "Filling out lines")? {
             return Ok(None);
         }
-        fill::lines(run, id, &material, wants, &mut content, loose);
+        filled = fill::lines(run, id, &material, wants, &mut content, loose);
     }
     if !note(run, id, attempt, "Reading it over")? {
         return Ok(None);
@@ -377,12 +403,28 @@ fn write(
             content.lines.retain(|l| &l.id != id);
         }
     }
+    // Where only the filling out claims too much, that wording goes and the line stays.
+    let mut unsupported = verdict.unsupported.clone();
+    unsupported.retain(|id| {
+        let Some(added) = filled.get(id) else {
+            return true;
+        };
+        let said = sheet::wording(&content, id);
+        if !added.iter().any(|w| Some(w.as_str()) == said) {
+            return true;
+        }
+        for line in content.lines.iter_mut().filter(|l| &l.id == id) {
+            line.wordings.retain(|w| !added.contains(w));
+        }
+        false
+    });
     let before = content.lines.len();
     // Rows of skills hold only what code allowed.
     content.lines.retain(|l| {
         let judged = l.highlight.is_some() || l.id == SUMMARY;
-        !judged || !verdict.unsupported.contains(&l.id)
+        !judged || !unsupported.contains(&l.id)
     });
+    // Counted apart from the rewordings that only gave way.
     let unsupported = before - content.lines.len();
     let mut rewrite = verdict.rewrite;
     if verdict.unsupported.iter().any(|id| id == HEADLINE) {
@@ -394,29 +436,33 @@ fn write(
     draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
     let unsaid = draft::match_page(&mut content, &material, wants);
-    // What code finds missing is said first, so that it is never the remark that is dropped.
-    let mut remarks = draft::numbers_left_out(&content, &material);
-    remarks.extend(unsaid);
-    let missing = remarks.len();
-    rewrite |= missing > 0;
-    remarks.extend(verdict.remarks.iter().map(|r| r.trim().to_string()));
-    content.remarks = remarks
-        .iter()
-        .filter(|r| !r.is_empty())
-        .map(|r| r.chars().take(300).collect())
-        .take(missing.max(3))
-        .collect();
+    let numbers = draft::numbers_left_out(&content, &material);
+    let missing = numbers.len() + unsaid.len();
     // What code left out, or the reading did, is asked for again.
     let summary = content.lines.iter().any(|l| l.id == SUMMARY);
-    if !summary {
-        rewrite = true;
-        content.remarks.push(NO_SUMMARY.into());
-    }
+    rewrite |= missing > 0 || !summary;
+    let read: Vec<String> = (!summary)
+        .then(|| NO_SUMMARY.to_string())
+        .into_iter()
+        .chain(verdict.remarks.iter().map(|r| r.trim().to_string()))
+        .filter(|r| !r.is_empty())
+        .map(|r| r.chars().take(300).collect())
+        .collect();
+    // Numbers first, as the user can act on them. A missing term is not said to the user: the
+    // gap asks for it.
+    content.remarks = numbers.iter().chain(&read).take(KEPT).cloned().collect();
+    let told = numbers
+        .into_iter()
+        .chain(unsaid)
+        .chain(read)
+        .take(TOLD)
+        .collect();
     Ok(Some(Tried {
         content,
         unsupported,
         missing,
         rewrite,
+        told,
     }))
 }
 

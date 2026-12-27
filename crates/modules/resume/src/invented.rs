@@ -473,7 +473,7 @@ fn page(run: &Run, db: &Db, ids: &[String], sample: &Sample) -> Result<(), AppEr
             must: *must,
             word: (*text).into(),
             named: *named,
-            words: Vec::new(),
+            terms: Vec::new(),
         })
         .collect();
     let claims: Vec<Value> = sample
