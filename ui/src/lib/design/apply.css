@@ -1834,6 +1834,10 @@ body.is-phone .watching {
   align-items: stretch;
   grid-template-rows: auto minmax(8em, 1fr);
 }
+/* The larger the words, the smaller the picture, so that the newest step is in sight too. */
+body.is-phone .screen {
+  max-height: max(3.5em, 48vh - 10em);
+}
 body.is-phone .wright {
   min-height: 0;
 }

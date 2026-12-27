@@ -71,12 +71,28 @@
   let steps = $state<HTMLElement>();
   /** Until the user scrolls up to read something older. */
   let following = true;
+  /** The size of the list as it was last seen: turning the phone moves it, and not the user. */
+  let size = '';
+  function resized() {
+    const now = steps ? `${steps.clientWidth} ${steps.clientHeight}` : '';
+    if (now === size) return false;
+    size = now;
+    if (steps && following) steps.scrollTop = steps.scrollHeight;
+    return true;
+  }
   function scrolled() {
-    if (steps) following = steps.scrollHeight - steps.scrollTop - steps.clientHeight < 8;
+    if (!steps || resized()) return;
+    following = steps.scrollHeight - steps.scrollTop - steps.clientHeight < 8;
   }
   $effect(() => {
     void live?.doing.length;
     if (steps && following) steps.scrollTop = steps.scrollHeight;
+  });
+  $effect(() => {
+    if (!steps || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => void resized());
+    watch.observe(steps);
+    return () => watch.disconnect();
   });
 </script>
 
