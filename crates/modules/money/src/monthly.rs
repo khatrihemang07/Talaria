@@ -1,5 +1,5 @@
 //! What repeats: a payee paid in at least three months running, about once a month, on a
-//! similar day, up to the latest open month.
+//! similar day. Missed once it still shows; missed two open months running it has stopped.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -33,13 +33,17 @@ fn apart(a: u32, b: u32) -> i32 {
     d.min(30 - d).abs()
 }
 
-fn of(payments: &[&Item], until: i32) -> Option<Seen> {
+/// Open months a payment may be missing from before it is taken to have stopped.
+const STOPPED: usize = 2;
+
+fn of(payments: &[&Item], open: &[i32], latest: i32) -> Option<Seen> {
     let mut months: BTreeMap<i32, Vec<&Item>> = BTreeMap::new();
     for item in payments {
         months.entry(item.month).or_default().push(item);
     }
     let mut month = *months.keys().next_back()?;
-    if month < until {
+    let missed = open.iter().filter(|m| **m > month).count();
+    if missed >= STOPPED || (open.is_empty() && month < latest) {
         return None;
     }
     let mut run = Vec::new();
@@ -63,12 +67,8 @@ fn of(payments: &[&Item], until: i32) -> Option<Seen> {
 }
 
 pub(crate) fn find(book: &Book) -> HashMap<String, Seen> {
-    let until = book
-        .open_months()
-        .last()
-        .copied()
-        .or_else(|| book.months.keys().next_back().copied())
-        .unwrap_or_default();
+    let open = book.open_months();
+    let latest = book.months.keys().next_back().copied().unwrap_or_default();
     let mut by_payee: HashMap<&str, Vec<&Item>> = HashMap::new();
     for item in &book.items {
         if let (Way::Out, Some(payee)) = (item.line.way, &item.line.payee) {
@@ -77,6 +77,6 @@ pub(crate) fn find(book: &Book) -> HashMap<String, Seen> {
     }
     by_payee
         .into_iter()
-        .filter_map(|(payee, items)| Some((payee.to_string(), of(&items, until)?)))
+        .filter_map(|(payee, items)| Some((payee.to_string(), of(&items, &open, latest)?)))
         .collect()
 }

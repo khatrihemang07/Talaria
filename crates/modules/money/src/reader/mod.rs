@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 
-use crate::text::{clean, days};
+use crate::text::{clean, day_and_month, days};
 
 pub(crate) mod process;
 
@@ -35,7 +35,10 @@ pub trait Reader: Send + Sync {
 
 const MOST_STATEMENTS: usize = 100;
 const MOST_ROWS: usize = 30_000;
-const MOST_PAISE: i64 = 1_000_000_000_000_000;
+/// ₹10,000 crore: no household row or total is larger.
+const MOST_PAISE: i64 = 10_000_000_000_000;
+/// A card prints what was bought a while before its period, and after it.
+const AROUND: i64 = 45;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,8 +173,37 @@ pub(crate) struct Check {
 
 const WRONG: &str = "The reader answered something that could not be understood.";
 
-/// What the reader printed, checked and tidied.
-pub(crate) fn answer(bytes: &[u8]) -> Result<Answer, String> {
+/// Why a section's dates cannot be right, if they cannot: a row far outside the printed period,
+/// or, on a side with no period, before 2000 or in the future. One wrong date would otherwise
+/// stretch what the statement covers.
+fn dates(section: &Section, today: i64) -> Result<(), String> {
+    let earliest = days("2000-01-01").unwrap_or_default();
+    let start = section.period.start.as_deref().and_then(days);
+    let end = section.period.end.as_deref().and_then(days);
+    let wrong = |d: i64| d < earliest || d > today + AROUND;
+    if start.is_some_and(wrong) || end.is_some_and(wrong) {
+        return Err("The period it says it covers cannot be right.".into());
+    }
+    for row in &section.transactions {
+        let day = days(&row.date).ok_or(WRONG)?;
+        let outside =
+            start.is_some_and(|s| day < s - AROUND) || end.is_some_and(|e| day > e + AROUND);
+        let odd = (start.is_none() && day < earliest) || (end.is_none() && day > today + 1);
+        if outside || odd {
+            let year = row.date.get(..4).unwrap_or_default();
+            let dated = format!("It has a payment dated {} {year}", day_and_month(&row.date));
+            return Err(if outside {
+                format!("{dated}, far outside the period it covers.")
+            } else {
+                format!("{dated}, which cannot be right.")
+            });
+        }
+    }
+    Ok(())
+}
+
+/// What the reader printed, checked and tidied. `today` is the engine's, in days.
+pub(crate) fn answer(bytes: &[u8], today: i64) -> Result<Answer, String> {
     let mut answer: Answer = serde_json::from_slice(bytes).map_err(|_| WRONG)?;
     if answer.version != 2 {
         return Err(WRONG.into());
@@ -207,15 +239,30 @@ pub(crate) fn answer(bytes: &[u8]) -> Result<Answer, String> {
             section.period = Period::default();
         }
         section.checks.truncate(10);
+        let said = &mut section.summary;
+        for figure in [
+            &mut said.opening_paise,
+            &mut said.closing_paise,
+            &mut said.total_debit_paise,
+            &mut said.total_credit_paise,
+            &mut said.debit_count,
+            &mut said.credit_count,
+        ] {
+            *figure = figure.filter(|f| f.unsigned_abs() <= MOST_PAISE.unsigned_abs());
+        }
         for row in &mut section.transactions {
-            if days(&row.date).is_none() || !(1..=MOST_PAISE).contains(&row.amount_paise) {
+            if days(&row.date).is_none() || row.amount_paise < 1 {
                 return Err(WRONG.into());
+            }
+            if row.amount_paise > MOST_PAISE {
+                return Err("It has an amount too large to be right.".into());
             }
             row.description = clean(&row.description, 600);
             tidy(&mut row.time, 8);
             tidy(&mut row.reference, 64);
             tidy(&mut row.source_id, 80);
         }
+        dates(section, today)?;
     }
     Ok(answer)
 }

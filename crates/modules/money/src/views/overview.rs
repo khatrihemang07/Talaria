@@ -8,7 +8,7 @@ use crate::book::{Book, noted};
 use crate::derive::Way;
 use crate::model::State;
 use crate::run::{Inner, Run};
-use crate::text::{days, month_name, month_number, month_of, rupees};
+use crate::text::{days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
     MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyMonth, MoneyMonthState,
     MoneyMonthlySeen, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading, MoneyShare,
@@ -265,7 +265,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
                 let names = who_names(&book);
                 crate::types::MoneyWhoStrip {
                     count: count(names.len()),
-                    total: names.iter().map(|n| n.total).sum(),
+                    total: total(names.iter().map(|n| n.total)),
                     faces: names.into_iter().take(4).map(|n| n.face).collect(),
                 }
             },
@@ -303,7 +303,7 @@ fn bar(book: &Book, month: i32) -> Option<Bar> {
             Some(segment(&c.name, s.amount, c.colour))
         })
         .collect();
-    let rest: i64 = shares.iter().skip(3).map(|s| s.amount).sum();
+    let rest = total(shares.iter().skip(3).map(|s| s.amount));
     if rest > 0 {
         segments.push(segment("Everything else", rest, MoneyColour::Grey));
     }

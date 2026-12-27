@@ -18,7 +18,7 @@ use crate::passwords::{self, Password, write_private};
 use crate::reader::{self, Answer, Ask, Reader};
 use crate::run::Run;
 use crate::store::{Store, failed};
-use crate::text::hex;
+use crate::text::{days, hex};
 use crate::types::MoneyAccountKind;
 
 mod year;
@@ -293,7 +293,9 @@ fn keep(
 }
 
 fn checked(value: &Value) -> Result<Answer, AppError> {
-    reader::answer(value.to_string().as_bytes()).map_err(AppError::validation)
+    // The Sandbox's day is 26 December 2026.
+    let today = days("2026-12-26").unwrap_or_default();
+    reader::answer(value.to_string().as_bytes(), today).map_err(AppError::validation)
 }
 
 fn counted(

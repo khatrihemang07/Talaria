@@ -23,7 +23,7 @@ use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
 use crate::setup::Setup;
 use crate::store::Store;
-use crate::text::{mask, period};
+use crate::text::{days, mask, period};
 use crate::types::{MoneyColour, MoneyIcon, MoneyReader, MoneyReaderState};
 use crate::undo::Step;
 
@@ -390,7 +390,10 @@ impl Run {
                 },
                 &self.stopped,
             )
-            .and_then(|bytes| reader::answer(&bytes));
+            .and_then(|bytes| {
+                let today = days(self.now().get(..10).unwrap_or_default());
+                reader::answer(&bytes, today.unwrap_or_default())
+            });
         let now = self.now();
         let notices = self.with(|inner| {
             inner.reading = None;

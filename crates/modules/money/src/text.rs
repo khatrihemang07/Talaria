@@ -15,6 +15,11 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
+/// Amounts added up. Never wraps, however much is held.
+pub(crate) fn total(amounts: impl IntoIterator<Item = i64>) -> i64 {
+    amounts.into_iter().fold(0, i64::saturating_add)
+}
+
 /// Bytes written out, two characters each.
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes

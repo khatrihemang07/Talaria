@@ -72,11 +72,12 @@ fn way(row: &Row<'_>, i: usize, found: &Found) -> Way {
     }
 }
 
-/// Money in that undoes spending. Never from a person.
+/// Money in that undoes spending: printed as a refund, a shop's on a card, or from a shop paid
+/// before. A shop never paid that sends money by UPI sends money in. Never from a person.
 fn is_refund(row: &Row<'_>, group: &Group, paid_before: bool) -> bool {
-    let at_a_shop = group.kind == MoneyKind::Shop
-        && (matches!(row.what, What::Upi | What::Card) || paid_before);
-    group.kind != MoneyKind::Person && (row.refund || at_a_shop)
+    let shop = group.kind == MoneyKind::Shop;
+    let on_card = row.card() && matches!(row.what, What::Upi | What::Card);
+    group.kind != MoneyKind::Person && (row.refund || shop && (on_card || paid_before))
 }
 
 /// The entry of every payee that some line names.

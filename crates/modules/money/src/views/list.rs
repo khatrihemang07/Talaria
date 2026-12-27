@@ -146,8 +146,8 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
             } else {
                 0
             };
-            list.out += item.net();
-            list.money_in += money_in;
+            list.out = list.out.saturating_add(item.net());
+            list.money_in = list.money_in.saturating_add(money_in);
             if input
                 .after
                 .as_ref()
@@ -171,8 +171,8 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                 });
             }
             if let Some(day) = list.days.last_mut().filter(|d| d.date == item.date) {
-                day.out += item.net();
-                day.money_in += money_in;
+                day.out = day.out.saturating_add(item.net());
+                day.money_in = day.money_in.saturating_add(money_in);
                 day.rows.push(book.row(item, &noted));
                 rows += 1;
             }
@@ -211,13 +211,14 @@ fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<
         .filter(|i| i.line.payee.as_deref() == Some(key))
         .collect();
     let mut by_month = HashMap::<i32, i64>::new();
-    let mut paid = 0;
-    let mut received = 0;
+    let mut paid = 0_i64;
+    let mut received = 0_i64;
     for item in &mine {
-        *by_month.entry(item.month).or_default() += item.net();
+        let in_month = by_month.entry(item.month).or_default();
+        *in_month = in_month.saturating_add(item.net());
         match item.line.way {
-            Way::Out => paid += item.amount,
-            Way::In | Way::Refund => received += item.amount,
+            Way::Out => paid = paid.saturating_add(item.amount),
+            Way::In | Way::Refund => received = received.saturating_add(item.amount),
             _ => {}
         }
     }

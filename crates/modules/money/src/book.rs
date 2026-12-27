@@ -9,7 +9,7 @@ use crate::derive::{Choices, Derived, Held, Line, Own, Payee, Way};
 use crate::model::{State, covered};
 use crate::reader::Direction;
 use crate::store::Data;
-use crate::text::{date_of, day_of, days, hex, mask, month_number};
+use crate::text::{date_of, day_of, days, hex, mask, month_number, total};
 use crate::types::{
     MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyKind, MoneyMonthState,
     MoneyRow, MoneyWay,
@@ -328,11 +328,11 @@ impl Book {
             let sums = months.entry(item.month).or_default();
             sums.transactions += 1;
             if item.line.way == Way::In {
-                sums.money_in += item.amount;
+                sums.money_in = sums.money_in.saturating_add(item.amount);
             }
             if let Some(category) = &item.line.category {
                 let entry = sums.categories.entry(category.clone()).or_default();
-                entry.0 += item.net();
+                entry.0 = entry.0.saturating_add(item.net());
                 entry.1 += u32::from(item.line.way == Way::Out);
             }
         }
@@ -384,11 +384,12 @@ impl Book {
 
     pub fn spent(&self, month: i32) -> i64 {
         self.months.get(&month).map_or(0, |s| {
-            s.categories
-                .iter()
-                .filter(|(c, _)| self.counts(c))
-                .map(|(_, v)| v.0)
-                .sum()
+            total(
+                s.categories
+                    .iter()
+                    .filter(|(c, _)| self.counts(c))
+                    .map(|(_, v)| v.0),
+            )
         })
     }
 

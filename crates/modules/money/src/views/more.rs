@@ -12,7 +12,9 @@ use crate::passwords;
 use crate::reader::{Direction, Section};
 use crate::run::{Inner, Run};
 use crate::statements::unknown;
-use crate::text::{date_of, day_and_month, mask, month_name, month_number, month_of, period};
+use crate::text::{
+    date_of, day_and_month, mask, month_name, month_number, month_of, period, total as sum,
+};
 use crate::types::{
     MoneyAccount, MoneyCategoryUse, MoneyCheck, MoneyDot, MoneyHoldings, MoneyKind,
     MoneyMonthState, MoneyMonthly, MoneyMonthlyGroup, MoneyMonthlyRow, MoneyNewAccount,
@@ -51,7 +53,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
     let mut names: Vec<MoneyWhoName> = by_payee
         .into_iter()
         .filter_map(|(key, items)| {
-            let total: i64 = items.iter().map(|i| i.amount).sum();
+            let total = sum(items.iter().map(|i| i.amount));
             (total >= WORTH_ASKING).then(|| MoneyWhoName {
                 face: book.payee_face(key),
                 total,
@@ -165,14 +167,14 @@ pub(crate) fn monthly(run: &Run) -> Result<MoneyMonthly, AppError> {
                 rows.sort_by(|a, b| (b.amount, &a.face.name).cmp(&(a.amount, &b.face.name)));
                 MoneyMonthlyGroup {
                     name: name.into(),
-                    total: rows.iter().map(|r| r.amount).sum(),
+                    total: sum(rows.iter().map(|r| r.amount)),
                     rows,
                 }
             })
             .collect();
         Ok(MoneyMonthly {
             month: month.map(month_of),
-            total: groups.iter().map(|g| g.total).sum(),
+            total: sum(groups.iter().map(|g| g.total)),
             seen: seen_now,
             of: count_of(book.monthly.len()),
             months: (until - 11..=until).map(month_of).collect(),
@@ -253,7 +255,9 @@ fn failures(section: &Section) -> Vec<MoneyCheck> {
             .transactions
             .iter()
             .filter(|t| t.direction == way)
-            .fold((0_i64, 0_i64), |a, t| (a.0 + t.amount_paise, a.1 + 1))
+            .fold((0_i64, 0_i64), |a, t| {
+                (a.0.saturating_add(t.amount_paise), a.1 + 1)
+            })
     };
     let (out, outs) = sum(Direction::Debit);
     let (into, ins) = sum(Direction::Credit);
@@ -273,7 +277,9 @@ fn failures(section: &Section) -> Vec<MoneyCheck> {
                     }
                 }
                 if all.len() == before {
-                    let read = said.opening_paise.map(|o| o + into - out);
+                    let read = said
+                        .opening_paise
+                        .map(|o| o.saturating_add(into).saturating_sub(out));
                     all.push(check(
                         "Closing balance",
                         said.closing_paise,
