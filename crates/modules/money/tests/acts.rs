@@ -199,7 +199,7 @@ fn categories_are_added_changed_and_removed() {
 
 #[test]
 fn accounts_and_passwords_are_renamed_saved_and_removed() {
-    let mut w = two_months();
+    let w = two_months();
     let account = w.overview()["accounts"][0]["id"].clone();
     let renamed = w.act(
         "rename_account",

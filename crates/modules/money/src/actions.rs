@@ -5,10 +5,11 @@ use talaria_core::{AppError, Change, ItemRef};
 use crate::book::{Book, UNSORTED, handle};
 use crate::derive::Way;
 use crate::ids::{Id, Key};
+use crate::mask::mask;
 use crate::model::Category;
 use crate::passwords::{self, Password};
 use crate::run::{Run, try_again};
-use crate::text::{clean, mask};
+use crate::text::clean;
 use crate::types::{
     MoneyCategoriseInput, MoneyCategoryInput, MoneyCategoryRemoveInput, MoneyNoteInput,
     MoneyPasswordSaveInput, MoneyPlaceInput, MoneyRenameInput,

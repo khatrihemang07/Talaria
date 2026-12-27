@@ -8,13 +8,14 @@ use crate::book::{Book, UNSORTED};
 use crate::count;
 use crate::derive::Way;
 use crate::ids::Id;
+use crate::mask::mask;
 use crate::model::{State, Statement};
 use crate::passwords;
 use crate::reader::{Direction, Section};
 use crate::run::{Inner, Run};
 use crate::statements::unknown;
 use crate::text::{
-    date_of, day_and_month, mask, month_name, month_number, month_of, period, total as sum,
+    date_of, day_and_month, month_name, month_number, month_of, period, total as sum,
 };
 use crate::types::{
     MoneyAccount, MoneyCategoryUse, MoneyCheck, MoneyDot, MoneyHoldings, MoneyKind,

@@ -192,13 +192,13 @@ fn reading(inner: &Inner) -> MoneyReading {
             };
             Some(MoneyFailed {
                 id: Id::Statement(s.id).to_string(),
-                file: crate::text::mask(&s.file, None),
+                file: crate::mask::mask(&s.file, None),
                 reason: reason.clone(),
             })
         })
         .collect();
     MoneyReading {
-        now: now.map(|s| crate::text::mask(&s.file, None)),
+        now: now.map(|s| crate::mask::mask(&s.file, None)),
         waiting: count(
             inner
                 .waiting()

@@ -4,11 +4,12 @@ use talaria_core::{AppError, Change, ItemRef};
 
 use crate::count;
 use crate::ids::Id;
+use crate::mask::mask;
 use crate::model::{State, Statement};
 use crate::passwords;
 use crate::run::{Inner, Notice, Run, Typed, about, counted};
 use crate::store::Store;
-use crate::text::{clean, mask};
+use crate::text::clean;
 use crate::types::{MoneyAcceptInput, MoneyPasswordInput};
 use crate::undo::Step;
 

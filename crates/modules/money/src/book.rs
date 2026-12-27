@@ -7,10 +7,11 @@ use sha2::{Digest, Sha256};
 
 use crate::derive::{Choices, Derived, Held, Line, Own, Payee, Way};
 use crate::ids::{Id, Key};
+use crate::mask::mask;
 use crate::model::{State, covered};
 use crate::reader::Direction;
 use crate::store::Data;
-use crate::text::{date_of, day_of, days, hex, mask, month_number, total};
+use crate::text::{date_of, day_of, days, hex, month_number, total};
 use crate::types::{
     MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyKind, MoneyMonthState,
     MoneyRow, MoneyWay,

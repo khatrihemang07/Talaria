@@ -17,6 +17,7 @@ mod ids;
 mod intake;
 #[cfg(feature = "invented")]
 mod invented;
+mod mask;
 mod model;
 mod monthly;
 mod passwords;

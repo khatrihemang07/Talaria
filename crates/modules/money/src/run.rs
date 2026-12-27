@@ -20,12 +20,13 @@ use crate::book::Book;
 use crate::count;
 use crate::ids::Id;
 use crate::intake::Halves;
+use crate::mask::mask;
 use crate::model::{Category, Pending, State, Statement};
 use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
 use crate::setup::Setup;
 use crate::store::Store;
-use crate::text::{days, mask, period};
+use crate::text::{days, period};
 use crate::types::{MoneyColour, MoneyIcon, MoneyReader, MoneyReaderState};
 use crate::undo::Step;
 
@@ -529,8 +530,8 @@ fn settle(
         statement.state = State::Failed;
         statement.reason.clone_from(&reason);
         store.put_statement(statement)?;
-        let note = failure("A file was not read", &reason, Some(job.id));
-        return Ok((vec![Notice::Said(note)], words));
+        let said = failure("A file was not read", &reason, Some(job.id));
+        return Ok((vec![Notice::Said(said)], words));
     }
     let read = statement.state == State::Waiting;
     store.put_statement(statement)?;

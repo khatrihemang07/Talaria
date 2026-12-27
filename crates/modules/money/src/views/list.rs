@@ -7,9 +7,10 @@ use talaria_core::AppError;
 use crate::book::{Book, Item, noted};
 use crate::derive::Way;
 use crate::ids::{Id, Key};
+use crate::mask::mask;
 use crate::run::Run;
 use crate::store::Data;
-use crate::text::{day_and_month, grouped, mask, month_name, month_number};
+use crate::text::{day_and_month, grouped, month_name, month_number};
 use crate::types::{
     MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyPayee, MoneyPrinted, MoneyTransaction,
 };
@@ -101,7 +102,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
         if input.month.is_some() && month.is_none() {
             return Err(AppError::validation("That is not a month."));
         }
-        let account = input.account.as_deref().map(|a| Id::account(a));
+        let account = input.account.as_deref().map(Id::account);
         let payee = input.payee.as_deref().map(|p| book.key_of(p));
         let words: Vec<String> = input
             .search
