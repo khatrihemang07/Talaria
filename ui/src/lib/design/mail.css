@@ -2529,8 +2529,8 @@ body.is-phone:has(.fmail .f-panel.reader) #col > .sample {
   display: none;
 }
 /* A finger has no selected row: there is no panel for one to stand for. */
-.fmail.phone .f-row.is-sel,
-.fmail.phone .f-soft .f-row.is-sel {
+.fmail.phone .f-row.is-sel:not(.picked),
+.fmail.phone .f-soft .f-row.is-sel:not(.picked) {
   background: none;
   box-shadow: none;
 }
