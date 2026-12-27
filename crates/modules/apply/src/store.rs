@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS picture (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
 CREATE TABLE IF NOT EXISTS picture_after (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
+CREATE TABLE IF NOT EXISTS reading (job INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
 -- The jobs whose summary is to be worked out again before the transaction ends.
 CREATE TEMP TABLE IF NOT EXISTS touched (job INTEGER PRIMARY KEY);
@@ -295,6 +296,9 @@ pub(crate) struct Job {
     pub faults: u32,
     #[serde(default)]
     pub page_open: bool,
+    /// The user's own Stop left it waiting: nothing to tell them of.
+    #[serde(default)]
+    pub by_user: bool,
     /// The order in which jobs stopped.
     #[serde(default)]
     pub stopped: i64,
@@ -311,6 +315,9 @@ pub(crate) struct Job {
     /// Ready because the user stopped it: never started with the rest.
     #[serde(default)]
     pub again: bool,
+    /// The employer's own address of the posting, once an attempt got there from another site.
+    #[serde(default)]
+    pub reached: Option<String>,
     /// The user said which company it is, and no reading changes that.
     #[serde(default)]
     pub company_set: bool,

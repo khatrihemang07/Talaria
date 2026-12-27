@@ -29,6 +29,7 @@ mod logins;
 mod posting;
 mod profile;
 mod reach;
+mod reading;
 mod resumes;
 mod run;
 mod session;
@@ -37,6 +38,8 @@ mod steer;
 mod store;
 #[cfg(test)]
 mod tests;
+mod theirs;
+mod tidy;
 mod tool;
 mod types;
 mod views;

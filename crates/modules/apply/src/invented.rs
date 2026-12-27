@@ -339,7 +339,7 @@ impl Reach for Invented {
         Vec::new()
     }
 
-    fn read(&self, brief: &Brief, halt: &Halt) -> Result<Posting, AppError> {
+    fn read(&self, brief: &Brief, _: &dyn Desk, halt: &Halt) -> Result<Posting, AppError> {
         if !self.wait(halt, 1) {
             return Ok(Posting::default());
         }
@@ -1067,12 +1067,14 @@ fn sample_job(sample: &Sample, now: i64, stopped: i64) -> Job {
         faults: 0,
         page_open: false,
         stopped,
+        by_user: false,
         why: sample_why(stop).into(),
         told: Vec::new(),
         before: Vec::new(),
         order: 0,
         again,
         company_set: false,
+        reached: None,
         pay: (!unread && !queued && sample.title.len().is_multiple_of(3))
             .then(|| "12 to 16 LPA".into()),
         experience: (!unread && !queued && sample.title.len().is_multiple_of(2))

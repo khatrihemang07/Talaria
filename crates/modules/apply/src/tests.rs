@@ -66,6 +66,9 @@ struct Fake {
     faults: Mutex<VecDeque<AppError>>,
     /// Resume, as it answers.
     giver: Arc<resumes::Shared>,
+    /// What an old job's text is cleaned into, and the texts that were given.
+    cleans: Mutex<Option<crate::reading::Reading>>,
+    cleaned: Mutex<Vec<String>>,
     /// How long Resume is waited for.
     patience: Mutex<Duration>,
 }
@@ -141,9 +144,20 @@ impl Reach for Fake {
         self.lacks.lock().unwrap().clone()
     }
 
-    fn read(&self, brief: &Brief, _halt: &Halt) -> Result<Posting, AppError> {
+    fn read(&self, brief: &Brief, _: &dyn Desk, _halt: &Halt) -> Result<Posting, AppError> {
         let read = self.read.lock().unwrap().clone();
         Ok(read(brief))
+    }
+
+    fn clean(&self, brief: &Brief, _: &Halt) -> Result<Option<Posting>, AppError> {
+        let Some(reading) = self.cleans.lock().unwrap().clone() else {
+            return Ok(None);
+        };
+        self.cleaned.lock().unwrap().push(brief.description.clone());
+        Ok(Some(Posting {
+            reading: Some(reading),
+            ..Posting::default()
+        }))
     }
 
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
@@ -284,6 +298,8 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
+            cleans: Mutex::default(),
+            cleaned: Mutex::default(),
             patience: Mutex::new(Duration::from_mins(10)),
         });
         let dir = tempfile::tempdir().unwrap();

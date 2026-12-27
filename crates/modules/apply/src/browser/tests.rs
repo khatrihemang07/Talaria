@@ -22,7 +22,8 @@ use super::commands::{Reply, Work, space_name};
 use super::ego::Ego;
 use super::serve::{Folder, Server};
 use super::snapshot::element;
-use super::{bounds, posting, resume_name};
+use super::read::{Read, Source, posting};
+use super::{bounds, resume_name};
 use crate::codes::{Head, Link, Mail, Mails, Patience};
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Posting, Proposed, Ruling, Seen};
 
@@ -1148,25 +1149,26 @@ fn halting_ends_a_round_in_the_browser() {
 
 #[test]
 fn a_sentence_that_is_not_on_the_page_rules_nothing() {
-    let read = |sentence: &str| super::Read {
+    let read = |sentence: &str| Read {
         min_years: Some(5),
         years_sentence: Some(sentence.into()),
         graduation_years: vec![2024],
         graduation_sentence: Some("Only the 2024 batch.".into()),
-        ..super::Read::default()
+        ..Read::default()
     };
     let page = "Engineer\nAt least 5  years of\nexperience.";
-    let kept: Posting = posting(
-        read("at least 5 years of experience."),
-        page,
-        "T".into(),
-        "a".into(),
-    );
+    let source = Source {
+        title: "T".into(),
+        address: "a".into(),
+        page: page.into(),
+        ..Source::default()
+    };
+    let kept: Posting = posting(read("at least 5 years of experience."), &source);
     assert_eq!(kept.years.map(|(n, _)| n), Some(5));
     assert_eq!(kept.graduation, None);
     assert_eq!(kept.title, "T");
     assert_eq!(kept.description, page);
-    let dropped = posting(read("10 years are required."), page, "T".into(), "a".into());
+    let dropped = posting(read("10 years are required."), &source);
     assert_eq!(dropped.years, None);
 }
 

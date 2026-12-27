@@ -2,9 +2,12 @@
 
 use serde_json::{Value, json};
 
+use std::sync::Mutex;
+
 use super::*;
-use crate::reach::{Arrival, Doing};
-use crate::types::{ApplyDoingKind, ApplyGave};
+use crate::reach::{Arrival, Doing, Posting};
+use crate::reading::Reading;
+use crate::types::{ApplyDoingKind, ApplyGave, ApplyNeed, ApplyNeedMet, ApplyNoted};
 
 impl World {
     /// Adds links without starting them, and gives their ids in that order.
@@ -194,10 +197,8 @@ fn a_queued_job_can_be_stopped_and_moved_and_changed() {
         "2nd in line, the queue is paused"
     );
     world.act("stop", json!({"id": ids[1]}));
-    assert_eq!(
-        world.row(&ids[1])["line"],
-        "You stopped it before it started"
-    );
+    // It never ran, so it is only moved back.
+    assert_eq!(world.row(&ids[1])["line"], "Not started");
     world.run();
     assert_eq!(world.stop_of(&ids[0]), "applied");
     assert_eq!(world.ran(), ["three", "one"]);
@@ -635,4 +636,205 @@ fn the_pictures_of_version_1_are_from_after_filling() {
     world.engine = Some(open(world.dir.path(), &world.fake));
     let form = &pages(&world.job(&id))[0];
     assert_eq!((&form["before"], &form["after"]), (&json!(false), &json!(true)));
+}
+
+#[test]
+fn a_reading_gives_the_sections_the_facts_and_what_the_row_says() {
+    let world = World::ready();
+    let noted = |name: &str, value: &str| ApplyNoted {
+        name: name.into(),
+        value: value.into(),
+        quote: Some(format!("{value}.")),
+    };
+    let need = |how| ApplyNeed {
+        need: "Go".into(),
+        how,
+        why: "Your resume says so".into(),
+    };
+    let reading = Reading {
+        summary: "Builds services.".into(),
+        duties: vec!["Keep them running".into()],
+        original: "We are hiring.".into(),
+        facts: vec![noted("pay", "12 LPA"), noted("experience", "1+ years")],
+        watch: vec![noted("bond", "One year")],
+        fit: vec![need(ApplyNeedMet::Met), need(ApplyNeedMet::Missing)],
+        ..Reading::default()
+    };
+    *world.fake.read.lock().unwrap() = Arc::new(move |_| Posting {
+        title: "one".into(),
+        company: "globex".into(),
+        description: "We are hiring.".into(),
+        page: "We are hiring. Applications closed on Friday.".into(),
+        closed: true,
+        closed_quote: Some("Applications closed on Friday.".into()),
+        reading: Some(reading.clone()),
+        ..Posting::default()
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    let job = world.over(&id);
+    assert_eq!(job["row"]["pay"], "12 LPA");
+    assert_eq!(job["row"]["experience"], "1+ years");
+    assert_eq!(job["row"]["fit"], json!({"met": 1, "of": 2}));
+    assert_eq!(job["row"]["line"], "“Applications closed on Friday.”");
+    assert_eq!(job["posting"]["summary"], "Builds services.");
+    assert_eq!(job["watch"][0]["name"], "bond");
+    assert_eq!(job["facts"].as_array().unwrap().len(), 2);
+}
+
+const BOARD: &str = "https://www.linkedin.example/jobs/view/1";
+const OWN: &str = "https://careers.umbra.example/roles/backend";
+
+fn landed(desk: &dyn Desk, address: &str) -> Gate {
+    let got = Arrival {
+        address: address.into(),
+        title: "Backend".into(),
+        picture: vec![1],
+        moved: true,
+    };
+    desk.arrived(got).unwrap()
+}
+
+#[test]
+fn a_job_that_leads_to_one_already_sent_stops_before_it_is_filled() {
+    let world = World::ready();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let gates = held.clone();
+    world.attempt(move |_, desk, _| {
+        let gate = landed(desk, OWN);
+        let go = gate == Gate::Go;
+        gates.lock().unwrap().push(gate);
+        if go {
+            fill(desk, vec![name()]);
+        }
+    });
+    *world.fake.read.lock().unwrap() = Arc::new(|_| Posting {
+        title: "Backend".into(),
+        company: "Umbra".into(),
+        description: "Umbra hires.".into(),
+        ..Posting::default()
+    });
+    let first = world.add("umbra", "backend");
+    world.run();
+    assert_eq!(world.stop_of(&first), "applied");
+    let outcome = world.act(
+        "add",
+        json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
+    );
+    assert!(outcome["message"].as_str().unwrap().starts_with("Added"));
+    let second = until(|| (held.lock().unwrap().len() == 2).then_some(()));
+    let _ = second;
+    let rows = world.query("list", json!({"stage": "over"}))["rows"].clone();
+    assert_eq!(rows[0]["stop"], "already_applied", "{rows}");
+    assert_eq!(rows[0]["line"], "The same posting as Backend at Umbra");
+    let gates = held.lock().unwrap();
+    assert!(matches!(gates[1], Gate::Refused(_)), "{gates:?}");
+}
+
+#[test]
+fn the_companys_own_version_leads_and_says_where_it_differs() {
+    let world = World::ready();
+    let version = |company: &str, years: &str, original: &str| Reading {
+        site: company.into(),
+        summary: original.into(),
+        facts: vec![ApplyNoted {
+            name: "experience".into(),
+            value: years.into(),
+            quote: None,
+        }],
+        original: original.into(),
+        ..Reading::default()
+    };
+    let board = version("linkedin.example", "1+ years", "The board's words.");
+    let theirs = Reading {
+        differences: vec!["The company asks for 3 years; the job board says 1".into()],
+        ..version("careers.umbra.example", "3+ years", "The company's words.")
+    };
+    *world.fake.read.lock().unwrap() = Arc::new(move |_| Posting {
+        title: "Backend".into(),
+        company: "Talent Partners".into(),
+        description: "The board's words.".into(),
+        reading: Some(board.clone()),
+        ..Posting::default()
+    });
+    world.attempt(move |_, desk, _| {
+        assert_eq!(landed(desk, OWN), Gate::Go);
+        assert!(desk.wants_version(OWN));
+        assert!(!desk.wants_version(OWN), "asked for once");
+        desk.version(Posting {
+            company: "Umbra".into(),
+            description: "The company's words.".into(),
+            reading: Some(theirs.clone()),
+            same_job: true,
+            ..Posting::default()
+        });
+        fill(desk, vec![name()]);
+    });
+    world.act(
+        "add",
+        json!({"links": BOARD, "review": false, "tailor": false, "resume": null, "start": true}),
+    );
+    world.run();
+    let id = until(|| {
+        let rows = world.query("list", json!({"stage": "applied"}))["rows"].clone();
+        rows[0]["id"].as_str().map(str::to_owned)
+    });
+    let job = world.job(&id);
+    assert_eq!(job["row"]["company"], "Umbra");
+    assert_eq!(job["row"]["experience"], "3+ years");
+    assert_eq!(job["posting"]["site"], "careers.umbra.example");
+    assert_eq!(job["posting"]["original"], "The company's words.");
+    assert_eq!(job["posting"]["differences"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn an_old_jobs_text_is_cleaned_once_and_without_a_page() {
+    let mut world = World::ready();
+    let id = world.add("globex", "one");
+    world.run();
+    world.over(&id);
+    let raw = world.job(&id)["posting"]["original"].clone();
+    // Set while nothing runs that could take it early.
+    world.engine = None;
+    *world.fake.cleans.lock().unwrap() = Some(Reading {
+        summary: "Builds services.".into(),
+        ..Reading::default()
+    });
+    world.engine = Some(open(world.dir.path(), &world.fake));
+    let job = until(|| {
+        let job = world.job(&id);
+        (job["posting"]["summary"] == "Builds services.").then_some(job)
+    });
+    assert_eq!(job["posting"]["original"], raw);
+    world.restart();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(world.fake.cleaned.lock().unwrap().len(), 1);
+    assert_eq!(world.ran(), ["one"]);
+}
+
+#[test]
+fn a_job_stopped_before_it_ever_ran_is_only_moved_back() {
+    let world = World::ready();
+    let id = world.add("globex", "one");
+    let outcome = world.act("stop", json!({"id": id}));
+    assert_eq!(outcome["message"], "Moved back to Ready.");
+    let row = world.row(&id);
+    assert_eq!((&row["state"], &row["again"]), (&json!("ready"), &json!(false)));
+    assert_eq!(row["line"], "Not started");
+    world.act("start", json!({"ids": []}));
+    world.run();
+    assert_eq!(world.stop_of(&id), "applied");
+}
+
+#[test]
+fn nothing_is_told_of_a_job_the_user_stopped() {
+    let world = World::ready();
+    let there = held(&world, true);
+    let one = world.add("globex", "one");
+    world.run();
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    world.act("stop", json!({"id": one}));
+    assert_eq!(world.stop_of(&one), "unclear");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(world.fake.told.lock().unwrap().is_empty());
 }

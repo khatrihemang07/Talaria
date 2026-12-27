@@ -342,6 +342,79 @@ const read = () =>
     return { text: body.slice(0, 100000), main: ((main?.length > 300 ? main + "\n" + inner : body)).slice(0, 40000), fields: fields.slice(0, 80), password, file };
   });
 
+// The words of the posting without what surrounds it: menus, lists of links such as languages or
+// other jobs, and blocks headed as something else. Hidden for the reading only, then put back.
+const tidied = () =>
+  page.evaluate(() => {
+    const roots = [...document.querySelectorAll("main,[role=main],article")].sort((a, b) => b.innerText.length - a.innerText.length);
+    const root = roots[0]?.innerText.length > 300 ? roots[0] : document.body;
+    const hidden = [];
+    const hide = (e) => {
+      if (!e || e === root || e.contains(root)) return;
+      hidden.push([e, e.style.cssText]);
+      e.style.setProperty("display", "none", "important");
+    };
+    const inside = (selector) => [...root.querySelectorAll(selector)];
+    inside("nav,aside,footer,select,[role=navigation],[role=menu],[role=menubar],[role=contentinfo],[role=complementary],[role=banner]").forEach(hide);
+    inside("header").filter((e) => !e.querySelector("h1")).forEach(hide);
+    for (const list of inside("ul,ol")) {
+      const length = list.innerText.trim().length;
+      const linked = [...list.querySelectorAll("a,button")].reduce((sum, a) => sum + a.innerText.trim().length, 0);
+      if (list.children.length >= 5 && length && linked / length > 0.7) hide(list);
+    }
+    const OTHER = /^(similar (jobs|roles)|more jobs|other (jobs|openings)|people also viewed|related jobs|recommended|jobs you may|premium|try premium|unlock|explore|languages?$|get notified|set (a )?job alert|sign in to|join to)/i;
+    for (const heading of inside("h2,h3,h4,h5,strong")) {
+      if (!OTHER.test(heading.innerText.trim())) continue;
+      const block = heading.closest("section,aside,div");
+      hide(block && block !== root && block.innerText.length < root.innerText.length / 2 ? block : heading);
+    }
+    const text = root.innerText;
+    for (const [e, style] of hidden.reverse()) e.style.cssText = style;
+    return text.slice(0, 40000);
+  });
+
+// The page's JobPosting data, with its description as plain lines.
+const posted = () =>
+  page.evaluate(() => {
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const queue = [JSON.parse(script.textContent)];
+        while (queue.length) {
+          const item = queue.shift();
+          if (Array.isArray(item)) queue.push(...item);
+          else if (item && typeof item === "object") {
+            if ([].concat(item["@type"]).includes("JobPosting")) {
+              const html = String(item.description ?? "").replace(/<(br|\/p|\/li|\/h\d|\/div)[^>]*>/gi, "$&\n");
+              const text = new DOMParser().parseFromString(html, "text/html").body.textContent;
+              return { ...item, description: text.slice(0, 30000) };
+            }
+            if (item["@graph"]) queue.push(item["@graph"]);
+          }
+        }
+      } catch {}
+    }
+    return null;
+  });
+
+// Opens what a posting folds away, such as "see more": only in its main part, and never anything
+// that applies, signs in, sends a form or leads elsewhere.
+const unfold = () =>
+  page.evaluate(() => {
+    const root = document.querySelector("main,[role=main],article") ?? document.body;
+    for (const fold of root.querySelectorAll("details")) fold.open = true;
+    const MORE = /^(…|\.\.\.)?\s*((see|show|read|view) more( (details|description))?|more)\s*(…|\.\.\.)?$/i;
+    let opened = 0;
+    for (const e of root.querySelectorAll("button,[role=button],a,span[aria-expanded]")) {
+      if (opened >= 6 || !MORE.test((e.innerText || e.getAttribute("aria-label") || "").trim())) continue;
+      const href = e.tagName === "A" ? e.getAttribute("href") : null;
+      if (href && !href.startsWith("#") && !/^javascript:/i.test(href)) continue;
+      if (e.tagName === "BUTTON" && e.form && e.type !== "button") continue;
+      if (e.closest("nav,header,footer,aside")) continue;
+      e.click();
+      opened++;
+    }
+  });
+
 async function picture(path) {
   const size = (await page.cdp("Page.getLayoutMetrics")).cssContentSize;
   const ratio = await page.evaluate(() => devicePixelRatio);
@@ -373,6 +446,11 @@ async function result() {
 async function seen() {
   await settle();
   const data = await read().catch(() => ({ text: "", main: "", fields: [] }));
+  // What a posting is read from; a `do` only fills, and needs none of it.
+  if (["read", "look", "press"].includes(CFG.cmd)) {
+    data.clean = await tidied().catch(() => "");
+    data.data = await posted().catch(() => null);
+  }
   let pictured = false;
   if (CFG.picture) {
     try {
@@ -444,7 +522,9 @@ async function round() {
     await open();
     if (empty(await settle())) {
       await page.reload({ timeout: 30000 }).catch(() => {});
+      await settle();
     }
+    await unsent(unfold).catch(unlessGone);
     return result();
   }
   // A sign-in window that is still blank is left to the site: only the job's own page is sent to it.

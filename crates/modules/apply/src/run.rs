@@ -21,9 +21,11 @@ use crate::live::{self, Live};
 use crate::logins::Vault;
 use crate::posting;
 use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
+use crate::tidy;
 use crate::types::{ApplyMissing, ApplyState, ApplyStop};
 
 /// The most jobs at one company that wait before the user picks.
@@ -49,6 +51,10 @@ pub(crate) struct Memory {
     pub resume_ready: Option<bool>,
     /// The attempt under way.
     pub live: Live,
+    /// The way to stop the cleaning of an old job's text, while one is cleaned.
+    pub cleaning: Option<Halt>,
+    /// No more old jobs are cleaned until Talaria starts again.
+    pub clean_off: bool,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -158,6 +164,7 @@ pub(crate) fn stop(
     job.stop = Some(stop);
     job.why = String::new();
     job.again = false;
+    job.by_user = false;
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
@@ -372,7 +379,7 @@ pub(crate) fn stuck(
 
 /// Why a posting is not for the user, if it is not.
 fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
-    let page = squash(&posting.description);
+    let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
     let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
     if let (Some(max), Some((years, sentence))) = (limits.max_years, &posting.years)
@@ -459,10 +466,17 @@ fn read_posting(
     }
     job.at = now;
     store::set_description(db, job.id, &posting.description)?;
+    if let Some(reading) = &posting.reading {
+        reading.mark(job);
+        let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
+        kept.reading = Some(reading.clone());
+        reading::keep(db, job.id, &kept)?;
+    }
     store::save(db, job)?;
     if posting.closed {
         stopped_by_itself(db, memory, job, ApplyStop::Closed, now)?;
-        if let Some(sentence) = guard::closed_sentence(&posting.description) {
+        let said = guard::closed_sentence(posting.text()).or(posting.closed_quote.as_deref());
+        if let Some(sentence) = said {
             job.why = format!("“{sentence}”");
             store::save(db, job)?;
         }
@@ -578,7 +592,7 @@ pub(crate) fn going<'a>(profile: &'a crate::profile::Profile, job: &'a Job) -> O
 }
 
 /// The job as the work needs it.
-fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
+pub(crate) fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
     let profile = store::profile(db)?;
     let record = store::record(db, job.id, &job.company)?;
     let resume = going(&profile, job);
@@ -707,6 +721,7 @@ impl Run {
             true
         } else {
             self.tell();
+            tidy::start(self);
             false
         }
     }
@@ -774,7 +789,8 @@ impl Run {
 
     fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
         if !read {
-            let posting = self.reach.read(&brief, halt);
+            let desk = SessionDesk::new(self.clone(), id, session, &brief);
+            let posting = self.reach.read(&brief, &desk, halt);
             if halt.halted() {
                 return;
             }
@@ -961,7 +977,7 @@ impl Run {
                 return Ok(0);
             }
             store::set_meta(db, "tell", None)?;
-            Ok(jobs.iter().filter(|j| j.waits()).count())
+            Ok(jobs.iter().filter(|j| j.waits() && !j.by_user).count())
         });
         let line = match waiting {
             Ok(1) => "1 job waits for you.".to_string(),
@@ -1009,6 +1025,9 @@ impl Run {
         {
             let mut state = lock(&self.state);
             if let Some((_, halt)) = state.memory.running.take() {
+                halt.halt();
+            }
+            if let Some(halt) = state.memory.cleaning.take() {
                 halt.halt();
             }
             state.db = None;
