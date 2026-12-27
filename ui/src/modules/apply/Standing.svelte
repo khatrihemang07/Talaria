@@ -68,7 +68,7 @@
   {:else if said}
     <!-- The row's line is this same sentence, so it is said only here. -->
     <blockquote class="sel">{said}</blockquote>
-    {#if job.reference}<p class="sub">Reference <span class="sel">{job.reference}</span></p>{/if}
+    {#if job.reference && !said.includes(job.reference)}<p class="sub">Reference <span class="sel">{job.reference}</span></p>{/if}
   {:else if row.line && row.line !== markOf(row).label}
     <p>{row.line}</p>
   {/if}
