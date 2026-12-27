@@ -88,12 +88,7 @@ pub(crate) fn groups(db: &Connection) -> rusqlite::Result<Vec<Group>> {
     Ok(groups)
 }
 
-pub(crate) fn question(
-    run: &Run,
-    lines: &Lines,
-    profile: &Profile,
-    group: Group,
-) -> ApplyQuestion {
+pub(crate) fn question(run: &Run, lines: &Lines, profile: &Profile, group: Group) -> ApplyQuestion {
     let now = (group.scope != ApplyScope::Job)
         .then(|| profile.find(&group.question, &group.company))
         .flatten()
@@ -265,7 +260,10 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
                     value: WaitingItem {
                         item: ItemRef::new("apply", &job.key()),
                         title: format!("Pick jobs at {}", job.company),
-                        subtitle: format!("{} there", counted(count(jobs.iter().filter(|j| there(j))))),
+                        subtitle: format!(
+                            "{} there",
+                            counted(count(jobs.iter().filter(|j| there(j))))
+                        ),
                         since: since(run, job.at),
                         action: action(stop).into(),
                         quick_act: None,

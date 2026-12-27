@@ -393,7 +393,11 @@ fn an_application_up_for_review_is_read_and_queued_to_be_sent() {
     let row = rows.iter().find(|r| r["stop"] == "review").unwrap();
     let job = query(&engine, "apply", "job", json!({"id": row["id"]}));
     let pages = job["attempts"][0]["pages"].as_array().unwrap();
-    assert!(pages.iter().any(|p| !p["answers"].as_array().unwrap().is_empty()));
+    assert!(
+        pages
+            .iter()
+            .any(|p| !p["answers"].as_array().unwrap().is_empty())
+    );
     let picture = query(
         &engine,
         "apply",

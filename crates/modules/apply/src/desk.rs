@@ -764,7 +764,11 @@ impl Ending<'_> {
             S::Captcha => {
                 let ruling = self.stop(kind)?;
                 if !self.said.trim().is_empty() {
-                    let at = self.record.pages.last().map_or("the posting", |(_, p)| &p.title);
+                    let at = self
+                        .record
+                        .pages
+                        .last()
+                        .map_or("the posting", |(_, p)| &p.title);
                     let line = format!("A check at “{at}”: {}", self.said);
                     self.saying(kind, line)?;
                 }
@@ -972,11 +976,11 @@ impl Desk for SessionDesk {
                 _ => String::new(),
             };
             let mut ending = Ending {
-                record,
-                said,
                 db,
+                said,
                 memory,
                 job,
+                record,
                 now,
             };
             match &claim {

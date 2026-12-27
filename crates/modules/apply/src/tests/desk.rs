@@ -110,7 +110,10 @@ fn a_job_the_user_stops_waits_in_ready_and_only_starting_it_starts_it() {
     // The next in line starts.
     assert_eq!(world.stop_of(&two), "applied");
     let row = world.row(&one);
-    assert_eq!((&row["state"], &row["again"]), (&json!("ready"), &json!(true)));
+    assert_eq!(
+        (&row["state"], &row["again"]),
+        (&json!("ready"), &json!(true))
+    );
     assert_eq!(row["line"], "You stopped it at “Form”. Nothing was sent");
     let job = world.job(&one);
     assert_eq!(job["attempts"][0]["byUser"], true);
@@ -153,13 +156,20 @@ fn a_queued_job_can_be_stopped_and_moved_and_changed() {
     let ids = world.wait_in_ready(&[ONE, TWO, THREE]);
     let ready = json!({"stage": "ready"});
     let moved = world.act("reorder", json!({"id": ids[2], "before": ids[0]}));
-    assert_eq!(world.ids(ready.clone()), [ids[2].as_str(), ids[0].as_str(), ids[1].as_str()]);
-    world
-        .call("undo", json!({"undo": moved["undo"]}))
-        .unwrap();
-    assert_eq!(world.ids(ready.clone()), [ids[0].as_str(), ids[1].as_str(), ids[2].as_str()]);
+    assert_eq!(
+        world.ids(ready.clone()),
+        [ids[2].as_str(), ids[0].as_str(), ids[1].as_str()]
+    );
+    world.call("undo", json!({"undo": moved["undo"]})).unwrap();
+    assert_eq!(
+        world.ids(ready.clone()),
+        [ids[0].as_str(), ids[1].as_str(), ids[2].as_str()]
+    );
     world.act("reorder", json!({"id": ids[0], "before": null}));
-    assert_eq!(world.ids(ready.clone()), [ids[1].as_str(), ids[2].as_str(), ids[0].as_str()]);
+    assert_eq!(
+        world.ids(ready.clone()),
+        [ids[1].as_str(), ids[2].as_str(), ids[0].as_str()]
+    );
 
     let change = json!({"id": ids[0], "review": true, "tailor": false, "resume": null});
     let changed = world.act("change", change);
@@ -173,8 +183,14 @@ fn a_queued_job_can_be_stopped_and_moved_and_changed() {
     assert_eq!(world.row(&ids[0])["review"], false);
 
     world.act("start", json!({"ids": []}));
-    assert_eq!(world.row(&ids[1])["line"], "1st in line, the queue is paused");
-    assert_eq!(world.row(&ids[2])["line"], "2nd in line, the queue is paused");
+    assert_eq!(
+        world.row(&ids[1])["line"],
+        "1st in line, the queue is paused"
+    );
+    assert_eq!(
+        world.row(&ids[2])["line"],
+        "2nd in line, the queue is paused"
+    );
     world.act("stop", json!({"id": ids[1]}));
     assert_eq!(
         world.row(&ids[1])["line"],
@@ -189,7 +205,10 @@ fn a_queued_job_can_be_stopped_and_moved_and_changed() {
 fn the_company_the_user_names_is_not_read_over() {
     let world = World::ready();
     let ids = world.wait_in_ready(&[ONE]);
-    world.act("company_save", json!({"id": ids[0], "company": "Globex Robotics"}));
+    world.act(
+        "company_save",
+        json!({"id": ids[0], "company": "Globex Robotics"}),
+    );
     world.act("start", json!({"ids": ids}));
     world.run();
     assert_eq!(world.over(&ids[0])["row"]["company"], "Globex Robotics");
@@ -262,7 +281,10 @@ fn the_week_counts_what_choosing_a_day_shows() {
     let week = &list["week"];
     assert_eq!(week["days"][0]["date"], "2026-12-21");
     assert_eq!(week["days"][6]["date"], "2026-12-27");
-    assert_eq!((&week["earlier"], &week["later"]), (&json!(true), &json!(false)));
+    assert_eq!(
+        (&week["earlier"], &week["later"]),
+        (&json!(true), &json!(false))
+    );
     for one in week["days"].as_array().unwrap() {
         let shown = world.query("list", json!({"stage": "ready", "day": one["date"]}));
         assert_eq!(one["count"], shown["matched"], "{one}");
@@ -293,7 +315,10 @@ fn the_list_groups_folds_sorts_and_filters() {
     assert_eq!(folded["rows"].as_array().unwrap().len(), 1);
 
     let by_company = json!({"group": "none", "sort": {"by": "job", "down": false}});
-    assert_eq!(world.ids(by_company), [ids[2].as_str(), ids[1].as_str(), ids[0].as_str()]);
+    assert_eq!(
+        world.ids(by_company),
+        [ids[2].as_str(), ids[1].as_str(), ids[0].as_str()]
+    );
     // What is not known goes last either way.
     let applied = json!({"group": "none", "sort": {"by": "applied", "down": false}});
     assert_eq!(world.ids(applied)[0], ids[2]);
@@ -301,7 +326,10 @@ fn the_list_groups_folds_sorts_and_filters() {
     assert_eq!(flat["groups"], json!([{"id": "", "count": 3}]));
 
     let alpha = json!({"column": "job", "values": ["Alpha"]});
-    assert_eq!(world.ids(json!({"filters": [alpha]})), [ids[1].as_str(), ids[2].as_str()]);
+    assert_eq!(
+        world.ids(json!({"filters": [alpha]})),
+        [ids[1].as_str(), ids[2].as_str()]
+    );
     let choices = world.query(
         "choices",
         json!({"column": "job", "list": {"filters": [alpha]}}),
@@ -379,8 +407,14 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
     let (reached, on) = (there.clone(), go.clone());
     world.attempt(move |_, desk, halt| {
         let form = page(desk, "The form");
-        desk.answer(form, vec![name(), ask("Notice period", Some("30 days"), ApplyBasis::Stated)])
-            .unwrap();
+        desk.answer(
+            form,
+            vec![
+                name(),
+                ask("Notice period", Some("30 days"), ApplyBasis::Stated),
+            ],
+        )
+        .unwrap();
         desk.doing(doing(
             ApplyDoingKind::Words,
             "The form starts with your name.",
@@ -410,9 +444,14 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
-        page(desk, "Thank you for applying. Your reference number is AB-10293.");
-        desk.end(Claim::Applied("Thank you for applying. Your reference number is AB-10293".into()))
-            .unwrap();
+        page(
+            desk,
+            "Thank you for applying. Your reference number is AB-10293.",
+        );
+        desk.end(Claim::Applied(
+            "Thank you for applying. Your reference number is AB-10293".into(),
+        ))
+        .unwrap();
     });
     let id = world.add("globex", "one");
     world.run();
@@ -422,7 +461,10 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
     assert_eq!(live["words"], "The form starts with your name.");
     assert_eq!(live["page"]["title"], "Form");
     assert_eq!(live["doing"].as_array().unwrap().len(), 3);
-    assert_eq!(live["doing"][1]["given"], json!([{"question": "Full name", "value": "Sam Rivers"}]));
+    assert_eq!(
+        live["doing"][1]["given"],
+        json!([{"question": "Full name", "value": "Sam Rivers"}])
+    );
     let picture = world.query("live_picture", Value::Null);
     assert_eq!(picture["data"], STANDARD.encode([8_u8]));
     assert_eq!(picture["picture"], live["picture"]);
@@ -437,19 +479,32 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
     }
     go.store(true, Ordering::SeqCst);
     let job = world.over(&id);
-    until(|| world.query("live", Value::Null)["job"].is_null().then_some(()));
+    until(|| {
+        world.query("live", Value::Null)["job"]
+            .is_null()
+            .then_some(())
+    });
     assert_eq!(world.query("live", Value::Null)["ended"]["id"], id);
-    assert_eq!(world.query("live_picture", Value::Null)["data"], Value::Null);
+    assert_eq!(
+        world.query("live_picture", Value::Null)["data"],
+        Value::Null
+    );
 
     assert_eq!(job["reference"], "AB-10293");
     assert_eq!(job["route"][0]["site"], "jobs.globex.example");
-    assert_eq!(job["told"], json!([{"question": "Notice period", "value": "30 days"}]));
+    assert_eq!(
+        job["told"],
+        json!([{"question": "Notice period", "value": "30 days"}])
+    );
     let attempt = &job["attempts"][0];
     assert_eq!(attempt["state"], "applied");
     assert_eq!(attempt["usd"], 0.25);
     assert_eq!(job["row"]["usd"], 0.25);
     let first = &attempt["pages"][0];
-    assert_eq!((&first["before"], &first["after"]), (&json!(true), &json!(true)));
+    assert_eq!(
+        (&first["before"], &first["after"]),
+        (&json!(true), &json!(true))
+    );
     let after = world.query("picture", json!({"id": id, "page": 1, "after": true}));
     assert_eq!(after["data"], STANDARD.encode([8_u8]));
     let moments: Vec<&str> = job["timeline"]
@@ -469,7 +524,10 @@ fn what_the_user_tells_a_job_is_among_its_messages() {
     world.run();
     until(|| there.load(Ordering::SeqCst).then_some(()));
     world.act("stop", json!({"id": id}));
-    world.act("tell", json!({"id": id, "text": "The apply button is at the bottom."}));
+    world.act(
+        "tell",
+        json!({"id": id, "text": "The apply button is at the bottom."}),
+    );
     assert_eq!(world.stop_of(&id), "applied");
     let messages = world.job(&id)["messages"].clone();
     assert_eq!(messages[0]["you"], true);

@@ -1303,7 +1303,11 @@ fn a_slow_browser_holds_no_lock() {
     // Reading and acting go on while a session is under way.
     assert!(!world.query("list", Value::Null)["now"].is_null());
     world.act("remove", json!({"id": id}));
-    until(|| world.query("list", Value::Null)["now"].is_null().then_some(()));
+    until(|| {
+        world.query("list", Value::Null)["now"]
+            .is_null()
+            .then_some(())
+    });
 }
 
 /// The Sandbox's own browser: what an added link leads to is told by the words in it.

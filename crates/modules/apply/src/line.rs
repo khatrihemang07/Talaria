@@ -48,7 +48,11 @@ impl Lines {
             *rivals.entry(job.company_key()).or_insert(0) += 1;
         }
         Self {
-            queue: queued.iter().enumerate().map(|(n, j)| (j.id, n + 1)).collect(),
+            queue: queued
+                .iter()
+                .enumerate()
+                .map(|(n, j)| (j.id, n + 1))
+                .collect(),
             median: times.get(times.len() / 2).copied(),
             paused,
             rivals,
@@ -97,10 +101,10 @@ fn ready(job: &Job) -> String {
 }
 
 fn queued(job: &Job, lines: &Lines) -> String {
-    let mut place = lines
-        .queue
-        .get(&job.id)
-        .map_or_else(|| "In line".to_string(), |n| format!("{} in line", ordinal(*n)));
+    let mut place = lines.queue.get(&job.id).map_or_else(
+        || "In line".to_string(),
+        |n| format!("{} in line", ordinal(*n)),
+    );
     if lines.paused {
         place.push_str(", the queue is paused");
     } else if let (Some(n), Some(median)) = (lines.queue.get(&job.id), lines.median) {

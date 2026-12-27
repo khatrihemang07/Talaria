@@ -663,9 +663,8 @@ fn undo_order(run: &Run, was: &[(i64, i64)]) -> Result<Change, AppError> {
 fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
     let now = run.now();
     let undone = run.with(|db, _| {
-        let found = store::job(db, id)?.filter(|j| {
-            !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued)
-        });
+        let found = store::job(db, id)?
+            .filter(|j| !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued));
         let Some(mut job) = found else {
             return Ok(None);
         };

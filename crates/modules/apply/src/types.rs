@@ -311,6 +311,8 @@ pub(crate) enum ApplyMissing {
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+// Separate things that are each so or not of a row.
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct ApplyRow {
     pub id: String,
     /// Empty until the posting was read.

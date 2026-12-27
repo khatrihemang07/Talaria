@@ -109,9 +109,9 @@ pub(crate) fn settle(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite
         return Ok(());
     };
     let job = store::job(db, id)?;
-    let goes_on = job.as_ref().is_some_and(|j| {
-        !j.removed && j.state == ApplyState::Running && j.attempt == session
-    });
+    let goes_on = job
+        .as_ref()
+        .is_some_and(|j| !j.removed && j.state == ApplyState::Running && j.attempt == session);
     if goes_on {
         return Ok(());
     }

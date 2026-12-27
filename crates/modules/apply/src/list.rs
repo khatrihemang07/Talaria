@@ -43,7 +43,9 @@ pub(crate) fn running_for(run: &Run, job: &Job) -> u32 {
     job.sum
         .attempt_at
         .filter(|_| job.state == ApplyState::Running)
-        .map_or(0, |at| u32::try_from((run.now() - at).max(0)).unwrap_or(u32::MAX))
+        .map_or(0, |at| {
+            u32::try_from((run.now() - at).max(0)).unwrap_or(u32::MAX)
+        })
 }
 
 pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
@@ -100,7 +102,11 @@ fn date(days: i64) -> String {
     let of_year = day - (365 * year + year / 4 - year / 100);
     let shifted = (5 * of_year + 2) / 153;
     let date = of_year - (153 * shifted + 2) / 5 + 1;
-    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
     let year = year + era * 400 + i64::from(month <= 2);
     format!("{year:04}-{month:02}-{date:02}")
 }
@@ -208,10 +214,11 @@ fn passes(filter: &ApplyColumnFilter, row: &ApplyRow) -> bool {
         C::Added => dated(Some(&row.added)),
         C::Updated => dated(Some(&row.at)),
         C::Applied => dated(row.applied.as_deref()),
-        C::Line => filter
-            .text
-            .as_deref()
-            .is_none_or(|text| row.line.to_lowercase().contains(&text.trim().to_lowercase())),
+        C::Line => filter.text.as_deref().is_none_or(|text| {
+            row.line
+                .to_lowercase()
+                .contains(&text.trim().to_lowercase())
+        }),
         column => filter.values.is_empty() || filter.values.contains(&value(column, row)),
     }
 }
@@ -313,7 +320,11 @@ fn key(column: ApplyColumn, item: &Item) -> Option<Key> {
         C::Applied => job.applied.and_then(moment),
         C::Place => text(&row.place),
         C::Pay => row.pay.as_deref().and_then(number_in).map(Key::Number),
-        C::Experience => row.experience.as_deref().and_then(number_in).map(Key::Number),
+        C::Experience => row
+            .experience
+            .as_deref()
+            .and_then(number_in)
+            .map(Key::Number),
         C::Fit => row
             .fit
             .filter(|f| f.of > 0)
@@ -326,7 +337,12 @@ fn key(column: ApplyColumn, item: &Item) -> Option<Key> {
 }
 
 fn by_column(sort: ApplySort, a: &Item, b: &Item) -> Ordering {
-    let newest = || b.job.at.cmp(&a.job.at).then_with(|| b.job.id.cmp(&a.job.id));
+    let newest = || {
+        b.job
+            .at
+            .cmp(&a.job.at)
+            .then_with(|| b.job.id.cmp(&a.job.id))
+    };
     match (key(sort.by, a), key(sort.by, b)) {
         (Some(x), Some(y)) => {
             let order = match (x, y) {
@@ -361,7 +377,11 @@ fn arrange(input: &ApplyListInput, items: &mut [Item]) {
         groups.then_with(|| match input.sort {
             Some(sort) => by_column(sort, a, b),
             None if input.group == ApplyGroupBy::Stage => own(a.job, b.job),
-            None => b.job.at.cmp(&a.job.at).then_with(|| b.job.id.cmp(&a.job.id)),
+            None => b
+                .job
+                .at
+                .cmp(&a.job.at)
+                .then_with(|| b.job.id.cmp(&a.job.id)),
         })
     });
 }
@@ -542,11 +562,11 @@ pub(crate) fn check(run: &Run, input: &ApplyCheckInput) -> Result<ApplyChecked, 
         let shown: Vec<Job> = all.iter().filter(|j| !j.removed).cloned().collect();
         let rows = lines(db, memory, &shown)?;
         let mut seen = HashSet::new();
-        let mut lines = Vec::new();
+        let mut found = Vec::new();
         for text in input.text.lines().map(str::trim).filter(|l| !l.is_empty()) {
             let links = posting::links(text);
             if links.is_empty() {
-                lines.push(ApplyLine {
+                found.push(ApplyLine {
                     text: text.into(),
                     kind: ApplyLineKind::NotALink,
                     job: None,
@@ -563,13 +583,13 @@ pub(crate) fn check(run: &Run, input: &ApplyCheckInput) -> Result<ApplyChecked, 
                     ApplyLineKind::New
                 };
                 seen.insert(address);
-                lines.push(ApplyLine {
+                found.push(ApplyLine {
                     text: link,
                     kind,
                     job: old.filter(|j| !j.removed).map(|j| row(run, j, &rows)),
                 });
             }
         }
-        Ok(ApplyChecked { lines })
+        Ok(ApplyChecked { lines: found })
     })
 }

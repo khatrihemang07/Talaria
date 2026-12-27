@@ -688,7 +688,11 @@ impl Record {
     pub fn sum(&self) -> Sum {
         let pages = &self.pages[self.attempt_pages..];
         Sum {
-            open: self.open.iter().map(|(_, _, a)| a.question.clone()).collect(),
+            open: self
+                .open
+                .iter()
+                .map(|(_, _, a)| a.question.clone())
+                .collect(),
             answered: u32::try_from(self.answered()).unwrap_or(u32::MAX),
             attempts: self.attempts,
             attempt_at: self.attempt_at,

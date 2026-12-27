@@ -46,9 +46,7 @@ pub use tool::command;
 pub use types::{ACTS, QUERIES, types};
 
 use run::Run;
-use types::{
-    ApplyCheckInput, ApplyChoicesInput, ApplyIdInput, ApplyListInput, ApplyPictureInput,
-};
+use types::{ApplyCheckInput, ApplyChoicesInput, ApplyIdInput, ApplyListInput, ApplyPictureInput};
 
 /// The Auto Apply module.
 pub struct Apply {

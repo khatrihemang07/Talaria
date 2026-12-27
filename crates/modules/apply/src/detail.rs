@@ -253,10 +253,7 @@ fn attempts(
                             .clone()
                             .rfind(|d| d.kind == ApplyDoingKind::Trouble)
                             .or_else(|| all.last())
-                            .map_or_else(
-                                || "Ended without a result".into(),
-                                |d| d.text.clone(),
-                            );
+                            .map_or_else(|| "Ended without a result".into(), |d| d.text.clone());
                         (ApplyState::Stopped, None, last, false, since(one.last))
                     }
                 };
@@ -325,10 +322,7 @@ fn route(record: &Record) -> Vec<ApplyHop> {
 
 /// The number a confirmation gives the application, when it names one.
 fn reference(confirmation: &str) -> Option<String> {
-    let trim = |w: &str| {
-        w.trim_matches(|c: char| !c.is_alphanumeric())
-            .to_string()
-    };
+    let trim = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
     let words: Vec<&str> = confirmation.split_whitespace().collect();
     let named = |w: &str| {
         matches!(
@@ -340,7 +334,8 @@ fn reference(confirmation: &str) -> Option<String> {
         let w = trim(w);
         (w.len() >= 4
             && w.chars().any(|c| c.is_ascii_digit())
-            && w.chars().all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c)))
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_/".contains(c)))
         .then_some(w)
     };
     let after = words.iter().position(|w| named(w))?;
