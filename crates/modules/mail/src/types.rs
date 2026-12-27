@@ -122,6 +122,12 @@ pub(crate) enum MailPlace {
     Unread,
     Starred,
     Sent,
+    /// In the inbox, placed nowhere, and still to be read by AI.
+    Waiting,
+    /// The same while AI does not read.
+    Unsorted,
+    /// In the inbox, read, and placed nowhere.
+    Unsure,
 }
 
 impl MailPlace {
@@ -131,6 +137,9 @@ impl MailPlace {
             Self::Unread => "unread",
             Self::Starred => "starred",
             Self::Sent => "sent",
+            Self::Waiting => "waiting",
+            Self::Unsorted => "unsorted",
+            Self::Unsure => "unsure",
         }
     }
 }

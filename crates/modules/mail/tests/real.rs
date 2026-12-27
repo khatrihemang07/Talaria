@@ -315,8 +315,9 @@ fn what_is_not_read_yet_is_not_unsure() {
             .collect()
     };
     assert_eq!(ids("unsure"), [json!("t3")]);
-    assert_eq!(ids("unreadYet"), [json!("t2")]);
-    assert_eq!(inbox["waiting"], 2);
+    // With no AI they are unsorted, however old.
+    assert_eq!(ids("unsortedYet"), [json!("t2"), json!("t1")]);
+    assert_eq!((&inbox["unsorted"], &inbox["waiting"]), (&json!(2), &json!(0)));
 }
 
 #[test]

@@ -82,6 +82,7 @@ fn needs(world: &World) -> Vec<String> {
 fn unsure(world: &World) -> Vec<String> {
     let inbox = world.query("inbox", Value::Null);
     let mut found = ids(&inbox["unreadYet"]);
+    found.extend(ids(&inbox["unsortedYet"]));
     found.extend(ids(&inbox["unsure"]));
     found
 }

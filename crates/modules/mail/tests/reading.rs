@@ -491,7 +491,7 @@ fn with_reading_off_nothing_is_asked() {
     world.act("sorting_on", Value::Null);
     thread::sleep(Duration::from_millis(200));
     assert!(asked(&world).is_empty());
-    let item = world.query("inbox", Value::Null)["unreadYet"][0].clone();
+    let item = world.query("inbox", Value::Null)["unsortedYet"][0].clone();
     assert_eq!(item["headline"], "One");
     assert_eq!(item["detail"], "First.");
     world.quit();

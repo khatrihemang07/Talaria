@@ -143,10 +143,15 @@ pub(crate) struct MailOverview {
 #[derive(Debug, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MailInbox {
-    /// Conversations still to be read.
+    /// Conversations in the inbox, placed nowhere, that AI is still to read; 0 while it does not.
     pub waiting: u32,
-    /// The newest 20 of them that came in the last two days.
+    /// The newest 20 of them.
     pub unread_yet: Vec<MailItem>,
+    /// The same while AI does not read.
+    pub unsorted: u32,
+    pub unsorted_yet: Vec<MailItem>,
+    /// Hidden folders and sections that hold mail.
+    pub hidden: u32,
     /// What was not sent first, then soonest first.
     pub needs: Vec<MailItem>,
     /// What nobody could place, newest first. Before sorting is on: the whole inbox.

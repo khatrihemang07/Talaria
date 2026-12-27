@@ -23,6 +23,8 @@ mod digest;
 
 const SECTION: usize = 100;
 const UNSURE: usize = 200;
+/// How many of what waits stand in the inbox.
+const NEWEST: usize = 20;
 const FOUND: usize = 100;
 const PAGE: usize = 50;
 const WEEK: i64 = 7 * 24 * 60 * 60;
@@ -634,6 +636,46 @@ impl<'a> Shelf<'a> {
         count(left.count())
     }
 
+    /// What is in the inbox and lies in no folder, apart from needs: what was read and could not
+    /// be placed or is held in doubt, and what is still to be read. Nothing else of the inbox is
+    /// anywhere but in a folder, so none of it is out of sight, however old.
+    fn loose<'u>(&self, units: &'u [Unit], needs: &[&Unit]) -> (Vec<&'u Unit>, Vec<&'u Unit>) {
+        let read = |u: &Unit| {
+            let lead = self.lead(u);
+            let record = self.record(lead);
+            // The user's own alone are never read.
+            let theirs = self
+                .held
+                .get(lead)
+                .and_then(|l| place::theirs(l, &self.address));
+            !self.sorted || theirs.is_none() || record.is_some_and(|r| !r.mail.is_empty())
+        };
+        units
+            .iter()
+            .filter(|u| {
+                self.any(u, "INBOX")
+                    && u.section.is_none()
+                    && !needs.iter().any(|n| n.id() == u.id())
+            })
+            .partition(|u| read(u))
+    }
+
+    /// How many hidden folders and sections hold mail.
+    fn hidden(&self, units: &[Unit]) -> u32 {
+        if !self.sorted {
+            return 0;
+        }
+        let holds = |id: &str| !Self::within(units, id).is_empty();
+        let folders = self
+            .top()
+            .filter(|f| f.hidden && (holds(&f.id) || self.sections(&f.id).any(|s| holds(&s.id))));
+        let sections = self
+            .top()
+            .flat_map(|f| self.sections(&f.id))
+            .filter(|s| s.hidden && holds(&s.id));
+        count(folders.count() + sections.count())
+    }
+
     /// The units of a section that hold mail.
     fn within<'u>(units: &'u [Unit], section: &str) -> Vec<&'u Unit> {
         units
@@ -840,31 +882,35 @@ pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
     let shelf = Shelf::load(run)?;
     let units = shelf.units(true);
     let needs = shelf.needs(&units);
-    // Not read yet is not unsure.
-    let read = |u: &Unit| {
-        let record = shelf.record(shelf.lead(u));
-        !shelf.sorted || record.is_some_and(|r| !r.mail.is_empty())
-    };
-    let loose: Vec<&Unit> = units
-        .iter()
-        .filter(|u| {
-            shelf.any(u, "INBOX") && u.section.is_none() && !needs.iter().any(|n| n.id() == u.id())
-        })
-        .collect();
-    let (unsure, waiting): (Vec<&Unit>, Vec<&Unit>) = loose.into_iter().partition(|u| read(u));
+    let (unsure, pending) = shelf.loose(&units, &needs);
     let (unsure, more) = shelf.items(&unsure, UNSURE);
-    let lately: Vec<&Unit> = waiting
-        .iter()
-        .copied()
-        .filter(|u| run.now() - u.at <= 2 * WEEK / 7)
-        .collect();
+    let newest = shelf.items(&pending, NEWEST).0;
+    let (mut waiting, mut unread_yet, mut unsorted, mut unsorted_yet) =
+        (0, Vec::new(), 0, Vec::new());
+    if reads(run, &shelf.address)? {
+        (waiting, unread_yet) = (count(pending.len()), newest);
+    } else {
+        (unsorted, unsorted_yet) = (count(pending.len()), newest);
+    }
     Ok(MailInbox {
-        waiting: count(waiting.len()),
-        unread_yet: shelf.items(&lately, 20).0,
+        waiting,
+        unread_yet,
+        unsorted,
+        unsorted_yet,
+        hidden: shelf.hidden(&units),
         needs: needs.iter().map(|u| shelf.item(u)).collect(),
         unsure,
         more,
     })
+}
+
+/// Whether AI reads what waits: it was let start, and can.
+fn reads(run: &Run, address: &str) -> Result<bool, AppError> {
+    Ok(!not_started(run, address)?
+        && matches!(
+            reading(run)?,
+            MailReading::On | MailReading::WaitingForGmail | MailReading::Failing { .. }
+        ))
 }
 
 pub(crate) fn folder(
@@ -929,9 +975,22 @@ pub(crate) fn list(
         let (at, id) = b.split_once(':')?;
         Some((at.parse::<i64>().ok()?, id))
     });
-    let units = shelf.units(false);
-    let mut matching = units
-        .iter()
+    // What lies in no folder is listed as the inbox has it, things as one row.
+    let loose = matches!(place, "waiting" | "unsorted" | "unsure");
+    let units = shelf.units(loose);
+    let chosen: Vec<&Unit> = if loose {
+        let needs = shelf.needs(&units);
+        let (unsure, pending) = shelf.loose(&units, &needs);
+        match place {
+            "unsure" => unsure,
+            _ if reads(run, &shelf.address)? == (place == "waiting") => pending,
+            _ => Vec::new(),
+        }
+    } else {
+        units.iter().collect()
+    };
+    let mut matching = chosen
+        .into_iter()
         .filter(|u| u.held)
         .filter(|u| label.is_none_or(|l| shelf.any(u, l)))
         .filter(|u| before.is_none_or(|before| (u.at, u.id()) < before));

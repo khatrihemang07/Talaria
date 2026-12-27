@@ -122,7 +122,7 @@ fn what_ai_says_carries_no_address_nothing_unseen_and_no_number_of_another_scrip
 #[test]
 fn a_subject_shown_for_a_headline_turns_no_writing_around() {
     let world = ruled(vec![mail(1, "Invoice \u{202e}fdp.exe", "Hello.")]);
-    let folder = world.query("inbox", Value::Null)["unreadYet"][0].clone();
+    let folder = world.query("inbox", Value::Null)["unsortedYet"][0].clone();
     assert_eq!(folder["headline"], "Invoice fdp.exe", "{folder}");
 }
 

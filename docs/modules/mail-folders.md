@@ -129,7 +129,7 @@ Done, Not doing it, Moved, Trashed, Starred, Folder changes, Sorting turned on, 
 - Amounts are shown as `₹2,480`, paise only when there are any. A sender with no display name is called by its domain.
 - One bill from several senders is one thing: same due day and same amount or card. A payment of it closes it, before or after.
 - A bill stops asking 7 days after its day, 45 when a mail calls it overdue. Of several undated needs of one sort from one sender only the newest asks. News stops once its mail is read. An order placed is no need, a parcel is news only when it arrives today or tomorrow, and what is asked is never the subject.
-- `inbox` also gives `waiting` (how many are still to be read) and `unreadYet` (those of the last two days, newest 20). `unsure` holds only what was read.
+- Nothing in Gmail's inbox is out of sight: it needs the user, lies in a folder, is `unsure` (read and placed nowhere, or held in doubt), or waits. What waits is `waiting` and `unreadYet` (count, newest 20) while AI reads, `unsorted` and `unsortedYet` while it does not (off, not started, no connection), however old; `list` with place `waiting`, `unsorted` or `unsure` gives all of them, paged. `hidden` counts the hidden folders and sections that hold mail.
 - The telephone PIN of a meeting is no code.
 - A folder's `line` counts and adds what is in it.
 - A wait for Gmail shows as `reading` `waiting_for_gmail`, ends after 10 minutes without an answer, and a mail whose words say how to unsubscribe needs no header. `sorting` gives `checked` of `total` and `minutesLeft`.
