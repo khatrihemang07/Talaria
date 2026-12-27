@@ -1530,6 +1530,22 @@ body.is-phone .modal.appdialog {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* On a phone the facts come right after where it stands. */
+body.is-phone .over {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+}
+body.is-phone .ov-main {
+  display: contents;
+}
+body.is-phone .over > .facts2 {
+  order: 1;
+}
+body.is-phone .ov-main > .psec {
+  order: 2;
+}
 body.is-phone .lpill b {
   max-width: 9em;
 }

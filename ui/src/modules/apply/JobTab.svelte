@@ -65,7 +65,7 @@
         <p class="sub">{met('met')} met, {met('partly')} partly, {met('missing')} missing. For your information: this never stops a job.</p>
         <ul class="fit">
           {#each job.fit as f, i (i)}
-            <li class={f.how}><Icon name={HOW[f.how][0]} /><span><b>{HOW[f.how][1]}: </b>{f.need}<small>{f.why}</small></span></li>
+            <li class={f.how}><Icon name={HOW[f.how][0]} /><span><b>{HOW[f.how][1]}:</b>{' '}{f.need}<small>{f.why}</small></span></li>
           {/each}
         </ul>
       </section>
