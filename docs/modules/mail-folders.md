@@ -89,7 +89,7 @@ Done and dropped also archive in Gmail through the outbox. Undo brings back both
 | `list` | `{ place, before }` | place: `all`, `unread`, `starred`, `sent`. Items, 50 to a page |
 | `search` | `{ text }` | items of what is held and of records whose mail is gone |
 | `conversation` | `{ id }` | as before, with `record` and `thing`. An id may be a thing's: all its conversations, oldest first |
-| `sorting` | `null` | for the first run: per folder a count and up to 5 items; how many are left; AI's use so far |
+| `sorting` | `null` | for the first run: per folder a count and up to 5 items; `unsure` (read and placed nowhere, newest 5) with `unsureCount`; `kept` (senders never sent to AI, sorted); how many are left; AI's use so far |
 | `folder_preview` | `{ name, about, section? }` | the items that would move, once ready |
 
 An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, `detail`, `at`, `unread`, `starred`, `files`, `count`, `need` (`why`, `say`, `by`) or null, `amount` or null, `big` (`over`, `big`, `under`, `tone`) or null, `steps` or null, `state`, `code` or null, `place`, `done`, `dropped`, `unsent`, `ignored`. A code is given only while it is good (30 minutes; a parcel's delivery password until the parcel is delivered or two days have passed) and never to a saved copy.

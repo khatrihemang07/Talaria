@@ -678,10 +678,23 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
             }
         })
         .collect();
+    let unsure: Vec<&Unit> = units
+        .iter()
+        .filter(|u| {
+            let read = shelf
+                .record(shelf.lead(u))
+                .is_some_and(|r| !r.mail.is_empty());
+            u.held && u.section.is_none() && read && shelf.any(u, "INBOX")
+        })
+        .collect();
+    let unsure_count = count(unsure.len());
     Ok(MailSorting {
         on,
         left: shelf.left(),
         folders,
+        unsure: shelf.items(&unsure, 5).0,
+        unsure_count,
+        kept: run.db(|db| record::all_quiet(db, &shelf.address))?,
         ai: MailAiUse {
             requests: run
                 .meta("ai_requests")?

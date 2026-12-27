@@ -380,6 +380,14 @@ pub(crate) fn quiet(db: &Connection, address: &str, sender: &str) -> rusqlite::R
     .map(|n| n > 0)
 }
 
+/// The senders whose mail is never to be given to AI, in order.
+pub(crate) fn all_quiet(db: &Connection, address: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement =
+        db.prepare("SELECT sender FROM quiet WHERE address = ?1 ORDER BY sender")?;
+    let found = statement.query_map([address], |r| r.get(0))?;
+    found.collect()
+}
+
 /// One line of the talk about a conversation.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub(crate) struct MailSaid {

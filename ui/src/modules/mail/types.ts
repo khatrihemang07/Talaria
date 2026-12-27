@@ -350,6 +350,9 @@ export type MailSorting = {
 	on: boolean,
 	left: number,
 	folders: MailSortingFolder[],
+	unsure: MailItem[],
+	unsureCount: number,
+	kept: string[],
 	ai: MailAiUse,
 };
 
@@ -463,4 +466,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "26301d0158b6";
+export const CONTRACT = "1041613ce7e6";

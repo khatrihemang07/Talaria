@@ -918,3 +918,23 @@ fn a_trashed_thing_is_restored_by_its_own_id_and_keeps_its_talk() {
     world.act("restore", json!({"ids": [thing]}));
     until(|| (world.ids("all") == ["t2", "t1"]).then_some(()));
 }
+
+#[test]
+fn sorting_shows_what_is_unsure_and_who_is_kept_from_ai() {
+    let world = World::connected((1..=7).map(bill).collect());
+    for n in 1..=6 {
+        place(&world, &format!("t{n}"), json!({}));
+    }
+    section(&world, "t1", "reading");
+    for of in ["zed@weld.example", "Ada@weld.example"] {
+        world.act("keep_from_ai", json!({"address": of, "on": true}));
+    }
+    let sorting = world.query("sorting", Value::Null);
+    // Not the one in a folder, nor the one not read yet.
+    assert_eq!(ids(&sorting["unsure"]), ["t2", "t3", "t4", "t5", "t6"]);
+    assert_eq!(sorting["unsureCount"], 5);
+    assert_eq!(
+        sorting["kept"],
+        json!(["ada@weld.example", "zed@weld.example"])
+    );
+}

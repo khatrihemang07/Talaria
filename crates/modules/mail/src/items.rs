@@ -174,10 +174,16 @@ pub(crate) struct MailAiUse {
 }
 
 #[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct MailSorting {
     pub on: bool,
     pub left: u32,
     pub folders: Vec<MailSortingFolder>,
+    /// What was read and nobody could place, the newest 5.
+    pub unsure: Vec<MailItem>,
+    pub unsure_count: u32,
+    /// Senders never sent to AI.
+    pub kept: Vec<String>,
     pub ai: MailAiUse,
 }
 
