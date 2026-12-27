@@ -831,7 +831,16 @@ fn could_not_read(run: &Run, waiting: Waiting, otherwise: &str) -> Result<(), Ap
             return Ok(None);
         }
         let stopped = steer::stop_in(db, memory, job.id, now)?;
-        let asker = answered(db, memory, waiting, now, SAFE, None)?;
+        // A second application that had not been sent leaves the job as the first left it.
+        let said = match &stopped {
+            Some((job, _)) if job.state == ApplyState::Applied => {
+                let stands = actions::stands_said(run, job);
+                let stands = stands.trim_start_matches("Stopped. ");
+                format!("I could not read that, so I stopped this job to be safe. {stands}")
+            }
+            _ => SAFE.into(),
+        };
+        let asker = answered(db, memory, waiting, now, &said, None)?;
         Ok(stopped.map(|(job, _)| (job, asker)))
     })?;
     if let Some((job, asker)) = stopped {
@@ -892,14 +901,22 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
             .find(|w| w.event == waiting.event)
             .unwrap_or(waiting);
         let before = store::acts(db, job.id)?;
+        let was = job.state;
         let outcome = if next.meant.is_some() {
             Some(yes(db, memory, &mut job, text, &then, now)?)
         } else {
             act(db, memory, &mut job, meant, text, &then, now)?
         };
-        let Some(outcome) = outcome else {
+        let Some(mut outcome) = outcome else {
             return Ok(None);
         };
+        // Stopping, or not applying, put a second application back: said as the button says it.
+        if matches!(meant.intent, Intent::Stop | Intent::NotApplying)
+            && was != ApplyState::Applied
+            && let Some(put) = store::job(db, job.id)?.filter(|j| j.state == ApplyState::Applied)
+        {
+            outcome.reply = actions::stands_said(run, &put);
+        }
         let asker = answered(db, memory, waiting, now, &outcome.reply, outcome.asks)?;
         carry_over(db, job.id, before)?;
         Ok(Some(outcome.done.map(|done| (done, job, asker))))

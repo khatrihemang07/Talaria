@@ -710,9 +710,85 @@ fn the_word_for_a_second_application_ends_when_the_user_takes_it_back() {
             world.means(Intent::GoOn, "");
             let job = world.say(&id, "Use the other resume");
             assert_eq!(job["row"]["state"], state, "{act} {by_message}: {job}");
-            assert_eq!(asks(&job), act != "mark_applied", "{act} {by_message}");
+            assert!(!asks(&job), "{act} {by_message}");
         }
     }
+}
+
+/// The job stands as it did before the second application was asked for.
+fn stands(job: &Value, first: &Value) {
+    assert_eq!(job["row"]["state"], "applied", "{job}");
+    assert_eq!(job["appliedAt"], *first, "{job}");
+    assert_eq!(job["confirmation"], WORDS, "{job}");
+}
+
+const STANDS: &str = "Stopped. It stands as sent on Sat 26 Dec.";
+
+#[test]
+fn a_second_application_stopped_before_its_click_leaves_the_job_as_sent() {
+    for how in ["stop", "not_applying", "Stop", "NotApplying", "unread"] {
+        let world = World::ready();
+        let id = asked_twice(&world);
+        let first = world.job(&id)["appliedAt"].clone();
+        match how {
+            "stop" | "not_applying" => {
+                let said = world.act(how, json!({"id": id}));
+                assert_eq!(said["message"], STANDS, "{how}");
+            }
+            "unread" => {
+                *world.fake.means.lock().unwrap() = Arc::new(|_| Err(network()));
+                assert_eq!(
+                    answered(&world.say(&id, "Wait")),
+                    "I could not read that, so I stopped this job to be safe. It stands as sent \
+                     on Sat 26 Dec."
+                );
+            }
+            _ => {
+                let stop = how == "Stop";
+                world.means(if stop { Intent::Stop } else { Intent::NotApplying }, "");
+                assert_eq!(answered(&world.say(&id, "Leave it")), STANDS, "{how}");
+            }
+        }
+        stands(&world.job(&id), &first);
+        let nothing = world.try_act("start", json!({"ids": []}));
+        assert!(nothing.is_err(), "{how}");
+        world.run();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(world.runs(), 1, "{how}");
+    }
+}
+
+#[test]
+fn a_running_second_application_that_is_stopped_leaves_the_job_as_sent() {
+    let world = World::ready();
+    let id = applied(&world);
+    let first = world.job(&id)["appliedAt"].clone();
+    let (there, _) = listening(&world, |_| {});
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    until(|| there.load(Ordering::SeqCst).then_some(()));
+    assert_eq!(world.act("stop", json!({"id": id}))["message"], STANDS);
+    let job = world.job(&id);
+    stands(&job, &first);
+    assert_eq!(job["attempts"][0]["state"], "stopped");
+}
+
+#[test]
+fn starting_a_second_application_that_ended_by_itself_says_it_is_one() {
+    let world = World::ready();
+    let id = applied(&world);
+    world.attempt(|_, desk, _| {
+        page(desk, "The form");
+        desk.looked();
+        let claim = Claim::Stopped(ApplyStop::Captcha, String::new());
+        desk.end(claim).unwrap();
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "captcha");
+    world.act("pause", Value::Null);
+    let said = world.act("try_again", json!({"id": id}));
+    assert_eq!(said["message"], "Queued again. This is a second application.");
 }
 
 #[test]

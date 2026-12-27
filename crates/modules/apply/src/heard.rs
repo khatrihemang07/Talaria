@@ -282,7 +282,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// A day such as `2026-12-30` as "Wed 30 Dec".
-fn named(day: &str) -> Option<String> {
+pub(crate) fn named(day: &str) -> Option<String> {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",

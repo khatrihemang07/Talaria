@@ -27,8 +27,9 @@ pub(crate) fn start(run: &Run, input: &ApplyStartInput) -> Result<Change, AppErr
     let (started, paused) = run.with(|db, memory| {
         let jobs = store::jobs(db)?;
         let mut chosen: Vec<Job> = if input.ids.is_empty() {
+            // Never one that was sent: a second application is started by its own name.
             jobs.into_iter()
-                .filter(|j| j.state == ApplyState::Ready && !j.again)
+                .filter(|j| j.state == ApplyState::Ready && !j.again && j.applied.is_none())
                 .collect()
         } else {
             let asked: Vec<Job> = jobs
@@ -72,6 +73,14 @@ pub(crate) fn start(run: &Run, input: &ApplyStartInput) -> Result<Change, AppErr
         0 => return Err(AppError::validation("There is nothing to start.")),
         _ => format!("Started {jobs}."),
     };
+    match started.iter().filter(|j| j.applied.is_some()).count() {
+        0 => {}
+        _ if started.len() == 1 => message.push_str(" This is a second application."),
+        1 => message.push_str(" 1 of them is a second application."),
+        n => {
+            message = format!("{message} {n} of them are second applications.");
+        }
+    }
     if paused {
         message.push_str(" The queue is paused.");
     }
@@ -216,7 +225,12 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
     let stopped = run.with(|db, memory| stop_in(db, memory, number, now))?;
     let (job, clicked) = stopped
         .ok_or_else(|| AppError::validation("That job is not running or in line any more."))?;
-    let message = stopped_message(&job, clicked);
+    // Only one that was put back as sent is applied without a last click.
+    let message = if !clicked && job.state == ApplyState::Applied {
+        actions::stands_said(run, &job)
+    } else {
+        stopped_message(&job, clicked).into()
+    };
     Ok(actions::about(message, "Stopped", &job))
 }
 
@@ -262,6 +276,9 @@ pub(crate) fn stop_in(
         store::set_meta(db, "tell", untold.as_deref())?;
         job.by_user = true;
         job.why = "You stopped it after the last click, so it may have been sent".into();
+    } else if job.applied.is_some() {
+        actions::stand_as_sent(db, &mut job, now)?;
+        memory.closing.push(job.space());
     } else {
         job.state = ApplyState::Ready;
         job.stop = None;

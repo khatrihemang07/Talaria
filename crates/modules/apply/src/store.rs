@@ -764,6 +764,8 @@ pub(crate) enum Event {
     },
     /// The user asked for a second application.
     Again,
+    /// It was stopped before its last click: the job stands as sent.
+    TakenBack,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -843,6 +845,11 @@ pub(crate) struct Record {
     clicked_before: Option<i64>,
     /// The user asked for a second application.
     applied_again: bool,
+    /// `applied_again` as it was before the latest one asked for, while that one has made no
+    /// click.
+    again_before: Option<bool>,
+    /// The latest attempt was taken back before its click.
+    pub taken_back: bool,
 }
 
 impl Record {
@@ -932,6 +939,7 @@ impl Record {
         self.last_at = at;
         match event {
             Event::Attempt => {
+                self.taken_back = false;
                 self.attempt_answered = false;
                 self.attempts += 1;
                 self.attempt_at = Some(at);
@@ -998,6 +1006,7 @@ impl Record {
                 self.before_click = self.pages.len();
                 self.click_attempt = self.attempts;
                 self.clicked_before = self.clicked_at.replace(at);
+                self.again_before = None;
             }
             Event::NotSent(_) => {
                 self.clicked = false;
@@ -1024,7 +1033,15 @@ impl Record {
                 self.before_click = self.pages.len();
                 self.answered_page = None;
                 self.attempt_answered = false;
+                self.again_before = Some(self.applied_again);
                 self.applied_again = true;
+            }
+            // Nothing was sent a second time, so no mail is to be doubted for it.
+            Event::TakenBack => {
+                self.taken_back = true;
+                if let Some(before) = self.again_before.take() {
+                    self.applied_again = before;
+                }
             }
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {

@@ -142,7 +142,8 @@ pub(crate) fn end(
     let mut job = job.clone();
     job.sum = record.sum();
     let seconds = record.attempt_at.map_or(0, |from| (at - from).max(0));
-    let (state, stop) = if job.removed {
+    // The job stands as sent again, but this attempt sent nothing.
+    let (state, stop) = if job.removed || record.taken_back {
         (ApplyState::Stopped, None)
     } else {
         (job.state, job.stop)
@@ -150,7 +151,11 @@ pub(crate) fn end(
     let ended = Ended {
         state,
         stop,
-        line: line::ended(&job, hold),
+        line: if record.taken_back {
+            "You stopped it before it was sent again".into()
+        } else {
+            line::ended(&job, hold)
+        },
         by_user,
         seconds: u32::try_from(seconds).unwrap_or(u32::MAX),
     };

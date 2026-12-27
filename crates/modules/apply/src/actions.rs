@@ -490,7 +490,7 @@ fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
     } else {
         "Queued again."
     };
-    Ok(about(message, "Trying again", &job))
+    Ok(about(as_second(message, &job), "Trying again", &job))
 }
 
 fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -519,7 +519,16 @@ fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
     } else {
         "Queued again."
     };
-    Ok(about(message, "Applying anyway", &job))
+    Ok(about(as_second(message, &job), "Applying anyway", &job))
+}
+
+/// Says of a job that was sent before that what is queued is a second application.
+fn as_second(message: &str, job: &Job) -> String {
+    if job.applied.is_some() {
+        format!("{message} This is a second application.")
+    } else {
+        message.into()
+    }
 }
 
 fn send(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -532,7 +541,7 @@ fn send(run: &Run, id: &str) -> Result<Change, AppError> {
             Ok(())
         },
     )?;
-    Ok(about("It will be sent.", "Sending", &job))
+    Ok(about(as_second("It will be sent.", &job), "Sending", &job))
 }
 
 #[derive(Clone, Copy)]
@@ -564,10 +573,43 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
         Ending::NotApplying => ("You are not applying to this job.", "Not applying"),
         Ending::Removed => ("Removed.", "Removed"),
     };
+    let after = views::one(run, id);
+    let stood = matches!(ending, Ending::NotApplying)
+        && after.is_ok_and(|job| job.state == ApplyState::Applied);
+    let message = if stood {
+        stands_said(run, &before)
+    } else {
+        message.into()
+    };
     Ok(Change {
         undo: Some(format!("u{token}")),
         ..about(message, title, &before)
     })
+}
+
+/// A job that was sent before and is stopped before another last click is as it was: applied,
+/// with what confirmed it. It is not left where a start would send it again.
+pub(crate) fn stand_as_sent(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> {
+    job.state = ApplyState::Applied;
+    job.stop = None;
+    job.again = false;
+    job.why = String::new();
+    job.at = now;
+    job.twice = false;
+    job.approved = false;
+    job.page_open = false;
+    store::add(db, job.id, now, &Event::TakenBack).map(drop)
+}
+
+/// What is said of one that [`stand_as_sent`] put back.
+pub(crate) fn stands_said(run: &Run, job: &Job) -> String {
+    let day = job
+        .applied
+        .and_then(|at| heard::named(run.local(at).get(..10)?));
+    match day {
+        Some(day) => format!("Stopped. It stands as sent on {day}."),
+        None => "Stopped. It stands as sent.".into(),
+    }
 }
 
 /// Ends a job as `ending` says, and keeps the way back. Gives the number of its undo.
@@ -587,6 +629,11 @@ pub(crate) fn end_job(
             job.applied = Some(now);
             job.why = String::new();
             job.at = now;
+        }
+        Ending::NotApplying
+            if job.applied.is_some() && !store::record(db, job.id, &job.company)?.clicked =>
+        {
+            stand_as_sent(db, &mut job, now)?;
         }
         Ending::NotApplying => {
             job.state = ApplyState::Stopped;
