@@ -444,6 +444,14 @@ pub(crate) fn step(run: &Arc<Run>) -> bool {
     if !follows(&run.ctx) {
         return false;
     }
+    // Looked at with no lock held: it takes Mail's own.
+    let ready = run.ctx.offers().unavailable(FROM, ABOUT).is_none();
+    if run
+        .memory(|m| std::mem::replace(&mut m.mail_ready, ready) != ready)
+        .unwrap_or(false)
+    {
+        run.changed();
+    }
     let now = run.now();
     let due = run.with(|db, memory| {
         let jobs = store::all_jobs(db)?;

@@ -491,9 +491,8 @@ pub(crate) fn list(run: &Run, input: &ApplyListInput) -> Result<ApplyList, AppEr
         }
         let mut stages = ApplyStages::default();
         for job in &jobs {
-            stages.startable += u32::from(
-                job.state == ApplyState::Ready && !job.again && job.applied.is_none(),
-            );
+            stages.startable +=
+                u32::from(job.state == ApplyState::Ready && !job.again && job.applied.is_none());
             *match job.stage() {
                 ApplyStage::Ready => &mut stages.ready,
                 ApplyStage::Queued => &mut stages.queued,

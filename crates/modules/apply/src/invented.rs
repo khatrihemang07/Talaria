@@ -1412,7 +1412,7 @@ fn talk(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             asks,
             acts: store::acts(db, job.id)?,
         };
-        let later =i64::try_from(n).unwrap_or_default() * 20;
+        let later = i64::try_from(n).unwrap_or_default() * 20;
         store::add(db, job.id, at + 60 + later, &message)?;
     }
     Ok(())

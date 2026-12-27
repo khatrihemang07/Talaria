@@ -885,6 +885,9 @@ pub(crate) struct Record {
     cleared: Option<Clicked>,
     /// How the job stood before the second application that has made no click.
     pub stood: Option<Stood>,
+    /// `stood` and `again_before` as the latest click found them: a click shown to have sent
+    /// nothing gives them back.
+    behind: Option<(Option<Stood>, Option<bool>)>,
 }
 
 impl Record {
@@ -1048,12 +1051,15 @@ impl Record {
                 self.before_click = self.pages.len();
                 self.click_attempt = self.attempts;
                 self.clicked_before = self.clicked_at.replace(at);
-                self.again_before = None;
-                self.stood = None;
+                self.behind = Some((self.stood.take(), self.again_before.take()));
             }
             Event::NotSent(_) => {
                 self.clicked = false;
                 self.clicked_at = self.clicked_before;
+                if let Some((stood, again_before)) = self.behind.take() {
+                    self.stood = stood;
+                    self.again_before = again_before;
+                }
             }
             Event::Step { text, .. } if text == MOVED => {}
             Event::Step { text, trouble } => {
@@ -1072,17 +1078,22 @@ impl Record {
             // Nothing of the first application says anything of this one: no page it was
             // confirmed on, no click and no answer.
             Event::Again { stop, why, same_as } => {
-                self.stood = Some(Stood {
-                    stop,
-                    why,
-                    same_as,
-                    click: self.cleared.take(),
-                });
+                // Asked for once more before any click: how it stood at first is still what
+                // taking it back gives, a click that may have gone through with it.
+                let click = self.cleared.take();
+                if self.stood.is_none() {
+                    self.stood = Some(Stood {
+                        stop,
+                        why,
+                        same_as,
+                        click,
+                    });
+                    self.again_before = Some(self.applied_again);
+                }
                 self.before_again = self.pages.len();
                 self.before_click = self.pages.len();
                 self.answered_page = None;
                 self.attempt_answered = false;
-                self.again_before = Some(self.applied_again);
                 self.applied_again = true;
             }
             // Nothing was sent a second time, so no mail is to be doubted for it.

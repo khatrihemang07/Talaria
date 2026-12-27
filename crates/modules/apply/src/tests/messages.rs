@@ -81,7 +81,6 @@ fn an_applied_job_is_sent_again_only_on_words_that_stand_in_the_message() {
         ("apply again", "Thank you for this"),
         ("notice period", "My notice period is 15 days"),
         ("Again", "Again"),
-        ("apply again", "Do not apply again"),
         ("apply again", "Should it apply again?"),
     ] {
         world.means(Intent::ApplyAgain, quote);
@@ -90,6 +89,12 @@ fn an_applied_job_is_sent_again_only_on_words_that_stand_in_the_message() {
         assert_eq!(answered(&job), SENT_ALREADY, "{message}");
         assert!(asks(&job), "{message}");
     }
+    // A no is left as it is, whatever AI makes of it, and asks nothing.
+    world.means(Intent::ApplyAgain, "apply again");
+    let job = world.say(&id, "Do not apply again");
+    assert_eq!(job["row"]["state"], "applied");
+    assert_eq!(answered(&job), "Left as it is.");
+    assert!(!asks(&job));
     // Nor by any other thing AI makes of it.
     for intent in [Intent::GoOn, Intent::Send] {
         world.means(intent, "notice period");
@@ -509,8 +514,7 @@ fn read(world: &World, id: &str) -> Value {
     })
 }
 
-const STALE: &str =
-    "This job has changed since you wrote that. Say it again if you still want it.";
+const STALE: &str = "This job has changed since you wrote that. Say it again if you still want it.";
 const SAFE: &str = "I could not read that, so I stopped this job to be safe. Start it again if it \
                     should go on.";
 
@@ -536,7 +540,10 @@ fn a_message_never_overrides_a_later_act() {
     // What only holds back is done whenever it is read.
     for (intent, said) in [
         (Intent::NotApplying, "You are not applying to this job."),
-        (Intent::ReviewFirst, "I will show it to you before it is sent."),
+        (
+            Intent::ReviewFirst,
+            "I will show it to you before it is sent.",
+        ),
     ] {
         let world = World::ready();
         let id = world.add("globex", "backend");
@@ -555,10 +562,16 @@ fn what_one_message_did_does_not_make_the_next_stale() {
     world.act("not_applying", json!({"id": id}));
     let go = holding_ai(&world, Intent::GoOn);
     world.act("tell", json!({"id": id, "text": "Apply to it"}));
-    world.act("tell", json!({"id": id, "text": "My notice period is 15 days"}));
+    world.act(
+        "tell",
+        json!({"id": id, "text": "My notice period is 15 days"}),
+    );
     go.store(true, Ordering::SeqCst);
     let job = read(&world, &id);
-    assert_eq!(answered(&job), "It is first in the queue, with that. The queue is paused.");
+    assert_eq!(
+        answered(&job),
+        "It is first in the queue, with that. The queue is paused."
+    );
 }
 
 #[test]
@@ -745,7 +758,14 @@ fn a_second_application_stopped_before_its_click_leaves_the_job_as_sent() {
             }
             _ => {
                 let stop = how == "Stop";
-                world.means(if stop { Intent::Stop } else { Intent::NotApplying }, "");
+                world.means(
+                    if stop {
+                        Intent::Stop
+                    } else {
+                        Intent::NotApplying
+                    },
+                    "",
+                );
                 assert_eq!(answered(&world.say(&id, "Leave it")), STANDS, "{how}");
             }
         }
@@ -783,7 +803,14 @@ fn a_second_application_taken_back_from_an_unclear_job_leaves_it_unclear() {
             }
             _ => {
                 let stop = how == "Stop";
-                world.means(if stop { Intent::Stop } else { Intent::NotApplying }, "");
+                world.means(
+                    if stop {
+                        Intent::Stop
+                    } else {
+                        Intent::NotApplying
+                    },
+                    "",
+                );
                 assert_eq!(answered(&world.say(&id, "Leave it")), back, "{how}");
             }
         }
@@ -791,7 +818,10 @@ fn a_second_application_taken_back_from_an_unclear_job_leaves_it_unclear() {
         assert_eq!(job["row"]["state"], "stopped", "{how}: {job}");
         assert_eq!(job["row"]["stop"], "unclear", "{how}");
         assert_eq!(job["row"]["line"], line, "{how}");
-        assert!(world.try_act("start", json!({"ids": [id]})).is_err(), "{how}");
+        assert!(
+            world.try_act("start", json!({"ids": [id]})).is_err(),
+            "{how}"
+        );
         // The first click counts again.
         world.means(Intent::GoOn, "");
         let job = world.say(&id, "Go on");
@@ -836,7 +866,10 @@ fn starting_a_second_application_that_ended_by_itself_says_it_is_one() {
     assert_eq!(world.stop_of(&id), "captcha");
     world.act("pause", Value::Null);
     let said = world.act("try_again", json!({"id": id}));
-    assert_eq!(said["message"], "Queued again. This is a second application.");
+    assert_eq!(
+        said["message"],
+        "Queued again. This is a second application."
+    );
 }
 
 #[test]
@@ -848,7 +881,14 @@ fn a_question_ends_with_any_act_on_the_job() {
         assert!(asks(&world.say(&id, "Go on")), "{act}");
         world.act(act, json!({"id": id}));
         let asked = |m: &Value| m["asks"] == "apply_again";
-        assert!(!world.job(&id)["messages"].as_array().unwrap().iter().any(asked), "{act}");
+        assert!(
+            !world.job(&id)["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(asked),
+            "{act}"
+        );
         world.means(Intent::ApplyAgain, "yes");
         world.say(&id, "yes");
         std::thread::sleep(Duration::from_millis(50));
@@ -953,7 +993,10 @@ fn undo_never_revives_a_second_application() {
     assert_eq!(world.stop_of(&id), "applied");
     until(|| (world.runs() == 2).then_some(()));
     let refused = world.call("undo", json!({"undo": old["undo"]}));
-    assert_eq!(refused.unwrap_err().message, "That can no longer be undone.");
+    assert_eq!(
+        refused.unwrap_err().message,
+        "That can no longer be undone."
+    );
     assert_eq!(world.job(&id)["row"]["state"], "applied");
 }
 
@@ -978,7 +1021,80 @@ fn answers_queue_no_job_whose_second_application_stopped() {
     assert_eq!(world.runs(), 2);
     world.act("pause", Value::Null);
     let said = world.act("try_again", json!({"id": id}));
-    assert_eq!(said["message"], "Queued again. This is a second application.");
+    assert_eq!(
+        said["message"],
+        "Queued again. This is a second application."
+    );
+}
+
+/// Asked for a second time before any click, the job still knows the first may have gone.
+#[test]
+fn asking_twice_keeps_that_the_first_may_have_gone_through() {
+    let world = World::ready();
+    let id = unclear_job(&world);
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let colour = ask("Favourite colour", None, ApplyBasis::Default);
+        desk.answer(form, vec![name(), colour]).unwrap();
+        let claim = Claim::Stopped(ApplyStop::Questions, String::new());
+        desk.end(claim).unwrap();
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "questions");
+    // Answering is an act of the user's: the word for a second application ends with it.
+    let question = world.questions()[0].clone();
+    world.answer(&question, "Blue");
+    world.act("pause", Value::Null);
+    world.say(&id, "Please apply again");
+    assert_eq!(world.job(&id)["row"]["state"], "queued");
+    world.act("stop", json!({"id": id}));
+    assert_eq!(world.stop_of(&id), "unclear");
+}
+
+#[test]
+fn a_second_click_that_sent_nothing_keeps_the_first_one() {
+    let world = World::ready();
+    let id = unclear_job(&world);
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        let gate = desk.click(form, "Submit application", true).unwrap();
+        assert_eq!(gate, Gate::Go);
+        page(desk, "Something went wrong, please try again");
+        desk.not_sent("Something went wrong, please try again")
+            .unwrap();
+        desk.looked();
+        desk.end(Claim::Stopped(ApplyStop::Captcha, String::new()))
+            .unwrap();
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "captcha");
+    // It has stopped by itself: not applying takes the second application back.
+    world.act("not_applying", json!({"id": id}));
+    assert_eq!(world.stop_of(&id), "unclear");
+}
+
+#[test]
+fn undo_of_an_end_given_to_a_waiting_second_application_does_not_queue_it() {
+    for act in ["mark_applied", "remove"] {
+        let world = World::ready();
+        let id = applied(&world);
+        world.act("pause", Value::Null);
+        world.means(Intent::ApplyAgain, "apply again");
+        world.say(&id, "Please apply again");
+        world.act(act, json!({"id": id}));
+        let done = until(|| {
+            let entry = entry(&world);
+            (entry["undo"] != Value::Null).then_some(entry)
+        });
+        world.call("undo", json!({"undo": done["undo"]})).unwrap();
+        assert_eq!(world.job(&id)["row"]["state"], "applied", "{act}");
+        world.act("resume", Value::Null);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(world.runs(), 1, "{act}");
+    }
 }
 
 #[test]
@@ -994,7 +1110,9 @@ fn a_message_of_a_removed_job_is_read_when_undo_brings_it_back() {
     });
     go.store(true, Ordering::SeqCst);
     std::thread::sleep(Duration::from_millis(100));
-    world.call("undo", json!({"undo": removed["undo"]})).unwrap();
+    world
+        .call("undo", json!({"undo": removed["undo"]}))
+        .unwrap();
     world.run();
     assert_eq!(read(&world, &id)["row"]["state"], "ready");
     assert_eq!(world.runs(), 0);
@@ -1105,7 +1223,10 @@ fn not_applying_by_message_takes_back_no_click() {
     let id = unclear_job(&world);
     world.means(Intent::NotApplying, "");
     let job = world.say(&id, "Skip it");
-    assert_eq!(answered(&job), "It has been sent, so that cannot be taken back.");
+    assert_eq!(
+        answered(&job),
+        "It has been sent, so that cannot be taken back."
+    );
     assert_eq!(job["row"]["stop"], "unclear");
 }
 

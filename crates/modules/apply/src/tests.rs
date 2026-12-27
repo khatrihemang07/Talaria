@@ -63,7 +63,8 @@ type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
 type Means = dyn Fn(&Heard) -> Result<Meant, AppError> + Send + Sync;
 type Explains = dyn Fn(&Heard) -> Result<String, AppError> + Send + Sync;
 
-type Meanwhile = (std::thread::ThreadId, Box<dyn FnOnce() + Send>);
+/// The thread, how many reads of its clock to let by, and what then happens.
+type Meanwhile = (std::thread::ThreadId, u32, Box<dyn FnOnce() + Send>);
 
 struct Fake {
     read: Mutex<Arc<Read>>,
@@ -230,12 +231,15 @@ fn setup(fake: &Arc<Fake>) -> Setup {
             now: {
                 let fake = fake.clone();
                 Arc::new(move || {
-                    let due = fake
-                        .meanwhile
-                        .lock()
-                        .unwrap()
-                        .take_if(|(thread, _)| *thread == std::thread::current().id());
-                    if let Some((_, happens)) = due {
+                    let due = fake.meanwhile.lock().unwrap().take_if(|(thread, skip, _)| {
+                        let mine = *thread == std::thread::current().id();
+                        if mine && *skip > 0 {
+                            *skip -= 1;
+                            return false;
+                        }
+                        mine
+                    });
+                    if let Some((.., happens)) = due {
                         happens();
                     }
                     fake.now.load(Ordering::SeqCst)

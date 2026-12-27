@@ -43,8 +43,20 @@ const SENDING: [&str; 7] = [
 ];
 /// What can be sent again that is not the application.
 const OTHER: [&str; 14] = [
-    "code", "codes", "link", "links", "mail", "mails", "email", "emails", "otp", "message",
-    "resume", "file", "document", "documents",
+    "code",
+    "codes",
+    "link",
+    "links",
+    "mail",
+    "mails",
+    "email",
+    "emails",
+    "otp",
+    "message",
+    "resume",
+    "file",
+    "document",
+    "documents",
 ];
 /// The words that say no, of those that cast doubt.
 const REFUSALS: [&str; 10] = [
@@ -191,7 +203,10 @@ mod tests {
             ("Please apply again", "apply again"),
             ("APPLY   to it\nAGAIN.", "apply to it again"),
             ("Send it a second time, please", "Send it a second time"),
-            ("can you redo this application, once more", "redo this application"),
+            (
+                "can you redo this application, once more",
+                "redo this application",
+            ),
             ("Resubmit it please", "Resubmit it"),
             ("Please re-apply", "re-apply"),
         ] {

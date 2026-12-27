@@ -119,8 +119,7 @@ struct Waiting {
     acts: u32,
 }
 
-const STALE: &str =
-    "This job has changed since you wrote that. Say it again if you still want it.";
+const STALE: &str = "This job has changed since you wrote that. Say it again if you still want it.";
 /// Said of a job that was stopped because a message about it could not be read.
 const SAFE: &str = "I could not read that, so I stopped this job to be safe. Start it again if it \
                     should go on.";
@@ -152,7 +151,10 @@ pub(crate) fn reading(db: &Connection, job: i64) -> rusqlite::Result<bool> {
 
 /// The jobs that have a message not read yet.
 pub(crate) fn unread(db: &Connection) -> rusqlite::Result<Vec<i64>> {
-    Ok(list::<Waiting>(db, "unread")?.iter().map(|w| w.job).collect())
+    Ok(list::<Waiting>(db, "unread")?
+        .iter()
+        .map(|w| w.job)
+        .collect())
 }
 
 /// Whether the session of this attempt has words it has not been given.
@@ -308,9 +310,9 @@ fn went(db: &Connection, job: &Job) -> rusqlite::Result<Option<Twice>> {
     if store::record(db, job.id, &job.company)?.clicked {
         return Ok(Some(Twice::MayHave));
     }
-    // A second application that was asked for and has not been clicked keeps its word, until
-    // the user acts on the job.
-    if job.twice {
+    // A second application that waits or runs and has not been clicked keeps its word. One that
+    // has stopped is asked about again: asking once more costs less than sending unasked.
+    if job.twice && matches!(job.state, ApplyState::Queued | ApplyState::Running) {
         return Ok(None);
     }
     let stood = store::record(db, job.id, &job.company)?.stood;
@@ -517,7 +519,7 @@ fn act(
     now: i64,
 ) -> rusqlite::Result<Option<Outcome>> {
     // A no that speaks of applying takes a second application back, whatever AI makes of it.
-    if twice::declines(text) && actions::second_under_way(db, job)? {
+    if (twice::declines(text) || twice::plain_no(text)) && actions::second_under_way(db, job)? {
         if steer::stop_in(db, memory, job.id, now)?.is_none() {
             // It had stopped by itself.
             let mut back = job.clone();
@@ -532,11 +534,7 @@ fn act(
     // it. Stopping, not applying and looking first are safe whenever they come.
     if matches!(
         meant.intent,
-        Intent::GoOn
-            | Intent::Send
-            | Intent::ApplyAgain
-            | Intent::MarkSent
-            | Intent::GeneralResume
+        Intent::GoOn | Intent::Send | Intent::ApplyAgain | Intent::MarkSent | Intent::GeneralResume
     ) && changed(db, job, then)?
     {
         return Ok(Some(say(STALE)));
@@ -602,9 +600,7 @@ fn act(
         }
         Intent::MarkSent => end_job(db, memory, job, Ending::Applied, now)?,
         // Not applying to a second application under way takes it back.
-        Intent::NotApplying
-            if went(db, job)?.is_some() && !actions::second_under_way(db, job)? =>
-        {
+        Intent::NotApplying if went(db, job)?.is_some() && !actions::second_under_way(db, job)? => {
             say("It has been sent, so that cannot be taken back.")
         }
         Intent::NotApplying if job.stop == Some(ApplyStop::NotApplying) => {
@@ -794,8 +790,17 @@ fn next(run: &Run) -> Result<Option<Next>, AppError> {
                         quote: message.clone(),
                         reply: String::new(),
                     }))
+                } else if !twice::plain_no(&message) {
+                    None
+                } else if actions::second_under_way(db, &job)? {
+                    // It takes the second application back: acted on, not only answered.
+                    Some(Ok(Meant {
+                        intent: Intent::Stop,
+                        quote: message.clone(),
+                        reply: String::new(),
+                    }))
                 } else {
-                    twice::plain_no(&message).then_some(Err(LEFT))
+                    Some(Err(LEFT))
                 }
             } else {
                 None
@@ -930,7 +935,7 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
             .unwrap_or(waiting);
         let before = store::acts(db, job.id)?;
         let takes = store::record(db, job.id, &job.company)?.takes;
-        let outcome = if next.meant.is_some() {
+        let outcome = if next.meant.is_some() && !twice::plain_no(text) {
             Some(yes(db, memory, &mut job, text, &then, now)?)
         } else {
             act(db, memory, &mut job, meant, text, &then, now)?

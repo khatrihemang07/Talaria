@@ -248,9 +248,16 @@ fn a_job_that_was_sent_keeps_its_mails_while_it_waits_to_be_sent_again() {
     assert_eq!(job["row"]["heard"], "received");
     assert_eq!(job["mails"].as_array().unwrap().len(), 1);
     // Its line is still the queue's.
-    assert!(job["row"]["line"].as_str().unwrap().starts_with("Sent before. "));
+    assert!(
+        job["row"]["line"]
+            .as_str()
+            .unwrap()
+            .starts_with("Sent before. ")
+    );
+    // Which application a later mail is about is the user's to say: it is only suggested.
     world.delivers(vec![told(2, "rejected", 6 * DAY), told(1, "received", 180)]);
-    assert_eq!(world.row(&ids[0])["heard"], "rejected");
+    assert_eq!(world.row(&ids[0])["heard"], "received");
+    assert_eq!(world.row(&ids[0])["probable"], true);
 }
 
 #[test]

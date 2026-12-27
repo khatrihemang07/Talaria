@@ -348,7 +348,8 @@ fn a_change_of_options_does_not_take_a_job_back_from_the_queue() {
         )
         .unwrap();
     });
-    *world.fake.meanwhile.lock().unwrap() = Some((std::thread::current().id(), taken));
+    // The first read is inside the transaction that counts the act.
+    *world.fake.meanwhile.lock().unwrap() = Some((std::thread::current().id(), 1, taken));
     let changed = world.try_act(
         "change",
         json!({"id": id, "review": true, "tailor": false, "resume": null}),

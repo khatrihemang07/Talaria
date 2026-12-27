@@ -684,8 +684,7 @@ pub(crate) fn end_job(
 ) -> rusqlite::Result<Option<i64>> {
     let mut job = before.clone();
     // Not applying, when that takes back a second application, is no end of the job.
-    let given_back =
-        matches!(ending, Ending::NotApplying) && take_back_second(db, &mut job, now)?;
+    let given_back = matches!(ending, Ending::NotApplying) && take_back_second(db, &mut job, now)?;
     match ending {
         Ending::NotApplying if given_back => {}
         Ending::Applied => {
@@ -889,7 +888,16 @@ fn undo_job(
         before.attempt = job.attempt;
         // Its page was closed.
         before.page_open = false;
+        // A word for a second application is not given back either.
+        before.twice = false;
         store::save(db, &before)?;
+        // One that waited or ran comes back as the job stood before it was asked for.
+        if matches!(before.state, ApplyState::Queued | ApplyState::Running)
+            && second_under_way(db, &before)?
+            && take_back_second(db, &mut before, now)?
+        {
+            store::save(db, &before)?;
+        }
         run::recover(db, memory, &mut before, now)?;
         Ok(true)
     })?;
@@ -989,7 +997,10 @@ fn pick(run: &Run, input: ApplyPickInput) -> Result<Change, AppError> {
                 job.state = ApplyState::Queued;
                 job.stop = None;
             } else {
-                job.stop = Some(ApplyStop::NotApplying);
+                // A second application that is dropped leaves the job as it stood.
+                if !take_back_second(db, &mut job, now)? {
+                    job.stop = Some(ApplyStop::NotApplying);
+                }
                 job.page_open = false;
                 job.twice = false;
                 memory.closing.push(job.space());
