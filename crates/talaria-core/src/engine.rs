@@ -63,6 +63,7 @@ pub struct Engine {
     pub(crate) slots: Arc<Vec<Slot>>,
     listener: Arc<Listener>,
     pub(crate) ai: Arc<Hub>,
+    tidings: Arc<offers::Tidings>,
     first_launch: bool,
 }
 
@@ -125,6 +126,7 @@ impl Engine {
             slots,
             listener,
             ai: hub,
+            tidings: Arc::default(),
             first_launch,
         };
         // Those that offer something start first: one that asks may ask as soon as it starts.
@@ -248,6 +250,7 @@ impl Engine {
             slots: Arc::downgrade(&self.slots),
             store: self.store.clone(),
             asker: id,
+            tidings: self.tidings.clone(),
         };
         let ctx = ModuleContext {
             data_dir: dir,
@@ -276,9 +279,26 @@ impl Engine {
             }),
         };
         match slot.contained(running, |m| m.start(ctx)) {
-            Ok(()) => running.state = ModuleState::On,
+            Ok(()) => {
+                running.state = ModuleState::On;
+                // What it may take could have come while it was not running.
+                for take in slot.manifest.takes {
+                    self.news_for(slot, take);
+                }
+            }
             Err(e) => slot.fail(running, e.message),
         }
+    }
+
+    /// Tells the one asker of a link to look, if the user allows the link.
+    pub(crate) fn news_for(&self, asker: &Slot, take: &offers::Take) {
+        self.tidings.raise(
+            Arc::downgrade(&self.slots),
+            self.store.clone(),
+            take.from,
+            take.offer,
+            Some(asker.manifest.id),
+        );
     }
 
     pub(crate) fn slot(&self, id: &str) -> Result<&Slot, AppError> {

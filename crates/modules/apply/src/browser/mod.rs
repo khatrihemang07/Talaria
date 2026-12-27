@@ -33,9 +33,10 @@ use self::commands::{Work, space_name};
 use self::ego::Ego;
 use self::read::{Source, plain};
 use self::serve::{Folder, Server};
+use crate::messages::{self, Heard, Meant};
 use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Reach, Ruling};
 use crate::session;
-use crate::types::{ApplyDoingKind, ApplyMissing};
+use crate::types::{ApplyBusyWith, ApplyDoingKind, ApplyMissing};
 
 /// How long one application may take.
 const SESSION: Duration = Duration::from_mins(30);
@@ -93,6 +94,27 @@ fn ask(ctx: &ModuleContext, request: AiRequest, halt: &Halt) -> Result<AiAnswer,
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
+}
+
+fn not_understood() -> AppError {
+    AppError::new(ErrorCode::Ai, "AI's answer could not be understood")
+}
+
+/// Asks AI without tools about a message of the user's.
+fn ask_of_message(
+    ctx: &ModuleContext,
+    heard: &Heard,
+    (instructions, schema): (&str, Value),
+    halt: &Halt,
+) -> Result<Value, AppError> {
+    let prompt = heard.prompt.clone();
+    let mut request = AiRequest::new(AiAccess::Answer, "message", instructions, prompt);
+    request.job = Some(heard.job.clone());
+    request.attempt = heard.attempt;
+    request.trigger = AiTrigger::User;
+    request.schema = Some(schema);
+    request.time_limit = Duration::from_mins(2);
+    ask(ctx, request, halt)?.value.ok_or_else(not_understood)
 }
 
 /// Asks AI without tools what a page says. `about` names the job it should be and the version
@@ -331,6 +353,7 @@ impl Reach for Browser {
             "Opening the posting on {}",
             crate::posting::site(&brief.link)
         ));
+        desk.busy(ApplyBusyWith::Page);
         let (source, picture) = self.read_page(brief, halt)?;
         let got = desk.arrived(Arrival {
             address: source.address.clone(),
@@ -342,6 +365,7 @@ impl Reach for Browser {
         if let Gate::Refused(why) = got {
             return Err(AppError::validation(why));
         }
+        desk.busy(ApplyBusyWith::Reading);
         tell("Reading what it asks for");
         let posting = ask_about(&self.ctx, brief, &source, ("", ""), halt)?;
         tell("Read the posting");
@@ -394,7 +418,8 @@ impl Reach for Browser {
         request.folder = Some(folder.path().to_owned());
         request.time_limit = SESSION;
         request.bounds = Some(bounds(self.ctx.data_dir()));
-        request.listener = Some(AiListener::new(move |words| {
+        let counted = desk.clone();
+        let listener = AiListener::new(move |words| {
             if let Some(sentence) = voice.sentence(words) {
                 told.doing(Doing {
                     kind: ApplyDoingKind::Words,
@@ -403,13 +428,15 @@ impl Reach for Browser {
                     picture: None,
                 });
             }
-        }));
+        });
+        // A session that is stopped or fails gives no answer, only what was heard of it.
+        request.listener = Some(listener.with_usage(move |usage| counted.spending(usage.usd)));
         let answered = ask(&self.ctx, request, halt);
         let work = server.finish();
         if let Ok(answer) = &answered
             && let Some(usd) = answer.usage.as_ref().and_then(|u| u.usd)
         {
-            desk.spent(usd);
+            desk.spending(Some(usd));
         }
 
         // What becomes of a halted job is the queue's to say.
@@ -443,6 +470,21 @@ impl Reach for Browser {
                 Self::close_claim(desk.as_ref(), sent, confirmations, answered.err().as_ref())
             }
         }
+    }
+
+    fn understand(&self, heard: &Heard, halt: &Halt) -> Result<Meant, AppError> {
+        let asked = (messages::INSTRUCTIONS, messages::schema());
+        let value = ask_of_message(&self.ctx, heard, asked, halt)?;
+        serde_json::from_value(value).map_err(|_| not_understood())
+    }
+
+    fn explain(&self, heard: &Heard, halt: &Halt) -> Result<String, AppError> {
+        let asked = (messages::EXPLAIN, messages::explain_schema());
+        let value = ask_of_message(&self.ctx, heard, asked, halt)?;
+        value["reply"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(not_understood)
     }
 
     fn show(&self, space: &str) -> Result<(), AppError> {

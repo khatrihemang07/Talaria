@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use talaria_core::AppError;
 
+use crate::heard;
 use crate::line::{self, Lines};
 use crate::posting;
 use crate::profile;
@@ -15,8 +16,8 @@ use crate::run::{Memory, Run, missing};
 use crate::store::{self, Job};
 use crate::types::{
     ApplyCheckInput, ApplyChecked, ApplyChoice, ApplyChoices, ApplyChoicesInput, ApplyColumn,
-    ApplyColumnFilter, ApplyDay, ApplyGroup, ApplyGroupBy, ApplyLine, ApplyLineKind, ApplyList,
-    ApplyListInput, ApplyMissing, ApplyNow, ApplyRow, ApplyScope, ApplySort, ApplyStage,
+    ApplyColumnFilter, ApplyDay, ApplyGroup, ApplyGroupBy, ApplyHeard, ApplyLine, ApplyLineKind,
+    ApplyList, ApplyListInput, ApplyMissing, ApplyNow, ApplyRow, ApplyScope, ApplySort, ApplyStage,
     ApplyStages, ApplyState, ApplyStop, ApplyWeek,
 };
 use crate::views::IMPORT;
@@ -37,6 +38,7 @@ pub(crate) fn lines(
         .zip(memory.live.words.clone());
     Ok(Lines {
         elapsed: memory.live.elapsed(),
+        mail: memory.mail_ready.then_some(memory.round).flatten(),
         ..Lines::of(jobs, paused, words)
     })
 }
@@ -51,6 +53,13 @@ pub(crate) fn running_for(job: &Job, lines: &Lines) -> u32 {
 
 pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
     let seconds = job.sum.seconds.saturating_add(running_for(job, lines));
+    // Said only while replies are followed: nothing tells of one otherwise.
+    let silent = heard::follows(&run.ctx)
+        .then(|| heard::silent(job, lines.mail, || run.now()))
+        .flatten();
+    let line = heard::line(run, job)
+        .or_else(|| silent.map(|days| format!("No reply in {days} days")))
+        .unwrap_or_else(|| line::of(job, lines));
     ApplyRow {
         id: job.key(),
         title: job.title.clone(),
@@ -62,7 +71,7 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
         waits: job.waits(),
         stage: job.stage(),
         group: String::new(),
-        line: line::of(job, lines),
+        line,
         number: job
             .number
             .clone()
@@ -83,11 +92,14 @@ pub(crate) fn row(run: &Run, job: &Job, lines: &Lines) -> ApplyRow {
         attempts: job.sum.attempts,
         seconds: (seconds > 0).then_some(seconds),
         usd: job.sum.usd,
+        heard: job.replies.heard,
+        quiet: silent.is_some(),
+        probable: job.replies.probable.is_some(),
     }
 }
 
 /// The days from 1970 of a date written `2026-12-26` (Howard Hinnant's way).
-fn days(date: &str) -> Option<i64> {
+pub(crate) fn days(date: &str) -> Option<i64> {
     let mut parts = date.get(..10)?.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
     let y = if m <= 2 { y - 1 } else { y };
@@ -178,7 +190,15 @@ fn value(column: ApplyColumn, row: &ApplyRow) -> String {
         C::Job => row.company.clone(),
         // Ready because the user stopped it is told from one not started.
         C::State if row.again => "stopped_by_you".into(),
-        C::State => row.stop.map_or_else(|| name(row.state), name),
+        C::State => row
+            .stop
+            .map(name)
+            // An offer asks for an answer: it is counted with what asks.
+            .or_else(|| match row.heard? {
+                ApplyHeard::Offer => Some(name(ApplyHeard::Asks)),
+                heard => Some(name(heard)),
+            })
+            .unwrap_or_else(|| name(row.state)),
         C::Place => row.place.clone(),
         C::Pay => row.pay.clone().unwrap_or_default(),
         C::Experience => row.experience.clone().unwrap_or_default(),
@@ -471,7 +491,8 @@ pub(crate) fn list(run: &Run, input: &ApplyListInput) -> Result<ApplyList, AppEr
         }
         let mut stages = ApplyStages::default();
         for job in &jobs {
-            stages.startable += u32::from(job.state == ApplyState::Ready && !job.again);
+            stages.startable +=
+                u32::from(job.state == ApplyState::Ready && !job.again && job.applied.is_none());
             *match job.stage() {
                 ApplyStage::Ready => &mut stages.ready,
                 ApplyStage::Queued => &mut stages.queued,

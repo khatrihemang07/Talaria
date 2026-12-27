@@ -22,6 +22,8 @@ export type ApplyAnswerInput = {
 	answers: ApplyGiven[],
 };
 
+export type ApplyAsks = "apply_again";
+
 export type ApplyAttempt = {
 	number: number,
 	at: string,
@@ -35,6 +37,13 @@ export type ApplyAttempt = {
 };
 
 export type ApplyBasis = "stated" | "worked_out" | "supported" | "default" | "you";
+
+export type ApplyBusy = {
+	what: ApplyBusyWith,
+	seconds: number,
+};
+
+export type ApplyBusyWith = "thinking" | "page" | "mail" | "reading" | "resume";
 
 export type ApplyChangeInput = {
 	id: string,
@@ -140,6 +149,8 @@ export type ApplyGroup = {
 
 export type ApplyGroupBy = "stage" | "date" | "none";
 
+export type ApplyHeard = "received" | "asks" | "interview" | "offer" | "rejected";
+
 export type ApplyHop = {
 	site: string,
 	address: string,
@@ -179,6 +190,11 @@ export type ApplyJob = {
 	pageOpen: boolean,
 	attempts: ApplyAttempt[],
 	messages: ApplyMessage[],
+	reading: boolean,
+	mails: ApplyMail[],
+	probable: ApplyProbable | null,
+	asking: ApplyMail | null,
+	follows: boolean,
 };
 
 export type ApplyLimits = {
@@ -236,6 +252,8 @@ export type ApplyLive = {
 	queued: number,
 	paused: boolean,
 	ended: ApplyRow | null,
+	usd: number | null,
+	busy: ApplyBusy | null,
 };
 
 export type ApplyLivePicture = {
@@ -251,10 +269,29 @@ export type ApplyLogin = {
 	google: boolean,
 };
 
+export type ApplyMail = {
+	id: string,
+	thread: string,
+	mail: string,
+	sender: string,
+	subject: string,
+	at: string,
+	sentence: string,
+	kind: ApplyHeard | null,
+	asks: string | null,
+	by: string | null,
+};
+
+export type ApplyMailOtherInput = {
+	id: string,
+	job: string | null,
+};
+
 export type ApplyMessage = {
 	at: string,
 	you: boolean,
 	text: string,
+	asks: ApplyAsks | null,
 };
 
 export type ApplyMissing = "profile" | "resume" | "import" | "browser" | "ai";
@@ -329,6 +366,12 @@ export type ApplyPosting = {
 	company: string,
 	differences: string[],
 	original: string,
+};
+
+export type ApplyProbable = {
+	mail: ApplyMail,
+	why: string,
+	others: ApplyRow[],
 };
 
 export type ApplyProfile = {
@@ -411,6 +454,9 @@ export type ApplyRow = {
 	attempts: number,
 	seconds: number | null,
 	usd: number | null,
+	heard: ApplyHeard | null,
+	quiet: boolean,
+	probable: boolean,
 };
 
 export type ApplyScope = "profile" | "company" | "job";
@@ -437,7 +483,7 @@ export type ApplyStartInput = {
 
 export type ApplyState = "ready" | "queued" | "running" | "applied" | "stopped";
 
-export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "not_eligible" | "company_limit" | "already_applied" | "not_applying";
+export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "not_eligible" | "company_limit" | "already_applied" | "not_applying" | "no_way";
 
 export type ApplyTellInput = {
 	id: string,
@@ -487,6 +533,9 @@ export type ApplyActs = {
 	send: { input: ApplyIdInput };
 	mark_applied: { input: ApplyIdInput };
 	not_applying: { input: ApplyIdInput };
+	mail_yes: { input: ApplyIdInput };
+	mail_other: { input: ApplyMailOtherInput };
+	mail_done: { input: ApplyIdInput };
 	remove: { input: ApplyIdInput };
 	open_browser: { input: ApplyIdInput };
 	resume_open: { input: ApplyIdInput };
@@ -505,4 +554,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "1c7c46758e0b";
+export const CONTRACT = "b97c40357719";

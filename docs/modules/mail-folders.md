@@ -111,6 +111,10 @@ Until `sorting_on` nothing of the sorting shows outside `sorting`: the inbox is 
 
 Done, Not doing it, Moved, Trashed, Starred, Folder changes, Sorting turned on, "Read 38 mails" at most once an hour, "Mails could not be read" (repeats counted). Names and subjects only: never a summary, a fact, a reason or what was said.
 
+## Records handed to Auto Apply (`about.rs`)
+
+Only records with an application's kind, company, title, number and sentence are ever handed over, and only where the user turned that on: `docs/modules/mail.md`, "Replies for Auto Apply". Beside them in `record.db`'s flags: `handed:<asker>:<mail>`, so that each is recorded in Activity once, and `placed:<thread>`, the job and state Auto Apply said the conversation is on.
+
 ## Icons (`icons.rs`)
 
 `https://<domain>/favicon.ico` and the icons the start page names, for the sender's registrable domain, once, through the address checks and limits of `images.rs`, at most 100 KB, PNG, ICO, JPEG or WebP, never SVG; kept small, also "none", asked again after 60 days. Only for conversations placed outside codes, junk and unsure, only after sorting is on, never for free mail services or shared senders (a list), and by the setting `icons`. Read by the query `icon { domain }`, which gives `picture`, a `data:` URL or null. The invented mailbox of the Sandbox never asks the web.

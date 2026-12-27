@@ -13,8 +13,10 @@ use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{AppError, Change, ItemRef};
 
+use crate::heard;
 use crate::list;
 use crate::logins::{Saved, Signup, Vault, write_private};
+use crate::messages;
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
 use crate::run::{self, Memory, Run};
@@ -23,7 +25,7 @@ use crate::store::{self, Answer, Event, Job};
 use crate::types::{
     ApplyAddInput, ApplyAnswerInput, ApplyBasis, ApplyConflict, ApplyFactInput, ApplyIdInput,
     ApplyImportInput, ApplyLimits, ApplyPickInput, ApplyResumeAddInput, ApplyResumeInput,
-    ApplyScope, ApplyState, ApplyStop, ApplyTellInput,
+    ApplyScope, ApplyState, ApplyStop,
 };
 use crate::views::{self, IMPORT};
 
@@ -38,6 +40,9 @@ pub(crate) enum Undo {
         before: Box<Job>,
         /// How the action left it; anything else since means it is too late.
         after: (ApplyState, Option<ApplyStop>, bool),
+        /// The job's [`store::acts`] then: once it has moved on, it is too late.
+        #[serde(default)]
+        acts: u32,
     },
     Profile {
         before: Box<Profile>,
@@ -49,7 +54,18 @@ pub(crate) enum Undo {
     /// The places the jobs of a stage had, as `(job, place)`.
     Order { was: Vec<(i64, i64)> },
     /// A job's options as they were.
-    Options { id: i64, before: Box<Job> },
+    Options {
+        id: i64,
+        before: Box<Job>,
+        #[serde(default)]
+        acts: u32,
+    },
+    /// A mail as it was, and where the action left it.
+    Mail {
+        id: i64,
+        before: Box<heard::Kept>,
+        after: (heard::Place, bool),
+    },
 }
 
 pub(crate) fn change(message: impl Into<String>, title: &str, detail: impl Into<String>) -> Change {
@@ -74,7 +90,7 @@ pub(crate) fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
-fn late() -> AppError {
+pub(crate) fn late() -> AppError {
     AppError::not_found("That can no longer be undone.")
 }
 
@@ -89,7 +105,25 @@ fn said(text: &str, empty: &str) -> Result<String, AppError> {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One action after another.
 pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, AppError> {
+    // Every act on a job counts, whatever it does: what the agent asked and what the user wrote
+    // before it hold no longer. Writing to the job and looking at it are no such acts.
+    let on = value
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| views::number(id).ok())
+        .filter(|_| {
+            !matches!(
+                name,
+                "tell" | "open_browser" | "resume_open" | "reorder" | "company_save"
+            )
+        });
+    // Counted before it is done, so that what it keeps to be undone holds from here on. Acts are
+    // one at a time, so nothing is written to the job in between.
+    if let Some(job) = on {
+        run.db(|db| acted_on(db, job))?;
+    }
     let changed = match name {
         "add" => add(run, read(value)?),
         "start" => steer::start(run, &read(value)?),
@@ -98,13 +132,16 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "stop" => steer::stop(run, &read::<ApplyIdInput>(value)?.id),
         "company_save" => steer::company_save(run, &read(value)?),
         "answer" => answer(run, read(value)?),
-        "tell" => tell(run, read(value)?),
+        "tell" => messages::tell(run, read(value)?),
         "try_again" => try_again(run, &read::<ApplyIdInput>(value)?.id),
         "apply_anyway" => apply_anyway(run, &read::<ApplyIdInput>(value)?.id),
         "send" => send(run, &read::<ApplyIdInput>(value)?.id),
         "mark_applied" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::Applied),
         "not_applying" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::NotApplying),
         "remove" => take_back(run, &read::<ApplyIdInput>(value)?.id, Ending::Removed),
+        "mail_yes" => heard::yes(run, &read::<ApplyIdInput>(value)?.id),
+        "mail_other" => heard::other(run, &read(value)?),
+        "mail_done" => heard::done(run, &read::<ApplyIdInput>(value)?.id),
         "open_browser" => open_browser(run, &read::<ApplyIdInput>(value)?.id),
         "resume_open" => resume_open(run, &read::<ApplyIdInput>(value)?.id),
         "pick" => pick(run, read(value)?),
@@ -200,6 +237,8 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         experience: None,
         fit: None,
         sum: store::Sum::default(),
+        replies: heard::Standing::default(),
+        settled_by: None,
     }
 }
 
@@ -286,6 +325,12 @@ fn free(db: &Connection) -> rusqlite::Result<usize> {
             && job.stop == Some(ApplyStop::Questions)
             && store::record(db, job.id, &job.company)?.open.is_empty()
         {
+            // A second application waits for the user's own Start or Try again.
+            if second(db, &job)? {
+                job.why = "Your answers are saved. Try again to send it a second time".into();
+                store::save(db, &job)?;
+                continue;
+            }
             job.state = ApplyState::Queued;
             job.stop = None;
             job.why = String::new();
@@ -356,6 +401,7 @@ fn answer(run: &Run, input: ApplyAnswerInput) -> Result<Change, AppError> {
                     consent: false,
                 };
                 store::add(db, job.id, now, &Event::Answer(answer))?;
+                acted_on(db, job.id)?;
             }
             if *scope == ApplyScope::Job {
                 continue;
@@ -420,6 +466,10 @@ fn queue_again(
     }
     let now = run.now();
     run.db(|db| {
+        // Starting it by hand is the user's own word for this attempt.
+        if second(db, &job)? {
+            job.twice = true;
+        }
         set(db, &mut job)?;
         job.state = ApplyState::Queued;
         job.stop = None;
@@ -432,12 +482,14 @@ fn queue_again(
 }
 
 /// The user starts it over: nothing is open, and no earlier click counts.
-fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> {
+pub(crate) fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> {
     job.picked |= job.stop == Some(ApplyStop::Pick);
     // A posting that was ruled out or closed is read again.
     if matches!(
         job.stop,
-        Some(ApplyStop::Closed | ApplyStop::NotEligible | ApplyStop::NotApplying)
+        Some(
+            ApplyStop::Closed | ApplyStop::NoWay | ApplyStop::NotEligible | ApplyStop::NotApplying
+        )
     ) {
         job.read = false;
     }
@@ -452,49 +504,6 @@ fn clicked(run: &Run, id: &str) -> Result<bool, AppError> {
     run.db(|db| Ok(store::record(db, job.id, &job.company)?.clicked))
 }
 
-/// Keeps what the user told a job among its messages.
-fn said_to(db: &Connection, job: &Job, text: String, now: i64) -> rusqlite::Result<()> {
-    store::add(db, job.id, now, &Event::Message { you: true, text }).map(drop)
-}
-
-fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
-    let text = said(&input.text, "Say what should be done differently.")?;
-    let now = run.now();
-    // What may have been sent is never tried again by being told something.
-    if clicked(run, &input.id)? {
-        let mut job = views::one(run, &input.id)?;
-        if !stopped(&job) {
-            return Err(AppError::validation("That job is not stopped."));
-        }
-        job.told.push(text.clone());
-        run.with(|db, memory| {
-            said_to(db, &job, text, now)?;
-            run::stop(db, memory, &mut job, ApplyStop::Unclear, now)
-        })?;
-        return Ok(about(
-            "Noted. It may have gone through already, so it is not tried again by itself: say it \
-             went through, or choose Try again.",
-            "Told what to change",
-            &job,
-        ));
-    }
-    let job = queue_again(
-        run,
-        &input.id,
-        |_| None,
-        |db, job| {
-            said_to(db, job, text.clone(), now)?;
-            job.told.push(text);
-            start_over(db, job, now)
-        },
-    )?;
-    Ok(about(
-        "It tries again with that.",
-        "Told what to change",
-        &job,
-    ))
-}
-
 fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
     let now = run.now();
     let twice = clicked(run, id)?;
@@ -504,7 +513,7 @@ fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
     } else {
         "Queued again."
     };
-    Ok(about(message, "Trying again", &job))
+    Ok(about(as_second(message, &job), "Trying again", &job))
 }
 
 fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -533,7 +542,16 @@ fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
     } else {
         "Queued again."
     };
-    Ok(about(message, "Applying anyway", &job))
+    Ok(about(as_second(message, &job), "Applying anyway", &job))
+}
+
+/// Says of a job that was sent before that what is queued is a second application.
+fn as_second(message: &str, job: &Job) -> String {
+    if job.applied.is_some() {
+        format!("{message} This is a second application.")
+    } else {
+        message.into()
+    }
 }
 
 fn send(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -546,11 +564,11 @@ fn send(run: &Run, id: &str) -> Result<Change, AppError> {
             Ok(())
         },
     )?;
-    Ok(about("It will be sent.", "Sending", &job))
+    Ok(about(as_second("It will be sent.", &job), "Sending", &job))
 }
 
 #[derive(Clone, Copy)]
-enum Ending {
+pub(crate) enum Ending {
     Applied,
     NotApplying,
     Removed,
@@ -572,48 +590,168 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
         _ => {}
     }
     let now = run.now();
-    let token = run.with(|db, memory| {
-        let mut job = before.clone();
-        match ending {
-            Ending::Applied => {
-                job.state = ApplyState::Applied;
-                job.stop = None;
-                job.again = false;
-                job.applied = Some(now);
-                job.why = String::new();
-                job.at = now;
-            }
-            Ending::NotApplying => {
-                job.state = ApplyState::Stopped;
-                job.stop = Some(ApplyStop::NotApplying);
-                job.again = false;
-                job.why = String::new();
-                job.at = now;
-            }
-            Ending::Removed => job.removed = true,
-        }
-        job.page_open = false;
-        halt(memory, job.id);
-        memory.closing.push(job.space());
-        store::save(db, &job)?;
-        store::keep_undo(
-            db,
-            &Undo::Job {
-                id: job.id,
-                before: Box::new(before.clone()),
-                after: (job.state, job.stop, job.removed),
-            },
-        )
-    })?;
+    let token = run.with(|db, memory| end_job(db, memory, &before, ending, now))?;
     let (message, title) = match ending {
         Ending::Applied => ("Marked as applied.", "Marked applied"),
         Ending::NotApplying => ("You are not applying to this job.", "Not applying"),
         Ending::Removed => ("Removed.", "Removed"),
     };
+    let given_back = matches!(ending, Ending::NotApplying)
+        .then(|| views::one(run, id).ok())
+        .flatten()
+        .filter(|job| job.stop != Some(ApplyStop::NotApplying));
+    let message = match given_back {
+        Some(job) => stands_said(run, &job),
+        None => message.into(),
+    };
     Ok(Change {
-        undo: Some(format!("u{token}")),
+        undo: token.map(|token| format!("u{token}")),
         ..about(message, title, &before)
     })
+}
+
+/// A job that was sent before and is stopped before another last click is as it was: applied,
+/// with what confirmed it. It is not left where a start would send it again.
+pub(crate) fn stand_as_sent(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> {
+    job.state = ApplyState::Applied;
+    job.stop = None;
+    job.again = false;
+    job.why = String::new();
+    job.at = now;
+    job.twice = false;
+    job.approved = false;
+    job.page_open = false;
+    store::add(db, job.id, now, &Event::TakenBack).map(drop)
+}
+
+/// Taking back a second application gives the job back as it stood before it was asked for, as
+/// long as it has made no last click. `false` when there is none to take back.
+pub(crate) fn take_back_second(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<bool> {
+    let record = store::record(db, job.id, &job.company)?;
+    if record.clicked {
+        return Ok(false);
+    }
+    // One that was sent stands as sent, also once the second ended by itself and was tried
+    // again.
+    if job.applied.is_some() {
+        stand_as_sent(db, job, now)?;
+        return Ok(true);
+    }
+    let Some(stood) = record.stood else {
+        return Ok(false);
+    };
+    job.state = ApplyState::Stopped;
+    job.stop = stood.stop;
+    job.why = stood.why;
+    job.same_as = stood.same_as;
+    job.again = false;
+    // They know: it is their own doing.
+    job.by_user = true;
+    job.at = now;
+    job.twice = false;
+    job.approved = false;
+    job.page_open = false;
+    store::add(db, job.id, now, &Event::TakenBack)?;
+    Ok(true)
+}
+
+/// What is said of a job that [`take_back_second`] gave back.
+pub(crate) fn stands_said(run: &Run, job: &Job) -> String {
+    if job.state != ApplyState::Applied {
+        let unclear = job.stop == Some(ApplyStop::Unclear);
+        return if unclear {
+            "Stopped. It stands as before: it may have gone through.".into()
+        } else {
+            "Stopped. It stands as before.".into()
+        };
+    }
+    let day = job
+        .applied
+        .and_then(|at| heard::named(run.local(at).get(..10)?));
+    match day {
+        Some(day) => format!("Stopped. It stands as sent on {day}."),
+        None => "Stopped. It stands as sent.".into(),
+    }
+}
+
+/// Ends a job as `ending` says, and keeps the way back. Gives the number of its undo.
+pub(crate) fn end_job(
+    db: &Connection,
+    memory: &mut Memory,
+    before: &Job,
+    ending: Ending,
+    now: i64,
+) -> rusqlite::Result<Option<i64>> {
+    let mut job = before.clone();
+    // Not applying, when that takes back a second application, is no end of the job.
+    let given_back = matches!(ending, Ending::NotApplying) && take_back_second(db, &mut job, now)?;
+    match ending {
+        Ending::NotApplying if given_back => {}
+        Ending::Applied => {
+            job.state = ApplyState::Applied;
+            job.stop = None;
+            job.again = false;
+            job.applied = Some(now);
+            job.why = String::new();
+            job.at = now;
+        }
+        Ending::NotApplying => {
+            job.state = ApplyState::Stopped;
+            job.stop = Some(ApplyStop::NotApplying);
+            job.again = false;
+            job.why = String::new();
+            job.at = now;
+        }
+        Ending::Removed => job.removed = true,
+    }
+    job.page_open = false;
+    // However the user ends it, a word for a second application ends too.
+    job.twice = false;
+    halt(memory, job.id);
+    memory.closing.push(job.space());
+    store::save(db, &job)?;
+    // Undo would bring the second application back.
+    if given_back {
+        return Ok(None);
+    }
+    store::keep_undo(
+        db,
+        &Undo::Job {
+            id: job.id,
+            before: Box::new(before.clone()),
+            after: (job.state, job.stop, job.removed),
+            acts: store::acts(db, job.id)?,
+        },
+    )
+    .map(Some)
+}
+
+/// Whether a second application of the job was asked for, or the job was sent before it came to
+/// wait again.
+pub(crate) fn second(db: &Connection, job: &Job) -> rusqlite::Result<bool> {
+    Ok(job.applied.is_some() || store::record(db, job.id, &job.company)?.stood.is_some())
+}
+
+/// A second application that waits, runs or has stopped, and has made no last click.
+pub(crate) fn second_under_way(db: &Connection, job: &Job) -> rusqlite::Result<bool> {
+    Ok(job.state != ApplyState::Applied
+        && !store::record(db, job.id, &job.company)?.clicked
+        && second(db, job)?)
+}
+
+/// An act of the user on a job, any but moving it in line or correcting the company's name: what
+/// was asked or written before it holds no longer, and neither does a word for a second
+/// application.
+pub(crate) fn acted_on(db: &Connection, id: i64) -> rusqlite::Result<()> {
+    store::acted(db, id)?;
+    if let Some(mut job) = store::job(db, id)?
+        && job.twice
+        && second(db, &job)?
+    {
+        job.twice = false;
+        store::save(db, &job)?;
+    }
+    Ok(())
 }
 
 /// Halts the session of a job the user ends.
@@ -635,9 +773,15 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         .db(|db| store::take_undo(db, number))?
         .ok_or_else(late)?;
     let done = match undo {
-        Undo::Job { id, before, after } => undo_job(run, id, *before, after)?,
+        Undo::Job {
+            id,
+            before,
+            after,
+            acts,
+        } => undo_job(run, id, *before, (after, acts))?,
         Undo::Order { was } => undo_order(run, &was)?,
-        Undo::Options { id, before } => undo_options(run, id, &before)?,
+        Undo::Options { id, before, acts } => undo_options(run, id, &before, acts)?,
+        Undo::Mail { id, before, after } => heard::undo(run, id, *before, &after)?,
         Undo::Profile {
             before,
             change: made,
@@ -688,9 +832,12 @@ fn undo_order(run: &Run, was: &[(i64, i64)]) -> Result<Change, AppError> {
     Ok(change("Undone.", "Undone", "Reordered"))
 }
 
-fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
+fn undo_options(run: &Run, id: i64, before: &Job, acts: u32) -> Result<Change, AppError> {
     let now = run.now();
     let undone = run.with(|db, _| {
+        if store::acts(db, id)? != acts {
+            return Ok(None);
+        }
         let found = store::job(db, id)?
             .filter(|j| !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued))
             // What an attempt has since gone with is no longer to be changed back.
@@ -707,6 +854,7 @@ fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
         job.approved &= before.approved;
         job.at = now;
         store::save(db, &job)?;
+        acted_on(db, job.id)?;
         Ok(Some(job))
     })?;
     let job = undone.ok_or_else(late)?;
@@ -717,11 +865,14 @@ fn undo_job(
     run: &Run,
     id: i64,
     mut before: Job,
-    after: (ApplyState, Option<ApplyStop>, bool),
+    (after, acts): ((ApplyState, Option<ApplyStop>, bool), u32),
 ) -> Result<Change, AppError> {
     before.id = id;
     let now = run.now();
     let undone = run.with(|db, memory| {
+        if store::acts(db, id)? != acts {
+            return Ok(false);
+        }
         let Some(job) = store::job(db, id)? else {
             return Ok(false);
         };
@@ -737,7 +888,16 @@ fn undo_job(
         before.attempt = job.attempt;
         // Its page was closed.
         before.page_open = false;
+        // A word for a second application is not given back either.
+        before.twice = false;
         store::save(db, &before)?;
+        // One that waited or ran comes back as the job stood before it was asked for.
+        if matches!(before.state, ApplyState::Queued | ApplyState::Running)
+            && second_under_way(db, &before)?
+            && take_back_second(db, &mut before, now)?
+        {
+            store::save(db, &before)?;
+        }
         run::recover(db, memory, &mut before, now)?;
         Ok(true)
     })?;
@@ -837,8 +997,12 @@ fn pick(run: &Run, input: ApplyPickInput) -> Result<Change, AppError> {
                 job.state = ApplyState::Queued;
                 job.stop = None;
             } else {
-                job.stop = Some(ApplyStop::NotApplying);
+                // A second application that is dropped leaves the job as it stood.
+                if !take_back_second(db, &mut job, now)? {
+                    job.stop = Some(ApplyStop::NotApplying);
+                }
                 job.page_open = false;
+                job.twice = false;
                 memory.closing.push(job.space());
             }
             job.at = now;

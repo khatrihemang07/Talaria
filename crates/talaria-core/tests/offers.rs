@@ -36,11 +36,17 @@ struct Shared {
     delivered: AtomicUsize,
     /// Why it would have nothing to give.
     unready: Mutex<Option<&'static str>>,
+    /// The giver's way to say that something came.
+    giving: Mutex<Option<ModuleContext>>,
+    /// What the taker was told, as `from offer`.
+    told: Mutex<Vec<String>>,
+    /// Held by a test to keep the taker busy with what it is told.
+    gate: Mutex<()>,
 }
 
 struct Giver(Arc<Shared>);
 
-struct Taker(Arc<Mutex<Option<ModuleContext>>>);
+struct Taker(Arc<Mutex<Option<ModuleContext>>>, Arc<Shared>);
 
 fn manifest(id: &'static str, name: &'static str) -> Manifest {
     Manifest {
@@ -66,7 +72,8 @@ impl Module for Giver {
         }
     }
 
-    fn start(&mut self, _ctx: ModuleContext) -> Result<(), AppError> {
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        *self.0.giving.lock().unwrap() = Some(ctx);
         Ok(())
     }
 
@@ -133,6 +140,11 @@ impl Module for Taker {
     fn act(&mut self, _name: &str, _input: Value) -> Result<Change, AppError> {
         Err(AppError::not_found("Nothing."))
     }
+
+    fn news(&mut self, from: &str, offer: &str) {
+        self.1.told.lock().unwrap().push(format!("{from} {offer}"));
+        drop(self.1.gate.lock().unwrap());
+    }
 }
 
 struct World {
@@ -156,8 +168,10 @@ fn open(dir: &Path, giver: &Arc<Shared>, ctx: &Arc<Mutex<Option<ModuleContext>>>
             time: "10:20".into(),
         }),
     };
-    let modules: Vec<Box<dyn Module>> =
-        vec![Box::new(Giver(giver.clone())), Box::new(Taker(ctx.clone()))];
+    let modules: Vec<Box<dyn Module>> = vec![
+        Box::new(Giver(giver.clone())),
+        Box::new(Taker(ctx.clone(), giver.clone())),
+    ];
     Engine::new(dir, modules, device).unwrap()
 }
 
@@ -360,4 +374,76 @@ fn the_link_is_listed_with_why_it_could_not_give() {
     assert_eq!(world.link()["unavailable"], "Connect an account in Giver.");
     world.enable("giver", false);
     assert_eq!(world.link()["unavailable"], "Giver is turned off.");
+}
+
+impl World {
+    fn says_news(&self, offer: &str) {
+        let ctx = self.giver.giving.lock().unwrap().clone().unwrap();
+        ctx.offers().news(offer);
+    }
+
+    fn told(&self) -> usize {
+        self.giver.told.lock().unwrap().len()
+    }
+
+    /// Waits until the taker was told `n` times, and a little more for one too many.
+    fn hears(&self, n: usize) {
+        let end = Instant::now() + SOON;
+        while self.told() < n && Instant::now() < end {
+            thread::sleep(Duration::from_millis(5));
+        }
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(self.told(), n);
+    }
+}
+
+#[test]
+fn news_goes_only_along_a_link_the_user_allowed() {
+    let world = World::new();
+    world.says_news("things");
+    world.hears(0);
+    // Turning the link on is news in itself.
+    world.allow(true);
+    world.hears(1);
+    assert_eq!(world.giver.told.lock().unwrap()[0], "giver things");
+    world.says_news("things");
+    world.hears(2);
+    // Not of anything the giver does not offer.
+    world.says_news("secrets");
+    world.hears(2);
+    world.allow(false);
+    world.says_news("things");
+    world.hears(2);
+}
+
+#[test]
+fn a_taker_hears_once_when_it_starts() {
+    let world = World::new();
+    world.allow(true);
+    world.hears(1);
+    world.enable("taker", false);
+    world.says_news("things");
+    world.hears(1);
+    world.enable("taker", true);
+    world.hears(2);
+}
+
+#[test]
+fn several_in_a_row_are_one_and_the_giver_waits_for_nobody() {
+    let world = World::new();
+    world.allow(true);
+    world.hears(1);
+    let gate = world.giver.gate.lock().unwrap();
+    world.says_news("things");
+    // The taker is in the middle of it.
+    let end = Instant::now() + SOON;
+    while world.told() < 2 && Instant::now() < end {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(world.told(), 2);
+    for _ in 0..5 {
+        world.says_news("things");
+    }
+    drop(gate);
+    world.hears(3);
 }

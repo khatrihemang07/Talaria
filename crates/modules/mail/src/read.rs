@@ -872,6 +872,29 @@ fn steps(kind: &str, state: &str) -> Vec<Step> {
         .collect()
 }
 
+/// What an application's record says of the job, as another module is told it: from the word AI
+/// chose for its state, what it asks and where it lies. Nothing is made of a word not listed.
+pub(crate) fn heard(state: &str, need: Option<&Need>, section: &str) -> &'static str {
+    let state = state.trim().to_lowercase();
+    let asks = need.is_some_and(|n| n.why == "job" || n.why == "person");
+    match state.as_str() {
+        "rejected" | "declined" | "closed" | "unsuccessful" => "rejected",
+        "offer" | "offered" => "offer",
+        // An interview still to be confirmed asks for something.
+        "interview" | "interviewing" if asks && section == "jobs/to-do" => "asks",
+        "interview" | "interviewing" => "interview",
+        "test" | "assessment" | "assignment" | "challenge" | "form" | "task" | "incomplete" => {
+            "asks"
+        }
+        _ if asks => "asks",
+        "applied" | "received" | "submitted" | "acknowledged" | "viewed" | "review"
+        | "reviewing" | "under review" | "in review" | "shortlisted" | "moved" | "pending" => {
+            "received"
+        }
+        _ => "other",
+    }
+}
+
 /// Which way the money of a payment went, only where the mail's words leave no doubt.
 fn way(text: &str) -> Option<&'static str> {
     let any = |words: &[&str]| words.iter().any(|w| codes::has(text, w));
@@ -1389,6 +1412,7 @@ impl Reader {
             let count = count + u32::try_from(asked.len()).unwrap_or(0);
             run.set_meta("read_count", Some(&count.to_string()))?;
             run.changed();
+            crate::about::news(run);
             return Ok(true);
         }
         if let Some(record) = record {
@@ -1507,4 +1531,47 @@ pub(crate) fn may_give(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Need, heard};
+
+    fn need(why: &str) -> Need {
+        Need {
+            why: why.into(),
+            say: "Take the test".into(),
+            by: None,
+        }
+    }
+
+    #[test]
+    fn a_state_is_told_as_one_of_a_fixed_few() {
+        let (applications, todo) = ("jobs/applications", "jobs/to-do");
+        for (state, why, section, kind) in [
+            ("applied", "", applications, "received"),
+            ("Viewed", "", applications, "received"),
+            ("under review", "", applications, "received"),
+            ("test", "job", todo, "asks"),
+            ("test", "", todo, "asks"),
+            ("applied", "job", applications, "asks"),
+            ("", "person", todo, "asks"),
+            ("interview", "", applications, "interview"),
+            ("interview", "job", applications, "interview"),
+            ("interview", "job", todo, "asks"),
+            ("offer", "job", todo, "offer"),
+            ("rejected", "news", applications, "rejected"),
+            ("closed", "", applications, "rejected"),
+            ("", "news", applications, "other"),
+            ("marvellous", "", applications, "other"),
+            ("", "", todo, "other"),
+        ] {
+            let asked = (!why.is_empty()).then(|| need(why));
+            assert_eq!(
+                heard(state, asked.as_ref(), section),
+                kind,
+                "{state} {why} {section}"
+            );
+        }
+    }
 }

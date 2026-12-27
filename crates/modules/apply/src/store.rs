@@ -13,14 +13,16 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::guard;
+use crate::heard::{self, Standing};
 use crate::profile::{self, Profile};
 use crate::resumes::Made;
 use crate::run::squash;
 use crate::types::{
-    ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyStage, ApplyState, ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyHeard, ApplyStage, ApplyState,
+    ApplyStop,
 };
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -37,6 +39,9 @@ CREATE TABLE IF NOT EXISTS picture_after (
     job INTEGER NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (job, page));
 CREATE TABLE IF NOT EXISTS reading (job INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS undo (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL);
+-- What is kept of mails about jobs, each mail once by Mail's id of it.
+CREATE TABLE IF NOT EXISTS mail (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, mail TEXT NOT NULL UNIQUE, data TEXT NOT NULL);
 -- The jobs whose summary is to be worked out again before the transaction ends.
 CREATE TEMP TABLE IF NOT EXISTS touched (job INTEGER PRIMARY KEY);
 ";
@@ -141,6 +146,12 @@ fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
     if version == 1 {
         upgrade(&all)?;
     }
+    if version == 1 || version == 2 {
+        no_way_after_all(&all)?;
+        // Each job's summary now says when it was sent.
+        all.execute("INSERT OR IGNORE INTO touched SELECT id FROM job", [])?;
+        summarise(&all)?;
+    }
     all.pragma_update(None, "user_version", VERSION)?;
     all.commit()?;
     Ok(db)
@@ -170,6 +181,8 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
             let message = Event::Message {
                 you: true,
                 text: text.clone(),
+                asks: None,
+                acts: 0,
             };
             add(db, id, job.at, &message)?;
         }
@@ -180,6 +193,50 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
         "INSERT OR IGNORE INTO picture_after SELECT job, page, data FROM picture;
          DELETE FROM picture;",
     )?;
+    summarise(db)
+}
+
+/// Whether a job's line is a sentence of the posting's and nothing else: how the reading of one
+/// kept why it was closed. What a session said is its own words, whatever they quote.
+fn one_quotation(line: &str) -> bool {
+    line.strip_prefix('“')
+        .and_then(|rest| rest.strip_suffix('”'))
+        .is_some_and(|said| !said.contains(['“', '”']))
+}
+
+/// Version 3 knows that a posting may give no way to apply, which version 2 called closed. A job
+/// stopped so after a session was at its pages, where no page, not the posting and not its line
+/// say it is closed, is one of those. A row that cannot be read is left as it is.
+fn no_way_after_all(db: &Connection) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = db
+        .prepare("SELECT id FROM job ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let Ok(Some(mut job)) = job(db, id) else {
+            continue;
+        };
+        if job.stop != Some(ApplyStop::Closed) {
+            continue;
+        }
+        let Ok(record) = record(db, id, &job.company) else {
+            continue;
+        };
+        let Ok(posting) = description(db, id) else {
+            continue;
+        };
+        let said = one_quotation(&job.why)
+            || guard::says_closed(&posting)
+            || record
+                .pages
+                .iter()
+                .any(|(_, p)| guard::says_closed(&p.text));
+        // With no page of a session's, it was the reading of the posting that found it closed.
+        if !said && !record.pages.is_empty() {
+            job.stop = Some(ApplyStop::NoWay);
+            save(db, &job)?;
+        }
+    }
     summarise(db)
 }
 
@@ -353,6 +410,12 @@ pub(crate) struct Job {
     /// What its events come to, as far as a list needs it. Only [`summarise`] writes it.
     #[serde(default)]
     pub sum: Sum,
+    /// What its mails come to, worked out as it is read.
+    #[serde(skip)]
+    pub replies: Standing,
+    /// The mail that settled it was sent, by its id here, and when that made it applied.
+    #[serde(default)]
+    pub settled_by: Option<(i64, Option<i64>)>,
 }
 
 /// What the list says of a job, kept on it so that listing reads no events.
@@ -384,6 +447,12 @@ pub(crate) struct Sum {
     /// The button of a last click that may have gone through.
     #[serde(default)]
     pub click: Option<String>,
+    /// When the application was last sent, as far as a click says.
+    #[serde(default)]
+    pub clicked_at: Option<i64>,
+    /// A second application was made.
+    #[serde(default)]
+    pub applied_again: bool,
 }
 
 impl Job {
@@ -401,6 +470,11 @@ impl Job {
         match self.state {
             ApplyState::Ready => ApplyStage::Ready,
             ApplyState::Queued | ApplyState::Running => ApplyStage::Queued,
+            ApplyState::Applied if self.replies.asking.is_some() => ApplyStage::NeedsYou,
+            ApplyState::Applied if self.replies.heard == Some(ApplyHeard::Rejected) => {
+                ApplyStage::Over
+            }
+            ApplyState::Applied if self.replies.probable_asks => ApplyStage::NeedsYou,
             ApplyState::Applied => ApplyStage::Applied,
             ApplyState::Stopped if self.waits() => ApplyStage::NeedsYou,
             ApplyState::Stopped => ApplyStage::Over,
@@ -475,7 +549,9 @@ fn row(id: i64, data: &str) -> rusqlite::Result<Job> {
 pub(crate) fn all_jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
     let mut statement = db.prepare("SELECT id, data FROM job ORDER BY id")?;
     let found = statement.query_map([], |r| row(r.get(0)?, &r.get::<_, String>(1)?))?;
-    found.collect()
+    let mut jobs = found.collect::<rusqlite::Result<Vec<Job>>>()?;
+    heard::stamp(db, &mut jobs)?;
+    Ok(jobs)
 }
 
 /// The jobs the user sees.
@@ -485,11 +561,20 @@ pub(crate) fn jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
     Ok(jobs)
 }
 
-pub(crate) fn job(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
+/// A job's row as it is, without what its mails come to: reading that reads every kept mail.
+fn kept_row(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
     db.query_row("SELECT data FROM job WHERE id = ?1", [id], |r| {
         row(id, &r.get::<_, String>(0)?)
     })
     .optional()
+}
+
+pub(crate) fn job(db: &Connection, id: i64) -> rusqlite::Result<Option<Job>> {
+    let mut job = kept_row(db, id)?;
+    if let Some(job) = &mut job {
+        heard::stamp(db, std::slice::from_mut(job))?;
+    }
+    Ok(job)
 }
 
 pub(crate) fn insert(db: &Connection, job: &mut Job) -> rusqlite::Result<()> {
@@ -506,9 +591,40 @@ fn write(db: &Connection, job: &Job) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Keeps a job. One that ends up elsewhere than it was counts as [`acted`] on, whoever saved it
+/// and why: stopped, applied, removed, or put back to wait by the user. Waiting for its turn and
+/// taking it are the queue's, and do not count.
 pub(crate) fn save(db: &Connection, job: &Job) -> rusqlite::Result<()> {
+    let old = kept_row(db, job.id)?;
     write(db, job)?;
+    if old.is_some_and(|old| turned(&old, job)) {
+        acted(db, job.id)?;
+    }
     touch(db, job.id)
+}
+
+fn turned(old: &Job, new: &Job) -> bool {
+    let in_line = |s| matches!(s, ApplyState::Queued | ApplyState::Running);
+    old.removed != new.removed
+        || old.applied != new.applied
+        || old.stop != new.stop
+        || old.state != new.state && !(in_line(old.state) && in_line(new.state))
+}
+
+fn acts_of(job: i64) -> String {
+    format!("acts-{job}")
+}
+
+/// How often the job was acted on by the user or settled. A question the agent asked, and a
+/// message the user wrote, hold only while this stands as it did.
+pub(crate) fn acts(db: &Connection, job: i64) -> rusqlite::Result<u32> {
+    Ok(u32::try_from(number(db, &acts_of(job))?).unwrap_or(u32::MAX))
+}
+
+/// For an act on a job that leaves it where it was.
+pub(crate) fn acted(db: &Connection, job: i64) -> rusqlite::Result<()> {
+    let next = number(db, &acts_of(job))? + 1;
+    set_meta(db, &acts_of(job), Some(&next.to_string()))
 }
 
 fn touch(db: &Connection, job: i64) -> rusqlite::Result<()> {
@@ -525,10 +641,15 @@ pub(crate) fn summarise(db: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
-        if let Some(mut job) = job(db, id)? {
-            job.sum = record(db, id, &job.company)?.sum();
-            write(db, &job)?;
-        }
+        // A row that cannot be read keeps the summary it had: one is no reason to lose the rest.
+        let Ok(Some(mut job)) = job(db, id) else {
+            continue;
+        };
+        let Ok(record) = record(db, id, &job.company) else {
+            continue;
+        };
+        job.sum = record.sum();
+        write(db, &job)?;
     }
     db.execute("DELETE FROM touched", [])?;
     Ok(())
@@ -634,7 +755,48 @@ pub(crate) enum Event {
     Message {
         you: bool,
         text: String,
+        /// What the agent's question asks leave for.
+        #[serde(default)]
+        asks: Option<ApplyAsks>,
+        /// The job's [`acts`] as the question was asked.
+        #[serde(default)]
+        acts: u32,
     },
+    /// The user asked for a second application of a job that stood like this.
+    Again {
+        stop: Option<ApplyStop>,
+        why: String,
+        same_as: Option<String>,
+    },
+    /// It was taken back before its last click: the job stands as it did.
+    TakenBack,
+}
+
+/// How a job stood when a second application was asked for.
+#[derive(Debug, Clone)]
+pub(crate) struct Stood {
+    pub stop: Option<ApplyStop>,
+    pub why: String,
+    pub same_as: Option<String>,
+    click: Option<Clicked>,
+}
+
+impl Stood {
+    /// Whether a last click counted then.
+    pub fn clicked(&self) -> bool {
+        self.click.is_some()
+    }
+}
+
+/// What starting over forgets of a last click.
+#[derive(Debug, Clone, Copy)]
+#[allow(clippy::struct_field_names)] // `clicked` is named as the record's own is.
+struct Clicked {
+    clicked: bool,
+    before: usize,
+    attempt: u32,
+    answered_page: Option<u32>,
+    before_again: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -665,6 +827,7 @@ type Pages<'a> = &'a [(i64, Page)];
 
 /// What a job's events come to.
 #[derive(Debug, Default)]
+#[allow(clippy::struct_excessive_bools)] // Facts of one job, each its own.
 pub(crate) struct Record {
     /// The questions, by meaning, answered on a page of an application.
     applying: HashSet<String>,
@@ -689,6 +852,8 @@ pub(crate) struct Record {
     pub click_attempt: u32,
     /// How many pages were written down before that click.
     before_click: usize,
+    /// How many there were when the user asked for a second application.
+    before_again: usize,
     /// The last page that got an answer.
     answered_page: Option<u32>,
     /// This attempt has given an answer.
@@ -706,12 +871,39 @@ pub(crate) struct Record {
     click: Option<String>,
     step: Option<String>,
     trouble: Option<String>,
+    /// When the latest click was made that was not shown to have sent nothing, and the one
+    /// before it. Starting over does not forget that it was made.
+    clicked_at: Option<i64>,
+    clicked_before: Option<i64>,
+    /// The user asked for a second application.
+    applied_again: bool,
+    /// `applied_again` as it was before the latest one asked for, while that one has made no
+    /// click.
+    again_before: Option<bool>,
+    /// The latest attempt was taken back before its click, and how many times one was.
+    pub taken_back: bool,
+    pub takes: u32,
+    /// The click the latest starting over forgot.
+    cleared: Option<Clicked>,
+    /// How the job stood before the second application that has made no click.
+    pub stood: Option<Stood>,
+    /// `stood` and `again_before` as the latest click found them: a click shown to have sent
+    /// nothing gives them back.
+    behind: Option<(Option<Stood>, Option<bool>)>,
 }
 
 impl Record {
     /// The pages before the last click and those since.
     pub fn at_the_click(&self) -> (Pages<'_>, Pages<'_>) {
-        self.pages.split_at(self.before_click.min(self.pages.len()))
+        let (earlier, since) = self.pages.split_at(self.before_click.min(self.pages.len()));
+        (&earlier[self.compared_from().min(earlier.len())..], since)
+    }
+
+    /// The first page a sentence after the last click is compared with. A second application's
+    /// confirmation may be word for word the first one's, so once it is clicked what was seen
+    /// before the user asked for it does not count. Without a click everything does.
+    fn compared_from(&self) -> usize {
+        if self.clicked { self.before_again } else { 0 }
     }
 
     /// The sentences that say the application went through and were not there before, as
@@ -734,7 +926,7 @@ impl Record {
         } else {
             &after[after.len().saturating_sub(1)..]
         };
-        let earlier: Vec<String> = self.pages[..before]
+        let earlier: Vec<String> = self.pages[self.compared_from().min(before)..before]
             .iter()
             .map(|(_, p)| squash(&p.text))
             .collect();
@@ -777,14 +969,18 @@ impl Record {
             step: self.step.clone(),
             trouble: self.trouble.clone(),
             click: self.click.clone().filter(|_| self.clicked),
+            clicked_at: self.clicked_at,
+            applied_again: self.applied_again,
         }
     }
 
     /// Takes one more event in.
+    #[allow(clippy::too_many_lines)] // One event after another.
     pub fn take(&mut self, id: i64, at: i64, event: Event, company: &str) {
         self.last_at = at;
         match event {
             Event::Attempt => {
+                self.taken_back = false;
                 self.attempt_answered = false;
                 self.attempts += 1;
                 self.attempt_at = Some(at);
@@ -842,6 +1038,13 @@ impl Record {
             }
             Event::Cleared => {
                 self.open.clear();
+                self.cleared = self.clicked.then_some(Clicked {
+                    clicked: true,
+                    before: self.before_click,
+                    attempt: self.click_attempt,
+                    answered_page: self.answered_page,
+                    before_again: self.before_again,
+                });
                 self.clicked = false;
             }
             Event::Click(label) => {
@@ -850,8 +1053,17 @@ impl Record {
                 self.clicked = true;
                 self.before_click = self.pages.len();
                 self.click_attempt = self.attempts;
+                self.clicked_before = self.clicked_at.replace(at);
+                self.behind = Some((self.stood.take(), self.again_before.take()));
             }
-            Event::NotSent(_) => self.clicked = false,
+            Event::NotSent(_) => {
+                self.clicked = false;
+                self.clicked_at = self.clicked_before;
+                if let Some((stood, again_before)) = self.behind.take() {
+                    self.stood = stood;
+                    self.again_before = again_before;
+                }
+            }
             Event::Step { text, .. } if text == MOVED => {}
             Event::Step { text, trouble } => {
                 if trouble {
@@ -866,6 +1078,42 @@ impl Record {
                 ..
             }
             | Event::Message { .. } => {}
+            // Nothing of the first application says anything of this one: no page it was
+            // confirmed on, no click and no answer.
+            Event::Again { stop, why, same_as } => {
+                // Asked for once more before any click: how it stood at first is still what
+                // taking it back gives, a click that may have gone through with it.
+                let click = self.cleared.take();
+                if self.stood.is_none() {
+                    self.stood = Some(Stood {
+                        stop,
+                        why,
+                        same_as,
+                        click,
+                    });
+                    self.again_before = Some(self.applied_again);
+                }
+                self.before_again = self.pages.len();
+                self.before_click = self.pages.len();
+                self.answered_page = None;
+                self.attempt_answered = false;
+                self.applied_again = true;
+            }
+            // Nothing was sent a second time, so no mail is to be doubted for it.
+            Event::TakenBack => {
+                self.taken_back = true;
+                self.takes += 1;
+                if let Some(click) = self.stood.take().and_then(|stood| stood.click) {
+                    self.clicked = click.clicked;
+                    self.before_click = click.before;
+                    self.click_attempt = click.attempt;
+                    self.answered_page = click.answered_page;
+                    self.before_again = click.before_again;
+                }
+                if let Some(before) = self.again_before.take() {
+                    self.applied_again = before;
+                }
+            }
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());
@@ -1082,12 +1330,120 @@ mod tests {
             assert_eq!(job.rank(), job.id);
             assert!(!job.again && !job.company_set);
             let said = events(&db, job.id)?.into_iter().any(|(_, _, e)| {
-                matches!(e, Event::Message { you: true, text } if text == "Use the other resume")
+                matches!(e, Event::Message { you: true, text, .. } if text == "Use the other resume")
             });
             assert!(said);
         }
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
+        Ok(())
+    }
+
+    /// A job stopped as closed in version 2: why it says so, the pages a session wrote down, and
+    /// the posting as it was read.
+    fn closed_in_version_2(
+        db: &Connection,
+        why: &str,
+        pages: &[&str],
+        posting: &str,
+    ) -> rusqlite::Result<i64> {
+        let data = serde_json::json!({"link": "https://a.example/1", "address": "a",
+            "state": "stopped", "stop": "closed", "added": 1, "at": 9, "why": why});
+        db.execute(
+            "INSERT INTO job (data, description) VALUES (?1, ?2)",
+            params![data.to_string(), posting],
+        )?;
+        let id = db.last_insert_rowid();
+        add(db, id, 5, &Event::Attempt)?;
+        for (number, text) in (1..).zip(pages) {
+            let page = serde_json::json!({"Page": {"number": number, "title": "Form",
+                "address": "https://a.example/1", "text": text, "picture": false}});
+            db.execute(
+                "INSERT INTO event (job, at, data) VALUES (?1, 5, ?2)",
+                params![id, page.to_string()],
+            )?;
+        }
+        Ok(id)
+    }
+
+    #[test]
+    fn a_job_closed_that_nothing_says_is_closed_had_no_way_to_apply()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let (db, _) = open(dir.path()).map_err(|e| e.to_string())?;
+        let hiring = "Actively hiring. Apply on our other site";
+        let claimed = "Apply leads to a site without this job";
+        let no_way = [
+            closed_in_version_2(&db, claimed, &[hiring], "We are hiring")?,
+            closed_in_version_2(&db, "", &[hiring, "Another site"], "")?,
+            // The agent's own words, also when they sound like a page's or quote a button.
+            closed_in_version_2(&db, "The job is no longer available", &[hiring], "")?,
+            closed_in_version_2(&db, "“Apply” leads to another site", &[hiring], "")?,
+            closed_in_version_2(&db, "“Apply” leads to “Jobs”", &[hiring], "")?,
+        ];
+        let left = [
+            closed_in_version_2(&db, claimed, &["This position is closed", hiring], "")?,
+            closed_in_version_2(&db, claimed, &[hiring], "Applications are closed.")?,
+            // Quoted by the reading of the posting.
+            closed_in_version_2(&db, "“We stopped hiring”", &[hiring], "")?,
+            // No session was at it: the reading said it.
+            closed_in_version_2(&db, "", &[], "")?,
+        ];
+        db.pragma_update(None, "user_version", 2)?;
+        drop(db);
+
+        let (db, damaged) = open(dir.path()).map_err(|e| e.to_string())?;
+        assert!(!damaged);
+        let stop = |id| job(&db, id).map(|j| j.and_then(|j| j.stop));
+        for id in no_way {
+            assert_eq!(stop(id)?, Some(ApplyStop::NoWay), "{id}");
+        }
+        for id in left {
+            assert_eq!(stop(id)?, Some(ApplyStop::Closed), "{id}");
+        }
+        assert_eq!(job(&db, no_way[0])?.map(|j| j.why), Some(claimed.into()));
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 3);
+        Ok(())
+    }
+
+    /// One row that cannot be read must not have the whole file taken for damaged: what was sent
+    /// is in it.
+    #[test]
+    fn a_row_that_cannot_be_read_does_not_fail_an_upgrade() -> Result<(), Box<dyn std::error::Error>>
+    {
+        for version in [1, 2] {
+            let dir = tempfile::tempdir()?;
+            let (db, _) = open(dir.path()).map_err(|e| e.to_string())?;
+            let hiring = "Actively hiring";
+            let no_posting = closed_in_version_2(&db, "", &[hiring], "")?;
+            db.execute(
+                "UPDATE job SET description = X'C328' WHERE id = ?1",
+                [no_posting],
+            )?;
+            let no_event = closed_in_version_2(&db, "", &[hiring], "")?;
+            db.execute(
+                "INSERT INTO event (job, at, data) VALUES (?1, 5, 'not a record')",
+                [no_event],
+            )?;
+            let sound = closed_in_version_2(&db, "", &[hiring], "")?;
+            db.pragma_update(None, "user_version", version)?;
+            drop(db);
+
+            let (db, damaged) = open(dir.path()).map_err(|e| e.to_string())?;
+            assert!(!damaged, "{version}");
+            assert_eq!(aside(dir.path()), 0);
+            let stops: Vec<_> = all_jobs(&db)?.iter().map(|j| (j.id, j.stop)).collect();
+            assert_eq!(
+                stops,
+                [
+                    (no_posting, Some(ApplyStop::Closed)),
+                    (no_event, Some(ApplyStop::Closed)),
+                    (sound, Some(ApplyStop::NoWay)),
+                ],
+                "{version}"
+            );
+        }
         Ok(())
     }
 

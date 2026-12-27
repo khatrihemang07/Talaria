@@ -15,6 +15,7 @@ export function actionsFor(
   onEngine: boolean,
   data: ApplyData,
   setDraft: (key: string, value: string | undefined) => void,
+  mailOn: boolean,
 ): { actions: Action[]; drafts: string[] } {
   const { id, stop, company, state, stage, again: stoppedByUser } = job.row;
   const again: Action = { label: 'Try again', act: () => acts.tryAgain(id) };
@@ -54,9 +55,19 @@ export function actionsFor(
     deliberate: true,
     act: () => acts.applyAnyway(id),
   };
+  const newest = job.asking ?? (job.row.heard === 'interview' ? job.mails[0] : undefined);
+  const openMail: Action | null =
+    mailOn && newest
+      ? { label: 'Open the mail', open: { module: 'mail', id: newest.thread } }
+      : null;
   switch (stop) {
     case null:
-      return only(DONE);
+      if (job.asking)
+        return only(
+          main({ label: 'Done', act: () => acts.mailDone(job.asking!.id) }),
+          ...(openMail ? [openMail] : []),
+        );
+      return openMail ? only(main(openMail), DONE_PLAIN) : only(DONE);
     case 'questions': {
       if (!job.open.length) return only(main(again));
       const send = sendAnswers(job.open, { get: draft, set: setDraft });
@@ -106,6 +117,7 @@ export function actionsFor(
       // says that this may be a second application.
       return job.same ? only(DONE, anyway) : only(DONE);
     case 'company_limit':
+    case 'no_way':
       return only(DONE, again);
     case 'not_applying':
       // Trying again would only stop at its twin once more.

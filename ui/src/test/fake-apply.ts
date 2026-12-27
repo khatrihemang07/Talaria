@@ -1,16 +1,19 @@
 /** The fake engine's Auto Apply, with invented jobs: every state and every reason to stop. */
 import type {
   ApplyAnswer,
+  ApplyAsks,
   ApplyAttempt,
   ApplyColumn,
   ApplyDoing,
   ApplyFact,
   ApplyGiven,
+  ApplyHeard,
   ApplyJob,
   ApplyLimits,
   ApplyList,
   ApplyListInput,
   ApplyLive,
+  ApplyMail,
   ApplyProfile,
   ApplyQuestion,
   ApplyRow,
@@ -49,10 +52,12 @@ const WAITS: ApplyStop[] = [
 
 type RowParts = Partial<ApplyRow> & Pick<ApplyRow, 'id'>;
 
-const stageOf = (r: Pick<ApplyRow, 'state' | 'stop' | 'waits' | 'again'>): ApplyStage => {
+const stageOf = (r: Pick<ApplyRow, 'state' | 'stop' | 'waits' | 'again' | 'heard'>): ApplyStage => {
   if (r.again || r.state === 'ready') return 'ready';
   if (r.state === 'queued' || r.state === 'running') return 'queued';
-  if (r.state === 'applied') return 'applied';
+  // What the mails ask for waits; a no is over.
+  if (r.state === 'applied')
+    return r.heard === 'rejected' ? 'over' : r.waits ? 'needs_you' : 'applied';
   return r.waits ? 'needs_you' : 'over';
 };
 
@@ -84,6 +89,9 @@ export const applyRow = (partial: RowParts): ApplyRow => {
     attempts: 0,
     seconds: null,
     usd: null,
+    heard: null,
+    quiet: false,
+    probable: false,
     ...partial,
   };
   return { ...row, stage: stageOf(row) };
@@ -219,8 +227,13 @@ const detail = (extra: Detail = {}): Detail => ({
   others: 0,
   attempts: [applyAttempt()],
   messages: [],
+  reading: false,
   same: false,
   pageOpen: true,
+  mails: [],
+  probable: null,
+  asking: null,
+  follows: false,
   ...extra,
 });
 
@@ -459,6 +472,207 @@ export function applyJobs(): Job[] {
   ];
 }
 
+/* ---------- mails that found their job ---------- */
+
+export const applyMail = (partial: Partial<ApplyMail> & Pick<ApplyMail, 'id'>): ApplyMail => ({
+  thread: `t-${partial.id}`,
+  mail: `mm-${partial.id}`,
+  sender: 'Fabrikam Careers',
+  subject: 'Your application',
+  at: '2026-12-25T11:00',
+  sentence: 'Thank you, we have received your application.',
+  kind: 'received',
+  asks: null,
+  by: null,
+  ...partial,
+});
+
+const SHORT = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+});
+/** "Wed 30 Dec", as the engine writes a day. */
+const dayWords = (date: string) => SHORT.format(new Date(`${date}T00:00:00Z`)).replace(',', '');
+
+/** The newest mail decides, but a receipt never takes back what came after it. */
+const deciding = (mails: ApplyMail[]) =>
+  mails.find((m) => m.kind && m.kind !== 'received') ?? mails.find((m) => m.kind === 'received');
+
+const asksOf = (kind: ApplyHeard | null | undefined) => kind === 'asks' || kind === 'offer';
+
+function lineOf(mail: ApplyMail, appliedAt: string): string {
+  const quote = `“${mail.sentence}”`;
+  if (asksOf(mail.kind))
+    return mail.asks ? `${mail.asks}${mail.by ? ` by ${dayWords(mail.by)}` : ''}` : quote;
+  if (mail.kind !== 'rejected') return quote;
+  const days = Math.round(
+    (Date.parse(mail.at.slice(0, 10)) - Date.parse(appliedAt.slice(0, 10))) / 86_400_000,
+  );
+  return `Rejected after ${days === 1 ? '1 day' : `${days} days`}: ${quote}`;
+}
+
+/** An applied job as its mails leave it. */
+function settle(job: Job): Job {
+  const mails = [...(job.detail.mails ?? [])].sort((a, b) => b.at.localeCompare(a.at));
+  const mail = deciding(mails);
+  const { waits: _, ...rest } = job.row;
+  const probable = job.detail.probable;
+  const asking = mail && asksOf(mail.kind) ? mail : null;
+  const suggests = !!probable && asksOf(probable.mail.kind);
+  job.detail = { ...job.detail, mails, asking, follows: true };
+  job.row = applyRow({
+    ...rest,
+    heard: mail?.kind ?? null,
+    probable: !!probable,
+    waits: !!asking || suggests,
+    quiet: false,
+    ...(mail ? { line: lineOf(mail, job.row.applied ?? job.row.at) } : {}),
+    ...(probable && !mail
+      ? {
+          line: suggests
+            ? `Probably for this job: ${lineOf(probable.mail, job.row.at)}`
+            : 'A mail from them is probably about this job',
+        }
+      : {}),
+  });
+  return job;
+}
+
+const SENT = 'Thank you. We have received your application.';
+
+function sentJob(
+  id: string,
+  title: string,
+  company: string,
+  applied: string,
+  extra: Detail = {},
+): Job {
+  return applyJob(
+    { id, title, company, state: 'applied', at: applied, applied, line: SENT },
+    detail({ appliedAt: applied, confirmation: SENT, reference: null, follows: true, ...extra }),
+  );
+}
+
+/** One applied job for every thing its mails can say, all invented. */
+export function mailJobs(): Job[] {
+  const receipt = (id: string, sender: string, at: string) =>
+    applyMail({ id: `${id}-got`, sender, at, subject: 'We have your application' });
+  const heard = (
+    id: string,
+    title: string,
+    company: string,
+    mail: Partial<ApplyMail>,
+    applied = '2026-12-23T10:00',
+  ) => {
+    const sender = `${company} Careers`;
+    const first = receipt(id, sender, applied.replace('T10:00', 'T10:05'));
+    const next = applyMail({ id: `${id}-next`, sender, at: '2026-12-25T11:00', ...mail });
+    return settle(sentJob(id, title, company, applied, { mails: [next, first] }));
+  };
+  const maybe = (
+    id: string,
+    title: string,
+    company: string,
+    others: string[],
+    mail: Partial<ApplyMail>,
+    why: string,
+  ) => {
+    const rows = others.map((other, i) =>
+      sentJob(`${id}-${i}`, other, company, '2026-12-22T10:00'),
+    );
+    const suggested = applyMail({
+      id: `${id}-mail`,
+      sender: `${company} Careers`,
+      at: '2026-12-26T09:05',
+      ...mail,
+    });
+    const job = settle(
+      sentJob(id, title, company, '2026-12-22T11:00', {
+        probable: { mail: suggested, why, others: rows.map((r) => r.row) },
+      }),
+    );
+    return [job, ...rows];
+  };
+  return [
+    heard('asks', 'Web Engineer', 'Fabrikam', {
+      subject: 'A next step for Web Engineer',
+      sentence: 'Please complete the coding test by Wed 30 Dec.',
+      kind: 'asks',
+      asks: 'Take the test',
+      by: '2026-12-30',
+    }),
+    heard('offer', 'Software Engineer', 'Coho Winery', {
+      subject: 'Our offer',
+      sentence: 'We are glad to offer you the role.',
+      kind: 'offer',
+      asks: 'Answer their offer',
+      by: '2026-12-31',
+    }),
+    heard('interview', 'UI Engineer', 'Northwind', {
+      subject: 'Interview for UI Engineer',
+      sentence: 'We would like to talk with you on Tue 29 Dec at 15:00.',
+      kind: 'interview',
+    }),
+    heard('rejected', 'Mobile Engineer', 'Tailspin', {
+      subject: 'Your application for Mobile Engineer',
+      sentence: 'We will not be moving forward with your application.',
+      kind: 'rejected',
+    }),
+    settle(
+      sentJob('received', 'Data Engineer', 'Adatum', '2026-12-24T10:00', {
+        mails: [
+          applyMail({
+            id: 'received-got',
+            sender: 'Adatum Careers',
+            sentence: 'Your application is with our team.',
+          }),
+        ],
+      }),
+    ),
+    applyJob(
+      {
+        id: 'quiet',
+        title: 'Product Engineer',
+        company: 'Wide World Importers',
+        state: 'applied',
+        at: '2026-11-25T11:20',
+        applied: '2026-11-25T11:20',
+        line: 'No reply in 31 days',
+        quiet: true,
+      },
+      detail({ appliedAt: '2026-11-25T11:20', confirmation: SENT, follows: true }),
+    ),
+    ...maybe(
+      'maybe',
+      'Frontend Engineer',
+      'Graphic Design Institute',
+      ['Design Engineer', 'Web Developer'],
+      {
+        subject: 'About your application',
+        sentence: 'We have decided not to take your application further.',
+        kind: 'rejected',
+      },
+      'The mail names no job. Of your 3 applications there, only this one has had no answer.',
+    ),
+    ...maybe(
+      'call',
+      'Backend Engineer',
+      'Southridge Video',
+      ['Platform Engineer'],
+      {
+        subject: 'Choose a time to talk',
+        sentence: 'Please choose a time for a first call by Tue 29 Dec.',
+        kind: 'asks',
+        asks: 'Choose a time for a call',
+        by: '2026-12-29',
+      },
+      'The mail names no job, and you sent 2 applications there on one day.',
+    ),
+  ];
+}
+
 type Asked = Omit<ApplyQuestion, 'jobs'> & { jobs: string[] };
 
 const question = (partial: Partial<Asked> & Pick<Asked, 'id' | 'question'>): Asked => ({
@@ -587,7 +801,12 @@ export type FakeApply = {
   page?: number;
   /** Instead of what the running job is doing. */
   live?: Partial<ApplyLive>;
+  /** A message stays unread until `read` is called. */
+  slow?: boolean;
 };
+
+/** The few words that are plainly a yes: the engine's own list. */
+const YES = ['yes', 'yes please', 'yes, apply again', 'do it', 'go ahead', 'ok', 'sure'];
 
 const invalid = (message: string) => ({ code: 'validation', message, details: null });
 const missingJob = () => ({
@@ -604,7 +823,7 @@ const ORDER: ApplyStage[] = ['needs_you', 'ready', 'queued', 'applied', 'over'];
 
 const fieldOf = (r: ApplyRow, column: ApplyColumn): string => {
   if (column === 'job') return r.company;
-  if (column === 'state') return r.again ? 'stopped_by_you' : (r.stop ?? r.state);
+  if (column === 'state') return r.again ? 'stopped_by_you' : (r.stop ?? r.heard ?? r.state);
   if (column === 'place') return r.place;
   if (column === 'site') return r.site;
   if (column === 'line') return r.line;
@@ -757,6 +976,8 @@ export function fakeApply(options: FakeApply = {}) {
       queued: sorted().filter((r) => r.state === 'queued').length,
       paused,
       ended: null,
+      usd: running ? 0.12 : null,
+      busy: null,
       ...options.live,
     };
   }
@@ -795,7 +1016,16 @@ export function fakeApply(options: FakeApply = {}) {
             .map((j) => j.row)
             .filter((r) => r.id !== job.row.id)
         : [];
-    return { ...detail(), ...job.detail, row: job.row, open: openFor(q.id), rivals };
+    const whole = { ...detail(), ...job.detail, row: job.row, open: openFor(q.id), rivals };
+    // A question can be answered only while it is the last thing said.
+    const said = whole.messages ?? [];
+    const messages = said.map((m, i) => (i === said.length - 1 ? m : { ...m, asks: null }));
+    // The other jobs a mail could be about, as they stand now.
+    const probable = whole.probable && {
+      ...whole.probable,
+      others: rowsOf(whole.probable.others.map((r) => r.id)),
+    };
+    return { ...whole, messages, probable };
   }
 
   function move(id: string, to: Partial<ApplyRow>) {
@@ -807,6 +1037,87 @@ export function fakeApply(options: FakeApply = {}) {
   const queue = (id: string) =>
     move(id, { state: 'queued', stop: null, waits: false, again: false, line: 'Waiting its turn' });
   const named = (id: string) => find(id).row.company || find(id).row.site;
+
+  function message(id: string, you: boolean, text: string, asks: ApplyAsks | null = null) {
+    const job = find(id);
+    const messages = [...(job.detail.messages ?? []), { at: `${TODAY}T09:45`, you, text, asks }];
+    job.detail = { ...job.detail, messages };
+  }
+
+  /** What the engine would make of the newest message, in code's own words. */
+  function read(id: string) {
+    const job = find(id);
+    const said = job.detail.messages ?? [];
+    const last = said.at(-1);
+    if (!last?.you) return;
+    const t = last.text.toLowerCase().trim();
+    const asked = said.at(-2)?.asks === 'apply_again';
+    const row = job.row;
+    const running = row.state === 'running';
+    const clicked = row.state === 'applied' || row.stop === 'unclear';
+    const answer = (text: string, asks: ApplyAsks | null = null) => message(id, false, text, asks);
+    const front = () => {
+      queue(id);
+      const moved = find(id);
+      jobs = [moved, ...jobs.filter((j) => j !== moved)];
+    };
+    const twice = () => {
+      front();
+      answer('Applying a second time, as you asked. It is first in the queue.');
+    };
+    const change = (to: Partial<ApplyRow>, then: string) => {
+      if (clicked) return answer('It has been sent already.');
+      move(id, to);
+      if (to.review !== undefined) find(id).detail.review = to.review;
+      answer(running ? 'That counts from its next try.' : then);
+    };
+    job.detail = { ...job.detail, reading: false };
+
+    if (asked && YES.includes(t.replace(/[.!]+$/, ''))) return twice();
+    if (asked && /^no\b/.test(t)) return answer('Left as it is.');
+    if (/\bmark\b.*\bsent\b|\bi sent it\b|it went through/.test(t)) {
+      if (row.state === 'applied') return answer('It is marked as sent already.');
+      move(id, { state: 'applied', stop: null, waits: false, line: 'Applied' });
+      return answer('Marked as sent, on your word.');
+    }
+    if (/before you submit|ask me/.test(t))
+      return change({ review: true }, 'It will wait for you before it sends.');
+    if (/general resume/.test(t)) {
+      const usual = profile.resumes.find((r) => r.usual);
+      return change(
+        { resume: usual?.id ?? null, tailor: false },
+        'It will send your usual resume.',
+      );
+    }
+    if (/^stop\b/.test(t)) {
+      if (!running && row.state !== 'queued') return answer('It is not running.');
+      move(id, { state: 'ready', again: !!running, stop: null, line: 'You stopped it' });
+      return answer('Stopped.');
+    }
+    const plain = !/\?|\bnot\b|don.t|\bnever\b|\bno\b/.test(t);
+    if (plain && /\bapply (it )?again\b/.test(t) && clicked) return twice();
+    if (/apply|redo|try|click|link|date|type|use|go on|go ahead|notice|start/.test(t)) {
+      if (row.state === 'applied')
+        return answer('It has been sent already. Should I apply a second time?', 'apply_again');
+      if (clicked)
+        return answer(
+          'It may have gone through already. Should I apply a second time?',
+          'apply_again',
+        );
+      if (running) return answer('Got it. I will take that into account before the next step.');
+      const busy = jobs.some((j) => j.row.state === 'running');
+      front();
+      return answer(
+        paused
+          ? 'The queue is paused.'
+          : busy
+            ? 'It is first in the queue, after the job running now.'
+            : 'It is first in the queue, with that.',
+      );
+    }
+    if (t.endsWith('?')) return answer(`${row.line}.`);
+    answer('I am not sure what you want done. What should I do with this job?');
+  }
 
   let history = 0;
   function act(name: string, input: unknown) {
@@ -900,8 +1211,10 @@ export function fakeApply(options: FakeApply = {}) {
         return done('Answers sent.');
       }
       case 'tell':
-        queue(i.id);
-        return done('It will try again with that.');
+        message(i.id, true, i.text);
+        find(i.id).detail.reading = true;
+        if (!options.slow) read(i.id);
+        return done('Sent.');
       case 'try_again':
         queue(i.id);
         return done(`${named(i.id)} is queued again.`);
@@ -919,6 +1232,46 @@ export function fakeApply(options: FakeApply = {}) {
         return reversible(`Not applying to ${named(i.id)}.`, () =>
           move(i.id, { state: 'stopped', stop: 'not_applying', line: 'You are not applying' }),
         );
+      case 'mail_yes':
+      case 'mail_other': {
+        const from = jobs.find((j) => j.detail.probable?.mail.id === i.id);
+        if (!from) throw invalid('That mail is not waiting any more.');
+        const target = name === 'mail_yes' ? from.row.id : (input as { job: string | null }).job;
+        const suggested = from.detail.probable!.mail;
+        if (target === null)
+          return reversible('Left the mail alone.', () => {
+            const job = find(from.row.id);
+            job.detail = { ...job.detail, probable: null };
+            move(from.row.id, { probable: false, waits: false, line: SENT });
+          });
+        const state: Record<ApplyHeard, string> = {
+          received: 'Received',
+          asks: 'Asks you',
+          interview: 'Interview',
+          offer: 'Asks you',
+          rejected: 'Rejected',
+        };
+        return reversible(
+          `Placed with ${find(target).row.title}. It reads ${state[suggested.kind!]}.`,
+          () => {
+            const source = find(from.row.id);
+            source.detail = { ...source.detail, probable: null };
+            move(from.row.id, { probable: false, waits: false, line: SENT });
+            const job = find(target);
+            job.detail = { ...job.detail, mails: [suggested, ...(job.detail.mails ?? [])] };
+            settle(job);
+          },
+        );
+      }
+      case 'mail_done': {
+        const job = jobs.find((j) => j.detail.asking?.id === i.id);
+        if (!job) throw invalid('Nothing is waiting on that mail.');
+        return reversible('Marked done.', () => {
+          const done = find(job.row.id);
+          done.detail = { ...done.detail, asking: null };
+          move(done.row.id, { waits: false, line: `Done by you: ${done.row.line}` });
+        });
+      }
       case 'remove': {
         const who = named(i.id);
         return reversible(`Removed ${who}.`, () => {
@@ -1029,7 +1382,7 @@ export function fakeApply(options: FakeApply = {}) {
         title: r.title ? `${r.title} at ${r.company}` : r.site,
         subtitle: r.line,
         since: '1 h',
-        action: words[r.stop!] ?? 'Look',
+        action: words[r.stop!] ?? (r.probable ? 'Check' : r.heard ? 'Open' : 'Look'),
         quickAct: null,
       })),
     ];
@@ -1053,5 +1406,8 @@ export function fakeApply(options: FakeApply = {}) {
       return profile;
     },
     move,
+    read,
+    /** The agent says something of its own, as during a run. */
+    say: (id: string, text: string) => message(id, false, text),
   };
 }

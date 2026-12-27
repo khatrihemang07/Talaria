@@ -7,7 +7,7 @@
   import Doing from './Doing.svelte';
   import { stopJob } from './live';
   import type { ApplyLive } from './types';
-  import { clock, jobName, markOf, underTitle } from './words';
+  import { busyLine, clock, jobName, markOf, moneySoFar, underTitle } from './words';
 
   let { host }: { host: PanelHost } = $props();
 
@@ -71,12 +71,28 @@
   let steps = $state<HTMLElement>();
   /** Until the user scrolls up to read something older. */
   let following = true;
+  /** The size of the list as it was last seen: turning the phone moves it, and not the user. */
+  let size = '';
+  function resized() {
+    const now = steps ? `${steps.clientWidth} ${steps.clientHeight}` : '';
+    if (now === size) return false;
+    size = now;
+    if (steps && following) steps.scrollTop = steps.scrollHeight;
+    return true;
+  }
   function scrolled() {
-    if (steps) following = steps.scrollHeight - steps.scrollTop - steps.clientHeight < 8;
+    if (!steps || resized()) return;
+    following = steps.scrollHeight - steps.scrollTop - steps.clientHeight < 8;
   }
   $effect(() => {
     void live?.doing.length;
     if (steps && following) steps.scrollTop = steps.scrollHeight;
+  });
+  $effect(() => {
+    if (!steps || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => void resized());
+    watch.observe(steps);
+    return () => watch.disconnect();
   });
 </script>
 
@@ -125,6 +141,7 @@
           </div>
           <div class="meters">
             <span><small>Time</small><b class="num">{clock(live.seconds)}</b></span>
+            <span><small>AI cost</small><b class="num">{#if live.usd === null}Not known yet{:else}{moneySoFar(live.usd)}{/if}</b></span>
             <span><small>Page</small><b>{live.page ? live.page.number : 'Posting'}</b></span>
             <span class="grow"></span>
             <button type="button" class="btn" disabled={host.off} onclick={() => stopJob(host, job.id, live!.clicked)}>{live.clicked ? 'Stop, it may be sent' : 'Stop'}</button>
@@ -135,6 +152,8 @@
           {#if live.words}<p class="agentsaid" role="status">{live.words}</p>{/if}
           <div class="livesteps" bind:this={steps} onscroll={scrolled}>
             {#if live.doing.length}<Doing doing={live.doing} live />{:else}<p class="sub">What it does appears here.</p>{/if}
+            <!-- Always here, so that a wait moves nothing; outside the list, which is read out. -->
+            <p class="busy sub num">{busyLine(live.busy)}</p>
           </div>
         </div>
       </div>

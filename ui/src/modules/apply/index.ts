@@ -122,7 +122,7 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
     : '';
   const set = context.drafts.set;
   const found = job
-    ? actionsFor(job, context.drafts.get, context.onEngine, data, set)
+    ? actionsFor(job, context.drafts.get, context.onEngine, data, set, context.isOn('mail'))
     : { actions: [{ label: 'Close', close: true } as Action], drafts: [] };
   const full: Action = { label: 'Open full page', page: { module: 'apply', id } };
   const title = summary ? summary.title || summary.site : 'Job';
@@ -217,7 +217,12 @@ export const apply = defineModule<ApplyData>({
     ...(data.list?.rows ?? []).map((r) => ({
       id: r.id,
       label: jobName(r),
-      hint: r.stop && !r.again ? STOPS[r.stop].title : r.again ? markOf(r).label : STATES[r.state],
+      hint:
+        r.stop && !r.again
+          ? STOPS[r.stop].title
+          : r.again || r.heard
+            ? markOf(r).label
+            : STATES[r.state],
       section: 'Jobs',
     })),
   ],

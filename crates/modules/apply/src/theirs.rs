@@ -40,7 +40,7 @@ fn addresses(job: &Job) -> Vec<String> {
 }
 
 /// A last click was made, or may have been.
-fn sent(job: &Job) -> bool {
+pub(crate) fn sent(job: &Job) -> bool {
     job.applied.is_some() || job.sum.click.is_some()
 }
 
@@ -183,6 +183,7 @@ pub(crate) fn keep(
             text: "Read the company's own version of the posting".into(),
             given: Vec::new(),
         };
+        memory.live.showed();
         store::add(db, job.id, now, &read)?;
     }
     if rule_out(db, memory, job, posting, now)? || !running {

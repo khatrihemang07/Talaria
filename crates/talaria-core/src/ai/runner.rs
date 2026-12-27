@@ -68,21 +68,45 @@ pub enum AiFate {
 }
 
 /// Hears the text of a tool's answer as it arrives: its words, not its thinking or what it runs.
-/// A tool that does not stream calls it never, or at the end. It is called on a thread of its
-/// own, so a slow or faulty one does not harm the run.
+/// With [`AiListener::with_usage`] also what the run has used so far. A tool that does not stream
+/// calls it never, or at the end. It is called on a thread of its own, so a slow or faulty one
+/// does not harm the run.
 #[derive(Clone)]
-pub struct AiListener(Arc<dyn Fn(&str) + Send + Sync>);
+pub struct AiListener {
+    words: Arc<dyn Fn(&str) + Send + Sync>,
+    usage: Option<HearUsage>,
+}
+
+type HearUsage = Arc<dyn Fn(&AiUsage) + Send + Sync>;
 
 impl AiListener {
     /// A listener that hears with `hear`.
     pub fn new(hear: impl Fn(&str) + Send + Sync + 'static) -> Self {
-        Self(Arc::new(hear))
+        Self {
+            words: Arc::new(hear),
+            usage: None,
+        }
+    }
+
+    /// Also hears the running total: each time the whole run so far, not what was added. The
+    /// last one heard is the bill, where the tool gave one.
+    #[must_use]
+    pub fn with_usage(mut self, hear: impl Fn(&AiUsage) + Send + Sync + 'static) -> Self {
+        self.usage = Some(Arc::new(hear));
+        self
     }
 
     /// Hands it some words. A panic in it stays there.
     pub fn hear(&self, words: &str) {
         // Nothing of the run is left half done by a listener that fails.
-        let _ = catch_unwind(AssertUnwindSafe(|| (self.0)(words)));
+        let _ = catch_unwind(AssertUnwindSafe(|| (self.words)(words)));
+    }
+
+    /// Hands it the running total. A panic in it stays there.
+    pub fn hear_usage(&self, usage: &AiUsage) {
+        if let Some(hear) = &self.usage {
+            let _ = catch_unwind(AssertUnwindSafe(|| hear(usage)));
+        }
     }
 }
 
@@ -186,6 +210,8 @@ pub struct AiUsage {
     pub reasoning_tokens: Option<u64>,
     /// Dollars.
     pub usd: Option<f64>,
+    /// `usd` was worked out from the tokens and a price list: the service did not say it.
+    pub estimated: bool,
     /// The service's own numbers as it gave them. Only numbers and short codes of it are kept.
     pub raw: Option<Value>,
 }

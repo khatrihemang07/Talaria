@@ -20,6 +20,7 @@ mod detail;
 #[cfg(feature = "invented")]
 mod drawing;
 mod guard;
+mod heard;
 #[cfg(feature = "invented")]
 mod invented;
 #[cfg(feature = "invented")]
@@ -28,6 +29,8 @@ mod line;
 mod list;
 mod live;
 mod logins;
+mod messages;
+mod placing;
 mod posting;
 mod profile;
 mod proof;
@@ -44,6 +47,7 @@ mod tests;
 mod theirs;
 mod tidy;
 mod tool;
+mod twice;
 mod types;
 mod views;
 
@@ -99,6 +103,7 @@ fn output(value: impl serde::Serialize) -> Result<Value, AppError> {
 }
 
 impl Module for Apply {
+    #[allow(clippy::too_many_lines)] // One entry after another.
     fn manifest(&self) -> Manifest {
         Manifest {
             id: "apply",
@@ -123,6 +128,17 @@ impl Module for Apply {
                     group: None,
                     control: SettingControl::Toggle { default: false },
                 },
+                SettingDef {
+                    key: heard::SETTING.into(),
+                    label: "Follow replies in Mail".into(),
+                    help: Some(
+                        "Mail hands over what it read of mails about your applications: sender, \
+                         subject, time and one sentence are kept."
+                            .into(),
+                    ),
+                    group: None,
+                    control: SettingControl::Toggle { default: false },
+                },
             ],
             contract: CONTRACT,
             undo_survives_restart: true,
@@ -135,6 +151,11 @@ impl Module for Apply {
                 AiPurpose {
                     id: "apply",
                     label: "Filling forms",
+                    light: false,
+                },
+                AiPurpose {
+                    id: "message",
+                    label: "Reading your messages",
                     light: false,
                 },
             ],
@@ -151,7 +172,25 @@ impl Module for Apply {
                     offer: resumes::OFFER,
                     setting: resumes::SETTING,
                 },
+                Take {
+                    from: heard::FROM,
+                    offer: heard::ABOUT,
+                    setting: heard::SETTING,
+                },
+                Take {
+                    from: heard::FROM,
+                    offer: heard::PLACED,
+                    setting: heard::SETTING,
+                },
             ],
+        }
+    }
+
+    fn news(&mut self, from: &str, offer: &str) {
+        if (from, offer) == (heard::FROM, heard::ABOUT)
+            && let Some(run) = &self.run
+        {
+            heard::news(run);
         }
     }
 

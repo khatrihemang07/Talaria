@@ -19,6 +19,8 @@ pub(crate) struct Lines {
     /// The median time of an attempt, in seconds.
     pub median: Option<u32>,
     pub paused: bool,
+    /// When Mail was last asked for all it has and answered, while it can still give.
+    pub mail: Option<i64>,
     /// How many jobs wait to be picked at each company.
     pub rivals: HashMap<String, usize>,
     /// The running job and the agent's latest sentence.
@@ -57,6 +59,7 @@ impl Lines {
                 .collect(),
             median: times.get(times.len() / 2).copied(),
             paused,
+            mail: None,
             rivals,
             words,
             elapsed: None,
@@ -217,12 +220,28 @@ fn stopped(job: &Job, stop: ApplyStop, lines: &Lines) -> String {
             format!("{} says you applied before", job.company)
         }
         S::Closed => format!("The posting on {} is closed", posting::site(&job.link)),
+        S::NoWay => format!("No way to apply was found on {}", posting::site(&job.link)),
         S::Code | S::CompanyLimit | S::AlreadyApplied | S::NotApplying => stock(),
     }
 }
 
-/// The line of a job as it stands.
+/// The line of a job as it stands. One that was sent and is not applied now, as while a second
+/// application is made or after it stopped, says so first.
 pub(crate) fn of(job: &Job, lines: &Lines) -> String {
+    let line = as_it_stands(job, lines);
+    let again = job.applied.is_some()
+        && matches!(
+            job.state,
+            ApplyState::Ready | ApplyState::Queued | ApplyState::Stopped
+        );
+    if again {
+        format!("Sent before. {line}")
+    } else {
+        line
+    }
+}
+
+fn as_it_stands(job: &Job, lines: &Lines) -> String {
     match job.state {
         ApplyState::Ready => ready(job),
         ApplyState::Queued => queued(job, lines),

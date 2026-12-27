@@ -229,6 +229,13 @@ pub trait Module: Send {
         Err(AppError::not_found("That can no longer be undone."))
     }
 
+    /// Something new came at `from` for its offer `offer`, which the user allowed this module to
+    /// take. Also once when it starts, and when the link is turned on. Nothing slow is done
+    /// here: the module asks for it by itself.
+    fn news(&mut self, from: &str, offer: &str) {
+        let _ = (from, offer);
+    }
+
     /// Answers a module the user allowed to ask, named `to`, for an offer in the manifest.
     /// Called with the module's lock held, so it only takes what the work needs: the work then
     /// runs with no lock held and may use the network.

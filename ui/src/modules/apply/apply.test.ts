@@ -1,7 +1,7 @@
 /** Auto Apply's screens: the list, adding links, the questions, each reason to stop, the settings. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
+import { applyAttempt, applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
 import { across, firstShown } from './strip';
@@ -154,6 +154,21 @@ describe('the list', () => {
     await app.user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'State, sorted A to Z, filtered' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Move up/ })).toBeNull();
+  });
+
+  it('says a cost under one cent is that, in its column and on an attempt', async () => {
+    const jobs = [applyJob({ id: 'a', title: 'UI', company: 'Acme', usd: 0.004 })];
+    jobs[0]!.detail = { attempts: [applyAttempt({ usd: 0.004 })] };
+    const app = await inApply({ apply: { jobs } });
+    await app.user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = await screen.findByRole('dialog', { name: 'Columns' });
+    await app.user.click(within(menu).getByRole('checkbox', { name: 'AI cost' }));
+    await app.user.keyboard('{Escape}');
+    expect(screen.getByText('Under $0.01')).toBeTruthy();
+    await open(app, /UI at Acme/);
+    await app.user.click(button('Open full page'));
+    await app.user.click(await screen.findByRole('tab', { name: 'Attempts' }));
+    expect(await screen.findByText(/AI cost under \$0\.01$/)).toBeTruthy();
   });
 
   it('adds columns, none of them at first', async () => {
@@ -428,6 +443,83 @@ describe('watching', () => {
     expect(await pane().findByText('Opening the page')).toBeTruthy();
   });
 
+  it('shows what the attempt has cost so far as an estimate, between time and page', async () => {
+    const app = await inApply({ apply: { live: { usd: 0.1234 } } });
+    await watch(app);
+    await pane().findByText('The second page asks where you live.');
+    const meters = [...dialog().querySelectorAll('.meters > span:not(.grow)')];
+    expect(meters.map((m) => m.textContent)).toEqual(['Time0:42', 'AI costAbout $0.12', 'Page2']);
+  });
+
+  it('says a cost under one cent is that, and not that it is about nothing', async () => {
+    const app = await inApply({ apply: { live: { usd: 0.0037 } } });
+    await watch(app);
+    expect((await pane().findByText('AI cost')).parentElement!.textContent).toBe(
+      'AI costUnder $0.01',
+    );
+  });
+
+  it('says the cost is not known yet rather than nothing', async () => {
+    const app = await inApply({ apply: { live: { usd: null } } });
+    await watch(app);
+    await pane().findByText('AI cost');
+    expect(pane().getByText('Not known yet')).toBeTruthy();
+    expect(dialog().textContent).not.toContain('$0.00');
+  });
+
+  it.each([
+    ['thinking', 18, 'Thinking, 18 s'],
+    ['page', 7, 'Waiting for the page, 7 s'],
+    ['mail', 20, 'Waiting for a mail, 20 s'],
+    ['reading', 9, 'Reading the posting, 9 s'],
+    ['resume', 30, 'Resume is writing, 30 s'],
+    ['page', 5, 'Waiting for the page, 5 s'],
+    ['thinking', 75, 'Thinking, 1 min 15 s'],
+  ] as const)('ends the steps with what %s has waited %i s for', async (what, seconds, line) => {
+    const app = await inApply({ apply: { live: { busy: { what, seconds } } } });
+    await watch(app);
+    const said = await pane().findByText(line);
+    const steps = dialog().querySelector('.livesteps')!;
+    expect(steps.lastElementChild).toBe(said);
+    // It counts up every second, which a screen reader must not read out.
+    expect(said.closest('[aria-live], [role="status"], [role="log"]')).toBeNull();
+  });
+
+  it('says nothing of a wait under five seconds, and keeps the line’s place', async () => {
+    const app = await inApply({ apply: { live: { busy: { what: 'thinking', seconds: 4 } } } });
+    await watch(app);
+    await pane().findByText('Chose India');
+    expect(pane().queryByText(/^Thinking/)).toBeNull();
+    expect(dialog().querySelector('.livesteps > .busy')!.textContent).toBe('');
+  });
+
+  it('keeps the newest step in sight as the phone is turned, until the user scrolls up', async () => {
+    const app = await inApply();
+    await watch(app);
+    await pane().findByText('Chose India');
+    const steps = dialog().querySelector<HTMLElement>('.livesteps')!;
+    const size = (width: number, height: number, all: number) => {
+      const of = { clientWidth: width, clientHeight: height, scrollHeight: all };
+      for (const [name, value] of Object.entries(of))
+        Object.defineProperty(steps, name, { value, configurable: true });
+    };
+    size(360, 300, 900);
+    steps.scrollTop = 600;
+    fireEvent.scroll(steps);
+    // Turned: the browser moves the list by itself, which is not the user reading back.
+    size(280, 150, 1200);
+    steps.scrollTop = 0;
+    fireEvent.scroll(steps);
+    expect(steps.scrollTop).toBe(1200);
+    steps.scrollTop = 200;
+    fireEvent.scroll(steps);
+    expect(steps.scrollTop).toBe(200);
+    // Read back by the user: turning it again leaves them where they are.
+    size(360, 300, 900);
+    fireEvent.scroll(steps);
+    expect(steps.scrollTop).toBe(200);
+  });
+
   it('stops the job', async () => {
     const app = await inApply();
     await watch(app);
@@ -553,12 +645,175 @@ describe('the full page', () => {
     expect(screen.getByText('Sam Quill', { selector: '.answers .sel' })).toBeTruthy();
   });
 
-  it('takes a message only once the job has stopped', async () => {
-    const app = await inApply();
-    await page(app, /Frontend Engineer at Lumen Labs/);
-    await app.user.click(screen.getByRole('tab', { name: 'Messages' }));
-    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
-    expect(screen.getByText('A message can be sent once the job has stopped.')).toBeTruthy();
+  it('counts the pages of a second attempt from one, and still asks for its own pictures', async () => {
+    const first = applyAttempt();
+    const second = applyAttempt({
+      number: 2,
+      pages: first.pages.map((p) => ({ ...p, number: p.number + 2 })),
+    });
+    const jobs = [
+      applyJob({ id: 'a', stop: 'stuck', title: 'UI', company: 'Acme' }, { attempts: [second] }),
+    ];
+    const app = await inApply({ apply: { jobs } });
+    await page(app, /UI at Acme/);
+    await app.user.click(screen.getByRole('tab', { name: 'Attempts' }));
+    await screen.findByRole('button', { name: 'Enlarge the picture of page 2, after filling' });
+    expect(screen.getByText('1. About you')).toBeTruthy();
+    const sent = reads(app.engine, 'picture').map((c) => (c.params as { input: unknown }).input);
+    expect(sent).toContainEqual({ id: 'a', page: 4, after: true });
+  });
+
+  const HINT = 'Say what you know or what you want done. Your message is enough.';
+  const TELL = 'Tell Talaria what to do about this job';
+
+  it.each([
+    ['ready', { state: 'ready' }, TELL],
+    ['queued', { state: 'queued' }, TELL],
+    ['running', { state: 'running' }, 'Tell it something before its next step'],
+    ['applied', { state: 'applied' }, TELL],
+    ['stopped', { stop: 'closed' }, TELL],
+    ['stopped by you', { state: 'ready', again: true }, TELL],
+  ] as const)(
+    'takes a message on a job that is %s, in its window and on its page',
+    async (_, parts, placeholder) => {
+      const jobs = [applyJob({ id: 'a', title: 'UI', company: 'Acme', ...parts })];
+      const app = await inApply({ apply: { jobs } });
+      await open(app, /UI at Acme/);
+      const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+      expect(box().placeholder).toBe(placeholder);
+      await app.user.click(button('Open full page'));
+      await app.user.click(await screen.findByRole('tab', { name: 'Messages' }));
+      expect(box().placeholder).toBe(placeholder);
+      expect(screen.getByText(HINT)).toBeTruthy();
+    },
+  );
+});
+
+describe('messages', () => {
+  type Parts = Partial<Parameters<typeof applyJob>[0]>;
+  type Detail = Parameters<typeof applyJob>[1];
+  async function talk(parts: Parts = {}, detail: Detail = {}, apply: FakeOptions['apply'] = {}) {
+    const jobs = [
+      applyJob({ id: 'a', title: 'UI', company: 'Acme', ...parts }, { attempts: [], ...detail }),
+    ];
+    const app = await inApply({ apply: { jobs, ...apply } });
+    await open(app, /UI at Acme/);
+    return app;
+  }
+  const box = () => pane().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+  const thread = () => [...dialog().querySelectorAll('.chat p')].map((p) => p.textContent);
+  const offered = () =>
+    [...dialog().querySelectorAll('.suggest button')].map((b) => b.textContent?.trim());
+  const told = (app: App) => named(app.engine, 'tell');
+  async function say(app: App, text: string) {
+    await app.user.type(box(), text);
+    await app.user.click(button('Send'));
+  }
+  const said = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      at: '2026-12-26T09:40',
+      you: i % 2 === 0,
+      text: `Line ${i + 1}`,
+      asks: null,
+    }));
+
+  it('sends, says that it is being read, then shows what came of it', async () => {
+    const app = await talk({ stop: 'stuck' }, {}, { slow: true });
+    await say(app, 'Type the date as 1 February');
+    await waitFor(() => expect(thread()).toEqual(['Type the date as 1 February']));
+    expect(box().value).toBe('');
+    const reading = pane().getByText('Reading your message');
+    expect(reading.getAttribute('role')).toBe('status');
+    app.engine.apply.read('a');
+    app.engine.changed();
+    await waitFor(() =>
+      expect(thread()).toEqual([
+        'Type the date as 1 February',
+        'It is first in the queue, with that.',
+      ]),
+    );
+    expect(pane().queryByText('Reading your message')).toBeNull();
+  });
+
+  it('keeps what was typed when sending failed', async () => {
+    const app = await talk({ stop: 'stuck' });
+    app.engine.refuse('module_act', 'Talaria is busy.');
+    await say(app, 'Try the other button');
+    await settle();
+    expect(box().value).toBe('Try the other button');
+    expect(thread()).toEqual([]);
+  });
+
+  it.each([
+    ['Yes', 'Applying a second time, as you asked. It is first in the queue.'],
+    ['No', 'Left as it is.'],
+  ])('answers a question for a second application with %s', async (word, then) => {
+    const app = await talk({ state: 'applied' });
+    await say(app, 'Can you redo this one?');
+    await waitFor(() =>
+      expect(thread().at(-1)).toBe('It has been sent already. Should I apply a second time?'),
+    );
+    expect(offered()).toEqual(['Yes', 'No']);
+    await app.user.click(button(word));
+    await waitFor(() => expect(thread().slice(-2)).toEqual([word, then]));
+    expect(told(app).at(-1)).toEqual({ id: 'a', text: word });
+    expect(offered()).not.toContain('Yes');
+  });
+
+  it('sends a quick choice without touching what is being typed', async () => {
+    const app = await talk({ state: 'ready' });
+    expect(offered()).toEqual(['Ask me before you submit', 'Use my general resume']);
+    await app.user.type(box(), 'half a thought');
+    await app.user.click(button('Ask me before you submit'));
+    await waitFor(() => expect(offered()).toEqual(['Use my general resume']));
+    await app.user.click(button('Use my general resume'));
+    await waitFor(() => expect(offered()).toEqual([]));
+    expect(told(app)).toEqual([
+      { id: 'a', text: 'Ask me before you submit' },
+      { id: 'a', text: 'Use my general resume' },
+    ]);
+    expect(box().value).toBe('half a thought');
+  });
+
+  it.each([
+    ['running', { state: 'running' }],
+    ['applied', { state: 'applied' }],
+    ['stopped', { stop: 'closed' }],
+    ['already set so', { state: 'ready', review: true, resume: 'r1' }],
+  ] as const)('offers no quick choice on a job that is %s', async (_, parts) => {
+    await talk(parts);
+    expect(box()).toBeTruthy();
+    expect(offered()).toEqual([]);
+  });
+
+  it('shows the newest four in the window and all of them on the page', async () => {
+    const app = await talk({ stop: 'stuck' }, { messages: said(6) });
+    expect(thread()).toEqual(['Line 3', 'Line 4', 'Line 5', 'Line 6']);
+    await app.user.click(button('All 6 messages'));
+    const tab = await screen.findByRole('tab', { name: 'Messages' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelectorAll('.chat p')).toHaveLength(6);
+  });
+
+  it.each([
+    ['keeps a new message in sight', 390, 60],
+    ['leaves alone a user who scrolled up', 700, 0],
+  ])('%s', async (_, bottom, moved) => {
+    const app = await talk({ state: 'running' }, { messages: said(1) });
+    const body = dialog().querySelector<HTMLElement>('.mbody')!;
+    body.style.overflowY = 'auto';
+    Object.defineProperty(body, 'scrollTop', { value: 0, writable: true });
+    const rect = (top: number, end: number) => ({ top, bottom: end }) as DOMRect;
+    body.getBoundingClientRect = () => rect(0, 400);
+    const messages = dialog().querySelector<HTMLElement>('.messages')!;
+    // Each further message pushes the end of the talk 70 down.
+    messages.getBoundingClientRect = () =>
+      rect(0, bottom + 70 * (messages.querySelectorAll('.chat li').length - 1));
+    app.engine.apply.say('a', 'I clicked the apply link.');
+    app.engine.changed();
+    await waitFor(() => expect(thread()).toHaveLength(2));
+    await settle();
+    expect(body.scrollTop).toBe(moved);
   });
 });
 
@@ -994,7 +1249,9 @@ describe('a job', () => {
       'Type the date as 1 February',
     );
     await done(app, 'tell', { id: 'stuck', text: 'Type the date as 1 February' }, 'Send');
-    await waitFor(() => expect(pane().queryByRole('textbox', { name: 'Message' })).toBeNull());
+    await waitFor(() =>
+      expect(pane().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe(''),
+    );
   });
 
   it('that is ready is started, or set up first', async () => {
@@ -1068,6 +1325,23 @@ describe('a job', () => {
     ).toBeTruthy();
     expect(main()!.textContent?.trim()).toBe('Done');
     await done(app, 'apply_anyway', { id: 'twin' }, 'Apply anyway');
+  });
+
+  it('with no way to apply says so, and can be tried again or looked at', async () => {
+    const line = 'The Apply button leads to a site that does not list this job';
+    const jobs = [applyJob({ id: 'a', stop: 'no_way', title: 'UI', company: 'Acme', line })];
+    const app = await inApply({ apply: { jobs } });
+    await unfold(app);
+    expect(row(/UI at Acme/).closest('.item')!.textContent).toContain('No way to apply');
+    await open(app, /UI at Acme/);
+    expect(pane().getByRole('heading', { name: 'There is no way to apply here' })).toBeTruthy();
+    expect(pane().getByText(line)).toBeTruthy();
+    expect(dialog().querySelector('.standing.bad')).toBeNull();
+    expect(footer()).toContain('Try again');
+    expect(footer()).not.toContain('Apply anyway');
+    expect(button('Open the posting')).toBeTruthy();
+    await app.user.click(button('Try again'));
+    await waitFor(() => expect(named(app.engine, 'try_again')).toEqual([{ id: 'a' }]));
   });
 
   it('at a company that takes no more can be tried later', async () => {

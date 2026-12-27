@@ -53,6 +53,7 @@ var P = {
   star:'<path d="m12 4 2.400 5 5.600.700-4.100 3.800 1.100 5.500L12 16.300 7 19l1.100-5.500L4 9.700 9.600 9Z"/>',
   filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',
   search:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.500M12 18v2.500M3.500 12H6M18 12h2.500M6 6l1.800 1.800M16.200 16.200 18 18M6 18l1.800-1.800M16.200 7.800 18 6"/>',
   again:'<path d="M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4"/>'
 };
 function icon(n){
@@ -64,11 +65,17 @@ function btn(text, run, cls, attrs){ return h('button.btn' + (cls || ''), Object
 function ibtn(label, ic, run, attrs){ return h('button.ibtn', Object.assign({'aria-label':label, title:label, onclick:run, 'data-f':'i-' + slug(label)}, attrs || {}), icon(ic)); }
 
 /* ---------- state ---------- */
-var S = {device:'mac', theme:'light', data:'sample', view:'apply', job:null, section:'job', q:'', group:'stage', stage:null, day:null, week:0, sort:null, cf:{}, cols:[], fold:{}, replies:false, speed:1,
+var S = {device:'mac', theme:'light', data:'sample', view:'apply', job:null, section:'job', q:'', group:'stage', stage:null, day:null, week:0, sort:null, cf:{}, cols:[], fold:{}, follow:true, mix:'apart', ask:'asks', codes:true, speed:1,
   picked:{}, open:{}, page:{}, paused:false, drafts:{}, mini:false, scroll:{}, dragging:false, thinking:{}};
 var JOBS = [], MAILS = [];
 function find(id){ return JOBS.filter(function(j){ return j.id === id; })[0]; }
-function stageOf(j){ return S.replies && j.kind === 'applied' && j.reply && j.reply.t === 'asks' ? 'needs' : KINDS[j.kind].group; }
+function stageOf(j){
+  var r = replied(j), m = maybeMail(j);
+  if(r && r.t === 'asks') return 'needs';
+  /* the second choice on trial: whether a suggested mail also waits under Needs you */
+  if(m && j.kind === 'applied' && (S.ask === 'all' || S.ask === 'asks' && m.reply.t === 'asks')) return 'needs';
+  return KINDS[j.kind].group;
+}
 function waitingList(){ return inStage('needs').sort(function(a, b){ return a.ts - b.ts; }); }
 function inStage(s){ return JOBS.filter(function(j){ return stageOf(j) === s; }); }
 function queue(){ return JOBS.filter(function(j){ return j.kind === 'queued'; }); }
@@ -109,7 +116,9 @@ function readHash(){
   var sr = (q.get('sort') || '').split(':'); S.sort = sr[1] ? {col:sr[0], dir:Number(sr[1])} : null;
   S.day = q.get('day') != null ? Number(q.get('day')) : null;
   if(S.day !== null) S.week = Math.max(0, Math.floor((S.day + 3) / 7));
-  S.replies = q.get('replies') === '1';
+  S.follow = q.get('follow') !== '0';
+  S.mix = q.get('mix') === 'one' ? 'one' : 'apart';
+  S.ask = ['window','all'].indexOf(q.get('ask')) >= 0 ? q.get('ask') : 'asks';
   S.openAtStart = q.get('open'); S.addAtStart = q.get('add');
 }
 function writeHash(){
@@ -120,7 +129,9 @@ function writeHash(){
   if(S.cols.length) q.push('cols=' + S.cols.join(','));
   if(S.sort) q.push('sort=' + S.sort.col + ':' + S.sort.dir);
   if(S.day !== null) q.push('day=' + S.day);
-  if(S.replies) q.push('replies=1');
+  if(!S.follow) q.push('follow=0');
+  if(S.mix !== 'apart') q.push('mix=' + S.mix);
+  if(S.ask !== 'asks') q.push('ask=' + S.ask);
   if(S.speed !== 1) q.push('speed=' + S.speed);
   var t = '#' + q.join('&');
   if(t !== location.hash){ try{ history.replaceState(null, '', t); }catch(e){} }
@@ -154,14 +165,22 @@ function drawReview(){
   var real = window.innerWidth < 700, bar = clear($('review'));
   function redo(){ applyLook(); drawReview(); setDevice(); refresh(); }
   var adding = stack.some(function(l){ return /\badd\b/.test(l.cls); });
-  add(bar, [h('b.rname', {text:'Prototype'}),
+  var rows = [h('div.rr'), h('div.rr')];
+  add(bar, rows);
+  add(rows[1], [h('b.rname', {text:'Choose'}),
+    rseg('A. Mails', [['apart','Apart (recommended)'],['one','In the chat']], S.mix, function(v){ S.mix = v; refresh(); }),
+    rseg('B. Unsure mail', [['window','Job only'],['all','Needs you'],['asks','Needs you if it asks (recommended)']], S.ask, function(v){ S.ask = v; refresh(); }),
+    h('label.rg', null, h('span.rl', {text:'Show me'}), h('select.rsel', {'aria-label':'Show me', 'data-f':'r-show', onchange:function(e){ var v = e.target.value; e.target.value = ''; showMe(v); }},
+      [['','Pick a case']].concat(CASES.map(function(c){ return [c[0], c[1]]; })).map(function(o){ return h('option', {value:o[0], text:o[1]}); })))]);
+  add(rows[0], [h('b.rname', {text:'Prototype'}),
     !real && rseg('Device', [['mac','Mac'],['phone','Phone']], S.device, function(v){ closeAll(); S.device = v; redo(); }),
     real ? btn(S.theme === 'dark' ? 'Light' : 'Dark', function(){ S.theme = S.theme === 'dark' ? 'light' : 'dark'; redo(); })
       : rseg('Theme', [['light','Light'],['dark','Dark']], S.theme, function(v){ S.theme = v; redo(); }),
-    (!real || adding) && h('button.rb', {text:'Put example links in', 'data-f':'r-examples', onclick:putExamples}),
+    (!real || adding) && h('button.rb', {text:'Example links', 'data-f':'r-examples', onclick:putExamples}),
     !(real && adding) && h('label.rg', null, h('span.rl', {text:'Jobs'}), h('select.rsel', {'aria-label':'Sample jobs', 'data-f':'r-data', onchange:function(e){ S.data = e.target.value; reset(); }},
       [['sample','200'],['none','None']].map(function(o){ var x = h('option', {value:o[0], text:o[1]}); if(o[0] === S.data) x.selected = true; return x; }))),
-    h('button.rb', {'aria-pressed':String(S.replies), 'data-f':'r-replies', text:'With replies (later)', onclick:function(){ S.replies = !S.replies; refresh(); }}),
+    rseg('Replies', [[true,'On'],[false,'Off']], S.follow, setFollow),
+    h('button.rb', {text:'Mail arrives', title:'Trey Research writes that it has the application', 'data-f':'r-mail', onclick:mailArrives}),
     h('span.grow'),
     !(real && adding) && h('button.rb.go', {text:'Run a job', 'data-f':'r-run', onclick:runOne}),
     h('button.rb', {'aria-label':'Start over', title:'Start over', 'data-f':'r-reset', onclick:function(){ reset(); toast('Started over.'); }}, real ? icon('again') : 'Start over')]);
@@ -294,12 +313,13 @@ function chrome(){
   }
   add(clear($('nav')), [item('home', n), item('mail', 0), item('apply', n)]);
   var tl = S.theme === 'dark' ? 'Light mode' : 'Dark mode';
-  add(clear($('foot')), [h('button.nav', {'data-f':'theme', title:S.mini ? tl : null, 'aria-label':tl, onclick:toggleTheme}, icon(S.theme === 'dark' ? 'today' : 'moon'), h('span.lbl', {text:tl})), h('div.sample', {text:'Sample data'})]);
+  add(clear($('foot')), [h('button.nav', {'data-f':'theme', title:S.mini ? tl : null, 'aria-label':tl, onclick:toggleTheme}, icon(S.theme === 'dark' ? 'today' : 'moon'), h('span.lbl', {text:tl})),
+    h('button.nav', {'data-f':'settings', title:S.mini ? 'Settings' : null, 'aria-label':'Settings', 'aria-haspopup':'dialog', onclick:openSettings}, icon('gear'), h('span.lbl', {text:'Settings'})), h('div.sample', {text:'Sample data'})]);
   var tabs = clear($('tabs'));
   ['home','mail','apply'].forEach(function(p){
     tabs.appendChild(h('button', {'aria-current':here === p ? 'page' : null, 'data-f':'tab-' + p, onclick:function(){ go(p); }}, icon(p), h('span', {text:SCREENS[p]})));
   });
-  tabs.appendChild(h('button', {'data-f':'tab-more', onclick:function(){ menuBox('More', [[tl, S.theme === 'dark' ? 'today' : 'moon', toggleTheme]]); }}, icon('more'), h('span', {text:'More'})));
+  tabs.appendChild(h('button', {'data-f':'tab-more', onclick:function(){ menuBox('More', [[tl, S.theme === 'dark' ? 'today' : 'moon', toggleTheme], ['Settings', 'gear', openSettings]]); }}, icon('more'), h('span', {text:'More'})));
 }
 function headBar(title, count, tools, back){
   return h('div.head', null, back && h('button.ibtn.backb', {'aria-label':'Back', title:'Back', 'data-f':'back', onclick:goBack}, icon('back')),
@@ -376,6 +396,83 @@ function openMail(m){
     add(clear(l.node), [grab, hd, bodyEl, h('footer.mf', null, btn('Done', function(){ closeLayer(l); }, '.primary', {'data-main':true}))]);
     sheetSwipe(l, [grab, hd]);
   }).node.focus({preventScroll:true});
+}
+
+/* ---------- settings: Auto Apply's switches ---------- */
+function openSettings(){
+  closeAll();
+  openLayer('modal', 'Settings', function(l){
+    function row(name, line, on, set, key){
+      return h('div.set', null, h('span.l', null, h('b', {text:name}), line && h('small', {text:line})),
+        h('button.switch', {role:'switch', 'aria-checked':String(on), 'aria-label':name, 'data-f':key, onclick:set}));
+    }
+    var grab = h('div.grab', {'aria-hidden':'true'}), hd = h('header.mh', null, tile('apply'), h('b', {text:'Settings'}), h('span.pos'), ibtn('Close', 'close', function(){ closeLayer(l); }));
+    add(clear(l.node), [grab, hd, h('div.mbody', null, h('div.mc', null, h('h2', {text:'Auto Apply'}), h('div.group', null,
+      row('Pause', '', S.paused, togglePause, 'set-pause'),
+      row('Get sign-up codes from Mail', 'Mail hands over the code a site has just sent you.', S.codes, function(){ S.codes = !S.codes; refresh(); }, 'set-codes'),
+      row('Follow replies in Mail', 'Mail hands over mails about your applications for AI to read. Sender, subject, time and one sentence are kept.', S.follow, function(){ setFollow(!S.follow); }, 'set-follow')))),
+      h('footer.mf', null, btn('Done', function(){ closeLayer(l); }, '.primary', {'data-main':true}))]);
+    sheetSwipe(l, [grab, hd]);
+  }).node.focus({preventScroll:true});
+}
+function setFollow(on){
+  S.follow = on;
+  if(on) settle();
+  refresh();
+}
+
+/* ---------- mails that arrive ---------- */
+function confirmation(){
+  return {id:'m1', from:'Trey Research Careers', address:'careers@trey.example.com', subject:'Thank you for applying', at:clock(), ts:NOW, unread:true,
+    line:'We have received your application for Data Engineer.', body:['Hi Sam,','We have received your application for Data Engineer. Our team reads every application and will write within two weeks.','Trey Research hiring team']};
+}
+/* "Did it go through?" settles itself once a mail says it arrived */
+function settle(){
+  var j = find('unclear'), m = MAILS.filter(function(x){ return x.id === 'm1'; })[0];
+  if(!S.follow || !m || !j || j.kind !== 'unclear') return false;
+  moveTo(j, 'applied'); touch(j); j.byMail = true; j.sent = sentFor(j); j.sent.words = m.line; delete j.sent.ref;
+  j.mails = [m]; j.reply = {t:'received', line:'Their mail says it arrived: “' + m.line.replace(/\.$/, '') + '”'};
+  j.timeline.push([j.at, 'Confirmed by mail']);
+  toast('Trey Research confirmed it. Marked applied.');
+  return true;
+}
+function mailArrives(){
+  if(!find('unclear')) return;
+  if(MAILS.some(function(x){ return x.id === 'm1'; })){ toast('That mail has already arrived. Press Start over to see it again.'); return; }
+  MAILS.unshift(confirmation());
+  if(!settle()) toast(S.follow ? 'A mail from Trey Research arrived.' : 'A mail from Trey Research arrived in Mail. Nothing else changed.');
+  refresh();
+}
+
+/* ---------- ready-made cases, for the reviewer only ---------- */
+var CASES = [
+  ['running', 'A running job hears you', 'running', 'The apply link is here, just click it'],
+  ['stopped', 'A stopped job goes first', 'stopped', 'The apply link is here, just click it'],
+  ['sent', '"Mark it sent"', 'captcha', 'Mark it sent'],
+  ['vague', 'An unclear message', 'stuck', 'hmm, the other one maybe'],
+  ['again', '"Apply again" on a sent job', 'tries', 'Apply again'],
+  ['mails', 'Mails and messages on one job', 'asks'],
+  ['interview', 'Interview', 'applied'],
+  ['offer', 'An offer', 'offer'],
+  ['rejected', 'Rejected', 'rejected'],
+  ['quiet', 'No reply in 30 days', 'silent'],
+  ['maybe', 'A mail that fits several jobs', 'maybe'],
+  ['maybe2', 'The same, and it asks something', 'maybe2'],
+  ['through', 'Did it go through? (then Mail arrives)', 'unclear'],
+  ['setting', 'The setting, as at first']
+];
+function showMe(v){
+  var c = CASES.filter(function(x){ return x[0] === v; })[0]; if(!c) return;
+  reset(); go('apply');
+  if(v === 'setting'){ setFollow(false); openSettings(); return; }
+  if(v !== 'sent' && v !== 'vague' && v !== 'stopped' && v !== 'running' && v !== 'again') S.follow = true;
+  var j = c[2] === 'running' ? running() : find(c[2]);
+  if(!j) return;
+  if(c[3]) S.drafts['msg-' + j.id] = c[3];
+  refresh();
+  openJob(j.id);
+  var at = stack[stack.length - 1].node.querySelector(c[3] ? '.compose' : '.mails, .maybe, .thread');
+  if(at) at.scrollIntoView({block:c[3] ? 'end' : 'nearest'});
 }
 
 /* ---------- keyboard ---------- */
