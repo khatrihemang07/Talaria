@@ -244,12 +244,27 @@ export class ModalController {
     for (const [k, v] of spent) if (drafts.get(k) === undefined) drafts.set(k, v);
   }
 
+  /** A module's screen, as a body asks through it. */
+  #screen(module: string) {
+    const screen = screenHost(this.app, module);
+    // What is asked of a module that has gone is dropped: there is nobody to tell.
+    const { act, query } = screen;
+    screen.act = (name, input) =>
+      this.app.isOn(module) ? act(name, input) : Promise.resolve(false);
+    screen.query = (name, input) =>
+      this.app.isOn(module) ? query(name, input) : Promise.resolve(undefined);
+    return screen;
+  }
+
   /** A module's own questions and silent changes, for work that outlasts the item on screen. */
   #asking(module: string) {
     return {
-      query: (name: string, input: unknown) =>
-        this.app.client.call('module_query', { module, name, input }),
+      query: async (name: string, input: unknown) =>
+        this.app.isOn(module)
+          ? this.app.client.call('module_query', { module, name, input })
+          : undefined,
       act: async (name: string, input: unknown) => {
+        if (!this.app.isOn(module)) return;
         await this.app.quietly(module, name, input);
         await this.app.refresh();
       },
@@ -259,9 +274,17 @@ export class ModalController {
   /** What a body is given. One not in the dialog, such as a full page, says which item is its. */
   host(of: () => string | null = () => this.key): BodyHost {
     const controller = this;
+    // The module of the item on screen, kept for a save that comes after the item has gone.
+    let last = '';
+    const module = () => {
+      const key = of();
+      if (key) last = refOf(key).module;
+      return last;
+    };
+    module();
     return {
       get screen() {
-        return screenHost(controller.app, refOf(of() ?? '').module);
+        return controller.#screen(module());
       },
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
@@ -298,7 +321,7 @@ export class ModalController {
       get android() {
         return controller.app.device.platform === 'android';
       },
-      module: () => this.#asking(refOf(of() ?? '').module),
+      module: () => this.#asking(module()),
     };
   }
 
