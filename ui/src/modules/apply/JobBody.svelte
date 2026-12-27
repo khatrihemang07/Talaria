@@ -15,7 +15,6 @@
 
   const job = $derived(read.state === 'missing' ? undefined : read.value);
   const row = $derived(job?.row);
-  const talks = $derived(!!job && (job.messages.length > 0 || row?.state === 'stopped' || !!row?.again));
 </script>
 
 {#if !job || !row}
@@ -31,12 +30,10 @@
 {:else}
   <Standing {job} {canOpen} {host} />
   <KeyFacts {job} {canOpen} {host} />
-  {#if talks}
-    <section class="block" aria-label="Messages">
-      <h3>Messages</h3>
-      <Messages {job} {host} latest={4} />
-    </section>
-  {/if}
+  <section class="block" aria-label="Messages">
+    <h3>Messages</h3>
+    {#key row.id}<Messages {job} {host} latest={4} />{/key}
+  </section>
 
   <div class="actions more-actions">
     <JobButtons {job} {host} />

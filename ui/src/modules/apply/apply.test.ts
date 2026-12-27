@@ -637,38 +637,156 @@ describe('the full page', () => {
   });
 
   const HINT = 'Say what you know or what you want done. Your message is enough.';
-  async function messages(app: App, name: RegExp) {
-    await page(app, name);
-    await app.user.click(screen.getByRole('tab', { name: 'Messages' }));
-  }
+  const TELL = 'Tell Talaria what to do about this job';
 
   it.each([
-    [
-      'ready',
-      { state: 'ready' },
-      'Nothing has run yet. You can send a message once it has stopped.',
-    ],
-    ['queued', { state: 'queued' }, 'You can send a message once it has stopped.'],
-    ['running', { state: 'running' }, 'You can send a message once it has stopped.'],
-    ['applied', { state: 'applied' }, 'It has been sent, so there is nothing left to tell it.'],
-  ] as const)('takes no message on a %s job, and says why', async (_, parts, why) => {
-    const jobs = [applyJob({ id: 'a', title: 'UI', company: 'Acme', ...parts })];
-    const app = await inApply({ apply: { jobs } });
-    await messages(app, /UI at Acme/);
-    expect(screen.getByText(why)).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
-    expect(screen.queryByText(HINT)).toBeNull();
+    ['ready', { state: 'ready' }, TELL],
+    ['queued', { state: 'queued' }, TELL],
+    ['running', { state: 'running' }, 'Tell it something before its next step'],
+    ['applied', { state: 'applied' }, TELL],
+    ['stopped', { stop: 'closed' }, TELL],
+    ['stopped by you', { state: 'ready', again: true }, TELL],
+  ] as const)(
+    'takes a message on a job that is %s, in its window and on its page',
+    async (_, parts, placeholder) => {
+      const jobs = [applyJob({ id: 'a', title: 'UI', company: 'Acme', ...parts })];
+      const app = await inApply({ apply: { jobs } });
+      await open(app, /UI at Acme/);
+      const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+      expect(box().placeholder).toBe(placeholder);
+      await app.user.click(button('Open full page'));
+      await app.user.click(await screen.findByRole('tab', { name: 'Messages' }));
+      expect(box().placeholder).toBe(placeholder);
+      expect(screen.getByText(HINT)).toBeTruthy();
+    },
+  );
+});
+
+describe('messages', () => {
+  type Parts = Partial<Parameters<typeof applyJob>[0]>;
+  type Detail = Parameters<typeof applyJob>[1];
+  async function talk(parts: Parts = {}, detail: Detail = {}, apply: FakeOptions['apply'] = {}) {
+    const jobs = [
+      applyJob({ id: 'a', title: 'UI', company: 'Acme', ...parts }, { attempts: [], ...detail }),
+    ];
+    const app = await inApply({ apply: { jobs, ...apply } });
+    await open(app, /UI at Acme/);
+    return app;
+  }
+  const box = () => pane().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+  const thread = () => [...dialog().querySelectorAll('.chat p')].map((p) => p.textContent);
+  const offered = () =>
+    [...dialog().querySelectorAll('.suggest button')].map((b) => b.textContent?.trim());
+  const told = (app: App) => named(app.engine, 'tell');
+  async function say(app: App, text: string) {
+    await app.user.type(box(), text);
+    await app.user.click(button('Send'));
+  }
+  const said = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      at: '2026-12-26T09:40',
+      you: i % 2 === 0,
+      text: `Line ${i + 1}`,
+      asks: null,
+    }));
+
+  it('sends, says that it is being read, then shows what came of it', async () => {
+    const app = await talk({ stop: 'stuck' }, {}, { slow: true });
+    await say(app, 'Type the date as 1 February');
+    await waitFor(() => expect(thread()).toEqual(['Type the date as 1 February']));
+    expect(box().value).toBe('');
+    const reading = pane().getByText('Reading your message');
+    expect(reading.getAttribute('role')).toBe('status');
+    app.engine.apply.read('a');
+    app.engine.changed();
+    await waitFor(() =>
+      expect(thread()).toEqual([
+        'Type the date as 1 February',
+        'It is first in the queue, with that.',
+      ]),
+    );
+    expect(pane().queryByText('Reading your message')).toBeNull();
+  });
+
+  it('keeps what was typed when sending failed', async () => {
+    const app = await talk({ stop: 'stuck' });
+    app.engine.refuse('module_act', 'Talaria is busy.');
+    await say(app, 'Try the other button');
+    await settle();
+    expect(box().value).toBe('Try the other button');
+    expect(thread()).toEqual([]);
   });
 
   it.each([
+    ['Yes', 'Applying a second time, as you asked. It is first in the queue.'],
+    ['No', 'Left as it is.'],
+  ])('answers a question for a second application with %s', async (word, then) => {
+    const app = await talk({ state: 'applied' });
+    await say(app, 'Can you redo this one?');
+    await waitFor(() =>
+      expect(thread().at(-1)).toBe('It has been sent already. Should I apply a second time?'),
+    );
+    expect(offered()).toEqual(['Yes', 'No']);
+    await app.user.click(button(word));
+    await waitFor(() => expect(thread().slice(-2)).toEqual([word, then]));
+    expect(told(app).at(-1)).toEqual({ id: 'a', text: word });
+    expect(offered()).not.toContain('Yes');
+  });
+
+  it('sends a quick choice without touching what is being typed', async () => {
+    const app = await talk({ state: 'ready' });
+    expect(offered()).toEqual(['Ask me before you submit', 'Use my general resume']);
+    await app.user.type(box(), 'half a thought');
+    await app.user.click(button('Ask me before you submit'));
+    await waitFor(() => expect(offered()).toEqual(['Use my general resume']));
+    await app.user.click(button('Use my general resume'));
+    await waitFor(() => expect(offered()).toEqual([]));
+    expect(told(app)).toEqual([
+      { id: 'a', text: 'Ask me before you submit' },
+      { id: 'a', text: 'Use my general resume' },
+    ]);
+    expect(box().value).toBe('half a thought');
+  });
+
+  it.each([
+    ['running', { state: 'running' }],
+    ['applied', { state: 'applied' }],
     ['stopped', { stop: 'closed' }],
-    ['stopped by you', { state: 'ready', again: true }],
-  ] as const)('takes a message on a job that is %s', async (_, parts) => {
-    const jobs = [applyJob({ id: 'a', title: 'UI', company: 'Acme', ...parts })];
-    const app = await inApply({ apply: { jobs } });
-    await messages(app, /UI at Acme/);
-    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy();
-    expect(screen.getByText(HINT)).toBeTruthy();
+    ['already set so', { state: 'ready', review: true, resume: 'r1' }],
+  ] as const)('offers no quick choice on a job that is %s', async (_, parts) => {
+    await talk(parts);
+    expect(box()).toBeTruthy();
+    expect(offered()).toEqual([]);
+  });
+
+  it('shows the newest four in the window and all of them on the page', async () => {
+    const app = await talk({ stop: 'stuck' }, { messages: said(6) });
+    expect(thread()).toEqual(['Line 3', 'Line 4', 'Line 5', 'Line 6']);
+    await app.user.click(button('All 6 messages'));
+    const tab = await screen.findByRole('tab', { name: 'Messages' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelectorAll('.chat p')).toHaveLength(6);
+  });
+
+  it.each([
+    ['keeps a new message in sight', 390, 60],
+    ['leaves alone a user who scrolled up', 700, 0],
+  ])('%s', async (_, bottom, moved) => {
+    const app = await talk({ state: 'running' }, { messages: said(1) });
+    const body = dialog().querySelector<HTMLElement>('.mbody')!;
+    body.style.overflowY = 'auto';
+    Object.defineProperty(body, 'scrollTop', { value: 0, writable: true });
+    const rect = (top: number, end: number) => ({ top, bottom: end }) as DOMRect;
+    body.getBoundingClientRect = () => rect(0, 400);
+    const messages = dialog().querySelector<HTMLElement>('.messages')!;
+    // Each further message pushes the end of the talk 70 down.
+    messages.getBoundingClientRect = () =>
+      rect(0, bottom + 70 * (messages.querySelectorAll('.chat li').length - 1));
+    app.engine.apply.say('a', 'I clicked the apply link.');
+    app.engine.changed();
+    await waitFor(() => expect(thread()).toHaveLength(2));
+    await settle();
+    expect(body.scrollTop).toBe(moved);
   });
 });
 
@@ -1104,7 +1222,9 @@ describe('a job', () => {
       'Type the date as 1 February',
     );
     await done(app, 'tell', { id: 'stuck', text: 'Type the date as 1 February' }, 'Send');
-    await waitFor(() => expect(pane().queryByRole('textbox', { name: 'Message' })).toBeNull());
+    await waitFor(() =>
+      expect(pane().getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe(''),
+    );
   });
 
   it('that is ready is started, or set up first', async () => {
