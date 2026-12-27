@@ -244,14 +244,20 @@ fn keep(
     new.state = reading.state;
     new.application = reading.application;
     new.day = reading.day;
+    // What is where offers are asks for nothing, wherever it was read to be.
+    let offer = new
+        .section
+        .as_deref()
+        .is_some_and(|s| folders.iter().any(|f| f.id == s && f.form == "offer"));
+    let need = reading.need.filter(|_| !offer);
     // Done or dropped comes back only when a newer mail asks for something else.
-    let asks_anew = at > old.at && reading.need.is_some() && reading.need != old.need;
+    let asks_anew = at > old.at && need.is_some() && need != old.need;
     if asks_anew {
         (new.done, new.dropped) = (false, false);
         new.reason = String::new();
     }
-    if reading.need.is_some() || !(new.done || new.dropped) {
-        new.need = reading.need;
+    if need.is_some() || offer || !(new.done || new.dropped) {
+        new.need = need;
     }
     if let Some(thing) = reading.thing.filter(|t| !t.key.is_empty()) {
         new.thing = Some(keep_thing(db, address, &thing, &new, new_thing)?);

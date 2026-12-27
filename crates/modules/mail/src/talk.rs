@@ -138,7 +138,7 @@ fn question(run: &Run, choice: &Choice, words: &str) -> Result<Option<AiRequest>
 fn outcome(answer: &AiAnswer) -> Option<(String, String)> {
     let value = read::value_of(answer)?;
     let outcome = value["outcome"].as_str()?;
-    let text = clean(value["text"].as_str().unwrap_or_default(), 600);
+    let text = codes::unlinked(&clean(value["text"].as_str().unwrap_or_default(), 600));
     let known = ["answer", "done", "dropped", "note"].contains(&outcome);
     (known && !(outcome == "answer" && text.is_empty())).then(|| (outcome.into(), text))
 }

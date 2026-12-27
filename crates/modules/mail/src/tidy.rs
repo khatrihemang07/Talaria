@@ -7,6 +7,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use talaria_core::{AppError, Change, ErrorCode};
 
+use crate::codes::has;
 use crate::items::{MailMoveInput, MailSayInput};
 use crate::record::{self, Record};
 use crate::run::Run;
@@ -473,6 +474,12 @@ fn take_along(
     Ok(along)
 }
 
+/// Words that make a refusal something else: a question, another time, or its opposite.
+const OTHERWISE: [&str; 13] = [
+    "remind", "tell", "what", "when", "how", "show", "yet", "today", "tomorrow", "later", "mat",
+    "nahi", "nahin",
+];
+
 /// What the user's words ask for, without AI.
 enum Meant {
     Done,
@@ -528,7 +535,11 @@ fn meant(words: &str) -> Meant {
     if DONE.contains(&bare) {
         return Meant::Done;
     }
-    let drops = DROP.iter().any(|phrase| {
+    // `skip mat karna`, `not doing it today, remind me`: more is said than a refusal.
+    let more = lower.contains('?')
+        || ["नहीं", "मत "].iter().any(|w| lower.contains(w))
+        || OTHERWISE.iter().any(|w| has(&lower, w));
+    let drops = !more && DROP.iter().any(|phrase| {
         bare.strip_prefix(phrase)
             .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
     });

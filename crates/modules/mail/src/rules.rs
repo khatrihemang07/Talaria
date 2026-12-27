@@ -68,10 +68,45 @@ fn part(text: &str, pieces: &[&str]) -> bool {
 }
 
 /// Words that make a sentence about money something that has not happened.
-const NOT_YET: [&str; 12] = [
-    "will ", "would ", "can ", "up to", "when you", "if you", "to be ", "avail", "win ", "get ",
-    "may ", "offer",
+const NOT_YET: [&str; 20] = [
+    "will ",
+    "would ",
+    "can ",
+    "up to",
+    "upto",
+    "when you",
+    "if you",
+    "to be ",
+    "avail",
+    "win ",
+    "get ",
+    "may ",
+    "offer",
+    "not ",
+    "n't ",
+    "yet to",
+    "pre-approved",
+    "preapproved",
+    "eligible",
+    "apply now",
 ];
+
+/// The amount that moved in a sentence: not a limit, a balance or a least sum beside it.
+fn moved(sentence: &str) -> Option<String> {
+    let mut from = 0;
+    loop {
+        let (at, shown) = amount(&sentence[from..])?;
+        let before = sentence[..from + at].to_lowercase();
+        let beside = before.split_whitespace().rev().take(3).any(|w| {
+            ["limit", "balance", "bal", "avl", "available", "minimum"]
+                .contains(&w.trim_matches(|c: char| !c.is_alphanumeric()))
+        });
+        if !beside {
+            return Some(shown);
+        }
+        from += at + sentence[from + at..].chars().next().map_or(1, char::len_utf8);
+    }
+}
 
 fn rule(section: &str, headline: String, facts: Vec<(&str, String)>) -> Reading {
     Reading {
@@ -146,7 +181,7 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         let paid = (l.contains("received") && l.contains("payment"))
             || (l.contains("bill payment") && l.contains("successful"));
         let bill = part(&l, &["credit card", "card ending", "bill"]);
-        (paid && bill && happened(s)).then(|| amount(s).map(|a| (a.1, last_four(s))))?
+        (paid && bill && happened(s)).then(|| moved(s).map(|a| (a, last_four(s))))?
     });
     if let Some((amount, four)) = paid {
         let mut facts = vec![("Amount", amount.clone())];
@@ -168,6 +203,10 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
     .iter()
     .find_map(|label| {
         lower.match_indices(label).find_map(|(at, _)| {
+            let before = lower[..at].trim_end();
+            if before.ends_with("minimum") || before.ends_with("min") || before.ends_with("min.") {
+                return None;
+            }
             let rest = text.get(at + label.len()..)?;
             let (from, amount) = amount(rest)?;
             (from <= 24).then_some(amount)
@@ -261,7 +300,7 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         } else {
             return None;
         };
-        let (_, amount) = amount(s)?;
+        let amount = moved(s)?;
         let account = account(s, mail)?;
         let mut facts = vec![("Amount", amount.clone()), account];
         if let Some(found) = dates::found(s, mail.day).into_iter().next() {

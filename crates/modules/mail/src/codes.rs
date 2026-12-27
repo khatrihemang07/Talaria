@@ -777,12 +777,23 @@ pub(crate) fn unlinked(text: &str) -> String {
 pub(crate) fn masked(subject: &str) -> String {
     let words: Vec<&str> = subject.split_whitespace().collect();
     let shown: Vec<String> = words.iter().map(|w| plain(w)).collect();
-    // Digits set apart, one to a word.
-    let single = |w: &String| w.len() == 1 && w.chars().all(|c| c.is_ascii_digit());
+    // Digits set apart, one or two to a word, or written as words.
+    let weight = |w: &String| {
+        let bare = w.trim_matches(|c: char| ",.-।:".contains(c));
+        let lower = bare.to_lowercase();
+        if NUMBERS.iter().any(|(n, _)| *n == lower) {
+            1
+        } else if bare.len() <= 2 && bare.chars().all(|c| c.is_ascii_digit()) {
+            bare.len()
+        } else {
+            0
+        }
+    };
     let spread = |i: usize| {
-        let before = shown[..i].iter().rev().take_while(|w| single(w)).count();
-        let after = shown[i..].iter().take_while(|w| single(w)).count();
-        single(&shown[i]) && before + after >= 4
+        let run = |w: &&String| weight(w) > 0;
+        let before: usize = shown[..i].iter().rev().take_while(run).map(weight).sum();
+        let after: usize = shown[i..].iter().take_while(run).map(weight).sum();
+        weight(&shown[i]) > 0 && before + after >= 4
     };
     words
         .iter()

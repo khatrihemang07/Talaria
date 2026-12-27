@@ -19,7 +19,7 @@ use crate::place::{self, Reading, Source, Step, ThingKey};
 use crate::record::{self, Application, Need, Record};
 use crate::run::{Run, backoff};
 use crate::service::Letter;
-use crate::{ai, compose, marks, rules, store, views};
+use crate::{ai, compose, marks, parse, rules, store, views};
 
 const INSTRUCTIONS: &str = include_str!("read_instructions.txt");
 /// Raised when the wording or the checks change.
@@ -61,7 +61,7 @@ pub(crate) fn now_line(run: &Run) -> String {
 pub(crate) fn clean(text: &str, most: usize) -> String {
     let shown: String = text
         .chars()
-        .filter(|&c| !codes::unseen(c))
+        .filter(|&c| c.is_control() || !(codes::unseen(c) || parse::hidden(c)))
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -538,6 +538,11 @@ impl Holds {
     /// Whether every date and number of `said` is in the mail.
     fn holds(&self, said: &str) -> bool {
         let said = codes::plain(said);
+        // An address is never carried over, and a number in digits that are not checked is
+        // taken as not held.
+        if codes::unlinked(&said) != said || said.chars().any(|c| c.is_numeric() && !c.is_ascii()) {
+            return false;
+        }
         let mut rest = String::new();
         let mut from = 0;
         for found in dates::found(&said, self.day) {
@@ -671,7 +676,10 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
                 by: holds.by(&of("by")),
             }
         });
-    let state = text("state", 24).to_lowercase();
+    // One word or a few, and no sentence of the mail's choosing.
+    let state = Some(text("state", 24).to_lowercase())
+        .filter(|s| s.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-'))
+        .unwrap_or_default();
     let held = |key: &str, most| {
         Some(text(key, most))
             .filter(|v| holds.quotes(v))

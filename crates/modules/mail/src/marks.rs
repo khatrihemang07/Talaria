@@ -85,7 +85,8 @@ pub(crate) fn trash(db: &Connection, thread: &str, about: &str) -> rusqlite::Res
         return Ok(());
     }
     for mut letter in store::thread(db, thread)? {
-        if !letter.has(TRASH) {
+        // Gmail has nothing of a mail that was not sent: it stays to be seen.
+        if !letter.id.starts_with("local-") && !letter.has(TRASH) {
             letter.labels.push(TRASH.into());
             store::set_labels(db, &letter)?;
         }

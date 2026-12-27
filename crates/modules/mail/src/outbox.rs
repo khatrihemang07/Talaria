@@ -281,7 +281,10 @@ fn whole(run: &Run, entry: &Entry) {
                     .iter()
                     .any(|e| e.kind == Kind::Restore && e.target == *thread);
                 if !back {
-                    all.execute("DELETE FROM mail WHERE thread = ?1", [thread])?;
+                    all.execute(
+                        "DELETE FROM mail WHERE thread = ?1 AND id NOT LIKE 'local-%'",
+                        [thread],
+                    )?;
                     store::sweep(&all)?;
                 }
                 all.commit()

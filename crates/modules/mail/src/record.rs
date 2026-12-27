@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const FILE: &str = "record.db";
@@ -59,7 +59,7 @@ pub(crate) fn attach(db: &Connection, dir: &Path) -> rusqlite::Result<bool> {
     let damaged = match prepare(&path) {
         Ok(()) => false,
         Err(e) => {
-            if !path.exists() {
+            if !path.exists() || !damaged_by(&e) {
                 return Err(e);
             }
             for suffix in ["", "-wal", "-shm"] {
@@ -85,7 +85,21 @@ fn prepare(path: &Path) -> rusqlite::Result<()> {
         return Err(rusqlite::Error::InvalidQuery);
     }
     db.execute_batch(SCHEMA)?;
-    db.pragma_update(None, "user_version", VERSION)
+    // Written only when new, so that a file another holds for a moment still opens.
+    if version == 0 {
+        db.pragma_update(None, "user_version", VERSION)?;
+    }
+    Ok(())
+}
+
+/// Whether the file itself is at fault. One that is busy, or that there is no room to write,
+/// is not set aside: what it holds cannot be had again.
+fn damaged_by(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::InvalidQuery)
+        || matches!(
+            e.sqlite_error_code(),
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+        )
 }
 
 fn json<T: serde::de::DeserializeOwned + Default>(text: Option<String>) -> T {

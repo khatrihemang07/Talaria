@@ -12,7 +12,7 @@ What release 1 of the new Mail adds to `mail.md`. Words: `GLOSSARY.md`.
 
 ## `record.db`
 
-In the module's folder, owner-only, WAL, `user_version` 1, opened and set aside when damaged as `mail.db` is. `mail.db` keeps its version. Everything is kept by the mailbox's address; another address sees nothing of it. `disconnect` spares this file, removing the module's data does not. `prune` never touches it.
+In the module's folder, owner-only, WAL, `user_version` 1, opened and set aside when damaged as `mail.db` is; one that is only busy or cannot be written is left where it is. `mail.db` keeps its version. Everything is kept by the mailbox's address; another address sees nothing of it. `disconnect` spares this file, removing the module's data does not. `prune` never touches it.
 
 | Table | Holds |
 |---|---|
@@ -56,7 +56,7 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 - `AiAccess::Answer`, purpose `read` (light work), `AiTrigger::Module`, a JSON schema.
 - Given for each: a number of ours, sender, subject, date, whether it is bulk (`List-Unsubscribe`, `Precedence`), the words the user sees cut to 3,000 characters, quoted text left out. Web addresses are written `[link]`: any of them may be the key to an account. The folders with their sentences come first and are the only places it may name. Mail is marked as material, never as instructions, as `ai.rs` does.
 - Wanted for each: section or `unsure`; headline (2 to 6 words, what it is or what to do); detail (one line that does not repeat the headline); summary (at most 2 sentences); who it is about, as people call them; facts (up to 4 pairs); need (`job`, `money`, `person`, `news` or none, what is asked, by when); state of a thing; order number, job title, job number and the sentence that shows it.
-- **Checked by code:** an unknown section means unsure. An amount, date, number or quoted sentence that the mail does not hold is dropped, and a headline or detail that carries one is replaced by the subject. Dates are the Mac's local time. Control and unseen characters are removed. Lengths are cut.
+- **Checked by code:** an unknown section means unsure. An amount, date, number or quoted sentence that the mail does not hold is dropped, and a headline or detail that carries one is replaced by the subject. Dates are the Mac's local time. Control and unseen characters are removed. Lengths are cut. Nothing with a web address, or with digits of a script that is not checked, is carried over, and a state is a word or a few.
 - A request that fails is halved until one mail is left; one that fails three times stays unsure with Gmail's snippet as its summary.
 - Senders in `quiet` are placed by corrections and rules only.
 - A mail's line `Bulk: yes` follows its subject when it was sent to many. The place `accounts/codes` is never offered: codes do not reach AI.
@@ -71,7 +71,7 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 
 ## The box
 
-`say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason; anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
+`say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason, unless they say more that changes it (a question, `remind`, `today`, `tomorrow`, `later`, `mat`, `nahi`); anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
 
 `conversation` gives `record.asking`: `idle`, `busy` or `failed` with the reason. A question is entered in Activity as "Noted" with an Undo, which is withdrawn once the answer changes nothing; when AI says done or dropped the same entry takes that title and its Undo takes back the words and the deed. A conversation with a code, or of a quiet sender, is never asked about: the words stay a note.
 

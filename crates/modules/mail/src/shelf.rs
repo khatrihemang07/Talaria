@@ -118,6 +118,11 @@ fn company(record: &Record) -> &str {
         .unwrap_or(&record.who)
 }
 
+/// Whether a character turns the writing around it.
+fn turns(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -282,10 +287,11 @@ impl<'a> Shelf<'a> {
             .filter_map(|t| self.held.get(t))
             .flatten()
             .collect();
+        // A mail's own words stand in where nothing was read, and turn no writing around.
         let said = |text: Option<&String>, other: Option<&String>| {
             text.filter(|t| !t.is_empty())
                 .or(other)
-                .cloned()
+                .map(|t| t.chars().filter(|&c| !turns(c)).collect::<String>())
                 .unwrap_or_default()
         };
         let headline = said(
