@@ -309,3 +309,54 @@ fn two_changes_undone_in_the_other_order_leave_things_as_they_were() {
     world.undo(&second).unwrap();
     assert_eq!(record(&world, "t1")["place"], Value::Null);
 }
+
+/// Anyone can have an address at a free mail service; a bank does not write from one.
+#[test]
+fn no_rule_trusts_a_sender_at_a_free_mail_service() {
+    let from = "Copperleaf Bank <copperleaf.alerts@gmail.com>";
+    let due =
+        "Your credit card XX1234 statement. Total amount due: Rs 8,400. Due date: 05/01/2027.";
+    let world = read(
+        vec![Message::new("m1", "t1", from, "Card statement", due).ago(1)],
+        json!({}),
+    );
+    let shown = record(&world, "t1");
+    assert_eq!(shown["how"], "ai", "{shown}");
+}
+
+#[test]
+fn an_answer_that_comes_after_a_new_mail_marks_nothing() {
+    for outcome in ["done", "dropped"] {
+        let world = read(vec![mail(1, "Hello", "Hello there.")], json!({}));
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        *world.ai.script.lock().unwrap() = Some(Box::new(move |request, _| {
+            if request.purpose != "ask" {
+                let code = talaria_core::ErrorCode::Ai;
+                return Err(talaria_core::AppError::new(code, "Later."));
+            }
+            gate.recv().unwrap();
+            let value = json!({"outcome": outcome, "text": ""});
+            Ok(AiAnswer {
+                value: Some(value),
+                ..AiAnswer::default()
+            })
+        }));
+        world.act("say", json!({"id": "t1", "text": "All good here, I think"}));
+        world
+            .google()
+            .add(Message::new("m2", "t1", BANK, "Hello", "One more thing.").ago(0));
+        world.check_until(|| {
+            (world.conversation("t1")["messages"].as_array()?.len() == 2).then_some(())
+        });
+        go.send(()).unwrap();
+        until(|| (record(&world, "t1")["said"][1]["who"] == "talaria").then_some(()));
+        let shown = record(&world, "t1");
+        assert_eq!(shown["done"], false, "{shown}");
+        assert_eq!(shown["dropped"], false, "{shown}");
+        assert!(world.google().labels_of("m2").contains(&"INBOX".into()));
+        assert_eq!(
+            shown["said"][1]["text"],
+            "A new mail has come since you asked, so nothing was marked."
+        );
+    }
+}

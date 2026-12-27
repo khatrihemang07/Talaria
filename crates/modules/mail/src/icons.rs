@@ -21,6 +21,14 @@ const PATIENCE: Duration = Duration::from_secs(8);
 /// How long an answer, also none, is kept before asking again.
 const AGAIN: i64 = 60 * 24 * 60 * 60;
 
+/// How many of `SHARED` anyone can have an address at.
+const FREE: usize = 23;
+
+/// Whether anyone can have an address at a domain.
+pub(crate) fn free(domain: &str) -> bool {
+    SHARED[..FREE].contains(&domain)
+}
+
 /// Free mail, and services that send for many: their icon is not the sender's.
 const SHARED: [&str; 30] = [
     "gmail.com",

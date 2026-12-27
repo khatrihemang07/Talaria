@@ -74,7 +74,7 @@ const HELD: [Writing; 30] = [
         "4829",
     ),
     (
-        "Payment",
+        "Payment OTP",
         "OTP for your transaction of Rs 5,000.00 on card XX1234 is 482913.",
         "",
         "482913",

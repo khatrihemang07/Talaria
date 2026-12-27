@@ -25,6 +25,8 @@ const PAGE: usize = 50;
 const WEEK: i64 = 7 * 24 * 60 * 60;
 /// How long a code is given.
 const CODE_GOOD: i64 = 30 * 60;
+/// How long a parcel's password is, while the parcel is not there.
+const PARCEL_GOOD: i64 = 2 * 24 * 60 * 60;
 const CODES: &str = "accounts/codes";
 
 #[derive(Debug, Clone)]
@@ -332,8 +334,12 @@ impl<'a> Shelf<'a> {
         let code = record
             .filter(|r| {
                 // A parcel on its way carries the password its delivery asks for.
-                matches!(section.as_deref(), Some(CODES | "shopping/arriving"))
-                    && self.run.now() - r.at <= CODE_GOOD
+                let good = match section.as_deref() {
+                    Some(CODES) => CODE_GOOD,
+                    Some("shopping/arriving") if r.state != "delivered" => PARCEL_GOOD,
+                    _ => return false,
+                };
+                self.run.now() - r.at <= good
             })
             .and_then(|r| fact(r, "code"))
             .map(String::from);

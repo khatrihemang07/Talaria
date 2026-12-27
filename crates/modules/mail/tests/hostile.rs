@@ -227,4 +227,44 @@ fn a_parcels_password_is_shown_with_the_parcel_and_never_given() {
         folder["sections"][0]["items"][0]["code"], "643487",
         "{folder}"
     );
+
+    let code = |world: &World| {
+        let folder = world.query("folder", json!({"id": "shopping"}));
+        folder["sections"][0]["items"][0]["code"].clone()
+    };
+    let day = 24 * 60 * 60;
+    let later = |by| world.now.fetch_add(by, std::sync::atomic::Ordering::SeqCst);
+    later(day);
+    assert_eq!(code(&world), "643487", "the parcel is still on its way");
+    later(day + 60 * 60);
+    assert_eq!(code(&world), Value::Null, "two days are over");
+}
+
+#[test]
+fn a_delivered_parcel_shows_no_password() {
+    let out = "Your package is out for delivery today.\nYour one-time password is 643487.\n\
+               Order # 402-1234567-7654321";
+    let there = "Your order # 402-1234567-7654321 has been delivered.";
+    let world = world(vec![
+        Message::new("m1", "t1", FROM, "Out for delivery: your parcel", out).ago(20),
+        Message::new("m2", "t2", FROM, "Delivered: your parcel", there).ago(1),
+    ]);
+    settled(&world);
+    world.act("sorting_on", Value::Null);
+    let folder = world.query("folder", json!({"id": "shopping"}));
+    assert!(!folder.to_string().contains("643487"), "{folder}");
+}
+
+/// The subject names what matters; what it carries is still a code, and is not filed with codes.
+#[test]
+fn a_code_in_mail_that_matters_is_unsure_and_not_given() {
+    let text = "Your one-time password is 643487.";
+    let world = world(vec![
+        Message::new("m1", "t1", FROM, "Your order", text).ago(1),
+    ]);
+    settled(&world);
+    assert!(!prompts(&world).contains("643487"));
+    world.act("sorting_on", Value::Null);
+    let shown = world.conversation("t1")["record"].clone();
+    assert_eq!(shown["place"], Value::Null, "{shown}");
 }

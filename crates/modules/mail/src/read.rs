@@ -19,7 +19,7 @@ use crate::place::{self, Reading, Source, Step, ThingKey};
 use crate::record::{self, Application, Need, Record};
 use crate::run::{Run, backoff};
 use crate::service::Letter;
-use crate::{ai, compose, marks, parse, rules, store, views};
+use crate::{ai, compose, icons, marks, parse, rules, store, views};
 
 const INSTRUCTIONS: &str = include_str!("read_instructions.txt");
 /// Raised when the wording or the checks change.
@@ -261,13 +261,19 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
     let who = views::name_of(&mail.head.from).to_string();
     let address = mail.head.from.address.to_lowercase();
     let words = ai::own_words(&said);
+    let domain = address.rsplit_once('@').map_or("", |(_, d)| d);
+    // A bank or a shop does not write from where anyone can.
     let by_rule = || {
-        rules::read(&rules::Mail {
-            subject: &mail.head.subject,
-            words: &words,
-            domain: address.rsplit_once('@').map_or("", |(_, d)| d),
-            day: day_of(run, mail.at.div_euclid(1000)),
-        })
+        (!icons::free(domain))
+            .then(|| {
+                rules::read(&rules::Mail {
+                    subject: &mail.head.subject,
+                    words: &words,
+                    domain,
+                    day: day_of(run, mail.at.div_euclid(1000)),
+                })
+            })
+            .flatten()
     };
     if let Some(held) = codes::look(&mail.head.subject, &said) {
         // A parcel's password goes with the parcel: its rule places it, on the Mac.
@@ -281,6 +287,8 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
             return Some(reading);
         }
         let (section, headline, code) = match held {
+            // Of something that matters: seen among the unsure, and never given to AI.
+            Held::Code(_) if codes::matters(&mail.head.subject) => (None, "", None),
             Held::Code(code) => (Some(CODES), "Your code", Some(code)),
             Held::Link(kind) => (Some(CODES), kind, None),
             Held::Doubt => (None, "", None),

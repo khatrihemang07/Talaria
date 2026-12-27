@@ -168,6 +168,12 @@ const NOT_A_CODE: [&str; 26] = [
     "since",
 ];
 
+/// What a `code` may be of that is not to be entered to prove anything.
+const LABELLED: [&str; 16] = [
+    "pin", "zip", "postal", "area", "store", "branch", "outlet", "merchant", "product", "item",
+    "ifsc", "swift", "customer", "employee", "course", "scheme",
+];
+
 fn something_else(before: &str) -> bool {
     let lower = before.to_lowercase();
     let mut words: Vec<&str> = lower
@@ -185,9 +191,11 @@ fn something_else(before: &str) -> bool {
     };
     let pair = words.len() >= 2 && {
         let first = words[words.len() - 2];
-        *last == "code" && ["pin", "zip", "postal", "area"].contains(&first)
+        *last == "code" && LABELLED.contains(&first)
     };
-    pair || NOT_A_CODE.contains(last) || month(last)
+    // `**** 4919` and `•••• 4919` are a card's.
+    let masked = last.chars().all(|c| "*•x".contains(c));
+    pair || masked || NOT_A_CODE.contains(last) || month(last)
 }
 
 fn month(word: &str) -> bool {
@@ -363,7 +371,20 @@ const HINDI: [&str; 9] = [
     "आपका कोड",
     "पासकोड",
 ];
-const OTHER_CODES: [&str; 11] = [
+const OTHER_CODES: [&str; 24] = [
+    "store code",
+    "branch code",
+    "outlet code",
+    "merchant code",
+    "product code",
+    "item code",
+    "ifsc code",
+    "swift code",
+    "customer code",
+    "employee code",
+    "course code",
+    "scheme code",
+    "lot code",
     "source code",
     "qr code",
     "pin code",
@@ -375,17 +396,6 @@ const OTHER_CODES: [&str; 11] = [
     "area code",
     "code of",
     "code review",
-];
-const FOR_A_CODE: [&str; 9] = [
-    "verify",
-    "verification",
-    "sign in",
-    "log in",
-    "login",
-    "confirm",
-    "authenticate",
-    "security",
-    "one-time",
 ];
 const WARNING: [&str; 19] = [
     "protect your",
@@ -422,6 +432,30 @@ const TO_DO_IT: [&str; 7] = [
     "to complete",
 ];
 
+/// Whether words with `code` in them say that it is one of the reader's to enter.
+fn to_enter(s: &str) -> bool {
+    // What follows `code`: nothing, the code itself, or words that hand it over.
+    let followed = s.match_indices("code").any(|(at, _)| {
+        let (before, after) = (&s[..at], &s[at + 4..]);
+        if before
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+            || after.chars().next().is_some_and(char::is_alphanumeric)
+        {
+            return false;
+        }
+        let rest = after.trim_start_matches(|c: char| " :-.!|".contains(c));
+        let first = rest.split_whitespace().next().unwrap_or_default();
+        rest.is_empty()
+            || first.chars().any(|c| c.is_ascii_digit())
+            || ["is ", "below", "to ", "you "]
+                .iter()
+                .any(|w| after.trim_start().starts_with(w))
+    });
+    followed || s.contains("is your")
+}
+
 /// Whether a sentence speaks of a code that proves who one is.
 fn speaks(sentence: &str) -> bool {
     let s = sentence
@@ -438,8 +472,9 @@ fn speaks(sentence: &str) -> bool {
         return false;
     }
     let numbered = !digits(sentence).is_empty();
+    // A company may have `Code` in its name: the words must say that one is to be entered.
     if has(&s, "code") {
-        return numbered || any(&s, &FOR_A_CODE) || has(&s, "code is") || has(&s, "is your");
+        return to_enter(&s) || numbered && any(&s, &["enter", "use", "type", "share"]);
     }
     // `Your PIN: 4829`, `Use 482913 to sign in`, `आपका 482913 कोड`.
     if numbered && (has(&s, "pin") || has(&s, "verification")) {
@@ -450,7 +485,7 @@ fn speaks(sentence: &str) -> bool {
 }
 
 /// Words that say a code is in this very mail, not only that there are codes.
-const ANNOUNCES: [&str; 24] = [
+const ANNOUNCES: [&str; 23] = [
     "otp is",
     "otp:",
     "code is",
@@ -467,7 +502,6 @@ const ANNOUNCES: [&str; 24] = [
     "your otp",
     "your login code",
     "your security code",
-    "enter the code",
     "enter this code",
     "code below",
     "code you requested",
@@ -477,8 +511,7 @@ const ANNOUNCES: [&str; 24] = [
     "आपका ओटीपी",
 ];
 /// What a number standing alone near these may be a code for.
-const CUES: [&str; 17] = [
-    "code",
+const CUES: [&str; 16] = [
     "otp",
     "passcode",
     "pin",
@@ -505,8 +538,52 @@ fn cues(text: &str) -> bool {
     for other in OTHER_CODES {
         s = s.replace(other, "");
     }
-    CUES.iter().any(|c| has(&s, c)) || part(&s, &["authenticat", "कोड", "ओटीपी"])
+    has(&s, "code") && to_enter(&s)
+        || any(&s, &NAMED)
+        || CUES.iter().any(|c| has(&s, c))
+        || part(&s, &["authenticat", "कोड", "ओटीपी"])
 }
+
+/// Whether the line above a lone number names it as something else.
+fn labels_the_next(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    let mut words = lower
+        .split(|c: char| c.is_whitespace() || ":#-()<".contains(c))
+        .filter(|w| !w.is_empty())
+        .rev();
+    let (last, before) = (words.next(), words.next());
+    match (before, last) {
+        (_, Some("ending")) => true,
+        (Some(first), Some("code")) => LABELLED.contains(&first) || first == "lot",
+        _ => false,
+    }
+}
+
+/// Subjects of mail that asks something of its reader or tells of money.
+const MATTERS: [&str; 7] = [
+    "application",
+    "assessment",
+    "interview",
+    "payment",
+    "order",
+    "bill",
+    "statement",
+];
+
+fn names(text: &str, words: &[&str]) -> bool {
+    words
+        .iter()
+        .any(|w| has(text, w) || has(text, &format!("{w}s")))
+}
+
+/// Whether a subject is of something that matters and does not itself name a code.
+pub(crate) fn matters(subject: &str) -> bool {
+    let s = plain(subject).to_lowercase();
+    names(&s, &MATTERS) && !(any(&s, &NAMED) || has(&s, "otp") || part(&s, &HINDI))
+}
+
+/// The most words of a mail that says little else than its link.
+const SHORT: usize = 80;
 
 /// A link's kind, when a subject or a sentence names one.
 fn kind(text: &str) -> &'static str {
@@ -561,7 +638,24 @@ fn subject_link(subject: &str) -> Option<&'static str> {
             "activate your account",
             "recover your account",
         ],
-    ) || has(&s, "reset") && has(&s, "password")
+    ) || ["sign in to ", "log in to "]
+        .iter()
+        .any(|p| s.starts_with(p))
+        && !part(
+            &s,
+            &[
+                " to see",
+                " to view",
+                " to check",
+                " to claim",
+                " to get",
+                " to pay",
+                " to track",
+                " to read",
+                " to complete",
+            ],
+        )
+        || has(&s, "reset") && has(&s, "password")
         || has(&s, "secure link to")
         || part(
             &s,
@@ -676,13 +770,22 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
         .collect();
     let whole = lines.join("\n").to_lowercase();
     let warns = |s: &str| part(&s.to_lowercase(), &WARNING);
-    let in_subject = speaks(&subject) && (!warns(&subject) || !candidates(&subject).is_empty());
+    // A company may be called Code: a subject says the code is the reader's, names its kind,
+    // or carries it.
+    let theirs = {
+        let s = subject.to_lowercase();
+        has(&s, "your") || any(&s, &NAMED) || part(&s, &HINDI)
+    };
+    let in_subject =
+        speaks(&subject) && (!candidates(&subject).is_empty() || theirs && !warns(&subject));
     // A line that is nothing but a number.
     let alone: Vec<usize> = (0..lines.len())
         .filter(|&i| {
             let found = digits(&lines[i]);
             let signs = lines[i].chars().filter(char::is_ascii_digit).count();
-            found.len() == 1 && signs == lines[i].chars().filter(|c| c.is_alphanumeric()).count()
+            found.len() == 1
+                && signs == lines[i].chars().filter(|c| c.is_alphanumeric()).count()
+                && !(i > 0 && labels_the_next(&lines[i - 1]))
         })
         .collect();
     let window = |t: usize| t.saturating_sub(2)..(t + 4).min(lines.len());
@@ -719,8 +822,20 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
         || !lines_that_tell.is_empty()
         || !cued.is_empty()
         || (runs_out && !alone.is_empty());
-    let link = subject_link(&subject)
-        .or_else(|| lines.iter().find_map(|l| body_link(&subject, l, &whole)));
+    // Signing in must be what the mail is for: its subject says so, or it says little else. A
+    // task, a form, an order or a bill that asks its reader to sign in is none of this.
+    let lower = subject.to_lowercase();
+    let short =
+        whole.split_whitespace().count() <= SHORT && !part(&whole, &["assessment", "interview"]);
+    let link = (!names(&lower, &MATTERS) && !names(&lower, &["task", "form", "invoice"]))
+        .then(|| {
+            subject_link(&subject).or_else(|| {
+                short
+                    .then(|| lines.iter().find_map(|l| body_link(&subject, l, &whole)))
+                    .flatten()
+            })
+        })
+        .flatten();
     if !code {
         return link.map(Held::Link);
     }

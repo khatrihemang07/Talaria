@@ -1,6 +1,7 @@
 //! What AI is asked about what was read: the user's words on a conversation, and what a new folder
 //! would take.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -149,6 +150,7 @@ fn follow(
     ids: &[String],
     words: &str,
     token: &str,
+    seen: &HashSet<String>,
     (outcome, text): (String, String),
 ) -> Result<(), AppError> {
     if outcome == "note" {
@@ -163,9 +165,21 @@ fn follow(
         "dropped" => Some((Deed::Drop(words.into()), "Not doing it", "Not doing it.")),
         _ => None,
     };
-    let line = match &deed {
-        Some((_, _, fallback)) if text.is_empty() => (*fallback).to_string(),
-        _ => text,
+    // What the user spoke of is not all there is any more: nothing is marked.
+    let newer = choice
+        .chosen
+        .iter()
+        .flat_map(|c| &c.letters)
+        .any(|l| !l.mine(&choice.address) && !seen.contains(&l.id));
+    let (deed, line) = match deed {
+        Some(_) if newer => (
+            None,
+            "A new mail has come since you asked, so nothing was marked.".to_string(),
+        ),
+        Some((deed, title, fallback)) if text.is_empty() => {
+            (Some((deed, title, fallback)), fallback.to_string())
+        }
+        deed => (deed, text),
     };
     let now = run.now();
     run.db(|db| {
@@ -227,6 +241,12 @@ pub(crate) fn ask(
     })?;
     let (told, of) = (run.clone(), thread.clone());
     let (ids, words, token) = (ids.to_vec(), words.to_string(), token.to_string());
+    let seen: HashSet<String> = choice
+        .chosen
+        .iter()
+        .flat_map(|c| &c.letters)
+        .map(|l| l.id.clone())
+        .collect();
     let asked = ai.ask(request, move |answer| {
         let current = told.memory(|m| m.asking.get(&of).is_some_and(|a| a.number == number));
         if !matches!(current, Ok(true)) {
@@ -235,7 +255,7 @@ pub(crate) fn ask(
         let record = answer.as_ref().ok().and_then(|a| a.record);
         let failed = match answer {
             Ok(answer) => match outcome(&answer) {
-                Some(found) => follow(&told, &ids, &words, &token, found)
+                Some(found) => follow(&told, &ids, &words, &token, &seen, found)
                     .err()
                     .map(|e| e.message),
                 None => Some("The answer could not be used.".into()),

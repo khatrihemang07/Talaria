@@ -43,9 +43,9 @@ Section ids are written `banking/to-pay`. Where a state decides the section (a b
 Asked in this order; the first answer wins.
 
 1. **Moved by the user**: stays until the user moves it.
-2. **Codes and password resets** (`codes.rs`): recognised on the Mac from subject and words, in English and Hindi, however the code is written. Section `accounts/codes`, never sent to AI. In doubt it is held back from AI and left unsure. Advertisements, safety lines and warnings of a new sign-in that say what they are go on to be read. A parcel's delivery password stays with the parcel in `shopping/arriving`, shown as its code, and is never sent either.
+2. **Codes and password resets** (`codes.rs`): recognised on the Mac from subject and words, in English and Hindi, however the code is written. Section `accounts/codes`, never sent to AI. In doubt it is held back from AI and left unsure. A sign-in or reset link is held only where that is the mail's purpose: its subject says so, or it says little else. A number is a code where the words say it is one to enter. A subject that speaks of an application, assessment, interview, payment, order, bill or statement, and names no code, is never filed under Codes. Advertisements, safety lines and warnings of a new sign-in that say what they are go on to be read. A parcel's delivery password stays with the parcel in `shopping/arriving`, shown as its code, and is never sent either.
 3. **Correction** for this sort of mail.
-4. **Rules** (`rules.rs`): fixed formats, only where every such mail means the same. A rule gives section, headline, facts and state.
+4. **Rules** (`rules.rs`): fixed formats, only where every such mail means the same, and never for a sender at a free mail service. A rule gives section, headline, facts and state.
 5. **AI**.
 
 A new mail in a conversation asks again, but never moves what the user placed. A need that was done or dropped comes back only when a newer mail asks for something new.
@@ -71,7 +71,7 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 
 ## The box
 
-`say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason, unless they say more that changes it (a question, `remind`, `today`, `tomorrow`, `later`, `mat`, `nahi`); anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
+`say` keeps the user's words, then: "done" and its like mark it done; "not doing it", "skip", "ignore" and their like drop it with the words as the reason, unless they say more that changes it (a question, `remind`, `today`, `tomorrow`, `later`, `mat`, `nahi`); anything else goes to AI (purpose `ask`, `Answer`) with the conversation and the talk so far. The answer is one of: an answer, done, dropped, or a note, and nothing else can happen. Done and dropped apply only if no newer mail came while AI was answering; else the answer says that one has. Dropping with words against the company offers to ignore it. Without AI, words that are not understood are kept as a note.
 
 `conversation` gives `record.asking`: `idle`, `busy` or `failed` with the reason. A question is entered in Activity as "Noted" with an Undo, which is withdrawn once the answer changes nothing; when AI says done or dropped the same entry takes that title and its Undo takes back the words and the deed. A conversation with a code, or of a quiet sender, is never asked about: the words stay a note.
 
@@ -92,7 +92,7 @@ Done and dropped also archive in Gmail through the outbox. Undo brings back both
 | `sorting` | `null` | for the first run: per folder a count and up to 5 items; how many are left; AI's use so far |
 | `folder_preview` | `{ name, about, section? }` | the items that would move, once ready |
 
-An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, `detail`, `at`, `unread`, `starred`, `files`, `count`, `need` (`why`, `say`, `by`) or null, `amount` or null, `big` (`over`, `big`, `under`, `tone`) or null, `steps` or null, `state`, `code` or null, `place`, `done`, `dropped`, `unsent`, `ignored`. A code is given only while it is good (30 minutes) and never to a saved copy.
+An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, `detail`, `at`, `unread`, `starred`, `files`, `count`, `need` (`why`, `say`, `by`) or null, `amount` or null, `big` (`over`, `big`, `under`, `tone`) or null, `steps` or null, `state`, `code` or null, `place`, `done`, `dropped`, `unsent`, `ignored`. A code is given only while it is good (30 minutes; a parcel's delivery password until the parcel is delivered or two days have passed) and never to a saved copy.
 
 ## Actions
 
