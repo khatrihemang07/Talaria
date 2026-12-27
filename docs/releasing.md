@@ -14,7 +14,7 @@ Released on GitHub only: no Apple or Play account, no notarising, no auto-update
 2. Bump the version in `Cargo.toml`, `ui/package.json` and `src-tauri/tauri.conf.json`.
 3. Commit `chore(release): vX.Y.Z`.
 4. `make build`. If the DMG layout step fails, use `CI=true make build`.
-5. `make android`.
+5. `make android`. Building the Sandbox deletes the release DMG, so copy it out first if you need both.
 6. Check the signatures:
    ```sh
    codesign --verify --deep --strict --verbose=2 target/release/bundle/macos/Talaria.app

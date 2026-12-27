@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use talaria_core::{AppError, ErrorCode};
 
 use crate::parse::percent;
+use crate::quota::{self, Meter};
 use crate::service::{Arrived, Fault, History, Letter, Part, Service, SignIn};
 use crate::setup::{Endpoints, Opener};
 use crate::{actions, files, gmail};
@@ -48,6 +49,7 @@ struct Shared {
     secrets: Mutex<Option<Secrets>>,
     /// The token of this hour, and when it runs out.
     access: Mutex<Option<(String, Instant)>>,
+    meter: Meter,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -76,8 +78,9 @@ fn unpercent(text: &str) -> String {
 /// What a status means. A 403 that names a rate limit is one to wait out.
 fn fault(status: u16, body: &str) -> Fault {
     match status {
-        429 | 500..=599 => Fault::Busy,
-        403 if body.contains("ateLimitExceeded") => Fault::Busy,
+        429 => Fault::TooFast,
+        403 if body.contains("ateLimitExceeded") => Fault::TooFast,
+        500..=599 => Fault::Busy,
         403 if body.contains("accessNotConfigured") || body.contains("SERVICE_DISABLED") => {
             Fault::ApiOff
         }
@@ -93,6 +96,7 @@ impl Google {
         endpoints: Endpoints,
         open: Opener,
         patience: Duration,
+        meter: Meter,
     ) -> Self {
         let file = dir.join(SECRETS);
         let secrets = fs::read(&file)
@@ -113,6 +117,7 @@ impl Google {
             agent,
             secrets: Mutex::new(secrets),
             access: Mutex::default(),
+            meter,
         }))
     }
 }
@@ -182,6 +187,8 @@ impl Shared {
         let url = format!("{}/gmail/v1/users/me/{path}", self.endpoints.api);
         for again in [false, true] {
             let bearer = format!("Bearer {}", self.token()?);
+            self.meter
+                .spend(quota::cost(path, body.is_some() || delete));
             let response = match body {
                 Some(body) => self
                     .agent
@@ -198,6 +205,11 @@ impl Shared {
             }
             .map_err(|_| Fault::Offline)?;
             let status = response.status().as_u16();
+            let asked = response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+                .map(Duration::from_secs);
             let text = response
                 .into_body()
                 .into_with_config()
@@ -210,7 +222,13 @@ impl Shared {
                 200..=299 if text.is_empty() => return Ok(Value::Null),
                 // A cut answer is a lost one.
                 200..=299 => return serde_json::from_str(&text).map_err(|_| Fault::Offline),
-                other => return Err(fault(other, &text)),
+                other => {
+                    let fault = fault(other, &text);
+                    if fault == Fault::TooFast {
+                        self.meter.slow_down(asked);
+                    }
+                    return Err(fault);
+                }
             }
         }
         Err(Fault::SignedOut)
@@ -386,6 +404,10 @@ impl Service for Google {
 
     fn now(&self) -> Result<String, Fault> {
         Ok(text(&self.0.get("profile")?["historyId"]))
+    }
+
+    fn room(&self) -> Duration {
+        self.0.meter.room(quota::CONVERSATION)
     }
 
     fn list(&self, page: Option<&str>) -> Result<(Vec<String>, Option<String>), Fault> {

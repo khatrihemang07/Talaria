@@ -171,6 +171,11 @@ pub struct Google {
     pub log: Vec<String>,
     /// Answers to give instead, by a piece of `METHOD path`.
     pub failures: VecDeque<(String, u16, String)>,
+    /// Units allowed in each such time, counted as Gmail does.
+    pub allow: Option<(u32, Duration)>,
+    asked: VecDeque<(Instant, u32)>,
+    /// How often more was asked.
+    pub refused: usize,
     /// Do what is asked, then hang up without answering: once for each piece of `METHOD path?`.
     pub lose: Vec<String>,
     /// Gmail puts a `Message-ID` of its own on what is sent.
@@ -285,6 +290,19 @@ impl Google {
         if let Some(at) = failure {
             let (_, status, body) = self.failures.remove(at).unwrap();
             return Some((status, body));
+        }
+        if let Some((most, time)) = self.allow.filter(|_| path != "/token") {
+            let units = match path.rsplit("/me/").next().unwrap_or_default() {
+                p if method == "GET" && p.starts_with("threads/") => 120,
+                "history" => 2,
+                _ => 10,
+            };
+            self.asked.retain(|(at, _)| at.elapsed() < time);
+            if self.asked.iter().map(|(_, u)| u).sum::<u32>() + units > most {
+                self.refused += 1;
+                return Some((429, String::new()));
+            }
+            self.asked.push_back((Instant::now(), units));
         }
         let ok = |value: Value| Some((200, value.to_string()));
         if path == "/token" {
@@ -617,6 +635,8 @@ pub fn pace() -> Pace {
         images: Duration::from_secs(30),
         retry: Duration::from_millis(30),
         sign_in: Duration::from_secs(3),
+        quota: 6_000_000,
+        minute: Duration::from_millis(300),
     }
 }
 
