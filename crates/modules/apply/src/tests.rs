@@ -63,7 +63,7 @@ type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
 type Means = dyn Fn(&Heard) -> Result<Meant, AppError> + Send + Sync;
 type Explains = dyn Fn(&Heard) -> Result<String, AppError> + Send + Sync;
 
-type Meanwhile =(std::thread::ThreadId, Box<dyn FnOnce() + Send>);
+type Meanwhile = (std::thread::ThreadId, Box<dyn FnOnce() + Send>);
 
 struct Fake {
     read: Mutex<Arc<Read>>,

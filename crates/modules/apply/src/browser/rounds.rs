@@ -528,7 +528,10 @@ fn a_reply_says_no_code_of_a_mail() {
     stand.say(&["page"], "");
     assert!(stand.say(&["reply", "It was 5820."], "").0);
     let said = stand.desk.said();
-    assert!(said.contains(&"reply It was (code).".to_string()), "{said:?}");
+    assert!(
+        said.contains(&"reply It was (code).".to_string()),
+        "{said:?}"
+    );
 }
 
 #[test]

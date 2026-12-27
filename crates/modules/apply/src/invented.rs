@@ -28,8 +28,8 @@ use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
-    ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing,
-    ApplyHeard, ApplyState, ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyHeard,
+    ApplyLimits, ApplyMissing, ApplyState, ApplyStop,
 };
 
 const HOUR: i64 = 3600;
@@ -356,11 +356,31 @@ fn meant(message: &str) -> Meant {
     let said = message.to_lowercase().replace('’', "'");
     let has = |words: &[&str]| words.iter().any(|w| said.contains(w));
     let asks = said.trim_end().ends_with('?');
-    let intent = if has(&["again", "redo", "second time", "reapply", "resubmit", "once more"]) {
+    let intent = if has(&[
+        "again",
+        "redo",
+        "second time",
+        "reapply",
+        "resubmit",
+        "once more",
+    ]) {
         Intent::ApplyAgain
-    } else if has(&["mark it sent", "mark it as sent", "mark as sent", "already sent", "i sent", "went through"]) {
+    } else if has(&[
+        "mark it sent",
+        "mark it as sent",
+        "mark as sent",
+        "already sent",
+        "i sent",
+        "went through",
+    ]) {
         Intent::MarkSent
-    } else if has(&["not applying", "not interested", "skip this", "don't apply", "do not apply"]) {
+    } else if has(&[
+        "not applying",
+        "not interested",
+        "skip this",
+        "don't apply",
+        "do not apply",
+    ]) {
         Intent::NotApplying
     } else if has(&["before you submit", "before you send", "ask me", "show me"]) {
         Intent::ReviewFirst

@@ -156,6 +156,7 @@ impl Module for Apply {
                 AiPurpose {
                     id: "message",
                     label: "Reading your messages",
+                    light: false,
                 },
             ],
             quiet_acts: &["open_browser", "resume_open"],

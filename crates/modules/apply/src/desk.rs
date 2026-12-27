@@ -60,7 +60,7 @@ pub(crate) struct SessionDesk {
 const GONE: &str = "This session is over. Stop.";
 const SAID: &str = "Nothing was done: the user has said something about this job. Read it, then \
                     do this again.";
-const STILL: &str ="Talaria is still reading the company's version of the posting. Wait (sleep \
+const STILL: &str = "Talaria is still reading the company's version of the posting. Wait (sleep \
                      15), then run the same command again.";
 /// How long a last click waits for that in one go.
 const PATIENCE: Duration = Duration::from_mins(1);

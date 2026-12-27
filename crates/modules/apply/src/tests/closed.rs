@@ -29,6 +29,7 @@ fn closed_that_nothing_says_is_turned_back_once_and_then_is_no_way_to_apply() {
         }
     });
     let job = ran(&world);
+    until(|| (rulings.lock().unwrap().len() == 2).then_some(()));
     let rulings = rulings.lock().unwrap();
     let Ruling::NotYet(first) = &rulings[0] else {
         panic!("{rulings:?}");

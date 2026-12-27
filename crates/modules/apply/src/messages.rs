@@ -375,12 +375,7 @@ fn apply_again(
 }
 
 /// `review_first` and `general_resume`.
-fn options(
-    db: &Connection,
-    job: &mut Job,
-    intent: Intent,
-    now: i64,
-) -> rusqlite::Result<Outcome> {
+fn options(db: &Connection, job: &mut Job, intent: Intent, now: i64) -> rusqlite::Result<Outcome> {
     if went(db, job)?.is_some() {
         return Ok(say("It has been sent already, so that changes nothing."));
     }
@@ -610,7 +605,10 @@ fn prompt(
             let _ = writeln!(prompt, "{who}: {said}");
         }
     }
-    let _ = write!(prompt, "\nThe user's message:\n<message>\n{text}\n</message>\n");
+    let _ = write!(
+        prompt,
+        "\nThe user's message:\n<message>\n{text}\n</message>\n"
+    );
     Ok(prompt)
 }
 

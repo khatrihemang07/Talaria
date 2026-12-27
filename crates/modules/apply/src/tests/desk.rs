@@ -27,7 +27,7 @@ impl World {
             .collect()
     }
 
-    fn row(&self, id: &str) -> Value {
+    pub(super) fn row(&self, id: &str) -> Value {
         self.job(id)["row"].clone()
     }
 

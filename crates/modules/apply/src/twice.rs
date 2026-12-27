@@ -38,7 +38,14 @@ const YES: [&str; 7] = [
     "ok",
     "sure",
 ];
-const NO: [&str; 6] = ["no", "no thanks", "no thank you", "dont", "do not", "no dont"];
+const NO: [&str; 6] = [
+    "no",
+    "no thanks",
+    "no thank you",
+    "dont",
+    "do not",
+    "no dont",
+];
 /// To apply although a limit rules it out.
 const ANYWAY: [&[&str]; 4] = [
     &["anyway"],

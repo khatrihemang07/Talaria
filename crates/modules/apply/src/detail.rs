@@ -18,9 +18,9 @@ use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
 use crate::twice;
 use crate::types::{
-    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop,
-    ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage,
-    ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
+    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave,
+    ApplyHop, ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted,
+    ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
 };
 use crate::views;
 

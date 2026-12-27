@@ -18,8 +18,8 @@ use crate::profile::{self, Profile};
 use crate::resumes::Made;
 use crate::run::squash;
 use crate::types::{
-    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyHeard, ApplyStage,
-    ApplyState, ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyHeard, ApplyStage, ApplyState,
+    ApplyStop,
 };
 
 const VERSION: i64 = 3;

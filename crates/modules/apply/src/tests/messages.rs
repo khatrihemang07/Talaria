@@ -110,7 +110,12 @@ fn plain_words_make_one_second_application_and_no_third() {
     assert_eq!(job["row"]["state"], "queued");
     // The first application is still on record, and said.
     assert_eq!(job["appliedAt"], first);
-    assert!(job["row"]["line"].as_str().unwrap().starts_with("Sent before. "));
+    assert!(
+        job["row"]["line"]
+            .as_str()
+            .unwrap()
+            .starts_with("Sent before. ")
+    );
     let said = |m: &Value| m["text"] == "You asked to apply a second time";
     assert!(job["timeline"].as_array().unwrap().iter().any(said));
     world.run();
@@ -212,7 +217,10 @@ fn the_first_confirmation_seen_again_confirms_no_second_application() {
     world.say(&id, "Please apply again");
     assert_eq!(world.stop_of(&id), "unclear");
     let rulings = rulings.lock().unwrap();
-    assert!(rulings.iter().all(|r| matches!(r, Ruling::NotYet(_))), "{rulings:?}");
+    assert!(
+        rulings.iter().all(|r| matches!(r, Ruling::NotYet(_))),
+        "{rulings:?}"
+    );
 }
 
 #[test]
@@ -282,7 +290,10 @@ fn what_cannot_be_taken_back_is_not_taken_back() {
     let world = World::ready();
     let id = applied(&world);
     for (intent, said) in [
-        (Intent::NotApplying, "It has been sent, so that cannot be taken back."),
+        (
+            Intent::NotApplying,
+            "It has been sent, so that cannot be taken back.",
+        ),
         (Intent::MarkSent, "It is marked as sent already."),
         (Intent::Stop, "It is not running."),
         (
@@ -310,9 +321,7 @@ fn what_a_message_does_is_in_activity_with_its_undo() {
         let entry = home["activity"][0].clone();
         (entry["title"] == "Not applying").then_some(entry)
     });
-    world
-        .call("undo", json!({"undo": entry["undo"]}))
-        .unwrap();
+    world.call("undo", json!({"undo": entry["undo"]})).unwrap();
     assert_eq!(world.job(&id)["row"]["state"], "queued");
 }
 
@@ -518,11 +527,17 @@ fn words_reach_a_running_session_once_and_nothing_is_sent_over_them() {
     let (there, go) = listening(&world, move |desk| {
         let form = page(desk, "The form");
         desk.answer(form, vec![name()]).unwrap();
-        clicks.lock().unwrap().push(desk.click(form, "Submit", true).unwrap());
+        clicks
+            .lock()
+            .unwrap()
+            .push(desk.click(form, "Submit", true).unwrap());
         words.lock().unwrap().push(desk.words());
         words.lock().unwrap().push(desk.words());
         desk.reply("I will.");
-        clicks.lock().unwrap().push(desk.click(form, "Submit", true).unwrap());
+        clicks
+            .lock()
+            .unwrap()
+            .push(desk.click(form, "Submit", true).unwrap());
         page(desk, WORDS);
         desk.end(Claim::Applied(WORDS.into())).unwrap();
     });

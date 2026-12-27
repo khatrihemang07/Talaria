@@ -17,8 +17,7 @@ use crate::store::{self, Job};
 use crate::types::{
     ApplyCheckInput, ApplyChecked, ApplyChoice, ApplyChoices, ApplyChoicesInput, ApplyColumn,
     ApplyColumnFilter, ApplyDay, ApplyGroup, ApplyGroupBy, ApplyHeard, ApplyLine, ApplyLineKind,
-    ApplyList,
-    ApplyListInput, ApplyMissing, ApplyNow, ApplyRow, ApplyScope, ApplySort, ApplyStage,
+    ApplyList, ApplyListInput, ApplyMissing, ApplyNow, ApplyRow, ApplyScope, ApplySort, ApplyStage,
     ApplyStages, ApplyState, ApplyStop, ApplyWeek,
 };
 use crate::views::IMPORT;
