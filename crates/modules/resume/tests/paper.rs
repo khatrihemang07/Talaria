@@ -1,0 +1,483 @@
+//! The page, through its public face. Every person and employer here is invented.
+#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+
+use std::process::Command;
+
+use talaria_resume::paper::{Block, Choice, Contact, Drawn, Head, Line, Section, Sheet, draw, fit};
+
+fn line(id: &str, text: &str, bullet: bool) -> Line {
+    Line {
+        id: id.into(),
+        text: text.into(),
+        bullet,
+    }
+}
+
+fn head(name: &str) -> Head {
+    Head {
+        name: name.into(),
+        about: "Software Engineer".into(),
+        right: "2021 – 2024".into(),
+        url: None,
+    }
+}
+
+/// Summary, two jobs, two projects, skills. Blocks of the jobs and projects are empty.
+fn sheet() -> Sheet {
+    let plain = |id: &str, text: &str| Block {
+        head: None,
+        lines: vec![line(id, text, false)],
+    };
+    let entry = |name: &str| Block {
+        head: Some(head(name)),
+        lines: vec![],
+    };
+    Sheet {
+        name: "Sam Carter".into(),
+        headline: "Software Engineer".into(),
+        contacts: vec![
+            Contact {
+                text: "sam@example.com".into(),
+                url: Some("mailto:sam@example.com".into()),
+            },
+            Contact {
+                text: "github.com/samc".into(),
+                url: Some("https://github.com/samc".into()),
+            },
+        ],
+        sections: vec![
+            Section {
+                title: "Summary".into(),
+                blocks: vec![plain("sum", "Builds **reliable** services.")],
+            },
+            Section {
+                title: "Experience".into(),
+                blocks: vec![entry("Maplewood"), entry("Birchfield")],
+            },
+            Section {
+                title: "Projects".into(),
+                blocks: vec![entry("Lantern"), entry("Kettle")],
+            },
+            Section {
+                title: "Skills".into(),
+                blocks: vec![plain("sk", "**Languages:** Rust, Go")],
+            },
+        ],
+    }
+}
+
+const LONG: &str = "Rebuilt the order pipeline around an event log, so that a failed step is retried on its own and the whole order is never processed twice by any of the services downstream";
+const SHORT: &str = "Rebuilt the order pipeline around an event log with safe retries";
+
+/// `n` choices spread over the four entries, rank in order.
+fn choices(n: usize) -> Vec<Choice> {
+    (0..n)
+        .map(|i| {
+            let place = [
+                (1, 0),
+                (1, 1),
+                (1, 0),
+                (2, 0),
+                (1, 0),
+                (1, 1),
+                (2, 1),
+                (1, 0),
+            ][i % 8];
+            Choice {
+                id: format!("c{i}"),
+                place,
+                wordings: vec![format!("{i}. {LONG}."), format!("{i}. {SHORT}.")],
+                rank: u32::try_from(i).unwrap(),
+                pinned: false,
+                bullet: true,
+            }
+        })
+        .collect()
+}
+
+fn ids(drawn: &Drawn) -> Vec<String> {
+    drawn.lines().iter().map(|p| p.id.clone()).collect()
+}
+
+fn one_line(text: &str) -> Sheet {
+    Sheet {
+        name: "Sam Carter".into(),
+        sections: vec![Section {
+            title: "Summary".into(),
+            blocks: vec![Block {
+                head: None,
+                lines: vec![line("x", text, true)],
+            }],
+        }],
+        ..Sheet::default()
+    }
+}
+
+/// The PDF's text as `pdftotext` reads it, or nothing where it is not installed.
+fn extracted(pdf: &[u8]) -> Option<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("p.pdf");
+    std::fs::write(&file, pdf).unwrap();
+    let out = Command::new("pdftotext")
+        .arg(&file)
+        .arg("-")
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn draws_a_page_and_says_where_lines_lie() {
+    let drawn = draw(&sheet()).unwrap();
+    assert_eq!(drawn.pages(), 1);
+    assert_eq!(ids(&drawn), ["headline", "sum", "sk"]);
+    assert!((drawn.width() - 595.0).abs() < 1.0 && (drawn.height() - 842.0).abs() < 1.0);
+    for p in drawn.lines() {
+        assert!(p.x >= 35.9 && p.x + p.w <= drawn.width() - 35.9, "{p:?}");
+        assert!(
+            p.y > 0.0 && p.h > 5.0 && p.rows == 1 && p.last_row > 0.0 && p.last_row < 1.0,
+            "{p:?}"
+        );
+    }
+    assert!(
+        drawn.full() > 0.05 && drawn.full() < 0.5,
+        "{}",
+        drawn.full()
+    );
+}
+
+#[test]
+fn a_long_line_takes_rows() {
+    let drawn = draw(&one_line(&format!("{LONG} {LONG}"))).unwrap();
+    let p = drawn.lines().iter().find(|p| p.id == "x").unwrap();
+    assert!(p.rows >= 3, "{p:?}");
+}
+
+#[test]
+fn text_is_in_reading_order_without_markers() {
+    let fitted = fit(&sheet(), &choices(2)).unwrap();
+    let text = fitted.drawn.text();
+    let at = |s: &str| {
+        text.find(s)
+            .unwrap_or_else(|| panic!("{s} missing in {text}"))
+    };
+    let order = [
+        "Sam Carter",
+        "Software Engineer",
+        "sam@example.com",
+        "Summary",
+        "Builds reliable services.",
+        "Experience",
+        "Maplewood",
+        "0. Rebuilt",
+        "Birchfield",
+        "1. Rebuilt",
+        "Skills",
+        "Languages: Rust, Go",
+    ];
+    assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{text}");
+    assert!(!text.contains("**"));
+}
+
+#[test]
+fn what_the_user_wrote_is_drawn_as_it_is() {
+    let nasty =
+        r#"#panic("no") $x$ _a_ *b* @c <d> \e "f" 'g' #read("/etc/passwd") `h` // i -- j ~ = k"#;
+    let drawn = draw(&one_line(nasty)).unwrap();
+    assert!(drawn.text().contains(nasty));
+    assert_eq!(drawn.pages(), 1);
+    if let Some(pdf) = extracted(&drawn.pdf("t", "a").unwrap()) {
+        let flat = pdf.split_whitespace().collect::<Vec<_>>().join(" ");
+        for part in [
+            r#"#panic("no")"#,
+            "$x$",
+            "_a_",
+            "*b*",
+            "@c",
+            "<d>",
+            r"\e",
+            "\"f\"",
+            "'g'",
+            "-- j ~ = k",
+        ] {
+            assert!(flat.contains(part), "{part} missing in {flat}");
+        }
+    }
+}
+
+#[test]
+fn odd_characters_and_long_words_stay_on_the_page() {
+    let long = "a".repeat(400);
+    for text in [
+        "Ships 🚀 on time",
+        "नमस्ते दुनिया",
+        &long,
+        "line\nbreak\u{0}\u{2028}end",
+        "**",
+        "a ** b",
+        "",
+    ] {
+        let drawn = draw(&one_line(text)).unwrap();
+        assert_eq!(drawn.pages(), 1, "{text:?}");
+        drawn.pdf("t", "a").unwrap();
+    }
+    let drawn = draw(&one_line(&long)).unwrap();
+    let p = drawn.lines().iter().find(|p| p.id == "x").unwrap();
+    assert!(p.rows > 1 && p.last_row <= 1.0, "{p:?}");
+}
+
+#[test]
+fn ligatures_extract_as_letters() {
+    let drawn = draw(&one_line(
+        "The office workflow filters fifty affluent files",
+    ))
+    .unwrap();
+    if let Some(text) = extracted(&drawn.pdf("t", "a").unwrap()) {
+        assert!(
+            text.contains("The office workflow filters fifty affluent files"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn the_pdf_names_itself_and_links() {
+    let drawn = draw(&sheet()).unwrap();
+    let pdf = drawn.pdf("Sam Carter resume", "Sam Carter").unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    let has = |s: &str| pdf.windows(s.len()).any(|w| w == s.as_bytes());
+    assert!(has("mailto:sam@example.com") && has("https://github.com/samc"));
+    assert!(has("Sam Carter resume"));
+}
+
+#[test]
+fn only_web_mail_and_phone_links_are_followed() {
+    let mut s = sheet();
+    s.contacts = [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "",
+        "tel:+15550100",
+    ]
+    .iter()
+    .map(|u| Contact {
+        text: "c".into(),
+        url: Some((*u).into()),
+    })
+    .collect();
+    let pdf = draw(&s).unwrap().pdf("t", "a").unwrap();
+    let has = |s: &str| pdf.windows(s.len()).any(|w| w == s.as_bytes());
+    assert!(!has("javascript:") && !has("file:") && has("tel:+15550100"));
+}
+
+#[test]
+fn the_svg_stands_alone() {
+    let svg = draw(&sheet()).unwrap().svg();
+    assert!(svg.starts_with("<svg"));
+    for banned in [
+        "<script",
+        "<a ",
+        "http://github",
+        "https://",
+        "mailto:",
+        "<image",
+        "url(http",
+    ] {
+        assert!(!svg.contains(banned), "{banned}");
+    }
+    assert!(svg.len() < 300_000, "{}", svg.len());
+}
+
+#[test]
+fn fits_one_full_page_by_rank() {
+    let fitted = fit(&sheet(), &choices(40)).unwrap();
+    assert_eq!(fitted.drawn.pages(), 1);
+    assert!(fitted.drawn.full() >= 0.95, "{}", fitted.drawn.full());
+    assert_eq!(fitted.used.len() + fitted.left_out.len(), 40);
+    assert!(!fitted.left_out.is_empty());
+    let rank = |id: &String| id[1..].parse::<u32>().unwrap();
+    assert!(
+        fitted.left_out.is_sorted_by_key(rank),
+        "{:?}",
+        fitted.left_out
+    );
+    // Lines of a block stay in rank order.
+    for block in fitted.sheet.sections.iter().flat_map(|s| &s.blocks) {
+        let ranks: Vec<u32> = block
+            .lines
+            .iter()
+            .filter(|l| l.id.starts_with('c'))
+            .map(|l| rank(&l.id))
+            .collect();
+        assert!(ranks.is_sorted(), "{ranks:?}");
+    }
+    // The sheet given back draws the same page.
+    assert_eq!(draw(&fitted.sheet).unwrap().svg(), fitted.drawn.svg());
+}
+
+#[test]
+fn pinned_lines_are_always_in() {
+    let mut all = choices(40);
+    all[39].pinned = true;
+    let fitted = fit(&sheet(), &all).unwrap();
+    assert!(ids(&fitted.drawn).contains(&"c39".to_owned()));
+    assert_eq!(fitted.drawn.pages(), 1);
+}
+
+#[test]
+fn every_job_keeps_a_line() {
+    let mut all = choices(40);
+    for c in &mut all {
+        if c.place == (1, 1) {
+            c.rank += 100;
+        }
+    }
+    let fitted = fit(&sheet(), &all).unwrap();
+    assert!(!fitted.sheet.sections[1].blocks[1].lines.is_empty());
+}
+
+/// Eight choices and `n` long pinned lines in the first job.
+fn crowded(n: u32) -> Vec<Choice> {
+    let mut all = choices(8);
+    all.extend((0..n).map(|i| Choice {
+        id: format!("p{i}"),
+        place: (1, 0),
+        wordings: vec![format!("{LONG}.")],
+        rank: 100 + i,
+        pinned: true,
+        bullet: true,
+    }));
+    all
+}
+
+#[test]
+fn projects_without_room_lose_their_head() {
+    // As many pinned lines as still make one page.
+    let fitted = (15..40)
+        .map(|n| fit(&sheet(), &crowded(n)).unwrap())
+        .take_while(|f| f.drawn.pages() == 1)
+        .last()
+        .unwrap();
+    let text = fitted.drawn.text();
+    assert!(text.contains("Birchfield"), "a job stays");
+    assert!(!text.contains("Kettle"), "{text}");
+    assert!(fitted.left_out.contains(&"c6".to_owned()));
+}
+
+#[test]
+fn too_much_that_must_stay_gives_more_pages() {
+    let mut all = choices(60);
+    for c in &mut all {
+        c.pinned = true;
+    }
+    let fitted = fit(&sheet(), &all).unwrap();
+    assert!(fitted.drawn.pages() > 1);
+    assert_eq!(fitted.used.len(), 60);
+}
+
+#[test]
+fn little_material_is_not_stretched() {
+    let fitted = fit(&sheet(), &choices(3)).unwrap();
+    assert!(fitted.left_out.is_empty());
+    assert!(fitted.drawn.full() < 0.6);
+    assert_eq!(fitted.drawn.svg(), draw(&fitted.sheet).unwrap().svg());
+}
+
+#[test]
+fn a_wording_that_ends_on_a_few_words_gives_way() {
+    // Find a wording whose second row is nearly empty.
+    let mut widow = String::from("Rebuilt the order pipeline");
+    loop {
+        widow.push_str(" and more");
+        let drawn = draw(&one_line(&widow)).unwrap();
+        let p = drawn.lines().iter().find(|p| p.id == "x").unwrap();
+        if p.rows == 2 {
+            assert!(p.last_row < 0.3, "{p:?}");
+            break;
+        }
+    }
+    let choice = Choice {
+        id: "w".into(),
+        place: (1, 0),
+        wordings: vec![widow, SHORT.into()],
+        rank: 0,
+        pinned: false,
+        bullet: true,
+    };
+    let fitted = fit(&sheet(), &[choice]).unwrap();
+    assert_eq!(fitted.used, [("w".to_owned(), 1)]);
+}
+
+#[test]
+fn the_same_twice() {
+    let a = fit(&sheet(), &choices(30)).unwrap();
+    let b = fit(&sheet(), &choices(30)).unwrap();
+    assert_eq!(a.used, b.used);
+    assert_eq!(a.drawn.svg(), b.drawn.svg());
+    assert_eq!(
+        a.drawn.pdf("t", "a").unwrap(),
+        b.drawn.pdf("t", "a").unwrap()
+    );
+}
+
+#[test]
+fn a_choice_for_no_block_is_refused() {
+    let mut all = choices(1);
+    all[0].place = (9, 9);
+    assert!(fit(&sheet(), &all).is_err());
+}
+
+#[test]
+fn devanagari_has_glyphs() {
+    let text = "नमस्ते दुनिया **काम**";
+    let drawn = draw(&one_line(text)).unwrap();
+    if let Some(dir) = tempfile::tempdir()
+        .ok()
+        .filter(|_| extracted(b"").is_some())
+    {
+        let file = dir.path().join("p.pdf");
+        std::fs::write(&file, drawn.pdf("t", "a").unwrap()).unwrap();
+        let fonts = Command::new("pdffonts").arg(&file).output().unwrap();
+        assert!(String::from_utf8_lossy(&fonts.stdout).contains("Mukta"));
+    }
+}
+
+#[test]
+fn every_glyph_the_svg_uses_is_in_it() {
+    let svg = fit(&sheet(), &choices(20)).unwrap().drawn.svg();
+    let names = |mark: &str| -> std::collections::BTreeSet<&str> {
+        svg.split(mark)
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .collect()
+    };
+    let used = names("xlink:href=\"#");
+    assert!(
+        !used.is_empty() && used.is_subset(&names(" id=\"")),
+        "{used:?}"
+    );
+}
+
+#[test]
+fn nothing_and_far_too_much_are_both_drawn() {
+    let empty = draw(&Sheet::default()).unwrap();
+    assert_eq!(empty.pages(), 1);
+    assert!(empty.lines().is_empty() && empty.text().is_empty());
+    let fitted = fit(&Sheet::default(), &[]).unwrap();
+    assert!(fitted.used.is_empty() && fitted.left_out.is_empty());
+
+    let much = "very long words here ".repeat(40);
+    let mut s = sheet();
+    s.name.clone_from(&much);
+    s.headline.clone_from(&much);
+    s.contacts[0].text.clone_from(&much);
+    s.sections[1].title.clone_from(&much);
+    s.sections[1].blocks[0].head = Some(Head {
+        name: much.clone(),
+        about: much.clone(),
+        right: much,
+        url: Some(format!("https://example.com/{}", "a".repeat(9000))),
+    });
+    let drawn = draw(&s).unwrap();
+    drawn.pdf("t", "a").unwrap();
+}
