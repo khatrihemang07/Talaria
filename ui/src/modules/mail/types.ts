@@ -108,6 +108,8 @@ export type MailFolderHideInput = {
 export type MailFolderInput = {
 	id: string,
 	archived?: string | null,
+	section?: string | null,
+	before?: string | null,
 };
 
 export type MailFolderMergeInput = {
@@ -344,6 +346,7 @@ export type MailSectionItems = {
 	folded: boolean,
 	items: MailItem[],
 	more: number,
+	next: string | null,
 	archived: number,
 };
 
@@ -493,4 +496,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "664283c4faf3";
+export const CONTRACT = "cc3bf9fd3634";
