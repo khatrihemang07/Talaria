@@ -39,6 +39,15 @@ fn woke(wall: Duration, running: Duration) -> bool {
     wall.saturating_sub(running) > SLEPT
 }
 
+/// How often the user wants Gmail checked.
+fn interval(run: &Run) -> Duration {
+    let minutes = match run.ctx.settings().remove("frequency") {
+        Some(SettingValue::Text(text)) => text.parse().unwrap_or(5),
+        _ => 5,
+    };
+    Duration::from_secs(minutes * 60)
+}
+
 /// Checks at start, every few minutes, after sleep and when asked.
 pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send {
     let mut last = checked.then(Instant::now);
@@ -52,11 +61,7 @@ pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send 
             last = None;
             return TICK;
         }
-        let minutes = match run.ctx.settings().remove("frequency") {
-            Some(SettingValue::Text(text)) => text.parse().unwrap_or(5),
-            _ => 5,
-        };
-        let interval = Duration::from_secs(minutes * 60);
+        let interval = interval(run);
         let wait = if failures == 0 {
             interval
         } else {
@@ -132,33 +137,100 @@ fn check(run: &Run) -> Result<(), Trouble> {
             return Ok(());
         }
         if seen.insert(id.clone()) {
-            refresh(run, &id, load)?;
+            patiently(run, || refresh(run, &id, load))?;
         }
+    }
+    if run.stopped() {
+        return Ok(());
     }
     run.set_meta("history", Some(&history.now))?;
     prune(run, None)?;
     Ok(())
 }
 
-/// Loads every conversation of the last 30 days. One cut short carries on where it was.
+/// How often in a row Google may ask to slow down before a check gives up.
+const TOO_FAST: u32 = 10;
+/// How long a wait goes on before looking whether Mail was stopped.
+const GLANCE: Duration = Duration::from_millis(100);
+
+/// Waits until another conversation may be asked for. `false` when Mail was stopped meanwhile.
+fn wait_for_room(run: &Run) -> bool {
+    loop {
+        if run.stopped() {
+            return false;
+        }
+        let wait = run.service.room();
+        if wait.is_zero() {
+            return true;
+        }
+        std::thread::sleep(wait.min(GLANCE));
+    }
+}
+
+/// Asks at the pace Gmail allows. When it still says that this was too fast, it is asked again
+/// later, without giving up what has been done.
+fn patiently<T>(run: &Run, mut ask: impl FnMut() -> Result<T, Trouble>) -> Result<T, Trouble> {
+    let mut told = 0;
+    loop {
+        if !wait_for_room(run) {
+            return Err(Trouble::Mailbox(Fault::Offline));
+        }
+        match ask() {
+            Err(Trouble::Mailbox(Fault::TooFast)) if told < TOO_FAST => told += 1,
+            other => return other,
+        }
+    }
+}
+
+/// During a load, which can take long: takes in what changed meanwhile, such as new mail.
+fn catch_up(run: &Run, load: i64, seen: &mut BTreeSet<String>) -> Result<(), Trouble> {
+    let Some(since) = run.meta("history")? else {
+        return Ok(());
+    };
+    // Gone, or not to be had just now: the check after the load sees to it.
+    let Ok(Some(history)) = run.service.history(&since) else {
+        return Ok(());
+    };
+    let changed: BTreeSet<String> = history.threads.into_iter().collect();
+    for id in changed {
+        patiently(run, || refresh(run, &id, load))?;
+        seen.insert(id);
+    }
+    run.set_meta("history", Some(&history.now))?;
+    run.changed();
+    Ok(())
+}
+
+/// Loads every conversation of the last 30 days, the newest first. One cut short carries on where
+/// it was.
 fn load(run: &Run) -> Result<(), Trouble> {
-    let (start, load) = if let Some(start) = run.meta("load_history")? {
-        (start, run.load_number())
+    let load = if let Some(start) = run.meta("load_history")? {
+        if run.meta("history")?.is_none() {
+            run.set_meta("history", Some(&start))?;
+        }
+        run.load_number()
     } else {
         // Asked first, so that what changes during the load is caught by the next check.
         let start = run.service.now()?;
         let load = run.load_number() + 1;
         run.set_meta("load", Some(&load.to_string()))?;
+        run.set_meta("history", Some(&start))?;
         run.set_meta("load_history", Some(&start))?;
-        (start, load)
+        load
     };
     let mut seen = BTreeSet::new();
-    let mut page = None;
+    let mut page: Option<String> = None;
+    let mut caught_up = Instant::now();
     loop {
-        let (ids, next) = run.service.list(page.as_deref())?;
+        let (ids, next) = patiently(run, || Ok(run.service.list(page.as_deref())?))?;
         for id in ids {
             if run.stopped() {
                 return Ok(());
+            }
+            let asked = run.memory(|m| std::mem::take(&mut m.check_now))?;
+            if asked || caught_up.elapsed() >= interval(run) {
+                catch_up(run, load, &mut seen)?;
+                caught_up = Instant::now();
             }
             let held = run.db(|db| {
                 db.query_row(
@@ -168,11 +240,15 @@ fn load(run: &Run) -> Result<(), Trouble> {
                 )
             })?;
             if held == 0 {
-                refresh(run, &id, load)?;
+                patiently(run, || refresh(run, &id, load))?;
             }
             seen.insert(id);
             let have = u32::try_from(seen.len()).unwrap_or(u32::MAX);
-            run.memory(|m| m.have = have)?;
+            run.memory(|m| {
+                m.have = have;
+                // It goes on, so nothing is wrong any more.
+                m.behind = None;
+            })?;
             if have % 10 == 0 {
                 run.changed();
             }
@@ -183,7 +259,6 @@ fn load(run: &Run) -> Result<(), Trouble> {
         }
     }
     prune(run, Some(&seen))?;
-    run.set_meta("history", Some(&start))?;
     run.set_meta("load_history", None)?;
     run.set_meta("loaded", Some("1"))?;
     Ok(())

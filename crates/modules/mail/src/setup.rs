@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::google::Google;
+use crate::quota::Meter;
 use crate::service::Service;
 
 /// The time, as the host tells it.
@@ -51,6 +52,11 @@ pub struct Pace {
     pub images: Duration,
     /// How long signing in may take.
     pub sign_in: Duration,
+    /// Units of Gmail's that may be spent in a `minute`: less than the 6,000 it allows, for other
+    /// tools may share them.
+    pub quota: u32,
+    /// A minute, as Gmail counts it.
+    pub minute: Duration,
 }
 
 impl Default for Pace {
@@ -61,6 +67,8 @@ impl Default for Pace {
             images: Duration::from_secs(30),
             retry: Duration::from_secs(2),
             sign_in: Duration::from_mins(5),
+            quota: 4_500,
+            minute: Duration::from_mins(1),
         }
     }
 }
@@ -134,6 +142,7 @@ impl Setup {
                 endpoints.clone(),
                 open.clone(),
                 self.pace.sign_in,
+                Meter::new(self.pace.quota, self.pace.minute),
             )),
             #[cfg(feature = "invented")]
             Account::Invented(mailbox) => mailbox.clone(),

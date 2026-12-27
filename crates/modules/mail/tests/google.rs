@@ -2054,3 +2054,107 @@ fn an_answer_that_names_nothing_is_a_lost_answer() {
         no_draft_stays(&world);
     }
 }
+
+/// More conversations than Gmail lets be loaded in a minute.
+fn many(count: usize) -> Vec<Message> {
+    (0..count)
+        .map(|n| {
+            Message::new(
+                &format!("m{n}"),
+                &format!("t{n}"),
+                "ada@example.com",
+                "Hello",
+                "Hi",
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_first_load_keeps_to_what_gmail_allows_and_records_no_failure() {
+    let mut world = World::new(many(40));
+    // As Gmail counts: 1,200 units in each of these minutes, ten conversations.
+    world.google().allow = Some((1_200, Duration::from_millis(400)));
+    world.pace.quota = 900;
+    world.pace.minute = Duration::from_millis(400);
+    world.start();
+    world.connect();
+    world.ready();
+    assert_eq!(world.google().refused, 0, "never asked too much");
+    assert_eq!(world.google().count("GET /gmail/v1/users/me/threads/t"), 40);
+    assert!(
+        !world
+            .titles()
+            .contains(&"Mail could not be checked".to_string())
+    );
+}
+
+#[test]
+fn when_gmail_still_says_too_fast_the_load_waits_and_carries_on() {
+    let mut world = World::new(many(12));
+    let body = r#"{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}"#;
+    for at in ["threads/t3?", "threads/t7?", "threads/t7?"] {
+        world
+            .google()
+            .failures
+            .push_back((at.into(), 403, body.into()));
+    }
+    world
+        .google()
+        .failures
+        .push_back(("threads/t9?".into(), 429, String::new()));
+    world.pace.minute = Duration::from_millis(100);
+    world.start();
+    world.connect();
+    world.ready();
+    // Only what was refused is asked again.
+    assert_eq!(
+        world.google().count("GET /gmail/v1/users/me/threads/t"),
+        12 + 4
+    );
+    assert!(
+        !world
+            .titles()
+            .contains(&"Mail could not be checked".to_string())
+    );
+}
+
+#[test]
+fn new_mail_comes_in_while_the_first_load_goes_on() {
+    let mut world = World::new(many(30));
+    world.pace.quota = 1_200;
+    world.pace.minute = Duration::from_millis(1_500);
+    world.start();
+    world.connect();
+    until(|| (world.google().count("GET /gmail/v1/users/me/threads/t") > 3).then_some(()));
+    world
+        .google()
+        .add(Message::new("new", "t-new", "bo@example.com", "Just now", "Hi").ago(0));
+    world.act("check_now", Value::Null);
+    let status = until(|| {
+        let list = world.list("all");
+        let there = list["rows"].as_array()?.iter().any(|r| r["id"] == "t-new");
+        there.then(|| list["mailbox"]["status"]["state"].clone())
+    });
+    assert_eq!(status, "loading", "it did not wait for the load");
+    world.ready();
+    // The end of the load does not drop what came in meanwhile.
+    let list = world.list("all");
+    assert!(
+        list["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == "t-new")
+    );
+}
+
+#[test]
+fn a_load_that_goes_as_fast_as_it_can_is_what_gmail_refuses() {
+    // The stand-in counts as Gmail does, so the tests above mean something.
+    let mut world = World::new(many(40));
+    world.google().allow = Some((1_200, Duration::from_millis(400)));
+    world.start();
+    world.connect();
+    until(|| (world.google().refused > 0).then_some(()));
+}

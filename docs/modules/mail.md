@@ -59,6 +59,7 @@ The entry says what is true then: "Sending a reply", "Sending a mail" or "Sendin
 - A 403 saying the Gmail API is off in the project (`accessNotConfigured`, `SERVICE_DISABLED`) is said so while connecting. Later it is waited out like a network error: `behind` with that reason, the outbox kept.
 - A connection that fails says why: `disconnected` carries the reason until the next try or a cancel.
 - First load: threads of the last 30 days, showing how many so far. Until one load has been complete the state stays `loading`, with the reason when it is not getting on, never an empty inbox. Later: `history.list` from the last `historyId`; a 404 means a full load again.
+- **Pace**: Gmail allows 6,000 units a minute for each user of a project, shared with the user's other tools; a whole conversation costs 120. Mail counts what it asks (`quota.rs`) and loads at 4,500 a minute, about 37 conversations. Only loading waits; what the user does never does. If Gmail still says it was too fast, the load waits where it is and records no failure. New mail comes in during a load, every check interval and on Check now.
 
 ## Showing a mail
 

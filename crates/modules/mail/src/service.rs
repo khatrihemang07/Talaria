@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use talaria_core::AppError;
@@ -14,8 +15,10 @@ use crate::types::MailPerson;
 pub(crate) enum Fault {
     /// It could not be reached, or the answer was lost.
     Offline,
-    /// It asks to be tried later: 429 or 5xx.
+    /// It asks to be tried later: 5xx.
     Busy,
+    /// More was asked in a minute than it allows.
+    TooFast,
     /// The Gmail API is not turned on in the user's project: to be waited out.
     ApiOff,
     /// It said no.
@@ -27,7 +30,10 @@ pub(crate) enum Fault {
 impl Fault {
     /// Whether trying again later may work.
     pub fn passes(self) -> bool {
-        matches!(self, Self::Offline | Self::Busy | Self::ApiOff)
+        matches!(
+            self,
+            Self::Offline | Self::Busy | Self::TooFast | Self::ApiOff
+        )
     }
 
     /// For the user.
@@ -35,6 +41,7 @@ impl Fault {
         match self {
             Self::Offline => "Google could not be reached.",
             Self::Busy => "Google is busy.",
+            Self::TooFast => "Google asked Talaria to slow down.",
             Self::ApiOff => {
                 "The Gmail API is off in your Google project. Turn it on there, wait a minute."
             }
@@ -149,6 +156,10 @@ pub(crate) trait Service: Send + Sync {
     fn sign_out(&self);
     /// Where the history stands.
     fn now(&self) -> Result<String, Fault>;
+    /// How long loading should wait before it asks for another conversation.
+    fn room(&self) -> Duration {
+        Duration::ZERO
+    }
     /// A page of the conversations of the last 30 days, and the next page.
     fn list(&self, page: Option<&str>) -> Result<(Vec<String>, Option<String>), Fault>;
     /// A whole conversation, without drafts, spam and trash; `None` when there is none.
