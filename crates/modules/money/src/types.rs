@@ -473,6 +473,8 @@ pub(crate) struct MoneyPayee {
     #[specta(type = Number)]
     pub received: i64,
     pub payments: u32,
+    /// Everything with this payee, both ways: how many rows `transactions` lists for it.
+    pub entries: u32,
     /// What it costs a month and since when, such as "Every month, around the 3rd".
     pub monthly: Option<String>,
     /// The last 12 months: of what was paid, less money back. Of what was received, where the

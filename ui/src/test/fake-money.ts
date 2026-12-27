@@ -650,6 +650,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       paid: net(list),
       received: sum(list.filter((t) => t.way === 'in')),
       payments: list.length,
+      entries: list.length,
       monthly: monthly ? `Every month, ${monthly.day.toLowerCase()}` : null,
       columns: span(NOW).map((m) =>
         column(
@@ -715,6 +716,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       face: { id: p.id, name: p.name, kind: p.kind },
       total,
       payments: list.length,
+      entries: list.length,
       since: monthOf(list.at(-1)!.date),
       latest: list.slice(0, 3).map((t, i) => ({
         date: t.date,

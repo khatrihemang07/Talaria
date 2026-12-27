@@ -80,6 +80,15 @@ fn is_refund(row: &Row<'_>, group: &Group, paid_before: bool) -> bool {
     group.kind != MoneyKind::Person && (row.refund || shop && (on_card || paid_before))
 }
 
+/// Words no person is called by, in what lends money or keeps it.
+fn names_a_holder(name: &str) -> bool {
+    name.split(|c: char| !c.is_alphanumeric()).any(|word| {
+        ["loan", "loans", "lending", "fund", "funds", "deposit"]
+            .iter()
+            .any(|holder| word.eq_ignore_ascii_case(holder))
+    })
+}
+
 /// The entry of every payee that some line names.
 fn payees(
     lines: &HashMap<i64, Line>,
@@ -92,12 +101,27 @@ fn payees(
         let chosen = said.category(key);
         let special = apart.get(key.as_str()).copied().flatten();
         let (category, known) = shipped(said.choices, special, group);
+        let name = said.name(key).unwrap_or(&group.read).clone();
+        let by_user = chosen.is_some();
+        let category = chosen.unwrap_or(category);
+        // A lender or a fund has no initials. Someone named as a person, whom the user put
+        // there, stays one.
+        let held = ["loans", "investments"].contains(&category.as_str());
+        let person = group.kind == MoneyKind::Person
+            && by_user
+            && !names_a_holder(&name)
+            && !names_a_holder(&group.read);
+        let kind = if held && !person {
+            MoneyKind::Bank
+        } else {
+            group.kind
+        };
         let payee = Payee {
-            name: said.name(key).unwrap_or(&group.read).clone(),
+            name,
             read: group.read.clone(),
-            kind: group.kind,
-            placed: chosen.is_some() || known,
-            category: chosen.unwrap_or(category),
+            kind,
+            placed: by_user || known,
+            category,
         };
         (key.clone(), payee)
     };

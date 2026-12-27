@@ -247,6 +247,7 @@ fn payee_of(
         paid,
         received,
         payments: u32::try_from(payments).unwrap_or(u32::MAX),
+        entries: u32::try_from(mine.len()).unwrap_or(u32::MAX),
         monthly: monthly(book, key),
         columns: columns(book, until, |m| {
             by_month.get(&m).copied().unwrap_or_default()

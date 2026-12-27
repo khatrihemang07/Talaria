@@ -252,6 +252,7 @@ export type MoneyPayee = {
 	paid: number,
 	received: number,
 	payments: number,
+	entries: number,
 	monthly: string | null,
 	columns: MoneyColumn[],
 	latest: MoneyRow[],
@@ -430,4 +431,4 @@ export type MoneyActs = {
 	statement_remove: { input: MoneyIdInput };
 };
 
-export const CONTRACT = "df928f3f1f72";
+export const CONTRACT = "c64c64f48820";
