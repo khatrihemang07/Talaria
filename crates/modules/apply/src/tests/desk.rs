@@ -441,7 +441,7 @@ fn what_a_session_does_is_seen_live_and_kept_without_passwords() {
             Vec::new(),
             9,
         ));
-        desk.spent(0.25);
+        desk.spending(Some(0.25));
         reached.store(true, Ordering::SeqCst);
         while !on.load(Ordering::SeqCst) && !halt.halted() {
             std::thread::sleep(Duration::from_millis(2));

@@ -21,7 +21,7 @@ use crate::guard;
 use crate::line;
 use crate::posting;
 use crate::reach::{Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Proposed, Ruling, Seen};
-use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
+use crate::types::{ApplyBasis, ApplyBusyWith, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// More than this is put in a file: a tool cuts off long output.
 const PRINTED: usize = 24_000;
@@ -1613,7 +1613,9 @@ impl Work {
         };
         // A mail is shown as it is, a password aside.
         if command == "mail" {
+            self.desk.busy(ApplyBusyWith::Mail);
             let mut reply = self.mail(rest);
+            self.desk.busy(ApplyBusyWith::Thinking);
             // Before the session can say anything of it.
             self.teach();
             for secret in self.secrets.iter().filter(|s| !s.is_empty()) {
@@ -1621,6 +1623,7 @@ impl Work {
             }
             return reply;
         }
+        self.desk.busy(ApplyBusyWith::Page);
         let mut reply = match command.as_str() {
             "page" => self.page(rest),
             "do" => self.act(input),
@@ -1635,6 +1638,7 @@ impl Work {
             "stop" => self.stop(rest),
             _ => no(USAGE),
         };
+        self.desk.busy(ApplyBusyWith::Thinking);
         reply.text = self.scrub(&reply.text);
         self.teach();
         reply

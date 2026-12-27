@@ -20,7 +20,7 @@ use crate::reach::{
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
 use crate::theirs;
-use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
+use crate::types::{ApplyBasis, ApplyBusyWith, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// The longest step or reason kept.
 const LINE: usize = 300;
@@ -37,6 +37,8 @@ struct Session {
     clicked: Option<u32>,
     /// Why Mail could not be asked for a code.
     no_code: Option<String>,
+    /// What AI has cost so far, to be written down when the attempt's work is over.
+    usd: Option<f64>,
     /// Values that were not accepted and may still stand in the form, by meaning.
     wrong: Vec<(String, String)>,
 }
@@ -67,6 +69,23 @@ impl SessionDesk {
             stretched: brief.stretched.clone(),
             state: Mutex::default(),
         }
+    }
+
+    /// Writes down what AI cost, once, however the attempt ended: also when the user stopped it
+    /// or the job was stopped meanwhile.
+    pub fn settle(&self) {
+        let Some(usd) = self.state().usd.take() else {
+            return;
+        };
+        let now = self.run.moment(self.job);
+        let _ = self.run.with(|db, _| {
+            let job = store::job(db, self.job)?;
+            if job.is_some_and(|j| j.attempt == self.session) {
+                store::add(db, self.job, now, &Event::Spent(usd))?;
+            }
+            Ok(())
+        });
+        self.run.changed();
     }
 
     fn state(&self) -> MutexGuard<'_, Session> {
@@ -863,6 +882,7 @@ impl Desk for SessionDesk {
             if again {
                 return Ok(Gate::Go);
             }
+            memory.live.showed();
             let number = record.newest + 1;
             let title: String = page.title.chars().take(LINE).collect();
             if let Some((left, after)) = memory.live.turn_to(number) {
@@ -1226,6 +1246,7 @@ impl Desk for SessionDesk {
             if text.is_empty() {
                 return Ok(());
             }
+            memory.live.showed();
             let given = what
                 .given
                 .iter()
@@ -1248,17 +1269,23 @@ impl Desk for SessionDesk {
         self.run.changed();
     }
 
-    fn spent(&self, usd: f64) {
-        let now = self.run.moment(self.job);
-        // Also once the attempt is over: the cost is known only when the session ends.
-        let _ = self.run.with(|db, _| {
-            let job = store::job(db, self.job)?;
-            if job.is_some_and(|j| j.attempt == self.session) {
-                store::add(db, self.job, now, &Event::Spent(usd))?;
+    fn spending(&self, usd: Option<f64>) {
+        self.state().usd = usd;
+        let _ = self.run.memory(|m| {
+            if m.live.is_of(self.job, self.session) {
+                m.live.usd = usd;
             }
-            Ok(())
         });
         self.run.changed();
+    }
+
+    fn busy(&self, what: ApplyBusyWith) {
+        let changed = self.run.memory(|m| {
+            m.live.is_of(self.job, self.session) && std::mem::replace(&mut m.live.busy, what) != what
+        });
+        if matches!(changed, Ok(true)) {
+            self.run.changed();
+        }
     }
 
     fn login(&self, address: &str) -> Option<Login> {

@@ -21,6 +21,7 @@ use crate::{Apply, Clock, Setup};
 mod desk;
 mod fixes;
 mod listing;
+mod live;
 mod resumes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.

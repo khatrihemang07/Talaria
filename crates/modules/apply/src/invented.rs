@@ -285,7 +285,7 @@ impl Invented {
         if !self.wait(halt, 3) {
             return Ok(());
         }
-        desk.spent(0.21);
+        desk.spending(Some(0.21));
         if desk.click(more, "Submit application", true)? != Gate::Go {
             let kind = if brief.review && !brief.approved {
                 ApplyStop::Review

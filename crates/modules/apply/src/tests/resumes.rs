@@ -432,6 +432,15 @@ fn making(world: &World) -> String {
 }
 
 #[test]
+fn live_says_resume_is_writing_while_it_does() {
+    let world = World::ready().linked();
+    let id = making(&world);
+    assert_eq!(world.query("live", Value::Null)["busy"]["what"], "resume");
+    world.giver().holds.store(false, Ordering::SeqCst);
+    assert_eq!(world.stop_of(&id), "applied");
+}
+
+#[test]
 fn after_a_crash_it_is_asked_again_for_the_same_job() {
     let mut world = World::ready().linked();
     let id = making(&world);

@@ -14,9 +14,14 @@ use super::commands::Work;
 use super::ego::Ego;
 use crate::codes::{Head, Mail, Mails};
 use crate::reach::{Brief, Claim, Desk, Doing, Gate, Halt, Login, Proposed, Ruling, Seen};
+use crate::types::ApplyBusyWith;
 
 #[derive(Default)]
-struct Noted(Mutex<(Vec<String>, Vec<Seen>)>, Mutex<Option<Login>>);
+struct Noted(
+    Mutex<(Vec<String>, Vec<Seen>)>,
+    Mutex<Option<Login>>,
+    Mutex<Vec<ApplyBusyWith>>,
+);
 
 impl Noted {
     fn say(&self, what: impl Into<String>) {
@@ -54,6 +59,9 @@ impl Desk for Noted {
         Ok(Ruling::Over)
     }
     fn looked(&self) {}
+    fn busy(&self, what: ApplyBusyWith) {
+        self.2.lock().unwrap().push(what);
+    }
     fn step(&self, text: &str, _: bool) {
         self.say(format!("step {text}"));
     }
@@ -161,6 +169,19 @@ fn url_of(page: &Value) -> String {
 }
 
 const FORM: &str = "root\n  textbox \"Name\" [ref=1]\n  option \"Submit application\" [ref=2]\n  generic \"Done\" [ref=3]\n  generic \"Choose a city\" [ref=4]\n  button \"Send my details\" [ref=5]";
+
+#[test]
+fn a_command_is_waited_for_as_the_page_or_the_mail_until_it_ends() {
+    use ApplyBusyWith as B;
+    let look = page("https://a.example/", FORM);
+    let mut stand = Stand::new(look.clone(), look);
+    stand.say(&["page"], "");
+    stand.say(&["mail"], "");
+    assert_eq!(
+        *stand.desk.2.lock().unwrap(),
+        [B::Page, B::Thinking, B::Mail, B::Thinking]
+    );
+}
 
 #[test]
 fn do_clicks_nothing_whose_label_sends_or_moves_on() {
