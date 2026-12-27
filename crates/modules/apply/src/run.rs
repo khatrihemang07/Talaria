@@ -25,6 +25,7 @@ use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
+use crate::tidy;
 use crate::types::{ApplyMissing, ApplyState, ApplyStop};
 
 /// The most jobs at one company that wait before the user picks.
@@ -50,6 +51,10 @@ pub(crate) struct Memory {
     pub resume_ready: Option<bool>,
     /// The attempt under way.
     pub live: Live,
+    /// The way to stop the cleaning of an old job's text, while one is cleaned.
+    pub cleaning: Option<Halt>,
+    /// No more old jobs are cleaned until Talaria starts again.
+    pub clean_off: bool,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -586,7 +591,7 @@ pub(crate) fn going<'a>(profile: &'a crate::profile::Profile, job: &'a Job) -> O
 }
 
 /// The job as the work needs it.
-fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
+pub(crate) fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
     let profile = store::profile(db)?;
     let record = store::record(db, job.id, &job.company)?;
     let resume = going(&profile, job);
@@ -715,6 +720,7 @@ impl Run {
             true
         } else {
             self.tell();
+            tidy::start(self);
             false
         }
     }
@@ -1018,6 +1024,9 @@ impl Run {
         {
             let mut state = lock(&self.state);
             if let Some((_, halt)) = state.memory.running.take() {
+                halt.halt();
+            }
+            if let Some(halt) = state.memory.cleaning.take() {
                 halt.halt();
             }
             state.db = None;

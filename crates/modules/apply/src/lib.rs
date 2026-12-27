@@ -39,6 +39,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 mod theirs;
+mod tidy;
 mod tool;
 mod types;
 mod views;

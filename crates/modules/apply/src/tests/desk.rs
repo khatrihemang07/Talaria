@@ -788,3 +788,26 @@ fn the_companys_own_version_leads_and_says_where_it_differs() {
     assert_eq!(job["posting"]["original"], "The company's words.");
     assert_eq!(job["posting"]["differences"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn an_old_jobs_text_is_cleaned_once_and_without_a_page() {
+    let mut world = World::ready();
+    let id = world.add("globex", "one");
+    world.run();
+    world.over(&id);
+    let raw = world.job(&id)["posting"]["original"].clone();
+    *world.fake.cleans.lock().unwrap() = Some(Reading {
+        summary: "Builds services.".into(),
+        ..Reading::default()
+    });
+    world.restart();
+    let job = until(|| {
+        let job = world.job(&id);
+        (job["posting"]["summary"] == "Builds services.").then_some(job)
+    });
+    assert_eq!(job["posting"]["original"], raw);
+    world.restart();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(world.fake.cleaned.lock().unwrap().len(), 1);
+    assert_eq!(world.ran(), ["one"]);
+}

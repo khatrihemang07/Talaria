@@ -340,6 +340,16 @@ impl Reach for Browser {
         Ok(posting)
     }
 
+    fn clean(&self, brief: &Brief, halt: &Halt) -> Result<Option<Posting>, AppError> {
+        let source = Source {
+            title: brief.title.clone(),
+            address: brief.link.clone(),
+            page: brief.description.clone(),
+            ..Source::default()
+        };
+        ask_about(&self.ctx, brief, &source, ("", ""), halt).map(Some)
+    }
+
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError> {
         let ego = ego()?;
         let folder = folder()?;

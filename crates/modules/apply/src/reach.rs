@@ -250,6 +250,12 @@ pub(crate) trait Reach: Send + Sync {
     fn missing(&self) -> Vec<crate::types::ApplyMissing>;
     /// Opens the posting and reads it, telling the desk what it does.
     fn read(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<Posting, AppError>;
+    /// Reads a job's stored text into sections, without opening a page. None when that cannot be
+    /// done here.
+    fn clean(&self, brief: &Brief, halt: &Halt) -> Result<Option<Posting>, AppError> {
+        let _ = (brief, halt);
+        Ok(None)
+    }
     /// Makes one attempt and returns when its session is over. How it went is on the desk.
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError>;
     /// Shows the job's page to the user.
