@@ -9,7 +9,7 @@ use talaria_core::{AppError, SettingValue};
 use crate::run::{Run, backoff};
 use crate::service::{Fault, Letter};
 use crate::store::Kind;
-use crate::{fetch, marks, place, store};
+use crate::{fetch, marks, place, record, store};
 
 /// Conversations quiet for longer than this are dropped.
 pub(crate) const DAYS: i64 = 30;
@@ -258,6 +258,7 @@ fn load(run: &Run) -> Result<(), Trouble> {
             break;
         }
     }
+    gone(run, &seen)?;
     prune(run, Some(&seen))?;
     run.set_meta("load_history", None)?;
     run.set_meta("loaded", Some("1"))?;
@@ -275,6 +276,7 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
     let address = run.known_address().map(|a| a.to_lowercase());
     run.db(|db| {
         let all = db.unchecked_transaction()?;
+        let was_in = store::thread(&all, id)?.iter().any(|l| l.has(marks::INBOX));
         all.execute(
             "DELETE FROM mail WHERE thread = ?1 AND id NOT LIKE 'local-%'",
             [id],
@@ -314,10 +316,37 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
             && !restoring
         {
             place::arrived(&all, address, id)?;
+            let now = store::thread(&all, id)?;
+            // Archived in Gmail itself, so it is dealt with.
+            if was_in && !now.is_empty() && !now.iter().any(|l| l.has(marks::INBOX)) {
+                place::dealt_with(&all, address, id)?;
+            }
         }
         all.commit()
     })?;
     Ok(())
+}
+
+/// A full load found no trace of these, though they are not old: trashed or deleted in Gmail.
+fn gone(run: &Run, seen: &BTreeSet<String>) -> Result<(), AppError> {
+    let Some(address) = run.known_address().map(|a| a.to_lowercase()) else {
+        return Ok(());
+    };
+    let cutoff = cutoff(run) / 1000;
+    run.db(|db| {
+        let waiting: HashSet<String> = store::outbox(db)?
+            .into_iter()
+            .flat_map(|e| [e.target, e.payload.thread, e.payload.gmail_thread])
+            .collect();
+        for mut r in record::all(db, &address)? {
+            let missing = !seen.contains(&r.thread) && !waiting.contains(&r.thread);
+            if missing && !r.trashed && r.at >= cutoff && !r.thread.starts_with("local-") {
+                r.trashed = true;
+                record::put(db, &address, &r)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Drops conversations that left the 30 days, or that a full load did not find.
