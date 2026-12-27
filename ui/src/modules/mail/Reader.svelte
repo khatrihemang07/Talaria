@@ -36,8 +36,6 @@
       : '',
   );
   const person = $derived(!!other?.mine || !!item?.person);
-  /** The newest mail's sender stands in the head already. */
-  const headless = $derived(!!other && !other.mine && c?.messages.at(-1)?.id === other.id);
   const up = $derived(screen.neighbour(-1));
   const down = $derived(screen.neighbour(1));
   const missing = $derived(read.state === 'missing');
@@ -170,7 +168,7 @@
   <Offer {screen} />
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="f-pscroll" bind:this={scroller} data-scroller ontouchstart={touched} ontouchmove={slid} ontouchend={() => lifted()} ontouchcancel={() => lifted(false)}>
-    <div class="f-read" class:one={c?.messages.length === 1} class:headless>
+    <div class="f-read" class:one={c?.messages.length === 1}>
       <h2>{c ? c.subject || '(no subject)' : item?.headline || 'Mail'}</h2>
       {#if who}
         <div class="f-by">
