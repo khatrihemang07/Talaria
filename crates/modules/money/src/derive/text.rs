@@ -1,5 +1,6 @@
 //! Making printed text fit to show and to compare: numbers masked, names cleaned.
 
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use regex::{Regex, RegexSet};
@@ -17,11 +18,14 @@ struct Raw {
     business_ids: Vec<String>,
     business_words: Vec<String>,
     bill_payee: Vec<String>,
+    category_words: BTreeMap<String, Vec<String>>,
 }
 
 struct Words {
     raw: Raw,
     noise_notes: RegexSet,
+    /// Each card bill marker as whole words.
+    bills: RegexSet,
     noise_names: RegexSet,
     shared_ids: RegexSet,
     business_ids: RegexSet,
@@ -42,6 +46,11 @@ fn words() -> &'static Words {
         Words {
             noise_notes: set(&raw.noise_notes),
             noise_names: set(&raw.noise_names),
+            bills: set(&raw
+                .bill_payee
+                .iter()
+                .map(|m| format!(" {m}"))
+                .collect::<Vec<_>>()),
             shared_ids: set(&raw.shared_ids),
             business_ids: set(&raw.business_ids),
             pan: Regex::new("(?i)[a-z]{5}[0-9]{4}[a-z]").ok(),
@@ -168,6 +177,19 @@ pub(super) fn is_business(names: &[&str], ids: &[&str]) -> bool {
     ids.iter().any(|id| words.business_ids.is_match(id)) || names.iter().any(business)
 }
 
+/// What a shop sells, when a whole word of its name says so.
+pub(super) fn category_of(name: &str) -> Option<&'static str> {
+    let listed = &words().raw.category_words;
+    name.split(|c: char| !c.is_alphanumeric())
+        .rev()
+        .find_map(|word| {
+            listed
+                .iter()
+                .find(|(_, list)| list.iter().any(|w| word.eq_ignore_ascii_case(w)))
+        })
+        .map(|(category, _)| category.as_str())
+}
+
 /// The words of a text, lower-cased, each after one space.
 pub(super) fn spaced(text: &str) -> String {
     text.split(|c: char| !c.is_alphanumeric())
@@ -177,10 +199,5 @@ pub(super) fn spaced(text: &str) -> String {
 
 /// Whether the text speaks of paying a card's bill.
 pub(super) fn pays_card_bill(text: &str) -> bool {
-    let text = spaced(text);
-    words()
-        .raw
-        .bill_payee
-        .iter()
-        .any(|marker| text.contains(&format!(" {marker}")))
+    words().bills.is_match(&spaced(text))
 }

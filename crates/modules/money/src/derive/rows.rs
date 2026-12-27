@@ -2,7 +2,7 @@
 
 use super::brands::{self, Brand};
 use super::printed::{What, parse};
-use super::{Held, MoneyAccountKind, Own, text};
+use super::{Held, MoneyAccountKind, Own, text, transfers};
 
 /// One name a transaction was printed with, cleaned.
 #[derive(Debug, Clone)]
@@ -15,18 +15,16 @@ pub(super) struct Name {
     pub cut: bool,
     /// `PhonePe`'s.
     pub full: bool,
+    /// Read out of a UPI handle: it names the row, and joins nothing.
+    pub guess: bool,
 }
 
 impl Name {
     /// `PhonePe`'s beats any printed, then the longest, then the one with fewer stray spaces.
-    pub(super) fn rank(&self) -> (bool, usize, std::cmp::Reverse<usize>, &str) {
-        let spaces = self.shown.matches(' ').count();
-        (
-            self.full,
-            self.norm.chars().count(),
-            std::cmp::Reverse(spaces),
-            &self.shown,
-        )
+    pub(super) fn rank(&self) -> (bool, bool, usize, std::cmp::Reverse<usize>, &str) {
+        let spaces = std::cmp::Reverse(self.shown.matches(' ').count());
+        let length = self.norm.chars().count();
+        (!self.guess, self.full, length, spaces, &self.shown)
     }
 }
 
@@ -44,6 +42,8 @@ pub(super) struct Row<'a> {
     pub shop: bool,
     pub refund: bool,
     pub brand: Option<&'static Brand>,
+    /// The issuer of the own loan whose number the row prints.
+    pub loan: Option<String>,
 }
 
 impl Row<'_> {
@@ -60,13 +60,16 @@ impl Row<'_> {
     pub(super) fn best(&self) -> Option<&Name> {
         self.names
             .iter()
-            .max_by_key(|name| (!name.cut, name.rank()))
+            .max_by_key(|name| (!name.guess, !name.cut, name.rank()))
     }
 
     pub(super) fn label(&self) -> String {
+        if let Some(issuer) = &self.loan {
+            return issuer.clone();
+        }
         let label = self.what.label(self.card(), self.held.out);
         match &self.number {
-            Some(number) if self.what == What::Cheque => {
+            Some(number) if matches!(self.what, What::Cheque | What::Account) => {
                 let digits: Vec<char> = number.chars().collect();
                 let last: String = digits[digits.len().saturating_sub(4)..].iter().collect();
                 format!("{label} {last}")
@@ -111,10 +114,13 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         shop: false,
         refund: false,
         brand: None,
+        loan: None,
     };
     // A shared handle joins nothing, but may still say which brand was paid.
     let mut handle = None;
-    if let Some(full) = &held.full_name {
+    // PhonePe's "Requested by" names the account's owner, not who was paid.
+    let asked = |name: &&String| !name.to_lowercase().starts_with("requested by");
+    if let Some(full) = held.full_name.as_ref().filter(asked) {
         row.add(full, false, true, false);
     }
     for printed in &held.printed {
@@ -124,6 +130,11 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         }
         for (name, cut) in &parsed.names {
             row.add(name, *cut, false, parsed.stray);
+        }
+        if parsed.handle
+            && let Some(id) = parsed.upi.as_deref().filter(|id| !text::shared_id(id))
+        {
+            row.guess(id);
         }
         match parsed.upi {
             Some(id) if text::shared_id(&id) => handle = handle.or_else(|| brands::find(&id, true)),
@@ -138,6 +149,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         row.refund |= parsed.refund;
     }
     row.brand = brand_of(&row).or(handle);
+    row.settle(own);
     row
 }
 
@@ -156,7 +168,83 @@ fn brand_of(row: &Row<'_>) -> Option<&'static Brand> {
     named.or_else(by_id).or_else(lender)
 }
 
+/// Fewest letters of a UPI handle that can name someone.
+const NAMING: usize = 4;
+
 impl Row<'_> {
+    /// A name out of a handle's letters.
+    fn guess(&mut self, id: &str) {
+        let handle = id.split('@').next().unwrap_or_default();
+        let letters: String = handle.chars().filter(|c| c.is_alphabetic()).collect();
+        if letters.chars().count() >= NAMING {
+            let before = self.names.len();
+            self.add(&letters.to_uppercase(), false, false, false);
+            for name in &mut self.names[before..] {
+                name.guess = true;
+            }
+        }
+    }
+
+    /// What the row is, when that says more than any name on it.
+    fn settle(&mut self, own: &[Own]) {
+        if self.what == What::Account {
+            let loan = own
+                .iter()
+                .filter(|account| account.kind == MoneyAccountKind::Loan)
+                .find(|account| transfers::names(self, account));
+            self.loan = loan.map(|account| account.issuer.clone());
+        }
+        let lite = |text: &str| {
+            let text = text.to_lowercase();
+            text.contains("upilite")
+                || text.contains("upi lite")
+                || text.starts_with("upl/")
+                || text.contains(" upl/")
+        };
+        let special = if self.what == What::Emi {
+            Some(brands::CARD_EMI)
+        } else if self.texts().any(lite) {
+            Some(brands::UPI_LITE)
+        } else {
+            self.pays_bill(own).then_some(brands::CARD_BILL)
+        };
+        if let Some(brand) = special.and_then(brands::named) {
+            self.brand = Some(brand);
+        }
+    }
+
+    /// A savings payment towards a card. A UPI note may speak of a card while paying a person,
+    /// so there only the payee's own name or ID counts, or the bill app's words.
+    fn pays_bill(&self, own: &[Own]) -> bool {
+        if self.kind != MoneyAccountKind::Bank || !self.held.out {
+            return false;
+        }
+        let worded = if self.what == What::Upi {
+            self.names
+                .iter()
+                .any(|name| text::pays_card_bill(&name.raw))
+                || self.ids.iter().any(|id| text::pays_card_bill(id))
+                || self
+                    .texts()
+                    .any(|t| text::spaced(t).contains(" payment on cred"))
+        } else {
+            self.texts().any(text::pays_card_bill)
+        };
+        worded
+            || own
+                .iter()
+                .filter(|account| account.kind == MoneyAccountKind::Card)
+                .any(|account| transfers::names(self, account))
+    }
+
+    /// Whether this is a payment towards a card's bill.
+    pub(super) fn bill(&self) -> bool {
+        self.held.out
+            && self
+                .brand
+                .is_some_and(|brand| brand.name == brands::CARD_BILL)
+    }
+
     fn add(&mut self, raw: &str, cut: bool, full: bool, stray: bool) {
         let Some(shown) = text::clean_name(raw, stray) else {
             return;
@@ -170,6 +258,7 @@ impl Row<'_> {
                 raw,
                 cut,
                 full,
+                guess: false,
             });
         }
     }

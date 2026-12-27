@@ -165,5 +165,5 @@ fn phonepe_calling_a_shop_something_else_does_not_split_it() {
 #[test]
 fn a_shared_handle_still_says_which_brand_was_paid() {
     let derived = run(&[paid(1, "2026-03-04", 500, &upi("", "cred.club@okx", "a"))]);
-    assert_eq!(name(&derived, 1), "CRED");
+    assert_eq!(name(&derived, 1), "Card bill");
 }

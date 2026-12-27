@@ -3,8 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::printed::What;
 use super::rows::Row;
-use super::{MoneyAccountKind, Own, text};
+use super::{MoneyAccountKind, Own};
 
 /// A card bill may arrive as receipts adding up to this much more (cashback).
 const EXTRA_PAISE: i64 = 5_000;
@@ -92,7 +93,7 @@ fn numbers(texts: &Row<'_>) -> Vec<(String, bool)> {
 }
 
 /// Whether the row prints a number of this account.
-fn names(row: &Row<'_>, account: &Own) -> bool {
+pub(super) fn names(row: &Row<'_>, account: &Own) -> bool {
     let numbers = numbers(row);
     account
         .digits
@@ -105,7 +106,7 @@ fn names(row: &Row<'_>, account: &Own) -> bool {
         })
 }
 
-fn references(row: &Row<'_>) -> Vec<String> {
+pub(super) fn references(row: &Row<'_>) -> Vec<String> {
     row.held
         .reference
         .iter()
@@ -114,7 +115,7 @@ fn references(row: &Row<'_>) -> Vec<String> {
         .collect()
 }
 
-fn mentions(row: &Row<'_>, reference: &str) -> bool {
+pub(super) fn mentions(row: &Row<'_>, reference: &str) -> bool {
     references(row).iter().any(|r| r == reference)
         || row.texts().any(|printed| {
             printed
@@ -242,7 +243,8 @@ pub(super) fn find(rows: &[Row<'_>], own: &[Own], refused: &HashSet<i64>) -> Fou
     let credits: Vec<usize> = (0..rows.len())
         .filter(|&i| {
             let row = &rows[i];
-            !row.held.out && open(row) && (savings(row) || row.receipt())
+            let ours = savings(row) && row.what != What::Reversal;
+            !row.held.out && open(row) && (ours || row.receipt())
         })
         .collect();
     let mut by_amount: HashMap<i64, Vec<usize>> = HashMap::new();
@@ -266,16 +268,7 @@ pub(super) fn find(rows: &[Row<'_>], own: &[Own], refused: &HashSet<i64>) -> Fou
     let by_number = sides.pairs(0, |d, c| account(c).is_some_and(|a| names(&rows[d], a)));
     link(&mut found, &by_number);
 
-    let bills: Vec<usize> = debits
-        .iter()
-        .copied()
-        .filter(|&i| {
-            rows[i].texts().any(text::pays_card_bill)
-                || own
-                    .iter()
-                    .any(|a| a.kind == MoneyAccountKind::Card && names(&rows[i], a))
-        })
-        .collect();
+    let bills: Vec<usize> = debits.iter().copied().filter(|&i| rows[i].bill()).collect();
     let payable: Vec<usize> = bills.iter().copied().filter(|&i| open(&rows[i])).collect();
     settle_bills(&sides, &mut found, &payable);
     link(&mut found, &sides.pairs(1, |_, _| true));

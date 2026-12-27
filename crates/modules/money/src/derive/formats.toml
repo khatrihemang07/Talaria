@@ -14,6 +14,9 @@ strip = [
   '[-/ ]+$',
 ]
 
+# A move to or from a numbered account, read before the wrappers come off.
+account = '^(?:(?:wdl|dep) tfr |(?:to|by) transfer[ -]+)?(?:direct dr )?[x*]*(?P<number>\d{4,}) +of +mr?s?\b'
+
 format = [
   # Cards.
   { on = "card", what = "receipt", re = '^(?:bbps|payment received|payment - thank|thank you|neft payment|autopay|upi payment|netbanking transfer|infinity payment|cc payment|mb payment)' },
@@ -30,7 +33,10 @@ format = [
   { on = "card", what = "card", shop = true, re = '^(?P<name>.+?)(?: \(pay in emis\))?$' },
 
   # UPI. State Bank cuts the name and the UPI ID.
-  { what = "upi", refund = true, re = '^upi/(?:rev|rvsl|ref)/' },
+  { what = "reversal", re = '^upi/(?:\d+/reversal|(?:rev|rvsl)\b)' },
+  { what = "upi", refund = true, re = '^upi/ref/' },
+  # ICICI, naming nobody but the UPI handle.
+  { what = "upi", re = '^upi/(?P<handle>[^/]*)/upi/[^/]*/\d{6,}/' },
   { what = "upi", cut = true, re = '^upi/(?:dr|cr)/\d{12}/(?P<name>[^/]*)/[^/]*/(?P<upi>[^/ ]*)/(?P<note>[^/]*)' },
   { what = "upi", re = '^upi lite\b|upi lite upl/' },
   # ICICI savings: a full name leads, or a shorter one sits after "UPI/".
@@ -73,6 +79,7 @@ format = [
   { what = "card", shop = true, re = '^(?:net banking )?(?:vin|vps|ips|pcd)/(?P<name>[^/]*?) ?/' },
   { what = "card", shop = true, refund = true, re = '^(?:credit )?visa ref (?P<name>.+?) in \d\d \d\d \d\d$' },
   { what = "other", refund = true, re = 'cms/ ?\w+ refund/|\breversal\b|\brefund\b' },
+  { what = "card", shop = true, re = '^pos atm purch +[a-z]*\d{4,} *(?P<name>.+?)(?: +[a-z]+)?$' },
   { what = "card", shop = true, cut = true, re = 'othpos\d{12}(?P<name>.+?) pos atm' },
   { what = "card", shop = true, cut = true, re = '^\d{12}(?P<name>.+?) pos atm purch' },
   { what = "card", shop = true, re = '^pos[ /-]+(?:\d{6,}[ /-]+)(?P<name>[^/]+)' },

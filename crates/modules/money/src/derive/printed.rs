@@ -28,6 +28,9 @@ pub(super) enum What {
     Yono,
     TaxRefund,
     Emi,
+    /// A move to or from a numbered account.
+    Account,
+    Reversal,
     /// A card statement receiving a bill payment.
     Receipt,
 }
@@ -57,6 +60,8 @@ impl What {
             Self::TaxRefund => "Tax refund",
             Self::Emi => "Card EMI",
             Self::Receipt => "Card bill",
+            Self::Account => "Account ending",
+            Self::Reversal => "UPI reversal",
         }
     }
 }
@@ -79,6 +84,7 @@ struct Shape {
 #[serde(default)]
 struct Raw {
     strip: Vec<String>,
+    account: String,
     format: Vec<Shape>,
 }
 
@@ -90,6 +96,7 @@ struct Shapes {
 
 struct Formats {
     strip: Vec<Regex>,
+    account: Option<Regex>,
     bank: Shapes,
     card: Shapes,
 }
@@ -124,6 +131,7 @@ fn formats() -> &'static Formats {
     static FORMATS: OnceLock<Formats> = OnceLock::new();
     FORMATS.get_or_init(|| Formats {
         strip: raw().strip.iter().filter_map(|p| one(p)).collect(),
+        account: one(&raw().account),
         bank: shapes("bank"),
         card: shapes("card"),
     })
@@ -131,11 +139,14 @@ fn formats() -> &'static Formats {
 
 /// What one printed row says. Names and notes are as printed.
 #[derive(Debug, Default)]
+#[allow(clippy::struct_excessive_bools)] // What a shape flags.
 pub(super) struct Parsed {
     pub what: What,
     /// The names it gives, each with whether the bank may have cut it.
     pub names: Vec<(String, bool)>,
     pub upi: Option<String>,
+    /// The UPI handle is all that names the other side.
+    pub handle: bool,
     pub note: Option<String>,
     /// A cheque's number.
     pub number: Option<String>,
@@ -152,6 +163,14 @@ const LONGEST: usize = 400;
 pub(super) fn parse(text: &str, card: bool) -> Parsed {
     let formats = formats();
     let mut text: String = text.trim().chars().take(LONGEST).collect();
+    let account = formats.account.as_ref().filter(|_| !card);
+    if let Some(found) = account.and_then(|re| re.captures(&text)) {
+        return Parsed {
+            what: What::Account,
+            number: Some(found["number"].to_owned()),
+            ..Parsed::default()
+        };
+    }
     for strip in &formats.strip {
         if let Some(range) = strip.find(&text).map(|found| found.range()) {
             text.replace_range(range, "");
@@ -191,7 +210,9 @@ pub(super) fn parse(text: &str, card: bool) -> Parsed {
     Parsed {
         what: shape.what,
         names,
+        handle: group("handle").is_some(),
         upi: group("upi")
+            .or_else(|| group("handle"))
             .filter(|id| !id.to_lowercase().contains("xxx"))
             .map(|id| id.to_lowercase()),
         note: group("note"),

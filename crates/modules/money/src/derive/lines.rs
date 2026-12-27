@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use super::payees::{Group, Grouped};
 use super::printed::What;
 use super::rows::Row;
-use super::transfers::Found;
+use super::transfers::{Found, mentions, references};
 use super::{Choices, Derived, Line, MoneyAccountKind, MoneyKind, Payee, Way};
 
 const UNSORTED: &str = "unsorted";
@@ -106,6 +106,21 @@ fn payees(
         .collect()
 }
 
+/// The earlier payment a reversal undoes, found by the reference both carry.
+fn undone(rows: &[Row<'_>], ways: &[Way], back: usize) -> Option<usize> {
+    let row = &rows[back];
+    let printed = row.texts().flat_map(|text| {
+        let words = text.split(|c: char| !c.is_ascii_digit());
+        words.filter(|word| word.len() >= 12).map(str::to_owned)
+    });
+    let ours: Vec<String> = references(row).into_iter().chain(printed).collect();
+    (0..rows.len()).find(|&i| {
+        ways[i] == Way::Out
+            && rows[i].held.date <= row.held.date
+            && ours.iter().any(|reference| mentions(&rows[i], reference))
+    })
+}
+
 pub(super) fn lines(
     rows: &[Row<'_>],
     grouped: &Grouped,
@@ -138,12 +153,15 @@ pub(super) fn lines(
     };
     // For each payee, what its payments so far were set apart as; none once they differ.
     let mut apart: HashMap<&str, Option<&str>> = HashMap::new();
-    for (i, (row, key)) in rows.iter().zip(&grouped.keys).enumerate() {
+    for (i, (row, own_key)) in rows.iter().zip(&grouped.keys).enumerate() {
+        let reversal = ways[i] == Way::In && row.what == What::Reversal;
+        let paid = reversal.then(|| undone(rows, &ways, i)).flatten();
+        let key = paid.map_or(own_key, |at| &grouped.keys[at]);
         let id = row.held.id;
         let Some(group) = grouped.groups.get(key) else {
             continue;
         };
-        let mut way = ways[i];
+        let mut way = if paid.is_some() { Way::Refund } else { ways[i] };
         // What the user said is no transfer comes in to savings as it is.
         let kept = !choices.not_transfers.contains(&id) || row.card();
         let before = first_paid

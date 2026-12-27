@@ -9,6 +9,7 @@ use std::ops::Bound;
 
 use sha2::{Digest, Sha256};
 
+use super::printed::What;
 use super::rows::{Name, Row};
 use super::{MoneyKind, text};
 
@@ -129,7 +130,7 @@ fn anchor(rows: &[Row<'_>], atoms: &mut Atoms) -> (Vec<usize>, Vec<Vec<usize>>) 
     for (row, id) in rows.iter().zip(&ids) {
         if let (None, Some(id)) = (row.brand, id) {
             for full in [false, true] {
-                let names = row.names.iter().filter(|name| name.full == full);
+                let names = row.names.iter().filter(|n| n.full == full && !n.guess);
                 let best = names.max_by_key(|name| (!name.cut, name.rank()));
                 under
                     .entry((id, full))
@@ -157,7 +158,7 @@ fn anchor(rows: &[Row<'_>], atoms: &mut Atoms) -> (Vec<usize>, Vec<Vec<usize>>) 
         let agreed = upi.filter(|_| id.is_some_and(|id| !disputed.contains(id)));
         let anchor = if let Some(brand) = row.brand {
             atoms.add(brand.key.clone(), Rank::Brand)
-        } else if let Some(best) = row.best() {
+        } else if let Some(best) = row.best().filter(|best| !best.guess) {
             let anchor = atoms.name(best);
             if best.cut {
                 agreed.unwrap_or(anchor)
@@ -190,7 +191,7 @@ fn mend_cuts(rows: &[Row<'_>], atoms: &mut Atoms, anchors: &[usize]) {
     let mut settled = HashSet::new();
     for (row, &anchor) in rows.iter().zip(anchors) {
         if row.brand.is_none() {
-            for name in row.names.iter().filter(|name| !name.cut) {
+            for name in row.names.iter().filter(|n| !n.cut && !n.guess) {
                 whole.insert(&name.norm, anchor);
                 settled.insert(atoms.root(anchor));
             }
@@ -328,7 +329,7 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
     if let Some(brand) = brand {
         return Group {
             read: brand.name.clone(),
-            kind: if brand.lender() {
+            kind: if brand.bank() {
                 MoneyKind::Bank
             } else {
                 MoneyKind::Shop
@@ -343,22 +344,29 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
     let first = of.first().map(|&i| &rows[i]);
     let raw: Vec<&str> = names.iter().map(|name| name.raw.as_str()).collect();
     let nameless = names.is_empty() && ids.is_empty();
+    let mut ranked = names.clone();
+    ranked.sort_by_key(|name| std::cmp::Reverse(name.rank()));
+    let sells = ranked.iter().find_map(|name| text::category_of(&name.raw));
     let kind = if nameless {
         MoneyKind::Bank
-    } else if of.iter().any(|&i| rows[i].shop) || text::is_business(&raw, &ids) {
+    } else if sells.is_some() || of.iter().any(|&i| rows[i].shop) || text::is_business(&raw, &ids) {
         MoneyKind::Shop
     } else {
         MoneyKind::Person
     };
-    let charged = |i: &usize| {
-        matches!(
-            rows[*i].what,
-            super::printed::What::Charge | super::printed::What::Interest
-        ) && rows[*i].held.out
-    };
+    let charged =
+        |i: &usize| matches!(rows[*i].what, What::Charge | What::Interest) && rows[*i].held.out;
     Group {
         read: best.or_else(|| first.map(Row::label)).unwrap_or_default(),
         kind,
-        known: (nameless && of.iter().any(charged)).then_some("other"),
+        known: if nameless
+            && of
+                .iter()
+                .any(|&i| charged(&i) || rows[i].what == What::Reversal)
+        {
+            Some("other")
+        } else {
+            sells
+        },
     }
 }

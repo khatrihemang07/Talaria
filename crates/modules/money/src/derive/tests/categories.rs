@@ -109,3 +109,150 @@ fn a_company_paid_before_sends_money_back() {
     ]);
     assert_eq!(way(&derived, 2), Way::Refund);
 }
+
+fn placed_as(derived: &Derived, id: i64) -> (&str, &str, bool) {
+    let payee = &derived.payees[key(derived, id)];
+    (&payee.name, &payee.category, payee.placed)
+}
+
+#[test]
+fn every_wording_of_a_card_bill_is_one_payee() {
+    let derived = run(&[
+        paid(1, "2026-03-01", 100, &upi("CRED", "", "a")),
+        paid(2, "2026-03-02", 200, &upi("", "cred.club@okx", "a")),
+        paid(
+            3,
+            "2026-03-03",
+            300,
+            &upi("QUILL ST", "quill@okx", "payment on CRED"),
+        ),
+        paid(
+            4,
+            "2026-03-04",
+            400,
+            "BIL/000000000000/Harbour BANK CREDIT CA/000000",
+        ),
+        paid(5, "2026-03-05", 500, "SBICARD FOR BILLDESK 000000"),
+        paid(
+            6,
+            "2026-03-06",
+            600,
+            "TO TRANSFER-INB SBI CREDIT CARD PAYMENT",
+        ),
+    ]);
+    for id in 1..=6 {
+        assert_eq!(
+            placed_as(&derived, id),
+            ("Card bill", "other", true),
+            "{id}"
+        );
+        assert_eq!(key(&derived, id), key(&derived, 1), "{id}");
+    }
+}
+
+#[test]
+fn a_note_about_a_card_does_not_make_a_person_a_card_bill() {
+    let derived = run(&[paid(
+        1,
+        "2026-03-01",
+        100,
+        &upi("ASHA KUM", "asha@okx", "credit card"),
+    )]);
+    assert_eq!(name(&derived, 1), "Asha Kum");
+}
+
+#[test]
+fn upi_lite_top_ups_and_card_instalments() {
+    let derived = run(&[
+        paid(1, "2026-03-01", 500, &upi("UPILITE", "", "a")),
+        paid(
+            2,
+            "2026-03-02",
+            500,
+            "UPL/000000000000/Add money/Harbour/AXL0000",
+        ),
+        paid(
+            3,
+            "2026-03-03",
+            500,
+            &upi("ASHA KUM", "asha@okx", "UPI LITE"),
+        ),
+        on(
+            CARD,
+            paid(4, "2026-03-04", 900, "FP EMI 02/06(EXCL TAX 12.34)"),
+        ),
+    ]);
+    for id in 1..=3 {
+        assert_eq!(placed_as(&derived, id), ("UPI Lite", "other", true), "{id}");
+    }
+    assert_eq!(placed_as(&derived, 4), ("Card EMI", "loans", true));
+}
+
+#[test]
+fn plain_words_place_a_shop_and_never_a_person() {
+    for (text, expected) in [
+        ("Lumen Fuels", "travel"),
+        ("Lumen Travels", "travel"),
+        ("Orla Dhaba", "eating_out"),
+        ("Orla Sweets", "eating_out"),
+        ("Quill Kirana", "groceries"),
+        ("Quill Super Bazar", "groceries"),
+        ("Zed Pharmacy", "other"),
+        ("Zed Broadband", "home"),
+        ("Pippa College", "other"),
+        ("Zed Superspeciality Hospital", "other"),
+    ] {
+        let derived = run(&[paid(1, "2026-03-01", 100, &upi(text, "q@okx", "a"))]);
+        let payee = &derived.payees[key(&derived, 1)];
+        assert_eq!(
+            (payee.category.as_str(), payee.placed),
+            (expected, true),
+            "{text}"
+        );
+        assert_eq!(payee.kind, MoneyKind::Shop, "{text}");
+    }
+    // Only whole words.
+    let derived = run(&[paid(
+        1,
+        "2026-03-01",
+        100,
+        &upi("Asha Gascoyne", "a@okx", "a"),
+    )]);
+    assert_eq!(category(&derived, 1), "friends");
+}
+
+#[test]
+fn more_brands() {
+    for (text, expected) in [
+        ("AbhiBus", "travel"),
+        ("ASSPL", "shopping"),
+        ("Amazon Seller Services", "shopping"),
+        ("State Bank Collect", "other"),
+        ("KSRTC", "travel"),
+        ("MSRTC", "travel"),
+    ] {
+        let derived = run(&[paid(1, "2026-03-01", 100, &upi(text, "", "a"))]);
+        assert_eq!(category(&derived, 1), expected, "{text}");
+    }
+}
+
+#[test]
+fn a_reversal_goes_back_to_who_was_paid() {
+    let mut sent = paid(1, "2026-03-01", 500, &upi("SWIGGY", "swiggy@okx", "a"));
+    let mut back = got(2, "2026-03-02", 500, "UPI/REV/000011112222");
+    sent.reference = Some("000011112222".into());
+    back.reference = Some("000011112222".into());
+    let derived = run(&[
+        sent,
+        back,
+        got(3, "2026-03-03", 70, "UPI/000033334444/REVERSAL"),
+    ]);
+    assert_eq!(key(&derived, 2), key(&derived, 1));
+    assert_eq!(
+        (way(&derived, 2), category(&derived, 2)),
+        (Way::Refund, "eating_out")
+    );
+    assert_eq!(way(&derived, 3), Way::In);
+    let lone = &derived.payees[key(&derived, 3)];
+    assert_eq!((lone.name.as_str(), lone.placed), ("UPI reversal", true));
+}

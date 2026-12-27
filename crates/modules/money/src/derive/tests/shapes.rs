@@ -235,3 +235,76 @@ fn nothing_given_out_holds_a_upi_id_a_phone_or_a_long_number() {
     let opaque = |key: &str| key.len() == 17 && key.starts_with('p');
     assert!(derived.payees.keys().all(|key| opaque(key)));
 }
+
+#[test]
+fn a_request_in_phonepe_names_the_owner_not_the_payee() {
+    let mut held = paid(1, "2026-03-04", 500, &upi("QUILL ST", "quill@okx", "a"));
+    held.full_name = Some("Requested by Asha Kumari".into());
+    assert_eq!(name(&run(&[held]), 1), "Quill St");
+}
+
+#[test]
+fn a_move_to_a_numbered_account() {
+    let derived = run(&[
+        paid(
+            1,
+            "2026-03-04",
+            500,
+            "DIRECT DR 00000001234 OF Mr. ASHA KUMARI AT 00000 MAIN",
+        ),
+        paid(
+            2,
+            "2026-03-05",
+            600,
+            "WDL TFR 00000006677 OF Mr. ASHA KUMARI AT 00000 MAIN",
+        ),
+        got(
+            3,
+            "2026-03-06",
+            700,
+            "DEP TFR 00000001234 OF Mr. ASHA KUMARI AT 00000 MAIN",
+        ),
+        paid(
+            4,
+            "2026-03-09",
+            800,
+            "WDL TFR 00000007305 OF Mr. ASHA KUMARI AT 00000 MAIN",
+        ),
+        on(SECOND, got(5, "2026-03-09", 800, "NEFT UTR 00")),
+    ]);
+    assert_eq!(name(&derived, 1), "Account ending 1234");
+    assert_eq!(name(&derived, 3), "Account ending 1234");
+    assert_eq!(
+        (name(&derived, 2), category(&derived, 2)),
+        ("Lantern Finance", "loans")
+    );
+    assert_eq!(
+        (way(&derived, 4), way(&derived, 5)),
+        (Way::Transfer, Way::Transfer)
+    );
+}
+
+#[test]
+fn a_upi_handle_with_no_name_names_the_person_by_its_letters() {
+    let row = |handle: &str| format!("UPI/{handle}/UPI/Cedar Bank/000000000000/AXL0000");
+    assert_eq!(named(&row("tarun.velk42@okx")), "Tarunvelk");
+    assert_eq!(named(&row("9000000000@okx")), "UPI payment");
+    assert_eq!(named(&row("ab12@okx")), "UPI payment");
+    // A printed name under the same handle wins, and they are one payee.
+    let derived = run(&[
+        paid(1, "2026-03-04", 500, &row("tvelk@okx")),
+        paid(2, "2026-03-05", 500, &upi("TARUN VE", "tvelk@okx", "a")),
+    ]);
+    assert_eq!(key(&derived, 1), key(&derived, 2));
+    assert_eq!(name(&derived, 1), "Tarun Ve");
+}
+
+#[test]
+fn a_point_of_sale_row_gives_the_merchant_without_the_city() {
+    for text in [
+        "POS ATM PURCH OTHPOS000000000000CORNER BOOKS SPRINGFIELD",
+        "POS ATM PURCH 000000 CORNER BOOKS SPRINGFIELD",
+    ] {
+        assert_eq!(named(text), "Corner Books", "{text}");
+    }
+}

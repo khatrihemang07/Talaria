@@ -3,6 +3,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
+pub(super) const CARD_BILL: &str = "Card bill";
+pub(super) const UPI_LITE: &str = "UPI Lite";
+pub(super) const CARD_EMI: &str = "Card EMI";
+
+/// The entry of this name.
+pub(super) fn named(name: &str) -> Option<&'static Brand> {
+    brands().iter().find(|brand| brand.name == name)
+}
+
 #[derive(Debug)]
 pub(super) struct Brand {
     pub name: String,
@@ -15,6 +24,11 @@ pub(super) struct Brand {
 impl Brand {
     pub(super) fn lender(&self) -> bool {
         self.category == "loans"
+    }
+
+    /// A bank, a lender or a move of the user's own money: money from it is no refund.
+    pub(super) fn bank(&self) -> bool {
+        self.lender() || [CARD_BILL, UPI_LITE].contains(&self.name.as_str())
     }
 }
 
