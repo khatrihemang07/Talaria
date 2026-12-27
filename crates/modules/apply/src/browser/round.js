@@ -432,6 +432,16 @@ async function glance(path) {
   fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
 }
 
+// On a page just got to, away from the site the job's link names, what it folds away is opened.
+// `from` is the address left behind: under the same one, the session may be at work here.
+async function unfoldAway(from) {
+  if (!CFG.unfold) return;
+  await settle();
+  const url = await page.url();
+  if (url === from || new URL(url).host.replace(/^www\./, "") === CFG.unfold) return;
+  await unsent(unfold).catch(unlessGone);
+}
+
 // The page as it is now, also when it closes while it is being read.
 async function result() {
   try {
@@ -529,6 +539,7 @@ async function round() {
   }
   // A sign-in window that is still blank is left to the site: only the job's own page is sent to it.
   if (CFG.restart || (CFG.link && !opener && /^(about:blank|chrome:\/\/new)/.test(await page.url()))) await open();
+  if (CFG.restart) await unfoldAway(null);
   if (refused) return { ...(await result()), refused: `Nothing was done: ${closed ? "the page it was meant for has closed" : "a new tab has opened since"}.` };
 
   if (CFG.cmd === "do") {
@@ -557,9 +568,11 @@ async function round() {
     const found = await state(CFG.ref);
     if (found?.disabled) return { ...(await result()), refused: "That button is disabled. The page wants something first." };
     const before = words(await full());
+    const from = await page.url();
     await press(CFG.ref);
     await settle();
     if (words(await full()) === before) notes.push("The page did not change. Read it for a message about what is missing.");
+    await unfoldAway(from);
   }
   if (CFG.cmd === "type_login") {
     // Every box is checked before anything is typed.
