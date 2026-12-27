@@ -142,8 +142,11 @@ describe('Transactions', () => {
     return app;
   }
   const pane = () => region('Selected payment');
-  const search = async (app: App, words: string) =>
-    app.user.type(screen.getByRole('searchbox', { name: 'Search all transactions' }), words);
+  // Pasted, so that the list is asked for once and not at every letter.
+  const search = async (app: App, words: string) => {
+    await app.user.click(screen.getByRole('searchbox', { name: 'Search all transactions' }));
+    await app.user.paste(words);
+  };
   const row = (name: RegExp) => within(region('Transactions')).getAllByRole('button', { name })[0]!;
 
   it('shows a month by day, with the chosen payment beside it', async () => {
@@ -1230,5 +1233,89 @@ describe('the two greys', () => {
     const dot = (name: string) =>
       within(region('Spent in November')).getByRole('button', { name }).getAttribute('style');
     expect(dot('Not sorted')).toContain('var(--cat-unsorted)');
+  });
+});
+
+describe('going through what waits while the engine settles it', () => {
+  const box = () => screen.getByRole('dialog');
+  const count = () => Number(text(box()).match(/\d+ of (\d+)/)?.[1] ?? 1);
+  const accept = () => within(box()).getByRole('button', { name: 'Accept account' });
+  const only = (more: FakeOptions['money']) => ({
+    stops: ['account' as const, 'figures' as const],
+    ...more,
+  });
+  async function through(money: FakeOptions['money'], start: RegExp | string = 'Go through them') {
+    const app = await open({ money });
+    await app.user.click(screen.getByRole('button', { name: start }));
+    await waitFor(() => expect(accept()).toBeTruthy());
+    return app;
+  }
+  const gone = () => expect(text(document.body)).not.toContain('That is no longer there.');
+
+  it('passes over the statements settled with the one accepted', async () => {
+    // Twelve wait: accounts and figures, the accounts all for one.
+    const app = await through(only({ held: 12 }));
+    const all = count();
+    await app.user.click(accept());
+    await waitFor(() =>
+      expect(within(box()).getByRole('button', { name: 'Count it anyway' })).toBeTruthy(),
+    );
+    await waitFor(() => expect(count()).toBeLessThan(all - 1));
+    gone();
+  });
+
+  it('moves off one that turns out settled after the step', async () => {
+    const app = await through({ stops: ['account'], held: 3, slow: true });
+    app.engine.money.waits('s950', 'figures');
+    await app.user.click(accept());
+    // The next is another for the same account, settled only now.
+    await waitFor(() => expect(accept()).toBeTruthy());
+    await settle();
+    app.engine.money.settle();
+    await waitFor(
+      () => expect(within(box()).getByRole('button', { name: 'Count it anyway' })).toBeTruthy(),
+      { timeout: 3000 },
+    );
+    gone();
+  });
+
+  it('keeps on with what has begun to wait since, and says when all are in', async () => {
+    const app = await through({ stops: ['account'] }, /^Look/);
+    app.engine.money.waits('s950', 'figures');
+    await waitFor(() => expect(count()).toBe(2));
+    await app.user.click(accept());
+    await waitFor(() =>
+      expect(within(box()).getByRole('button', { name: 'Count it anyway' })).toBeTruthy(),
+    );
+    app.engine.money.waits('s951', 'figures');
+    await waitFor(() => expect(count()).toBe(2));
+    for (let n = 0; n < 2; n++) {
+      await settle();
+      await app.user.click(within(box()).getByRole('button', { name: 'Count it anyway' }));
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(text(document.body)).toContain('All statements are in.'));
+    gone();
+  });
+
+  it('does the same from Home, with other modules’ items among them', async () => {
+    const app = await renderApp({ modules: ['mail', 'money'], money: only({ held: 8 }) });
+    await app.user.click(waitingList().getAllByRole('button', { name: /^Look/ })[0]!);
+    await waitFor(() => expect(accept()).toBeTruthy());
+    const all = count();
+    await app.user.click(accept());
+    await waitFor(() => expect(count()).toBeLessThan(all - 1));
+    gone();
+  });
+
+  it('says that the account is being added', async () => {
+    const app = await through({ stops: ['account'] }, /^Look/);
+    const release = app.engine.hold('module_act');
+    await app.user.click(accept());
+    await waitFor(() =>
+      expect(within(box()).getByRole('button', { name: 'Adding…' })).toBeTruthy(),
+    );
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

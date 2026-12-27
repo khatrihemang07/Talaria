@@ -36,6 +36,8 @@ export type FakeMoneyOptions = {
   stops?: ('password' | 'account' | 'figures')[];
   /** This many statements held back, the kinds taking turns. */
   held?: number;
+  /** What a change sets off stays undone until `settle` is called. */
+  slow?: boolean;
   /** A file being read, and how many after it. */
   reading?: { now: string; waiting: number };
   failed?: { id: string; file: string; reason: string }[];
@@ -857,6 +859,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   type Done = { message: string; token: string; undo?: boolean };
   let listen: (written: Written) => void = () => {};
+  let changed = () => {};
+  /** What the engine does of itself a moment after a change. */
+  const later: (() => void)[] = [];
+  const settle = () => {
+    if (!later.length) return;
+    for (const run of later.splice(0)) run();
+    changed();
+  };
+  const soon = (run: () => void) => {
+    later.push(run);
+    if (!options.slow) setTimeout(settle, 30);
+  };
   let amend: (token: string, title: string) => void = () => {};
   /** What can be taken back, the newest last. */
   const undos: { token: string; before: State; detail: string }[] = [];
@@ -950,6 +964,22 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   }
 
   return {
+    settle,
+    /** Told when something has changed by itself. */
+    onChange(run: () => void) {
+      changed = run;
+    },
+    /** Another statement is held back from now on. */
+    waits(id: string, kind: 'password' | 'account' | 'figures') {
+      const like = seed({}).stops.find((s) => s.row.kind === kind)!;
+      const row = { ...like.row, id, detail: `${id}.pdf` };
+      state.stops.push({
+        ...like,
+        row,
+        accounts: like.accounts.map((a) => ({ ...a, id: 'n9', name: id })),
+      });
+      changed();
+    },
     /** Told of every line written in Activity. */
     onRecord(run: (written: Written) => void) {
       listen = run;
@@ -1098,6 +1128,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               names.push(a.name);
             }
             state.stops = state.stops.filter((s) => s !== stop);
+            // Others that waited for the same account are counted a moment later.
+            const same = (s: MoneyStop) => s.accounts.some((a) => a.id === stop.accounts[0]!.id);
+            soon(() => {
+              state.stops = state.stops.filter((s) => !same(s));
+            });
             return {
               message: `${SAID.accountAdded}.`,
               title: SAID.accountAdded,
