@@ -1,0 +1,878 @@
+//! Everything that changes something.
+
+use std::fs;
+use std::sync::Arc;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::Value;
+use talaria_core::api::read;
+use talaria_core::{AppError, Change, ItemRef};
+
+use crate::check;
+use crate::edit;
+use crate::make::{self, about};
+use crate::model::{
+    About, Dismissed, Entry, Highlight, Page, Preferred, Role, Skill, Strike, Telling,
+};
+use crate::repo;
+use crate::run::{Run, entry_name};
+use crate::sheet;
+use crate::store::{Db, private};
+use crate::tell;
+use crate::types::{
+    ResumeAbout, ResumeEntryInput, ResumeEstimateInput, ResumeHighlightInput, ResumeIdInput,
+    ResumeIdsInput, ResumeKindInput, ResumeLineIdInput, ResumeLineInput, ResumeMark,
+    ResumePageState, ResumeSayInput, ResumeSkillInput, ResumeStrikeInput, ResumeSwapInput,
+    ResumeTailorInput, ResumeTellInput, ResumeTellingState,
+};
+use crate::undo::{Changes, revert};
+use crate::views;
+
+const TOLD: usize = 20_000;
+const FILE: usize = 10 * 1024 * 1024;
+
+fn change(
+    message: impl Into<String>,
+    title: &str,
+    detail: impl Into<String>,
+    item: Option<&str>,
+    undo: Option<String>,
+) -> Change {
+    Change {
+        message: message.into(),
+        undo,
+        title: title.into(),
+        detail: detail.into(),
+        item: item.map(|id| ItemRef::new("resume", id)),
+    }
+}
+
+/// Does `work` in one piece, keeping what undoes it.
+fn changing<T>(
+    run: &Run,
+    work: impl FnOnce(&mut Changes<'_>) -> Result<T, AppError>,
+) -> Result<(T, String), AppError> {
+    let done = run.db(|db| {
+        db.atomic(|| {
+            let mut changes = Changes::new(db);
+            let value = work(&mut changes)?;
+            Ok((value, changes.token()?))
+        })
+    })?;
+    run.changed();
+    Ok(done)
+}
+
+fn trimmed(text: &str, most: usize) -> String {
+    text.trim().chars().take(most).collect()
+}
+
+fn required(text: &str, most: usize, say: &str) -> Result<String, AppError> {
+    let text = trimmed(text, most);
+    if text.is_empty() {
+        Err(AppError::validation(say))
+    } else {
+        Ok(text)
+    }
+}
+
+fn month(value: Option<String>) -> Result<Option<String>, AppError> {
+    let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let shaped = value.len() == 7
+        && value.get(..4).is_some_and(|y| y.parse::<u16>().is_ok())
+        && value.get(4..5) == Some("-")
+        && matches!(value.get(5..).map(str::parse::<u8>), Some(Ok(1..=12)));
+    if shaped {
+        Ok(Some(value))
+    } else {
+        Err(AppError::validation("Give a month such as 2025-08."))
+    }
+}
+
+/// Checks a repository's folder as typed, unless the work is invented.
+fn folder(run: &Run, typed: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(typed) = typed.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if !run.setup.invented {
+        repo::folder(typed, &run.setup.home, run.ctx.data_dir())?;
+    }
+    Ok(Some(typed.to_string()))
+}
+
+/// A telling with its file kept, ready to be worked on; `failed` when AI cannot be asked now.
+fn told(run: &Run, mut telling: Telling, file: Option<Vec<u8>>) -> Result<Telling, AppError> {
+    if let Some(why) = tell::blocked(run) {
+        telling.state = ResumeTellingState::Failed;
+        telling.answer = why;
+    }
+    if let (Some(data), Some(path)) = (file, tell::given(run, &telling)) {
+        let failed = |e| AppError::io("That file could not be kept.", e);
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(failed)?;
+        }
+        fs::write(&path, data).map_err(failed)?;
+        private(&path);
+    }
+    run.db(|db| db.put(&telling))?;
+    run.changed();
+    Ok(telling)
+}
+
+fn blank_telling(run: &Run, text: String) -> Result<Telling, AppError> {
+    Ok(Telling {
+        id: run.db(|db| db.new_id('t'))?,
+        at: run.now(),
+        text,
+        entry: None,
+        highlight: None,
+        gap: None,
+        repo: None,
+        file: None,
+        state: ResumeTellingState::Working,
+        answer: String::new(),
+        entries: Vec::new(),
+        attempt: 1,
+        changes: Vec::new(),
+    })
+}
+
+/// Starts the work of a stored telling, and says how its action reads.
+fn working(run: &Arc<Run>, telling: &Telling) -> Result<Change, AppError> {
+    let detail = if telling.repo.is_some() {
+        "a repository".to_string()
+    } else {
+        match &telling.entry {
+            Some(entry) => run.db(|db| Ok(entry_name(db, entry)))?,
+            None => String::new(),
+        }
+    };
+    let message = if telling.state == ResumeTellingState::Failed {
+        telling.answer.clone()
+    } else {
+        tell::start(run, telling.id.clone(), telling.attempt)?;
+        "Told. Talaria is taking it in.".into()
+    };
+    Ok(change(
+        message,
+        "Told about your work",
+        detail,
+        telling.entry.as_deref(),
+        Some(format!("t:{}:{}", telling.id, telling.attempt)),
+    ))
+}
+
+fn tell(run: &Arc<Run>, input: ResumeTellInput) -> Result<Change, AppError> {
+    let text = input.text.trim().to_string();
+    if text.chars().count() > TOLD {
+        return Err(AppError::validation("Tell it in smaller parts."));
+    }
+    let repo = folder(run, input.repo.as_deref())?;
+    let file = match input.file {
+        None => None,
+        Some(file) => {
+            let name = trimmed(file.name.rsplit('/').next().unwrap_or_default(), 100);
+            let ending = name.rsplit('.').next().unwrap_or_default().to_lowercase();
+            if !["pdf", "txt", "md"].contains(&ending.as_str()) {
+                return Err(AppError::validation("Choose a PDF, text or Markdown file."));
+            }
+            let data = STANDARD
+                .decode(file.data)
+                .map_err(|_| AppError::validation("That file did not arrive whole."))?;
+            if data.len() > FILE {
+                return Err(AppError::validation("A file can be 10 MB at most."));
+            }
+            Some((name, data))
+        }
+    };
+    if text.is_empty() && repo.is_none() && file.is_none() {
+        return Err(AppError::validation("Say something about your work first."));
+    }
+    run.db(|db| {
+        if let Some(id) = &input.entry {
+            db.get::<Entry>(id)?;
+        }
+        if let Some(id) = &input.highlight {
+            db.get::<Highlight>(id)?;
+        }
+        Ok(())
+    })?;
+    let mut telling = blank_telling(run, text)?;
+    telling.entry = match (input.entry, &input.highlight) {
+        (None, Some(id)) => Some(run.db(|db| db.get::<Highlight>(id))?.entry),
+        (entry, _) => entry,
+    };
+    telling.highlight = input.highlight;
+    telling.gap = input.gap;
+    telling.repo.clone_from(&repo);
+    telling.file = file.as_ref().map(|f| f.0.clone());
+    if let (Some(repo), Some(id)) = (repo, &telling.entry) {
+        run.db(|db| {
+            let mut entry = db.get::<Entry>(id)?;
+            entry.repo = Some(repo);
+            db.put(&entry)
+        })?;
+    }
+    let telling = told(run, telling, file.map(|f| f.1))?;
+    working(run, &telling)
+}
+
+fn take_back_telling(run: &Run, id: &str, attempt: Option<u32>) -> Result<Change, AppError> {
+    let left = run.db(|db| {
+        db.atomic(|| {
+            let mut telling = db.get::<Telling>(id)?;
+            if telling.state == ResumeTellingState::Undone
+                || attempt.is_some_and(|a| a != telling.attempt)
+            {
+                return Err(AppError::not_found("That was taken back already."));
+            }
+            let left = revert(db, &telling.changes)?;
+            telling.changes.clear();
+            telling.state = ResumeTellingState::Undone;
+            telling.answer = if left.is_empty() {
+                "Taken back.".into()
+            } else {
+                format!(
+                    "Taken back, except what you changed since: {}.",
+                    left.join(", ")
+                )
+            };
+            db.put(&telling)?;
+            Ok(telling.answer)
+        })
+    })?;
+    run.cancel(id);
+    run.changed();
+    Ok(change(left, "Telling taken back", "", None, None))
+}
+
+fn tell_again(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
+    let mut telling = run.db(|db| db.get::<Telling>(id))?;
+    if !matches!(
+        telling.state,
+        ResumeTellingState::Failed | ResumeTellingState::Undone
+    ) {
+        return Err(AppError::validation("That has been taken in already."));
+    }
+    run.ctx.ai().ready()?;
+    telling.state = ResumeTellingState::Working;
+    telling.answer.clear();
+    telling.attempt += 1;
+    run.db(|db| db.put(&telling))?;
+    run.changed();
+    working(run, &telling)
+}
+
+/// Reads an entry's repository again.
+fn update(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
+    let entry = run.db(|db| db.get::<Entry>(id))?;
+    let repo = folder(run, entry.repo.as_deref())?
+        .ok_or_else(|| AppError::validation("Give its repository's folder first."))?;
+    let reading = run.db(|db| {
+        Ok(db
+            .all::<Telling>()?
+            .iter()
+            .any(|t| t.state == ResumeTellingState::Working && t.entry.as_deref() == Some(id)))
+    })?;
+    if reading {
+        return Err(AppError::validation("It is being read already."));
+    }
+    run.ctx.ai().ready()?;
+    let mut telling = blank_telling(run, String::new())?;
+    telling.entry = Some(entry.id);
+    telling.repo = Some(repo);
+    let telling = told(run, telling, None)?;
+    working(run, &telling)
+}
+
+fn entry_save(run: &Run, input: ResumeEntryInput) -> Result<Change, AppError> {
+    let name = required(&input.name, 100, "Give it a name.")?;
+    let start = month(input.start)?;
+    let end = if input.current {
+        None
+    } else {
+        month(input.end)?
+    };
+    let repo = folder(run, input.repo.as_deref())?;
+    let added = input.id.is_none();
+    let (id, token) = changing(run, |changes| {
+        let db = changes.db;
+        let (id, repo_read) = match &input.id {
+            Some(id) => (id.clone(), db.get::<Entry>(id)?.repo_read),
+            None => (db.new_id('e')?, None),
+        };
+        changes.put(&Entry {
+            id: id.clone(),
+            kind: input.kind,
+            name: name.clone(),
+            role: trimmed(&input.role, 100),
+            place: trimmed(&input.place, 100),
+            start,
+            end,
+            current: input.current,
+            link: trimmed(&input.link, 200),
+            repo,
+            repo_read,
+        })?;
+        Ok(id)
+    })?;
+    let title = if added {
+        "Entry added"
+    } else {
+        "Entry changed"
+    };
+    Ok(change("Saved.", title, name, Some(&id), Some(token)))
+}
+
+fn forget_highlight(changes: &mut Changes<'_>, id: &str) -> Result<(), AppError> {
+    changes.delete::<Highlight>(id)?;
+    if changes.db.find::<Preferred>(id)?.is_some() {
+        changes.delete::<Preferred>(id)?;
+    }
+    Ok(())
+}
+
+fn entry_remove(run: &Run, id: &str) -> Result<Change, AppError> {
+    let (name, token) = changing(run, |changes| {
+        let entry = changes.db.get::<Entry>(id)?;
+        for h in changes.db.all::<Highlight>()? {
+            if h.entry == id {
+                forget_highlight(changes, &h.id)?;
+            }
+        }
+        // Last, so that undo puts it back first.
+        changes.delete::<Entry>(id)?;
+        Ok(entry.name)
+    })?;
+    Ok(change("Removed.", "Entry removed", name, None, Some(token)))
+}
+
+/// A change to one highlight, named in Activity by its entry.
+fn highlight(
+    run: &Run,
+    id: &str,
+    title: &str,
+    message: &str,
+    edit: impl FnOnce(&mut Highlight) -> Result<(), AppError>,
+) -> Result<Change, AppError> {
+    let ((entry, name), token) = changing(run, |changes| {
+        let mut h = changes.db.get::<Highlight>(id)?;
+        edit(&mut h)?;
+        changes.put(&h)?;
+        Ok((h.entry.clone(), entry_name(changes.db, &h.entry)))
+    })?;
+    Ok(change(message, title, name, Some(&entry), Some(token)))
+}
+
+fn highlight_save(run: &Run, input: ResumeHighlightInput) -> Result<Change, AppError> {
+    let mut title = trimmed(&input.title, 100);
+    let did = trimmed(&input.did, 600);
+    if title.is_empty() && did.is_empty() {
+        return Err(AppError::validation("Say what you did."));
+    }
+    if title.is_empty() {
+        title = trimmed(&did, 60);
+    }
+    let many = |list: Vec<String>, most: usize| -> Vec<String> {
+        list.iter()
+            .map(|s| trimmed(s, most))
+            .filter(|s| !s.is_empty())
+            .take(30)
+            .collect()
+    };
+    let added = input.id.is_none();
+    let ((entry, name), token) = changing(run, |changes| {
+        let db = changes.db;
+        let entry = db.get::<Entry>(&input.entry)?;
+        let old = input
+            .id
+            .as_ref()
+            .map(|id| db.get::<Highlight>(id))
+            .transpose()?;
+        let id = match &old {
+            Some(old) => old.id.clone(),
+            None => db.new_id('h')?,
+        };
+        if db.find::<Preferred>(&id)?.is_some() {
+            changes.delete::<Preferred>(&id)?;
+        }
+        changes.put(&Highlight {
+            id,
+            entry: entry.id.clone(),
+            title,
+            before: trimmed(&input.before, 600),
+            did,
+            with: many(input.with, 40),
+            result: trimmed(&input.result, 600),
+            details: many(input.details, 600),
+            // The sample line was of the old words.
+            reads_as: String::new(),
+            question: old.as_ref().and_then(|o| o.question.clone()),
+            estimate: old.as_ref().and_then(|o| o.estimate.clone()),
+            mark: ResumeMark::None,
+            suggestion: None,
+            asked: old.as_ref().is_some_and(|o| o.asked),
+        })?;
+        Ok((entry.id, entry.name))
+    })?;
+    let title = if added {
+        "Highlight added"
+    } else {
+        "Highlight changed"
+    };
+    Ok(change("Saved.", title, name, Some(&entry), Some(token)))
+}
+
+fn highlight_remove(run: &Run, id: &str) -> Result<Change, AppError> {
+    let ((entry, name), token) = changing(run, |changes| {
+        let h = changes.db.get::<Highlight>(id)?;
+        forget_highlight(changes, id)?;
+        Ok((h.entry.clone(), entry_name(changes.db, &h.entry)))
+    })?;
+    Ok(change(
+        "Removed.",
+        "Highlight removed",
+        name,
+        Some(&entry),
+        Some(token),
+    ))
+}
+
+/// Looked at: nothing to read later, and safe twice.
+fn seen(run: &Run, ids: &[String]) -> Result<Change, AppError> {
+    run.db(|db| {
+        for id in ids {
+            if let Some(mut h) = db.find::<Highlight>(id)?
+                && matches!(h.mark, ResumeMark::New | ResumeMark::Changed)
+            {
+                h.mark = ResumeMark::None;
+                db.put(&h)?;
+            }
+        }
+        Ok(())
+    })?;
+    run.changed();
+    Ok(change("", "Looked at", "", None, None))
+}
+
+/// Keeps or drops what a repository suggested.
+fn suggestions(run: &Run, ids: &[String], keep: bool) -> Result<Change, AppError> {
+    let (entries, token) = changing(run, |changes| {
+        let db = changes.db;
+        let mut entries: Vec<String> = Vec::new();
+        for id in ids {
+            let mut h = db.get::<Highlight>(id)?;
+            match (h.mark, keep) {
+                (ResumeMark::Suggested, true) => h.mark = ResumeMark::None,
+                (ResumeMark::Suggested, false) => {
+                    forget_highlight(changes, id)?;
+                }
+                (ResumeMark::Outdated, keep) => {
+                    if keep && let Some(now) = h.suggestion.clone() {
+                        h.did = now;
+                        h.result.clear();
+                        h.reads_as.clear();
+                    }
+                    h.mark = ResumeMark::None;
+                    h.suggestion = None;
+                }
+                _ => return Err(AppError::validation("That is not waiting for a decision.")),
+            }
+            // A dropped one is gone; anything else is kept as it is now.
+            if db.find::<Highlight>(id)?.is_some() {
+                changes.put(&h)?;
+            }
+            let name = entry_name(db, &h.entry);
+            if !entries.contains(&name) {
+                entries.push(name);
+            }
+        }
+        if entries.is_empty() {
+            return Err(AppError::validation("Choose what to decide on."));
+        }
+        Ok(entries)
+    })?;
+    let (message, title) = if keep {
+        ("Kept.", "Suggestions kept")
+    } else {
+        ("Dropped.", "Suggestions dropped")
+    };
+    Ok(change(
+        message,
+        title,
+        entries.join(", "),
+        None,
+        Some(token),
+    ))
+}
+
+fn about_save(run: &Run, input: ResumeAbout) -> Result<Change, AppError> {
+    let ((), token) = changing(run, |changes| {
+        changes.put(&About {
+            id: "about".into(),
+            name: trimmed(&input.name, 100),
+            title: trimmed(&input.title, 100),
+            place: trimmed(&input.place, 100),
+            email: trimmed(&input.email, 200),
+            phone: trimmed(&input.phone, 50),
+            links: input
+                .links
+                .iter()
+                .map(|l| trimmed(l, 200))
+                .filter(|l| !l.is_empty())
+                .take(6)
+                .collect(),
+        })
+    })?;
+    Ok(change("Saved.", "About you changed", "", None, Some(token)))
+}
+
+fn skill_save(run: &Run, name: &str) -> Result<Change, AppError> {
+    let name = required(name, 40, "Name the skill.")?;
+    let id = check::norm(&name);
+    let (_, token) = changing(run, |changes| {
+        if changes.db.find::<Skill>(&id)?.is_some() {
+            return Err(AppError::validation("You have that skill listed."));
+        }
+        changes.put(&Skill {
+            id: id.clone(),
+            name: name.clone(),
+        })
+    })?;
+    Ok(change("Added.", "Skill added", name, None, Some(token)))
+}
+
+fn skill_remove(run: &Run, name: &str) -> Result<Change, AppError> {
+    let id = check::norm(name);
+    let (name, token) = changing(run, |changes| {
+        let skill = changes.db.get::<Skill>(&id)?;
+        changes.delete::<Skill>(&id)?;
+        Ok(skill.name)
+    })?;
+    Ok(change("Removed.", "Skill removed", name, None, Some(token)))
+}
+
+fn skill_strike(run: &Run, name: &str, struck: bool) -> Result<Change, AppError> {
+    let name = required(name, 40, "Name the skill.")?;
+    let id = check::norm(&name);
+    // What was said of it, from the latest page that listed it.
+    let said = views::skill_list(run)?
+        .stretched
+        .into_iter()
+        .find(|s| check::norm(&s.name) == id);
+    let (_, token) = changing(run, |changes| {
+        if struck {
+            let (from, why) = said
+                .as_ref()
+                .map(|s| (s.from.clone(), s.why.clone()))
+                .unwrap_or_default();
+            changes.put(&Strike {
+                id: id.clone(),
+                name: name.clone(),
+                from,
+                why,
+            })
+        } else {
+            changes.delete::<Strike>(&id)
+        }
+    })?;
+    let (message, title) = if struck {
+        ("It will be on no page.", "Skill struck")
+    } else {
+        ("It may be listed again.", "Skill allowed again")
+    };
+    Ok(change(message, title, name, None, Some(token)))
+}
+
+fn kind_save(run: &Run, input: ResumeKindInput) -> Result<Change, AppError> {
+    let name = required(&input.name, 100, "Name the kind of role.")?;
+    let added = input.id.is_none();
+    let (_, token) = changing(run, |changes| {
+        let id = match &input.id {
+            Some(id) => changes.db.get::<Role>(id)?.id,
+            None => changes.db.new_id('k')?,
+        };
+        if let Some(mut page) = changes
+            .db
+            .all::<Page>()?
+            .into_iter()
+            .find(|p| p.role.as_ref() == Some(&id) && p.name != name)
+        {
+            page.name.clone_from(&name);
+            changes.put(&page)?;
+        }
+        changes.put(&Role {
+            id,
+            name: name.clone(),
+            about: trimmed(&input.about, 2000),
+        })
+    })?;
+    let title = if added {
+        "Kind of role added"
+    } else {
+        "Kind of role changed"
+    };
+    Ok(change("Saved.", title, name, None, Some(token)))
+}
+
+/// Takes pages away with their PDFs.
+fn forget_pages(run: &Run, pages: &[String]) {
+    for id in pages {
+        run.cancel(id);
+        // A PDF left behind is only clutter.
+        let _ = sheet::keep(run, id, None);
+    }
+}
+
+fn kind_remove(run: &Run, id: &str) -> Result<Change, AppError> {
+    let ((name, pages), token) = changing(run, |changes| {
+        let role = changes.db.get::<Role>(id)?;
+        let pages: Vec<String> = changes
+            .db
+            .all::<Page>()?
+            .into_iter()
+            .filter(|p| p.role.as_deref() == Some(id))
+            .map(|p| p.id)
+            .collect();
+        for page in &pages {
+            changes.delete::<Page>(page)?;
+        }
+        changes.delete::<Role>(id)?;
+        Ok((role.name, pages))
+    })?;
+    forget_pages(run, &pages);
+    Ok(change(
+        "Removed.",
+        "Kind of role removed",
+        name,
+        None,
+        Some(token),
+    ))
+}
+
+/// Refuses to start a page that could not be made.
+fn can_make(run: &Run) -> Result<(), AppError> {
+    if let Some(why) = run.db(views::missing_work)? {
+        return Err(AppError::validation(why));
+    }
+    run.ctx.ai().ready()
+}
+
+/// Stores a page as being made and starts on it.
+fn making(run: &Arc<Run>, mut page: Page, message: &str) -> Result<Change, AppError> {
+    if page.state == ResumePageState::Making && page.attempt > 0 {
+        return Err(AppError::validation("That resume is being made already."));
+    }
+    make::queue(&mut page);
+    let ((), token) = changing(run, |changes| changes.put(&page))?;
+    make::start(run, page.id.clone(), page.attempt, Some(token.clone()))?;
+    Ok(change(
+        message,
+        "Resume asked for",
+        about(&page),
+        Some(&page.id),
+        Some(token),
+    ))
+}
+
+fn new_page(run: &Run, name: String) -> Result<Page, AppError> {
+    Ok(Page {
+        id: run.db(|db| db.new_id('p'))?,
+        role: None,
+        job: None,
+        name,
+        company: String::new(),
+        posting: None,
+        state: ResumePageState::Making,
+        note: String::new(),
+        made: run.now(),
+        taken: false,
+        attempt: 0,
+        content: None,
+        change: None,
+    })
+}
+
+fn make_general(run: &Arc<Run>, role: &str) -> Result<Change, AppError> {
+    can_make(run)?;
+    let (role, page) = run.db(|db| {
+        let page = db
+            .all::<Page>()?
+            .into_iter()
+            .find(|p| p.role.as_deref() == Some(role));
+        Ok((db.get::<Role>(role)?, page))
+    })?;
+    let page = match page {
+        Some(page) => page,
+        None => Page {
+            role: Some(role.id),
+            ..new_page(run, role.name)?
+        },
+    };
+    making(run, page, "Making it.")
+}
+
+fn tailor(run: &Arc<Run>, input: ResumeTailorInput) -> Result<Change, AppError> {
+    let posting = required(&input.posting, 30_000, "Paste the posting.")?;
+    can_make(run)?;
+    let page = Page {
+        company: trimmed(&input.company, 80),
+        posting: Some(posting),
+        ..new_page(run, trimmed(&input.title, 100))?
+    };
+    making(run, page, "Tailoring it.")
+}
+
+fn make_again(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
+    can_make(run)?;
+    let page = run.db(|db| db.get::<Page>(id))?;
+    making(run, page, "Making it again.")
+}
+
+fn page_remove(run: &Run, id: &str) -> Result<Change, AppError> {
+    let (detail, token) = changing(run, |changes| {
+        let page = changes.db.get::<Page>(id)?;
+        changes.delete::<Page>(id)?;
+        Ok(about(&page))
+    })?;
+    forget_pages(run, &[id.to_string()]);
+    Ok(change(
+        "Removed.",
+        "Resume removed",
+        detail,
+        None,
+        Some(token),
+    ))
+}
+
+fn gap_dismiss(run: &Run, id: &str) -> Result<Change, AppError> {
+    let (name, token) = changing(run, |changes| {
+        let gap = views::gap(changes.db, id)?
+            .ok_or_else(|| AppError::not_found("That is not listed any more."))?;
+        changes.put(&Dismissed { id: id.into() })?;
+        Ok(gap.name)
+    })?;
+    Ok(change(
+        "It will not come back.",
+        "Gap dismissed",
+        name,
+        None,
+        Some(token),
+    ))
+}
+
+pub(crate) fn act(run: &Arc<Run>, name: &str, input: Value) -> Result<Change, AppError> {
+    let id = |input: Value| read::<ResumeIdInput>(input).map(|i| i.id);
+    let ids = |input: Value| read::<ResumeIdsInput>(input).map(|i| i.ids);
+    match name {
+        "tell" => tell(run, read::<ResumeTellInput>(input)?),
+        "telling_undo" => take_back_telling(run, &id(input)?, None),
+        "telling_again" => tell_again(run, &id(input)?),
+        "entry_save" => entry_save(run, read(input)?),
+        "entry_remove" => entry_remove(run, &id(input)?),
+        "entry_update" => update(run, &id(input)?),
+        "highlight_save" => highlight_save(run, read(input)?),
+        "highlight_remove" => highlight_remove(run, &id(input)?),
+        "highlight_seen" => seen(run, &ids(input)?),
+        "suggestion_keep" => suggestions(run, &ids(input)?, true),
+        "suggestion_drop" => suggestions(run, &ids(input)?, false),
+        "question_skip" => highlight(run, &id(input)?, "Question skipped", "Skipped.", |h| {
+            h.question = None;
+            h.asked = true;
+            Ok(())
+        }),
+        "estimate_accept" => {
+            let input: ResumeEstimateInput = read(input)?;
+            let text = required(&input.text, 200, "Say what the number is.")?;
+            highlight(run, &input.id, "Estimate accepted", "Accepted.", |h| {
+                let estimate = h
+                    .estimate
+                    .as_mut()
+                    .ok_or_else(|| AppError::not_found("There is no estimate there."))?;
+                estimate.text = text;
+                estimate.accepted = true;
+                Ok(())
+            })
+        }
+        "estimate_drop" => highlight(run, &id(input)?, "Estimate dropped", "Dropped.", |h| {
+            h.estimate = None;
+            Ok(())
+        }),
+        "about_save" => about_save(run, read(input)?),
+        "skill_save" => skill_save(run, &read::<ResumeSkillInput>(input)?.name),
+        "skill_remove" => skill_remove(run, &read::<ResumeSkillInput>(input)?.name),
+        "skill_strike" => {
+            let input: ResumeStrikeInput = read(input)?;
+            skill_strike(run, &input.name, input.struck)
+        }
+        "kind_save" => kind_save(run, read(input)?),
+        "kind_remove" => kind_remove(run, &id(input)?),
+        "make" => make_general(run, &id(input)?),
+        "tailor" => tailor(run, read(input)?),
+        "make_again" => make_again(run, &id(input)?),
+        "page_remove" => page_remove(run, &id(input)?),
+        "line_save" => {
+            let input: ResumeLineInput = read(input)?;
+            edit::line_save(run, &input.id, &input.line, &input.text)
+        }
+        "line_remove" => {
+            let input: ResumeLineIdInput = read(input)?;
+            edit::line_remove(run, &input.id, &input.line)
+        }
+        "line_use" => {
+            let input: ResumeSwapInput = read(input)?;
+            edit::line_use(run, &input.id, &input.line, input.instead.as_deref())
+        }
+        "change_say" => {
+            let input: ResumeSayInput = read(input)?;
+            edit::say(run, &input.id, &input.text)
+        }
+        "change_keep" => edit::keep_change(run, &id(input)?),
+        "change_drop" => edit::drop_change(run, &id(input)?),
+        "gap_dismiss" => gap_dismiss(run, &id(input)?),
+        _ => Err(AppError::not_found(format!("Resume cannot {name}."))),
+    }
+}
+
+pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
+    if let Some(telling) = token.strip_prefix("t:") {
+        let (id, attempt) = telling
+            .split_once(':')
+            .and_then(|(id, n)| Some((id, n.parse().ok()?)))
+            .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+        return take_back_telling(run, id, Some(attempt));
+    }
+    let (left, pages) = run.db(|db| {
+        db.atomic(|| {
+            let changes = db
+                .undo_of(token)?
+                .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+            let left = revert(db, &changes)?;
+            db.set_undo(token, None)?;
+            let pages: Vec<String> = changes
+                .iter()
+                .filter(|d| d.kind == "page")
+                .map(|d| d.id.clone())
+                .collect();
+            Ok((left, pages))
+        })
+    })?;
+    for id in &pages {
+        run.cancel(id);
+        let page = run.db(|db: &Db| db.find::<Page>(id))?;
+        sheet::keep(run, id, page.as_ref())?;
+    }
+    run.changed();
+    let message = if left.is_empty() {
+        "Undone.".to_string()
+    } else {
+        format!(
+            "Undone, except what you changed since: {}.",
+            left.join(", ")
+        )
+    };
+    Ok(change(message, "Undone", "", None, None))
+}

@@ -1,0 +1,284 @@
+//! What `resume.db` keeps. Moments are seconds since 1970.
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::types::{
+    ResumeEntryKind, ResumeEstimate, ResumeMark, ResumePageState, ResumeStretched,
+    ResumeTellingState, ResumeWant,
+};
+
+/// A row of the database.
+pub(crate) trait Record: Serialize + DeserializeOwned {
+    /// Which sort of thing it is. Permanent: undo rows keep it.
+    const KIND: &'static str;
+    fn id(&self) -> &str;
+}
+
+macro_rules! record {
+    ($type:ty, $kind:literal) => {
+        impl Record for $type {
+            const KIND: &'static str = $kind;
+            fn id(&self) -> &str {
+                &self.id
+            }
+        }
+    };
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Entry {
+    pub id: String,
+    pub kind: ResumeEntryKind,
+    pub name: String,
+    pub role: String,
+    pub place: String,
+    /// `2025-08`.
+    pub start: Option<String>,
+    pub end: Option<String>,
+    pub current: bool,
+    pub link: String,
+    pub repo: Option<String>,
+    pub repo_read: Option<i64>,
+}
+record!(Entry, "entry");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Highlight {
+    pub id: String,
+    pub entry: String,
+    pub title: String,
+    pub before: String,
+    pub did: String,
+    pub with: Vec<String>,
+    pub result: String,
+    pub details: Vec<String>,
+    pub reads_as: String,
+    pub question: Option<String>,
+    pub estimate: Option<ResumeEstimate>,
+    pub mark: ResumeMark,
+    /// For an outdated one: what it should say.
+    pub suggestion: Option<String>,
+    /// Its question was skipped or answered: none is asked again.
+    pub asked: bool,
+}
+record!(Highlight, "highlight");
+
+impl Highlight {
+    /// Everything it says that a page may rest on. An estimate counts once accepted.
+    pub fn facts(&self) -> String {
+        let mut parts = vec![
+            self.title.as_str(),
+            self.before.as_str(),
+            self.did.as_str(),
+            self.result.as_str(),
+        ];
+        parts.extend(self.with.iter().map(String::as_str));
+        parts.extend(self.details.iter().map(String::as_str));
+        if let Some(estimate) = self.estimate.as_ref().filter(|e| e.accepted) {
+            parts.push(&estimate.text);
+        }
+        parts.join("\n")
+    }
+
+    /// Whether a page may be written from it.
+    pub fn usable(&self) -> bool {
+        self.mark != ResumeMark::Suggested
+    }
+}
+
+/// One thing changed, as it was and as it became, so that it can be taken back.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Delta {
+    pub kind: String,
+    pub id: String,
+    pub before: Option<serde_json::Value>,
+    pub after: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Telling {
+    pub id: String,
+    pub at: i64,
+    pub text: String,
+    pub entry: Option<String>,
+    pub highlight: Option<String>,
+    pub gap: Option<String>,
+    /// The repository read with it, as a folder.
+    pub repo: Option<String>,
+    /// The file that came with it, by name. It is kept in `given/`.
+    pub file: Option<String>,
+    pub state: ResumeTellingState,
+    pub answer: String,
+    pub entries: Vec<String>,
+    /// Counts the tries, so that an answer to an older one is dropped.
+    pub attempt: u32,
+    pub changes: Vec<Delta>,
+}
+record!(Telling, "telling");
+
+/// A kind of role.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Role {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+}
+record!(Role, "role");
+
+/// A skill the user named. Its id is the name as names are compared.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Skill {
+    pub id: String,
+    pub name: String,
+}
+record!(Skill, "skill");
+
+/// A stretched skill the user wants on no page.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Strike {
+    pub id: String,
+    pub name: String,
+    pub from: String,
+    pub why: String,
+}
+record!(Strike, "strike");
+
+/// A gap dismissed or answered: it never returns.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Dismissed {
+    pub id: String,
+}
+record!(Dismissed, "dismissed");
+
+/// The wording the user gave a highlight's line. Its id is the highlight's.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Preferred {
+    pub id: String,
+    pub text: String,
+}
+record!(Preferred, "preferred");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Page {
+    pub id: String,
+    /// The kind of role, for a general one.
+    pub role: Option<String>,
+    /// The job another module asked for it.
+    pub job: Option<String>,
+    pub name: String,
+    pub company: String,
+    pub posting: Option<String>,
+    pub state: ResumePageState,
+    pub note: String,
+    /// When it was made; when it was asked for, until then.
+    pub made: i64,
+    pub taken: bool,
+    pub attempt: u32,
+    pub content: Option<Content>,
+    pub change: Option<Proposal>,
+}
+record!(Page, "page");
+
+/// What was made. It holds all it takes to draw the page again: a page is a record.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Content {
+    pub name: String,
+    /// Text and address of each.
+    pub contacts: Vec<(String, Option<String>)>,
+    pub sections: Vec<Part>,
+    /// The headline has the id `headline` and stands in no section's block on the sheet.
+    pub lines: Vec<Written>,
+    /// The lines on the page, and which wording of each.
+    pub shown: Vec<(String, usize)>,
+    pub wants: Vec<ResumeWant>,
+    pub stretched: Vec<ResumeStretched>,
+    pub remarks: Vec<String>,
+    pub gaps: Vec<Gap>,
+    /// A mark of the highlights and entries it was written from.
+    pub print: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Part {
+    pub title: String,
+    pub blocks: Vec<Group>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Group {
+    pub head: Option<Heading>,
+    /// The entry it is for, when it is one.
+    pub entry: Option<String>,
+    /// A job's: its best line stays.
+    pub must: bool,
+    /// Ids of the lines that may stand in it, in order.
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Heading {
+    pub name: String,
+    pub about: String,
+    pub right: String,
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Written {
+    pub id: String,
+    /// The entry it stands under, by name.
+    pub under: String,
+    pub entry: Option<String>,
+    /// The highlight it was written from: its id and title.
+    pub highlight: Option<String>,
+    pub title: Option<String>,
+    /// Longest first.
+    pub wordings: Vec<String>,
+    pub rank: u32,
+    /// The user wrote or chose it.
+    pub pinned: bool,
+    /// Fitting must keep it: the headline, the summary and the rows of skills.
+    pub kept: bool,
+    /// Taken out: only offered to be put back.
+    pub out: bool,
+    pub bullet: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Gap {
+    pub name: String,
+    pub question: String,
+}
+
+/// A change asked for in words.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Proposal {
+    pub asked: String,
+    pub working: bool,
+    pub failed: Option<String>,
+    pub edits: Vec<Edit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Edit {
+    /// The line changed, or absent for a new one.
+    pub line: Option<String>,
+    /// The highlight of a new one.
+    pub highlight: Option<String>,
+    /// Absent to take the line out.
+    pub text: Option<String>,
+}
+
+/// About the user. There is one.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct About {
+    pub id: String,
+    pub name: String,
+    pub title: String,
+    pub place: String,
+    pub email: String,
+    pub phone: String,
+    pub links: Vec<String>,
+}
+record!(About, "about");
