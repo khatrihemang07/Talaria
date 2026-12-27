@@ -3,7 +3,7 @@
 //! [`place`] is the one way codes, rules and AI give a reading. The first answer wins, in this
 //! order: the user's move, a code, the user's correction for this sort of mail, a rule, AI.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use talaria_core::AppError;
 
@@ -61,6 +61,12 @@ pub(crate) struct Reading {
     pub application: Option<Application>,
     /// The day it happens, `2026-12-26`: a trip after it is over.
     pub day: Option<String>,
+    /// The day, or day and hour, that matters: `2026-12-30T11:00`, `…T10:00/14:00`.
+    pub moment: String,
+    /// What the reader would likely ask and the mail answers.
+    pub questions: Vec<String>,
+    /// Of a payment: `out` or `in`; empty when it cannot be told.
+    pub direction: String,
     pub source: Source,
     /// Of the instructions it was read with.
     pub version: u32,
@@ -180,14 +186,16 @@ pub(crate) fn place(run: &Run, thread: &str, reading: Reading) -> Result<bool, A
     let today = run.local(run.now()).chars().take(10).collect::<String>();
     let thread = run.resolve(thread)?;
     let new_thing = format!("thing-{}", actions::random()?);
+    let local = |at: i64| run.local(at).chars().take(10).collect::<String>();
     run.db(|db| {
         let all = db.unchecked_transaction()?;
-        let placed = keep(&all, &address, &thread, reading, &today, &new_thing)?;
+        let placed = keep(&all, &address, &thread, reading, &today, &new_thing, &local)?;
         all.commit()?;
         Ok(placed)
     })
 }
 
+#[allow(clippy::too_many_lines)] // One field after another.
 fn keep(
     db: &Connection,
     address: &str,
@@ -195,6 +203,7 @@ fn keep(
     reading: Reading,
     today: &str,
     new_thing: &str,
+    local: &dyn Fn(i64) -> String,
 ) -> rusqlite::Result<bool> {
     let letters = store::thread(db, thread)?;
     let read = reading
@@ -244,6 +253,8 @@ fn keep(
     new.state = reading.state;
     new.application = reading.application;
     new.day = reading.day;
+    new.moment = reading.moment;
+    new.direction = reading.direction;
     // What is where offers are asks for nothing, wherever it was read to be.
     let offer = new
         .section
@@ -259,8 +270,20 @@ fn keep(
     if need.is_some() || offer || !(new.done || new.dropped) {
         new.need = need;
     }
+    new.questions = if new.need.is_some() {
+        reading.questions
+    } else {
+        Vec::new()
+    };
     if let Some(thing) = reading.thing.filter(|t| !t.key.is_empty()) {
-        new.thing = Some(keep_thing(db, address, &thing, &new, new_thing)?);
+        new.thing = Some(keep_thing(
+            db,
+            address,
+            &thing,
+            &new,
+            new_thing,
+            &local(at),
+        )?);
     }
     if new.how != "user"
         && let Some(section) = &new.section
@@ -301,14 +324,50 @@ fn keep_thing(
     thing: &ThingKey,
     record: &Record,
     new_id: &str,
+    day: &str,
 ) -> rusqlite::Result<String> {
-    let steps = record::text(
-        &thing
-            .steps
-            .iter()
-            .map(|s| (&s.name, &s.at, s.done))
-            .collect::<Vec<_>>(),
-    );
+    // The day is known of the step this mail reached, and of no other.
+    let reached = thing.steps.iter().rposition(|s| s.done);
+    let mut fresh: Vec<(String, String, bool)> = thing
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(n, s)| {
+            let at = if Some(n) == reached { day } else { &s.at };
+            (s.name.clone(), at.to_string(), s.done)
+        })
+        .collect();
+    let mut before: Vec<(String, String, bool)> = db
+        .query_row(
+            "SELECT steps FROM thing WHERE address = ?1 AND kind = ?2 AND key = ?3",
+            [address, &thing.kind, &thing.key],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    // Each step keeps the first day it was reached, whatever order the mails are read in.
+    let first = |a: &str, b: &str| match (a.is_empty(), b.is_empty()) {
+        (true, _) => b.to_string(),
+        (false, true) => a.to_string(),
+        _ => a.min(b).to_string(),
+    };
+    for step in &mut fresh {
+        if let Some(old) = before.iter().find(|o| o.0 == step.0) {
+            step.1 = first(&step.1, &old.1);
+        }
+    }
+    for old in &mut before {
+        if let Some(step) = fresh.iter().find(|s| s.0 == old.0) {
+            old.1.clone_from(&step.1);
+        }
+    }
+    let steps = record::text(&fresh);
+    // For one that stays as it is, being newer: only the days.
+    db.execute(
+        "UPDATE thing SET steps = ?4 WHERE address = ?1 AND kind = ?2 AND key = ?3",
+        params![address, thing.kind, thing.key, record::text(&before)],
+    )?;
     db.execute(
         "INSERT OR IGNORE INTO thing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![

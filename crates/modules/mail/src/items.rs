@@ -47,7 +47,7 @@ pub(crate) struct MailItem {
     pub big: Option<MailBig>,
     pub steps: Option<Vec<MailStep>>,
     pub state: String,
-    /// While it is good. A saved copy must not keep it.
+    /// Only while it is good.
     pub code: Option<String>,
     /// The section it lies in; none is unsure.
     pub place: Option<String>,
@@ -55,6 +55,28 @@ pub(crate) struct MailItem {
     pub dropped: bool,
     pub unsent: bool,
     pub ignored: bool,
+    /// Of a thing: what its mails say of it, label and value.
+    pub facts: Vec<(String, String)>,
+    /// Of a payment: `out` or `in`; none when it cannot be told.
+    pub direction: Option<String>,
+    /// A person wrote it, not a company or a list.
+    pub person: bool,
+}
+
+/// Whether AI reads mail now, and if not, why.
+#[derive(Debug, Serialize, Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(crate) enum MailReading {
+    On,
+    /// The setting is off.
+    Off,
+    NoConnection {
+        reason: String,
+    },
+    /// The last request failed; it is tried again.
+    Failing {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -108,6 +130,7 @@ pub(crate) struct MailOverview {
     pub sorting: MailSorted,
     pub needs: u32,
     pub folders: Vec<MailFolder>,
+    pub reading: MailReading,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -198,9 +221,12 @@ pub(crate) struct MailFolderPreviewInput {
 }
 
 #[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct MailPreview {
     pub ready: bool,
     pub items: Vec<MailItem>,
+    /// It could not be told: there is no AI to ask.
+    pub no_ai: bool,
 }
 
 // Independent facts about it.
@@ -230,6 +256,8 @@ pub(crate) struct MailRecord {
     pub offer_ignore: Option<String>,
     pub kept_from_ai: bool,
     pub application: Option<Application>,
+    /// What one would likely ask about it; none for a sender kept from AI.
+    pub questions: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Type)]

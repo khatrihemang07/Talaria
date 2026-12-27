@@ -23,7 +23,7 @@ use crate::{ai, compose, icons, marks, parse, rules, store, views};
 
 const INSTRUCTIONS: &str = include_str!("read_instructions.txt");
 /// Raised when the wording or the checks change.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 pub(crate) const PURPOSE: &str = "read";
 /// The most mails and characters of one request, and the most of one mail.
 const MAILS: usize = 8;
@@ -399,9 +399,10 @@ fn schema(names: &[&str]) -> Value {
                     "say": text, "by": text},
                 "required": ["why", "say", "by"]},
             "state": text, "number": text, "company": text, "title": text, "proof": text,
+            "moment": text, "questions": {"type": "array", "items": {"type": "string"}},
         },
         "required": ["n", "place", "headline", "detail", "summary", "who", "facts", "need",
-                     "state", "number", "company", "title", "proof"],
+                     "state", "number", "company", "title", "proof", "moment", "questions"],
     });
     json!({"type": "object", "properties": {"mails": {"type": "array", "items": item}},
            "required": ["mails"], "additionalProperties": false})
@@ -570,6 +571,57 @@ impl Holds {
         !said.is_empty() && self.text.contains(&quote(said))
     }
 
+    /// Whether the mail writes a time, by either clock.
+    fn says(&self, time: &str) -> bool {
+        let Some((hour, minute)) = time.split_once(':') else {
+            return false;
+        };
+        let (Ok(hour), Ok(_)) = (hour.parse::<u32>(), minute.parse::<u32>()) else {
+            return false;
+        };
+        let (twelve, half) = match hour {
+            0 => (12, "am"),
+            1..=11 => (hour, "am"),
+            12 => (12, "pm"),
+            _ => (hour - 12, "pm"),
+        };
+        let mut ways = vec![
+            format!("{hour:02}:{minute}"),
+            format!("{twelve}:{minute} {half}"),
+            format!("{twelve}:{minute}{half}"),
+        ];
+        if (1..12).contains(&hour) {
+            ways.push(format!("{hour}:{minute}"));
+        }
+        if minute == "00" {
+            ways.extend([format!("{twelve} {half}"), format!("{twelve}{half}")]);
+        }
+        ways.iter().any(|w| codes::has(&self.text, w))
+    }
+
+    /// The day and hour something happens, with the hour it ends where the mail gives the two
+    /// together.
+    fn moment(&self, said: &str) -> String {
+        let Some(moment) = self.by(said) else {
+            return String::new();
+        };
+        let Some(from) = moment.get(11..16) else {
+            return moment;
+        };
+        let end = [" to ", "-", " - ", " and ", "–"]
+            .iter()
+            .find_map(|between| {
+                let rest = self.text.split_once(&format!("{from}{between}"))?.1;
+                let end = rest.get(..5)?;
+                let (h, m) = end.split_once(':')?;
+                (h.parse::<u32>().is_ok() && m.parse::<u32>().is_ok()).then_some(end)
+            });
+        match end {
+            Some(end) => format!("{moment}/{end}"),
+            None => moment,
+        }
+    }
+
     /// The day something is asked by, if the mail gives it or says it.
     fn by(&self, by: &str) -> Option<String> {
         let date = Date::parse(by)?;
@@ -588,7 +640,7 @@ impl Holds {
             || (days == 1 && said("tomorrow"))
             || ((0..=7).contains(&days) && said(&weekday))
             || in_days;
-        let time = by.get(11..16).filter(|t| self.text.contains(*t));
+        let time = by.get(11..16).filter(|t| self.says(t));
         held.then(|| match time {
             Some(time) => format!("{}T{time}", date.iso()),
             None => date.iso(),
@@ -619,6 +671,28 @@ fn steps(kind: &str, state: &str) -> Vec<Step> {
             done: n < reached,
         })
         .collect()
+}
+
+/// Which way the money of a payment went, only where the mail's words leave no doubt.
+fn way(text: &str) -> Option<&'static str> {
+    let any = |words: &[&str]| words.iter().any(|w| codes::has(text, w));
+    let out = any(&[
+        "debited",
+        "spent",
+        "charged",
+        "withdrawn",
+        "you paid",
+        "you sent",
+        "paid to",
+        "receipt",
+        "we have received your payment",
+    ]);
+    let in_ = any(&["credited", "refund", "sent you", "received from"]);
+    match (out, in_) {
+        (true, false) => Some("out"),
+        (false, true) => Some("in"),
+        _ => None,
+    }
 }
 
 /// What AI said of one mail, with nothing the mail does not hold.
@@ -725,7 +799,21 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         title: format!("Order {number}"),
         steps: steps("order", &state),
     });
+    let questions = said["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| clean(q.as_str().unwrap_or_default(), 80))
+        .filter(|q| !q.is_empty() && holds.holds(q))
+        .take(3)
+        .collect();
+    let direction = (section == Some("banking/payments"))
+        .then(|| way(&holds.text))
+        .flatten();
     Reading {
+        moment: holds.moment(&text("moment", 24)),
+        questions,
+        direction: direction.unwrap_or_default().into(),
         section: section.map(Into::into),
         headline,
         detail,
@@ -924,6 +1012,7 @@ impl Reader {
                 self.strikes.remove(&key(&mail.due));
                 self.suspects.remove(&key(&mail.due));
             }
+            run.memory(|m| m.failing = None)?;
             for suspect in self.suspects.drain() {
                 *self.strikes.entry(suspect).or_default() += 1;
             }
@@ -950,6 +1039,8 @@ impl Reader {
             Err(e) => e.message.clone(),
         };
         run.note("read", "Mails could not be read", &reason, None, true);
+        run.memory(|m| m.failing = Some(reason.clone()))?;
+        run.changed();
         self.pause(run);
         if let [mail] = asked.as_slice() {
             let strikes = self.strikes.entry(key(&mail.due)).or_default();

@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS record (
     version INTEGER NOT NULL DEFAULT 0, application TEXT, day TEXT,
     done INTEGER NOT NULL DEFAULT 0, dropped INTEGER NOT NULL DEFAULT 0,
     trashed INTEGER NOT NULL DEFAULT 0, offer TEXT,
+    moment TEXT NOT NULL DEFAULT '', questions TEXT NOT NULL DEFAULT '[]',
+    direction TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (address, thread));
 CREATE TABLE IF NOT EXISTS said (
     n INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT NOT NULL, thread TEXT NOT NULL,
@@ -86,6 +88,21 @@ fn prepare(path: &Path) -> rusqlite::Result<()> {
         return Err(rusqlite::Error::InvalidQuery);
     }
     db.execute_batch(SCHEMA)?;
+    // Columns a file made before them does not have.
+    for (name, kind) in [
+        ("moment", "TEXT NOT NULL DEFAULT ''"),
+        ("questions", "TEXT NOT NULL DEFAULT '[]'"),
+        ("direction", "TEXT NOT NULL DEFAULT ''"),
+    ] {
+        let has: i64 = db.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('record') WHERE name = ?1",
+            [name],
+            |r| r.get(0),
+        )?;
+        if has == 0 {
+            db.execute_batch(&format!("ALTER TABLE record ADD COLUMN {name} {kind}"))?;
+        }
+    }
     // Written only when new, so that a file another holds for a moment still opens.
     if version == 0 {
         db.pragma_update(None, "user_version", VERSION)?;
@@ -173,11 +190,15 @@ pub(crate) struct Record {
     pub trashed: bool,
     /// A company the user spoke against, whom they are offered to ignore.
     pub offer: Option<String>,
+    pub moment: String,
+    pub questions: Vec<String>,
+    /// Of a payment: `out`, `in`, or empty.
+    pub direction: String,
 }
 
 const COLUMNS: &str = "thread, sender, domain, at, section, headline, detail, summary, facts, who, \
     sort, need, state, reason, thing, how, mail, version, application, day, done, dropped, \
-    trashed, offer";
+    trashed, offer, moment, questions, direction";
 
 fn record(r: &Row) -> rusqlite::Result<Record> {
     Ok(Record {
@@ -205,6 +226,9 @@ fn record(r: &Row) -> rusqlite::Result<Record> {
         dropped: r.get(21)?,
         trashed: r.get(22)?,
         offer: r.get(23)?,
+        moment: r.get(24)?,
+        questions: json(r.get(25)?),
+        direction: r.get(26)?,
     })
 }
 
@@ -260,7 +284,8 @@ pub(crate) fn of_thing(
 pub(crate) fn put(db: &Connection, address: &str, r: &Record) -> rusqlite::Result<()> {
     let sql = format!(
         "INSERT OR REPLACE INTO record (address, {COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, \
-         ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)"
+         ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, \
+         ?26, ?27, ?28)"
     );
     db.execute(
         &sql,
@@ -290,6 +315,9 @@ pub(crate) fn put(db: &Connection, address: &str, r: &Record) -> rusqlite::Resul
             r.dropped,
             r.trashed,
             r.offer,
+            r.moment,
+            text(&r.questions),
+            r.direction,
         ],
     )?;
     Ok(())

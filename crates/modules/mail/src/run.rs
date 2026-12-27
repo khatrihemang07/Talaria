@@ -45,6 +45,8 @@ pub(crate) struct Memory {
     pub busy: HashSet<Job>,
     /// The reading request under way.
     pub reading: Option<AiStop>,
+    /// Why the last reading failed; none once one succeeds.
+    pub failing: Option<String>,
     /// By conversation.
     pub asking: HashMap<String, Asking>,
     pub preview: Option<Preview>,

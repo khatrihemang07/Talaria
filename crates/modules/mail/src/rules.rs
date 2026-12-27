@@ -194,6 +194,7 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         }
         let mut reading = rule("banking/statements", format!("{amount} bill paid"), facts);
         reading.state = "paid".into();
+        reading.direction = "out".into();
         reading.thing = four.map(|four| bill_thing(mail, &four, None, "paid"));
         return Some(reading);
     }
@@ -310,7 +311,9 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
         if let Some(found) = dates::found(s, mail.day).into_iter().next() {
             facts.push(("Date", s[found.at].to_string()));
         }
-        Some(rule("banking/payments", format!("{amount} {went}"), facts))
+        let mut reading = rule("banking/payments", format!("{amount} {went}"), facts);
+        reading.direction = if went == "credited" { "in" } else { "out" }.into();
+        Some(reading)
     })
 }
 

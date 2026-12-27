@@ -6,17 +6,18 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use talaria_core::AppError;
 
+use crate::dates::{Date, WEEKDAYS};
 use crate::folders::{self, Folder};
 use crate::items::{
-    MailAiUse, MailBig, MailFolder, MailFolderView, MailInbox, MailItem, MailOverview, MailRecord,
-    MailSearch, MailSection, MailSectionItems, MailSender, MailSorted, MailSorting,
+    MailAiUse, MailBig, MailFolder, MailFolderView, MailInbox, MailItem, MailOverview, MailReading,
+    MailRecord, MailSearch, MailSection, MailSectionItems, MailSender, MailSorted, MailSorting,
     MailSortingFolder, MailStep, MailThing,
 };
 use crate::record::{Need, Record};
 use crate::run::Run;
 use crate::service::Letter;
 use crate::store::{Kind, Phase};
-use crate::{place, record, store, talk, views};
+use crate::{icons, place, read, record, store, talk, views};
 
 const SECTION: usize = 100;
 const UNSURE: usize = 200;
@@ -296,6 +297,7 @@ impl<'a> Shelf<'a> {
             .any(|l| self.failed.contains(&l.id))
     }
 
+    #[allow(clippy::too_many_lines)] // One field after another.
     fn item(&self, unit: &Unit) -> MailItem {
         let lead = self.lead(unit);
         let letters = self.held.get(lead).map_or(&[][..], Vec::as_slice);
@@ -349,14 +351,42 @@ impl<'a> Shelf<'a> {
             under: detail.clone(),
             tone: tone.into(),
         };
+        let money = need
+            .as_ref()
+            .filter(|n| n.why == "money")
+            .zip(amount.as_deref());
         let large = if let Some(code) = &code {
             Some(big(&headline, code, "none"))
+        } else if let Some((n, amount)) = money {
+            Some(big(&n.say, amount, "wait"))
+        } else if let Some((r, amount)) = record.zip(amount.as_deref()).filter(|(_, _)| {
+            matches!(
+                section.as_deref(),
+                Some("banking/payments" | "banking/statements")
+            )
+        }) {
+            match r.direction.as_str() {
+                "out" => Some(big("Paid", amount, "ok")),
+                "in" => Some(big("Received", amount, "ok")),
+                _ => Some(big("Amount", amount, "none")),
+            }
         } else {
-            need.as_ref()
-                .filter(|n| n.why == "money")
-                .zip(amount.as_deref())
-                .map(|(n, amount)| big(&n.say, amount, "wait"))
+            record
+                .and_then(|r| self.when(r, section.as_deref(), need.as_ref()))
+                .map(|(over, when)| {
+                    let tone = if need.is_some() { "wait" } else { "none" };
+                    big(&over, &when, tone)
+                })
         };
+        let facts = if thing.is_some() {
+            self.facts_of(unit)
+        } else {
+            Vec::new()
+        };
+        let direction = record
+            .map(|r| r.direction.clone())
+            .filter(|d| !d.is_empty());
+        let person = self.person(letters, section.as_deref(), need.as_ref());
         let members = || {
             unit.threads
                 .iter()
@@ -387,9 +417,105 @@ impl<'a> Shelf<'a> {
             dropped: members().next().is_some() && members().all(|r| r.dropped),
             unsent: self.unsent(unit),
             ignored: record.is_some_and(|r| self.is_ignored(r)),
+            facts,
+            direction,
+            person,
             headline,
             detail,
         }
+    }
+
+    /// What is large beside a day that matters: what it is, and when. Nothing for what is past
+    /// or has no day of its own.
+    fn when(
+        &self,
+        r: &Record,
+        section: Option<&str>,
+        need: Option<&Need>,
+    ) -> Option<(String, String)> {
+        let day = Date::parse(&r.moment)?;
+        let today = Date::parse(&self.today)?;
+        let away = day.days() - today.days();
+        if away < 0 {
+            return None;
+        }
+        let words = format!("{} {}", r.headline, r.detail).to_lowercase();
+        let says = |w: &str| words.contains(w);
+        let over = match section {
+            _ if says("interview") => "Interview".to_string(),
+            _ if says("appointment") || says("check-up") => "Appointment".to_string(),
+            Some("shopping/arriving") => "Arrives".to_string(),
+            Some("travel/coming") => "Coming up".to_string(),
+            _ => match (need?, away) {
+                (_, 0) => "Due today".to_string(),
+                (_, 1) => "Due tomorrow".to_string(),
+                (_, n) => format!("Due in {n} days"),
+            },
+        };
+        let mut when = match away {
+            0 => "Today".to_string(),
+            1 => "Tomorrow".to_string(),
+            _ => {
+                let weekday: String = WEEKDAYS[day.weekday()].chars().take(3).collect();
+                format!("{weekday} {}", day.short())
+            }
+        };
+        if let Some(time) = r.moment.get(11..) {
+            let (from, to) = time.split_once('/').unwrap_or((time, ""));
+            when = format!("{when}, {from}");
+            if !to.is_empty() {
+                when = format!("{when} to {to}");
+            }
+        }
+        Some((over, when))
+    }
+
+    /// What the mails of a thing say of it, the newest first to speak of each.
+    fn facts_of(&self, unit: &Unit) -> Vec<(String, String)> {
+        let mut records: Vec<&Record> = unit
+            .threads
+            .iter()
+            .filter_map(|t| self.record(t))
+            .filter(|_| self.sorted)
+            .collect();
+        records.sort_by_key(|r| Reverse(r.at));
+        let mut out: Vec<(String, String)> = Vec::new();
+        let title = records
+            .iter()
+            .filter_map(|r| r.application.as_ref())
+            .find(|a| !a.title.is_empty())
+            .map(|a| ("Job title".to_string(), a.title.clone()));
+        let said = records.iter().flat_map(|r| r.facts.iter().cloned());
+        for (label, value) in title.into_iter().chain(said) {
+            let known = out.iter().any(|(l, _)| l.eq_ignore_ascii_case(&label));
+            if !known && !label.eq_ignore_ascii_case("code") {
+                out.push((label, value));
+            }
+        }
+        out
+    }
+
+    /// Whether a person wrote a conversation, as far as its mail shows.
+    fn person(&self, letters: &[Letter], section: Option<&str>, need: Option<&Need>) -> bool {
+        let Some(mail) = place::theirs(letters, &self.address) else {
+            return false;
+        };
+        if mail.head.bulk {
+            return false;
+        }
+        let address = mail.head.from.address.to_lowercase();
+        let (local, domain) = address.split_once('@').unwrap_or((&address, ""));
+        let role = [
+            "no-reply", "noreply", "info", "alerts", "news", "support", "team", "hello", "jobs",
+        ]
+        .contains(&local);
+        // `priya.nair@` for Priya, and not `copperleaf@copperleaf.example`.
+        let name = mail.head.from.name.to_lowercase();
+        let first = name.split([' ', ',']).next().unwrap_or_default();
+        let named = first.len() > 2 && local.contains(first) && !domain.contains(first);
+        section == Some("people")
+            || need.is_some_and(|n| n.why == "person")
+            || !role && (icons::free(domain) || named)
     }
 
     fn items(&self, units: &[&Unit], most: usize) -> (Vec<MailItem>, u32) {
@@ -515,7 +641,21 @@ pub(crate) fn overview(run: &Run) -> Result<MailOverview, AppError> {
         },
         needs: count(units.iter().filter(|u| shelf.need(u).is_some()).count()),
         folders,
+        reading: reading(run)?,
     })
+}
+
+/// Whether AI reads now.
+fn reading(run: &Run) -> Result<MailReading, AppError> {
+    if !read::switched_on(run, "reading") {
+        return Ok(MailReading::Off);
+    }
+    if let Err(e) = run.ctx.ai().ready() {
+        return Ok(MailReading::NoConnection { reason: e.message });
+    }
+    Ok(run
+        .memory(|m| m.failing.clone())?
+        .map_or(MailReading::On, |reason| MailReading::Failing { reason }))
 }
 
 pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
@@ -787,6 +927,11 @@ pub(crate) fn beside(
         offer_ignore: r.offer.clone().filter(|_| !ignored),
         kept_from_ai: kept,
         application: r.application.clone(),
+        questions: if kept {
+            Vec::new()
+        } else {
+            r.questions.clone()
+        },
     };
     let thing = r.thing.as_ref().and_then(|id| {
         let thing = shelf.things.get(id)?;

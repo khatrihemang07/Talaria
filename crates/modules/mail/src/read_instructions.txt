@@ -25,3 +25,5 @@ NEED: only when this person has to do or know something now.
 STATE, for an order, an application or a bill: one word for where it stands now, else "".
 For applications also the company, job title and job number as written, and the one sentence of the mail that shows where it stands, copied exactly; else "".
 Write in English, whatever the language of the mail.
+MOMENT: when the mail sets a day or an hour that matters (an interview, a deadline, a delivery, a trip, an appointment), copy it as YYYY-MM-DD or YYYY-MM-DD HH:MM, else "".
+QUESTIONS: only when need is not "none": up to 3 short questions this reader would likely ask about the mail and that the mail itself answers, at most 7 words each, "What will the test cover?". Else an empty list.

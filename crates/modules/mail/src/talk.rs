@@ -48,6 +48,8 @@ pub(crate) struct Preview {
     pub stop: Option<AiStop>,
     /// The conversations that would move, once answered.
     pub found: Option<Vec<String>>,
+    /// AI could not be asked, or did not answer.
+    pub failed: bool,
 }
 
 pub(crate) fn asking(run: &Run, thread: &str) -> Result<MailAsking, AppError> {
@@ -305,21 +307,33 @@ pub(crate) fn preview(
         m.preview
             .as_ref()
             .filter(|p| p.key == asked)
-            .map(|p| p.found.clone())
+            .map(|p| (p.found.clone(), p.failed))
     })?;
-    let ready = |items| Ok(MailPreview { ready: true, items });
+    let answered = |items, no_ai| {
+        Ok(MailPreview {
+            ready: true,
+            items,
+            no_ai,
+        })
+    };
+    let ready = |items| answered(items, false);
+    let waiting = || {
+        Ok(MailPreview {
+            ready: false,
+            items: Vec::new(),
+            no_ai: false,
+        })
+    };
     match held {
-        Some(Some(found)) => return ready(shelf::items_of(run, &found)?),
-        Some(None) => {
-            return Ok(MailPreview {
-                ready: false,
-                items: Vec::new(),
-            });
-        }
+        Some((Some(found), failed)) => return answered(shelf::items_of(run, &found)?, failed),
+        Some((None, _)) => return waiting(),
         None => {}
     }
-    if asked.0.is_empty() || run.ctx.ai().ready().is_err() {
+    if asked.0.is_empty() {
         return ready(Vec::new());
+    }
+    if run.ctx.ai().ready().is_err() {
+        return answered(Vec::new(), true);
     }
     let address = run.known_address().unwrap_or_default().to_lowercase();
     let records = run.db(|db| {
@@ -369,6 +383,7 @@ pub(crate) fn preview(
             key: asked.clone(),
             stop: None,
             found: None,
+            failed: false,
         })
     })?;
     if let Some(stop) = before.and_then(|p| p.stop) {
@@ -377,6 +392,7 @@ pub(crate) fn preview(
     let (told, key) = (run.clone(), asked.clone());
     let stop = run.ctx.ai().ask(request, move |answer| {
         let numbers = answer.ok().and_then(|a| read::value_of(&a));
+        let failed = numbers.is_none();
         let found: Vec<String> = numbers
             .iter()
             .flat_map(|v| v["belongs"].as_array().into_iter().flatten())
@@ -386,6 +402,7 @@ pub(crate) fn preview(
         let _ = told.memory(|m| {
             if let Some(p) = m.preview.as_mut().filter(|p| p.key == key) {
                 p.found = Some(found);
+                p.failed = failed;
                 p.stop = None;
             }
         });
@@ -393,7 +410,7 @@ pub(crate) fn preview(
     });
     let Ok(stop) = stop else {
         run.memory(|m| m.preview = None)?;
-        return ready(Vec::new());
+        return answered(Vec::new(), true);
     };
     run.memory(|m| {
         if let Some(p) = m
@@ -404,8 +421,5 @@ pub(crate) fn preview(
             p.stop = Some(stop);
         }
     })?;
-    Ok(MailPreview {
-        ready: false,
-        items: Vec::new(),
-    })
+    waiting()
 }

@@ -186,6 +186,9 @@ export type MailItem = {
 	dropped: boolean,
 	unsent: boolean,
 	ignored: boolean,
+	facts: ([string, string])[],
+	direction: string | null,
+	person: boolean,
 };
 
 export type MailKeepInput = {
@@ -233,6 +236,7 @@ export type MailOverview = {
 	sorting: MailSorted,
 	needs: number,
 	folders: MailFolder[],
+	reading: MailReading,
 };
 
 export type MailPerson = {
@@ -245,7 +249,10 @@ export type MailPlace = "all" | "unread" | "starred" | "sent";
 export type MailPreview = {
 	ready: boolean,
 	items: MailItem[],
+	noAi: boolean,
 };
+
+export type MailReading = { state: "on" } | { state: "off" } | { state: "no_connection"; reason: string } | { state: "failing"; reason: string };
 
 export type MailRecord = {
 	headline: string,
@@ -267,6 +274,7 @@ export type MailRecord = {
 	offerIgnore: string | null,
 	keptFromAi: boolean,
 	application: Application | null,
+	questions: string[],
 };
 
 export type MailReplyInput = {
@@ -467,4 +475,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "cda63f5e1752";
+export const CONTRACT = "515f6268b46a";

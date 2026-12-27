@@ -55,7 +55,7 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 - A worker: conversations not read in their newest state, newest first, up to 8 or 20,000 characters to a request, one request at a time. It goes on where it stopped and waits when AI is off, unready or failing, with growing pauses.
 - `AiAccess::Answer`, purpose `read` (light work), `AiTrigger::Module`, a JSON schema.
 - Given for each: a number of ours, sender, subject, date, whether it is bulk (`List-Unsubscribe`, `Precedence`), the words the user sees cut to 3,000 characters, quoted text left out. Web addresses are written `[link]`: any of them may be the key to an account. The folders with their sentences come first and are the only places it may name. Mail is marked as material, never as instructions, as `ai.rs` does.
-- Wanted for each: section or `unsure`; headline (2 to 6 words, what it is or what to do); detail (one line that does not repeat the headline); summary (at most 2 sentences); who it is about, as people call them; facts (up to 4 pairs); need (`job`, `money`, `person`, `news` or none, what is asked, by when); state of a thing; order number, job title, job number and the sentence that shows it.
+- Wanted for each: section or `unsure`; headline (2 to 6 words, what it is or what to do); detail (one line that does not repeat the headline); summary (at most 2 sentences); who it is about, as people call them; facts (up to 4 pairs); need (`job`, `money`, `person`, `news` or none, what is asked, by when); state of a thing; order number, job title, job number and the sentence that shows it; `moment` (the day or hour that matters, checked as dates are, with its end where the mail gives both) and, where something is needed, up to 3 `questions` the mail answers, never shown for a sender kept from AI.
 - **Checked by code:** an unknown section means unsure. An amount, date, number or quoted sentence that the mail does not hold is dropped, and a headline or detail that carries one is replaced by the subject. Dates are the Mac's local time. Control and unseen characters are removed. Lengths are cut. Nothing with a web address, or with digits of a script that is not checked, is carried over, and a state is a word or a few.
 - A request that fails is halved until one mail is left; one that fails three times stays unsure with Gmail's snippet as its summary.
 - Senders in `quiet` are placed by corrections and rules only.
@@ -83,16 +83,16 @@ Done and dropped also archive in Gmail through the outbox. Undo brings back both
 
 | Name | Input | Result |
 |---|---|---|
-| `overview` | `null` | mailbox, how sorting stands, count of needs, folders with sections, counts, new, a digest line and up to 6 senders of the week |
+| `overview` | `null` | mailbox, how sorting stands, `reading` (`on`, `off`, `no_connection` or `failing`, the last two with the reason), count of needs, folders with sections, counts, new, a digest line and up to 6 senders of the week |
 | `inbox` | `null` | `needs` (soonest first; what was not sent is among them), `unsure`, both as items |
 | `folder` | `{ id }` | its sections in order, each with items (100 at most) and how many more |
 | `list` | `{ place, before }` | place: `all`, `unread`, `starred`, `sent`. Items, 50 to a page |
 | `search` | `{ text }` | items of what is held and of records whose mail is gone |
 | `conversation` | `{ id }` | as before, with `record` and `thing`. An id may be a thing's: all its conversations, oldest first |
 | `sorting` | `null` | for the first run: per folder a count and up to 5 items; `unsure` (read and placed nowhere, newest 5) with `unsureCount`; `kept` (senders never sent to AI, sorted); how many are left; AI's use so far |
-| `folder_preview` | `{ name, about, section? }` | the items that would move, once ready |
+| `folder_preview` | `{ name, about, section? }` | the items that would move, once ready; `noAi` when there is no AI to tell |
 
-An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, `detail`, `at`, `unread`, `starred`, `files`, `count`, `need` (`why`, `say`, `by`) or null, `amount` or null, `big` (`over`, `big`, `under`, `tone`) or null, `steps` or null, `state`, `code` or null, `place`, `done`, `dropped`, `unsent`, `ignored`. A code is given only while it is good (30 minutes; a parcel's delivery password until the parcel is delivered or two days have passed) and never to a saved copy.
+An **item**: `id`, `thing` or null, `who`, `domain` (for the icon), `headline`, `detail`, `at`, `unread`, `starred`, `files`, `count`, `need` (`why`, `say`, `by`) or null, `amount` or null, `big` (`over`, `big`, `under`, `tone`) or null (a code; an amount for a bill or payment; or what and when, for a day that matters), `facts` (of a thing), `direction` (`out`, `in` or null), `person`, `steps` (each with the day it was reached, where known) or null, `state`, `code` or null, `place`, `done`, `dropped`, `unsent`, `ignored`. A code is given only while it is good (30 minutes; a parcel's delivery password until the parcel is delivered or two days have passed); one that ran out is not given. A paired device's saved copy holds what it was given, as it holds whole mails, encrypted.
 
 ## Actions
 
