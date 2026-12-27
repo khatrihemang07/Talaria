@@ -684,7 +684,9 @@ fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
     let now = run.now();
     let undone = run.with(|db, _| {
         let found = store::job(db, id)?
-            .filter(|j| !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued));
+            .filter(|j| !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued))
+            // What an attempt has since gone with is no longer to be changed back.
+            .filter(|j| j.attempt == before.attempt);
         let Some(mut job) = found else {
             return Ok(None);
         };
@@ -693,7 +695,8 @@ fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
         job.resume.clone_from(&before.resume);
         job.made.clone_from(&before.made);
         job.unmade.clone_from(&before.unmade);
-        job.approved = before.approved;
+        // An approval that was withdrawn is given again only by the user looking again.
+        job.approved &= before.approved;
         job.at = now;
         store::save(db, &job)?;
         Ok(Some(job))
@@ -720,6 +723,8 @@ fn undo_job(
         if (job.state, job.stop, job.removed) != after || job.removed && taken {
             return Ok(false);
         }
+        // Undo gives no approval back.
+        before.approved &= job.approved;
         // Not the session that was halted.
         before.attempt = job.attempt;
         // Its page was closed.

@@ -118,3 +118,70 @@ fn a_job_whose_last_click_may_have_been_made_counts_as_sent() {
     until(|| (world.job(&board)["row"]["stop"] == "already_applied").then_some(()));
     assert!(matches!(gates.lock().unwrap()[0], Gate::Refused(_)));
 }
+
+/// A job to review that has been approved and waits in the queue.
+fn approved(world: &World, gates: &Arc<Mutex<Vec<bool>>>) -> String {
+    let seen = gates.clone();
+    world.attempt(move |brief, desk, _| {
+        seen.lock().unwrap().push(brief.approved);
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        desk.end(Claim::Stopped(ApplyStop::Review, String::new()))
+            .unwrap();
+    });
+    let link = "https://jobs.globex.example/roles/one";
+    world.act(
+        "add",
+        json!({"links": link, "review": true, "tailor": false, "resume": null, "start": true}),
+    );
+    let id = world.query("check", json!({"text": link}))["lines"][0]["job"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    world.run();
+    assert_eq!(world.stop_of(&id), "review");
+    world.act("pause", serde_json::Value::Null);
+    world.act("send", json!({"id": id}));
+    id
+}
+
+#[test]
+fn undoing_a_change_of_options_gives_no_approval_back() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let id = approved(&world, &seen);
+    let changed = world.act(
+        "change",
+        json!({"id": id, "review": false, "tailor": false, "resume": null}),
+    );
+    world
+        .call("undo", json!({"undo": changed["undo"]}))
+        .unwrap();
+    world.run();
+    until(|| (seen.lock().unwrap().len() >= 2).then_some(()));
+    assert!(!seen.lock().unwrap()[1], "sent without being looked at");
+}
+
+#[test]
+fn a_change_of_options_is_not_undone_once_an_attempt_began() {
+    let world = World::ready();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let id = approved(&world, &seen);
+    let changed = world.act(
+        "change",
+        json!({"id": id, "review": false, "tailor": false, "resume": null}),
+    );
+    // The browser fails, so the job is queued again.
+    let fault = AppError::new(ErrorCode::Io, "The browser did not answer.");
+    world.fake.faults.lock().unwrap().push_back(fault);
+    world.attempt(|_, desk, _| {
+        page(desk, "The form");
+    });
+    world.run();
+    until(|| {
+        let job = world.job(&id);
+        (job["row"]["attempts"] == 2 && job["row"]["state"] == "queued").then_some(())
+    });
+    let undone = world.call("undo", json!({"undo": changed["undo"]}));
+    assert!(undone.is_err(), "{undone:?}");
+}
