@@ -328,6 +328,13 @@ describe('a phone', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('goes to the subject on the keyboard’s Next', async () => {
+    const app = await phone();
+    await app.user.click(screen.getByRole('button', { name: 'Write a mail' }));
+    fireEvent.keyDown(await screen.findByRole('textbox', { name: 'To' }), { key: 'Enter' });
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Subject' }));
+  });
+
   it('turns to the next mail on a level swipe, never on a scroll', async () => {
     const app = await phone();
     await app.user.click(mailRow(/A note/));

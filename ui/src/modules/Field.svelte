@@ -27,7 +27,7 @@
     inputmode?: 'decimal' | 'email';
     first?: boolean;
     autocapitalize?: 'off' | 'words';
-    /** `enter` moves on to a larger field, which Android's own Next does not reach. */
+    /** `next` and `enter` move on: Android's own Next only sends Enter. `enter` shows its own key. */
     enterkeyhint?: 'next' | 'done' | 'enter';
   } = $props();
 
@@ -41,10 +41,12 @@
     host.clearProblem();
   }
   function moveOn(e: KeyboardEvent & { currentTarget: HTMLElement }) {
-    if (e.key !== 'Enter' || enterkeyhint !== 'enter' || host.keyHints || e.isComposing) return;
-    e.preventDefault();
+    if (e.key !== 'Enter' || enterkeyhint === 'done' || host.keyHints || e.isComposing) return;
     const fields = [...(e.currentTarget.closest('.mc')?.querySelectorAll<HTMLElement>('.field') ?? [])];
-    fields[fields.indexOf(e.currentTarget) + 1]?.focus();
+    const next = fields[fields.indexOf(e.currentTarget) + 1];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
   }
 </script>
 
