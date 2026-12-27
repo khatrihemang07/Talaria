@@ -28,6 +28,8 @@ struct Answer {
     record: Option<i64>,
     /// Its fate has been said.
     told: bool,
+    /// The reply on its way, or sent, that used it.
+    queued: Option<String>,
 }
 
 /// What was asked of AI for one conversation. Answers arrive on another thread.
@@ -84,7 +86,14 @@ pub(crate) fn standing(
         } else {
             MailWriting::Ready
         };
-        (state, asked.answer.as_ref().map(|a| a.written.clone()))
+        (
+            state,
+            asked
+                .answer
+                .as_ref()
+                .filter(|a| a.queued.is_none())
+                .map(|a| a.written.clone()),
+        )
     })
 }
 
@@ -312,6 +321,7 @@ pub(crate) fn write(run: &Arc<Run>, input: MailWriteReplyInput) -> Result<Change
                         },
                         record: answer.record,
                         told: false,
+                        queued: None,
                     });
                     replaced
                 }
@@ -402,6 +412,29 @@ pub(crate) fn taken(
         let changed =
             (written == Some(answer.written.number)).then(|| changed(&answer.written.text, text));
         untold(asked).map(|record| (record, changed))
+    })
+}
+
+/// The answer `written` is used up by the reply `mail`.
+pub(crate) fn queued(run: &Run, thread: &str, written: u32, mail: &str) -> Result<(), AppError> {
+    run.memory(|m| {
+        let answer = m.writing.get_mut(thread).and_then(|a| a.answer.as_mut());
+        if let Some(answer) = answer.filter(|a| a.written.number == written) {
+            answer.queued = Some(mail.into());
+        }
+    })
+}
+
+/// The reply `mail` was taken back: what it used is offered again.
+pub(crate) fn given_back(run: &Run, mail: &str) -> Result<(), AppError> {
+    run.memory(|m| {
+        for asked in m.writing.values_mut() {
+            if let Some(a) = &mut asked.answer
+                && a.queued.as_deref() == Some(mail)
+            {
+                a.queued = None;
+            }
+        }
     })
 }
 

@@ -24,6 +24,28 @@ use crate::setup::Setup;
 use crate::talk::{Asking, Preview};
 use crate::{icons, read, record, store, sync};
 
+/// How the fetching of headers for mail held without a bulk mark stands.
+#[derive(Default, Clone)]
+pub(crate) struct Headers {
+    pub total: u32,
+    pub left: u32,
+    /// When Gmail last answered, or since when the wait is.
+    pub heard: Option<i64>,
+    /// The last try had no answer.
+    pub unanswered: bool,
+    /// Mails whose words say nothing of a list: only their headers can.
+    pub looked: HashSet<String>,
+}
+
+impl Headers {
+    /// How long reading waits for Gmail before it goes on without the mark.
+    const PATIENCE: i64 = 10 * 60;
+
+    pub fn overdue(&self, now: i64) -> bool {
+        self.heard.is_some_and(|at| now - at > Self::PATIENCE)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Memory {
     /// Raised to give up signing in.
@@ -47,6 +69,9 @@ pub(crate) struct Memory {
     pub reading: Option<AiStop>,
     /// Why the last reading failed; none once one succeeds.
     pub failing: Option<String>,
+    pub headers: Headers,
+    /// Requests answered, the mails in them and the seconds they took.
+    pub pace: (u32, u32, f64),
     /// By conversation.
     pub asking: HashMap<String, Asking>,
     pub preview: Option<Preview>,

@@ -57,6 +57,8 @@ struct Shelf<'a> {
     /// Mails of the user's that could not be sent.
     failed: HashSet<String>,
     ignored: Vec<String>,
+    /// What was asked when a conversation was archived, by conversation.
+    seen: HashMap<String, String>,
 }
 
 /// One row: a thing and its conversations, or one conversation.
@@ -178,6 +180,7 @@ impl<'a> Shelf<'a> {
                 folders: folders::all(db, &address)?,
                 things: things(db, &address)?,
                 ignored: record::ignored(db, &address)?,
+                seen: record::flags(db, &address, "seen:")?,
                 records,
                 held,
                 failed,
@@ -270,6 +273,10 @@ impl<'a> Shelf<'a> {
             && !record.dropped
             && !record.trashed
             && !self.passed(record, need)
+            && self
+                .seen
+                .get(&record.thread)
+                .is_none_or(|s| *s != record::text(need))
             && !self.is_ignored(record))
         .then_some(need)
     }
@@ -588,8 +595,14 @@ impl<'a> Shelf<'a> {
             .filter(move |f| f.parent == folder && f.merged.is_none())
     }
 
+    /// Whether nothing of it is in the inbox any more.
+    fn away(&self, unit: &Unit) -> bool {
+        !self.any(unit, "INBOX")
+    }
+
     fn fresh(&self, units: &[&Unit]) -> u32 {
-        count(units.iter().filter(|u| self.any(u, "UNREAD")).count())
+        let new = |u: &&&Unit| self.any(u, "UNREAD") && !self.away(u);
+        count(units.iter().filter(new).count())
     }
 
     fn folder(&self, units: &[Unit], folder: &Folder) -> MailFolder {
@@ -672,7 +685,7 @@ pub(crate) fn overview(run: &Run) -> Result<MailOverview, AppError> {
             on: shelf.sorted,
             left: shelf.left(),
         },
-        needs: count(units.iter().filter(|u| shelf.need(u).is_some()).count()),
+        needs: count(shelf.needs(&units).len()),
         folders,
         reading: reading(run)?,
     })
@@ -689,7 +702,7 @@ pub(crate) fn home(run: &Run) -> Result<Option<HomeContribution>, AppError> {
         return Ok(None);
     }
     let units = shelf.units(true);
-    let mut needs: Vec<&Unit> = units.iter().filter(|u| shelf.need(u).is_some()).collect();
+    let mut needs: Vec<&Unit> = shelf.needs(&units);
     needs.sort_by_key(|u| Reverse(u.at));
     let newest: Vec<MailItem> = needs.iter().take(3).map(|u| shelf.item(u)).collect();
     let names: Vec<&str> = newest.iter().map(|i| i.who.as_str()).collect();
@@ -740,6 +753,16 @@ fn turned_off(run: &Run, address: &str) -> Result<bool, AppError> {
     run.db(|db| Ok(record::flag(db, address, "sorting")?.as_deref() == Some("off")))
 }
 
+/// How long reading what is left takes at the pace so far.
+fn minutes((requests, mails, seconds): (u32, u32, f64), left: u32) -> Option<u32> {
+    if requests < 2 || mails == 0 {
+        return None;
+    }
+    let minutes = (f64::from(left) * seconds / f64::from(mails) / 60.0).ceil();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Small and above zero.
+    Some(minutes.clamp(0.0, 100_000.0) as u32)
+}
+
 /// Whether AI reads now.
 fn reading(run: &Run) -> Result<MailReading, AppError> {
     if !read::switched_on(run, "reading") {
@@ -747,6 +770,10 @@ fn reading(run: &Run) -> Result<MailReading, AppError> {
     }
     if let Err(e) = run.ctx.ai().ready() {
         return Ok(MailReading::NoConnection { reason: e.message });
+    }
+    let now = run.now();
+    if run.memory(|m| m.headers.left > 0 && m.headers.unanswered && !m.headers.overdue(now))? {
+        return Ok(MailReading::WaitingForGmail);
     }
     Ok(run
         .memory(|m| m.failing.clone())?
@@ -771,7 +798,11 @@ pub(crate) fn inbox(run: &Run) -> Result<MailInbox, AppError> {
     })
 }
 
-pub(crate) fn folder(run: &Run, id: &str) -> Result<MailFolderView, AppError> {
+pub(crate) fn folder(
+    run: &Run,
+    id: &str,
+    archived_of: Option<&str>,
+) -> Result<MailFolderView, AppError> {
     let shelf = Shelf::load(run)?;
     let Some(folder) = shelf.top().find(|f| f.id == id) else {
         return Err(AppError::not_found("There is no such folder."));
@@ -788,7 +819,15 @@ pub(crate) fn folder(run: &Run, id: &str) -> Result<MailFolderView, AppError> {
         sections: sections
             .into_iter()
             .map(|s| {
-                let (items, more) = shelf.items(&Shelf::within(&units, &s.id), SECTION);
+                let mut within = Shelf::within(&units, &s.id);
+                let mut archived = 0;
+                // What is paid, bought or followed is shown whole, archived or not.
+                if matches!(s.form.as_str(), "mail" | "offer" | "code") {
+                    let wanted = archived_of == Some(s.id.as_str());
+                    archived = count(within.iter().filter(|u| shelf.away(u)).count());
+                    within.retain(|u| shelf.away(u) == wanted);
+                }
+                let (items, more) = shelf.items(&within, SECTION);
                 MailSectionItems {
                     id: s.id.clone(),
                     name: s.name.clone(),
@@ -797,6 +836,7 @@ pub(crate) fn folder(run: &Run, id: &str) -> Result<MailFolderView, AppError> {
                     folded: s.folded,
                     items,
                     more,
+                    archived,
                 }
             })
             .collect(),
@@ -928,6 +968,7 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
         })
         .collect();
     let unsure_count = count(unsure.len());
+    let (headers, pace) = run.memory(|m| (m.headers.clone(), m.pace))?;
     Ok(MailSorting {
         not_started: not_started(run, &shelf.address)?,
         turned_off: turned_off(run, &shelf.address)?,
@@ -937,6 +978,10 @@ pub(crate) fn sorting(run: &Run) -> Result<MailSorting, AppError> {
         unsure: shelf.items(&unsure, 5).0,
         unsure_count,
         kept: run.db(|db| record::all_quiet(db, &shelf.address))?,
+        reading: reading(run)?,
+        checked: headers.total - headers.left.min(headers.total),
+        total: headers.total,
+        minutes_left: minutes(pace, shelf.left()),
         ai: MailAiUse {
             requests: run
                 .meta("ai_requests")?

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use talaria_core::{AppError, SettingValue};
 
-use crate::run::{Run, backoff};
+use crate::run::{Headers, Run, backoff};
 use crate::service::{Fault, Letter};
 use crate::store::Kind;
 use crate::{fetch, marks, place, record, store};
@@ -328,30 +328,76 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
 }
 
 /// Fetches the headers of one mail that is held without knowing whether it was sent to many,
-/// at loading's pace and apart from it.
+/// at loading's pace and apart from it. One whose words say how to leave a list needs none.
 pub(crate) fn headers_step(run: &Arc<Run>) -> Duration {
     let tick = Duration::from_secs(1).min(run.setup.pace.retry);
     let later = run.setup.pace.retry.saturating_mul(30);
-    if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
-        return tick;
-    }
-    let Ok(Some(id)) = run.db(|db| Ok(store::unmarked(db)?.into_iter().next())) else {
+    let Ok(unmarked) = run.db(store::unmarked) else {
         return tick;
     };
+    let now = run.now();
+    let left = u32::try_from(unmarked.len()).unwrap_or(u32::MAX);
+    let Ok(looked) = run.memory(|m| {
+        if left == 0 {
+            m.headers = Headers::default();
+        }
+        m.headers.left = left;
+        m.headers.total = m.headers.total.max(left);
+        if left > 0 {
+            m.headers.heard.get_or_insert(now);
+        }
+        m.headers.looked.clone()
+    }) else {
+        return tick;
+    };
+    for id in unmarked.iter().filter(|id| !looked.contains(*id)) {
+        let Ok(mail) = run.db(|db| store::one(db, id)) else {
+            return tick;
+        };
+        let listed = mail.is_some_and(|m| m.said().to_lowercase().contains("unsubscribe"));
+        let kept = if listed {
+            run.db(|db| store::mark_bulk(db, id, true))
+        } else {
+            run.memory(|m| {
+                m.headers.looked.insert(id.clone());
+            })
+        };
+        if kept.is_err() || run.stopped() {
+            return tick;
+        }
+        if listed {
+            return Duration::from_millis(1);
+        }
+    }
+    let Some(id) = unmarked.first() else {
+        return tick;
+    };
+    let unanswered = |yes| {
+        let _ = run.memory(|m| m.headers.unanswered = yes);
+    };
+    if run.known_address().is_none() || run.meta("signed_out").ok().flatten().is_some() {
+        unanswered(true);
+        return tick;
+    }
     let wait = run.service.room();
     if !wait.is_zero() {
         return wait;
     }
-    match run.service.bulk(&id) {
-        Ok(bulk) => {
-            let kept = run.db(|db| store::mark_bulk(db, &id, bulk.unwrap_or(false)));
-            if kept.is_err() {
-                return later;
-            }
-            Duration::from_millis(1)
-        }
-        Err(_) => later,
+    let Ok(bulk) = run.service.bulk(id) else {
+        unanswered(true);
+        return later;
+    };
+    if run
+        .db(|db| store::mark_bulk(db, id, bulk.unwrap_or(false)))
+        .is_err()
+    {
+        return later;
     }
+    let _ = run.memory(|m| {
+        m.headers.unanswered = false;
+        m.headers.heard = Some(now);
+    });
+    Duration::from_millis(1)
 }
 
 /// A full load found no trace of these, though they are not old: trashed or deleted in Gmail.

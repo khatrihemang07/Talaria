@@ -17,6 +17,7 @@ use crate::{actions, ai, folders, marks, place, shelf, store, talk, views};
 
 const MOST: usize = 200;
 const WORDS: usize = 2_000;
+const NO_REMINDERS: &str = "Reminders are not there yet. Your words are kept as a note.";
 
 /// What can be done to conversations.
 #[derive(Debug, Clone)]
@@ -230,14 +231,21 @@ fn one(
             inbox(db, about, chosen, false, steps)?;
         }
         Deed::Reopen => {
+            seen(db, address, thread, false, steps)?;
             mark(db, address, thread, steps, |r| {
                 (r.done, r.dropped) = (false, false);
                 r.reason = String::new();
             })?;
             inbox(db, about, chosen, true, steps)?;
         }
-        Deed::Archive => inbox(db, about, chosen, false, steps)?,
-        Deed::ToInbox => inbox(db, about, chosen, true, steps)?,
+        Deed::Archive => {
+            seen(db, address, thread, true, steps)?;
+            inbox(db, about, chosen, false, steps)?;
+        }
+        Deed::ToInbox => {
+            seen(db, address, thread, false, steps)?;
+            inbox(db, about, chosen, true, steps)?;
+        }
         Deed::Star(true) => {
             // Gmail stars one mail; the newest stands for the conversation.
             if !letters.iter().any(|l| l.has(marks::STARRED))
@@ -286,6 +294,55 @@ fn one(
     Ok(())
 }
 
+/// Keeps, or forgets, that what a conversation asked was put away with it: seen, not done.
+fn seen(
+    db: &Connection,
+    address: &str,
+    thread: &str,
+    away: bool,
+    steps: &mut Vec<Step>,
+) -> rusqlite::Result<()> {
+    let key = format!("seen:{thread}");
+    let before = record::flag(db, address, &key)?;
+    let need = record::one(db, address, thread)?.and_then(|r| r.need);
+    let now = need.filter(|_| away).map(|n| record::text(&n));
+    if now != before {
+        record::set_flag(db, address, &key, now.as_deref())?;
+        steps.push(Step::Flag { key, before });
+    }
+    Ok(())
+}
+
+/// The same for one conversation filed by itself.
+pub(crate) fn put_away(run: &Run, id: &str, away: bool) -> Result<(), AppError> {
+    let (address, thread) = (address(run)?, run.resolve(id)?);
+    run.db(|db| seen(db, &address, &thread, away, &mut Vec::new()))
+}
+
+/// Refuses a conversation that was trashed meanwhile.
+pub(crate) fn still_there(run: &Run, id: &str) -> Result<(), AppError> {
+    there(run, &choose(run, &[id.to_string()])?)
+}
+
+/// Whether a conversation is out of sight in the trash.
+fn gone(db: &Connection, address: &str, chosen: &Chosen) -> rusqlite::Result<bool> {
+    Ok(if chosen.letters.is_empty() {
+        record::one(db, address, &chosen.thread)?.is_some_and(|r| r.trashed)
+    } else {
+        chosen.letters.iter().all(|l| l.has(marks::TRASH))
+    })
+}
+
+/// Refuses all when one of them was trashed meanwhile.
+fn there(run: &Run, choice: &Choice) -> Result<(), AppError> {
+    for chosen in &choice.chosen {
+        if run.db(|db| gone(db, &choice.address, chosen))? {
+            return Err(missing());
+        }
+    }
+    Ok(())
+}
+
 /// Activity's title and the answer's words.
 fn words(deed: &Deed) -> (&'static str, &'static str) {
     match deed {
@@ -321,6 +378,9 @@ pub(crate) fn finished(
 
 pub(crate) fn deed(run: &Run, ids: &[String], deed: &Deed) -> Result<Change, AppError> {
     let choice = choose(run, ids)?;
+    if !matches!(deed, Deed::Trash | Deed::Restore) {
+        there(run, &choice)?;
+    }
     let random = actions::random()?;
     let (title, said) = words(deed);
     let message = if choice.rows == 1 {
@@ -334,7 +394,9 @@ pub(crate) fn deed(run: &Run, ids: &[String], deed: &Deed) -> Result<Change, App
         for chosen in &choice.chosen {
             one(&all, &choice, chosen, deed, &mut steps)?;
         }
-        let changed = finished(&all, &choice, &message, title, steps, &random)?;
+        let nothing = steps.is_empty() && matches!(deed, Deed::Archive);
+        let message = if nothing { actions::NOTHING } else { &message };
+        let changed = finished(&all, &choice, message, title, steps, &random)?;
         all.commit()?;
         Ok(changed)
     })?;
@@ -374,6 +436,7 @@ pub(crate) fn put(
 /// later.
 pub(crate) fn move_to(run: &Run, input: MailMoveInput) -> Result<Change, AppError> {
     let choice = choose(run, &input.ids)?;
+    there(run, &choice)?;
     let random = actions::random()?;
     let found = run.db(|db| {
         let folders = folders::all(db, &choice.address)?;
@@ -513,7 +576,22 @@ const DROP: [&str; 9] = [
     "not applying",
     "won't do",
 ];
-const AGAINST: [&str; 9] = [
+/// Said of a company these refuse it, also where there is no AI to say so.
+const REFUSING: [&str; 8] = [
+    "bad company",
+    "terrible",
+    "awful",
+    "shady",
+    "toxic",
+    "not good enough",
+    "not for me",
+    "never again",
+];
+
+const AGAINST: [&str; 12] = [
+    "not good",
+    "not for me",
+    "toxic",
     "scam",
     "fraud",
     "fake",
@@ -561,8 +639,21 @@ fn offer(
         .map(|a| a.company.clone())
         .filter(|c| !c.is_empty())
         .unwrap_or(r.who);
-    if !company.is_empty() {
-        mark(db, address, thread, steps, |r| r.offer = Some(company))?;
+    if company.is_empty() {
+        return Ok(());
+    }
+    // Whichever conversation of the thing is open shows the offer.
+    let mut threads = match &r.thing {
+        Some(thing) => record::of_thing(db, address, thing)?,
+        None => Vec::new(),
+    };
+    if threads.is_empty() {
+        threads.push(thread.into());
+    }
+    for thread in threads {
+        mark(db, address, &thread, steps, |r| {
+            r.offer = Some(company.clone());
+        })?;
     }
     Ok(())
 }
@@ -606,15 +697,30 @@ pub(crate) fn say(run: &Arc<Run>, input: MailSayInput) -> Result<Change, AppErro
     if run.memory(|m| m.asking.get(&last).is_some_and(|a| a.busy))? {
         return Err(AppError::validation("Still answering."));
     }
+    there(run, &choice)?;
     let random = actions::random()?;
     let now = run.now();
-    let (deed, title, message) = match meant(&words) {
+    let lower = words.to_lowercase();
+    let reminder = has(&lower, "remind me")
+        && !["remind me what", "remind me of", "remind me who"]
+            .iter()
+            .any(|w| lower.contains(w));
+    let mut meant = meant(&words);
+    let refuses = REFUSING.iter().any(|w| has(&lower, w))
+        && !["not terrible", "not bad", "not toxic", "?"]
+            .iter()
+            .any(|w| lower.contains(w));
+    if matches!(meant, Meant::Note) && refuses && !reminder && run.ctx.ai().ready().is_err() {
+        meant = Meant::Drop;
+    }
+    let (deed, title, message) = match meant {
         Meant::Done => (Some(Deed::Done), "Done", "Marked done."),
         Meant::Drop => (
             Some(Deed::Drop(words.clone())),
             "Not doing it",
             "Not doing it.",
         ),
+        Meant::Note if reminder => (None, "Noted", NO_REMINDERS),
         Meant::Note => (None, "Noted", "Kept as a note."),
     };
     let mut changed = run.db(|db| {
@@ -625,6 +731,10 @@ pub(crate) fn say(run: &Arc<Run>, input: MailSayInput) -> Result<Change, AppErro
         if let Some(deed) = &deed {
             apply(&all, &choice, deed, &words, &mut steps)?;
         }
+        if reminder && deed.is_none() {
+            let n = record::say(&all, &choice.address, &last, "talaria", NO_REMINDERS, now)?;
+            steps.push(Step::Said { n });
+        }
         // A thread nothing is recorded of yet still shows its note.
         let r = place::blank(&all, &choice.address, &last)?;
         record::put(&all, &choice.address, &r)?;
@@ -633,6 +743,7 @@ pub(crate) fn say(run: &Arc<Run>, input: MailSayInput) -> Result<Change, AppErro
         Ok(changed)
     })?;
     if deed.is_none()
+        && !reminder
         && let Some(token) = &changed.undo
         && talk::ask(run, &ids, &choice, &words, token)?
     {

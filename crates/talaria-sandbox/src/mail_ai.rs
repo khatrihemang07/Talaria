@@ -165,7 +165,10 @@ fn outcome(prompt: &str) -> Value {
         ("answer", text)
     } else if said.contains("done") || said.contains("handled") {
         ("done", String::new())
-    } else if said.contains("not ") || said.contains("won't") {
+    } else if ["not ", "won't", "bad company", "terrible"]
+        .iter()
+        .any(|w| said.contains(w))
+    {
         ("dropped", String::new())
     } else {
         ("note", String::new())

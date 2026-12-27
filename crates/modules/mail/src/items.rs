@@ -73,6 +73,8 @@ pub(crate) enum MailReading {
     NoConnection {
         reason: String,
     },
+    /// Mail held before it was kept whether each was sent to many waits for its headers.
+    WaitingForGmail,
     /// The last request failed; it is tried again.
     Failing {
         reason: String,
@@ -152,6 +154,10 @@ pub(crate) struct MailInbox {
 #[serde(deny_unknown_fields)]
 pub(crate) struct MailFolderInput {
     pub id: String,
+    /// A section whose archived ones are given instead of what is still there.
+    #[specta(optional)]
+    #[serde(default)]
+    pub archived: Option<String>,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -163,6 +169,8 @@ pub(crate) struct MailSectionItems {
     pub folded: bool,
     pub items: Vec<MailItem>,
     pub more: u32,
+    /// How many of it are archived and left out of `items`.
+    pub archived: u32,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -217,6 +225,12 @@ pub(crate) struct MailSorting {
     /// Senders never sent to AI.
     pub kept: Vec<String>,
     pub ai: MailAiUse,
+    pub reading: MailReading,
+    /// Mails whose headers have been looked at, of `total` that had to be; both 0 when none.
+    pub checked: u32,
+    pub total: u32,
+    /// By the pace of the requests so far; none until two are done.
+    pub minutes_left: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, Type)]

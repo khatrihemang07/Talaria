@@ -1034,7 +1034,7 @@ struct Reader {
     /// The minute codes were last looked through.
     purged: Option<i64>,
     /// What there was to see when there was nothing to do.
-    seen: Option<(u64, bool, bool)>,
+    seen: Option<(u64, bool, bool, bool)>,
 }
 
 fn key(due: &Due) -> (String, String) {
@@ -1066,7 +1066,9 @@ impl Reader {
         let changes = run.db(|db| Ok(db.total_changes()))?;
         let loaded = run.meta("loaded")?.as_deref() == Some("1");
         let waiting = self.resume.is_some_and(|at| Instant::now() < at);
-        if self.seen == Some((changes, ready, loaded)) {
+        let now = run.now();
+        let overdue = run.memory(|m| m.headers.overdue(now))?;
+        if self.seen == Some((changes, ready, loaded, overdue)) {
             return Ok(false);
         }
         let mut left = on_the_mac(run, &address, &mut self.for_ai)?;
@@ -1074,12 +1076,14 @@ impl Reader {
             noted(run)?;
         }
         if left.is_empty() || !ready {
-            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded));
+            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded, overdue));
             return Ok(false);
         }
-        // Not before it is known whether each was sent to many.
-        let unmarked: HashSet<String> = run.db(store::unmarked)?.into_iter().collect();
-        left.retain(|d| !unmarked.contains(&d.theirs));
+        // Not before it is known whether each was sent to many, unless Gmail has long been silent.
+        if !overdue {
+            let unmarked: HashSet<String> = run.db(store::unmarked)?.into_iter().collect();
+            left.retain(|d| !unmarked.contains(&d.theirs));
+        }
         if waiting {
             self.seen = None;
             return Ok(false);
@@ -1097,7 +1101,7 @@ impl Reader {
         let (asked, full) = batch(run, &address, &left, most)?;
         // During the first load only full requests go: the rest may still fill them.
         if asked.is_empty() || (!loaded && !full && most == MAILS) {
-            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded));
+            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded, overdue));
             return Ok(false);
         }
         self.seen = None;
@@ -1105,9 +1109,18 @@ impl Reader {
             folders::start(db, &address)?;
             folders::all(db, &address)
         })?;
+        let began = Instant::now();
         let Some(answer) = ask(run, request(run, &asked, &folders))? else {
             return Ok(false);
         };
+        if answer.is_ok() {
+            let mails = u32::try_from(asked.len()).unwrap_or(0);
+            let took = began.elapsed().as_secs_f64();
+            run.memory(|m| {
+                let (requests, read, seconds) = m.pace;
+                m.pace = (requests + 1, read + mails, seconds + took);
+            })?;
+        }
         let entries = answer.as_ref().ok().and_then(|a| entries(a, asked.len()));
         let record = answer.as_ref().ok().and_then(|a| a.record);
         if let Ok(answer) = &answer {

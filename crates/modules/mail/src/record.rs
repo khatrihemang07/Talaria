@@ -507,6 +507,20 @@ pub(crate) fn all_said(
     Ok(out)
 }
 
+/// The flags of an address whose key begins with `prefix`, by the rest of the key.
+pub(crate) fn flags(
+    db: &Connection,
+    address: &str,
+    prefix: &str,
+) -> rusqlite::Result<HashMap<String, String>> {
+    let mut statement = db.prepare(
+        "SELECT substr(key, length(?2) + 1), value FROM flag
+         WHERE address = ?1 AND substr(key, 1, length(?2)) = ?2",
+    )?;
+    let found = statement.query_map([address, prefix], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    found.collect()
+}
+
 /// Takes the code out of every record that `good` does not keep it for, of one address or all.
 pub(crate) fn drop_codes(
     db: &Connection,
