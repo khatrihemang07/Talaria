@@ -355,6 +355,10 @@ describe('adding files', () => {
     expect(screen.getByText('Too large. A file can be up to 20 MB.')).toBeTruthy();
     await app.user.click(screen.getByRole('button', { name: 'Dismiss Photo.png' }));
     expect(screen.queryByText(/Not a statement file/)).toBeNull();
+    // The next file to dismiss has the keyboard.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Dismiss /),
+    );
   });
 
   it('lists what could not be read, and leaves it out on Dismiss', async () => {

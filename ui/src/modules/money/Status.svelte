@@ -1,5 +1,6 @@
 <!-- Above every place: what waits for the user, what is being sent and read, what failed. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
@@ -17,6 +18,16 @@
   const ICONS = { password: 'lock', account: 'card', figures: 'warn' } as const;
   const VERBS = { password: 'Enter password', account: 'Look', figures: 'See figures' } as const;
   const share = $derived((reading.done / (reading.done + reading.waiting + 1)) * 100);
+
+  let failed = $state<HTMLElement>();
+  // The button pressed goes with its file: the next one takes the keyboard.
+  async function dismiss(e: MouseEvent, leaveOut: () => unknown) {
+    const at = [...(failed?.querySelectorAll('button') ?? [])].indexOf(e.currentTarget as HTMLButtonElement);
+    await leaveOut();
+    await tick();
+    const buttons = failed?.querySelectorAll('button');
+    buttons?.[Math.min(at, buttons.length - 1)]?.focus();
+  }
 </script>
 
 {#if reader.state !== 'ready'}
@@ -55,19 +66,19 @@
 {/if}
 
 {#if uploads.refused.length || reading.failed.length}
-  <ul class="tx-failed surface" aria-label="Files that could not be added">
+  <ul bind:this={failed} class="tx-failed surface" aria-label="Files that could not be added">
     {#each uploads.refused as f (f.key)}
       <li>
         <span class="ic" aria-hidden="true"><Icon name="warn" /></span>
         <span class="grow"><b>{f.file}</b><small>{f.reason}</small></span>
-        <button type="button" class="btn" aria-label="Dismiss {f.file}" onclick={() => (uploads.refused = uploads.refused.filter((x) => x.key !== f.key))}>Dismiss</button>
+        <button type="button" class="btn" aria-label="Dismiss {f.file}" onclick={(e) => dismiss(e, () => (uploads.refused = uploads.refused.filter((x) => x.key !== f.key)))}>Dismiss</button>
       </li>
     {/each}
     {#each reading.failed as f (f.id)}
       <li>
         <span class="ic" aria-hidden="true"><Icon name="warn" /></span>
         <span class="grow"><b>{f.file}</b><small>{f.reason}</small></span>
-        <button type="button" class="btn" aria-label="Dismiss {f.file}" disabled={host.off} onclick={() => host.act('leave_out', { id: f.id })}>Dismiss</button>
+        <button type="button" class="btn" aria-label="Dismiss {f.file}" disabled={host.off} onclick={(e) => dismiss(e, () => host.act('leave_out', { id: f.id }))}>Dismiss</button>
       </li>
     {/each}
   </ul>
