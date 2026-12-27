@@ -106,4 +106,56 @@ describe('the fake engine’s Transactions', () => {
     expect(done.message).toBe('Suresh Pillai is in Home and bills.');
     expect(done.undo).toBe(true);
   });
+
+  it('speaks of Mail as the engine does, and writes a sender in Activity', () => {
+    const money = fakeMoney({ mail: { allowed: true, found: 'some' }, slow: true });
+    const written: { title: string; detail: string; token: string | null }[] = [];
+    money.onRecord((e) => written.push(e));
+    // The page shows what is under way, so these two say nothing.
+    expect(money.act('mail_find', null)).toMatchObject({ message: '' });
+    expect(money.act('mail_check', null)).toMatchObject({ message: '' });
+    expect(written).toEqual([]);
+    const sender = (on: boolean, back: string) =>
+      money.act('mail_sender', { address: 'no-reply@northway.example', on, back });
+    expect(sender(true, 'three')).toMatchObject({ message: 'Sender turned on.', undo: true });
+    expect(sender(true, 'six').message).toBe("Sender's time changed.");
+    expect(() => sender(true, 'six')).toThrow(
+      expect.objectContaining({ message: 'It is already so.' }),
+    );
+    expect(sender(false, 'six').message).toBe('Sender turned off.');
+    expect(written.map((w) => [w.title, w.detail, !!w.token])).toEqual([
+      ['Sender turned on', 'Northway', true],
+      ["Sender's time changed", 'Northway', true],
+      ['Sender turned off', 'Northway', true],
+    ]);
+  });
+
+  it('writes what a look brought, once it is over', () => {
+    const money = fakeMoney({ mail: { allowed: true, found: 'some' }, slow: true });
+    const written: { title: string; detail: string; token: string | null }[] = [];
+    money.onRecord((e) => written.push(e));
+    money.act('mail_sender', { address: 'no-reply@northway.example', on: true, back: 'three' });
+    money.settle();
+    expect(written.at(-1)).toMatchObject({
+      title: 'Statements from Mail',
+      detail: 'Northway, 3 statements',
+      token: null,
+    });
+  });
+
+  it('refuses Mail’s actions as the engine does', () => {
+    const refusal = (message: string) => expect.objectContaining({ message });
+    const off = fakeMoney();
+    for (const name of ['mail_find', 'mail_check', 'mail_sender'])
+      expect(() => off.act(name, { address: 'x', on: true, back: 'new' })).toThrow(
+        refusal('Turn on Get statements from Mail first.'),
+      );
+    expect(() =>
+      fakeMoney({ mail: { allowed: true } }).act('mail_sender', {
+        address: 'x',
+        on: true,
+        back: 'new',
+      }),
+    ).toThrow(refusal('That sender is not here any more.'));
+  });
 });

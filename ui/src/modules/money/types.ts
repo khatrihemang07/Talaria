@@ -434,40 +434,6 @@ export type MoneyWhoStrip = {
 	faces: MoneyFace[],
 };
 
-export type MoneyMail = {
-	allowed: boolean,
-	trouble: string | null,
-	busy: MoneyMailBusy | null,
-	checked: string | null,
-	senders: MoneySender[],
-};
-
-export type MoneyMailBusy = "finding" | "fetching";
-
-export type MoneySenderState = "new" | "on" | "off";
-
-export type MoneyBack = "new" | "three" | "six" | "twelve" | "all";
-
-export type MoneySender = {
-	address: string,
-	name: string,
-	state: MoneySenderState,
-	back: MoneyBack,
-	mails: number,
-	from: string | null,
-	to: string | null,
-	subject: string,
-	withoutFile: number,
-	fetched: number,
-	left: number,
-};
-
-export type MoneySenderInput = {
-	address: string,
-	on: boolean,
-	back: MoneyBack,
-};
-
 /** `module_query` names, inputs and results. */
 export type MoneyQueries = {
 	overview: { input: MoneyOverviewInput; result: MoneyOverview };

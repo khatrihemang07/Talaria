@@ -10,6 +10,8 @@
   import { hasMail, openMail, unavailable } from './mail-link';
   import Monthly from './Monthly.svelte';
   import Overview from './Overview.svelte';
+  import { whileBusy } from './polling.svelte';
+  import { lower } from './seen.svelte';
   import SendersLine from './SendersLine.svelte';
   import Status from './Status.svelte';
   import { hideTip } from './tip';
@@ -38,10 +40,11 @@
   const busy = $derived(
     !!overview && (!!overview.reading.now || overview.reader.state === 'setting_up'),
   );
+  whileBusy(app, () => busy && !host.off);
+  // Fewer to decide than were seen: one found later is news again.
   $effect(() => {
-    if (!busy || host.off) return;
-    const timer = setInterval(() => void app.refresh(), 2000);
-    return () => clearInterval(timer);
+    const count = overview?.newSenders;
+    if (count !== undefined) untrack(() => lower(count));
   });
   $effect(() => hideTip);
   $effect(() => {

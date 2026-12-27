@@ -3,8 +3,10 @@
   by whoever writes, and never stands larger than the address.
 -->
 <script lang="ts">
+  import Icon from '../../lib/design/Icon.svelte';
   import Switch from '../../lib/design/Switch.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
+  import { pressSwitch } from '../../settings/press-switch';
   import { BACK, backSaid } from './back';
   import Choices from './Choices.svelte';
   import { plural, shortMonth } from './format';
@@ -22,12 +24,15 @@
   );
   let row = $state<HTMLElement>();
 
+  const far = $derived(backSaid(sender.back));
   const decide = (use: boolean, back: MoneyBack) =>
     host.act('mail_sender', { address: sender.address, on: use, back });
 
   function ask(anchor: HTMLElement, value: string) {
     const title = 'How far back?';
-    const props = { title, options: BACK, value, choose: (b: string) => decide(true, b as MoneyBack) };
+    // What is already so is not sent: the engine would refuse it.
+    const choose = (b: string) => b === value || decide(true, b as MoneyBack);
+    const props = { title, options: BACK, value, choose };
     host.panel({ kind: 'menu', label: title, component: Choices, props }, anchor);
   }
   function toggle(use: boolean) {
@@ -37,7 +42,8 @@
   }
 </script>
 
-<div class="set tx-sender" bind:this={row}>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="set tx-sender" bind:this={row} onclick={pressSwitch}>
   <div class="l">
     <b class="tx-break">{sender.address}</b>
     <small>{sender.name}</small>
@@ -46,9 +52,12 @@
     {#if sender.withoutFile}
       <small class="tx-warn">{sender.withoutFile} of these {sender.withoutFile === 1 ? 'has' : 'have'} only a link, no file.</small>
     {/if}
-    {#if on}
-      <button type="button" class="link tx-back" aria-label="How far back: {backSaid(sender.back)}" aria-haspopup="dialog" disabled={host.off} onclick={(e) => ask(e.currentTarget, sender.back)}>{backSaid(sender.back)}</button>
-    {/if}
   </div>
   <Switch label="Statements from {sender.address}" checked={on} disabled={host.off} onchange={toggle} />
 </div>
+{#if on}
+  <button type="button" class="set fact tx-far" aria-label="How far back: {far}" aria-haspopup="dialog" disabled={host.off} onclick={(e) => ask(e.currentTarget, sender.back)}>
+    <span class="l"><b>How far back</b><small>{far}</small></span>
+    <span class="chev"><Icon name="chevron" /></span>
+  </button>
+{/if}

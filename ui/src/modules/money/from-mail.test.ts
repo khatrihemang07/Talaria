@@ -1,6 +1,6 @@
 /** Statements from Mail, as the user sees and presses it. */
 import { screen, waitFor, within } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle } from '../../test/render';
 
@@ -10,9 +10,13 @@ const acts = (app: App, name: string) =>
   app.engine.calls
     .filter((c) => c.method === 'module_act' && (c.params as { name: string }).name === name)
     .map((c) => (c.params as { input: Record<string, unknown> }).input);
-const on = (found?: 'none' | 'some' | 'many', more = {}) => ({
-  money: { mail: { allowed: true, found, ...more } },
-});
+const on = (
+  found?: 'none' | 'some' | 'many',
+  more: { slow?: boolean } & NonNullable<NonNullable<FakeOptions['money']>['mail']> = {},
+) => {
+  const { slow, ...mail } = more;
+  return { money: { slow, mail: { allowed: true, found, ...mail } } };
+};
 
 async function open(options: FakeOptions, width = 1440) {
   const app = await renderApp({ modules: ['mail', 'money'], ...options }, width);
@@ -41,8 +45,13 @@ const master = () =>
   within(settings()).getByRole('switch', { name: 'Get statements from Mail' }) as HTMLButtonElement;
 const senderRow = (address: string) =>
   within(settings()).getByText(address).closest<HTMLElement>('.tx-sender')!;
+/** The row below a sender's, where how far back is changed. */
+const farRow = (address: string) => senderRow(address).nextElementSibling as HTMLButtonElement;
 const use = (address: string) =>
   within(settings()).getByRole('switch', { name: `Statements from ${address}` });
+
+// What has been seen is kept on the device.
+beforeEach(() => localStorage.clear());
 
 describe('the subpage while it is off', () => {
   it('has only the switch and what it does', async () => {
@@ -116,14 +125,13 @@ describe('the senders', () => {
       back: 'three',
     });
     app.engine.changed();
-    await waitFor(() => expect(text(settings())).toContain('Fetching 1 of 3'));
+    await waitFor(() => expect(text(settings())).toContain('Fetching, 3 files left'));
     await waitFor(() => expect(text(settings())).toContain('Last looked at 10:20'));
     await settle();
-    await app.user.click(
-      within(senderRow('no-reply@northway.example')).getByRole('button', {
-        name: 'How far back: 3 months',
-      }),
+    expect(farRow('no-reply@northway.example').getAttribute('aria-label')).toBe(
+      'How far back: 3 months',
     );
+    await app.user.click(farRow('no-reply@northway.example'));
     await app.user.click(
       within(dialog('How far back?')).getByRole('button', { name: 'Everything' }),
     );
@@ -198,10 +206,9 @@ describe('outside Settings', () => {
     await waitFor(() => expect(line()).toBeTruthy());
     await app.user.click(screen.getByRole('button', { name: 'Choose senders' }));
     await waitFor(() => expect(use('statements@harbourbank.example')).toBeTruthy());
+    // Seen there, so it has said what it had to.
     await app.user.keyboard('{Escape}');
-    await app.user.click(screen.getByRole('button', { name: 'Dismiss: statements from Mail' }));
-    expect(line()).toBeNull();
-    localStorage.clear();
+    await waitFor(() => expect(line()).toBeNull());
   });
 
   it('says that files are coming from Mail', async () => {
@@ -217,5 +224,87 @@ describe('outside Settings', () => {
     expect(options.map((o) => text(o)).join()).toContain('Statements from Mail');
     await app.user.click(options.find((o) => text(o).includes('Get statements from Mail'))!);
     await waitFor(() => expect(master()).toBeTruthy());
+  });
+});
+
+describe('what the engine would refuse or say', () => {
+  const to = (app: App, address: string, back: string, onIt = true) =>
+    app.engine.money.act('mail_sender', { address, on: onIt, back });
+
+  it('sends nothing when the time chosen is the one already set', async () => {
+    const app = await subpage(on('some'));
+    to(app, 'no-reply@northway.example', 'three');
+    app.engine.changed();
+    const back = () => farRow('no-reply@northway.example');
+    await waitFor(() => expect(back().getAttribute('aria-label')).toBe('How far back: 3 months'));
+    await app.user.click(back());
+    await app.user.click(within(dialog('How far back?')).getByRole('button', { name: '3 months' }));
+    expect(screen.queryByRole('dialog', { name: 'How far back?' })).toBeNull();
+    expect(acts(app, 'mail_sender')).toEqual([]);
+  });
+
+  it('says a sender was turned on, with Undo', async () => {
+    const app = await subpage(on('some'));
+    await app.user.click(await waitFor(() => use('no-reply@northway.example')));
+    await app.user.click(within(dialog('How far back?')).getByRole('button', { name: '3 months' }));
+    await waitFor(() => expect(screen.getByText('Sender turned on.')).toBeTruthy());
+    await settle();
+    await app.user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(use('no-reply@northway.example').getAttribute('aria-checked')).toBe('false'),
+    );
+  });
+
+  it('searches every time it is turned on, and then fetches from those already on', async () => {
+    const app = await subpage(on('some', { slow: true }));
+    to(app, 'no-reply@northway.example', 'three');
+    app.engine.money.settle();
+    app.engine.changed();
+    await settle();
+    await app.user.click(master());
+    await waitFor(() => expect(master().getAttribute('aria-checked')).toBe('false'));
+    await settle();
+    await app.user.click(master());
+    await waitFor(() => expect(text(settings())).toContain('Looking for senders'));
+    app.engine.money.settle();
+    await waitFor(() => expect(text(settings())).toContain('Looking for new statements'));
+  });
+});
+
+describe('the line on Overview, once dismissed', () => {
+  const line = () => screen.queryByText(/^Mail has statements from/);
+
+  it('returns for a sender that was not there, even where the count is the same', async () => {
+    localStorage.clear();
+    const app = await open(on('some'));
+    await waitFor(() => expect(line()).toBeTruthy());
+    await app.user.click(screen.getByRole('button', { name: 'Dismiss: statements from Mail' }));
+    expect(line()).toBeNull();
+    // One is decided and another found: three wait, as before.
+    app.engine.money.act('mail_sender', {
+      address: 'no-reply@northway.example',
+      on: false,
+      back: 'twelve',
+    });
+    app.engine.changed();
+    await settle();
+    expect(line()).toBeNull();
+    app.engine.money.found('loans@quayside.example');
+    app.engine.changed();
+    await waitFor(() => expect(text(line()!)).toContain('3 senders'));
+    localStorage.clear();
+  });
+});
+
+describe('a settings row with a switch', () => {
+  it('is all target, the master switch and a sender alike', async () => {
+    const app = await subpage(on('some'));
+    await app.user.click(
+      await waitFor(() => within(settings()).getByText('cards@harbourbank.example')),
+    );
+    await waitFor(() => expect(dialog('How far back?')).toBeTruthy());
+    await app.user.keyboard('{Escape}');
+    await app.user.click(within(settings()).getByText(/Mail hands over the files/));
+    await waitFor(() => expect(master().getAttribute('aria-checked')).toBe('false'));
   });
 });

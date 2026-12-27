@@ -1770,8 +1770,12 @@ body.is-phone .tx-mailstate {
 .tx-sender .l small {
   display: block;
 }
-.tx-back {
-  margin: 4px 0 0 -8px;
+.group > .tx-sender + .tx-far,
+details > .tx-sender + .tx-far {
+  border-top: 0;
+}
+.tx-far {
+  padding-top: 0;
 }
 .tx-off summary {
   min-height: 44px;

@@ -1,12 +1,11 @@
 /** How the looking and fetching is said. */
-import { dayShort } from './format';
+import { dayShort, plural } from './format';
 import type { MoneyMail } from './types';
 
+/** Only what is left: how many a sender has brought is its all-time total, not this look's. */
 export function fetching(mail: MoneyMail): string {
-  const on = mail.senders.filter((s) => s.state === 'on');
-  const done = on.reduce((n, s) => n + s.fetched, 0);
-  const left = on.reduce((n, s) => n + s.left, 0);
-  return left ? `Fetching ${done + 1} of ${done + left}` : 'Looking for new statements';
+  const left = mail.senders.filter((s) => s.state === 'on').reduce((n, s) => n + s.left, 0);
+  return left ? `Fetching, ${plural(left, 'file')} left` : 'Looking for new statements';
 }
 
 export function lastLooked(mail: MoneyMail, today: string): string {

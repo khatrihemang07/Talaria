@@ -8,6 +8,7 @@
   import FailedPanel from './FailedPanel.svelte';
   import { plural } from './format';
   import { fetching } from './mail-words';
+  import { whileBusy } from './polling.svelte';
   import { reading as asking } from './reading.svelte';
   import { uploadsOf } from './uploads.svelte';
   import type { MoneyMail } from './types';
@@ -27,11 +28,7 @@
     () => host.query('mail', null),
   );
   const fromMail = $derived(overview.fromMail && asked.value?.busy === 'fetching' ? asked.value : null);
-  $effect(() => {
-    if (!fromMail || host.off) return;
-    const timer = setInterval(() => void app.refresh(), 2000);
-    return () => clearInterval(timer);
-  });
+  whileBusy(app, () => !!fromMail && !host.off);
   const share = $derived((reading.done / (reading.done + reading.waiting + 1)) * 100);
   const bad = $derived(uploads.refused.length + reading.failed.length);
   const see = () =>

@@ -3,13 +3,17 @@
   While it is off there is only the switch.
 -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Switch from '../../lib/design/Switch.svelte';
+  import Row from '../../settings/Row.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { SETTING } from '../../shell/setting-names';
   import { useApp } from '../../shell/store.svelte';
   import { MAIL_SETTING, openMail, unavailable } from './mail-link';
   import { fetching, lastLooked } from './mail-words';
+  import { whileBusy } from './polling.svelte';
   import { reading } from './reading.svelte';
+  import { see } from './seen.svelte';
   import Sender from './Sender.svelte';
   import type { MoneyMail } from './types';
 
@@ -27,11 +31,14 @@
   const approved = $derived(senders.some((s) => s.state === 'on'));
 
   // Looking and fetching move on by themselves.
-  const busy = $derived(!!mail?.busy);
+  whileBusy(app, () => !!mail?.busy && !host.off);
+  /** What the engine says the switch does. */
+  const help = $derived(app.info('money')?.settings.find((d) => d.key === MAIL_SETTING)?.help);
+  // Seeing the senders here counts as being told of them.
   $effect(() => {
-    if (!busy || host.off) return;
-    const timer = setInterval(() => void app.refresh(), 2000);
-    return () => clearInterval(timer);
+    if (!mail) return;
+    const waiting = mail.senders.filter((s) => s.state === 'new').length;
+    untrack(() => see(waiting));
   });
 
   const allow = (value: boolean) =>
@@ -44,15 +51,12 @@
 {#if !mail}
   <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
 {:else}
-  <div class="group" data-set={SETTING.moneyFromMail}>
-    <div class="set">
-      <div class="l">
-        <b>{SETTING.moneyFromMail}</b>
-        <small>Mail hands over the files of statement mails from senders you approve, and nothing else of them.</small>
-        {#if why}<small class="tx-warn">{why}</small>{/if}
-      </div>
-      <Switch label={SETTING.moneyFromMail} checked={mail.allowed} disabled={host.off || (!!why && !mail.allowed)} onchange={allow} />
-    </div>
+  <div class="group">
+    <Row name={SETTING.moneyFromMail} help={[help, why].filter(Boolean).join(' ')} quiet>
+      {#snippet control()}
+        <Switch label={SETTING.moneyFromMail} checked={mail.allowed} disabled={host.off || (!!why && !mail.allowed)} onchange={allow} />
+      {/snippet}
+    </Row>
     {#if why}<button type="button" class="btn tx-mend" onclick={() => openMail(app)}>Open Mail’s settings</button>{/if}
   </div>
 

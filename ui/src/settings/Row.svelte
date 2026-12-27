@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { useApp } from '../shell/store.svelte';
   import { found } from './mark';
+  import { pressSwitch } from './press-switch';
   import { useSaved } from './saved.svelte';
 
   let {
@@ -22,11 +23,6 @@
   const app = useApp();
   const saved = useSaved();
   let row = $state<HTMLElement>();
-
-  function pressSwitch(event: MouseEvent) {
-    if ((event.target as Element).closest('button, input, select, textarea, a')) return;
-    row?.querySelector<HTMLElement>(':scope > [role="switch"]')?.click();
-  }
 </script>
 
 {#snippet said()}

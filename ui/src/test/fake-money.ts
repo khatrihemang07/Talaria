@@ -164,6 +164,13 @@ export const SAID = {
   figureSoFar: 'So far',
   everythingElse: 'Everything else',
   needsPassword: 'A statement needs a password',
+  mailFirst: 'Turn on Get statements from Mail first.',
+  alreadySo: 'It is already so.',
+  noSender: 'That sender is not here any more.',
+  senderOn: 'Sender turned on',
+  senderOff: 'Sender turned off',
+  senderTime: "Sender's time changed",
+  fromMail: 'Statements from Mail',
   notAddUp: 'A statement does not add up',
   newAccountEnding: 'A new account: ending {ending}',
 } as const;
@@ -1043,6 +1050,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       state.mail.busy = null;
       state.mail.checked = `${TODAY}T10:20`;
       for (const s of state.mail.senders) {
+        if (!s.left) continue;
+        const what = s.left === 1 ? 'statement' : 'statements';
+        const detail = `${s.name || s.address}, ${s.left} ${what}`;
+        listen({ title: SAID.fromMail, detail, item: null, token: null });
         s.fetched += s.left;
         s.left = 0;
       }
@@ -1064,8 +1075,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     /** The user turns "Get statements from Mail" on or off: on, it looks for senders. */
     setMail(allowed: boolean) {
       state.mail.allowed = allowed;
-      if (allowed && !state.mail.checked) findSenders();
-      else if (!allowed) state.mail.busy = null;
+      if (!allowed) {
+        state.mail.busy = null;
+        return;
+      }
+      // Turned on, it searches every time, and then looks at the senders already on.
+      findSenders();
+      if (state.mail.senders.some((s) => s.state === 'on')) later.push(fetch);
+    },
+    /** Another sender has been found. */
+    found(address: string) {
+      state.mail.senders.push(sender(address, address.split('@')[0]!, 3, 'Statement'));
+      changed();
     },
     /** Told when something has changed by itself. */
     onChange(run: () => void) {
@@ -1096,6 +1117,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       // The engine refuses where the same thing changed again; here, only the newest goes back.
       if (at !== undos.length - 1) throw invalid(SAID.later);
       state = undos.pop()!.before;
+      // A sender that is on again is looked at.
+      if (state.mail.senders.some((s) => s.state === 'on' && s.left)) fetch();
       return { message: SAID.undone, undo: null };
     },
     /** The file being read is done, and the next starts. A `name` with "not" fails. */
@@ -1383,23 +1406,31 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
             return { message: `${SAID.statementRemoved}.`, title: SAID.statementRemoved, detail };
           });
         case 'mail_find':
-          findSenders();
-          return quiet();
         case 'mail_check':
-          fetch();
+          if (!state.mail.allowed) throw invalid(SAID.mailFirst);
+          if (name === 'mail_find') findSenders();
+          else fetch();
+          // The page shows what is under way, so nothing is said.
           return quiet();
         case 'mail_sender': {
+          if (!state.mail.allowed) throw invalid(SAID.mailFirst);
           const found = state.mail.senders.find((s) => s.address === p.address);
-          if (!found) throw missing('That sender is not here.');
-          found.state = p.on ? 'on' : 'off';
-          found.back = p.back;
-          const months: Record<string, number> = { new: 0, three: 3, six: 6, twelve: 12 };
-          const wanted = p.on
-            ? Math.min(found.mails - found.withoutFile, months[p.back] ?? 999)
-            : 0;
-          found.left = Math.max(0, wanted - found.fetched);
-          if (found.left) fetch();
-          return quiet();
+          if (!found) throw missing(SAID.noSender);
+          const to = p.on ? 'on' : 'off';
+          if (found.state === to && found.back === p.back) throw invalid(SAID.alreadySo);
+          const title =
+            found.state === to ? SAID.senderTime : p.on ? SAID.senderOn : SAID.senderOff;
+          return change(() => {
+            // Found again: what `change` kept is a copy of how things were.
+            const s = state.mail.senders.find((s) => s.address === p.address)!;
+            s.state = to;
+            s.back = p.back;
+            const months: Record<string, number> = { new: 0, three: 3, six: 6, twelve: 12 };
+            const wanted = p.on ? Math.min(s.mails - s.withoutFile, months[p.back] ?? 999) : 0;
+            s.left = Math.max(0, wanted - s.fetched);
+            if (s.left) fetch();
+            return { message: `${title}.`, title, detail: s.name || s.address };
+          });
         }
         default:
           throw missing(`Transactions cannot ${name}.`);
