@@ -386,6 +386,25 @@ body.is-phone .tx-cut {
   border: 2px dashed var(--accent);
 }
 
+/* What waits and the names to place share a card, a hairline between. */
+.tx-stops:has(+ .tx-over > .tx-strip) {
+  margin-bottom: 0;
+}
+.tx-stops:has(+ .tx-over > .tx-strip) .tx-note {
+  margin-bottom: 0;
+  border-radius: 12px 12px 0 0;
+}
+.tx-stops + .tx-over > .tx-strip {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+}
+body.is-phone .tx-stops:has(+ .tx-over > .tx-strip) .tx-note {
+  border-radius: 18px 18px 0 0;
+}
+body.is-phone .tx-stops + .tx-over > .tx-strip {
+  border-radius: 0 0 18px 18px;
+}
+
 /* overview */
 .tx-strip {
   display: flex;
@@ -516,7 +535,7 @@ body.is-phone .tx-cut {
 /* the main chart */
 .tx-chart {
   position: relative;
-  flex: 1 0 248px;
+  flex: 1 0 224px;
   margin-top: 8px;
   min-width: 0;
 }
@@ -591,7 +610,7 @@ body.is-phone .tx-cut {
 }
 .tx-chart .stack i {
   flex-basis: 0;
-  min-height: 1px;
+  min-height: 3px;
 }
 .tx-chart .col.on .stack {
   opacity: 1;
@@ -630,23 +649,26 @@ body.is-phone .tx-cut {
 .tx-chart .part-note {
   display: block;
   text-align: center;
+}
+.tx-chart .m {
   line-height: 16px;
   height: 16px;
   margin-top: 2px;
 }
+/* "partly in" takes two lines where its column is narrow. */
 .tx-chart .part-note {
   font-size: max(12px, calc(12px * var(--ts)));
+  line-height: 14px;
+  height: 28px;
   font-weight: 450;
-  white-space: nowrap;
   color: var(--text2);
-  margin-top: 0;
 }
-/* The plot is what is left of the chart after 24px above and 35px of labels below. */
+/* The plot is what is left of the chart after 24px above and 47px of labels below. */
 .tx-chart .line {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(35px + var(--at) * (100% - 59px));
+  bottom: calc(47px + var(--at) * (100% - 71px));
   border-top: 1.5px dashed var(--text2);
   pointer-events: none;
 }
@@ -767,24 +789,16 @@ body.is-phone .tx-cut {
 .tx-over .beside .tx-tile3 {
   flex: 1;
 }
-@container tx (min-width: 700px) {
-  /* Beside the chart a tile is taller than wide: its columns take the room under its figure. */
-  .tx-over .beside .tx-tile3 {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .tx-over .beside .tx-minis {
-    flex: 1;
-    height: auto;
-    min-height: 40px;
-    max-height: 96px;
-    margin-top: auto;
-  }
-}
-@container beside (max-width: 330px) {
+/* A narrow column has no room for the two side by side. */
+@container beside (max-width: 300px) {
   .tx-tile3 {
     grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 4px;
+    padding: 8px 14px;
+  }
+  .tx-over .beside .tx-minis {
+    height: 34px;
   }
 }
 .tx-tile3 .tl {
@@ -1623,6 +1637,30 @@ body.is-phone .tx-detail section.tx-sec {
 }
 
 /* stops, adding, settings */
+.tx-password {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tx-password p[role="status"]:empty {
+  display: none;
+}
+.tx-password .spin {
+  display: inline-block;
+  vertical-align: -2px;
+}
+.tx-failedbox {
+  padding: 8px 12px 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.tx-failedbox .tx-failed {
+  box-shadow: none;
+  padding: 0;
+}
+.dialog.modal:has(.tx-failedbox) {
+  width: min(520px, calc(100% - 32px));
+}
 .tx-stop,
 .tx-add {
   display: flex;

@@ -99,6 +99,8 @@ export const money = defineModule<MoneyData>({
     if (id.startsWith('payee:')) return ask(query, 'payee', { id: after(id) });
     return ask(query, 'transaction', { id });
   },
+  // A password being tried is asked after until the engine knows.
+  arriving: (value) => ((value as { trying?: boolean }).trying ? 'long' : false),
   // The screen draws itself; this is what stands where it has not.
   // `more`: a dialog stepping to the end of the list asks for the next page.
   list: (data) => ({

@@ -1,14 +1,60 @@
 <!-- What holds a statement back: a password, an account to accept, or figures that do not add up. -->
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
+  import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
   import { dayShort, plural, rupees } from './format';
-  import { stopKey } from './stops';
+  import { openStatement, stopKey } from './stops';
   import type { MoneyStop } from './types';
 
-  let { read, host }: { read: ItemRead<MoneyStop>; host: BodyHost } = $props();
+  let { read, id, host }: { read: ItemRead<MoneyStop>; id: string; host: BodyHost } = $props();
+  const app = useApp();
   const stop = $derived(read.value);
-  const id = $derived(stop?.row.id ?? '');
+  /** A password is being tried: the engine says so until it knows. */
+  const trying = $derived(!!stop?.trying);
+  const gone = $derived(read.state === 'missing');
+  const forget = () => {
+    for (const name of ['password', 'keep']) host.setDraft(stopKey(id, name), undefined);
+  };
+  // It opened, and asks something else now: the password has done its work.
+  $effect(() => {
+    if (stop && !trying && stop.row.kind !== 'password') untrack(forget);
+  });
+  // A try that has just ended has changed what waits.
+  let tried = false;
+  $effect(() => {
+    if (tried && !trying) void app.refresh();
+    tried = trying;
+  });
+  // No longer a stop, as once it opened or was dealt with elsewhere: on to the next.
+  $effect(() => {
+    if (!gone) return;
+    const shown = `money:stop:${untrack(() => id)}`;
+    // Not from within the effect: a refresh reads and changes what it would then follow.
+    const timer = setTimeout(async () => {
+      // A neighbouring page of the dialog only shows what it has.
+      if (app.modal.key !== shown) return;
+      forget();
+      await app.refresh();
+      const stops = (app.moduleData('money') as MoneyData).overview?.stops ?? [];
+      app.modal.finish(shown, (k) => stops.some((s) => `money:stop:${s.id}` === k));
+    });
+    return () => clearTimeout(timer);
+  });
+
+  let field = $state<HTMLInputElement>();
+  // A wrong password leaves the box ready for another try.
+  $effect(() => {
+    if (read.value?.wrong && field) {
+      field.focus();
+      field.select();
+    }
+  });
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!trying && !host.off) host.run(openStatement(id, { get: host.draft, set: host.setDraft }));
+  }
   const accounts = $derived(host.screen.data<MoneyData>().overview?.accounts ?? []);
   const draft = (name: string) => host.draft(stopKey(id, name));
   const keep = (name: string, value: string) => host.setDraft(stopKey(id, name), value);
@@ -30,34 +76,39 @@
 {:else}
   <div class="tx-stop">
     {#if stop.row.kind === 'password'}
-      {#if stop.wrong}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
-      <label for="stop-password">Statement password</label>
-      <input id="stop-password" use:ready class="field" type="password" autocomplete="off" data-first value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || undefined} />
-      {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
-      <label class="keep">
-        <input type="checkbox" checked={draft('keep') !== 'no'} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
-        <span>Keep it for later files</span>
-      </label>
-      <p class="sub">It stays in one file on your Mac that only you can read, and is never shown again.</p>
+      <form class="tx-password" onsubmit={submit}>
+        {#if stop.wrong}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
+        <label for="stop-password">Statement password</label>
+        <input id="stop-password" bind:this={field} use:ready class="field" type="password" autocomplete="off" data-first readonly={trying} value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || stop.wrong || undefined} />
+        {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
+        <p class="sub" role="status">{#if trying}<span class="spin" aria-hidden="true"></span> Opening…{/if}</p>
+        <label class="keep">
+          <input type="checkbox" checked={draft('keep') !== 'no'} disabled={trying} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
+          <span>Keep it for later files</span>
+        </label>
+        <p class="sub">It stays in one file on your Mac that only you can read, and is never shown again.</p>
+      </form>
     {:else if stop.row.kind === 'account'}
       <p>{plural(stop.transactions, 'payment')} in this file. Say whose they are.</p>
       {#each stop.accounts as account (account.id)}
         {@const same = draft(`same:${account.id}`) ?? ''}
+        {@const kind = draft(`kind:${account.id}`) ?? account.kind}
+        {@const here = accounts.filter((a) => a.kind === kind)}
         <fieldset>
           <legend>{account.name}{account.ending ? `, ending ${account.ending}` : ''}</legend>
           {#if !same}
             <label for="stop-name-{account.id}">Name</label>
             <input id="stop-name-{account.id}" class="field" value={draft(`name:${account.id}`) ?? account.name} oninput={(e) => keep(`name:${account.id}`, e.currentTarget.value)} />
-            <label for="stop-kind-{account.id}">Kind</label>
-            <select id="stop-kind-{account.id}" class="field" value={draft(`kind:${account.id}`) ?? account.kind} onchange={(e) => keep(`kind:${account.id}`, e.currentTarget.value)}>
-              {#each KINDS as [value, label] (value)}<option {value}>{label}</option>{/each}
-            </select>
           {/if}
-          {#if accounts.length}
-            <label for="stop-same-{account.id}">Is it one already here?</label>
+          <label for="stop-kind-{account.id}">Kind</label>
+          <select id="stop-kind-{account.id}" class="field" value={kind} onchange={(e) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, e.currentTarget.value); }}>
+            {#each KINDS as [value, label] (value)}<option {value}>{label}</option>{/each}
+          </select>
+          {#if here.length}
+            <label for="stop-same-{account.id}">It is this account</label>
             <select id="stop-same-{account.id}" class="field" value={same} onchange={(e) => keep(`same:${account.id}`, e.currentTarget.value)}>
               <option value="">No, it is new</option>
-              {#each accounts as a (a.id)}<option value={a.id}>It is {a.name}</option>{/each}
+              {#each here as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
             </select>
           {/if}
         </fieldset>

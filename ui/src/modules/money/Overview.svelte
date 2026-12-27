@@ -5,7 +5,7 @@
   import type { MoneyData } from './adapter';
   import Chart from './Chart.svelte';
   import Face from './Face.svelte';
-  import { aboutRupees, dayShort, monthFull, monthName, plural, rupees } from './format';
+  import { aboutRupees, dayShort, monthFull, monthName, plural, rupees, shortMonth } from './format';
   import { goTo, PAYEE, SELECTED, showList } from './go';
   import { lookOf } from './looks';
   import Minis from './Minis.svelte';
@@ -20,6 +20,15 @@
   const month = $derived(overview.month!);
   const partly = $derived(month.state === 'partly');
   const most = $derived(Math.max(1, ...month.categories.map((c) => c.amount)));
+  /** "2026", or where the twelve months cross a year, "Aug 25 to Jul 26". */
+  const years = $derived.by(() => {
+    const first = overview.columns[0]?.month;
+    const last = overview.columns.at(-1)?.month;
+    if (!first || !last) return '';
+    if (first.slice(0, 4) === last.slice(0, 4)) return first.slice(0, 4);
+    const said = (m: string) => `${shortMonth(m)} ${m.slice(2, 4)}`;
+    return `${said(first)} to ${said(last)}`;
+  });
   const legend = $derived(
     categories.filter((c) => overview.columns.some((col) => col.parts.some((p) => p.category === c.id))),
   );
@@ -87,7 +96,7 @@
         <div class="years">
           <button type="button" class="ibtn" aria-label="Year before" title="Year before" disabled={!overview.earlier} onclick={() => host.setView({ until: overview.earlier! })}><Icon name="back" /></button>
           <span class="sub" aria-live="polite">
-            {#if overview.columns.length}{monthFull(overview.columns[0]!.month).replace(/(\w{3})\w*/, '$1')} to {monthFull(overview.columns.at(-1)!.month).replace(/(\w{3})\w*/, '$1')}{/if}
+            {years}
           </span>
           <button type="button" class="ibtn" aria-label="Year after" title="Year after" disabled={!overview.later} onclick={() => host.setView({ until: overview.later! })}><Icon name="chevron" /></button>
         </div>

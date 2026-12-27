@@ -1,5 +1,6 @@
 <!-- One payment in full: in the pane beside the list, and in a dialog where there is no room. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
@@ -62,9 +63,17 @@
       anchor,
     );
   const incoming = $derived(row.way === 'in');
+  let box = $state<HTMLElement>();
+  // The button goes with the transfer: the category it now has takes the keyboard.
+  async function unlink() {
+    const element = box;
+    if (!(await host.act('not_transfer', { id: row.id }))) return;
+    await tick();
+    element?.querySelector<HTMLElement>('button[aria-label^="Category"], .tx-name button')?.focus();
+  }
 </script>
 
-<div class="tx-detail">
+<div class="tx-detail" bind:this={box}>
   <header class="tx-dhead">
     <Face face={row.face} {categories} category={row.category} size="l" {incoming} />
     <Name face={payee?.face ?? row.face} was={payee?.was ?? null} {host} />
@@ -104,7 +113,7 @@
     <div class="tx-why">
       <p class="sub">{row.way === 'transfer' ? 'Money moving between your own accounts. It counts nowhere.' : 'Inside a loan account. It counts nowhere.'}</p>
       {#if t.canUnlink}
-        <button type="button" class="btn" disabled={host.off} onclick={() => host.act('not_transfer', { id: row.id })}>This was not a transfer</button>
+        <button type="button" class="btn" disabled={host.off} onclick={unlink}>This was not a transfer</button>
       {/if}
     </div>
   {/if}

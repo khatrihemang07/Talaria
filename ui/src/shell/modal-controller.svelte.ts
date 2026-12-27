@@ -212,6 +212,22 @@ export class ModalController {
     });
   }
 
+  /**
+   * The item on screen was dealt with some other way than by one of its actions, such as by the
+   * engine a moment later: go on to the next that `still` waits, or close.
+   */
+  finish(key: string, still: (key: string) => boolean = () => true) {
+    if (!this.queue || this.key !== key) return;
+    let next = complete(this.queue, key);
+    for (const other of next?.keys ?? []) if (next && !still(other)) next = complete(next, other);
+    this.lastDone = Date.now();
+    this.moved = true;
+    this.problem = null;
+    if (!next) return this.close();
+    this.queue = next;
+    void tick().then(focusDialog);
+  }
+
   /* ---------- acting ---------- */
 
   /** A rule the engine applied: say so beside the field, not in passing. */
