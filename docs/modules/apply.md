@@ -7,11 +7,11 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | Question | Answer |
 |---|---|
 | Needs | Nothing to be turned on. Before the first job: a profile, a resume (added, or Resume's), ego-browser and a Claude connection. What is missing is said in the list |
-| States | Queued, Running, Applied, Stopped. A stopped job says why, and waits for the user or is over |
+| States | Ready, Queued, Running, Applied, Stopped. A ready job waits to be started. A stopped job says why, and waits for the user or is over |
 | Sends by itself | Yes. A job can be added to be reviewed first |
-| Runs | One job at a time, whenever something is queued and nothing is paused. A stopped job never holds up the others |
+| Runs | One job at a time, in the order the user gave, whenever something is queued and nothing is paused. A stopped job never holds up the others |
 | AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
-| Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, answers and what they rest on, page text, one WebP picture per page |
+| Holds | Profile, limits, resumes, sign-ins, and for every job for good: description, every attempt with what it did, took and cost, answers and what they rest on, page text, up to two WebP pictures per page (before, and after the session acted) |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
 | From Resume | A PDF for a job, its text and its stretched skills, only once "Use resumes from Resume" is on. Resume is given the job's company, title and posting. See below |
@@ -23,10 +23,27 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 
 ## One job
 
-1. **Added.** Links are found in any text. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`; a job the user approved, answered or retried, or that has had an attempt, is left out of that. Two links that differ only by a route in the fragment (`#/`, `#!`) are two postings.
+1. **Added.** Links are found in any text, and added to start at once or to wait in Ready. Nothing is read then: only the very same address counts as already here. A posting already here is refused, saying which job it is. More than three waiting jobs at one company stop with `pick`; a job the user approved, answered or retried, or that has had an attempt, is left out of that. Two links that differ only by a route in the fragment (`#/`, `#!`) are two postings.
 2. **Read.** Talaria opens the posting and AI without tools notes title, company, place, its country (only when the text or a well-known city says it), years, graduation years and whether it is closed. A sentence it quotes must be on the page, or the rule is ignored. Code compares them with the limits. A place rules a job out only when its country is known and neither the city nor the country is wanted, and never a remote job when remote is wanted. A clear miss stops the job as `not_eligible` with the sentence; Apply anyway goes on.
 3. **Filled.** A job that passes the limits gets its resume (below), and then one Claude session uses only `talaria-apply`.
 4. **Sent, or stopped.**
+
+### Steering
+
+- **Start** queues the ready jobs named, or with none named every ready one the user did not stop. It does not end a pause.
+- **Stop** ends one job's turn and the next starts. The job returns to Ready, marked as stopped by the user, and only naming it starts it again. If a last click may have been made it stops as `unclear` instead. The click and the stop are decided under one lock, so neither slips past the other. Pausing is separate: it stops the queue, not the form being filled.
+- Ready and queued jobs can be **moved** among their own, and their review, resume and tailoring **changed**. Changing what an approval was given for drops the approval.
+- The **company** the user names is never read over.
+
+### The list
+
+Jobs stand in five stages: Ready, Queued (the running one too), Needs you, Applied and Over. The engine searches, filters by column and day, sorts, groups by stage or date, counts the week from Monday (a day's count is what choosing it shows) and pages by 50. Column choices are keys the interface words: a stop or state, `under_1`, `1_to_3`, `over_3` for time taken, `under_10`, `10_to_30`, `over_30` for AI cost, `4/6` for fit.
+
+A row says the specific thing: the question itself, the sentence that ruled it out or closed it, the confirmation, where it got stuck, its place in line with an estimate from the median attempt.
+
+What a list needs is kept on each job and worked out again in the same transaction as every event written, so listing reads no events. A job's page is read from them: each attempt, how it ended, and its pages with what was done and answered on each.
+
+While a job runs, `live` gives its latest sentence, what it has done, its page and a picture. The picture is held in memory only, but for the last of a page after the session acted on it. What is told of an action is scrubbed like a step, a box for a password or code is never among what was given, and a picture of an action that shows a saved password is dropped.
 
 ### The desk
 
@@ -42,7 +59,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 - An approved job sends what the user saw. A changed or new answer is not sent: the approval is dropped and the job waits to be looked at again. The same value written another way is not a change.
 - "Not applying" and telling what to change do not forget a last click: the job stays `unclear`. Only "It went through" or Try again, which says it may be sent twice, go on.
 - `Stuck` is refused until the agent has read the page again, looked at a picture and tried another way. Then, if nothing was sent, one fresh attempt starts from the posting and is told what failed. Only then does the job stop.
-- After a crash: before a last click the job is queued once more; after one it stops as `unclear`. It is never sent twice.
+- After a crash: before a last click the job is queued once more; after one it stops as `unclear`. It is never sent twice. A ready job stays ready.
 
 ### When something else fails
 
@@ -130,8 +147,9 @@ Saving a fact under a conflict's name settles it, and under a gap's name fills i
 | When | Title | Detail |
 |---|---|---|
 | Added | Added | How many jobs, or the title and company |
+| Steered | Started, Stopped, Reordered, Changed, Company corrected | Title at company, or how many jobs |
 | Sent by itself | Applied | Title at company |
 | Stopped | Stopped | Title at company, and why in a few words |
 | The user's own changes | Answered, Marked applied, Not applying, Removed, Profile changed | Never an answer |
 
-Undo takes back `remove`, `not_applying`, `mark_applied` and profile changes, also after a restart. What was sent cannot be taken back.
+Undo takes back `remove`, `not_applying`, `mark_applied`, `reorder`, `change` and profile changes, also after a restart. What was sent cannot be taken back.
