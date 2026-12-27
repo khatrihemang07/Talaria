@@ -4,13 +4,16 @@
 //!
 //! 1. Pinned lines are always in.
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
-//!    head), usually the experience. Each of its entries with choices keeps its best line.
-//! 3. Every other entry with choices then gets its best line, best rank first, while there is room.
+//!    head) whose section may lead, such as the experience. Each of its entries with choices
+//!    keeps its best line. Where no such entry has a choice, there is no main section.
+//! 3. The two projects with the best ranked lines then get their best one, while there is room.
+//! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
-//! 4. Then as many lines as fit, by rank. Lines of a block stand in rank order.
-//! 5. A wording whose last row would be nearly empty gives way to the next that does not. A line
-//!    that does not fit is tried in its shorter wordings, and up to two weaker lines may be
-//!    shortened to make room for it.
+//! 5. A bullet is used in a wording that fills three quarters of its last row, a row of one too.
+//!    Where none does, or none that does has room, the fullest come next. A wording of several
+//!    rows that ends on a few words is used only where a line has no other. A line that does not
+//!    fit is tried in its other wordings, and up to two weaker lines may be shortened to make
+//!    room for it.
 //! 6. Spacing alone takes up the last bit, or saves it, by the same rule as [`draw`](super::draw),
 //!    so that drawing the sheet given back gives the same page.
 //!
@@ -23,8 +26,10 @@ use super::data::Look;
 use super::page::{Drawn, draw_with};
 use super::{Choice, Line, PaperError, Placed, Sheet, world};
 
-/// Under this share of the width, a last row is nearly empty.
-const SHORT_ROW: f64 = 0.3;
+/// The share of the width a bullet's last row should use at least.
+pub(crate) const FULL_ROW: f64 = 0.75;
+/// Under this share, the last row of a wording of several rows is nearly empty.
+const WIDOW: f64 = 0.3;
 /// Normal spacing, the closest one, and the wider ones tried in turn.
 const NORMAL: f64 = 1.0;
 const CLOSE: f64 = 0.82;
@@ -33,6 +38,8 @@ const WIDER: [f64; 4] = [1.12, 1.24, 1.36, 1.48];
 /// it is.
 const FULL_ENOUGH: f64 = 0.965;
 const STRETCH_FROM: f64 = 0.88;
+/// So many projects show whatever the ranks of other lines.
+const PROJECTS: usize = 2;
 /// No more drawings than this are spent on adding lines.
 const MOST_DRAWINGS: usize = 40;
 /// How many times shortening weaker lines is tried.
@@ -49,6 +56,37 @@ pub struct Fitted {
     pub used: Vec<(String, usize)>,
     /// The ids of the choices not on the page, best rank first.
     pub left_out: Vec<String>,
+}
+
+/// The sheet with these lines, each a choice and its wording, in the order given, without the
+/// entries and groups that are left empty.
+pub(crate) fn placed(
+    sheet: &Sheet,
+    choices: &[Choice],
+    on: impl IntoIterator<Item = (usize, usize)>,
+) -> Sheet {
+    let mut sheet = sheet.clone();
+    for (i, w) in on {
+        let choice = &choices[i];
+        let (s, b) = choice.place;
+        sheet.sections[s].blocks[b].lines.push(Line {
+            id: choice.id.clone(),
+            text: choice.wordings[w].clone(),
+            bullet: choice.bullet,
+        });
+    }
+    let offered: HashSet<(usize, usize)> = choices.iter().map(|c| c.place).collect();
+    for (s, section) in sheet.sections.iter_mut().enumerate() {
+        let mut b = 0;
+        section.blocks.retain(|block| {
+            let keep = !block.lines.is_empty()
+                || (block.head.is_some() && (block.stays || !offered.contains(&(s, b))));
+            b += 1;
+            keep
+        });
+    }
+    sheet.sections.retain(|s| !s.blocks.is_empty());
+    sheet
 }
 
 /// Puts as many choices into the sheet as make one page, by the rules of this module.
@@ -127,32 +165,13 @@ struct Fitter<'a> {
 type Chosen = Vec<Option<usize>>;
 
 impl Fitter<'_> {
-    /// The sheet with the chosen lines, without the entries and groups that are left empty.
+    /// The sheet with the chosen lines, best rank first.
     fn build(&self, chosen: &Chosen) -> Sheet {
-        let mut sheet = self.sheet.clone();
-        for &i in &self.by_rank {
-            let choice = &self.choices[i];
-            if let Some(w) = chosen[i] {
-                let (s, b) = choice.place;
-                sheet.sections[s].blocks[b].lines.push(Line {
-                    id: choice.id.clone(),
-                    text: choice.wordings[w].clone(),
-                    bullet: choice.bullet,
-                });
-            }
-        }
-        let offered: HashSet<(usize, usize)> = self.choices.iter().map(|c| c.place).collect();
-        for (s, section) in sheet.sections.iter_mut().enumerate() {
-            let mut b = 0;
-            section.blocks.retain(|block| {
-                let keep = !block.lines.is_empty()
-                    || (block.head.is_some() && (block.stays || !offered.contains(&(s, b))));
-                b += 1;
-                keep
-            });
-        }
-        sheet.sections.retain(|s| !s.blocks.is_empty());
-        sheet
+        let on = self
+            .by_rank
+            .iter()
+            .filter_map(|&i| chosen[i].map(|w| (i, w)));
+        placed(self.sheet, self.choices, on)
     }
 
     fn draw(&mut self, chosen: &Chosen) -> Result<Drawn, PaperError> {
@@ -282,23 +301,29 @@ impl Fitter<'_> {
         let placed: BTreeMap<&str, &Placed> =
             drawn.lines().iter().map(|p| (p.id.as_str(), p)).collect();
         for (i, choice) in self.choices.iter().enumerate() {
-            let mut good = Vec::new();
-            let mut poor = Vec::new();
+            let (mut good, mut poor, mut widows) = (Vec::new(), Vec::new(), Vec::new());
             for index in 0..choice.wordings.len() {
                 let Some(p) = placed.get(format!("\u{1}{i}/{index}").as_str()) else {
                     return Err(PaperError("a wording was not drawn".into()));
                 };
                 let size = Size { index, height: p.h };
-                if p.rows <= 1 || p.last_row >= SHORT_ROW {
+                let widow = p.rows > 1 && p.last_row < WIDOW;
+                if widow {
+                    widows.push((p.last_row, size));
+                } else if !choice.bullet || p.last_row >= FULL_ROW {
                     good.push(size);
                 } else {
                     poor.push((p.last_row, size));
                 }
             }
+            // The fullest last row first, among those that fill too little.
+            let fullest = |mut all: Vec<(f64, Size)>| {
+                all.sort_by(|a, b| b.0.total_cmp(&a.0));
+                all.into_iter().map(|(_, s)| s)
+            };
+            good.extend(fullest(poor));
             if good.is_empty() {
-                // All end on a few words: the fullest last row first.
-                poor.sort_by(|a, b| b.0.total_cmp(&a.0));
-                good = poor.into_iter().map(|(_, s)| s).collect();
+                good.extend(fullest(widows));
             }
             self.wordings.push(good);
         }
@@ -318,10 +343,16 @@ impl Fitter<'_> {
             let (s, b) = self.choices[i].place;
             self.sheet.sections[s].blocks[b].head.is_some()
         };
+        let project = |(s, b): (usize, usize)| self.sheet.sections[s].blocks[b].project;
+        // Only paid work and research can be main: a main section holds all its entries on the page.
+        let leads = |i: usize| {
+            let (s, b) = self.choices[i].place;
+            self.sheet.sections[s].blocks[b].leads
+        };
         let main = self
             .by_rank
             .iter()
-            .find(|&&i| headed(i))
+            .find(|&&i| headed(i) && leads(i))
             .map(|&i| self.choices[i].place.0);
         let mut served: HashSet<(usize, usize)> = self
             .choices
@@ -329,18 +360,18 @@ impl Fitter<'_> {
             .filter(|c| c.pinned)
             .map(|c| c.place)
             .collect();
+        // A project with a pinned line shows already.
+        let mut projects = served.iter().filter(|&&place| project(place)).count();
         let (mut must, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
         for &i in &self.by_rank {
             let choice = &self.choices[i];
-            if choice.pinned {
+            let place = choice.place;
+            // Pinned, or the best line of an entry of the main section.
+            if choice.pinned || headed(i) && Some(place.0) == main && served.insert(place) {
                 must.push(i);
-            } else if headed(i) && served.insert(choice.place) {
-                if Some(choice.place.0) == main {
-                    &mut must
-                } else {
-                    &mut first
-                }
-                .push(i);
+            } else if projects < PROJECTS && project(place) && served.insert(place) {
+                projects += 1;
+                first.push(i);
             } else {
                 rest.push(i);
             }

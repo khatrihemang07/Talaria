@@ -30,14 +30,19 @@
   const must = $derived(page?.wants.filter((w) => w.must) ?? []);
   const nice = $derived(page?.wants.filter((w) => !w.must) ?? []);
 
-  /** The steps named so far, so that a long wait shows where it has got to. */
-  let steps = $state<string[]>([]);
-  $effect(() => {
-    const note = page?.state === 'making' ? page.note : null;
-    untrack(() => {
-      if (note === null) steps = [];
-      else if (note && steps.at(-1) !== note) steps = [...steps, note];
-    });
+  /**
+   * The three rows a page being made goes through, the same from start to end so that nothing
+   * moves. What the engine names beside them is part of the writing.
+   */
+  const makingSteps = $derived.by(() => {
+    const note = page?.note || 'Waiting';
+    const rows = [page?.posting ? 'Reading the posting' : 'Thinking about the role', 'Writing', 'Reading it over'];
+    const at = note === 'Waiting' || note === rows[0] ? 0 : note === rows[2] ? 2 : 1;
+    return rows.map((label, i) => ({
+      label: i === at ? note : label,
+      done: i < at,
+      now: i === at,
+    }));
   });
 
   const saving = $derived(page ? host.draft(saveKey(page.id)) : undefined);
@@ -104,11 +109,15 @@
   <div class="r-page" bind:this={root}>
     <div class="r-main">
       {#if page.state === 'making'}
-        <div class="r-making" role="status">
+        <div class="r-making" role="status" aria-label="Progress">
           <b>Making your resume</b>
           <ol>
-            {#each steps.slice(0, -1) as step (step)}<li class="done"><Icon name="check" />{step}</li>{/each}
-            <li class="now"><span class="spin" aria-hidden="true"></span>{steps.at(-1) ?? 'Starting'}</li>
+            {#each makingSteps as step, i (i)}
+              <li class={step.done ? 'done' : step.now ? 'now' : 'later'}>
+                <span class="r-mark" aria-hidden="true">{#if step.done}<Icon name="check" />{:else if step.now}<span class="spin"></span>{/if}</span>
+                {step.label}
+              </li>
+            {/each}
           </ol>
           <p class="sub">It takes a few minutes. You can close this meanwhile.</p>
         </div>

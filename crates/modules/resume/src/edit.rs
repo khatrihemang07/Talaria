@@ -227,6 +227,10 @@ fn keep(
     preferred: Option<Preferred>,
     title: &str,
 ) -> Result<Change, AppError> {
+    let message = page
+        .content
+        .as_ref()
+        .map_or_else(|| "Saved.".into(), |was| saved(was, &content));
     page.content = Some(content);
     page.change = None;
     page.taken = false;
@@ -244,7 +248,39 @@ fn keep(
     })?;
     // It is drawn again when read, if it could not be written.
     let _ = sheet::write(run, &page.id, &pdf);
-    Ok(changed(&page, title, "Saved.", Some(token)))
+    Ok(changed(&page, title, &message, Some(token)))
+}
+
+/// How much of a line names it in a message.
+const NAMED: usize = 30;
+
+/// What is said of a changed page. A line that was on it, was not taken out and is not on it now
+/// has been pushed off for room, and is named.
+fn saved(was: &Content, now: &Content) -> String {
+    let gone: Vec<String> = was
+        .shown
+        .iter()
+        .filter(|(id, _)| !now.shown.iter().any(|s| &s.0 == id))
+        .filter(|(id, _)| now.lines.iter().any(|l| &l.id == id && !l.out))
+        .filter_map(|(id, _)| sheet::wording(was, id))
+        .map(|words| {
+            let words = check::plain(words);
+            match words.char_indices().nth(NAMED) {
+                Some((end, _)) => format!("“{}…”", words[..end].trim_end()),
+                None => format!("“{words}”"),
+            }
+        })
+        .collect();
+    match gone.as_slice() {
+        [] => "Saved.".into(),
+        // A notice is two lines at most, so where the line went is said before its words.
+        [one] => format!("Saved. Moved to Lines that did not fit: {one}"),
+        many => format!(
+            "Saved. {} lines moved to Lines that did not fit: {}",
+            many.len(),
+            many.join(", ")
+        ),
+    }
 }
 
 fn one_page(content: &mut Content) -> Result<(), AppError> {
@@ -526,6 +562,7 @@ fn write(run: &Run, id: &str) -> Result<Allowed, AppError> {
                 must: false,
                 word: word.clone(),
                 named: true,
+                terms: Vec::new(),
             })
             .collect(),
         stretched: stretched.into_iter().map(|s| s.name).collect(),

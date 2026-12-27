@@ -8,7 +8,7 @@ use crate::check;
 use crate::edit::applied;
 use crate::material::{Material, newest, skills};
 use crate::model::{
-    About, Dismissed, Entry, HEADLINE, Highlight, Kind, Page, Strike, Telling, Written,
+    About, Content, Dismissed, Entry, HEADLINE, Highlight, Kind, Page, Strike, Telling, Written,
 };
 use crate::run::Run;
 use crate::sheet;
@@ -369,6 +369,23 @@ fn stretched(db: &Db, list: &[ResumeStretched]) -> Result<Vec<ResumeStretched>, 
         .collect())
 }
 
+/// The stretched skills listed beside a page: those on it, and those struck since it was made.
+fn beside(db: &Db, content: &Content) -> Result<Vec<ResumeStretched>, AppError> {
+    let mut out = stretched(db, &content.stretched)?;
+    for mut skill in stretched(db, &content.struck)? {
+        let id = check::norm(&skill.name);
+        if out.iter().any(|s| check::norm(&s.name) == id) {
+            continue;
+        }
+        // Allowing it does not write it back onto this page.
+        if !skill.struck {
+            skill.why = "Allowed again. It may be listed when this is made again.".into();
+        }
+        out.push(skill);
+    }
+    Ok(out)
+}
+
 pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
     run.db(|db| {
         let page = db.get::<Page>(id)?;
@@ -432,7 +449,7 @@ pub(crate) fn page(run: &Run, id: &str) -> Result<ResumePage, AppError> {
             sections,
             spare: spare.into_iter().map(|l| line(l, None)).collect(),
             wants: content.wants.clone(),
-            stretched: stretched(db, &content.stretched)?,
+            stretched: beside(db, &content)?,
             remarks: content.remarks.clone(),
             posting: page.posting.clone(),
             change,
@@ -493,7 +510,11 @@ pub(crate) fn skill_list(run: &Run) -> Result<ResumeSkills, AppError> {
         let mut all: Vec<ResumeStretched> = Vec::new();
         // Newest first: the latest reason is shown.
         for page in db.all::<Page>()?.into_iter().rev() {
-            for s in page.content.into_iter().flat_map(|c| c.stretched) {
+            let listed = page
+                .content
+                .into_iter()
+                .flat_map(|c| c.stretched.into_iter().chain(c.struck));
+            for s in listed {
                 if !all
                     .iter()
                     .any(|a| check::norm(&a.name) == check::norm(&s.name))

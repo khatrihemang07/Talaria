@@ -65,9 +65,15 @@ fn begin(run: &Arc<Run>, mut page: Page) -> Result<String, AppError> {
     Ok(page.id)
 }
 
-/// Stops a tailoring that has had its time, so that it does not hold up the general page.
-fn give_up(run: &Run, id: &str) -> Result<(), AppError> {
-    run.db(|db| {
+/// Ends a tailoring that has had its time. The first writing goes, where that was done and only
+/// the second was not; else the try is stopped, so that it does not hold up the general page.
+fn give_up(run: &Run, id: &str) -> Result<Option<Page>, AppError> {
+    if let Some((attempt, content)) = run.held(id) {
+        let page = run.db(|db| db.get::<Page>(id))?;
+        let said = make::about(&page);
+        make::deliver(run, id, attempt, &Ok(content), page.undo.as_deref(), &said);
+    }
+    let page = run.db(|db| {
         let mut page = db.get::<Page>(id)?;
         if page.state == ResumePageState::Making {
             page.state = ResumePageState::Failed;
@@ -75,11 +81,11 @@ fn give_up(run: &Run, id: &str) -> Result<(), AppError> {
             page.attempt += 1;
             db.put(&page)?;
         }
-        Ok(())
+        Ok(page)
     })?;
     run.cancel(id);
     run.changed();
-    Ok(())
+    Ok(Some(page).filter(|p| p.state == ResumePageState::Ready && p.content.is_some()))
 }
 
 /// The page made for this job, tailoring one if there is none. `Err` says why there is none.
@@ -118,8 +124,7 @@ fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant) -> Result<Page, AppErro
         if started.elapsed() < limit {
             return Err(e);
         }
-        give_up(run, &id)?;
-        Err(AppError::new(ErrorCode::Ai, SLOW))
+        give_up(run, &id)?.ok_or_else(|| AppError::new(ErrorCode::Ai, SLOW))
     })
 }
 

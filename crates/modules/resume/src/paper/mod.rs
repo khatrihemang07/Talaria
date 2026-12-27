@@ -13,6 +13,7 @@ mod fit;
 mod page;
 mod world;
 
+pub(crate) use fit::{FULL_ROW, placed};
 pub use fit::{Fitted, fit, fit_in_look};
 pub use page::{Drawn, draw};
 
@@ -54,6 +55,10 @@ pub struct Block {
     pub head: Option<Head>,
     /// The head stays even when none of its lines has room, as a degree does.
     pub stays: bool,
+    /// It is a project: two of them are on the page before anything else competes for it.
+    pub project: bool,
+    /// Its section may be the main one, where every entry keeps a line: paid work and research.
+    pub leads: bool,
     /// Its lines.
     pub lines: Vec<Line>,
 }
