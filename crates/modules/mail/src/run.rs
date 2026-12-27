@@ -22,7 +22,7 @@ use crate::fetch::Job;
 use crate::service::Service;
 use crate::setup::Setup;
 use crate::talk::{Asking, Preview};
-use crate::{read, record, store, sync};
+use crate::{icons, read, record, store, sync};
 
 #[derive(Default)]
 pub(crate) struct Memory {
@@ -185,7 +185,8 @@ impl Run {
         self.spawn("outbox", crate::outbox::step)?;
         self.spawn("images", crate::fetch::images_step)?;
         self.spawn("files", crate::fetch::files_step)?;
-        self.spawn("reading", read::worker())
+        self.spawn("reading", read::worker())?;
+        self.spawn("icons", icons::step)
     }
 
     /// Runs `step` again and again, after the wait it asks for or when something rings.

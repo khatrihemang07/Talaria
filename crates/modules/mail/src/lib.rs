@@ -22,6 +22,7 @@ mod gmail;
 mod google;
 mod handover;
 mod html;
+mod icons;
 mod images;
 #[cfg(feature = "invented")]
 mod invented;
@@ -51,10 +52,10 @@ mod views;
 pub use contracts::MAIL as CONTRACT;
 #[cfg(feature = "steps")]
 pub use setup::Steps;
-pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup};
+pub use setup::{Clock, Endpoints, Marker, Opener, Pace, Reach, Setup, Sites};
 pub use types::{ACTS, QUERIES, types};
 
-use items::{MailFolderInput, MailFolderPreviewInput, MailSearchInput};
+use items::{MailFolderInput, MailFolderPreviewInput, MailIconInput, MailSearchInput};
 use run::Run;
 use types::{MailFilePartInput, MailIdInput, MailListInput};
 
@@ -278,6 +279,7 @@ impl Module for Mail {
             "sorting" => output(shelf::sorting(run)?),
             "folder_preview" => output(talk::preview(run, read::<MailFolderPreviewInput>(input)?)?),
             "conversation" => output(views::conversation(run, &read::<MailIdInput>(input)?.id)?),
+            "icon" => output(icons::get(run, &read::<MailIconInput>(input)?.domain)?),
             "file_part" => output(fetch::part(run, read::<MailFilePartInput>(input)?)?),
             _ => Err(AppError::not_found(format!(
                 "Mail has nothing called {name}."

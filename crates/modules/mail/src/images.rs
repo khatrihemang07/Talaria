@@ -1,5 +1,6 @@
 //! Fetching a web image a mail asks for, from the public internet and nowhere else.
 
+use std::io::Read as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
@@ -82,7 +83,7 @@ impl Resolver for Guard {
 }
 
 /// Where a redirect leads.
-fn join(from: &str, to: &str) -> Option<String> {
+pub(crate) fn join(from: &str, to: &str) -> Option<String> {
     let lower = to.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return Some(to.into());
@@ -102,6 +103,19 @@ fn join(from: &str, to: &str) -> Option<String> {
 
 /// The bytes at `url`, without cookies or a referrer. `None` for anything that will not do.
 pub(crate) fn fetch(url: &str, reach: &Reach, by: Instant) -> Option<Vec<u8>> {
+    get(url, reach, by, "image/", MOST, true).map(|(_, bytes)| bytes)
+}
+
+/// What is at `url`, or where it leads, if it says it is of `kind`: at most `most` bytes, and
+/// with `whole` nothing at all of what is longer. Gives the address it was found at too.
+pub(crate) fn get(
+    url: &str,
+    reach: &Reach,
+    by: Instant,
+    kind: &str,
+    most: usize,
+    whole: bool,
+) -> Option<(String, Vec<u8>)> {
     let end = by.min(Instant::now() + PATIENCE);
     let mut url = url.to_string();
     for _ in 0..HOPS {
@@ -125,16 +139,25 @@ pub(crate) fn fetch(url: &str, reach: &Reach, by: Instant) -> Option<Vec<u8>> {
             url = join(&url, to)?;
             continue;
         }
-        let kind = response.headers().get("content-type")?.to_str().ok()?;
-        if status != 200 || !kind.trim().to_ascii_lowercase().starts_with("image/") {
+        let said = response.headers().get("content-type")?.to_str().ok()?;
+        if status != 200 || !said.trim().to_ascii_lowercase().starts_with(kind) {
             return None;
         }
-        return response
-            .into_body()
-            .into_with_config()
-            .limit(MOST as u64)
-            .read_to_vec()
-            .ok();
+        let body = response.into_body();
+        let bytes = if whole {
+            body.into_with_config()
+                .limit(most as u64)
+                .read_to_vec()
+                .ok()?
+        } else {
+            let mut bytes = Vec::new();
+            body.into_reader()
+                .take(most as u64)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            bytes
+        };
+        return Some((url, bytes));
     }
     None
 }

@@ -238,6 +238,19 @@ pub(crate) struct MailThing {
     pub conversations: Vec<String>,
 }
 
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MailIconInput {
+    /// Of a sender.
+    pub domain: String,
+}
+
+#[derive(Debug, Serialize, Type)]
+pub(crate) struct MailIcon {
+    /// As a `data:` URL; none when there is none.
+    pub picture: Option<String>,
+}
+
 /// Where the question last asked about a conversation stands.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(tag = "state", rename_all = "lowercase")]

@@ -715,6 +715,7 @@ pub struct World {
     pub ai: Arc<Recorder>,
     pub pace: Pace,
     pub reach: Option<talaria_mail::Reach>,
+    pub site: Option<talaria_mail::Sites>,
     pub mark: Option<talaria_mail::Marker>,
     pub clock: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
     pub steps: Option<talaria_mail::Steps>,
@@ -762,6 +763,7 @@ impl World {
             ai: Arc::default(),
             pace: pace(),
             reach: None,
+            site: None,
             mark: None,
             clock: None,
             steps: None,
@@ -824,6 +826,9 @@ impl World {
         .pace(self.pace);
         if let Some(reach) = &self.reach {
             setup = setup.reach(reach.clone());
+        }
+        if let Some(site) = &self.site {
+            setup = setup.sites(site.clone());
         }
         if let Some(steps) = &self.steps {
             setup = setup.steps(steps.clone());
