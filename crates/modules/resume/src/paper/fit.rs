@@ -1,0 +1,480 @@
+//! Choosing lines and wordings so that they make one full page.
+//!
+//! The rules, in order:
+//!
+//! 1. Pinned lines are always in.
+//! 2. The main section is the one holding the best ranked choice of an entry (a block with a
+//!    head), usually the experience. Each of its entries with choices keeps its best line.
+//! 3. Every other entry with choices then gets its best line, best rank first, while there is room.
+//!    An entry left with no line at all, fixed or chosen, loses its head.
+//! 4. Then as many lines as fit, by rank. Lines of a block stand in rank order.
+//! 5. A wording whose last row would be nearly empty gives way to the next that does not. A line
+//!    that does not fit is tried in its shorter wordings, and up to two weaker lines may be
+//!    shortened to make room for it.
+//! 6. Spacing alone takes up the last bit, or saves it, by the same rule as [`draw`](super::draw),
+//!    so that drawing the sheet given back gives the same page.
+//!
+//! When what must be on the page (rules 1 and 2) does not fit even with the shortest wordings and
+//! the closest spacing, the page is given back with more than one page and nothing else added.
+
+use std::collections::{BTreeMap, HashSet};
+
+use super::data::Look;
+use super::page::{Drawn, draw_with};
+use super::{Choice, Line, PaperError, Placed, Sheet, world};
+
+/// Under this share of the width, a last row is nearly empty.
+const SHORT_ROW: f64 = 0.3;
+/// Normal spacing, the closest one, and the wider ones tried in turn.
+const NORMAL: f64 = 1.0;
+const CLOSE: f64 = 0.82;
+const WIDER: [f64; 4] = [1.12, 1.24, 1.36, 1.48];
+/// A page fuller than this needs no wider spacing; an emptier one than `STRETCH_FROM` is left as
+/// it is.
+const FULL_ENOUGH: f64 = 0.965;
+const STRETCH_FROM: f64 = 0.88;
+/// No more drawings than this are spent on adding lines.
+const MOST_DRAWINGS: usize = 40;
+/// How many times shortening weaker lines is tried.
+const MOST_SHORTENINGS: usize = 3;
+
+/// A sheet with the lines that were chosen.
+#[derive(Debug, Clone)]
+pub struct Fitted {
+    /// The sheet with the chosen lines in their blocks.
+    pub sheet: Sheet,
+    /// That sheet, drawn.
+    pub drawn: Drawn,
+    /// The id of each choice on the page and which wording it has, as they stand on the page.
+    pub used: Vec<(String, usize)>,
+    /// The ids of the choices not on the page, best rank first.
+    pub left_out: Vec<String>,
+}
+
+/// Puts as many choices into the sheet as make one page, by the rules of this module.
+pub fn fit(sheet: &Sheet, choices: &[Choice]) -> Result<Fitted, PaperError> {
+    fit_look(sheet, choices, Look::default()).map(|(fitted, _)| fitted)
+}
+
+/// [`fit`] in one of the looks `a`, `b` or `c`, and how many drawings it took. For showing the
+/// looks side by side.
+#[doc(hidden)]
+pub fn fit_in_look(
+    sheet: &Sheet,
+    choices: &[Choice],
+    look: char,
+) -> Result<(Fitted, usize), PaperError> {
+    let look = match look {
+        'b' => Look::Ruled,
+        'c' => Look::Sans,
+        _ => Look::Refined,
+    };
+    fit_look(sheet, choices, look)
+}
+
+/// Draws with the spacing that suits the sheet.
+pub(super) fn settle(sheet: &Sheet, look: Look, drawings: &mut usize) -> Result<Drawn, PaperError> {
+    let mut at = |spread| {
+        *drawings += 1;
+        draw_with(sheet, look, spread)
+    };
+    let mut best = at(NORMAL)?;
+    if best.pages() > 1 {
+        let close = at(CLOSE)?;
+        return Ok(if close.pages() < best.pages() {
+            close
+        } else {
+            best
+        });
+    }
+    if best.full() >= STRETCH_FROM {
+        for spread in WIDER {
+            if best.full() >= FULL_ENOUGH {
+                break;
+            }
+            let wider = at(spread)?;
+            if wider.pages() > 1 {
+                break;
+            }
+            best = wider;
+        }
+    }
+    Ok(best)
+}
+
+/// What a wording takes on the page.
+#[derive(Clone, Copy)]
+struct Size {
+    index: usize,
+    height: f64,
+}
+
+struct Fitter<'a> {
+    sheet: &'a Sheet,
+    choices: &'a [Choice],
+    look: Look,
+    /// Of each choice, the wordings to use, the preferred one first.
+    wordings: Vec<Vec<Size>>,
+    /// Heights of the entries' first rows.
+    heads: BTreeMap<(usize, usize), f64>,
+    /// The choices, best rank first.
+    by_rank: Vec<usize>,
+    spread: f64,
+    drawings: usize,
+}
+
+/// Which wording of each choice is on the page, if any.
+type Chosen = Vec<Option<usize>>;
+
+impl Fitter<'_> {
+    /// The sheet with the chosen lines, without the entries and groups that are left empty.
+    fn build(&self, chosen: &Chosen) -> Sheet {
+        let mut sheet = self.sheet.clone();
+        for &i in &self.by_rank {
+            let choice = &self.choices[i];
+            if let Some(w) = chosen[i] {
+                let (s, b) = choice.place;
+                sheet.sections[s].blocks[b].lines.push(Line {
+                    id: choice.id.clone(),
+                    text: choice.wordings[w].clone(),
+                    bullet: choice.bullet,
+                });
+            }
+        }
+        let offered: HashSet<(usize, usize)> = self.choices.iter().map(|c| c.place).collect();
+        for (s, section) in sheet.sections.iter_mut().enumerate() {
+            let mut b = 0;
+            section.blocks.retain(|block| {
+                let keep =
+                    !block.lines.is_empty() || (block.head.is_some() && !offered.contains(&(s, b)));
+                b += 1;
+                keep
+            });
+        }
+        sheet.sections.retain(|s| !s.blocks.is_empty());
+        sheet
+    }
+
+    fn draw(&mut self, chosen: &Chosen) -> Result<Drawn, PaperError> {
+        self.drawings += 1;
+        draw_with(&self.build(chosen), self.look, self.spread)
+    }
+
+    /// Takes `next` for `chosen` if it still makes one page.
+    fn accept(
+        &mut self,
+        chosen: &mut Chosen,
+        drawn: &mut Drawn,
+        next: Chosen,
+    ) -> Result<bool, PaperError> {
+        let tried = self.draw(&next)?;
+        let fits = tried.pages() == 1;
+        if fits {
+            (*chosen, *drawn) = (next, tried);
+        }
+        Ok(fits)
+    }
+
+    /// The room left at the foot of the page, in points.
+    fn room(drawn: &Drawn) -> f64 {
+        (1.0 - drawn.full()) * drawn.usable()
+    }
+
+    /// The least room that adding this wording takes.
+    fn needs(&self, chosen: &Chosen, i: usize, size: Size) -> f64 {
+        let place = self.choices[i].place;
+        let shown = self.sheet.sections[place.0].blocks[place.1].head.is_none()
+            || !self.sheet.sections[place.0].blocks[place.1]
+                .lines
+                .is_empty()
+            || chosen
+                .iter()
+                .zip(self.choices)
+                .any(|(c, o)| c.is_some() && o.place == place);
+        size.height
+            + if shown {
+                0.0
+            } else {
+                self.heads.get(&place).copied().unwrap_or(0.0)
+            }
+    }
+
+    /// Tries each wording of `i`, the preferred one first.
+    fn add(
+        &mut self,
+        chosen: &mut Chosen,
+        drawn: &mut Drawn,
+        i: usize,
+    ) -> Result<bool, PaperError> {
+        for size in self.wordings[i].clone() {
+            if self.drawings >= MOST_DRAWINGS {
+                break;
+            }
+            if self.needs(chosen, i, size) > Self::room(drawn) + 0.5 {
+                continue;
+            }
+            let mut next = chosen.clone();
+            next[i] = Some(size.index);
+            if self.accept(chosen, drawn, next)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Makes room for `i` by shortening up to two lines, the weakest first.
+    fn shorten_for(
+        &mut self,
+        chosen: &mut Chosen,
+        drawn: &mut Drawn,
+        i: usize,
+    ) -> Result<bool, PaperError> {
+        let Some(&shortest) = self.wordings[i]
+            .iter()
+            .min_by(|a, b| a.height.total_cmp(&b.height))
+        else {
+            return Ok(false);
+        };
+        let mut next = chosen.clone();
+        next[i] = Some(shortest.index);
+        let mut saved = Self::room(drawn);
+        let mut shortened = 0;
+        for &other in self.by_rank.iter().rev() {
+            if shortened == 2 || saved >= self.needs(chosen, i, shortest) {
+                break;
+            }
+            let Some(now) =
+                next[other].and_then(|w| self.wordings[other].iter().find(|s| s.index == w))
+            else {
+                continue;
+            };
+            let shorter = self.wordings[other]
+                .iter()
+                .find(|s| s.height + 1.0 < now.height);
+            if let Some(shorter) = shorter.filter(|_| other != i) {
+                saved += now.height - shorter.height;
+                next[other] = Some(shorter.index);
+                shortened += 1;
+            }
+        }
+        if shortened == 0 || saved < self.needs(chosen, i, shortest) {
+            return Ok(false);
+        }
+        self.accept(chosen, drawn, next)
+    }
+
+    /// Draws every wording of every choice once, and notes which to use and what they take.
+    fn measure(&mut self) -> Result<(), PaperError> {
+        let mut all = self.sheet.clone();
+        for (i, choice) in self.choices.iter().enumerate() {
+            let (s, b) = choice.place;
+            for (w, text) in choice.wordings.iter().enumerate() {
+                all.sections[s].blocks[b].lines.push(Line {
+                    id: format!("\u{1}{i}/{w}"),
+                    text: text.clone(),
+                    bullet: choice.bullet,
+                });
+            }
+        }
+        self.drawings += 1;
+        let drawn = draw_with(&all, self.look, NORMAL)?;
+        let placed: BTreeMap<&str, &Placed> =
+            drawn.lines().iter().map(|p| (p.id.as_str(), p)).collect();
+        for (i, choice) in self.choices.iter().enumerate() {
+            let mut good = Vec::new();
+            let mut poor = Vec::new();
+            for index in 0..choice.wordings.len() {
+                let Some(p) = placed.get(format!("\u{1}{i}/{index}").as_str()) else {
+                    return Err(PaperError("a wording was not drawn".into()));
+                };
+                let size = Size { index, height: p.h };
+                if p.rows <= 1 || p.last_row >= SHORT_ROW {
+                    good.push(size);
+                } else {
+                    poor.push((p.last_row, size));
+                }
+            }
+            if good.is_empty() {
+                // All end on a few words: the fullest last row first.
+                poor.sort_by(|a, b| b.0.total_cmp(&a.0));
+                good = poor.into_iter().map(|(_, s)| s).collect();
+            }
+            self.wordings.push(good);
+        }
+        // Blocks left out of the drawing for having nothing have no lines here either.
+        for choice in self.choices {
+            let (s, b) = choice.place;
+            if let Some(height) = drawn.head_height(s, b) {
+                self.heads.insert(choice.place, height);
+            }
+        }
+        Ok(())
+    }
+
+    /// The lines that must be on the page, and the others in the order they are to be added.
+    fn order(&self) -> (Vec<usize>, Vec<usize>) {
+        let headed = |i: usize| {
+            let (s, b) = self.choices[i].place;
+            self.sheet.sections[s].blocks[b].head.is_some()
+        };
+        let main = self
+            .by_rank
+            .iter()
+            .find(|&&i| headed(i))
+            .map(|&i| self.choices[i].place.0);
+        let mut served: HashSet<(usize, usize)> = self
+            .choices
+            .iter()
+            .filter(|c| c.pinned)
+            .map(|c| c.place)
+            .collect();
+        let (mut must, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        for &i in &self.by_rank {
+            let choice = &self.choices[i];
+            if choice.pinned {
+                must.push(i);
+            } else if headed(i) && served.insert(choice.place) {
+                if Some(choice.place.0) == main {
+                    &mut must
+                } else {
+                    &mut first
+                }
+                .push(i);
+            } else {
+                rest.push(i);
+            }
+        }
+        first.append(&mut rest);
+        (must, first)
+    }
+
+    fn choose(&mut self) -> Result<Chosen, PaperError> {
+        let (must, queue) = self.order();
+        let mut chosen: Chosen = vec![None; self.choices.len()];
+        for &i in &must {
+            chosen[i] = self.wordings[i].first().map(|s| s.index);
+        }
+        let mut drawn = self.draw(&chosen)?;
+        if drawn.pages() > 1 {
+            for &i in &must {
+                chosen[i] = self.wordings[i]
+                    .iter()
+                    .min_by(|a, b| a.height.total_cmp(&b.height))
+                    .map(|s| s.index);
+            }
+            drawn = self.draw(&chosen)?;
+        }
+        if drawn.pages() > 1 {
+            self.spread = CLOSE;
+            drawn = self.draw(&chosen)?;
+            if drawn.pages() > 1 {
+                return Ok(chosen);
+            }
+        }
+
+        // The most of the queue that fits with every line in its preferred wording.
+        let with = |fitter: &Self, base: &Chosen, n: usize| {
+            let mut next = base.clone();
+            for &i in &queue[..n] {
+                next[i] = fitter.wordings[i].first().map(|s| s.index);
+            }
+            next
+        };
+        let base = chosen.clone();
+        let (mut fits, mut over) = (0, queue.len() + 1);
+        while over - fits > 1 {
+            let middle = usize::midpoint(fits, over);
+            let next = with(self, &base, middle);
+            if self.accept(&mut chosen, &mut drawn, next)? {
+                fits = middle;
+            } else {
+                over = middle;
+            }
+        }
+
+        // Then whatever still has room, best rank first.
+        let mut shortenings = 0;
+        for &i in &queue[fits..] {
+            if !self.add(&mut chosen, &mut drawn, i)?
+                && shortenings < MOST_SHORTENINGS
+                && self.drawings < MOST_DRAWINGS
+            {
+                shortenings += 1;
+                self.shorten_for(&mut chosen, &mut drawn, i)?;
+            }
+        }
+        Ok(chosen)
+    }
+}
+
+fn check(sheet: &Sheet, choices: &[Choice]) -> Result<(), PaperError> {
+    for choice in choices {
+        let (s, b) = choice.place;
+        if sheet
+            .sections
+            .get(s)
+            .and_then(|s| s.blocks.get(b))
+            .is_none()
+        {
+            return Err(PaperError(format!("choice {} has no block", choice.id)));
+        }
+        if choice.wordings.is_empty() {
+            return Err(PaperError(format!("choice {} has no wording", choice.id)));
+        }
+    }
+    Ok(())
+}
+
+fn fit_look(sheet: &Sheet, choices: &[Choice], look: Look) -> Result<(Fitted, usize), PaperError> {
+    check(sheet, choices)?;
+    let mut by_rank: Vec<usize> = (0..choices.len()).collect();
+    by_rank.sort_by_key(|&i| choices[i].rank);
+    let mut fitter = Fitter {
+        sheet,
+        choices,
+        look,
+        wordings: Vec::new(),
+        heads: BTreeMap::new(),
+        by_rank,
+        spread: NORMAL,
+        drawings: 0,
+    };
+    let result = (|| {
+        fitter.measure()?;
+        let chosen = fitter.choose()?;
+        let sheet = fitter.build(&chosen);
+        let drawn = settle(&sheet, look, &mut fitter.drawings)?;
+        Ok((chosen, sheet, drawn))
+    })();
+    world::forget(0);
+    let (chosen, sheet, drawn) = result?;
+
+    let index: BTreeMap<&str, usize> = choices
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.id.as_str(), i))
+        .collect();
+    let used = drawn
+        .lines()
+        .iter()
+        .filter_map(|p| {
+            let &i = index.get(p.id.as_str())?;
+            Some((p.id.clone(), chosen[i]?))
+        })
+        .collect();
+    let left_out = fitter
+        .by_rank
+        .iter()
+        .filter(|&&i| chosen[i].is_none())
+        .map(|&i| choices[i].id.clone())
+        .collect();
+    Ok((
+        Fitted {
+            sheet,
+            drawn,
+            used,
+            left_out,
+        },
+        fitter.drawings,
+    ))
+}
