@@ -3,6 +3,7 @@
 //! that quitting at any moment loses and doubles nothing.
 
 use std::collections::VecDeque;
+use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -33,7 +34,11 @@ const TRIES: u32 = 3;
 /// A first search goes through years of mail.
 const SEARCH_LIMIT: Duration = Duration::from_mins(10);
 const ASK_LIMIT: Duration = Duration::from_mins(3);
-const TICK: Duration = Duration::from_millis(500);
+/// How long it sleeps where nothing wakes it: for the six hours, a pause run out, or Mail
+/// turned off.
+const TICK: Duration = Duration::from_secs(2);
+/// A setting is stored just after the module hears of it.
+const STORED: Duration = Duration::from_millis(100);
 const LOOK_AROUND: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +85,7 @@ impl Post {
 }
 
 /// The moment, in seconds, from which a sender's mails are wanted.
-fn since(sender: &Sender, now: i64) -> i64 {
+pub(super) fn since(sender: &Sender, now: i64) -> i64 {
     let months = |n: i64| now - n * 2_630_016;
     match sender.back {
         MoneyBack::New => sender.on_at,
@@ -165,13 +170,19 @@ impl Run {
         }
     }
 
+    /// Sleeps until woken by an action, a setting, the reader or stopping, at most `time`.
     fn sleep(&self, time: Duration) {
-        let end = Instant::now() + time;
-        while Instant::now() < end && !self.stopped.load(Ordering::Relaxed) {
-            if self.posted.swap(false, Ordering::Relaxed) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
+        let posted = self.posted.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut posted, _) = self
+            .post_bell
+            .wait_timeout_while(posted, time, |woken| {
+                !*woken && !self.stopped.load(Ordering::Relaxed)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        let woken = std::mem::take(&mut *posted);
+        drop(posted);
+        if woken && !self.stopped.load(Ordering::Relaxed) {
+            std::thread::sleep(STORED);
         }
     }
 
@@ -414,10 +425,16 @@ impl Run {
                 Next::Wait
             })
         });
+        // Still wanted while the sender is on and looked at, also if the look was asked for
+        // anew meanwhile.
         let on = |inner: &Inner| {
             let sender = inner.store.data.senders.get(address);
             sender.is_some_and(|s| s.state == MoneySenderState::On)
-                && inner.post.jobs.contains(&job)
+                && inner
+                    .post
+                    .jobs
+                    .iter()
+                    .any(|j| matches!(j, Job::Look { address: a, .. } if a == address))
         };
         match next {
             // The reader has enough, or what is held cannot be read.
@@ -503,7 +520,8 @@ impl Run {
             handed.name.as_str()
         };
         let kept = self.with(|inner| {
-            if !on(inner) {
+            // Not where the sender went off, or a shorter time dropped the mail meanwhile.
+            if !on(inner) || !inner.store.data.wanted.contains_key(&mail.id) {
                 return Ok(());
             }
             if inner.waiting().next().is_none() && inner.reading.is_none() {
