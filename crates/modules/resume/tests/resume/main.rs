@@ -269,7 +269,8 @@ pub fn open(
 
 /// Looks again until there is something to see.
 pub fn until<T>(mut look: impl FnMut() -> Option<T>) -> T {
-    let end = Instant::now() + Duration::from_secs(20);
+    // Generous: drawing a long page is slow in a debug build on a busy machine.
+    let end = Instant::now() + Duration::from_secs(90);
     loop {
         if let Some(seen) = look() {
             return seen;

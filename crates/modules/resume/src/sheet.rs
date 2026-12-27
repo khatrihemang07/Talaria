@@ -109,13 +109,29 @@ pub(crate) fn one_page(content: &mut Content) -> Result<(), AppError> {
     if settle(content)? {
         return Ok(());
     }
-    for group in older(content).into_iter().filter(|g| !g.is_empty()) {
-        for line in &mut content.lines {
-            line.out |= group.contains(&line.id);
+    // As few groups as will do, found by halves: each try draws the page several times over.
+    let groups: Vec<Vec<String>> = older(content)
+        .into_iter()
+        .filter(|g| !g.is_empty())
+        .collect();
+    let without = |n: usize| {
+        let mut trial = content.clone();
+        for line in &mut trial.lines {
+            line.out |= groups[..n].iter().any(|g| g.contains(&line.id));
         }
-        if settle(content)? {
-            return Ok(());
+        settle(&mut trial).map(|fits| fits.then_some(trial))
+    };
+    if let Some(mut best) = without(groups.len())? {
+        let (mut over, mut fits) = (0, groups.len());
+        while fits - over > 1 {
+            let middle = usize::midpoint(over, fits);
+            match without(middle)? {
+                Some(trial) => (best, fits) = (trial, middle),
+                None => over = middle,
+            }
         }
+        *content = best;
+        return Ok(());
     }
     Err(AppError::validation(
         "It does not fit on one page. Remove or shorten something you have listed, then make it \
@@ -169,8 +185,8 @@ pub(crate) fn strike(content: &mut Content, struck: &[String]) -> bool {
                     .filter(|f| !named(f))
                     .unwrap_or_default()
             } else if row {
-                let (label, names) = wording.split_once(":** ").unwrap_or(("**Skills", wording));
-                let left: Vec<&str> = names.split(", ").filter(|n| !named(n)).collect();
+                let (label, listed) = wording.split_once(":** ").unwrap_or(("**Skills", wording));
+                let left: Vec<&str> = listed.split(", ").filter(|n| !named(n)).collect();
                 if left.is_empty() {
                     String::new()
                 } else {

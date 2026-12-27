@@ -94,7 +94,7 @@ fn a_change_lets_no_new_skill_in_and_says_so() {
 fn a_change_may_bring_in_a_skill_close_to_theirs_as_a_stretched_one() {
     let world = World::filled();
     written(&world, |value| {
-        value["skills"] = json!([row("Languages", &["C++"])])
+        value["skills"] = json!([row("Languages", &["C++"])]);
     });
     let (id, page) = world.general();
     let skills = id_of(&page, "**Languages");
@@ -173,7 +173,7 @@ fn a_number_or_a_share_that_was_never_said_is_left_out() {
 fn the_headline_falls_back_on_their_own_title_never_the_postings() {
     let world = World::filled();
     written(&world, |value| {
-        value["headline"] = said("Chief Wizard of Snowflake", &["Snowflake"])
+        value["headline"] = said("Chief Wizard of Snowflake", &["Snowflake"]);
     });
     world.ai.answer(
         "wants",
@@ -194,7 +194,7 @@ fn the_headline_falls_back_on_their_own_title_never_the_postings() {
 fn a_headline_the_reader_does_not_bear_out_gives_way() {
     let world = World::filled();
     written(&world, |value| {
-        value["headline"] = said("Engineer of search", &[])
+        value["headline"] = said("Engineer of search", &[]);
     });
     world.ai.answer(
         "judge",

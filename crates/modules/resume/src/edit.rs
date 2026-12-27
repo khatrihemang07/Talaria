@@ -71,7 +71,12 @@ fn schema() -> Value {
 
 /// The page's content with the edits made, fitted. The drawing shown while deciding and the page
 /// that is kept both come from here.
-pub(crate) fn applied(mut content: Content, edits: &[Edit]) -> Result<Content, AppError> {
+pub(crate) fn applied(content: Content, edits: &[Edit]) -> Result<Content, AppError> {
+    fitted(content, edits).map(|f| f.0)
+}
+
+/// [`applied`], and whether it is one page.
+fn fitted(mut content: Content, edits: &[Edit]) -> Result<(Content, bool), AppError> {
     for edit in edits {
         match (&edit.line, &edit.text) {
             (Some(id), text) => {
@@ -92,8 +97,8 @@ pub(crate) fn applied(mut content: Content, edits: &[Edit]) -> Result<Content, A
             (None, None) => {}
         }
     }
-    sheet::settle(&mut content)?;
-    Ok(content)
+    let fits = sheet::settle(&mut content)?;
+    Ok((content, fits))
 }
 
 /// The id a line added now would get.
@@ -146,15 +151,10 @@ fn add(content: &mut Content, edit: &Edit, text: &str) {
 
 /// Whether the page holds all of `edits` on one page.
 fn holds(content: &Content, edits: &[Edit]) -> Result<bool, AppError> {
-    let mut trial = content.clone();
-    let mut new = Vec::new();
-    for (n, edit) in edits.iter().enumerate() {
-        if edit.line.is_none() {
-            let before = edits[..n].iter().filter(|e| e.line.is_none()).count();
-            new.push(format!("n{}", trial.lines.len() + before + 1));
-        }
-    }
-    trial = applied(trial, edits)?;
+    let new = edits.iter().filter(|e| e.line.is_none()).count();
+    let new = (0..new).map(|n| format!("n{}", content.lines.len() + n + 1));
+    let new: Vec<String> = new.collect();
+    let (trial, fits) = fitted(content.clone(), edits)?;
     let shown = |id: &str| id == HEADLINE || trial.shown.iter().any(|s| s.0 == id);
     let all = edits
         .iter()
@@ -162,13 +162,14 @@ fn holds(content: &Content, edits: &[Edit]) -> Result<bool, AppError> {
         .filter_map(|e| e.line.as_deref())
         .chain(new.iter().map(String::as_str))
         .all(shown);
-    Ok(all && sheet::settle(&mut trial)?)
+    Ok(fits && all)
 }
 
-/// The edits that change the page and fit on it, taken in turn.
+/// The edits that change the page and fit on it: lines taken out first, as they make room, then
+/// as many of the rest, in turn, as there is room for.
 fn fitting(content: &Content, edits: Vec<Edit>) -> Result<Vec<Edit>, AppError> {
     let shown = |id: &str| id == HEADLINE || content.shown.iter().any(|s| s.0 == id);
-    let edits: Vec<Edit> = edits
+    let mut edits: Vec<Edit> = edits
         .into_iter()
         .filter(|e| match (&e.line, &e.text) {
             (Some(id), Some(text)) => !shown(id) || sheet::wording(content, id) != Some(text),
@@ -176,17 +177,21 @@ fn fitting(content: &Content, edits: Vec<Edit>) -> Result<Vec<Edit>, AppError> {
             (None, text) => text.is_some() && e.added.is_some(),
         })
         .collect();
+    edits.sort_by_key(|e| e.text.is_some());
     if holds(content, &edits)? {
         return Ok(edits);
     }
-    let mut kept = Vec::new();
-    for edit in edits {
-        kept.push(edit);
-        if !holds(content, &kept)? {
-            kept.pop();
+    let (mut fits, mut over) = (0, edits.len());
+    while over - fits > 1 {
+        let middle = usize::midpoint(fits, over);
+        if holds(content, &edits[..middle])? {
+            fits = middle;
+        } else {
+            over = middle;
         }
     }
-    Ok(kept)
+    edits.truncate(fits);
+    Ok(edits)
 }
 
 /// A page that is made and can be changed.

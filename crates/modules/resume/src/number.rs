@@ -139,7 +139,7 @@ impl Reader {
         }
         if before.text.chars().all(char::is_alphabetic) {
             // `x10` alone is ten times.
-            return !(before.text.eq_ignore_ascii_case("x") && !before.joined);
+            return !before.text.eq_ignore_ascii_case("x") || before.joined;
         }
         before.text == "-"
             && before.joined
