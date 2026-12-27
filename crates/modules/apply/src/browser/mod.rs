@@ -11,6 +11,7 @@ mod snapshot;
 mod tests;
 #[cfg(test)]
 mod whole;
+mod words;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -98,6 +98,21 @@ pub(super) fn element(snapshot: &str, reference: &str) -> Option<Element> {
     })
 }
 
+/// What a field is called: its own name, or the words just before it. Never what is inside it,
+/// which may be what was typed.
+pub(super) fn named(snapshot: &str, reference: &str) -> String {
+    let wanted = reference.trim_start_matches('@');
+    let lines: Vec<&str> = snapshot.lines().collect();
+    let Some(at) = lines.iter().position(|l| number(l) == Some(wanted)) else {
+        return String::new();
+    };
+    let before = at.checked_sub(1).map(|i| lines[i].trim_start());
+    quoted(lines[at].trim_start())
+        .or_else(|| before.filter(|l| l.starts_with("text ")).and_then(quoted))
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// The snapshot without what tells the agent nothing: lines that only group, and the other ways
 /// to name an element.
 pub(super) fn compact(snapshot: &str) -> String {

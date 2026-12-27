@@ -136,6 +136,16 @@ pub(crate) fn secure(link: &str) -> bool {
     })
 }
 
+/// Whether an address may be the employer's own: no job board, no form service, not Google's.
+pub(crate) fn employers(link: &str) -> bool {
+    parse(link).is_some_and(|a| {
+        let form = FORM_HOSTS
+            .iter()
+            .any(|f| a.host == *f || a.host.ends_with(&format!(".{f}")));
+        !form && !google(link) && !JOB_BOARDS.contains(&registrable(&a.host))
+    })
+}
+
 /// Whether a link is one of Google's own pages, where Talaria types no password.
 pub(crate) fn google(link: &str) -> bool {
     let host = site(link);

@@ -462,7 +462,7 @@ fn secrets(record: &Record, passwords: &[String]) -> Vec<String> {
 }
 
 /// A box for something that is never shown: a password or a code that proves who the user is.
-fn secret_box(question: &str) -> bool {
+pub(crate) fn secret_box(question: &str) -> bool {
     let question = squash(question);
     [
         "password",

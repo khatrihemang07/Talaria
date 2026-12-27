@@ -19,6 +19,8 @@ let task, page;
 // The tab that opened the one worked on.
 let opener = null;
 const notes = [];
+// What each action of a `do` did, and to what.
+const done = [];
 
 const full = () => page.snapshot({ scope: "full_page" });
 
@@ -111,7 +113,18 @@ async function kind(ref) {
     }
     if (!e || e === e.ownerDocument.body) return null;
     const aria = e.getAttribute("aria-checked") ?? e.getAttribute("aria-pressed");
+    // Its name as the page words it, never what stands in it.
+    const tidy = (text) => (text ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+    const said = [...(e.labels?.[0]?.childNodes ?? [])]
+      .filter((node) => !["SELECT", "INPUT", "TEXTAREA"].includes(node.nodeName))
+      .map((node) => node.textContent)
+      .join(" ");
+    const by = (e.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => e.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
+    const choice = e.type === "radio" || e.type === "checkbox";
     return {
+      name: tidy(said) || tidy(e.getAttribute("aria-label")) || tidy(by) || tidy(e.placeholder),
+      group: choice ? tidy(e.closest("fieldset")?.querySelector("legend")?.textContent) : "",
+      otp: e.autocomplete === "one-time-code",
       type: (e.type ?? "").toLowerCase(),
       checked: e.type === "checkbox" || e.type === "radio" ? e.checked : aria === null ? null : aria === "true",
       disabled: e.disabled === true || e.getAttribute("aria-disabled") === "true",
@@ -337,6 +350,15 @@ async function picture(path) {
   fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
 }
 
+// What shows of the page, small: a picture to watch by.
+async function glance(path) {
+  const view = (await page.cdp("Page.getLayoutMetrics")).cssVisualViewport;
+  const ratio = await page.evaluate(() => devicePixelRatio);
+  const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: Math.min(1, 1000 / view.clientWidth) / ratio };
+  const shot = await page.cdp("Page.captureScreenshot", { format: "webp", quality: 50, clip });
+  fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
+}
+
 // The page as it is now, also when it closes while it is being read.
 async function result() {
   try {
@@ -360,8 +382,12 @@ async function seen() {
       notes.push("No picture could be taken: " + first(error));
     }
   }
+  let glanced = false;
+  if (CFG.glance) {
+    glanced = await glance(CFG.glance).then(() => true, () => false);
+  }
   const snapshot = await full();
-  return { ok: true, page: page.label, opener, tabs: await ours(), url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
+  return { glanced, done, ok: true, page: page.label, opener, tabs: await ours(), url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
 }
 
 async function open() {
@@ -429,6 +455,7 @@ async function round() {
     for (const [i, action] of CFG.actions.entries()) {
       const was = page.label;
       let failed = false;
+      const about = ["fill", "type", "select", "check", "uncheck"].includes(action.act) ? await state(action.ref) : null;
       try {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: ${await act(action)}`);
         if (!(await fallBack())) await full();
@@ -436,6 +463,7 @@ async function round() {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: failed: ${first(error)}`);
         failed = true;
       }
+      done.push({ ok: !failed, name: about?.name ?? "", group: about?.group ?? "", kind: about?.otp ? "one-time" : (about?.type ?? "") });
       // The refs of the rest are those of the page before.
       if (failed || page.label !== was) {
         const left = CFG.actions.length - i - 1;

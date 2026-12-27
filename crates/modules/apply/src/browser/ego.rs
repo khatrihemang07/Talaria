@@ -55,7 +55,23 @@ pub(super) struct Out {
     pub file: bool,
     /// A picture was written where it was asked for.
     pub pictured: bool,
+    /// A small picture of what shows was written.
+    pub glanced: bool,
+    /// What each action of a `do` did, in their order.
+    pub done: Vec<Done>,
     pub notes: Vec<String>,
+}
+
+/// One action of a `do`, and the field it was done to.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub(super) struct Done {
+    pub ok: bool,
+    /// The field's label, and the heading of the boxes it is one of.
+    pub name: String,
+    pub group: String,
+    /// The type of its box, `one-time` for a code.
+    pub kind: String,
 }
 
 #[derive(Debug, Clone)]
