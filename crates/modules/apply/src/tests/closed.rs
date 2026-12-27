@@ -41,6 +41,33 @@ fn closed_that_nothing_says_is_turned_back_once_and_then_is_no_way_to_apply() {
         (&json!("no_way"), &json!("over"))
     );
     assert_eq!(row["line"], why);
+    // The claim that was turned back left nothing behind.
+    assert_eq!(steps(&job, why), 1);
+}
+
+/// How often the record holds these words as a step.
+fn steps(job: &Value, words: &str) -> usize {
+    let doing = pages(job);
+    let doing = doing.iter().flat_map(|p| p["doing"].as_array().unwrap());
+    doing
+        .filter(|d| d["kind"] == "read" && d["text"] == words)
+        .count()
+}
+
+#[test]
+fn a_claim_that_was_turned_back_is_not_among_what_was_tried() {
+    let world = World::ready();
+    let why = "The posting is gone, I think";
+    world.attempt(move |_, desk, _| {
+        page(desk, HIRING);
+        let ruling = desk.end(stop(ApplyStop::Closed, why)).unwrap();
+        assert!(matches!(ruling, Ruling::NotYet(_)), "{ruling:?}");
+        desk.looked();
+        desk.end(stop(ApplyStop::Captcha, "")).unwrap();
+    });
+    let job = ran(&world);
+    assert_eq!(job["row"]["stop"], "captcha");
+    assert_eq!(steps(&job, why), 0);
 }
 
 #[test]

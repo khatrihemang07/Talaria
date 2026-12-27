@@ -41,6 +41,8 @@ struct Session {
     no_code: Option<String>,
     /// What AI has cost so far, to be written down when the attempt's work is over.
     usd: Option<f64>,
+    /// It was written down.
+    settled: bool,
     /// Values that were not accepted and may still stand in the form, by meaning.
     wrong: Vec<(String, String)>,
 }
@@ -71,23 +73,6 @@ impl SessionDesk {
             stretched: brief.stretched.clone(),
             state: Mutex::default(),
         }
-    }
-
-    /// Writes down what AI cost, once, however the attempt ended: also when the user stopped it
-    /// or the job was stopped meanwhile.
-    pub fn settle(&self) {
-        let Some(usd) = self.state().usd.take() else {
-            return;
-        };
-        let now = self.run.moment(self.job);
-        let _ = self.run.with(|db, _| {
-            let job = store::job(db, self.job)?;
-            if job.is_some_and(|j| j.attempt == self.session) {
-                store::add(db, self.job, now, &Event::Spent(usd))?;
-            }
-            Ok(())
-        });
-        self.run.changed();
     }
 
     fn state(&self) -> MutexGuard<'_, Session> {
@@ -711,11 +696,31 @@ impl Ending<'_> {
         Ok(ruling)
     }
 
+    /// Keeps why the session held it to be closed, among what was tried. Only of a claim that
+    /// was accepted.
+    fn tried(&mut self, why: &str) -> rusqlite::Result<()> {
+        let text = scrubbed(why, &[]);
+        if !text.trim().is_empty() {
+            let step = Event::Step {
+                text,
+                trouble: false,
+            };
+            store::add(self.db, self.job.id, self.now, &step)?;
+        }
+        Ok(())
+    }
+
     /// A claim that the posting is closed. It stands when a page of this attempt, or the posting
     /// as read, says so. One that nothing says is turned back once, then kept as what it is.
-    fn closed(&mut self, posting: &str, session: &mut Session) -> rusqlite::Result<Ruling> {
+    fn closed(
+        &mut self,
+        why: &str,
+        posting: &str,
+        session: &mut Session,
+    ) -> rusqlite::Result<Ruling> {
         // Once a last click counts it is the page it led to that says why, or nothing does.
         if self.record.clicked {
+            self.tried(why)?;
             return self.gave_up(ApplyStop::Closed);
         }
         let pages = self.record.pages[self.record.attempt_pages..].iter().rev();
@@ -726,6 +731,7 @@ impl Ending<'_> {
             .map(|s| format!("“{s}”"));
         let Some(sentence) = sentence else {
             if std::mem::replace(&mut session.doubted_closed, true) {
+                self.tried(why)?;
                 return self.gave_up(ApplyStop::NoWay);
             }
             return Ok(Ruling::NotYet(
@@ -735,6 +741,7 @@ impl Ending<'_> {
                     .into(),
             ));
         };
+        self.tried(why)?;
         let ruling = self.stop(ApplyStop::Closed)?;
         self.job.why = sentence;
         store::save(self.db, self.job)?;
@@ -880,18 +887,7 @@ impl Ending<'_> {
                 run::fault(self.db, self.memory, self.job, &why, self.now)?;
                 Ok(Ruling::Over)
             }
-            S::Closed => {
-                // Why it counts as closed, among what was tried.
-                let text = scrubbed(why, &[]);
-                if !text.trim().is_empty() {
-                    let step = Event::Step {
-                        text,
-                        trouble: false,
-                    };
-                    store::add(self.db, self.job.id, self.now, &step)?;
-                }
-                self.closed(description, session)
-            }
+            S::Closed => self.closed(why, description, session),
             S::Captcha => self.check(),
             S::NoWay if !session.looked => {
                 not_yet("Look at a picture first: only what is on the screen counts.")
@@ -1311,11 +1307,42 @@ impl Desk for SessionDesk {
     }
 
     fn spending(&self, usd: Option<f64>) {
-        self.state().usd = usd;
+        {
+            let mut session = self.state();
+            if session.settled {
+                return;
+            }
+            session.usd = usd;
+        }
         let _ = self.run.memory(|m| {
             if m.live.is_of(self.job, self.session) {
                 m.live.usd = usd;
             }
+        });
+        self.run.changed();
+    }
+
+    /// However the attempt ended: also when the user stopped it or the job was stopped meanwhile.
+    fn settle(&self) {
+        let usd = {
+            let mut session = self.state();
+            session.settled = true;
+            session.usd.take()
+        };
+        let Some(usd) = usd else {
+            return;
+        };
+        let now = self.run.moment(self.job);
+        let _ = self.run.with(|db, memory| {
+            let job = store::job(db, self.job)?;
+            if job.is_some_and(|j| j.attempt == self.session) {
+                store::add(db, self.job, now, &Event::Spent(usd))?;
+                // Written and no longer running: the live view must not count it twice.
+                if memory.live.is_of(self.job, self.session) {
+                    memory.live.usd = None;
+                }
+            }
+            Ok(())
         });
         self.run.changed();
     }

@@ -503,6 +503,8 @@ pub(crate) enum ApplyBusyWith {
 
 #[derive(Debug, Serialize, Type)]
 pub(crate) struct ApplyPlace {
+    /// Which page of this attempt, from 1. Pictures and [`ApplyPage`] number pages over every
+    /// attempt of the job instead.
     pub number: u32,
     pub title: String,
     pub site: String,

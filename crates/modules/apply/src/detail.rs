@@ -557,6 +557,8 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             seconds: memory.live.quiet(),
         });
         live.usd = memory.live.usd;
+        // The record numbers pages over every attempt; here they are counted within this one.
+        let mut first = None;
         for (_, at, event) in &events[from..] {
             if let Event::Spent(usd) = event {
                 live.usd = Some(live.usd.unwrap_or(0.0) + usd);
@@ -572,8 +574,9 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
                 _ => None,
             };
             if let Some((number, title, address)) = at {
+                let first = *first.get_or_insert(number);
                 live.page = Some(ApplyPlace {
-                    number,
+                    number: number.saturating_sub(first) + 1,
                     title: title.clone(),
                     site: posting::site(address),
                 });

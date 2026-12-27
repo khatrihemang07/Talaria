@@ -6,7 +6,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,8 +14,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Caller, Device, Engine, Manifest, Module, ModuleContext, Now, OfferWork, Offered,
-    Platform, api,
+    AiAnswer, AiFound, AiListener, AiReport, AiRequest, AiRunner, AiStop, AiTarget, AppError,
+    Caller, Device, Engine, Manifest, Module, ModuleContext, Now, OfferWork, Offered, Platform,
+    api,
 };
 
 use super::tests::{RESUME, Site, program};
@@ -93,6 +94,79 @@ impl Module for Post {
     }
 }
 
+/// The real runner, printing what a session's listener was last told of its cost beside the bill.
+struct Counted(talaria_ai::Runner);
+
+impl AiRunner for Counted {
+    fn tools(&self) -> bool {
+        self.0.tools()
+    }
+    fn found(&self) -> Vec<AiFound> {
+        self.0.found()
+    }
+    fn check(&self, target: &AiTarget) -> Result<AiTarget, AppError> {
+        self.0.check(target)
+    }
+    fn models(&self, address: &str, key: Option<&str>) -> Result<Vec<String>, AppError> {
+        self.0.models(address, key)
+    }
+    fn has_key(&self, connection: &str) -> bool {
+        self.0.has_key(connection)
+    }
+    fn key(&self, connection: &str) -> Result<Option<String>, AppError> {
+        self.0.key(connection)
+    }
+    fn set_key(&self, connection: &str, key: Option<&str>) -> Result<(), AppError> {
+        self.0.set_key(connection, key)
+    }
+    fn run(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+    ) -> Result<AiAnswer, AppError> {
+        self.0.run(connection, target, request, stop)
+    }
+    fn run_reporting(
+        &self,
+        connection: &str,
+        target: &AiTarget,
+        request: &AiRequest,
+        stop: &AiStop,
+        report: &mut AiReport,
+    ) -> Result<AiAnswer, AppError> {
+        let Some(inner) = request.listener.clone() else {
+            return self
+                .0
+                .run_reporting(connection, target, request, stop, report);
+        };
+        let heard = Arc::new(Mutex::new((None, None)));
+        let (kept, words) = (heard.clone(), inner.clone());
+        let mut request = request.clone();
+        request.listener = Some(AiListener::new(move |said| words.hear(said)).with_usage(
+            move |usage| {
+                let mut heard = kept.lock().unwrap();
+                if usage.estimated {
+                    heard.0 = usage.usd;
+                } else {
+                    heard.1 = usage.usd;
+                }
+                inner.hear_usage(usage);
+            },
+        ));
+        let answer = self
+            .0
+            .run_reporting(connection, target, &request, stop, report);
+        let (estimate, bill) = *heard.lock().unwrap();
+        println!(
+            "session on {:?}: last running estimate {estimate:?}, bill {bill:?}",
+            report.model
+        );
+        answer
+    }
+}
+
 /// An engine with Auto Apply, a stand-in for Mail and one Claude connection.
 fn engine(data: &Path, logs: &Path) -> Engine {
     let bin = data.join("bin");
@@ -141,7 +215,7 @@ fn engine(data: &Path, logs: &Path) -> Engine {
         data.join("data"),
         vec![Box::new(Post), Box::new(Apply::new(setup))],
         device,
-        Arc::new(runner),
+        Arc::new(Counted(runner)),
     )
     .unwrap()
 }
@@ -262,6 +336,8 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
     act(&engine, "resume", Value::Null);
 
     let started = Instant::now();
+    // The longest time the live view showed nothing new, and what it said was waited for.
+    let mut quiet = Quiet::default();
     let jobs = ids
         .iter()
         .zip(pages)
@@ -280,10 +356,15 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
                     break job;
                 }
                 assert!(started.elapsed() < Duration::from_mins(20), "{job}");
+                quiet.look(&query(&engine, "live", Value::Null));
                 thread::sleep(Duration::from_millis(500));
             }
         })
         .collect();
+    println!(
+        "longest without anything shown: {}s, waited for {:?}; highest live cost {:?}",
+        quiet.longest, quiet.during, quiet.usd
+    );
     println!(
         "AI used: {}",
         call(&engine, "ai_usage", json!({"period": "all"}))
@@ -295,6 +376,41 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
     }
     engine.shutdown();
     Some(jobs)
+}
+
+/// What the live view said while nothing new was shown, over a whole run.
+#[derive(Default)]
+struct Quiet {
+    longest: u64,
+    /// What was waited for in the longest stretch, in turn.
+    during: Vec<String>,
+    /// The same of the stretch under way.
+    now: Vec<String>,
+    seconds: u64,
+    usd: Option<f64>,
+}
+
+impl Quiet {
+    fn look(&mut self, live: &Value) {
+        if let Some(usd) = live["usd"].as_f64() {
+            self.usd = Some(self.usd.map_or(usd, |most| most.max(usd)));
+        }
+        let Some(what) = live["busy"]["what"].as_str() else {
+            return;
+        };
+        let seconds = live["busy"]["seconds"].as_u64().unwrap_or(0);
+        if seconds < self.seconds {
+            self.now.clear();
+        }
+        self.seconds = seconds;
+        if self.now.last().is_none_or(|last| last != what) {
+            self.now.push(what.into());
+        }
+        if seconds >= self.longest {
+            self.longest = seconds;
+            self.during.clone_from(&self.now);
+        }
+    }
 }
 
 /// A stopped job keeps its page; a test does not.
