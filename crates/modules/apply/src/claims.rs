@@ -212,7 +212,7 @@ const ABOUT_DONE: &str = "experience experienced year years month months used us
 
 /// Words that say, in the first person, that something was done: what an essay is held to.
 const SAID_DONE: &str = "experience experienced year years used worked built shipped wrote \
-    developed proficient expert skilled fluent";
+    developed proficient expert skilled fluent know known knowledge fluency expertise";
 
 /// Words a lower-case "go" stands beside when it is English and not the language.
 const AFTER_GO: &str = "to into through on ahead back live beyond for above and";
