@@ -71,7 +71,7 @@ In this order: the saved sign-in; Google, if the page offers it; applying withou
 
 On Google's pages the session picks the user's account and allows name and email. Talaria types no password on a google.com address. If Google asks for a password, phone or passkey, the job stops as `captcha` and waits at the browser. `signed-in google` saves the site whose Google button was clicked, once the page is past Google and past signing in. A password saved for the site stays; the Google sign-in is preferred, being what worked last, and `sign-up` points to the button instead of making a second account.
 
-A new tab becomes the page worked on. The one that opened it stays, since a sign-in window reports back to it; other tabs are closed. When the page closes, work goes on with its opener, or else the last tab.
+A new tab becomes the page worked on. The one that opened it stays, since a sign-in window reports back to it; other tabs the job opened are closed, never one the user opened. When the page closes, work goes on with its opener, or else the last tab.
 
 New accounts use the default password, lengthened by code when a site asks for more: its first three characters are put in again before the `@`, as often as it takes. If that is refused too, the job asks.
 
@@ -88,9 +88,9 @@ Only a damaged `apply.db` is set aside, under a name of its own. A newer version
 With "Get sign-up codes from Mail" on (off at first), Mail hands Auto Apply what the session asks for (ADR 0009, `docs/modules/mail.md`). The session reads the mail itself; no code picks anything out of it.
 
 - `mail` lists up to five mails, newest first, with sender, subject and age, from five minutes before the last click that may have had the site send one. With none there yet, it looks again after 20 seconds.
-- `mail <id>` prints that mail's sender, subject, words (cut at 4000 characters) and links, headed as data from strangers.
+- `mail <id>` prints that mail's sender, subject, words (cut at 4000 characters) and first 30 links, headed as data from strangers.
 - `open-link` opens a web link in the job's page only when it stands in a mail read in this attempt, as a link or written out.
-- A mail goes only into the reply: not into steps, stored pages, errors or answers. A code from a mail that is typed or quoted, and an opened link, are kept out of them as passwords are; a picture of a page that shows one is not kept.
+- A mail goes only into the reply. A code from a mail that is typed or quoted (4 to 10 letters or digits, one of them a digit), and an opened link, are kept out of steps, stored pages, errors and answers as passwords are. That the session repeats nothing else of a mail is an instruction, not something code enforces; a picture of a page that shows one is not kept.
 - When Mail cannot be asked (not allowed, off, not connected, offline) the session stops the job for `code`, and its line says what to do, such as "Allow Auto Apply to get codes from Mail, or enter it yourself". No other interruption.
 - A forgotten password can be reset: `sign-up -` types the usual password into the new-password boxes, as it does for a new account.
 
