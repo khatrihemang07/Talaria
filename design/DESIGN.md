@@ -166,7 +166,7 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 
 | Part | Rules |
 |---|---|
-| Header | The places beside the title, then settings, Add and search. On a phone the places sit under the title and New adds files. |
+| Header | The places beside the title, then settings, Add and search. On a phone the places sit under the title, and the button above the tabs reads Add, round here to cover less. On a phone on its side, title, places and buttons make one low line. |
 | Waiting | One row however many statements are stopped, above every place. One says what it is, with its own button. Several say how many need the user and what they are, with "Go through them": the dialog opens on the first and steps to the next as each is settled. On Overview the row and the names to place share a card, a hairline between. |
 | Being added | What is being sent and read, in words. One file that failed is a row with its reason and Dismiss; more are one row with the count, and each is in a dialog. |
 | Stops | A password stays in its dialog while it is tried ("Opening…"), and a wrong one keeps the box focused. Return submits it. An account can only be said to be one of its own kind. |
@@ -183,7 +183,11 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |
 | Colours | A category's colour and icon are names the engine keeps: `--cat-*` in the tokens, mapped in one file. Words say what colour does. |
 | Settings | The reader's state with Try again, then subpages: Accounts, Statements, Saved passwords, Categories. |
-| Home | The latest open month's spending against usual, with a bar in its categories' own colours. |
+| Back | Returns to where a press led from, as a category to Overview; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
+| Long lists | The next page is read as the end comes near; "Show more" stays for where that cannot be told. |
+| Choosing | On a phone one of a few is a sheet, never the system's list. |
+| Large text | Figures shrink to their card before they lose a digit. Where a line holds few words, rows, categories and tiles stack and faces go; the chart widens its columns and says "usual" under itself. |
+| Home | The latest open month's spending against usual, with a bar in its categories' own colours. A phone's small card shows the bar, and the sentence where it is wide enough. |
 
 ## Layouts
 
