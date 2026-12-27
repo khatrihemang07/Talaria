@@ -34,7 +34,7 @@
   });
 </script>
 
-<Dialog {layer} kind={menu ? 'menu pop' : `modal panel${spec.kind === 'wide' ? ' wide' : ''}`} label={spec.label} clear={menu && app.mode !== 'phone'} style={at} initial="[data-first]" bind:element>
+<Dialog {layer} kind={menu ? 'menu pop' : `modal appdialog${spec.kind === 'wide' ? ' wide' : ''}`} label={spec.label} clear={menu && app.mode !== 'phone'} style={at} initial="[data-first]" bind:element>
   {@const Body = spec.component}
   <Body {...spec.props} {host} />
   {#if app.toastSheet === 'panel' && app.top?.id === layer.id}<Toasts inline />{/if}

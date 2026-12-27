@@ -106,7 +106,7 @@
     {:else}
       <div class="watching">
         <div class="wleft">
-          <div>
+          <div class="whose">
             <h2>{job.title || job.site}</h2>
             <p class="sub">{[job.company || job.number, live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
           </div>

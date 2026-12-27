@@ -9,7 +9,7 @@
   import JobRow from './JobRow.svelte';
   import { beforeFor, movable } from './reorder';
   import type { ApplyRow } from './types';
-  import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, filtered, filterOf, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
+  import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, filterOf, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
 
   let { host, data, view, say }: { host: ScreenHost; data: ApplyData; view: ApplyView; say: (words: string) => void } =
     $props();
@@ -18,7 +18,7 @@
   const columns = $derived(shownColumns(host.draft(COLUMNS_KEY)));
   /** The last column holds a row's one button, and in the heading, Columns. */
   const ACT = 112;
-  const template = $derived(`${columns.map((c) => c.width).join(' ')} ${ACT}px`);
+  const template = $derived(`${columns.map((c) => c.width).join(' ')} ${em(ACT)}`);
   const least = $derived(columns.reduce((n, c) => n + c.least, ACT));
   const picked = $derived(listed(host.draft(PICKED_KEY)));
   const flat = $derived(data.input.group === 'none');
@@ -160,7 +160,7 @@
     </section>
   {/each}
 {:else}
-  <div class="jobtable" role="table" aria-label="Jobs" style="--cols:{template};--minw:{least}px">
+  <div class="jobtable" role="table" aria-label="Jobs" style="--cols:{template};--minw:{em(least)}">
     <div class="thead" role="rowgroup" bind:this={head} class:wideleft={across > 2}>
       <div class="tr" role="row">
         {#each columns as c (c.id)}

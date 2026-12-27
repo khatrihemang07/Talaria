@@ -209,7 +209,7 @@
             </button>
           {/if}
           {@render searchButton()}
-          {#if app.newItems.length && !Tools}
+          {#if app.newItems.length && !ui?.tools}
             <button type="button" class="ibtn new" id="newbtn" aria-haspopup="menu" aria-label="New" disabled={app.offline} title={app.offline ? app.offlineReason : undefined} onclick={(e) => newMenu(app, e.currentTarget)}>
               <Icon name="plus" /><span>New</span>
             </button>

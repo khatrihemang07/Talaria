@@ -105,6 +105,9 @@ const WORDS: Column['order'] = ['A to Z', 'Z to A'];
 const DATES: Column['order'] = ['Oldest first', 'Newest first'];
 const AMOUNTS: Column['order'] = ['Lowest first', 'Highest first'];
 
+/** A width in the table's own type size, so that columns grow with the words. */
+export const em = (px: number) => `${+(px / 14).toFixed(2)}em`;
+
 const col = (
   id: ApplyColumn,
   label: string,
@@ -112,17 +115,17 @@ const col = (
   order: Column['order'],
   filter: Column['filter'],
   extra = true,
-): Column => ({ id, label, width: `${least}px`, least, order, filter, extra });
+): Column => ({ id, label, width: em(least), least, order, filter, extra });
 
 export const COLUMNS: Column[] = [
   {
     ...col('job', 'Job', 200, ['Company A to Z', 'Company Z to A'], 'choices', false),
-    width: 'minmax(200px,1.1fr)',
+    width: `minmax(${em(200)},1.1fr)`,
   },
   col('state', 'State', 140, WORDS, 'choices', false),
   {
     ...col('line', 'What happened', 240, WORDS, 'text', false),
-    width: 'minmax(240px,1.9fr)',
+    width: `minmax(${em(240)},1.9fr)`,
   },
   col('added', 'Added', 82, DATES, 'date', false),
   col('updated', 'Updated', 88, DATES, 'date', false),

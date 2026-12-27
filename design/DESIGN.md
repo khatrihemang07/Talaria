@@ -125,16 +125,26 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 
 ## Auto Apply
 
+The clickable Table in `design/prototypes/apply/`; its replies belong to a later release.
+
 | Part | Rules |
 |---|---|
-| Row | No dot, so on a phone the words start at the edge of the card. Title and company (the site until the posting is read), one line on what is happening or why it stopped, time. A flag in the danger colour only when something went wrong: Stuck, Trouble, Not confirmed. |
-| List | Filters All, Needs you, Queued, Applied, Over. Running, Needs you, Queued, Earlier. Open questions are one row at the top of Needs you. One notice: what must be done first, else paused, else why nothing runs. |
-| Add links | One large box; each pasted link lands on its own line. Review before sending; Tailor the resume, only while Resume could give one and no resume is chosen; and the resume (From Resume, or Best match first). |
+| Screen | Header: the live button (company and time, or Paused) and Add links. Five stage counts and one week strip, each a filter. Search, Group by Stage, Date or None, Clear filters. No extra columns at first. |
+| Table | Job, State, What happened, Added, Updated; a heading's menu sorts and filters; Columns adds more. Headings and the first and last columns stay in view; only the table scrolls sideways. Groups fold; Over starts folded. |
+| Row | What happened is this job's own words, never a stock sentence. A button only where the job needs the user, or Start again. Ready and Queued move by dragging the handle or by the arrows, only while nothing sorts or filters. |
+| Ready and Queued | Ready has ticks and Start, which never takes a job the user stopped. Queued has Pause. Open questions have a button on Needs you. |
+| Phone | One short card a job, and one Sort and filter sheet. |
+| Add links | One large box, each line marked New, Already here or Not a link; then Wait in Ready or Start now. Review before sending, Tailor the resume (only while Resume could give one and none is chosen) and the resume. |
+| Live view | Large picture, the agent's sentence, then actions with their answers; time and page; Stop, which says so once the last button was pressed. How the last job ended, then the next one. A bar with time and Stop on every other screen, above the tabs on a phone. |
+| A job's window | Where it stands, with its action (for questions, only how many), the key facts and the resume, and the message box. Nothing more. Row buttons step through every job that waits. |
+| A job's page | Three tabs. Job: state and action, timeline, fit, what to watch for, what was said, route, description, facts beside. Attempts: newest first, each with result, time and cost, and per page its pictures before and after, actions and answers. Messages. |
+| Messages | Offered only where a message can be taken; elsewhere it says when. |
 | Questions | Each question once, with the jobs that wait. Chips, a select beyond six options, else a field with the suggestion in it. A quiet "Saved to" line opens the choice; a replaced fact shows old and new. Return moves to the next, ⌘Return sends. What is answered goes; the rest stays. |
-| A job | First where it stands, in plain words, with one main action for why it stopped. Send application and Apply anyway are deliberate. What needs the Mac is said elsewhere, not offered. Then the resume ("Tailored for this job" or its name, why when another was wanted, Open the resume on the Mac), answers it chose with why, the rest folded, ticked boxes, page pictures (read when shown, pressed to enlarge), the posting and what it did, folded. Copy link, Not applying and Remove are quiet buttons at the end. |
 | Settings | Pause, "Get sign-up codes from Mail" with one line on what it does (while Mail could give nothing the line says why, and the switch can only be turned off), "Use resumes from Resume" likewise, a waiting import (what it holds, facts to read, Accept or Discard), then a row each for Profile, Limits, Resumes and Sign-ins. |
 | Settings subpages | Profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15, Import: what comes in is read through on Auto Apply's page), limits, resumes, sign-ins without passwords. |
 | Home | Jobs applied to this week; no bar. |
+
+A module may draw its own list screen, give an item a full page with Back beside the dialog, and show a bar on other screens. Its view (filters, sort, groups) stays while the user is elsewhere.
 
 ## Layouts
 

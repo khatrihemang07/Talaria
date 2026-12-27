@@ -949,7 +949,7 @@ body.is-phone .nowbar {
 .modal.wide {
   width: min(980px, calc(100vw - 32px));
 }
-body.is-phone .modal.panel {
+body.is-phone .modal.appdialog {
   width: 100%;
 }
 .watching {
@@ -965,6 +965,9 @@ body.is-phone .modal.panel {
   position: sticky;
   top: 0;
   min-width: 0;
+}
+.mc .whose h2 + .sub {
+  margin-top: 0;
 }
 .wright {
   display: flex;
@@ -1528,7 +1531,7 @@ body.is-phone .modal.panel {
   }
 }
 body.is-phone .lpill b {
-  max-width: 84px;
+  max-width: 9em;
 }
 body.is-phone .overview {
   border: 0;

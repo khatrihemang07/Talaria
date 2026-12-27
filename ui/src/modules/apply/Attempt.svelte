@@ -22,7 +22,8 @@
   const result = $derived(
     attempt.byUser ? 'You stopped it' : attempt.stop ? STOPS[attempt.stop] : STATES[attempt.state],
   );
-  const bad = $derived(attempt.state === 'stopped' && !attempt.byUser);
+  /** Red only for what went wrong, not for what waits for the user. */
+  const bad = $derived(!!attempt.stop && ['stuck', 'trouble', 'unclear'].includes(attempt.stop));
   const about = $derived(
     [when(attempt.at), lasted(attempt.seconds), attempt.usd === null ? '' : `AI cost ${money(attempt.usd)}`]
       .filter(Boolean)

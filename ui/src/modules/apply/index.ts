@@ -121,7 +121,7 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
   const set = context.drafts.set;
   const found = job
     ? actionsFor(job, context.drafts.get, context.onEngine, data, set)
-    : { actions: [{ label: 'Close', main: true, close: true } as Action], drafts: [] };
+    : { actions: [{ label: 'Close', close: true } as Action], drafts: [] };
   const full: Action = { label: 'Open full page', page: { module: 'apply', id } };
   const over =
     job &&
