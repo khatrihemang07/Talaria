@@ -355,6 +355,13 @@ body:not(.is-phone) .menu {
   max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 16px);
   overflow: auto;
 }
+/* A phone on its side has its buttons at a side: what is centred stays between the two. */
+body:not(.is-phone) :is(.confirm, .find) {
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+}
+body:not(.is-phone) .toasts:not(.inline) {
+  right: var(--safe-right);
+}
 body.is-phone .modal,
 body.is-phone .menu,
 body.is-phone .settings {

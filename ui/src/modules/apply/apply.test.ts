@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
+import { across, firstShown } from './strip';
 import { notedValue, quoted, repeats } from './words';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
@@ -1611,6 +1612,123 @@ describe('what a tester met on a phone', () => {
       await screen.findByRole('button', { name: 'Enlarge the picture of page 2, after filling' }),
     );
     const sheet = await screen.findByRole('dialog', { name: 'Page 2, after filling' });
-    expect(sheet.querySelector('.mbody.zoom img')).toBeTruthy();
+    const box = sheet.querySelector<HTMLElement>('.mbody.zoom')!;
+    const picture = box.querySelector('img')!;
+    // Fitted to begin with; a double tap zooms in, and another back out.
+    expect(picture.style.width).toBe('');
+    const tap = (time: number) => {
+      for (const [type, touches] of [
+        ['touchstart', [{ clientX: 90, clientY: 90 }]],
+        ['touchend', []],
+      ] as const) {
+        const event = new Event(type, { bubbles: true });
+        Object.defineProperties(event, { touches: { value: touches }, timeStamp: { value: time } });
+        box.dispatchEvent(event);
+      }
+    };
+    tap(1000);
+    tap(1100);
+    expect(picture.style.width).toBe('250%');
+    tap(2000);
+    tap(2100);
+    expect(picture.style.width).toBe('100%');
+  });
+});
+
+describe('dragging by the handle', () => {
+  /** Rows 120px tall down the page, each handle near its row's foot, as on a phone's card. */
+  const laid = () =>
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const at = [...document.querySelectorAll('[data-row]')].indexOf(this);
+      const top = at < 0 ? 0 : 200 + at * 120;
+      return { top, bottom: top + (at < 0 ? 0 : 120), height: 120 } as DOMRect;
+    });
+  const handle = (id: string) =>
+    200 +
+    [...document.querySelectorAll<HTMLElement>('[data-row]')].findIndex(
+      (r) => r.dataset.row === id,
+    ) *
+      120 +
+    100;
+  function pull(id: string, to: number) {
+    const grip = document.querySelector(`[data-row="${id}"] .grip`)!;
+    const from = handle(id);
+    fireEvent.pointerDown(grip, { clientY: from, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientY: (from + to) / 2, pointerId: 1 });
+    fireEvent.pointerMove(grip, { clientY: to, pointerId: 1 });
+    fireEvent.pointerUp(grip, { clientY: to, pointerId: 1 });
+  }
+  const queue = (state: 'queued' | 'ready') => [
+    ...(state === 'queued' ? [applyJob({ id: 'run', state: 'running', title: 'Run' })] : []),
+    ...['a', 'b', 'c'].map((id) => applyJob({ id, state, title: id.toUpperCase() })),
+  ];
+
+  for (const state of ['queued', 'ready'] as const) {
+    // The row, the row whose handle the finger is let go on, and what is asked for.
+    const cases: [string, string, object][] = [
+      ['b', 'a', { first: true }],
+      ['c', 'a', { first: true }],
+      ['c', 'b', { after: 'a' }],
+      ['a', 'b', { after: 'b' }],
+      ['a', 'c', { after: 'c' }],
+      ['b', 'c', { after: 'c' }],
+    ];
+    for (const [id, onto, asked] of cases) {
+      it(`takes ${id} to where ${onto} is in ${state}`, async () => {
+        const app = await inApply({ device: PHONE, apply: { jobs: queue(state) } }, 390);
+        const rects = laid();
+        pull(id, handle(onto));
+        rects.mockRestore();
+        await waitFor(() => expect(named(app.engine, 'reorder')).toEqual([place(id, asked)]));
+      });
+    }
+  }
+
+  it('means first when let go on the running job, which cannot be passed', async () => {
+    const app = await inApply({ device: PHONE, apply: { jobs: queue('queued') } }, 390);
+    const rects = laid();
+    pull('c', 210);
+    rects.mockRestore();
+    await waitFor(() =>
+      expect(named(app.engine, 'reorder')).toEqual([place('c', { first: true })]),
+    );
+  });
+
+  it('asks for nothing when the row is put back where it was', async () => {
+    const app = await inApply({ device: PHONE, apply: { jobs: queue('queued') } }, 390);
+    const rects = laid();
+    pull('b', handle('b') - 30);
+    rects.mockRestore();
+    await settle();
+    expect(named(app.engine, 'reorder')).toEqual([]);
+  });
+});
+
+describe('a week too wide for the screen', () => {
+  it('shows a whole number of days, today among them', () => {
+    expect(across(300, 40, 2)).toBeNull();
+    expect(across(300, 60, 2)).toEqual({ count: 4, width: 73.5 });
+    expect(firstShown(5, 4)).toBe(2);
+    expect(firstShown(6, 4)).toBe(3);
+    expect(firstShown(0, 4)).toBe(0);
+  });
+});
+
+describe('a notice that comes and goes on a phone', () => {
+  it('leaves what is below it where it was', async () => {
+    const app = await inApply({ device: PHONE }, 390);
+    const scroller = document.getElementById('scroll')!;
+    scroller.scrollTop = 300;
+    const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      const top = document.querySelector('#col .banner') ? 164 : 100;
+      return { top, bottom: top, height: 0 } as DOMRect;
+    });
+    app.engine.apply.act('pause', null);
+    app.engine.changed();
+    await screen.findByText(/Nothing is applied until you resume/);
+    await waitFor(() => expect(scroller.scrollTop).toBe(364));
+    rects.mockRestore();
   });
 });
