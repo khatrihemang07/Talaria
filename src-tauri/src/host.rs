@@ -47,7 +47,6 @@ pub fn engine(data_dir: PathBuf, _resources: PathBuf) -> Result<Engine, AppError
 /// The real engine, with its modules. A phone cannot be the engine, so it has none.
 #[cfg(not(feature = "sandbox"))]
 pub fn engine(data_dir: PathBuf, resources: PathBuf) -> Result<Engine, AppError> {
-    use std::collections::BTreeSet;
     use talaria_core::{Device, Now};
 
     let device = Device {

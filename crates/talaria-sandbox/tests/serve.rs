@@ -167,11 +167,11 @@ fn only_json_requests_of_the_links_size_are_read() {
     let charset = "Host: localhost\r\nContent-Type: application/json; charset=utf-8\r\n";
     assert_eq!(post(port, charset, HOME).0, 200);
     // A part of a file, as the interface sends it, fits.
-    let part = format!(
+    let file_part = format!(
         "{{\"method\": \"home\", \"params\": null{}}}",
         " ".repeat(720_000)
     );
-    assert_eq!(post(port, charset, &part).0, 200);
+    assert_eq!(post(port, charset, &file_part).0, 200);
     let huge = format!(
         "POST /call HTTP/1.1\r\n{}Content-Length: 1100000\r\n\r\n",
         headers("localhost", "")
