@@ -13,11 +13,13 @@
     categories,
     selected,
     pick,
+    phone = false,
   }: {
     columns: MoneyStack[];
     categories: MoneyCategory[];
     selected: string | null;
     pick: (month: string) => void;
+    phone?: boolean;
   } = $props();
 
   const usual = $derived(columns.find((c) => c.month === selected)?.usual ?? null);
@@ -47,12 +49,17 @@
   }
 
   let scroller = $state<HTMLElement>();
-  // Where the chart is wider than its room, the month shown is in view.
+  let room = $state(0);
+  /** How many whole columns fit. With fewer than twelve the chart slides. */
+  const fit = $derived(room ? Math.max(1, Math.floor(room / (phone ? 48 : 28))) : 12);
+  const slides = $derived(fit < 12);
+  const wide = $derived(room ? room / Math.min(fit, 12) : 56);
+  // It opens on whole columns, with the month shown second from the right where there is one after.
   $effect(() => {
-    void [selected, columns];
-    const on = scroller?.querySelector<HTMLElement>('.on');
-    if (!scroller || !on || scroller.scrollWidth <= scroller.clientWidth) return;
-    scroller.scrollLeft = on.offsetLeft - (scroller.clientWidth - on.offsetWidth) / 2;
+    if (!scroller || !slides) return;
+    const at = columns.findIndex((c) => c.month === selected);
+    const first = Math.max(0, Math.min(12 - fit, (at < 0 ? 11 : at) + 2 - fit));
+    scroller.scrollLeft = first * wide;
   });
   const current = $derived(
     columns.find((c) => c.month === selected)?.month ?? [...columns].reverse().find((c) => c.state !== 'none')?.month,
@@ -60,8 +67,8 @@
 </script>
 
 <div class="tx-chart" class:usual={usual !== null}>
-  <div class="scroll" bind:this={scroller}>
-    <div class="cols" role="group" aria-label="Spent in each month, by category">
+  <div class="scroll" class:slides bind:this={scroller} bind:clientWidth={room}>
+    <div class="cols" role="group" aria-label="Spent in each month, by category" style:grid-template-columns={slides ? `repeat(12, ${wide}px)` : null}>
       {#each columns as c (c.month)}
         {@const on = c.month === selected}
         <button
@@ -92,7 +99,7 @@
             {#if on && c.spent}<span class="value" style:bottom="{share(c.spent)}%">{rupees(c.spent)}</span>{/if}
           </span>
           <span class="m" aria-hidden="true">{shortMonth(c.month)}</span>
-          <span class="part-note" aria-hidden="true">{c.state === 'partly' ? 'partly in' : ''}</span>
+          <span class="part-note" aria-hidden="true">{c.state === 'partly' ? (wide < 56 ? 'part' : 'partly in') : ''}</span>
         </button>
       {/each}
     </div>

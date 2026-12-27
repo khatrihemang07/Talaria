@@ -48,6 +48,29 @@ body:not(.is-phone) .head:has(.tx-tools) {
   font-weight: 700;
 }
 
+body:not(.is-phone) .head:has(.tx-tools) {
+  container: txhead / inline-size;
+}
+@container txhead (max-width: 700px) {
+  .head .tools:has(.tx-tools),
+  .tx-tools {
+    display: contents;
+  }
+  .head .tx-places.seg {
+    order: 5;
+    flex: 0 0 100%;
+    display: flex;
+    margin: 6px 0 0;
+  }
+  .tx-places.seg button {
+    flex: 1;
+    text-align: center;
+  }
+  .tx-tools .gear {
+    margin-left: auto;
+  }
+}
+
 /* shared pieces */
 .tx .in,
 .tx-detail .in,
@@ -494,8 +517,19 @@ body:not(.is-phone) .head:has(.tx-tools) {
 .tx-chart .scroll {
   position: absolute;
   inset: 0;
-  overflow-x: auto;
+  overflow-x: hidden;
   overflow-y: hidden;
+}
+.tx-chart .scroll.slides {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+.tx-chart .scroll.slides .cols {
+  padding: 0;
+  width: max-content;
+}
+.tx-chart .scroll.slides .col {
+  scroll-snap-align: start;
 }
 .tx-chart.usual .scroll {
   right: 68px;
@@ -830,6 +864,10 @@ body:not(.is-phone) .head:has(.tx-tools) {
 .tx-soon .tx-ch {
   padding: 0 8px;
 }
+.tx-soon .seen {
+  padding: 0 8px 4px;
+  margin-top: -2px;
+}
 .tx-tick {
   width: 20px;
   height: 20px;
@@ -997,13 +1035,22 @@ body:not(.is-phone) .head:has(.tx-tools) {
 }
 .tx-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 172px minmax(84px, auto);
+  grid-template-columns: minmax(0, 1fr) calc(172px * var(--ts)) minmax(84px, auto);
   align-items: center;
   column-gap: 8px;
   min-height: 52px;
   padding: 0 10px 0 0;
   border-radius: 10px;
   scroll-margin: 40px 0 8px;
+}
+.tx-row.boxed {
+  grid-template-columns: 28px minmax(0, 1fr) calc(172px * var(--ts)) minmax(84px, auto);
+}
+.tx-row:not(.boxed) {
+  padding-left: 10px;
+}
+.tx-row .catname {
+  display: none;
 }
 .tx-row.on {
   background: var(--sel);
@@ -1029,10 +1076,16 @@ body:not(.is-phone) .head:has(.tx-tools) {
 .tx-row .chk input:checked {
   opacity: 1;
 }
-@media (hover: none), (pointer: coarse) {
-  .tx-row .chk input {
-    opacity: 1;
-  }
+/* While selecting by touch every box shows. */
+.selecting .tx-row .chk input {
+  opacity: 1;
+}
+.tx-listpane .countline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-right: 8px;
 }
 .tx-row .hit {
   display: flex;
@@ -1080,7 +1133,23 @@ body:not(.is-phone) .head:has(.tx-tools) {
     display: none;
   }
   .tx-row {
+    grid-template-columns: minmax(0, 1fr) 30px auto;
+  }
+  .tx-row.boxed {
     grid-template-columns: 28px minmax(0, 1fr) 30px auto;
+  }
+  /* A chip that would only repeat the face is said in words instead. */
+  .tx-row.same {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tx-row.same.boxed {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+  .tx-row.same .cell {
+    display: none;
+  }
+  .tx-row.same .catname {
+    display: inline;
   }
   .tx-row .tx-pill {
     width: 30px;
@@ -1833,7 +1902,6 @@ body.is-phone .tx-note .btn {
   margin-left: auto;
 }
 body.is-phone .tx-chart .scroll {
-  scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
 body.is-phone .tx-chart .scroll::-webkit-scrollbar {
@@ -1845,12 +1913,8 @@ body.is-phone .tx-keys {
 body.is-phone .tx-chart {
   flex-basis: 240px;
 }
-body.is-phone .tx-chart .col {
-  scroll-snap-align: start;
-}
 body.is-phone .tx-chart .cols {
   padding: 0;
-  grid-template-columns: repeat(12, minmax(48px, 1fr));
 }
 body.is-phone .tx-minis.labels {
   grid-auto-columns: minmax(24px, 1fr);
@@ -1901,11 +1965,30 @@ body.is-phone .tx-day {
   padding: 16px 6px 6px;
 }
 body.is-phone .tx-row {
-  grid-template-columns: 44px minmax(0, 1fr) 32px auto;
+  grid-template-columns: minmax(0, 1fr) 32px auto;
   min-height: 62px;
   column-gap: 6px;
   padding-right: 12px;
   border-radius: 0;
+}
+body.is-phone .tx-row.boxed {
+  grid-template-columns: 44px minmax(0, 1fr) 32px auto;
+  padding-left: 0;
+}
+body.is-phone .tx-row.same {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+body.is-phone .tx-row.same.boxed {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+body.is-phone .tx-row.same .cell {
+  display: none;
+}
+body.is-phone .tx-row.same .catname {
+  display: inline;
+}
+body.is-phone .tx-row:not(.boxed) {
+  padding-left: 12px;
 }
 body.is-phone .tx-row .chk {
   min-width: 44px;
@@ -1923,7 +2006,7 @@ body.is-phone .tx-row .tx-pill span {
   clip-path: inset(50%);
 }
 body.is-phone .tx-fold {
-  padding: 0 12px 0 44px;
+  padding: 0 12px;
   min-height: 62px;
   border-radius: 0;
 }

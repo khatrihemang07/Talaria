@@ -3,6 +3,7 @@ import {
   type ItemContext,
   type ItemRead,
   type ItemView,
+  type ScreenHost,
 } from '../../lib/modules/types';
 import { SETTING } from '../../shell/setting-names';
 import AddBody from './AddBody.svelte';
@@ -16,6 +17,7 @@ import { stopItem } from './stops';
 import Tools from './Tools.svelte';
 import TransactionBody from './TransactionBody.svelte';
 import { CONTRACT, type MoneyPayee, type MoneyTransaction } from './types';
+import Who from './Who.svelte';
 
 const after = (id: string) => id.slice(id.indexOf(':') + 1);
 const done = { label: 'Done', main: true, close: true };
@@ -98,8 +100,10 @@ export const money = defineModule<MoneyData>({
     return ask(query, 'transaction', { id });
   },
   // The screen draws itself; this is what stands where it has not.
-  list: () => ({
+  // `more`: a dialog stepping to the end of the list asks for the next page.
+  list: (data) => ({
     count: '',
+    more: !!data.list?.next,
     sections: [],
     empty: { title: 'No statements yet', text: 'Add your bank and card statements.' },
   }),
@@ -149,5 +153,20 @@ export const money = defineModule<MoneyData>({
     }));
     return [...stops, ...payments, ...payees];
   },
+  places: (data) => [
+    { label: 'Overview', go: (host) => host.setView({ place: 'overview' }) },
+    { label: 'Every month', go: (host) => host.setView({ place: 'monthly' }) },
+    ...(data.overview?.who.count
+      ? [
+          {
+            label: 'Who is this?',
+            go: (host: ScreenHost) => {
+              host.setView({ place: 'overview' });
+              host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
+            },
+          },
+        ]
+      : []),
+  ],
   newItems: [{ id: NEW, label: 'Add statements', short: 'Add' }],
 });

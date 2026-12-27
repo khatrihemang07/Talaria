@@ -75,7 +75,7 @@
       </div>
       <p class="why">{month.sentence}</p>
       {#if month.cover}<p class="sub cover">{month.cover}</p>{/if}
-      <Chart columns={overview.columns} {categories} selected={month.month} pick={(m) => host.setView({ month: m })} />
+      <Chart columns={overview.columns} {categories} selected={month.month} pick={(m) => host.setView({ month: m })} phone={host.phone} />
       <div class="under">
         <div class="tx-keys">
           {#each legend as c (c.id)}
@@ -130,6 +130,7 @@
             <h2>Every month</h2>
             <button type="button" class="link" onclick={() => goTo(host, 'monthly')}>All {month.monthlyOf}</button>
           </header>
+          <p class="sub seen">{month.monthlySeen} of {month.monthlyOf} seen in {monthName(month.month)}</p>
           {#each month.monthly as m (m.face.id)}
             <button type="button" class="tx-line" onclick={() => { host.setDraft(PAYEE, m.face.id!); goTo(host, 'monthly'); }}>
               <Face face={m.face} {categories} category={m.category} size="s" />

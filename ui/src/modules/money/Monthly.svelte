@@ -43,7 +43,7 @@
   function open(row: MoneyMonthlyRow) {
     const id = row.face.id!;
     if (wide) return host.setDraft(PAYEE, id);
-    host.open(payeeId(id), { keys: all.map((r) => payeeId(r.face.id!)) });
+    host.open(payeeId(id), { keys: () => all.map((r) => payeeId(r.face.id!)) });
   }
   function go(row: MoneyRow) {
     host.setDraft(SELECTED, row.id);

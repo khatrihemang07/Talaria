@@ -4,6 +4,7 @@ import type { IconName } from '../lib/design/icons';
 import { TEXT_SIZE_OPTIONS, type TextSize } from './fit';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
+import { screenHost } from './screen-host';
 import type { Searchable } from './search';
 import { SETTING } from './setting-names';
 import { settingsIndex, touchOnly } from './settings-index';
@@ -95,6 +96,20 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       run: () => void app.go(p),
     });
   });
+  for (const m of app.modules) {
+    const ui = app.ui(m.id);
+    if (!ui?.places || !app.isOn(m.id)) continue;
+    for (const place of ui.places(app.moduleData(m.id))) {
+      out.push({
+        sec: 'Go to',
+        module: m.id,
+        label: place.label,
+        hint: app.nameOf(m.id),
+        icon: ui.icon,
+        run: () => void app.go(m.id).then(() => place.go(screenHost(app, m.id))),
+      });
+    }
+  }
   if (!app.noEngine && !app.outdated) {
     out.push({
       sec: 'Go to',

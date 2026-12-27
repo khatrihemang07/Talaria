@@ -159,6 +159,7 @@ export type MoneyMonth = {
 	largest: MoneyRow[],
 	monthly: MoneyMonthlySeen[],
 	monthlyOf: number,
+	monthlySeen: number,
 };
 
 export type MoneyMonthState = "open" | "partly" | "none";

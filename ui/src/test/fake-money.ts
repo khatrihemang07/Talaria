@@ -482,6 +482,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         .sort((a, b) => Number(b.seen) - Number(a.seen) || b.amount - a.amount)
         .slice(0, 5),
       monthlyOf: monthly.length,
+      monthlySeen: monthly.filter((r) => inMonth(month).some((t) => t.payee === r.face.id)).length,
     };
   }
 
