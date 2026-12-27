@@ -7,7 +7,7 @@
   import { acts, type ApplyData } from './adapter';
   import GroupHead from './GroupHead.svelte';
   import JobRow from './JobRow.svelte';
-  import { beforeFor, movable } from './reorder';
+  import { movable, placeFor } from './reorder';
   import type { ApplyRow } from './types';
   import { type ApplyView, COLUMNS_KEY, DEFAULT_VIEW, em, filtered, isFiltered, isFolded, list as listed, PICKED_KEY, shownColumns } from './view';
 
@@ -44,7 +44,7 @@
     const at = peers.findIndex((r) => r.id === row.id);
     if (to === at || to < 0 || to >= peers.length) return;
     const way = from?.dataset.way;
-    if (!(await host.act(...spread(acts.reorder(row.id, beforeFor(peers, row.id, to)))))) return;
+    if (!(await host.act(...spread(acts.reorder(row.id, placeFor(peers, row.id, to)))))) return;
     say(`Moved to position ${to + 1} of ${peers.length}.`);
     // The button may have moved with its row, or run out of places to go.
     const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-move="${row.id}"][data-way="${name}"]`);

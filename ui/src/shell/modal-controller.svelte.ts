@@ -121,7 +121,7 @@ export class ModalController {
           .filter((r) => r.dataset.list === 'all')
           .map((r) => r.dataset.key!));
     this.#extending = false;
-    if (!this.queue || this.queue.list !== 'all') return;
+    if (this.queue?.list !== 'all') return;
     const more = source().filter((k) => !this.queue!.keys.includes(k));
     if (more.length) this.queue = { ...this.queue, keys: [...this.queue.keys, ...more] };
   }

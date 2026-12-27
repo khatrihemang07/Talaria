@@ -39,10 +39,12 @@ export function actionsFor(
   if (state === 'running') return only(main({ label: 'Watch it', panel: livePanel() }), DONE_PLAIN);
   if (state === 'queued') {
     const back: Action = { label: 'Move back to Ready', stays: true, act: () => acts.stop(id) };
+    // Only a list in the queue's own order shows that a job is already next.
+    const { sort, search, day, filters } = data.input;
     const first = data.list?.rows.find((r) => r.stage === stage && r.state === 'queued');
-    if (!first || first.id === id) return only(DONE, back);
+    if (!sort && !search && !day && !filters && first?.id === id) return only(DONE, back);
     return only(
-      main({ label: 'Run next', stays: true, act: () => acts.reorder(id, first.id) }),
+      main({ label: 'Run next', stays: true, act: () => acts.reorder(id, { first: true }) }),
       back,
     );
   }
