@@ -509,7 +509,10 @@ fn settle(
     }
     let opened_by = answer.as_ref().ok().and_then(|a| a.unlocked_with);
     let words = opened_by.and_then(|at| words_after(dir, job, at, &statement.file));
-    statement.since = now.into();
+    // One tried with a password and still locked has waited since before.
+    if !statement.trying {
+        statement.since = now.into();
+    }
     statement.wrong = false;
     statement.trying = false;
     let failed = match answer {
