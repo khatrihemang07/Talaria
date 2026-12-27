@@ -103,7 +103,7 @@ A request without tools (`message`) is given the message, the six before it, the
 
 | Meant | Not run or stopped, no last click counts | Running | A last click counts, or applied |
 |---|---|---|---|
-| Do or know this | Kept for the job, which starts anew, first in the queue | Given to the session with its next reply | Kept; nothing runs; asks about a second application |
+| Do or know this | Kept for the job, which starts anew, first in the queue | Given to the session with its next reply | Kept; nothing runs. Asks about a second application when it may have gone through or a twin was sent; on a sent job says it is kept as a note, and asks nothing |
 | Send it as it is | Up for review: sent, as with Send. Else as above | As above | As above |
 | It is sent | Marked applied, on the user's word | Stopped, then the same | The same; said, when already applied |
 | Apply again | As the first row | As the first row | A second application, see below |
@@ -115,7 +115,7 @@ A request without tools (`message`) is given the message, the six before it, the
 
 The general resume is the profile's usual one, or with none added the one Resume gives, untailored. A job that a limit ruled out passes it only when the words plainly say to apply anyway; a twin never. A job whose posting was sent under another job, or that the site says was applied to, asks like a sent one.
 
-**A second application** needs plain words: the quoted words stand in the message, are two or more and say "again" in some way, and the message is no question and holds no negation or condition; or the agent's question was the message before, nothing was tried since, and the message is plainly yes. One such word allows one application: after its last click it counts no more. `applied` keeps the first time until a new one replaces it, and the line says "Sent before".
+**A second application** needs plain words: the quoted words stand in the message, are two or more, speak of applying or sending and say "again" in some way ("try again" does not), and the message is no question and holds no negation or condition; a no that speaks of it gets "Left as it is"; or the agent's question was the message before, nothing was tried since, and the message is plainly yes. One such word allows one application: after its last click it counts no more. `applied` keeps the first time until a new one replaces it, and the line says "Sent before".
 
 **A running session** gets the words once, at the head of its next command's reply, and may answer once with `reply`, scrubbed as its sentences are, at most 300 characters. No last click is made while words wait. A link in them opens with `open-link`. Words a session never got are said to the job as it stands when the attempt ends; after the user's own Stop they only wait for the next try.
 

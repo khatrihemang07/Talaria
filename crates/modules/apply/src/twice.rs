@@ -28,6 +28,21 @@ const AGAIN: [&[&str]; 10] = [
     &["second", "application"],
     &["once", "more"],
 ];
+/// Words one of which a quote must hold besides, to mean sending: trying or doing something
+/// again is not applying again.
+const SENDING: [&str; 7] = [
+    "apply",
+    "reapply",
+    "send",
+    "resend",
+    "submit",
+    "resubmit",
+    "application",
+];
+/// The words that say no, of those that cast doubt.
+const REFUSALS: [&str; 9] = [
+    "not", "no", "never", "nor", "neither", "dont", "cant", "wont", "shouldnt",
+];
 /// Plainly yes, to the question just asked.
 const YES: [&str; 7] = [
     "yes",
@@ -82,15 +97,36 @@ pub(crate) fn doubtful(message: &str) -> bool {
         || said.iter().any(|word| NEGATIONS.contains(&word.as_str()))
 }
 
+fn says_again(said: &[String]) -> bool {
+    AGAIN.iter().any(|again| holds(said, again))
+}
+
+fn says_sending(said: &[String]) -> bool {
+    said.iter().any(|word| SENDING.contains(&word.as_str()))
+}
+
 /// Whether these words of the message plainly ask for a second application: they stand in it word
-/// for word, are two words at least, say "again" in some way, and nothing casts doubt.
+/// for word, are two words at least, speak of sending and say "again" in some way, and nothing
+/// casts doubt.
 pub(crate) fn asked_again(message: &str, quote: &str) -> bool {
     let said = words(message);
     let quote = words(quote);
     !doubtful(message)
         && quote.len() >= 2
         && holds(&said, &quote)
-        && AGAIN.iter().any(|again| holds(&quote, again))
+        && says_again(&quote)
+        && says_sending(&quote)
+}
+
+/// Whether the message says no to applying again, which needs no question back.
+pub(crate) fn declines(message: &str) -> bool {
+    let said = words(message);
+    !message.contains(['?', '？'])
+        && said
+            .first()
+            .is_none_or(|first| !ASKING.contains(&first.as_str()))
+        && said.iter().any(|word| REFUSALS.contains(&word.as_str()))
+        && (says_sending(&said) || says_again(&said))
 }
 
 pub(crate) fn plain_yes(message: &str) -> bool {
@@ -140,8 +176,10 @@ mod tests {
         for (message, quote) in [
             ("Please apply again", "apply again"),
             ("APPLY   to it\nAGAIN.", "apply to it again"),
-            ("Send it a second time, please", "a second time"),
-            ("can you redo this application, once more", "once more"),
+            ("Send it a second time, please", "Send it a second time"),
+            ("can you redo this application, once more", "redo this application"),
+            ("Resubmit it please", "Resubmit it"),
+            ("Please re-apply", "re-apply"),
         ] {
             assert!(asked_again(message, quote), "{message}");
         }
@@ -153,6 +191,12 @@ mod tests {
             ("Again", "Again"),
             // Nothing that says a second time.
             ("My notice period is 15 days", "notice period"),
+            // Trying or doing again is not sending again.
+            ("try again with my other resume", "try again"),
+            ("do it again", "do it again"),
+            ("once more", "once more"),
+            ("run it again", "run it again"),
+            ("Send it a second time", "a second time"),
             // A question, a negation, a condition.
             ("Should it apply again?", "apply again"),
             ("Can you apply again?", "apply again"),
@@ -166,6 +210,27 @@ mod tests {
             ("Apply again if they write", "Apply again"),
         ] {
             assert!(!asked_again(message, quote), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_no_that_speaks_of_applying_is_a_no() {
+        for message in [
+            "don't apply again",
+            "Do not send it a second time",
+            "No, do not try again",
+            "never resubmit",
+        ] {
+            assert!(declines(message), "{message}");
+        }
+        for message in [
+            "My notice period is not 15 days",
+            "Apply again if they write",
+            "Should it not apply again?",
+            "apply again",
+            "no",
+        ] {
+            assert!(!declines(message), "{message}");
         }
     }
 

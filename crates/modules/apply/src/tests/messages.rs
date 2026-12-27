@@ -51,6 +51,8 @@ fn applied(world: &World) -> String {
 }
 
 const SENT_ALREADY: &str = "It has been sent already. Should I apply a second time?";
+const NOTED: &str = "It has been sent already, so I kept that as a note. Say “Apply again” if you \
+                     want a second application.";
 const AGAIN: &str = "Applying a second time, as you asked. It is first in the queue.";
 
 #[test]
@@ -90,10 +92,15 @@ fn an_applied_job_is_sent_again_only_on_words_that_stand_in_the_message() {
     }
     // Nor by any other thing AI makes of it.
     for intent in [Intent::GoOn, Intent::Send] {
-        world.means(intent, "please apply again");
-        let job = world.say(&id, "please apply again");
+        world.means(intent, "notice period");
+        let job = world.say(&id, "My notice period is 15 days");
         assert_eq!(job["row"]["state"], "applied");
-        assert_eq!(answered(&job), SENT_ALREADY);
+        assert_eq!(answered(&job), NOTED);
+        // Nothing waits for a yes, so a later one sends nothing.
+        assert!(!asks(&job));
+        world.means(Intent::GoOn, "");
+        let job = world.say(&id, "ok");
+        assert_eq!(job["row"]["state"], "applied");
     }
     assert_eq!(world.runs(), 1);
 }
@@ -171,7 +178,7 @@ fn the_word_ends_with_the_click_it_allowed() {
         assert_eq!(world.runs(), 2);
         world.means(Intent::GoOn, "try again");
         let job = world.say(&id, MORE);
-        assert!(asks(&job), "{second:?}: {job}");
+        assert_eq!(asks(&job), second != Second::Applied, "{second:?}: {job}");
         assert_eq!(job["row"]["state"], world.job(&id)["row"]["state"]);
         assert_eq!(world.runs(), 2, "{second:?}");
         if second == Second::Applied {
@@ -189,7 +196,7 @@ fn the_word_ends_with_the_click_it_allowed() {
         until(|| (world.runs() == 3).then_some(()));
         assert_eq!(world.stop_of(&id), "captcha", "{second:?}");
         let job = world.say(&id, MORE);
-        assert!(asks(&job), "{second:?}: {job}");
+        assert_eq!(answered(&job), NOTED, "{second:?}");
         assert_eq!(job["row"]["stop"], "captcha", "{second:?}");
         assert_eq!(world.runs(), 3, "{second:?}");
     }
@@ -270,6 +277,74 @@ fn an_old_question_is_not_answered_once_something_was_tried() {
     world.say(&id, "yes");
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(world.runs(), 2);
+}
+
+/// A job that was sent, one that may have been, and one whose posting was sent under another.
+fn sent_in_some_way(world: &World, how: &str) -> String {
+    match how {
+        "applied" => applied(world),
+        "unclear" => unclear_job(world),
+        _ => {
+            *world.fake.read.lock().unwrap() = Arc::new(|brief| Posting {
+                title: "Backend".into(),
+                number: Some("7001".into()),
+                ..posting(brief)
+            });
+            applied(world);
+            let twin = world.add("globex", "backend-again");
+            assert_eq!(world.stop_of(&twin), "already_applied");
+            twin
+        }
+    }
+}
+
+#[test]
+fn trying_again_is_not_applying_again() {
+    for how in ["applied", "unclear", "twin"] {
+        let world = World::ready();
+        let id = sent_in_some_way(&world, how);
+        let ran = world.runs();
+        for (quote, message) in [
+            ("try again", "try again with my other resume"),
+            ("do it again", "do it again"),
+            ("once more", "once more"),
+            ("run it again", "run it again"),
+            ("a second time", "Send it a second time"),
+        ] {
+            world.means(Intent::ApplyAgain, quote);
+            let job = world.say(&id, message);
+            assert!(asks(&job), "{how}: {message}: {job}");
+            assert_eq!(world.runs(), ran, "{how}: {message}");
+        }
+        world.act("pause", Value::Null);
+        world.means(Intent::ApplyAgain, "Send it a second time");
+        let job = world.say(&id, "Send it a second time");
+        assert_eq!(job["row"]["state"], "queued", "{how}: {job}");
+    }
+}
+
+#[test]
+fn saying_not_to_apply_again_is_left_as_it_is() {
+    for how in ["applied", "unclear", "twin"] {
+        let world = World::ready();
+        let id = sent_in_some_way(&world, how);
+        let ran = world.runs();
+        for intent in [Intent::ApplyAgain, Intent::GoOn] {
+            world.means(intent, "apply again");
+            let job = world.say(&id, "don't apply again");
+            assert_eq!(answered(&job), "Left as it is.", "{how}: {intent:?}");
+            assert!(!asks(&job), "{how}: {intent:?}");
+            assert_eq!(world.runs(), ran);
+        }
+    }
+    // Nor is a job that was not sent started by it.
+    let world = World::ready();
+    let id = world.add("globex", "backend");
+    world.act("not_applying", json!({"id": id}));
+    world.means(Intent::ApplyAgain, "apply again");
+    let job = world.say(&id, "do not apply again");
+    assert_eq!(answered(&job), "Left as it is.");
+    assert_eq!(job["row"]["stop"], "not_applying");
 }
 
 /// A job whose last click may have gone through.
@@ -437,7 +512,7 @@ fn a_message_is_acted_on_as_the_job_stands_once_it_is_read() {
         let job = world.job(&id);
         (job["reading"] == false).then_some(job)
     });
-    assert_eq!(answered(&job), SENT_ALREADY);
+    assert_eq!(answered(&job), NOTED);
     assert_eq!(world.runs(), 1);
 }
 

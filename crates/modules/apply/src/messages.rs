@@ -247,19 +247,32 @@ enum Twice {
 }
 
 impl Twice {
-    fn ask(self) -> Outcome {
-        let first = match self {
-            Self::Sent => "It has been sent already.",
-            Self::MayHave => "It may have gone through already.",
-            Self::Twin => "The same posting was sent already.",
-            Self::SiteSays => "The site says you have applied before.",
-        };
-        Outcome {
-            asks: Some(ApplyAsks::ApplyAgain),
-            ..say(format!("{first} Should I apply a second time?"))
+    fn why(self) -> &'static str {
+        match self {
+            Self::Sent => "It has been sent already",
+            Self::MayHave => "It may have gone through already",
+            Self::Twin => "The same posting was sent already",
+            Self::SiteSays => "The site says you have applied before",
         }
     }
+
+    fn ask(self) -> Outcome {
+        Outcome {
+            asks: Some(ApplyAsks::ApplyAgain),
+            ..say(format!("{}. Should I apply a second time?", self.why()))
+        }
+    }
+
+    fn noted(self) -> String {
+        format!(
+            "{}, so I kept that as a note. Say “Apply again” if you want a second application.",
+            self.why()
+        )
+    }
 }
+
+/// The answer to a no that asks for nothing more.
+const LEFT: &str = "Left as it is.";
 
 /// Whether this job itself was sent, or may have been.
 fn went(db: &Connection, job: &Job) -> rusqlite::Result<Option<Twice>> {
@@ -339,7 +352,15 @@ fn go_on(
     job.told.extend(words.iter().cloned());
     if let Some(twice) = before(db, job)? {
         store::save(db, job)?;
-        return Ok(twice.ask());
+        return Ok(if words.iter().any(|w| twice::declines(w)) {
+            say(LEFT)
+        } else if matches!(twice, Twice::Sent | Twice::SiteSays) {
+            // A mere fact or wish is no wish to apply again: no question, so no later "ok"
+            // answers one.
+            say(twice.noted())
+        } else {
+            twice.ask()
+        });
     }
     // A limit is passed only when the words plainly say so; a twin never is.
     if job.stop == Some(ApplyStop::NotEligible)
@@ -500,6 +521,7 @@ fn act(
             }
         }
         Intent::Send => go_on(db, memory, job, &words, now)?,
+        Intent::ApplyAgain if twice::declines(text) => say(LEFT),
         Intent::ApplyAgain => match before(db, job)? {
             Some(_) if twice::asked_again(text, &meant.quote) => {
                 apply_again(db, memory, job, text, now)?
@@ -695,7 +717,7 @@ fn next(run: &Run) -> Result<Option<Next>, AppError> {
                         reply: String::new(),
                     }))
                 } else {
-                    twice::plain_no(&message).then_some(Err("Left as it is."))
+                    twice::plain_no(&message).then_some(Err(LEFT))
                 }
             } else {
                 None
