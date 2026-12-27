@@ -895,7 +895,6 @@ body.is-phone .sbody .group.google > .howto {
   place-items: center;
   color: var(--text2);
   flex: none;
-  margin-left: auto;
 }
 
 /* folder forms */
@@ -2165,4 +2164,21 @@ body.is-phone .sbody .group.google > .howto {
   .fmail .f-panel.reader {
     animation: none;
   }
+}
+/* A sender's face at the start of a mail's line, as the prototype has it. */
+.msghead .pic {
+  display: inline-flex;
+  align-self: center;
+  flex: none;
+}
+.msg.open .msghead .pic {
+  margin-right: -2px;
+}
+/* The panel is a section beside another, but not one after it. */
+.fmail .f-panel {
+  margin: 0;
+}
+/* On a phone an open mail has the screen: nothing lies over its reply. */
+body.is-phone:has(.fmail .f-panel.reader) .fabslot {
+  display: none;
 }

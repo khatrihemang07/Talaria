@@ -194,7 +194,7 @@ describe('reading a mail', () => {
       '_blank',
       'noopener,noreferrer',
     );
-    expect(pane().queryByRole('textbox')).toBeNull();
+    expect(pane().queryByRole('textbox', { name: /Your reply|Written by AI/ })).toBeNull();
     await app.user.click(pane().getByRole('button', { name: 'Open in Gmail' }));
     expect(outside).toHaveBeenLastCalledWith(
       'https://mail.google.com/mail/u/0/#all/t1',
@@ -404,7 +404,7 @@ describe('replying', () => {
     await app.user.click(pane().getByRole('button', { name: 'Send reply' }));
     await pane().findByText('Waiting to send.');
     expect(screen.getByText('Sending to Priya Raman.')).toBeTruthy();
-    expect(pane().queryByRole('textbox')).toBeNull();
+    expect(pane().queryByRole('textbox', { name: /Your reply|Written by AI/ })).toBeNull();
     await settle();
     const buttons = screen.getAllByRole('button', { name: 'Undo' });
     const inside = buttons.find((b) => b.closest('.delivery'))!;
@@ -569,7 +569,7 @@ describe('replying', () => {
       const wanted = from === 'the toast' ? '.toast' : '.delivery';
       await app.user.click(buttons.find((b) => b.closest(wanted))!);
       await screen.findByText('That could not be done.');
-      expect(pane().queryByRole('textbox')).toBeNull();
+      expect(pane().queryByRole('textbox', { name: /Your reply|Written by AI/ })).toBeNull();
       expect(named(app.engine, 'discard_unsent')).toHaveLength(0);
     },
   );

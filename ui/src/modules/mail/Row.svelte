@@ -96,11 +96,11 @@
     {#if item.unread}<span class="sr">Unread. </span>{/if}
     {#if big}
       <span class="f-ohead">
-        <Face who={item.who} domain={item.domain} size={form === 'coming' ? (phone ? 56 : 72) : phone ? 44 : 52} {host} />
+        <Face who={item.who} domain={item.domain} size={form === 'coming' ? 56 : phone ? 38 : 44} {host} />
         <span class="f-otext">
           <b>{item.headline}</b>
           <span>{item.detail}</span>
-          <small>{item.who} · {when}{#if state} · {state}{/if}</small>
+          <small>{item.who}{' · '}{when}{#if state}{' · '}{state}{/if}</small>
         </span>
       </span>
       {#if item.steps}
@@ -118,7 +118,7 @@
       <span class="f-amt">{item.amount ?? ''}</span>
     {:else if form === 'app'}
       <span class="f-who">{item.who}</span>
-      <span class="f-what"><span class="f-head">{item.headline}</span><span class="f-det">{item.detail}</span></span>
+      <span class="f-what"><span class="f-det">{item.headline}</span></span>
       {#if item.steps}
         <span class="f-prog {stands}" aria-hidden="true">{#each item.steps as step, i (i)}<i class:on={i < reached}></i>{/each}</span>
       {/if}
@@ -126,7 +126,7 @@
     {:else if two}
       <span class="f-two">
         <span class="f-head">{item.headline}</span>
-        <span class="f-det"><span class="f-from">{item.who}</span>{#if item.unsent}<b class="bad"> · Not sent</b>{/if}{#if say && say !== item.headline}<span class="f-inline"> · <b class={tone}>{say}</b></span>{/if}{#if item.detail}<span> · {item.detail}</span>{/if}</span>
+        <span class="f-det"><span class="f-from">{item.who}</span>{#if item.unsent}{' · '}<b class="bad">Not sent</b>{/if}{#if say && say !== item.headline}<span class="f-inline">{' · '}<b class={tone}>{say}</b></span>{/if}{#if item.detail}{' · '}{item.detail}{/if}</span>
       </span>
       {#if form === 'code'}
         {#if item.code && !host?.off}<span class="f-amt">{item.code}</span>{/if}
@@ -136,8 +136,6 @@
         <span class="f-amt">{item.amount ?? ''}</span>
       {:else if note}
         <span class="f-due {tone}">{note === item.headline ? when : note}</span>
-      {:else}
-        <span class="f-when">{when}</span>
       {/if}
     {:else if phone}
       <span class="f-l1"><span class="f-who">{item.who}{#if item.count > 1} <span class="f-num">{item.count}</span>{/if}</span><span class="f-when">{when}</span></span>

@@ -32,6 +32,9 @@
   /** What asks something of the user, soonest first, is set out as such. */
   const split = (s: MailSectionItems): { items: Item[]; form: Form }[] => {
     const form = formOf(s);
+    // What is no order, with no steps to show, is a row like any other.
+    if (form === 'order')
+      return s.items.map((i) => ({ items: [i], form: i.steps ? 'order' : 'line' }));
     if (form !== 'line') return [{ items: s.items, form }];
     const asks = s.items
       .filter((i) => i.need)
@@ -80,7 +83,7 @@
         {/if}
         {#if isOpen(s)}
           <div class="f-group" class:f-soft={s.id === 'shopping/arriving'}>
-            {#each split(s) as part (part.form)}<Items {screen} items={part.items} form={part.form} />{/each}
+            {#each split(s) as part, i (i)}<Items {screen} items={part.items} form={part.form} />{/each}
           </div>
           {#if s.more}<div class="f-end"><button type="button" class="f-quiet" onclick={() => screen.go('all')}>{s.more} more in All mail</button></div>{/if}
         {/if}

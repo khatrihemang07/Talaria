@@ -10,6 +10,8 @@
   const sorted = $derived(!!screen.data.overview?.sorting.on);
 
   function verb(item: Item, as: Form): Verb | null {
+    // An application's row says how far it is; what to do is in its panel.
+    if (as === 'app' || as === 'order') return null;
     if (item.code && !host.off && (as === 'code' || as === 'todo' || as === 'coming')) {
       const code = item.code;
       return { label: 'Copy', aria: 'Copy code', code: true, run: () => void screen.copy(code) };

@@ -119,13 +119,14 @@
           <Face {who} domain={item?.domain ?? ''} size={host.phone ? 36 : 28} {host} />
           <div>
             <span><b>{who}</b><small>{other && !other.mine ? other.from.address : ''}</small></span>
-            <small>{to}{#if c && c.messages.length > 1} · {c.messages.length} mails{/if}</small>
+            <small>{to}{#if c && c.messages.length > 1}{' · '}{c.messages.length} mails{/if}</small>
           </div>
           {#if other}<time datetime={other.at}>{longWhen(other.at, host.now.date)}</time>{/if}
         </div>
       {/if}
-      {#if !missing && about.any}
+      {#if !missing && c && (about.any || screen.data.overview?.sorting.on)}
         <section class="f-strip" aria-label="About this">
+          {#if about.any || about.begins}
           <div class="f-top" class:solo={!about.big}>
             {#if about.big && item}<Big {screen} {item} needs={!!about.need} />{/if}
             <div class="f-sum">
@@ -145,6 +146,7 @@
               {/if}
             </div>
           </div>
+          {/if}
           {#if about.steps.length}
             <ol class="f-steps {about.tone}" aria-label="{about.headline}: {about.state}">
               {#each about.steps as step, i (i)}

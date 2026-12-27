@@ -134,7 +134,7 @@
     if (meta || e.altKey || typing) return;
     const down = low === 'j' || e.key === 'ArrowDown';
     if (down || low === 'k' || e.key === 'ArrowUp') {
-      if (target.closest?.('[role="radiogroup"], [role="switch"], [role="separator"], #side')) return;
+      if (target.closest?.('[role="radiogroup"], [role="switch"], [role="separator"]')) return;
       take();
       return step(down ? 1 : -1);
     }

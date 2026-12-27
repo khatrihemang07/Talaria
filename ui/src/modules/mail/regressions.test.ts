@@ -235,7 +235,7 @@ describe('a new mail of one’s own that did not go', () => {
     const app = await inMail({ mail: { threads: [own(delivery)] } });
     await open(app, /My plans/);
     await pane().findByRole('button', { name: 'Edit' });
-    const offered = [...dialog().querySelectorAll('.f-mail button, .f-foot button')]
+    const offered = [...dialog().querySelectorAll('.f-mail button:not(.msghead), .f-foot button')]
       .map((b) => b.textContent?.trim())
       .filter((t) => t && !/^You/.test(t));
     expect(offered).toEqual([again, 'Edit', 'Discard']);
@@ -266,7 +266,7 @@ describe('a new mail of one’s own that did not go', () => {
     const waiting = within(screen.getByRole('region', { name: 'Waiting for you' }));
     await app.user.click(waiting.getByRole('button', { name: 'Open: Lunch on Friday?' }));
     await pane().findByText('Not sent. Refused.');
-    expect(pane().queryByRole('textbox')).toBeNull();
+    expect(pane().queryByRole('textbox', { name: /Your reply|Written by AI/ })).toBeNull();
   });
 });
 

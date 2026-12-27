@@ -1,6 +1,6 @@
 /** What a panel says of one item, from its row and from what was read of it. All of it is text. */
 import type { Conversation, Item } from './adapter';
-import { factsOf, says, stateTone, without } from './format';
+import { factsOf, stateTone, without } from './format';
 
 export function aboutOf(id: string, item: Item | undefined, c: Conversation | null) {
   const record = c?.record ?? null;
@@ -9,7 +9,7 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
   const dropped = record?.dropped ?? item?.dropped ?? false;
   const open = !done && !dropped && !record?.ignored && !item?.ignored;
   const need = open ? (item?.need ?? record?.need ?? null) : null;
-  const big = item?.big && !item.big.over.includes(item.code ?? ' ') ? item.big : null;
+  const big = item?.big ?? null;
   const headline = record?.headline || item?.headline || c?.subject || '';
   const detail = record?.detail || item?.detail || '';
   const shown = [headline, detail, big?.big ?? '', big?.over ?? '', big?.under ?? ''].filter(
@@ -48,7 +48,6 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
     decide: !!need || (thing?.kind === 'application' && !done && !dropped && tone !== 'bad'),
     /** Whether there is anything to say beyond the mail itself. */
     any: !!record || !!item?.big || !!item?.need || !!item?.steps,
-    says,
   };
 }
 

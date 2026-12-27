@@ -1,0 +1,262 @@
+/** Mail's screen: its folders and their pages, the summary, selecting, and the keys. */
+import { screen, waitFor, within } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
+import { type FakeMail, type FakeRecord, mailThread } from '../../test/fake-mail';
+import { changes, mailRow, places, renderApp, settle } from '../../test/render';
+
+const need = (why: string, say: string, by = '2026-12-28') => ({ why, say, by });
+
+const records: Record<string, FakeRecord> = {
+  bill: {
+    section: 'banking/to-pay',
+    who: 'Copperleaf Bank',
+    headline: 'Pay ₹18,240 by 5 January',
+    detail: 'December card bill',
+    amount: '₹18,240',
+    need: need('money', 'Due 5 Jan', '2027-01-05'),
+    big: { over: 'Due 5 Jan', big: '₹18,240', under: '', tone: 'wait' },
+    summary: 'December card bill. Auto pay is off. ₹18,240.',
+    facts: [
+      ['Amount', '₹18,240'],
+      ['Card', 'ending 4471'],
+      ['Code', '999111'],
+    ],
+  },
+  emi: {
+    section: 'banking/to-pay',
+    who: 'Northwind Loans',
+    headline: 'EMI due',
+    amount: '₹2,000',
+    need: need('money', 'Due Tue', '2026-12-29'),
+  },
+  paid: {
+    section: 'banking/payments',
+    who: 'Lumen Energy',
+    headline: 'Electricity paid',
+    amount: '₹2,140',
+  },
+  order: {
+    section: 'shopping/arriving',
+    who: 'Cobalt Street',
+    headline: 'Headphones arrive tomorrow',
+    thing: {
+      id: 'thing-1',
+      kind: 'order',
+      title: 'Headphones',
+      who: 'Cobalt Street',
+      state: 'shipped',
+      steps: [
+        { name: 'Ordered', at: '21 Dec', done: true },
+        { name: 'Delivered', at: '', done: false },
+      ],
+    },
+  },
+  code: {
+    section: 'accounts/codes',
+    who: 'Globex',
+    headline: 'Sign-in code',
+    code: '482913',
+    big: { over: 'Sign-in code', big: '482913', under: '', tone: 'none' },
+  },
+  sale: { section: 'shopping/offers', who: 'Thistle', headline: 'Sale: up to 40% off' },
+};
+
+const THREADS = [
+  ['bill', 'Copperleaf Bank', 'Your card bill'],
+  ['emi', 'Northwind Loans', 'EMI reminder'],
+  ['paid', 'Lumen Energy', 'Receipt'],
+  ['order', 'Cobalt Street', 'Order shipped'],
+  ['code', 'Globex', 'Your code'],
+  ['sale', 'Thistle', 'Year end'],
+  ['odd', 'Quill and Co', 'A note'],
+  ['odd2', 'Rho Post', 'Another note'],
+] as const;
+
+async function inMail(mail: FakeMail = {}, options: FakeOptions = {}, width = 1440) {
+  const threads = THREADS.map(([id, from, subject]) => mailThread(id, from, subject));
+  const engine = fakeEngine({ modules: ['mail'], ...options, mail: { threads, records, ...mail } });
+  const app = await renderApp({}, width, engine);
+  await app.user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+  await screen.findByRole('heading', { level: 2, name: 'Inbox' });
+  return app;
+}
+const side = () => within(screen.getByRole('navigation', { name: 'Mail places' }));
+const folder = async (app: Awaited<ReturnType<typeof inMail>>, name: string) => {
+  await app.user.click(side().getByRole('button', { name: new RegExp(`^${name}`) }));
+  await screen.findByRole('heading', { level: 2, name });
+};
+const summary = () => screen.getByRole('complementary', { name: 'Summary' });
+const done = (app: Awaited<ReturnType<typeof inMail>>, name: string) =>
+  changes(app.engine)
+    .map((c) => c.params as unknown as { name: string; input: unknown })
+    .filter((p) => p.name === name)
+    .map((p) => p.input);
+const selected = () => document.querySelector('.f-row.sel [data-item]')?.getAttribute('data-item');
+
+describe('the screen', () => {
+  it('takes the window: the sidebar is a strip there and only there, and no setting changes', async () => {
+    const app = await inMail();
+    expect(document.body.classList.contains('is-mini')).toBe(true);
+    expect(document.querySelector('.band')).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    expect(document.body.classList.contains('is-mini')).toBe(false);
+    await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
+    await app.user.click(within(places()).getByRole('button', { name: /^Mail/ }));
+    expect(document.body.classList.contains('is-mini')).toBe(true);
+    expect(app.engine.calls.filter((c) => c.method === 'settings_set')).toEqual([]);
+  });
+
+  it('shows what needs the user, what nobody could place, and a row a folder', async () => {
+    await inMail();
+    const todo = await screen.findByRole('region', { name: 'To do' });
+    expect(within(todo).getByRole('button', { name: 'Mark paid, Copperleaf Bank' })).toBeTruthy();
+    const unsure = screen.getByRole('region', { name: 'Not sure where this goes' });
+    expect(unsure.textContent).toContain('A note');
+    const folders = screen.getByRole('region', { name: 'Folders' });
+    expect(folders.textContent).toContain('Banking');
+    expect(folders.textContent).toContain('Shopping');
+  });
+});
+
+describe('a folder’s page', () => {
+  it('adds up what is to pay and shows what was spent by day', async () => {
+    const app = await inMail();
+    await folder(app, 'Banking');
+    const pay = screen.getByRole('region', { name: 'To pay' });
+    expect(pay.textContent).toContain('₹20,240');
+    const spent = screen.getByRole('region', { name: 'Spent this week' });
+    expect(within(spent).getByRole('img').getAttribute('aria-label')).toContain('Today ₹2,140');
+  });
+
+  it('shows an order with its steps, and offers closed until asked for', async () => {
+    const app = await inMail();
+    await folder(app, 'Shopping');
+    expect(screen.getByRole('img', { name: /^Shipped\. Ordered done 21 Dec/ })).toBeTruthy();
+    expect(screen.queryByText('Sale: up to 40% off')).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Show Offers, 1' }));
+    expect(screen.getByText('Sale: up to 40% off')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Archive all' }));
+    await waitFor(() => expect(done(app, 'archive')).toEqual([{ ids: ['sale'] }]));
+  });
+});
+
+describe('the summary', () => {
+  it('says the large fact once, and never a code from the facts', async () => {
+    const app = await inMail();
+    await folder(app, 'Banking');
+    await app.user.click(mailRow(/Copperleaf Bank/));
+    await app.user.keyboard('{Escape}');
+    await waitFor(() => expect(summary().textContent).toContain('Auto pay is off.'));
+    const said = summary().textContent!;
+    expect(said.split('₹18,240')).toHaveLength(2);
+    expect(said).not.toContain('December card bill.');
+    expect(said).toContain('ending 4471');
+    expect(said).not.toContain('999111');
+  });
+
+  it('follows the selection without marking anything read', async () => {
+    const app = await inMail();
+    await waitFor(() => expect(selected()).toBeTruthy());
+    const first = selected();
+    await app.user.keyboard('j');
+    await app.user.keyboard('j');
+    await waitFor(() => expect(selected()).not.toBe(first));
+    expect(app.engine.calls.filter((c) => c.method === 'module_act')).toEqual([]);
+  });
+});
+
+describe('finishing a row', () => {
+  it('selects the next, and Undo brings the row back and selects it', async () => {
+    const app = await inMail();
+    await waitFor(() => expect(selected()).toBe('bill'));
+    await app.user.keyboard('e');
+    await waitFor(() => expect(selected()).toBe('emi'));
+    await settle();
+    await app.user.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(selected()).toBe('bill'));
+  });
+
+  it('opens the next mail when the open one is finished with', async () => {
+    const app = await inMail();
+    await app.user.click(mailRow(/A note/));
+    const open = () => screen.getByRole('region', { name: 'Open mail' });
+    await within(open()).findByText('Hello, this is Quill and Co.');
+    await settle();
+    await app.user.keyboard('e');
+    await within(open()).findByText('Hello, this is Rho Post.');
+  });
+
+  it('acts on all that is picked at once', async () => {
+    const app = await inMail();
+    await app.user.click(screen.getByRole('button', { name: /^Pick .*A note/ }));
+    await app.user.click(screen.getByRole('button', { name: /^Pick .*Another note/ }));
+    const bar = screen.getByRole('toolbar', { name: 'Picked mails' });
+    expect(bar.textContent).toContain('2 picked');
+    await app.user.click(within(bar).getByRole('button', { name: 'Trash' }));
+    await waitFor(() => expect(done(app, 'trash')).toEqual([{ ids: ['odd', 'odd2'] }]));
+  });
+});
+
+describe('a code', () => {
+  it('is copied from its row, and is in no message and nowhere kept', async () => {
+    const app = await inMail();
+    const write = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: write },
+      configurable: true,
+    });
+    await folder(app, 'Accounts');
+    const row = document.querySelector<HTMLElement>('[data-row="code"]')!;
+    await app.user.click(within(row).getByRole('button', { name: 'Copy code' }));
+    expect(write).toHaveBeenCalledWith('482913');
+    await screen.findByText('Copied.');
+    expect(document.querySelector('.toasts')?.textContent).not.toContain('482913');
+    expect(JSON.stringify(localStorage)).not.toContain('482913');
+  });
+
+  it('is not shown once changes are off', async () => {
+    const app = await inMail({}, { device: PHONE }, 390);
+    await app.user.click(screen.getByRole('button', { name: 'Folders' }));
+    await folder(app, 'Accounts');
+    await screen.findByRole('button', { name: 'Copy code' });
+    app.engine.drop();
+    app.engine.changed();
+    await screen.findByText(/Your Mac is not answering/);
+    expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
+    expect(screen.queryByText('482913')).toBeNull();
+  });
+});
+
+describe('search and the plain lists', () => {
+  it('finds what was read, and says when nothing does', async () => {
+    const app = await inMail();
+    await app.user.keyboard('/');
+    const field = await screen.findByRole('searchbox', { name: 'Search mail' });
+    await app.user.type(field, 'headphones');
+    await waitFor(() => expect(mailRow(/Headphones arrive tomorrow/)).toBeTruthy());
+    await app.user.clear(field);
+    await app.user.type(field, 'zzz');
+    await screen.findByText('Nothing found. Try fewer words.');
+  });
+
+  it('says what an empty list is for', async () => {
+    const app = await inMail();
+    await app.user.click(side().getByRole('button', { name: 'Starred' }));
+    await screen.findByText('Star a mail to keep it here.');
+  });
+});
+
+describe('the box', () => {
+  it('keeps the words with the mail', async () => {
+    const app = await inMail();
+    await app.user.click(mailRow(/A note/));
+    const open = within(screen.getByRole('region', { name: 'Open mail' }));
+    await open.findByText('Hello, this is Quill and Co.');
+    await app.user.type(
+      await open.findByRole('textbox', { name: 'Ask, or say what you decided' }),
+      'Ask on Monday{Enter}',
+    );
+    await waitFor(() => expect(done(app, 'say')).toEqual([{ id: 'odd', text: 'Ask on Monday' }]));
+  });
+});
