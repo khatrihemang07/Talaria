@@ -1,17 +1,22 @@
 /** A finger drawn through points, `ms` apart. jsdom has no layout, so sheets are given a size. */
 export function drag(on: Element, points: [number, number][], ms = 16) {
   let time = 1000;
-  const send = (type: string, at: [number, number] | null) => {
+  const send = (type: string, at: [number, number]) => {
     const event = new Event(type, { bubbles: true, cancelable: true });
-    const touches = at ? [{ clientX: at[0], clientY: at[1] }] : [];
-    Object.defineProperties(event, { touches: { value: touches }, timeStamp: { value: time } });
+    const changed = [{ clientX: at[0], clientY: at[1] }];
+    Object.defineProperties(event, {
+      // A lifted finger is no longer on the glass, only among those that changed.
+      touches: { value: type === 'touchend' ? [] : changed },
+      changedTouches: { value: changed },
+      timeStamp: { value: time },
+    });
     on.dispatchEvent(event);
     time += ms;
   };
   send('touchstart', points[0]!);
   for (const point of points.slice(1)) send('touchmove', point);
   time -= ms;
-  send('touchend', null);
+  send('touchend', points.at(-1)!);
 }
 
 export function sized(height = 700, width = 390) {
