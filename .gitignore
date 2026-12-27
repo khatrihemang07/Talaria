@@ -10,3 +10,9 @@ dist/
 keystore.properties
 *.keystore
 *.jks
+# Real statements, for private testing only
+helpers/statement-reader/fixtures/private/
+helpers/statement-reader/.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
