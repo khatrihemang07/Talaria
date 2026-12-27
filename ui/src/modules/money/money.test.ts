@@ -518,6 +518,12 @@ describe('settings', () => {
     await waitFor(() =>
       expect(acts(app, 'category_remove')).toEqual([{ id: 'groceries', to: 'eating_out' }]),
     );
+    // The button pressed has gone: the next category has the keyboard.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(
+        'Icon and colour of Eating out',
+      ),
+    );
   });
 
   it('adds a category, and refuses a name that is taken', async () => {

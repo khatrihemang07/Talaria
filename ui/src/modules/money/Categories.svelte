@@ -17,6 +17,7 @@
   let to = $state('other');
   let added = $state('');
   let wrong = $state('');
+  let list = $state<HTMLElement>();
 
   const save = (c: MoneyCategory, patch: Partial<MoneyCategory>) =>
     host.act('category_save', { ...c, ...patch, new: false });
@@ -44,18 +45,23 @@
     document.getElementById('tx-move-to')?.focus();
   }
   async function remove(id: string) {
-    if (await host.act('category_remove', { id, to })) removing = editing = null;
+    const at = shown.findIndex((c) => c.category.id === id);
+    const next = (shown[at + 1] ?? shown[at - 1])?.category.id;
+    if (!(await host.act('category_remove', { id, to }))) return;
+    removing = editing = null;
+    await tick();
+    if (next) list?.querySelector<HTMLElement>(`[data-cat="${next}"]`)?.focus();
   }
 </script>
 
-<div class="group tx-cats" data-set={SETTING.moneyCategories}>
+<div class="group tx-cats" data-set={SETTING.moneyCategories} bind:this={list}>
   <h3 class="sr">Categories</h3>
   <div class="cathead" aria-hidden="true"><span>Category</span><span>Count as spent</span></div>
   {#each shown as use (use.category.id)}
     {@const c = use.category}
     <div class="catbox">
       <div class="catrow">
-        <button type="button" class="tilebtn" aria-label="Icon and colour of {c.name}" aria-expanded={editing === c.id} onclick={() => (editing = editing === c.id ? null : c.id)}>
+        <button type="button" class="tilebtn" data-cat={c.id} aria-label="Icon and colour of {c.name}" aria-expanded={editing === c.id} onclick={() => (editing = editing === c.id ? null : c.id)}>
           <span class="tx-tile" style:--c={colourOf(c.colour)} aria-hidden="true"><Icon name={ICON_NAMES[c.icon].icon} /></span>
         </button>
         <input class="field bare" aria-label="Name of {c.name}" value={c.name} maxlength="30" readonly={host.off} onchange={(e) => rename(e.currentTarget, c)} />
