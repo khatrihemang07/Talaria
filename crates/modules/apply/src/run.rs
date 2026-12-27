@@ -5,6 +5,7 @@
 //! write nothing afterwards: what it leaves behind is recovered at the next start, exactly as after
 //! a crash.
 
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -16,12 +17,18 @@ use talaria_core::{AppError, ErrorCode, ItemRef, ModuleContext, Note};
 
 use crate::desk::SessionDesk;
 use crate::guard;
+use crate::line;
+use crate::live::{self, Live};
 use crate::logins::Vault;
 use crate::posting;
+use crate::proof;
 use crate::reach::{Brief, Halt, Posting, Reach};
+use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
+use crate::theirs;
+use crate::tidy;
 use crate::types::{ApplyMissing, ApplyState, ApplyStop};
 
 /// The most jobs at one company that wait before the user picks.
@@ -45,6 +52,15 @@ pub(crate) struct Memory {
     pub hold: Option<Hold>,
     /// Whether Resume could give one; `None` while the link is off or before the first look.
     pub resume_ready: Option<bool>,
+    /// The attempt under way.
+    pub live: Live,
+    /// The readings of an employer's version under way, by the job and the attempt that asked:
+    /// one may outlast its attempt, and the job's last click waits for it.
+    pub readings: HashSet<(i64, u32)>,
+    /// The way to stop the cleaning of an old job's text, while one is cleaned.
+    pub cleaning: Option<Halt>,
+    /// No more old jobs are cleaned until Talaria starts again.
+    pub clean_off: bool,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -153,6 +169,9 @@ pub(crate) fn stop(
     job.state = ApplyState::Stopped;
     job.stop = Some(stop);
     job.why = String::new();
+    job.again = false;
+    job.by_user = false;
+    job.same_as = None;
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
@@ -179,6 +198,10 @@ pub(crate) fn stopped_by_itself(
     now: i64,
 ) -> rusqlite::Result<()> {
     let record = store::record(db, job.id, &job.company)?;
+    // The site has said it went through: whatever stops the session now stops nothing.
+    if let Some(sentence) = proof::after_the_click(job, &record) {
+        return applied(db, memory, job, &sentence, now);
+    }
     let page = record.pages.last().map_or("", |(_, p)| &p.text);
     let said = match kind {
         ApplyStop::Closed => guard::says_closed(page),
@@ -191,6 +214,15 @@ pub(crate) fn stopped_by_itself(
         kind
     };
     stop(db, memory, job, kind, now)?;
+    let sentence = match kind {
+        ApplyStop::Closed => guard::closed_sentence(page),
+        ApplyStop::AlreadyApplied => guard::applied_before_sentence(page),
+        _ => None,
+    };
+    if let Some(sentence) = sentence {
+        job.why = format!("“{sentence}”");
+        store::save(db, job)?;
+    }
     note(
         memory,
         job,
@@ -210,6 +242,7 @@ pub(crate) fn applied(
     job.state = ApplyState::Applied;
     job.stop = None;
     job.why = String::new();
+    job.again = false;
     job.at = now;
     job.applied = Some(now);
     job.confirmation = Some(words.into());
@@ -287,12 +320,16 @@ pub(crate) fn recover(
     if job.state != ApplyState::Running {
         return Ok(());
     }
-    if store::record(db, job.id, &job.company)?.clicked {
-        stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)
+    let record = store::record(db, job.id, &job.company)?;
+    if record.clicked {
+        stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)?;
     } else {
         job.state = ApplyState::Queued;
-        store::save(db, job)
+        store::save(db, job)?;
     }
+    // The attempt ran until the last thing it wrote.
+    let why = "Talaria closed before it was done, so it was queued again";
+    live::end(db, job, Some(why), record.last_at, false)
 }
 
 /// A fault of one page: one fresh attempt, then the job's trouble.
@@ -330,13 +367,21 @@ pub(crate) fn stuck(
         stopped_by_itself(db, memory, job, ApplyStop::Unclear, now)
     } else if !record.open.is_empty() {
         stopped_by_itself(db, memory, job, ApplyStop::Questions, now)
-    } else if job.fresh {
-        stopped_by_itself(db, memory, job, ApplyStop::Stuck, now)
     } else {
+        let at = record.pages.last().map_or("the posting", |(_, p)| &p.title);
+        let said = if why.trim().is_empty() {
+            format!("Stuck at {at}")
+        } else {
+            format!("Stuck at {at}: {why}")
+        };
+        if job.fresh {
+            stopped_by_itself(db, memory, job, ApplyStop::Stuck, now)?;
+            job.why = said;
+            return store::save(db, job);
+        }
         job.fresh = true;
         job.state = ApplyState::Queued;
-        let at = record.pages.last().map_or("the posting", |(_, p)| &p.title);
-        job.before.push(format!("Stuck at {at}: {why}"));
+        job.before.push(said);
         // The fresh one starts from the posting.
         memory.closing.push(job.space());
         store::save(db, job)
@@ -344,24 +389,42 @@ pub(crate) fn stuck(
 }
 
 /// Why a posting is not for the user, if it is not.
-fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
-    let page = squash(&posting.description);
+/// Why a posting is not for the user: a sentence, and whether it is our own rather than the
+/// posting's.
+pub(crate) struct Rule {
+    pub said: String,
+    pub ours: bool,
+    /// The limit it goes past, in words.
+    pub limit: Option<String>,
+}
+
+pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<Rule> {
+    let quoted_as = |said: &String, limit: String| Rule {
+        said: said.clone(),
+        ours: false,
+        limit: Some(limit),
+    };
+    let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
     let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
     if let (Some(max), Some((years, sentence))) = (limits.max_years, &posting.years)
         && *years > max
         && quoted(sentence)
     {
-        return Some(sentence.clone());
+        return Some(quoted_as(sentence, format!("your limit is {max}")));
     }
     if let (Some(year), Some((years, sentence))) = (limits.graduation_year, &posting.graduation)
         && !years.is_empty()
         && !years.contains(&year)
         && quoted(sentence)
     {
-        return Some(sentence.clone());
+        return Some(quoted_as(sentence, format!("you graduated in {year}")));
     }
-    elsewhere(posting, limits)
+    elsewhere(posting, limits).map(|said| Rule {
+        said,
+        ours: true,
+        limit: None,
+    })
 }
 
 /// One name for a country that goes by several.
@@ -422,7 +485,9 @@ fn read_posting(
 ) -> rusqlite::Result<bool> {
     job.read = true;
     job.title.clone_from(&posting.title);
-    job.company.clone_from(&posting.company);
+    if !job.company_set {
+        job.company.clone_from(&posting.company);
+    }
     job.place.clone_from(&posting.place);
     job.number.clone_from(&posting.number);
     if !posting.address.is_empty() {
@@ -430,9 +495,20 @@ fn read_posting(
     }
     job.at = now;
     store::set_description(db, job.id, &posting.description)?;
+    if let Some(reading) = &posting.reading {
+        reading.mark(job);
+        let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
+        kept.reading = Some(reading.clone());
+        reading::keep(db, job.id, &kept)?;
+    }
     store::save(db, job)?;
     if posting.closed {
         stopped_by_itself(db, memory, job, ApplyStop::Closed, now)?;
+        let said = guard::closed_sentence(posting.text()).or(posting.closed_quote.as_deref());
+        if let Some(sentence) = said {
+            job.why = format!("“{sentence}”");
+            store::save(db, job)?;
+        }
         return Ok(false);
     }
     let company = job.company_key();
@@ -452,18 +528,30 @@ fn read_posting(
             },
         )
     };
+    let sent = |j: &Job| j.applied.is_some() || j.sum.click.is_some();
     let twin = store::all_jobs(db)?.into_iter().find(|j| {
-        let sent = j.applied.is_some();
-        j.id != job.id && (sent || !j.removed && j.id < job.id && j.read) && id(j, &j.company_key())
+        j.id != job.id
+            && !job.twice
+            && (sent(j) || !j.removed && j.id < job.id && j.read)
+            && id(j, &j.company_key())
     });
     if let Some(twin) = twin {
-        let kind = if twin.applied.is_some() {
+        let kind = if sent(&twin) {
             ApplyStop::AlreadyApplied
         } else {
             ApplyStop::NotApplying
         };
         stopped_by_itself(db, memory, job, kind, now)?;
-        job.why = format!("The same posting as {}", twin.about());
+        job.same_as = Some(twin.key());
+        job.why = if sent(&twin) {
+            format!(
+                "The same posting as {}. {}",
+                twin.about(),
+                theirs::MAYBE_TWICE
+            )
+        } else {
+            format!("The same posting as {}", twin.about())
+        };
         store::save(db, job)?;
         return Ok(false);
     }
@@ -477,7 +565,9 @@ fn read_posting(
     if !job.anyway
         && let Some(rule) = ruled_out(posting, &store::profile(db)?.limits)
     {
-        job.rule = Some(rule);
+        job.rule = Some(rule.said);
+        job.rule_ours = rule.ours;
+        job.limit = rule.limit;
         stopped_by_itself(db, memory, job, ApplyStop::NotEligible, now)?;
         return Ok(false);
     }
@@ -544,8 +634,18 @@ pub(crate) fn going<'a>(profile: &'a crate::profile::Profile, job: &'a Job) -> O
         .map(Going::Uploaded)
 }
 
+/// The posting as a session is given it: an old job's in the sections it was cleaned into.
+fn given(db: &Connection, job: i64) -> rusqlite::Result<String> {
+    let sections = reading::kept(db, job)?
+        .filter(|k| k.cleaned)
+        .and_then(|k| k.reading)
+        .map(|r| r.text())
+        .filter(|text| !text.is_empty());
+    sections.map_or_else(|| store::description(db, job), Ok)
+}
+
 /// The job as the work needs it.
-fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
+pub(crate) fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
     let profile = store::profile(db)?;
     let record = store::record(db, job.id, &job.company)?;
     let resume = going(&profile, job);
@@ -555,7 +655,7 @@ fn brief(run: &Run, db: &Connection, job: &Job) -> rusqlite::Result<Brief> {
         link: job.link.clone(),
         title: job.title.clone(),
         company: job.company.clone(),
-        description: store::description(db, job.id)?,
+        description: given(db, job.id)?,
         profile: profile.lines(&job.company),
         resume: resume.as_ref().map(|r| r.file(run)),
         resume_text: resume.as_ref().map_or("", Going::text).to_owned(),
@@ -674,6 +774,7 @@ impl Run {
             true
         } else {
             self.tell();
+            tidy::start(self);
             false
         }
     }
@@ -704,8 +805,7 @@ impl Run {
             let next = store::jobs(db)?
                 .into_iter()
                 .filter(|j| j.state == ApplyState::Queued)
-                // One whose turn failed lets the others go first.
-                .min_by_key(|j| j.faults);
+                .min_by_key(line::turn);
             let Some(mut job) = next else {
                 return Ok(None);
             };
@@ -716,6 +816,7 @@ impl Run {
             job.page_open = false;
             store::save(db, &job)?;
             store::add(db, job.id, now, &Event::Attempt)?;
+            memory.live.begin(job.id, job.attempt, now);
             let halt = Halt::default();
             memory.running = Some((job.id, halt.clone()));
             let brief = brief(self, db, &job)?;
@@ -740,9 +841,9 @@ impl Run {
     }
 
     fn work(self: &Arc<Self>, id: i64, session: u32, halt: &Halt, brief: Brief, read: bool) {
-        let now = self.now();
         if !read {
-            let posting = self.reach.read(&brief, halt);
+            let desk = SessionDesk::new(self.clone(), id, session, &brief);
+            let posting = self.reach.read(&brief, &desk, halt);
             if halt.halted() {
                 return;
             }
@@ -750,7 +851,11 @@ impl Run {
                 Ok(posting) => posting,
                 Err(e) => return self.trouble(id, session, &e),
             };
+            let now = self.moment(id);
             let goes_on = self.on_job(id, session, |db, memory, job| {
+                if let Some(usd) = posting.usd {
+                    store::add(db, job.id, now, &Event::Spent(usd))?;
+                }
                 read_posting(db, memory, job, &posting, now)
             });
             if !matches!(goes_on, Ok(Some(true))) {
@@ -788,7 +893,7 @@ impl Run {
         // The browser and AI did their part.
         let _ = self.memory(|m| m.hold = None);
         // The session is over and said nothing.
-        let now = self.now();
+        let now = self.moment(id);
         let _ = self.on_job(id, session, |db, memory, job| {
             stuck(db, memory, job, "the session ended without a word", now)
         });
@@ -800,7 +905,7 @@ impl Run {
         if !resumes::allowed(&self.ctx) {
             return true;
         }
-        let wanted = self.on_job(id, session, |db, _, job| {
+        let wanted = self.on_job(id, session, |db, memory, job| {
             let profile = store::profile(db)?;
             // What was approved goes as it was seen.
             if job.made.is_some() || job.approved || chosen(&profile, job).is_some() {
@@ -812,7 +917,8 @@ impl Run {
                 text: "Making the resume".into(),
                 trouble: false,
             };
-            store::add(db, job.id, self.now(), &step)?;
+            let now = memory.live.moment(job.id).unwrap_or_else(|| self.now());
+            store::add(db, job.id, now, &step)?;
             Ok(Some((job.clone(), store::description(db, job.id)?)))
         });
         let Ok(Some(wanted)) = wanted else {
@@ -823,7 +929,7 @@ impl Run {
         };
         self.changed();
         let asked = resumes::ask(self, &job, &posting, halt);
-        let now = self.now();
+        let now = self.moment(id);
         let goes_on = self.on_job(id, session, |db, memory, job| {
             match asked {
                 Asked::Halted => return Ok(false),
@@ -832,7 +938,17 @@ impl Run {
                     store::save(db, job)?;
                     return Ok(false);
                 }
-                Asked::Given(made) => job.made = Some(*made),
+                Asked::Given(made) => {
+                    // The posting was judged before there was a resume that stretches anything.
+                    if let Some(mut kept) = reading::kept(db, job.id)?
+                        && let Some(read) = &mut kept.reading
+                    {
+                        read.cap(&made.stretched);
+                        read.mark(job);
+                        reading::keep(db, job.id, &kept)?;
+                    }
+                    job.made = Some(*made);
+                }
                 Asked::Failed(why) => {
                     if store::profile(db)?.resumes.is_empty() {
                         stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;
@@ -853,7 +969,7 @@ impl Run {
     /// The browser or AI failed. A fault of the world puts the job back and holds the queue; one
     /// of this page is the job's own.
     fn trouble(&self, id: i64, session: u32, error: &AppError) {
-        let now = self.now();
+        let now = self.moment(id);
         let _ = self.on_job(id, session, |db, memory, job| {
             if store::record(db, job.id, &job.company)?.clicked {
                 return stopped_by_itself(db, memory, job, ApplyStop::Unclear, now);
@@ -924,7 +1040,7 @@ impl Run {
                 return Ok(0);
             }
             store::set_meta(db, "tell", None)?;
-            Ok(jobs.iter().filter(|j| j.waits()).count())
+            Ok(jobs.iter().filter(|j| j.waits() && !j.by_user).count())
         });
         let line = match waiting {
             Ok(1) => "1 job waits for you.".to_string(),
@@ -974,6 +1090,9 @@ impl Run {
             if let Some((_, halt)) = state.memory.running.take() {
                 halt.halt();
             }
+            if let Some(halt) = state.memory.cleaning.take() {
+                halt.halt();
+            }
             state.db = None;
             state.memory = Memory::default();
         }
@@ -992,6 +1111,7 @@ impl Run {
         };
         let all = db.unchecked_transaction().map_err(unreadable)?;
         let done = work(&all, memory).map_err(unreadable)?;
+        live::settle(&all, memory, self.now()).map_err(unreadable)?;
         all.commit().map_err(unreadable)?;
         Ok(done)
     }
@@ -1026,6 +1146,13 @@ impl Run {
         if !self.stopped() {
             self.ctx.changed();
         }
+    }
+
+    /// Now, for what is written about a job: while its attempt runs, the time it has taken is
+    /// counted by a clock that only goes forward.
+    pub fn moment(&self, id: i64) -> i64 {
+        let running = self.memory(|m| m.live.moment(id));
+        running.ok().flatten().unwrap_or_else(|| self.now())
     }
 
     pub fn now(&self) -> i64 {

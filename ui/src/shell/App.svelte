@@ -16,6 +16,9 @@
   import { onKey } from './keys';
   import Menu from './Menu.svelte';
   import Modal from './Modal.svelte';
+  import ItemPage from './ItemPage.svelte';
+  import ModuleBars from './ModuleBars.svelte';
+  import Panel from './Panel.svelte';
   import Fab from './Fab.svelte';
   import ModuleScreen from './ModuleScreen.svelte';
   import NoEngine from './NoEngine.svelte';
@@ -55,8 +58,9 @@
   let seen = untrack(() => app.screen);
   /** Restarts the fade a new place comes in with. */
   $effect(() => {
-    if (app.screen === seen || !scroller) return;
-    seen = app.screen;
+    const place = app.page ? `${app.page.module}:${app.page.id}` : app.screen;
+    if (place === seen || !scroller) return;
+    seen = place;
     scroller.classList.remove('enter');
     void scroller.offsetWidth;
     scroller.classList.add('enter');
@@ -182,6 +186,8 @@
   // A change made by a shortcut is no button's doing.
   app.pressed = null;
   onKey(app, e);
+  // The keyboard's Search key has nothing left to do but put the keyboard away.
+  if (app.mode === 'phone' && e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type === 'search') e.target.blur();
 }} />
 
 <div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
@@ -224,6 +230,8 @@
             </div>
           {:else if app.screen === 'activity'}
             <Activity />
+          {:else if active && app.page}
+            {#key app.page.id}<ItemPage ref={app.page} />{/key}
           {:else if active}
             <ModuleScreen id={app.screen} />
           {:else}
@@ -235,6 +243,7 @@
         {#if app.mode === 'phone' && sample}<div class="sample">{sample}</div>{/if}
       </div>
     </div>
+    <ModuleBars />
   </main>
   {#if phone}<Fab /><Tabs />{/if}
 </div>
@@ -242,6 +251,8 @@
 {#each app.layers as layer (layer.id)}
   {#if layer.kind === 'item'}
     <Modal {layer} />
+  {:else if layer.kind === 'panel'}
+    <Panel {layer} />
   {:else if layer.kind === 'settings'}
     <Settings {layer} />
   {:else if layer.kind === 'find'}

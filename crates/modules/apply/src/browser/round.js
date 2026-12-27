@@ -19,6 +19,8 @@ let task, page;
 // The tab that opened the one worked on.
 let opener = null;
 const notes = [];
+// What each action of a `do` did, and to what.
+const done = [];
 
 const full = () => page.snapshot({ scope: "full_page" });
 
@@ -111,7 +113,19 @@ async function kind(ref) {
     }
     if (!e || e === e.ownerDocument.body) return null;
     const aria = e.getAttribute("aria-checked") ?? e.getAttribute("aria-pressed");
+    // Its name as the page words it, never what stands in it.
+    const tidy = (text) => (text ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+    const said = [...(e.labels?.[0]?.childNodes ?? [])]
+      .filter((node) => !["SELECT", "INPUT", "TEXTAREA"].includes(node.nodeName))
+      .map((node) => node.textContent)
+      .join(" ");
+    const by = (e.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => e.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
+    const choice = e.type === "radio" || e.type === "checkbox";
     return {
+      chosen: tidy(e.selectedOptions?.[0]?.textContent),
+      name: tidy(said) || tidy(e.getAttribute("aria-label")) || tidy(by) || tidy(e.placeholder),
+      group: choice ? tidy(e.closest("fieldset")?.querySelector("legend")?.textContent) : "",
+      otp: e.autocomplete === "one-time-code",
       type: (e.type ?? "").toLowerCase(),
       checked: e.type === "checkbox" || e.type === "radio" ? e.checked : aria === null ? null : aria === "true",
       disabled: e.disabled === true || e.getAttribute("aria-disabled") === "true",
@@ -199,6 +213,44 @@ async function follow(before) {
   }
   notes.push("It opened a new tab, which is the page now.");
 }
+
+// Notes, as the next click lands and before the page reacts, whether it opens a list or picks
+// from one, and what question the list answers.
+const watchClick = () =>
+  page.evaluate(() => {
+    window.talariaClick = null;
+    const tidy = (text) => (text ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+    // What a control is called: never what is shown inside it, which is what was picked.
+    const asked = (e) => {
+      if (!e) return "";
+      const doc = e.ownerDocument;
+      const by = (e.getAttribute("aria-labelledby") ?? "").split(" ").filter((id) => id && id !== e.id).map((id) => doc.getElementById(id)).filter((x) => x && !e.contains(x)).map((x) => x.textContent).join(" ");
+      let label = tidy(by) || tidy(e.getAttribute("aria-label")) || tidy(e.id && doc.querySelector(`label[for="${CSS.escape(e.id)}"]`)?.textContent);
+      for (let at = e, up = 0; !label && at && up < 3; at = at.parentElement, up++) {
+        label = tidy(at.querySelector(":scope > label, :scope > legend")?.textContent);
+      }
+      return label;
+    };
+    document.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target;
+        if (!target?.closest || target.closest("nav,header,footer")) return;
+        const option = target.closest('[role=option],[role=menuitem],[role=menuitemradio],[role=treeitem],[role=listbox] li,[role=menu] li,ul[class*=option i] li,ul[class*=dropdown i] li,ul[class*=select i] li');
+        if (option) {
+          const list = option.closest("[role=listbox],[role=menu],ul");
+          const opener = list?.id ? document.querySelector(`[aria-controls="${CSS.escape(list.id)}"],[aria-owns="${CSS.escape(list.id)}"]`) : null;
+          window.talariaClick = { type: "option", name: tidy(option.innerText), group: asked(opener) };
+          return;
+        }
+        const opener = target.closest("[aria-haspopup],[aria-expanded],[role=combobox]") ?? (/^\s*(select|choose|please select)\b/i.test(target.innerText ?? "") ? target : null);
+        if (opener) window.talariaClick = { type: "opens", name: "", group: asked(opener) };
+      },
+      { capture: true, once: true },
+    );
+  });
+
+const clicked = () => page.evaluate(() => window.talariaClick ?? null);
 
 async function act({ ref, act, value }) {
   switch (act) {
@@ -329,12 +381,123 @@ const read = () =>
     return { text: body.slice(0, 100000), main: ((main?.length > 300 ? main + "\n" + inner : body)).slice(0, 40000), fields: fields.slice(0, 80), password, file };
   });
 
+// The words of the posting without what surrounds it: menus, lists of links such as languages or
+// other jobs, and blocks headed as something else. Hidden for the reading only, then put back.
+const tidied = () =>
+  page.evaluate(() => {
+    const roots = [...document.querySelectorAll("main,[role=main],article")].sort((a, b) => b.innerText.length - a.innerText.length);
+    const root = roots[0]?.innerText.length > 300 ? roots[0] : document.body;
+    const hidden = [];
+    const hide = (e) => {
+      if (!e || e === root || e.contains(root)) return;
+      hidden.push([e, e.style.cssText]);
+      e.style.setProperty("display", "none", "important");
+    };
+    const inside = (selector) => [...root.querySelectorAll(selector)];
+    inside("nav,aside,footer,select,[role=navigation],[role=menu],[role=menubar],[role=contentinfo],[role=complementary],[role=banner]").forEach(hide);
+    inside("header").filter((e) => !e.querySelector("h1")).forEach(hide);
+    for (const list of inside("ul,ol")) {
+      const length = list.innerText.trim().length;
+      const linked = [...list.querySelectorAll("a,button")].reduce((sum, a) => sum + a.innerText.trim().length, 0);
+      if (list.children.length >= 5 && length && linked / length > 0.7) hide(list);
+    }
+    const OTHER = /^(similar (jobs|roles)|more jobs|other (jobs|openings)|people also viewed|related jobs|recommended|jobs you may|premium|try premium|unlock|explore|languages?$|get notified|set (a )?job alert|sign in to|join to)/i;
+    for (const heading of inside("h2,h3,h4,h5,strong")) {
+      if (!OTHER.test(heading.innerText.trim())) continue;
+      const block = heading.closest("section,aside,div");
+      hide(block && block !== root && block.innerText.length < root.innerText.length / 2 ? block : heading);
+    }
+    const text = root.innerText;
+    for (const [e, style] of hidden.reverse()) e.style.cssText = style;
+    return text.slice(0, 40000);
+  });
+
+// The page's JobPosting data, with its description as plain lines.
+const posted = () =>
+  page.evaluate(() => {
+    for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const queue = [JSON.parse(script.textContent)];
+        while (queue.length) {
+          const item = queue.shift();
+          if (Array.isArray(item)) queue.push(...item);
+          else if (item && typeof item === "object") {
+            if ([].concat(item["@type"]).includes("JobPosting")) {
+              const html = String(item.description ?? "").replace(/<(br|\/p|\/li|\/h\d|\/div)[^>]*>/gi, "$&\n");
+              const text = new DOMParser().parseFromString(html, "text/html").body.textContent;
+              return { ...item, description: text.slice(0, 30000) };
+            }
+            if (item["@graph"]) queue.push(item["@graph"]);
+          }
+        }
+      } catch {}
+    }
+    return null;
+  });
+
+// Opens what a posting folds away, such as "see more": only in its main part, one press at a
+// time, and never anything inside a link or a form or that submits one. Should the address change
+// all the same, it goes back and presses nothing more there.
+const foldPress = () =>
+  page.evaluate(() => {
+    const root = document.querySelector("main,[role=main],article") ?? document.body;
+    for (const fold of root.querySelectorAll("details")) fold.open = true;
+    const MORE = /^(…|\.\.\.)?\s*((see|show|read|view) more( (details|description))?|more)\s*(…|\.\.\.)?$/i;
+    const pressed = (window.talariaFolds ??= new WeakSet());
+    for (const e of root.querySelectorAll("button,[role=button],span[aria-expanded]")) {
+      if (pressed.has(e) || !MORE.test((e.innerText || e.getAttribute("aria-label") || "").trim())) continue;
+      // A button with a form, its own or one it names, may send it.
+      if (e.form || e.closest("a,area,form,nav,header,footer,aside")) continue;
+      pressed.add(e);
+      e.click();
+      return true;
+    }
+    return false;
+  });
+
+async function unfold() {
+  const was = await page.url();
+  for (let opened = 0; opened < 6; opened++) {
+    let pressed = false;
+    await unsent(async () => {
+      pressed = await foldPress();
+    });
+    if (!pressed) return;
+    if ((await page.url()) !== was) {
+      await page.evaluate(() => history.back()).catch(() => {});
+      await sleep(500);
+      if ((await page.url()) !== was) await page.goto(was, { timeout: 30000 }).catch(() => {});
+      notes.push("A fold led elsewhere, so no more were opened.");
+      return;
+    }
+  }
+}
+
 async function picture(path) {
   const size = (await page.cdp("Page.getLayoutMetrics")).cssContentSize;
   const ratio = await page.evaluate(() => devicePixelRatio);
   const clip = { x: 0, y: 0, width: size.width, height: Math.min(size.height, 6000), scale: 1 / ratio };
   const shot = await page.cdp("Page.captureScreenshot", { format: "webp", quality: 60, captureBeyondViewport: true, clip });
   fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
+}
+
+// What shows of the page, small: a picture to watch by.
+async function glance(path) {
+  const view = (await page.cdp("Page.getLayoutMetrics")).cssVisualViewport;
+  const ratio = await page.evaluate(() => devicePixelRatio);
+  const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: Math.min(1, 1000 / view.clientWidth) / ratio };
+  const shot = await page.cdp("Page.captureScreenshot", { format: "webp", quality: 50, clip });
+  fs.writeFileSync(path, Buffer.from(shot.data, "base64"));
+}
+
+// On a page just got to, away from the site the job's link names, what it folds away is opened.
+// `from` is the address left behind: under the same one, the session may be at work here.
+async function unfoldAway(from) {
+  if (!CFG.unfold) return;
+  await settle();
+  const url = await page.url();
+  if (url === from || new URL(url).host.replace(/^www\./, "") === CFG.unfold) return;
+  await unfold().catch(unlessGone);
 }
 
 // The page as it is now, also when it closes while it is being read.
@@ -351,6 +514,11 @@ async function result() {
 async function seen() {
   await settle();
   const data = await read().catch(() => ({ text: "", main: "", fields: [] }));
+  // What a posting is read from; a `do` only fills, and needs none of it.
+  if (["read", "look", "press"].includes(CFG.cmd)) {
+    data.clean = await tidied().catch(() => "");
+    data.data = await posted().catch(() => null);
+  }
   let pictured = false;
   if (CFG.picture) {
     try {
@@ -360,8 +528,12 @@ async function seen() {
       notes.push("No picture could be taken: " + first(error));
     }
   }
+  let glanced = false;
+  if (CFG.glance) {
+    glanced = await glance(CFG.glance).then(() => true, () => false);
+  }
   const snapshot = await full();
-  return { ok: true, page: page.label, opener, tabs: await ours(), url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
+  return { glanced, done, ok: true, page: page.label, opener, tabs: await ours(), url: await page.url(), title: await page.title(), snapshot, pictured, notes, ...data };
 }
 
 async function open() {
@@ -418,24 +590,32 @@ async function round() {
     await open();
     if (empty(await settle())) {
       await page.reload({ timeout: 30000 }).catch(() => {});
+      await settle();
     }
+    await unfold().catch(unlessGone);
     return result();
   }
   // A sign-in window that is still blank is left to the site: only the job's own page is sent to it.
   if (CFG.restart || (CFG.link && !opener && /^(about:blank|chrome:\/\/new)/.test(await page.url()))) await open();
+  if (CFG.restart) await unfoldAway(null);
   if (refused) return { ...(await result()), refused: `Nothing was done: ${closed ? "the page it was meant for has closed" : "a new tab has opened since"}.` };
 
   if (CFG.cmd === "do") {
     for (const [i, action] of CFG.actions.entries()) {
       const was = page.label;
       let failed = false;
+      let about = ["fill", "type", "select", "check", "uncheck"].includes(action.act) ? await state(action.ref) : null;
+      if (action.act === "click") await watchClick().catch(() => {});
       try {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: ${await act(action)}`);
+        if (action.act === "click") about = await clicked().catch(() => null);
+        if (action.act === "select") about = { ...about, chosen: (await state(action.ref))?.chosen };
         if (!(await fallBack())) await full();
       } catch (error) {
         notes.push(`${i + 1}. ${action.act} ${action.ref}: failed: ${first(error)}`);
         failed = true;
       }
+      done.push({ ok: !failed, name: about?.name ?? "", group: about?.group ?? "", kind: about?.otp ? "one-time" : (about?.type ?? ""), chosen: action.act === "select" ? (about?.chosen ?? "") : "" });
       // The refs of the rest are those of the page before.
       if (failed || page.label !== was) {
         const left = CFG.actions.length - i - 1;
@@ -449,9 +629,11 @@ async function round() {
     const found = await state(CFG.ref);
     if (found?.disabled) return { ...(await result()), refused: "That button is disabled. The page wants something first." };
     const before = words(await full());
+    const from = await page.url();
     await press(CFG.ref);
     await settle();
     if (words(await full()) === before) notes.push("The page did not change. Read it for a message about what is missing.");
+    await unfoldAway(from);
   }
   if (CFG.cmd === "type_login") {
     // Every box is checked before anything is typed.

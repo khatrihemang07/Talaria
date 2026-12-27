@@ -94,7 +94,7 @@ body.is-phone .head h1 {
   flex-basis: 100%;
   font-size: max(12px, calc(27px / 1.1 * var(--ts)));
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 body.is-phone .head .count {
   flex-basis: 100%;
@@ -215,7 +215,7 @@ body.is-phone #scroll.enter > :is(.band, .chiprow, #col) {
 .fab {
   position: absolute;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(16px + var(--bar, 0px));
   min-height: 56px;
   max-width: calc(100vw - 32px);
   padding: 4px 20px 4px 16px;
@@ -612,6 +612,17 @@ body.is-phone .menu {
   bottom: 0;
   border-radius: 24px 24px 0 0;
   padding: 0;
+}
+/* A module's own menu is the same sheet, whatever width it takes under its button. */
+body.is-phone .menu.pop {
+  width: auto;
+  max-width: none;
+}
+body.is-phone .menu .popbody {
+  padding: 0 16px 8px;
+}
+body.is-phone .menu .opt {
+  min-height: 52px;
 }
 body.is-phone .menu .nav {
   min-height: 58px;

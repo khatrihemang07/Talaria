@@ -76,9 +76,31 @@ describe('the caret in a growing field', () => {
     keepCaretVisible(field);
     expect(scroller.scrollTop).toBeGreaterThan(100);
 
+    const before = scroller.scrollTop;
     field.getBoundingClientRect = box(40, 700);
     keepCaretVisible(field);
-    expect(scroller.scrollTop).toBeLessThan(100);
+    expect(scroller.scrollTop).toBeLessThan(before);
+    scroller.remove();
+  });
+
+  it('shows the whole field and its button where there is room for them', () => {
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    const compose = document.createElement('div');
+    compose.className = 'compose';
+    const field = document.createElement('textarea');
+    compose.append(field);
+    scroller.append(compose);
+    document.body.append(scroller);
+    const box = (top: number, bottom: number) => () => ({ top, bottom }) as DOMRect;
+    scroller.getBoundingClientRect = box(100, 400);
+    compose.getBoundingClientRect = box(360, 460);
+    field.getBoundingClientRect = box(360, 450);
+    field.focus();
+
+    keepCaretVisible(field);
+    // The foot of the button, and the room kept under it.
+    expect(scroller.scrollTop).toBe(460 + 12 - 400);
     scroller.remove();
   });
 });

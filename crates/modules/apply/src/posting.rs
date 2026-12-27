@@ -136,6 +136,69 @@ pub(crate) fn secure(link: &str) -> bool {
     })
 }
 
+/// Whether an address may be the employer's own: no job board, no form service, not Google's.
+pub(crate) fn employers(link: &str) -> bool {
+    parse(link).is_some_and(|a| {
+        let form = FORM_HOSTS
+            .iter()
+            .any(|f| a.host == *f || a.host.ends_with(&format!(".{f}")));
+        !form && !google(link) && !JOB_BOARDS.contains(&registrable(&a.host))
+    })
+}
+
+const SHORTENERS: [&str; 9] = [
+    "bit.ly",
+    "lnkd.in",
+    "tinyurl.com",
+    "t.co",
+    "goo.gl",
+    "rb.gy",
+    "cutt.ly",
+    "shorturl.at",
+    "ow.ly",
+];
+/// Parts of a path that ask who is there.
+const SIGNING: [&str; 11] = [
+    "login", "signin", "sign-in", "sign_in", "log-in", "auth", "sso", "oauth", "register",
+    "signup", "sign-up",
+];
+/// Parts of a path that every job there shares.
+const BARE: [&str; 10] = [
+    "careers",
+    "career",
+    "jobs",
+    "job",
+    "apply",
+    "application",
+    "openings",
+    "portal",
+    "home",
+    "search",
+];
+
+/// Whether an address can say which posting it is: not a sign-in, a short link or a page that
+/// is the same for every job.
+pub(crate) fn identifies(link: &str) -> bool {
+    let Some(a) = parse(&address(link)) else {
+        return false;
+    };
+    let names: Vec<String> = a
+        .path
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let name = s.split('.').next().unwrap_or_default();
+            name.to_ascii_lowercase()
+        })
+        .collect();
+    if SHORTENERS.contains(&a.host.as_str()) || names.iter().any(|n| SIGNING.contains(&n.as_str()))
+    {
+        return false;
+    }
+    let bare = |n: &String| BARE.contains(&n.as_str()) || n == "index" || locale(n);
+    !a.query.is_empty() || a.route.is_some() || !names.iter().all(bare)
+}
+
 /// Whether a link is one of Google's own pages, where Talaria types no password.
 pub(crate) fn google(link: &str) -> bool {
     let host = site(link);
@@ -146,6 +209,21 @@ pub(crate) fn google(link: &str) -> bool {
 /// The host of a link, without `www.`.
 pub(crate) fn site(link: &str) -> String {
     parse(link).map(|a| a.host).unwrap_or_default()
+}
+
+/// The end of a link's path, which names a job before its posting is read.
+pub(crate) fn tail(link: &str) -> String {
+    parse(link)
+        .and_then(|a| {
+            let route = a.route.unwrap_or_default();
+            let end = |path: &str| {
+                path.split('/')
+                    .rfind(|s| !s.is_empty() && !s.eq_ignore_ascii_case("apply"))
+                    .map(String::from)
+            };
+            end(&route).or_else(|| end(&a.path))
+        })
+        .unwrap_or_default()
 }
 
 /// Where an account belongs: the host, and on a host many companies share (`SuccessFactors`) the
@@ -330,6 +408,24 @@ pub(crate) fn same(a: &Id, b: &Id) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sign_in_short_or_bare_page_names_no_posting() {
+        for (link, names) in [
+            ("https://careers.umbra.example/roles/backend", true),
+            ("https://careers.umbra.example/careers?job=71", true),
+            ("https://careers.umbra.example/jobs/71/apply", true),
+            ("https://careers.umbra.example/login", false),
+            ("https://umbra.example/en-US/careers/job/7/login", false),
+            ("https://umbra.example/users/sign_in?next=7", false),
+            ("https://careers.umbra.example/", false),
+            ("https://careers.umbra.example/careers/apply", false),
+            ("https://lnkd.in/dAbc123", false),
+            ("https://bit.ly/3xYz", false),
+        ] {
+            assert_eq!(identifies(link), names, "{link}");
+        }
+    }
 
     #[test]
     fn links_are_found_in_any_text() {

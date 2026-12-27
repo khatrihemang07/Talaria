@@ -5,13 +5,15 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::AppError;
 
 use super::commands::Work;
 use super::ego::Ego;
-use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Proposed, Ruling, Seen};
+use crate::codes::{Head, Mail, Mails};
+use crate::reach::{Brief, Claim, Desk, Doing, Gate, Halt, Login, Proposed, Ruling, Seen};
 
 #[derive(Default)]
 struct Noted(Mutex<(Vec<String>, Vec<Seen>)>, Mutex<Option<Login>>);
@@ -52,7 +54,22 @@ impl Desk for Noted {
         Ok(Ruling::Over)
     }
     fn looked(&self) {}
-    fn step(&self, _: &str, _: bool) {}
+    fn step(&self, text: &str, _: bool) {
+        self.say(format!("step {text}"));
+    }
+    fn doing(&self, what: Doing) {
+        if what.picture.is_some() {
+            self.say("pictured");
+        }
+        if !what.text.is_empty() {
+            let given: Vec<String> = what
+                .given
+                .iter()
+                .map(|g| format!("{}={}", g.question, g.value))
+                .collect();
+            self.say(format!("did {} [{}]", what.text, given.join(", ")));
+        }
+    }
     fn login(&self, _: &str) -> Option<Login> {
         self.say("login");
         self.1.lock().unwrap().clone()
@@ -391,7 +408,9 @@ fn nothing_is_done_with_the_refs_of_a_page_that_has_closed() {
         );
         assert!(text.contains("Submit application"), "{text}");
         let said = stand.desk.said();
-        assert!(said.iter().all(|s| s == "login"), "{command:?}: {said:?}");
+        // Looking is all that was done.
+        let only = |s: &String| s == "login" || s.starts_with("did Looked at the page");
+        assert!(said.iter().all(only), "{command:?}: {said:?}");
         assert!(!stand.work.sent);
         // Now that it has been shown, its refs count.
         assert!(stand.say(&["next", "2"], "[]").0);
@@ -434,4 +453,173 @@ fn a_google_sign_in_with_no_button_on_the_page_says_so_and_keeps_no_account_back
     let said = stand.desk.said();
     assert!(said.contains(&"new_login".into()), "{said:?}");
     assert!(!said.contains(&"google button".into()), "{said:?}");
+}
+
+fn done(stand: &Stand) -> Vec<String> {
+    let said = stand.desk.said();
+    let did = said.iter().filter_map(|s| s.strip_prefix("did "));
+    did.map(str::to_owned).collect()
+}
+
+const BOXES: &str = "root\n  textbox \"First name *\" [ref=1]\n  textbox \"Email\" [ref=2]\n  combobox \"Country\" [ref=3]\n  checkbox \"I agree\" [ref=4]\n  textbox \"Verification code\" [ref=5]\n  button \"Continue\" [ref=6]";
+
+#[test]
+fn what_is_done_is_told_from_the_labels_and_every_click() {
+    let look = page("https://a.example/", BOXES);
+    let mut stand = Stand::new(look.clone(), look);
+    stand.say(&["page"], "");
+    let (ok, text) = stand.say(
+        &["do"],
+        r#"[{"ref": 1, "act": "fill", "value": "Sam"}, {"ref": 2, "act": "fill", "value": "sam@example.com"}, {"ref": 3, "act": "select", "value": "India"}, {"ref": 4, "act": "check"}, {"ref": 5, "act": "fill", "value": "4471"}]"#,
+    );
+    assert!(ok, "{text}");
+    assert!(stand.say(&["next", "6"], "[]").0);
+    assert_eq!(
+        done(&stand),
+        [
+            "Looked at the page []",
+            "Filled First name, Email and Verification code [First name=Sam, Email=sam@example.com]",
+            "Chose India for Country [Country=India]",
+            "Ticked I agree []",
+            "Pressed Continue []",
+        ]
+    );
+    let said = stand.desk.said();
+    assert!(!said.iter().any(|s| s.contains("Moved on")), "{said:?}");
+}
+
+#[test]
+fn nothing_typed_on_a_sign_in_page_is_told() {
+    let look = asking(
+        "https://a.example/",
+        "root\n  textbox \"Email\" [ref=1]\n  textbox \"Password\" [ref=2]\n  button \"Sign in\" [ref=3]",
+    );
+    let mut stand = Stand::new(look.clone(), look);
+    stand.say(&["page"], "");
+    stand.say(
+        &["do"],
+        r#"[{"ref": 1, "act": "fill", "value": "sam@example.com"}]"#,
+    );
+    assert_eq!(done(&stand), ["Looked at the page []", "Filled Email []"]);
+}
+
+/// One mail with a code in it.
+struct Code;
+
+impl Mails for Code {
+    fn allowed(&self) -> bool {
+        true
+    }
+    fn recent(&self, _: i64, _: Duration, _: &Halt) -> Result<Vec<Head>, AppError> {
+        Ok(vec![head()])
+    }
+    fn read(&self, _: i64, _: &str, _: Duration, _: &Halt) -> Result<Option<Mail>, AppError> {
+        Ok(Some(Mail {
+            head: head(),
+            text: "Your sign-in code is 5820.".into(),
+            links: Vec::new(),
+        }))
+    }
+}
+
+fn head() -> Head {
+    Head {
+        id: "m1".into(),
+        sender: "no-reply@example.com".into(),
+        subject: "Your code".into(),
+        at: 0,
+    }
+}
+
+/// A stand-in that also writes the small picture a round asks for.
+fn pictured(look: Value) -> Stand {
+    let stand = Stand::new(look.clone(), look);
+    let at = |name: &str| stand.folder.path().join(name);
+    let script = format!(
+        "#!/bin/sh\ncfg=$(cat)\npath=$(printf '%s' \"$cfg\" | head -1 | sed -n 's/.*\"glance\":\"\\([^\"]*\\)\".*/\\1/p')\n[ -n \"$path\" ] && printf PICTURE > \"$path\"\ncat '{}'\n",
+        at("look").display()
+    );
+    fs::write(at("ego"), script).unwrap();
+    stand
+}
+
+#[test]
+fn a_code_from_a_mail_is_in_no_picture_also_one_box_to_a_character() {
+    let boxes = "root\n  textbox \"Code 1\" [ref=1]\n  textbox \"Code 2\" [ref=2]\n  textbox \"Code 3\" [ref=3]\n  textbox \"Code 4\" [ref=4]";
+    for actions in [
+        r#"[{"ref": 1, "act": "fill", "value": "5"}, {"ref": 2, "act": "fill", "value": "8"}, {"ref": 3, "act": "fill", "value": "2"}, {"ref": 4, "act": "fill", "value": "0"}]"#,
+        r#"[{"ref": 1, "act": "fill", "value": "5820"}]"#,
+    ] {
+        let mut stand = pictured(page("https://a.example/", boxes));
+        stand.work.mails = Arc::new(Code);
+        stand.say(&["page"], "");
+        let (ok, text) = stand.say(&["mail", "m1"], "");
+        assert!(ok, "{text}");
+        let before = stand
+            .desk
+            .said()
+            .iter()
+            .filter(|s| *s == "pictured")
+            .count();
+        let (ok, text) = stand.say(&["do"], actions);
+        assert!(ok, "{text}");
+        let after = stand
+            .desk
+            .said()
+            .iter()
+            .filter(|s| *s == "pictured")
+            .count();
+        assert_eq!(after, before, "{actions}: a picture of the code was kept");
+    }
+}
+
+#[test]
+fn a_stand_in_picture_is_kept_when_there_is_no_code() {
+    let mut stand = pictured(page("https://a.example/", FORM));
+    stand.say(&["page"], "");
+    stand.say(&["do"], r#"[{"ref": 1, "act": "fill", "value": "Sam"}]"#);
+    assert!(stand.desk.said().contains(&"pictured".to_string()));
+}
+
+#[test]
+fn looks_in_a_row_are_one_line_and_waiting_for_a_mail_is_said() {
+    let look = page("https://a.example/", FORM);
+    let mut stand = Stand::new(look.clone(), look);
+    stand.work.mails = Arc::new(Code);
+    stand.say(&["page"], "");
+    stand.say(&["page", "--picture"], "");
+    stand.say(&["mail"], "");
+    stand.say(&["page"], "");
+    assert_eq!(
+        done(&stand),
+        [
+            "Looked at the page []",
+            "Waiting for a mail from a.example []",
+            "Looked at the newest mails []",
+            "Looked at the page []",
+        ]
+    );
+}
+
+#[test]
+fn a_pick_from_a_list_of_the_pages_own_names_the_list_and_the_option() {
+    let list = "root\n  button \"Select an option\" [ref=1]\n  generic \"India\" [ref=2]\n  combobox \"Level\" [ref=3]";
+    let mut look = page("https://a.example/", list);
+    look["done"] = json!([{"ok": true, "kind": "opens", "group": "Country"}]);
+    let mut stand = Stand::new(look.clone(), look.clone());
+    stand.say(&["page"], "");
+    stand.say(&["do"], r#"[{"ref": 1, "act": "click"}]"#);
+    look["done"] = json!([{"ok": true, "kind": "option", "name": "India"}]);
+    stand.shows(&look);
+    stand.say(&["do"], r#"[{"ref": 2, "act": "click"}]"#);
+    look["done"] = json!([{"ok": true, "kind": "select-one", "name": "Level of language 1", "chosen": "Fluent"}]);
+    stand.shows(&look);
+    stand.say(&["do"], r#"[{"ref": 3, "act": "select", "value": "4"}]"#);
+    assert_eq!(
+        done(&stand)[1..],
+        [
+            "Chose India for Country [Country=India]",
+            "Chose Fluent for Level of language 1 [Level of language 1=Fluent]",
+        ]
+    );
 }

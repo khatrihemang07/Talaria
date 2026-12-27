@@ -97,6 +97,7 @@ fn waiting<'a>(home: &'a Value, module: &str) -> Option<&'a Value> {
 /// Auto Apply's list without the job that runs, which goes on by itself.
 fn jobs(engine: &Engine) -> Value {
     let mut list = query(engine, "apply", "list", Value::Null);
+    list["now"] = Value::Null;
     let rows = list["rows"].as_array_mut().unwrap();
     rows.retain(|r| r["state"] != "running");
     list
@@ -160,7 +161,7 @@ fn home_shows_the_approved_sample_day() {
         figure(&home, "mail")["detail"],
         "From Priya Raman, Jonas Weld, The Weekend Table and 1 more"
     );
-    assert_eq!(figure(&home, "apply")["value"], "2");
+    assert_eq!(figure(&home, "apply")["value"], "7");
     assert_eq!(figure(&home, "apply")["unit"], "applied this week");
     let money = figure(&home, "money");
     assert_eq!(money["value"], "1,284.60");
@@ -313,7 +314,7 @@ fn every_other_action_takes_effect_and_can_be_undone() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     // The slow job runs for about a minute; it is waited for so that the counts stand still.
-    until(|| (query(&engine, "apply", "list", Value::Null)["running"] == 1).then_some(()));
+    until(|| (!query(&engine, "apply", "list", Value::Null)["now"].is_null()).then_some(()));
     let before = snapshot(&engine);
     for (module, name, input) in [
         ("mail", "archive", json!({"id": "t-interview"})),
@@ -387,16 +388,21 @@ fn every_other_action_takes_effect_and_can_be_undone() {
 fn an_application_up_for_review_is_read_and_queued_to_be_sent() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
-    let list = query(&engine, "apply", "list", json!({"filter": "needs_you"}));
+    let list = query(&engine, "apply", "list", json!({"stage": "needs_you"}));
     let rows = list["rows"].as_array().unwrap();
     let row = rows.iter().find(|r| r["stop"] == "review").unwrap();
     let job = query(&engine, "apply", "job", json!({"id": row["id"]}));
-    assert!(!job["answers"].as_array().unwrap().is_empty());
+    let pages = job["attempts"][0]["pages"].as_array().unwrap();
+    assert!(
+        pages
+            .iter()
+            .any(|p| !p["answers"].as_array().unwrap().is_empty())
+    );
     let picture = query(
         &engine,
         "apply",
         "picture",
-        json!({"id": row["id"], "page": 1}),
+        json!({"id": row["id"], "page": 1, "after": false}),
     );
     assert!(picture["data"].as_str().unwrap().starts_with("UklGR"));
     let outcome = act(&engine, "apply", "send", json!({"id": row["id"]}));
@@ -972,21 +978,19 @@ fn a_code_is_got_from_the_invented_mail_only_once_that_is_allowed() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());
     // The invented jobs ahead in the queue would run first.
-    let ahead = query(&engine, "apply", "list", json!({"filter": "all"}));
+    let ahead = query(&engine, "apply", "list", json!({"stage": "queued"}));
     for row in ahead["rows"].as_array().unwrap() {
-        if row["state"] == "queued" || row["state"] == "running" {
-            act(&engine, "apply", "remove", json!({"id": row["id"]}));
-        }
+        act(&engine, "apply", "remove", json!({"id": row["id"]}));
     }
     let link = "https://jobs.globex.example/roles/code";
     act(
         &engine,
         "apply",
         "add",
-        json!({"links": link, "review": false, "tailor": false, "resume": null}),
+        json!({"links": link, "review": false, "tailor": false, "resume": null, "start": true}),
     );
     let job = || {
-        let list = query(&engine, "apply", "list", json!({"filter": "all"}));
+        let list = query(&engine, "apply", "list", json!({}));
         list["rows"]
             .as_array()
             .unwrap()
@@ -1031,14 +1035,14 @@ fn auto_apply_takes_a_tailored_resume_from_resume_once_that_is_allowed() {
     connect(&engine, None);
 
     // The one up for review already goes with a tailored one.
-    let list = query(&engine, "apply", "list", json!({"filter": "needs_you"}));
+    let list = query(&engine, "apply", "list", json!({"stage": "needs_you"}));
     let rows = list["rows"].as_array().unwrap();
     let review = rows.iter().find(|r| r["stop"] == "review").unwrap();
     let job = query(&engine, "apply", "job", json!({"id": review["id"]}));
     assert_eq!(job["resume"], "Tailored for this job");
     assert_eq!(job["resumeFile"], true);
 
-    let ahead = query(&engine, "apply", "list", json!({"filter": "queued"}));
+    let ahead = query(&engine, "apply", "list", json!({"stage": "queued"}));
     for row in ahead["rows"].as_array().unwrap() {
         act(&engine, "apply", "remove", json!({"id": row["id"]}));
     }
@@ -1056,10 +1060,10 @@ fn auto_apply_takes_a_tailored_resume_from_resume_once_that_is_allowed() {
         &engine,
         "apply",
         "add",
-        json!({"links": link, "review": false, "tailor": true, "resume": null}),
+        json!({"links": link, "review": false, "tailor": true, "resume": null, "start": true}),
     );
     let job = until(|| {
-        let list = query(&engine, "apply", "list", json!({"filter": "applied"}));
+        let list = query(&engine, "apply", "list", json!({"stage": "applied"}));
         let row = list["rows"]
             .as_array()
             .unwrap()

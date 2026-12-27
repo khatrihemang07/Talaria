@@ -84,12 +84,20 @@ _Avoid_: History, log, recent
 One job the user asked Auto Apply to apply for, from its link to the company's confirmation.
 _Avoid_: Run, submission
 
+**Ready**:
+An application that was added, or stopped by the user, and waits to be started.
+_Avoid_: Draft, saved, pending
+
+**Stage**:
+Where an application stands among the five the list shows: Ready, Queued, Needs you, Applied or Over.
+_Avoid_: Status, tab, column
+
 **Attempt**:
 One go at an application, by one AI session.
 _Avoid_: Retry, run, session
 
 **Stopped**:
-An application that is not going on by itself. It says why, and either waits for the user or is over.
+An application that ended its turn without being sent. It says why, and either waits for the user or is over. One the user stops is Ready again instead, unless it may have been sent.
 _Avoid_: Blocked, failed, stuck
 
 **Profile**:

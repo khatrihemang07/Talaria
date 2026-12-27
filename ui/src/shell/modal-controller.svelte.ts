@@ -4,6 +4,7 @@ import { ApiError } from '../lib/client/client';
 import type { Action, BodyHost, ItemView, Problem } from '../lib/modules/types';
 import { haptic } from './host';
 import { complete, type ListName, type Queue, restore, step } from './queue';
+import { screenHost } from './screen-host';
 import type { App } from './store.svelte';
 
 /** A double or held press must never act on the item that has just arrived. */
@@ -97,11 +98,48 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
-  open(ref: ItemRef, options: { list?: ListName; main?: boolean } = {}) {
+  /** The keys being stepped through, as they stand now. */
+  #source: (() => string[]) | null = null;
+  #extending = false;
+
+  /** With the end of a module's list in sight, ask for its next page and go on into it. */
+  async #extend() {
+    const queue = this.queue;
+    const key = this.key;
+    if (!queue || !key || this.#extending || queue.at < queue.keys.length - 2) return;
+    if (queue.list !== 'all') return;
+    const { module } = refOf(key);
+    const ui = this.app.ui(module);
+    if (!ui?.list(this.app.moduleData(module), this.app.filters[module] ?? '').more) return;
+    this.#extending = true;
+    await this.app.showMore(module);
+    await tick();
+    const source =
+      this.#source ??
+      (() =>
+        rows()
+          .filter((r) => r.dataset.list === 'all')
+          .map((r) => r.dataset.key!));
+    this.#extending = false;
+    if (this.queue?.list !== 'all') return;
+    const more = source().filter((k) => !this.queue!.keys.includes(k));
+    if (more.length) this.queue = { ...this.queue, keys: [...this.queue.keys, ...more] };
+  }
+
+  open(
+    ref: ItemRef,
+    options: { list?: ListName; main?: boolean; keys?: () => string[]; alone?: boolean } = {},
+  ) {
     const key = keyOf(ref);
-    const queue: Queue = ref.id.startsWith('new:')
-      ? { list: 'form', keys: [key], at: 0 }
-      : this.#queueFor(key, options.list);
+    const asked = options.keys;
+    const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
+    const given = source?.();
+    const queue: Queue =
+      ref.id.startsWith('new:') || options.alone
+        ? { list: 'form', keys: [key], at: 0 }
+        : given?.includes(key)
+          ? { list: 'all', keys: given, at: given.indexOf(key) }
+          : this.#queueFor(key, options.list);
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -113,7 +151,9 @@ export class ModalController {
       return;
     }
     this.queue = queue;
+    this.#source = given?.includes(key) ? source : null;
     this.problem = null;
+    void tick().then(() => this.#extend());
     const row = rowFor(key, queue.list);
     this.#rowIndex = row ? rows().indexOf(row) : -1;
     if (this.app.find('item')) {
@@ -165,6 +205,7 @@ export class ModalController {
     const next = step(this.queue, by);
     if (next === this.queue) return;
     this.queue = next;
+    void this.#extend();
     this.moved = true;
     this.wantsMain = false;
     this.problem = null;
@@ -203,24 +244,51 @@ export class ModalController {
     for (const [k, v] of spent) if (drafts.get(k) === undefined) drafts.set(k, v);
   }
 
+  /** A module's screen, as a body asks through it. */
+  #screen(module: string) {
+    const screen = screenHost(this.app, module);
+    // What is asked of a module that has gone is dropped: there is nobody to tell.
+    const { act, query } = screen;
+    screen.act = (name, input) =>
+      this.app.isOn(module) ? act(name, input) : Promise.resolve(false);
+    screen.query = (name, input) =>
+      this.app.isOn(module) ? query(name, input) : Promise.resolve(undefined);
+    return screen;
+  }
+
   /** A module's own questions and silent changes, for work that outlasts the item on screen. */
   #asking(module: string) {
     return {
-      query: (name: string, input: unknown) =>
-        this.app.client.call('module_query', { module, name, input }),
+      query: async (name: string, input: unknown) =>
+        this.app.isOn(module)
+          ? this.app.client.call('module_query', { module, name, input })
+          : undefined,
       act: async (name: string, input: unknown) => {
+        if (!this.app.isOn(module)) return;
         await this.app.quietly(module, name, input);
         await this.app.refresh();
       },
     };
   }
 
-  host(): BodyHost {
+  /** What a body is given. One not in the dialog, such as a full page, says which item is its. */
+  host(of: () => string | null = () => this.key): BodyHost {
     const controller = this;
+    // The module of the item on screen, kept for a save that comes after the item has gone.
+    let last = '';
+    const module = () => {
+      const key = of();
+      if (key) last = refOf(key).module;
+      return last;
+    };
+    module();
     return {
+      get screen() {
+        return controller.#screen(module());
+      },
       draft: (key) => this.app.drafts.get(key),
       setDraft: (key, value) => this.app.drafts.set(key, value),
-      run: (action) => void this.run(action),
+      run: (action) => void this.run(action, of()),
       confirm: (title, text, yes, run) => this.app.confirm(title, text, yes, run),
       notify: (message, undo) => this.app.toasts.show(message, undo),
       get problem() {
@@ -230,7 +298,7 @@ export class ModalController {
         this.problem = null;
       },
       get off() {
-        const key = controller.key;
+        const key = of();
         return controller.app.offline || (!!key && controller.app.locked(refOf(key).module));
       },
       get keyHints() {
@@ -253,7 +321,7 @@ export class ModalController {
       get android() {
         return controller.app.device.platform === 'android';
       },
-      module: () => this.#asking(refOf(this.key ?? '').module),
+      module: () => this.#asking(module()),
     };
   }
 
@@ -265,6 +333,14 @@ export class ModalController {
     if (action.again ? this.turning : this.busy || this.guarded) return;
     if (action.close) return this.close();
     if (action.open) return this.open(action.open);
+    if (action.page) {
+      action.run?.();
+      return void this.app.openPage(action.page);
+    }
+    if (action.panel && key) {
+      screenHost(this.app, refOf(key).module).panel(action.panel);
+      return;
+    }
     if (action.run) {
       action.run();
       if (action.focus) {
@@ -307,13 +383,17 @@ export class ModalController {
         const outcome = await this.app.client.call('module_act', { module, name, input });
         message = outcome.message;
         undo = outcome.undo;
-        if (!action.stays || action.spends) {
-          for (const [k] of spent) this.app.drafts.set(k, undefined);
-        }
+        // What was sent is cleared only as it leaves the screen, so the form never blanks.
+        const clear = () => {
+          if (action.stays && !action.spends) return;
+          for (const [k, v] of spent)
+            if (this.app.drafts.get(k) === v) this.app.drafts.set(k, undefined);
+        };
         // Leave the queue first, so the finished item is never drawn again.
         if (!action.stays && this.queue && index >= 0) {
           const next = complete(this.queue, key);
           await this.app.refresh(() => {
+            clear();
             if (!this.queue) return;
             // What is under the pointer changes now.
             this.lastDone = Date.now();
@@ -321,9 +401,13 @@ export class ModalController {
             if (next) this.queue = next;
             else this.close();
           });
-        } else await this.app.refresh();
+        } else {
+          await this.app.refresh();
+          if (action.spends && this.key === key) await this.app.reads.again(key);
+          clear();
+        }
       },
-      inModal ? (error) => this.#refused(error, action.errorField) : undefined,
+      inModal || this.app.page ? (error) => this.#refused(error, action.errorField) : undefined,
     );
     this.busy = false;
     if (!done) return;

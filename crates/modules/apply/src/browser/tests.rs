@@ -20,11 +20,14 @@ use talaria_core::AppError;
 
 use super::commands::{Reply, Work, space_name};
 use super::ego::Ego;
+use super::read::{Read, Source, posting};
 use super::serve::{Folder, Server};
 use super::snapshot::element;
-use super::{bounds, posting, resume_name};
+use super::{bounds, resume_name};
 use crate::codes::{Head, Link, Mail, Mails, Patience};
-use crate::reach::{Brief, Claim, Desk, Gate, Halt, Login, Posting, Proposed, Ruling, Seen};
+use crate::reach::{
+    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Login, Posting, Proposed, Ruling, Seen,
+};
 
 const PASSWORD: &str = "Invented-pw@9x";
 
@@ -108,6 +111,10 @@ struct Told {
     new_logins: Vec<usize>,
     google: Vec<String>,
     no_code: Option<String>,
+    /// The pages got to, with the size of each one's picture.
+    arrived: Vec<(String, usize)>,
+    /// What was done, with the size of each picture.
+    did: Vec<(String, usize)>,
 }
 
 /// A desk with the few rules the work can run into.
@@ -128,6 +135,19 @@ fn plain(text: &str) -> String {
 }
 
 impl Desk for Fake {
+    fn arrived(&self, page: Arrival) -> Result<Gate, AppError> {
+        let got = (page.address, page.picture.len());
+        self.told().arrived.push(got);
+        Ok(Gate::Go)
+    }
+
+    fn doing(&self, what: Doing) {
+        if !what.text.is_empty() {
+            let picture = what.picture.map_or(0, |p| p.len());
+            self.told().did.push((what.text, picture));
+        }
+    }
+
     fn seen(&self, page: Seen) -> Result<u32, AppError> {
         let mut told = self.told();
         told.seen
@@ -178,8 +198,11 @@ impl Desk for Fake {
     }
 
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
+        let recorded = self.confirmed().is_some();
         let mut told = self.told();
-        if let Claim::Applied(words) = &claim {
+        if let Claim::Applied(words) = &claim
+            && !recorded
+        {
             let page = told.seen.last().map(|(_, text, _)| plain(text));
             if !page.is_some_and(|page| page.contains(&plain(words))) {
                 return Ok(Ruling::NotYet("Those words are not on the page.".into()));
@@ -203,6 +226,14 @@ impl Desk for Fake {
 
     fn login(&self, _address: &str) -> Option<Login> {
         None
+    }
+
+    /// As the desk does it, from the pages written down since the click.
+    fn confirmed(&self) -> Option<String> {
+        let told = self.told();
+        told.clicks.iter().any(|c| c.2).then_some(())?;
+        let mut pages = told.seen.iter().rev();
+        pages.find_map(|(_, text, _)| crate::guard::confirmations(text).next().map(str::to_owned))
     }
 
     fn signed_in_google(&self, address: &str) -> Result<(), AppError> {
@@ -1148,25 +1179,26 @@ fn halting_ends_a_round_in_the_browser() {
 
 #[test]
 fn a_sentence_that_is_not_on_the_page_rules_nothing() {
-    let read = |sentence: &str| super::Read {
+    let read = |sentence: &str| Read {
         min_years: Some(5),
         years_sentence: Some(sentence.into()),
         graduation_years: vec![2024],
         graduation_sentence: Some("Only the 2024 batch.".into()),
-        ..super::Read::default()
+        ..Read::default()
     };
     let page = "Engineer\nAt least 5  years of\nexperience.";
-    let kept: Posting = posting(
-        read("at least 5 years of experience."),
-        page,
-        "T".into(),
-        "a".into(),
-    );
+    let source = Source {
+        title: "T".into(),
+        address: "a".into(),
+        page: page.into(),
+        ..Source::default()
+    };
+    let kept: Posting = posting(read("at least 5 years of experience."), &source);
     assert_eq!(kept.years.map(|(n, _)| n), Some(5));
     assert_eq!(kept.graduation, None);
     assert_eq!(kept.title, "T");
     assert_eq!(kept.description, page);
-    let dropped = posting(read("10 years are required."), page, "T".into(), "a".into());
+    let dropped = posting(read("10 years are required."), &source);
     assert_eq!(dropped.years, None);
 }
 
@@ -1671,4 +1703,179 @@ fn a_new_password_is_typed_where_there_is_no_email_box() {
     let typed = log.lines().last().unwrap();
     assert_eq!(typed.matches("\"secret\":true").count(), 2, "{typed}");
     assert!(!typed.contains("sam@example.com"), "{typed}");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_job_board_is_read_without_what_surrounds_the_job() {
+    let site = Site::new();
+    let folder = Folder::new().unwrap();
+    let ego = Ego::find().expect("ego-browser");
+    let _space = Space("test-board-read".into());
+    let read = |file: &str| {
+        let config = json!({"cmd": "read", "space": space_name("test-board-read"), "page": "p1",
+            "link": site.page(file), "create": true, "settle": 12_000, "window": window()});
+        ego.round(config, folder.path(), &Halt::default()).unwrap()
+    };
+    let board = read("board.html");
+    for kept in [
+        "at least 1 year",
+        "2023, 2024 and 2025 batches",
+        "Backend Engineer",
+    ] {
+        assert!(board.clean.contains(kept), "{kept}: {}", board.clean);
+    }
+    for gone in [
+        "Premium",
+        "Similar jobs",
+        "Quillon",
+        "Deutsch",
+        "My network",
+        "Accessibility",
+    ] {
+        assert!(!board.clean.contains(gone), "{gone}: {}", board.clean);
+    }
+    assert!(board.data.is_null(), "{}", board.data);
+    let own = read("own.html");
+    assert_eq!(own.data["datePosted"], "2026-12-14");
+    assert!(own.clean.contains("team of 6 engineers"), "{}", own.clean);
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn each_page_from_a_job_board_to_the_send_is_pictured_and_told() {
+    let mut hand = Hand::open("board", "board.html");
+    let apply = hand.named("Apply");
+    hand.must(&["next", &apply], "[]");
+    // What the company's page folds away is opened as it is got to.
+    assert!(hand.printed.contains("Folded away"), "{}", hand.printed);
+    let apply = hand.named("Apply for this job");
+    hand.must(&["next", &apply], "[]");
+    hand.fill(&[
+        ("Full name", "Sam Example"),
+        ("Email", "sam@example.com"),
+        ("Phone", "+91 90000 00000"),
+        ("Current city", "Pune"),
+    ]);
+    let next = hand.named("Next");
+    hand.must(&["next", &next], ANSWERED);
+    let (notice, years) = (
+        hand.after("Notice period"),
+        hand.after("Years of professional"),
+    );
+    let privacy = hand.named_checkbox();
+    let actions = json!([
+        {"ref": notice, "act": "select", "value": "1 month"},
+        {"ref": years, "act": "fill", "value": "2"},
+        {"ref": privacy, "act": "check"},
+    ]);
+    hand.must(&["do"], &actions.to_string());
+    let told = hand.desk.told();
+    let did: Vec<&str> = told.did.iter().map(|d| d.0.as_str()).collect();
+    for said in [
+        "Pressed Apply",
+        "Filled Full name, Email and 2 more",
+        "Pressed Next",
+        "Chose 1 month for Notice period",
+    ] {
+        assert!(did.contains(&said), "{said}: {did:?}");
+    }
+    let pages: Vec<&str> = told
+        .arrived
+        .iter()
+        .map(|(a, _)| a.rsplit('/').next().unwrap_or_default())
+        .collect();
+    assert_eq!(pages, ["board.html", "own.html", "own1.html", "own2.html"]);
+    for (page, size) in &told.arrived {
+        assert!(*size > 0, "no picture of {page}");
+        println!("picture on arrival: {size} bytes, {page}");
+    }
+    for (words, size) in told.did.iter().filter(|d| d.1 > 0) {
+        println!("picture after: {size} bytes, {words}");
+    }
+    for (_, _, size) in &told.seen {
+        println!("picture of the filled page: {size} bytes");
+    }
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn see_more_presses_nothing_that_could_lead_away_or_send() {
+    let site = Site::new();
+    let folder = Folder::new().unwrap();
+    let _space = Space("test-folds".into());
+    let config = json!({"cmd": "read", "space": space_name("test-folds"), "page": "p1",
+        "link": site.page("folds.html"), "create": true, "settle": 12_000, "window": window()});
+    let out = Ego::find()
+        .unwrap()
+        .round(config, folder.path(), &Halt::default())
+        .unwrap();
+    assert!(
+        out.main.contains("An ordinary fold, opened."),
+        "{}",
+        out.main
+    );
+    for pressed in [
+        "inside a link",
+        "inside a form",
+        "that submits",
+        "after the address moved",
+    ] {
+        assert!(!out.main.contains(pressed), "{pressed}: {}", out.main);
+    }
+    assert!(out.url.ends_with("/folds.html"), "{}", out.url);
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_thank_you_stays_written_down_through_what_the_site_asks_next() {
+    let mut hand = Hand::open("verify", "verify.html");
+    hand.fill(&[("Full name", "Sam Example"), ("Email", "sam@example.com")]);
+    let send = hand.named("SUBMIT APPLICATION (OPENS IN A NEW TAB)");
+    let reply = hand.must(&["submit", &send], ANSWERED);
+    assert!(
+        reply.contains("Recorded: the page says it went through"),
+        "{reply}"
+    );
+    let verify = hand.named("Verify your email");
+    hand.must(&["next", &verify], "[]");
+    let open = hand.named("Open the link from the mail");
+    hand.must(&["next", &open], "[]");
+    let told = hand.desk.told();
+    let did: Vec<&str> = told.did.iter().map(|d| d.0.as_str()).collect();
+    assert!(!did.iter().any(|d| d.contains("NEW TAB")), "{did:?}");
+    let thanked = told
+        .seen
+        .iter()
+        .any(|(_, text, _)| text.contains("Thank you for applying"));
+    assert!(thanked, "the thank-you page was not written down");
+    drop(told);
+    hand.must(&["done", "applied", "Thank you for applying"], "");
+}
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn a_pick_from_the_pages_own_list_and_from_a_select_is_named() {
+    let mut hand = Hand::open("lists", "lists.html");
+    let open = hand.named("Select an option");
+    hand.must(&["do"], &json!([{"ref": open, "act": "click"}]).to_string());
+    let india = hand.named("India");
+    hand.must(
+        &["do"],
+        &json!([{"ref": india, "act": "click"}]).to_string(),
+    );
+    let level = hand.after("Level of language 1");
+    hand.must(
+        &["do"],
+        &json!([{"ref": level, "act": "select", "value": "4"}]).to_string(),
+    );
+    let told = hand.desk.told();
+    let did: Vec<&str> = told.did.iter().map(|d| d.0.as_str()).collect();
+    for said in [
+        "Chose India for Country",
+        "Chose Fluent for Level of language 1",
+    ] {
+        assert!(did.contains(&said), "{said}: {did:?}");
+    }
+    assert!(!did.iter().any(|d| d.starts_with("Clicked")), "{did:?}");
 }

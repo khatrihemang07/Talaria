@@ -86,11 +86,13 @@ A module asks with `ctx.ai().ask(request, done)`. It returns at once and `done` 
 
 Keys are owner-only files, one per connection, on the engine only. No API answer, Activity entry, error or log holds a key, a token or a token file's content. Every request says what the AI may do (`AiAccess`, ADR 0005). `Full` runs a command-line tool with every permission prompt off, in the module's folder. `Answer` gives it no tools and an empty folder of its own, and a tool that cannot be held to that is refused. Use `Answer` for text written by someone else; the one exception is the Auto Apply session, which reads the pages it fills and the mail with a sign-up code (ADR 0007, 0009). A `Full` request may also name `bounds` (`AiBounds`): the only tools there are and the commands and reads refused. Claude alone can be held to them, and then loads none of the user's own instructions, settings, hooks, plugins or MCP servers; any other tool, and an endpoint, is refused. `access` in `crates/talaria-ai/src/tools.rs` is the one place that says how, and `tests/access.rs` there checks it against the installed tools.
 
+A request may name a listener (`AiListener`) for the text of the answer as it arrives: a tool's words only, never its thinking or what it runs. Only Claude streams them; any other calls it never. It is called on a thread of its own, so one that is slow or panics does not harm the run. What it hears is in no record of the engine's.
+
 ### The record of requests
 
 `ai.db` in the data folder, opened and recovered as `activity.db` is. The hub writes it, so no module can forget: a row when a request is made and its end when it is over, also for connection tests. If the row cannot be stored the request does not run, and a request naming a purpose that is not in `Manifest.ai_purposes` is refused. What is still open at launch was interrupted.
 
-It holds no text of a prompt or an answer, no person's name and no address: what a module or a service gives is kept only if it is a number or a short code. A count of tokens that was not reported is empty, not zero, and so is the cost. A runner says what it learned about a run through `AiRunner::run_reporting`; a module says what became of an answer with `Ai::fate`. Removing a module's data keeps its rows without their item and job. `ai_usage` and `ai_requests` read it for Settings, AI.
+It holds no text of a prompt or an answer, also none a listener heard, no person's name and no address: what a module or a service gives is kept only if it is a number or a short code. A count of tokens that was not reported is empty, not zero, and so is the cost. A runner says what it learned about a run through `AiRunner::run_reporting`; a module says what became of an answer with `Ai::fate`. Removing a module's data keeps its rows without their item and job. `ai_usage` and `ai_requests` read it for Settings, AI.
 
 ## Platforms
 
@@ -102,7 +104,7 @@ Every error crossing the API is `{ code, message, details? }`. `message` is writ
 
 ## Interface
 
-`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content only. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
+`ui/src/shell` owns the sidebar, header, landscape, modal frame, lists, command menu and toasts. A module folder supplies its list rows and modal content, and may instead draw a screen, a full page for one item and a bar of its own, as Auto Apply does with its table, job page and live bar. `ui/src/lib/client` is the only code that knows which transport is in use: Tauri, a paired browser, or the dev server.
 
 ## Settings
 

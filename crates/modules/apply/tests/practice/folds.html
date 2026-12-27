@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Backend Engineer at Larkspur Robotics</title>
+<style>body{font:16px system-ui;max-width:640px;margin:24px auto}</style>
+<main>
+<h1>Backend Engineer</h1>
+<p>We build invented robots for invented warehouses, and write their services in Rust.</p>
+<script>
+  const say = (words) => document.querySelector("main").insertAdjacentHTML("beforeend", `<p>${words}</p>`);
+</script>
+<button type="button" onclick="say('An ordinary fold, opened.')">See more</button>
+<a href="#" onclick="say('Pressed inside a link.'); return false"><button type="button">See more</button></a>
+<form action="folds.html"><button type="button" onclick="say('Pressed inside a form.')">Show more</button></form>
+<button form="away" onclick="say('Pressed a button that submits.')">Read more</button>
+<button type="button" onclick="history.pushState({}, '', 'folds-moved.html'); say('The address moved.')">View more</button>
+<button type="button" onclick="say('Pressed after the address moved.')">More</button>
+</main>
+<form id="away" action="folds-moved.html"></form>

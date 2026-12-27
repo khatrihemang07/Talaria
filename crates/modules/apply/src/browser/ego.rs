@@ -47,6 +47,10 @@ pub(super) struct Out {
     pub text: String,
     /// The words of its main part.
     pub main: String,
+    /// The same without menus, lists of other jobs and offers.
+    pub clean: String,
+    /// The page's `JobPosting` data, when it has some.
+    pub data: Value,
     /// What the snapshot leaves out about form fields.
     pub fields: Vec<String>,
     /// It shows a password box.
@@ -55,7 +59,26 @@ pub(super) struct Out {
     pub file: bool,
     /// A picture was written where it was asked for.
     pub pictured: bool,
+    /// A small picture of what shows was written.
+    pub glanced: bool,
+    /// What each action of a `do` did, in their order.
+    pub done: Vec<Done>,
     pub notes: Vec<String>,
+}
+
+/// One action of a `do`, and the field it was done to.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub(super) struct Done {
+    pub ok: bool,
+    /// The field's label, and the heading of the boxes it is one of.
+    pub name: String,
+    pub group: String,
+    /// The type of its box, `one-time` for a code; for a press `opens` when it opens a list
+    /// and `option` when it picks from one.
+    pub kind: String,
+    /// The shown text of what was picked from a list.
+    pub chosen: String,
 }
 
 #[derive(Debug, Clone)]

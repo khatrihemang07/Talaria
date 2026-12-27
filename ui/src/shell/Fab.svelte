@@ -16,7 +16,7 @@
   );
   // Activity is a record to read, not a place to add to.
   const shown = $derived(
-    app.screen !== 'activity' && (home ? app.newItems.length > 0 : !!item),
+    app.screen !== 'activity' && !app.page && (home ? app.newItems.length > 0 : !!item),
   );
   const toast = $derived(!!app.toasts.current && !app.toastSheet);
 

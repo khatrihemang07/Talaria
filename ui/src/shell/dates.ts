@@ -21,6 +21,15 @@ export const shortDate = (iso: string) => parts(DAY, iso);
 /** "Saturday 26 December" */
 export const longDate = (iso: string) => parts(LONG, iso);
 
+const FULL = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+/** "26 December 2026" */
+export const fullDate = (iso: string) => parts(FULL, iso);
+
 export function localNow(now = new Date()) {
   const two = (n: number) => String(n).padStart(2, '0');
   return {

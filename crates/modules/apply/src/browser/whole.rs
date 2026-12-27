@@ -246,7 +246,7 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
         act(
             &engine,
             "add",
-            json!({"links": site.page(&format!("{page}.html")), "review": false, "tailor": false, "resume": null}),
+            json!({"links": site.page(&format!("{page}.html")), "review": false, "tailor": false, "resume": null, "start": true}),
         );
         let rows = query(&engine, "list", Value::Null)["rows"].clone();
         let id = rows
@@ -274,9 +274,8 @@ fn apply_to(pages: &[&str]) -> Option<Vec<Value>> {
                         "== {page}: {state} {} after {}s\n{}",
                         job["row"]["stop"],
                         started.elapsed().as_secs(),
-                        json!({"confirmation": job["confirmation"], "answers": job["answers"],
-                            "consents": job["consents"], "open": job["open"], "steps": job["steps"],
-                            "pages": job["pages"].as_array().map(Vec::len)})
+                        json!({"confirmation": job["confirmation"], "open": job["open"],
+                            "attempts": job["attempts"]})
                     );
                     break job;
                 }
@@ -346,5 +345,46 @@ fn the_whole_module_takes_the_pages_word_and_works_fiddly_controls() {
 fn the_whole_module_signs_in_with_google_and_by_a_mailed_code() {
     if let Some(jobs) = apply_to(&["popup", "mailcode"]) {
         assert_eq!(states(&jobs), ["applied", "applied"]);
+    }
+}
+
+/// What the job's record says, in order, with the longest time nothing was said.
+fn timeline(job: &Value) {
+    for attempt in job["attempts"].as_array().unwrap().iter().rev() {
+        let mut all: Vec<&Value> = attempt["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|page| page["doing"].as_array().unwrap())
+            .collect();
+        all.sort_by_key(|d| d["seconds"].as_u64());
+        let (mut last, mut gap) = (0, (0, 0));
+        for one in &all {
+            let at = one["seconds"].as_u64().unwrap();
+            println!(
+                "{at:>4}s {:<9} {}",
+                one["kind"].as_str().unwrap(),
+                one["text"].as_str().unwrap()
+            );
+            gap = gap.max((at - last, last));
+            last = at;
+        }
+        let total = attempt["seconds"].as_u64().unwrap();
+        gap = gap.max((total.saturating_sub(last), last));
+        println!("attempt {total}s, longest gap {}s from {}s", gap.0, gap.1);
+    }
+}
+
+#[test]
+#[ignore = "drives ego-browser and the installed claude"]
+fn the_whole_module_follows_a_job_board_to_the_companys_form() {
+    if let Some(jobs) = apply_to(&["board"]) {
+        let job = &jobs[0];
+        timeline(job);
+        println!(
+            "posting: {}\nfacts: {}\nfit: {}\ncompany: {}\nroute: {}",
+            job["posting"], job["facts"], job["fit"], job["row"]["company"], job["route"]
+        );
+        assert_eq!(states(&jobs), ["applied"]);
     }
 }

@@ -16,7 +16,7 @@ import { ApiError, type Client } from '../lib/client/client';
 import { DEFAULT_SETTINGS } from '../lib/client/defaults';
 import type { DeviceInfo } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
-import type { Drafts, UiModule } from '../lib/modules/types';
+import type { Drafts, PanelSpec, UiModule } from '../lib/modules/types';
 import { ActivityController } from './activity.svelte';
 import { AiController } from './ai.svelte';
 import { localNow } from './dates';
@@ -39,6 +39,7 @@ export type Layer = {
   stepBack?: () => boolean;
 } & (
   | { kind: 'item' }
+  | { kind: 'panel'; module: string; spec: PanelSpec; anchor: DOMRect | null }
   | { kind: 'settings' }
   | { kind: 'find'; seed: string; target: ItemRef | null }
   | { kind: 'menu'; label: string; rows: MenuRow[]; anchor: DOMRect | null }
@@ -121,6 +122,10 @@ export class App {
   pages = $state<Record<string, number>>({});
 
   screen = $state('home');
+  /** The item whose full page is up, over its module's screen. */
+  page = $state.raw<ItemRef | null>(null);
+  /** Each module's own view of its screen. */
+  views = $state.raw<Record<string, Record<string, unknown>>>({});
   /** The system's text zoom times the chosen text size. */
   zoom = $state(1);
   /** The window's width; `mode` follows from it. */
@@ -149,6 +154,10 @@ export class App {
   #drafts = new SvelteMap<string, string>();
   #scroll: Record<string, number> = {};
   #ids = 0;
+  /** Where the list was when a page went over it. */
+  #under: { top: number; back: HTMLElement | null; key: string } | null = null;
+  /** The newest read of each module's view from the saved copy. */
+  #viewTurns: Record<string, number> = {};
   /** A layer that has just closed, whose focus has not yet gone back. */
   #closing: Layer | null = null;
   #refreshing = 0;
@@ -253,6 +262,8 @@ export class App {
     this.closeAll();
     this.ai.reset();
     this.screen = 'home';
+    this.page = null;
+    this.views = {};
     this.engine = null;
     this.home = null;
     this.data = {};
@@ -306,6 +317,7 @@ export class App {
     const gone = this.noEngine || this.outdated;
     const known = this.screen === 'home' || (this.screen === 'activity' && !gone);
     if (!known && !this.places.includes(this.screen)) this.screen = 'home';
+    if (this.page && this.page.module !== this.screen) this.page = null;
   }
 
   /** On a cold start with the Mac away: what was last seen, which changes nothing about that. */
@@ -408,7 +420,8 @@ export class App {
   }
 
   #viewOf(id: string) {
-    return { filter: this.filters[id] ?? '', pages: this.pages[id] ?? 1 };
+    const view = { filter: this.filters[id] ?? '', pages: this.pages[id] ?? 1 };
+    return this.views[id] ? { ...view, state: this.views[id] } : view;
   }
 
   /** One item, from the engine, or from the saved copy when it does not answer. */
@@ -430,6 +443,34 @@ export class App {
   }
 
   /** A change nobody is told about, such as marking what has been seen. */
+  /** One query of a module's, from the saved copy when the engine does not answer. */
+  async readQuery(module: string, name: string, input: unknown = null): Promise<unknown> {
+    const params = { module, name, input };
+    if (!this.locked(module)) {
+      try {
+        return await this.client.call('module_query', params);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'unreachable') throw error;
+        this.noteFailure(error);
+        if (!this.isCompanion) throw error;
+      }
+    }
+    return this.#savedReader()('module_query', params);
+  }
+
+  /** A change asked for from a module's own screen, said when done. */
+  async change(module: string, name: string, input: unknown): Promise<boolean> {
+    if (this.locked(module)) {
+      this.toasts.show(this.updateLine(this.nameOf(module)));
+      return false;
+    }
+    return this.attempt(async () => {
+      const { message, undo } = await this.client.call('module_act', { module, name, input });
+      await this.refresh();
+      if (message) this.toasts.show(message, undo ? () => void this.undoToken(undo) : undefined);
+    });
+  }
+
   async quietly(module: string, name: string, input: unknown): Promise<void> {
     await this.client.call('module_act', { module, name, input });
   }
@@ -440,20 +481,30 @@ export class App {
     this.pages[id] = 1;
     void this.#reload(id);
   }
-  showMore(id: string) {
-    this.pages[id] = (this.pages[id] ?? 1) + 1;
+  /** A module's own screen changed what it shows, so it is read again from its first page. */
+  setView(id: string, patch: Record<string, unknown>, keepPages = false) {
+    this.views = { ...this.views, [id]: { ...this.views[id], ...patch } };
+    if (!keepPages) this.pages[id] = 1;
     void this.#reload(id);
+  }
+  showMore(id: string): Promise<void> {
+    this.pages[id] = (this.pages[id] ?? 1) + 1;
+    return this.#reload(id);
   }
   async #reload(id: string) {
     const ui = this.ui(id);
     if (!ui?.queried) return;
     if (!this.offline) return void (await this.refresh());
     const read = this.#savedReader();
+    const turn = (this.#viewTurns[id] ?? 0) + 1;
+    this.#viewTurns[id] = turn;
     try {
       const data = await ui.load(
         (name, input = null) => read('module_query', { module: id, name, input }),
         this.#viewOf(id),
       );
+      // Asked again since.
+      if (this.#viewTurns[id] !== turn) return;
       this.data = { ...this.data, [id]: data };
     } catch {
       // Not in the saved copy, which the list says.
@@ -512,7 +563,11 @@ export class App {
 
   get canGoBack(): boolean {
     return (
-      this.layers.length > 0 || this.editingFigures || this.connecting || this.screen !== 'home'
+      this.layers.length > 0 ||
+      this.editingFigures ||
+      this.connecting ||
+      !!this.page ||
+      this.screen !== 'home'
     );
   }
 
@@ -530,6 +585,7 @@ export class App {
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
+    else if (this.page) void this.leavePage();
     else if (this.screen !== 'home') void this.go('home');
     else return false;
     return true;
@@ -759,10 +815,15 @@ export class App {
   async go(place: string) {
     this.closeAll();
     const scroller = document.getElementById('scroll');
-    if (place === this.screen) {
+    const wasPage = !!this.page;
+    this.page = null;
+    if (place === this.screen && wasPage) {
+      if (scroller) this.#scroll[place] = this.#under?.top ?? 0;
+    } else if (place === this.screen) {
       if (scroller) scroller.scrollTop = 0;
     } else {
-      if (scroller) this.#scroll[this.screen] = scroller.scrollTop;
+      if (scroller)
+        this.#scroll[this.screen] = wasPage ? (this.#under?.top ?? 0) : scroller.scrollTop;
       this.screen = place;
       this.editingFigures = false;
     }
@@ -770,6 +831,48 @@ export class App {
     await tick();
     if (scroller) scroller.scrollTop = this.#scroll[place] ?? 0;
     document.querySelector<HTMLElement>('[data-places] [aria-current="page"]')?.focus();
+  }
+
+  /** An item's full page, over its module's screen. */
+  async openPage(ref: ItemRef) {
+    if (!this.ui(ref.module)?.page || !this.isOn(ref.module)) return;
+    const scroller = document.getElementById('scroll');
+    const key = `${ref.module}:${ref.id}`;
+    // Where focus goes back to: what opened the dialog the page was asked from.
+    const item = this.find('item')?.back ?? (document.activeElement as HTMLElement | null);
+    this.closeAll();
+    if (!this.page)
+      this.#under = {
+        top: this.screen === ref.module ? (scroller?.scrollTop ?? 0) : 0,
+        back: item,
+        key,
+      };
+    this.screen = ref.module;
+    this.page = ref;
+    void this.refresh();
+    await tick();
+    if (scroller) scroller.scrollTop = 0;
+    document.querySelector<HTMLElement>('[data-f="back"]')?.focus({ preventScroll: true });
+  }
+
+  /** Back to the list, where it was left. */
+  async leavePage() {
+    if (!this.page) return;
+    this.closeAll();
+    const under = this.#under;
+    this.#under = null;
+    this.page = null;
+    await tick();
+    const scroller = document.getElementById('scroll');
+    if (scroller) scroller.scrollTop = under?.top ?? 0;
+    const row = [...document.querySelectorAll<HTMLElement>('#col .item')].find(
+      (e) => e.dataset.key === under?.key,
+    );
+    const to =
+      row?.querySelector<HTMLElement>('.hit') ??
+      (under?.back?.isConnected ? under.back : null) ??
+      document.querySelector<HTMLElement>('[data-places] [aria-current="page"]');
+    to?.focus({ preventScroll: true });
   }
 
   /** Activity is a place off the sidebar and tabs, reached from Home and the command menu. */
@@ -793,9 +896,12 @@ export class App {
   /* ---------- layers ---------- */
 
   /** A toast goes inside an open item, settings or a phone's menu sheet, so it covers none of it. */
-  get toastSheet(): 'item' | 'settings' | 'menu' | null {
-    const kind = this.top?.kind;
+  get toastSheet(): 'item' | 'settings' | 'menu' | 'panel' | null {
+    const top = this.top;
+    const kind = top?.kind;
     if (kind === 'menu') return this.mode === 'phone' ? kind : null;
+    if (top?.kind === 'panel')
+      return top.spec.kind === 'menu' && this.mode !== 'phone' ? null : top.kind;
     return kind === 'item' || kind === 'settings' ? kind : null;
   }
 

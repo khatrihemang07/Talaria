@@ -1,0 +1,143 @@
+<!-- Watching the running job: a large picture, the agent's own sentence, then what it does. -->
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import Icon from '../../lib/design/Icon.svelte';
+  import type { PanelHost } from '../../lib/modules/types';
+  import { queries } from './adapter';
+  import Doing from './Doing.svelte';
+  import { stopJob } from './live';
+  import type { ApplyLive } from './types';
+  import { clock, jobName, markOf, underTitle } from './words';
+
+  let { host }: { host: PanelHost } = $props();
+
+  /** A separate, small question, so that each action does not read the whole list again. */
+  const EVERY = 1000;
+  let live = $state.raw<ApplyLive | null>(null);
+  let failed = $state(false);
+  let picture = $state<string | null>(null);
+  /** The number of the picture held; asked again only when it changes. */
+  let shown = 0;
+  /** The jobs seen running while open, so that how each ended is said. */
+  let watched = $state<string[]>([]);
+  let asking = false;
+
+  const query = (name: string, input: unknown) => host.query(name, input);
+  async function ask() {
+    if (asking) return;
+    asking = true;
+    try {
+      const got = await queries.live(query);
+      failed = false;
+      const id = got.job?.id;
+      if (id && id !== live?.job?.id) {
+        following = true;
+        picture = null;
+        shown = 0;
+      }
+      if (id && !watched.includes(id)) watched = [...watched, id];
+      live = got;
+      if (got.picture && got.picture !== shown) {
+        const next = await queries.livePicture(query);
+        // The job may have changed while it was read.
+        if (live?.job?.id === id) {
+          picture = next.data;
+          shown = next.picture;
+        }
+      }
+    } catch {
+      failed = true;
+    }
+    asking = false;
+  }
+  onMount(() => {
+    untrack(() => void ask());
+    const timer = setInterval(() => void ask(), EVERY);
+    return () => clearInterval(timer);
+  });
+
+  const job = $derived(live?.job ?? null);
+  const ended = $derived(
+    live?.ended && live.ended.id !== job?.id && watched.includes(live.ended.id) ? live.ended : null,
+  );
+  function openEnded(id: string) {
+    host.close();
+    host.open(id);
+  }
+  function resume() {
+    void host.act('resume', null).then(ask);
+  }
+
+  let steps = $state<HTMLElement>();
+  /** Until the user scrolls up to read something older. */
+  let following = true;
+  function scrolled() {
+    if (steps) following = steps.scrollHeight - steps.scrollTop - steps.clientHeight < 8;
+  }
+  $effect(() => {
+    void live?.doing.length;
+    if (steps && following) steps.scrollTop = steps.scrollHeight;
+  });
+</script>
+
+<header class="mh">
+  <b>Live view</b><span class="pos"></span>
+  <button type="button" class="ibtn" aria-label="Close" data-first onclick={() => host.close()}><Icon name="close" /></button>
+</header>
+<div class="mbody">
+  <div class="mc">
+    {#if ended}
+      <div class="ended" role="status">
+        <div class="grow"><b>{jobName(ended)}: {markOf(ended).label.toLowerCase()}.</b><p>{ended.line}</p></div>
+        <button type="button" class="btn" onclick={() => openEnded(ended.id)}>Open the job</button>
+      </div>
+    {/if}
+    {#if host.off}
+      <p class="sub" role="status">Your Mac is not answering, so nothing can be watched.</p>
+    {:else if failed && !live}
+      <p class="sub" role="status">That could not be read.</p>
+    {:else if !live}
+      <p class="sub" role="status">Reading</p>
+    {:else if !job}
+      <div class="idle">
+        {#if live.paused}
+          <h2>The queue is paused</h2>
+          <p>{live.queued ? `${live.queued === 1 ? '1 job is' : `${live.queued} jobs are`} waiting. Nothing starts until you resume.` : 'Nothing is waiting.'}</p>
+          <button type="button" class="btn primary" disabled={host.off} onclick={resume}>Resume queue</button>
+        {:else}
+          <h2>{live.queued ? 'The next job starts in a moment' : 'Nothing is running'}</h2>
+          {#if !live.queued}<p>Start a job to watch it here.</p>{/if}
+        {/if}
+      </div>
+    {:else}
+      <div class="watching">
+        <div class="wleft">
+          <div class="whose">
+            <h2>{job.title || job.site}</h2>
+            <p class="sub">{[underTitle(job), live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
+          </div>
+          <div class="screen">
+            {#if picture}
+              <img src="data:image/webp;base64,{picture}" alt="The page now{live.page ? `: ${live.page.title || live.page.site}` : ''}" />
+            {:else}
+              <p class="sub" role="status">Opening the page</p>
+            {/if}
+          </div>
+          <div class="meters">
+            <span><small>Time</small><b class="num">{clock(live.seconds)}</b></span>
+            <span><small>Page</small><b>{live.page ? live.page.number : 'Posting'}</b></span>
+            <span class="grow"></span>
+            <button type="button" class="btn" disabled={host.off} onclick={() => stopJob(host, job.id, live!.clicked)}>{live.clicked ? 'Stop, it may be sent' : 'Stop'}</button>
+          </div>
+          <p class="sub">{live.clicked ? 'The last button has been pressed. Stopping now does not take it back.' : 'Stop ends this attempt and keeps the job.'}{live.paused ? ' The queue pauses after this job.' : ''}</p>
+        </div>
+        <div class="wright">
+          {#if live.words}<p class="agentsaid" role="status">{live.words}</p>{/if}
+          <div class="livesteps" bind:this={steps} onscroll={scrolled}>
+            {#if live.doing.length}<Doing doing={live.doing} live />{:else}<p class="sub">What it does appears here.</p>{/if}
+          </div>
+        </div>
+      </div>
+    {/if}
+  </div>
+</div>

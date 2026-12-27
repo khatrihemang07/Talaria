@@ -318,39 +318,77 @@ pub(crate) fn confirmations(text: &str) -> impl Iterator<Item = &str> {
         .filter(|sentence| confirms(sentence))
 }
 
+const ALREADY: [&str; 4] = [
+    "you have already applied",
+    "you've already applied",
+    "you already applied",
+    "we have already received your application",
+];
+
+/// The sentences that say the user has applied, without a condition or a denial before it.
+pub(crate) fn applied_already(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['\n', '.', '!', '?'])
+        .map(str::trim)
+        .filter(|sentence| {
+            let line = sentence.to_lowercase();
+            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            ALREADY.iter().any(|phrase| {
+                line.find(phrase).is_some_and(|at| {
+                    !line[..at]
+                        .split(' ')
+                        .any(|w| NOT_YET.contains(&w) || w == "cannot" || w.ends_with("n't"))
+                })
+            })
+        })
+}
+
 /// Whether the text says the application went through.
 pub(crate) fn confirmed(text: &str) -> bool {
     confirmations(text).next().is_some()
 }
 
+const CLOSED: [&str; 10] = [
+    "no longer accepting",
+    "no longer available",
+    "no longer open",
+    "not accepting applications",
+    "has been filled",
+    "applications are closed",
+    "is now closed",
+    "job is closed",
+    "position is closed",
+    "has expired",
+];
+
+const APPLIED_BEFORE: [&str; 3] = [
+    "already applied",
+    "already submitted",
+    "already received your application",
+];
+
 /// Whether a page says, in words of its own, why nothing more can be sent there.
 pub(crate) fn says_closed(page: &str) -> bool {
-    holds(
-        page,
-        &[
-            "no longer accepting",
-            "no longer available",
-            "no longer open",
-            "not accepting applications",
-            "has been filled",
-            "applications are closed",
-            "is now closed",
-            "job is closed",
-            "position is closed",
-            "has expired",
-        ],
-    )
+    holds(page, &CLOSED)
 }
 
 pub(crate) fn says_applied_before(page: &str) -> bool {
-    holds(
-        page,
-        &[
-            "already applied",
-            "already submitted",
-            "already received your application",
-        ],
-    )
+    holds(page, &APPLIED_BEFORE)
+}
+
+/// The sentence that says it is closed, as written.
+pub(crate) fn closed_sentence(page: &str) -> Option<&str> {
+    sentence(page, &CLOSED)
+}
+
+/// The sentence that says it was applied to before, as written.
+pub(crate) fn applied_before_sentence(page: &str) -> Option<&str> {
+    sentence(page, &APPLIED_BEFORE)
+}
+
+fn sentence<'a>(page: &'a str, phrases: &[&str]) -> Option<&'a str> {
+    page.split(['\n', '.', '!', '?'])
+        .map(str::trim)
+        .find(|s| holds(s, phrases))
 }
 
 fn holds(page: &str, phrases: &[&str]) -> bool {

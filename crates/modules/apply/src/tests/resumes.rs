@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered};
 
-use super::{World, ask, fill, name, page, until};
+use super::{World, answers, ask, did, fill, name, page, until};
 use crate::reach::{Brief, Claim, Desk, Halt};
 use crate::types::{ApplyBasis, ApplyStop};
 
@@ -158,7 +158,7 @@ impl World {
     }
 
     fn add_with(&self, link: &str, review: bool, tailor: bool, resume: Option<&str>) -> String {
-        let input = json!({"links": link, "review": review, "tailor": tailor, "resume": resume});
+        let input = json!({"links": link, "review": review, "tailor": tailor, "resume": resume, "start": true});
         self.act("add", input);
         self.query("list", json!({}))["rows"]
             .as_array()
@@ -249,7 +249,7 @@ fn a_resume_is_made_for_the_job_kept_and_sent() {
     assert_eq!(job["resume"], "Tailored for this job");
     assert_eq!(job["resumeWhy"], Value::Null);
     assert_eq!(job["resumeFile"], true);
-    assert!(job["steps"].to_string().contains("Making the resume"));
+    assert!(did(&job).contains("Making the resume"));
 }
 
 #[test]
@@ -544,9 +544,8 @@ fn a_stretched_skill_is_never_claimed_without_the_profile() {
     let id = world.tailor();
     world.run();
     let job = world.over(&id);
-    let kept: Vec<&str> = job["answers"]
-        .as_array()
-        .unwrap()
+    let given = answers(&job);
+    let kept: Vec<&str> = given
         .iter()
         .map(|a| a["question"].as_str().unwrap())
         .collect();

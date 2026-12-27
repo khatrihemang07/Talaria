@@ -51,6 +51,11 @@ export class ItemReads {
     });
   }
 
+  /** Read an item again, and say when the answer is in place. */
+  again(key: string): Promise<void> {
+    return untrack(() => (this.#held.has(key) ? this.#read(key) : Promise.resolve()));
+  }
+
   clear() {
     clearTimeout(this.#timer);
     this.#again = 0;

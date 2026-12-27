@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use talaria_core::AppError;
 
-use crate::types::{ApplyBasis, ApplyStop};
+use crate::reading::Reading;
+use crate::types::{ApplyBasis, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// Asks work to stop. Clones share one flag.
 #[derive(Debug, Clone, Default)]
@@ -67,11 +68,32 @@ pub(crate) struct Posting {
     /// The graduation years it takes, with the sentence that says so.
     pub graduation: Option<(Vec<u32>, String)>,
     pub closed: bool,
+    /// The sentence that says it is closed.
+    pub closed_quote: Option<String>,
     /// The company's own number for it.
     pub number: Option<String>,
     pub description: String,
+    /// The whole page, when it held more than the description: what a sentence is quoted from.
+    pub page: String,
     /// The address the link led to.
     pub address: String,
+    /// The posting in its sections.
+    pub reading: Option<Reading>,
+    /// Whether it describes the job asked about; only for a company's own page.
+    pub same_job: bool,
+    /// What AI cost to read it, in dollars, where that was said.
+    pub usd: Option<f64>,
+}
+
+impl Posting {
+    /// What its sentences are quoted from.
+    pub fn text(&self) -> &str {
+        if self.page.is_empty() {
+            &self.description
+        } else {
+            &self.page
+        }
+    }
 }
 
 /// A page as it was read.
@@ -103,6 +125,29 @@ pub(crate) struct Proposed {
     pub reason: Option<String>,
     /// A box that was ticked because the page requires it.
     pub consent: bool,
+}
+
+/// One thing a session did, or one sentence of the agent's, as it happens.
+#[derive(Debug, Clone)]
+pub(crate) struct Doing {
+    pub kind: ApplyDoingKind,
+    /// Field labels, never values, such as "Filled First name, Email and 4 more".
+    pub text: String,
+    /// What was put in. Never a password or a code.
+    pub given: Vec<ApplyGave>,
+    /// The page as WebP afterwards; none when it was not looked at or shows a secret.
+    pub picture: Option<Vec<u8>>,
+}
+
+/// A page the session has just got to, before anything is done on it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Arrival {
+    pub address: String,
+    pub title: String,
+    /// What shows of it, as WebP; none when it was not looked at or shows a secret.
+    pub picture: Vec<u8>,
+    /// A click led here, so it is another page even under the same address and title.
+    pub moved: bool,
 }
 
 /// Whether a click may happen. A refusal says what to do instead.
@@ -142,6 +187,27 @@ pub(crate) struct Login {
 
 /// The rules and the record of one attempt.
 pub(crate) trait Desk: Send + Sync {
+    /// Keeps the picture of a page as it was got to. Refused when the job turns out to be one
+    /// that is not to be filled: the session then ends with what the refusal says.
+    fn arrived(&self, page: Arrival) -> Result<Gate, AppError> {
+        let _ = page;
+        Ok(Gate::Go)
+    }
+    /// Whether the employer's own version of the posting is to be read from the page at this
+    /// address; yes once for a job.
+    fn wants_version(&self, address: &str) -> bool {
+        let _ = address;
+        false
+    }
+    /// Keeps what the employer's page says. It may come after the attempt has ended.
+    fn version(&self, posting: Posting) {
+        let _ = posting;
+    }
+    /// The reading of the employer's version was let go, as when the user stops the job: it may
+    /// be asked for again.
+    fn no_version(&self) {}
+    /// It was read and could not be understood, or AI failed: it is not asked for again.
+    fn version_failed(&self) {}
     /// Writes down a page before anything is done on it, and returns its number.
     fn seen(&self, page: Seen) -> Result<u32, AppError>;
     /// Writes down answers. Returns what is wrong with each one refused, or left for the user.
@@ -154,12 +220,26 @@ pub(crate) trait Desk: Send + Sync {
     fn not_sent(&self, words: &str) -> Result<Gate, AppError>;
     /// The last click this session was allowed was not made: the button was disabled or gone.
     fn unmade(&self) -> Result<(), AppError>;
+    /// The sentence that shows the application went through, once a page since the last click
+    /// has one.
+    fn confirmed(&self) -> Option<String> {
+        None
+    }
     /// Ends the attempt, if the claim holds.
     fn end(&self, claim: Claim) -> Result<Ruling, AppError>;
     /// The agent looked at a picture of the page.
     fn looked(&self);
     /// Something worth reading later. Never a password, a code or page text.
     fn step(&self, text: &str, trouble: bool);
+    /// What the session does or says, for whoever watches and for the record, with every saved
+    /// password left out. One without words only brings a picture.
+    fn doing(&self, what: Doing) {
+        let _ = what;
+    }
+    /// What AI cost for this attempt, in dollars. It may come after the attempt has ended.
+    fn spent(&self, usd: f64) {
+        let _ = usd;
+    }
     /// The saved sign-in for the page's address, if there is one.
     fn login(&self, address: &str) -> Option<Login>;
     /// Why Mail could not be asked for a code, as the line of a job that stops for one; `None`
@@ -178,8 +258,14 @@ pub(crate) trait Desk: Send + Sync {
 pub(crate) trait Reach: Send + Sync {
     /// What is missing before anything can run: the browser, AI.
     fn missing(&self) -> Vec<crate::types::ApplyMissing>;
-    /// Opens the posting and reads it.
-    fn read(&self, brief: &Brief, halt: &Halt) -> Result<Posting, AppError>;
+    /// Opens the posting and reads it, telling the desk what it does.
+    fn read(&self, brief: &Brief, desk: &dyn Desk, halt: &Halt) -> Result<Posting, AppError>;
+    /// Reads a job's stored text into sections, without opening a page. None when that cannot be
+    /// done here.
+    fn clean(&self, brief: &Brief, halt: &Halt) -> Result<Option<Posting>, AppError> {
+        let _ = (brief, halt);
+        Ok(None)
+    }
     /// Makes one attempt and returns when its session is over. How it went is on the desk.
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError>;
     /// Shows the job's page to the user.

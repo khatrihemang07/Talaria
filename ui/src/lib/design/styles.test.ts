@@ -2,7 +2,7 @@
 /// <reference types="node" />
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import jobBody from '../../modules/apply/JobBody.svelte?raw';
+import standing from '../../modules/apply/Standing.svelte?raw';
 import { TEXT_SIZES } from '../../shell/fit';
 
 // Vitest hands an imported style sheet over empty, so these are read from disk.
@@ -18,7 +18,7 @@ const layer = (css: string, selector: string) =>
 
 describe('the style sheets', () => {
   it('give the block that says where a job stands no class that Mail lays out', () => {
-    const name = jobBody.match(/<section class="([\w-]+)" aria-label="Where it stands"/)?.[1];
+    const name = standing.match(/<section class="([\w-]+)" aria-label="Where it stands"/)?.[1];
     expect(name).toBeDefined();
     expect(mail).not.toMatch(new RegExp(`\\.${name}(?![\\w-])`));
   });
@@ -68,6 +68,50 @@ describe('the style sheets', () => {
   it('lay four choices out two by two where one row cannot hold them', () => {
     expect(responsive).toMatch(
       /@container \(max-width: \d+em\) \{[^@]*\.seg\.pairs \{[^}]*grid-template-columns: repeat\(2,/,
+    );
+  });
+});
+
+// What a phone does with these cannot be laid out here.
+describe('the style sheets on a phone', () => {
+  const platform = sheet('platform');
+  const apply = sheet('apply');
+
+  it('let a module menu take the whole width of its sheet', () => {
+    expect(responsive).toMatch(/body\.is-phone \.menu\.pop \{\s*width: auto;\s*max-width: none;/);
+  });
+
+  it('keep a whole sheet, footer or none, above the navigation buttons', () => {
+    expect(platform).toMatch(/body\.is-phone \.modal \{[^}]*padding-bottom: var\(--safe-bottom\)/);
+  });
+
+  it('give the bars’ room to what is typed while the keyboard is up', () => {
+    expect(platform).toMatch(
+      /\[data-keyboard\][^{]*#tabs, \.fabslot, \.modulebars[^{]*\{\s*display: none/,
+    );
+    expect(platform).toMatch(
+      /\[data-keyboard\][^{]*:has\(\.compose:focus-within[^{]*\)\s+\.mf \{\s*display: none/,
+    );
+  });
+
+  it('break a title between words, however large', () => {
+    expect(apply).toMatch(/\.head\.tooled h1 \{[^}]*min-width: min-content/);
+    expect(responsive).toMatch(/\.head h1 \{[^}]*overflow-wrap: break-word/);
+  });
+
+  it('scroll the week sideways once seven days do not fit', () => {
+    expect(apply).toMatch(/\nbody\.is-phone \.days \{[^}]*overflow-x: auto/);
+  });
+
+  it('draw no ring round a card after a finger', () => {
+    expect(sheet('base')).toMatch(
+      /\[data-touched\] :is\(\.tr, \.mrow\):has\(\.jmain:focus-visible\)/,
+    );
+  });
+
+  it('keep every sheet between the buttons at a phone’s side', () => {
+    expect(apply).toMatch(
+      /\.dialog\.modal\.wide \{\s*width: min\([^;]*var\(--safe-left\) - var\(--safe-right\)/,
     );
   });
 });

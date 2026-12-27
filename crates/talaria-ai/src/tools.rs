@@ -5,11 +5,13 @@ use std::fs::Permissions;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use talaria_core::{
-    AiAccess, AiAnswer, AiBounds, AiFound, AiReport, AiRequest, AiStop, AiTool, AppError,
+    AiAccess, AiAnswer, AiBounds, AiFound, AiListener, AiReport, AiRequest, AiStop, AiTool,
+    AppError,
 };
 
 use crate::Config;
@@ -373,6 +375,36 @@ fn invocation(call: &Call<'_>, folder: &Path) -> std::io::Result<Invocation> {
 /// Why there is no answer, and the exit code if the tool got as far as leaving.
 type Unanswered = (Failure, Option<i32>);
 
+/// Hands a run's words to its listener on a thread of their own, so that reading what the tool
+/// prints never waits for whoever listens.
+struct Ear {
+    words: mpsc::Sender<String>,
+    heard: mpsc::Receiver<()>,
+}
+
+/// How long the listener is waited for once the tool has left.
+const HEARD: Duration = Duration::from_millis(500);
+
+impl Ear {
+    fn open(listener: AiListener) -> Self {
+        let (words, said) = mpsc::channel::<String>();
+        let (done, heard) = mpsc::channel();
+        thread::spawn(move || {
+            for words in said {
+                listener.hear(&words);
+            }
+            let _ = done.send(());
+        });
+        Self { words, heard }
+    }
+
+    /// Lets the last words be heard before the answer, unless the listener is slow.
+    fn close(self) {
+        drop(self.words);
+        let _ = self.heard.recv_timeout(HEARD);
+    }
+}
+
 pub(crate) fn run(
     config: &Config,
     path: &[PathBuf],
@@ -448,18 +480,19 @@ fn asked(
         folder: Some(folder),
         input,
     };
-    let finished = process::run(
-        spec,
-        Transcript::of(tool),
-        deadline,
-        call.stop,
-        config.kill_grace,
-    )
-    .map_err(not_started)?;
+    let mut transcript = Transcript::of(tool);
+    let ear = request.listener.clone().map(Ear::open);
+    transcript.words = ear.as_ref().map(|ear| ear.words.clone());
+    let finished = process::run(spec, transcript, deadline, call.stop, config.kill_grace)
+        .map_err(not_started)?;
     drop(files);
 
     // Also of a run that was cut short.
-    let said = finished.out;
+    let mut said = finished.out;
+    said.words = None;
+    if let Some(ear) = ear {
+        ear.close();
+    }
     report.version.clone_from(&said.version);
     report.model.clone_from(&said.model);
     report.first_output = said.first_output;
