@@ -1,9 +1,223 @@
 //! Transactions. What it does and why is in `docs/modules/money.md`.
-#![allow(dead_code)] // Until the engine reads and answers with these types.
 
+use std::sync::Arc;
+
+use serde_json::Value;
+use talaria_core::api::read;
+use talaria_core::{
+    AppError, Change, ErrorCode, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef,
+};
+
+mod actions;
+mod book;
 mod contracts;
+mod count;
+// The stand-in reads little of what the seam carries.
+#[allow(dead_code, clippy::doc_markdown)]
 mod derive;
+mod intake;
+#[cfg(feature = "invented")]
+mod invented;
+mod model;
+mod monthly;
+mod passwords;
+mod reader;
+mod run;
+mod same;
+mod setup;
+mod standin;
+mod statements;
+mod store;
+mod text;
+#[allow(clippy::doc_markdown)] // Its comments go into the TypeScript as they are.
 mod types;
+mod undo;
+mod views;
 
 pub use contracts::MONEY as CONTRACT;
+pub use reader::process::{ProcessReader, find_uv};
+pub use reader::{Ask, Reader};
+pub use setup::{Clock, Setup};
 pub use types::{ACTS, QUERIES, types};
+
+use run::Run;
+use types::{MoneyIdInput, MoneyReaderState};
+use views::{list, more, overview};
+
+/// The capability the host reports where `uv` is.
+pub const UV: &str = "uv";
+
+/// The Transactions module.
+pub struct Money {
+    setup: Setup,
+    run: Option<Arc<Run>>,
+    /// The invented statements start over with the app.
+    #[cfg(feature = "invented")]
+    started: bool,
+}
+
+impl Money {
+    /// Transactions as the host sets it up.
+    pub fn new(setup: Setup) -> Self {
+        Self {
+            setup,
+            run: None,
+            #[cfg(feature = "invented")]
+            started: false,
+        }
+    }
+
+    fn running(&self) -> Result<&Arc<Run>, AppError> {
+        self.run
+            .as_ref()
+            .ok_or_else(|| AppError::validation("Transactions is turned off."))
+    }
+}
+
+/// A module that is dropped writes nothing more, as after a crash.
+impl Drop for Money {
+    fn drop(&mut self) {
+        if let Some(run) = self.run.take() {
+            run.stop();
+        }
+    }
+}
+
+fn output(value: impl serde::Serialize) -> Result<Value, AppError> {
+    serde_json::to_value(value).map_err(|e| AppError {
+        details: Some(e.to_string()),
+        ..AppError::new(ErrorCode::Internal, "The reply could not be written.")
+    })
+}
+
+/// An action that is not worth an entry: its result is recorded when there is one.
+fn quiet(message: &str, title: &str) -> Change {
+    Change {
+        message: message.into(),
+        undo: None,
+        title: title.into(),
+        detail: String::new(),
+        item: None,
+    }
+}
+
+fn set_up_again(run: &Run) -> Result<Change, AppError> {
+    run.with(|inner| {
+        if inner.reader.state != MoneyReaderState::Failed {
+            return Err(AppError::validation("The reader does not need setting up."));
+        }
+        inner.reader.state = MoneyReaderState::SettingUp;
+        inner.reader.reason = None;
+        Ok(())
+    })?;
+    run.wake();
+    Ok(quiet("Setting it up.", "Reader set up again"))
+}
+
+impl Module for Money {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: "money",
+            name: "Transactions",
+            description: "Shows where your money goes, from statement files",
+            prerequisites: if self.setup.needs_uv {
+                vec![PrerequisiteDef {
+                    id: UV,
+                    label: "The uv tool, which sets up the statement reader",
+                }]
+            } else {
+                Vec::new()
+            },
+            settings: Vec::new(),
+            contract: CONTRACT,
+            undo_survives_restart: true,
+            ai_purposes: Vec::new(),
+            quiet_acts: &["add_file"],
+            offers: &[],
+            takes: &[],
+        }
+    }
+
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        self.stop()?;
+        #[cfg(feature = "invented")]
+        let first = !std::mem::replace(&mut self.started, true) && self.setup.invented;
+        #[cfg(feature = "invented")]
+        if first {
+            invented::erase(ctx.data_dir())?;
+        }
+        intake::clear_old(ctx.data_dir());
+        let run = Run::open(self.setup.clone(), ctx)?;
+        #[cfg(feature = "invented")]
+        if self.setup.invented {
+            invented::fill(&run)?;
+        }
+        self.run = Some(run);
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Result<(), AppError> {
+        if let Some(run) = self.run.take() {
+            run.stop();
+        }
+        Ok(())
+    }
+
+    fn home(&self) -> Result<HomeContribution, AppError> {
+        overview::home(self.running()?)
+    }
+
+    fn query(&self, name: &str, input: Value) -> Result<Value, AppError> {
+        let run = self.running()?;
+        let id = |input| read::<MoneyIdInput>(input).map(|i| i.id);
+        match name {
+            "overview" => output(overview::overview(run, read(input)?)?),
+            "transactions" => output(list::list(run, read(input)?)?),
+            "transaction" => output(list::transaction(run, &id(input)?)?),
+            "payee" => output(list::payee(run, &id(input)?)?),
+            "monthly" => output(more::monthly(run)?),
+            "who" => output(more::who(run)?),
+            "stop" => output(more::stop(run, &id(input)?)?),
+            "holdings" => output(more::holdings(run)?),
+            _ => Err(AppError::not_found(format!(
+                "Transactions has nothing called {name}."
+            ))),
+        }
+    }
+
+    fn act(&mut self, name: &str, input: Value) -> Result<Change, AppError> {
+        let run = self.running()?;
+        let id = |input| read::<MoneyIdInput>(input).map(|i| i.id);
+        let changed = match name {
+            "add_file" => {
+                intake::add(run, read(input)?)?;
+                quiet("Added.", "Statement added")
+            }
+            "set_up_again" => set_up_again(run)?,
+            "password" => statements::password(run, read(input)?)?,
+            "accept_account" => statements::accept(run, read(input)?)?,
+            "count_anyway" => statements::count_anyway(run, &id(input)?)?,
+            "leave_out" => statements::leave_out(run, &id(input)?)?,
+            "statement_remove" => statements::remove(run, &id(input)?)?,
+            "categorise" => actions::categorise(run, read(input)?)?,
+            "place" => actions::place(run, read(input)?)?,
+            "rename_payee" => actions::rename_payee(run, read(input)?)?,
+            "note" => actions::note(run, read(input)?)?,
+            "not_transfer" => actions::not_transfer(run, &id(input)?)?,
+            "category_save" => actions::category_save(run, read(input)?)?,
+            "category_remove" => actions::category_remove(run, read(input)?)?,
+            "rename_account" => actions::rename_account(run, read(input)?)?,
+            "password_save" => actions::password_save(run, read(input)?)?,
+            "password_remove" => actions::password_remove(run, &id(input)?)?,
+            _ => {
+                return Err(AppError::not_found(format!("Transactions cannot {name}.")));
+            }
+        };
+        run.ctx.changed();
+        Ok(changed)
+    }
+
+    fn undo(&mut self, token: &str) -> Result<Change, AppError> {
+        undo::undo(self.running()?, token)
+    }
+}

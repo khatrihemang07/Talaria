@@ -1,0 +1,489 @@
+//! One start of Transactions: the open database, and the thread that reads what was added.
+//!
+//! The database has one lock. Nothing slow happens while it is held: the reader is set up and
+//! run on the queue's thread with no lock. Stopping closes the database, so work still under
+//! way can write nothing afterwards, exactly as after a crash.
+
+use std::collections::HashMap;
+use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use talaria_core::{AppError, ItemRef, ModuleContext, Note};
+
+use crate::book::Book;
+use crate::count;
+use crate::model::{Category, State, Statement};
+use crate::passwords::{self, Password};
+use crate::reader::{self, Outcome};
+use crate::setup::Setup;
+use crate::store::Store;
+use crate::text::{mask, period};
+use crate::types::{MoneyColour, MoneyIcon, MoneyReader, MoneyReaderState};
+use crate::undo::Step;
+
+pub(crate) struct Inner {
+    pub store: Store,
+    book: Option<Arc<Book>>,
+    pub reader: MoneyReader,
+    /// The statement being read.
+    pub reading: Option<u64>,
+    /// Files read since the queue was last empty.
+    pub done: u32,
+    /// Passwords typed for one file and not kept. Gone with a restart, when it asks again.
+    pub typed: HashMap<u64, String>,
+    /// Files whose outcome could not be kept, and why. Tried again at the next start.
+    pub stuck: HashMap<u64, String>,
+}
+
+impl Inner {
+    /// What is worked out, made again after a change.
+    pub fn book(&mut self) -> Arc<Book> {
+        if self.store.changed {
+            self.book = None;
+            self.store.changed = false;
+        }
+        self.book
+            .get_or_insert_with(|| Arc::new(Book::new(&self.store.data)))
+            .clone()
+    }
+
+    pub fn waiting(&self) -> impl Iterator<Item = &Statement> {
+        self.store
+            .data
+            .statements
+            .values()
+            .filter(|s| s.state == State::Waiting && !self.stuck.contains_key(&s.id))
+    }
+}
+
+pub(crate) struct Run {
+    pub setup: Setup,
+    pub ctx: ModuleContext,
+    pub dir: PathBuf,
+    inner: Mutex<Option<Inner>>,
+    bell: Condvar,
+    stopped: AtomicBool,
+    /// Ends when the queue's thread has.
+    gone: Mutex<Option<mpsc::Receiver<()>>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn off() -> AppError {
+    AppError::validation("Transactions is turned off.")
+}
+
+/// The categories there are at first.
+pub(crate) fn first_categories() -> Vec<Category> {
+    use MoneyColour as C;
+    use MoneyIcon as I;
+    [
+        ("family", "Family", C::Pink, I::Heart, true),
+        ("home", "Home and bills", C::Blue, I::House, true),
+        ("groceries", "Groceries", C::Green, I::Basket, true),
+        ("eating_out", "Eating out", C::Orange, I::Fork, true),
+        ("travel", "Travel and transport", C::Teal, I::Train, true),
+        ("shopping", "Shopping", C::Violet, I::Bag, true),
+        ("friends", "Friends and others", C::Gold, I::People, true),
+        ("loans", "Loans", C::Red, I::Bank, false),
+        ("investments", "Investments", C::Indigo, I::Rising, false),
+        ("other", "Other", C::Grey, I::Dots, true),
+    ]
+    .into_iter()
+    .zip(0..)
+    .map(|((id, name, colour, icon, counts), order)| Category {
+        id: id.into(),
+        name: name.into(),
+        colour,
+        icon,
+        counts,
+        order,
+    })
+    .collect()
+}
+
+/// What Activity says of a counted statement: the bank and the period, never a number.
+pub(crate) fn about(store: &Store, statement: &Statement) -> String {
+    if statement.payments() {
+        return "PhonePe names".into();
+    }
+    let mut names: Vec<String> = statement
+        .accounts
+        .iter()
+        .flatten()
+        .filter_map(|a| store.data.accounts.get(a))
+        .map(|a| mask(store.data.account_name(a), None))
+        .collect();
+    names.dedup();
+    let (from, to) = statement.period();
+    let period = period(from.as_deref(), to.as_deref());
+    if period.is_empty() {
+        names.join(", ")
+    } else {
+        format!("{}, {period}", names.join(", "))
+    }
+}
+
+/// An entry for something the queue or an action did by itself, with its undo.
+pub(crate) type Notice = (Note, Option<String>);
+
+/// The entry for a statement that has just counted.
+pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
+    let n = store.keep_undo(&Step::Counted { statement: id })?;
+    let detail = store
+        .data
+        .statements
+        .get(&id)
+        .map(|s| about(store, s))
+        .unwrap_or_default();
+    let note = Note {
+        kind: "statement".into(),
+        title: "Statement counted".into(),
+        detail,
+        item: None,
+        failed: false,
+    };
+    Ok((note, Some(store.token(n)?)))
+}
+
+fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
+    Note {
+        kind: "statement".into(),
+        title: title.into(),
+        detail: detail.into(),
+        item: id.map(|id| ItemRef::new("money", &format!("s{id}"))),
+        failed: true,
+    }
+}
+
+/// What one reading was started with.
+struct Job {
+    id: u64,
+    file: PathBuf,
+    name: String,
+    unlocked: PathBuf,
+    passwords: Vec<String>,
+    /// The saved password at each place, where it is one.
+    saved: Vec<Option<u64>>,
+    typed: bool,
+}
+
+impl Run {
+    pub fn open(setup: Setup, ctx: ModuleContext) -> Result<Arc<Self>, AppError> {
+        let dir = ctx.data_dir().to_path_buf();
+        let (mut store, aside) = Store::open(&dir)?;
+        if !store.begun()? {
+            store.atomic(|store| {
+                for c in first_categories() {
+                    let id = c.id.clone();
+                    store.set_category(&id, Some(c))?;
+                }
+                store.set_meta("begun", "1")
+            })?;
+        }
+        if aside {
+            let _ = ctx.record(failure(
+                "Transactions started afresh",
+                "What it held could not be read and was set aside",
+                None,
+            ));
+        }
+        let inner = Inner {
+            store,
+            book: None,
+            reader: MoneyReader {
+                state: MoneyReaderState::SettingUp,
+                reason: None,
+            },
+            reading: None,
+            done: 0,
+            typed: HashMap::new(),
+            stuck: HashMap::new(),
+        };
+        let (alive, gone) = mpsc::channel::<()>();
+        let run = Arc::new(Self {
+            setup,
+            ctx,
+            dir,
+            inner: Mutex::new(Some(inner)),
+            bell: Condvar::new(),
+            stopped: AtomicBool::new(false),
+            gone: Mutex::new(Some(gone)),
+        });
+        let queue = run.clone();
+        thread::Builder::new()
+            .name("talaria-money".into())
+            .spawn(move || {
+                let _alive = alive;
+                queue.work();
+            })
+            .map_err(|e| AppError::io("Transactions could not start reading.", e))?;
+        Ok(run)
+    }
+
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        *lock(&self.inner) = None;
+        self.bell.notify_all();
+        // The queue ends what it runs; give it a moment, so that nothing outlives Talaria.
+        if let Some(gone) = lock(&self.gone).take() {
+            let _ = gone.recv_timeout(Duration::from_secs(2));
+        }
+    }
+
+    /// Does `work` with what is held. It must not wait for anything.
+    pub fn with<T>(
+        &self,
+        work: impl FnOnce(&mut Inner) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        lock(&self.inner).as_mut().ok_or_else(off).and_then(work)
+    }
+
+    /// Wakes the queue.
+    pub fn wake(&self) {
+        self.bell.notify_all();
+    }
+
+    pub fn record(&self, notices: Vec<Notice>) {
+        for (note, undo) in notices {
+            // Without Activity there is nothing to say it in.
+            let _ = match undo {
+                Some(token) => self.ctx.record_undoable(note, &token),
+                None => self.ctx.record(note),
+            };
+        }
+    }
+
+    pub fn file(&self, statement: &Statement) -> PathBuf {
+        self.dir.join("files").join(&statement.kept)
+    }
+
+    fn work(&self) {
+        loop {
+            // A fault with one file must not end the queue.
+            match catch_unwind(AssertUnwindSafe(|| self.turn())) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(_) => {
+                    let _ = self.with(|inner| {
+                        if let Some(id) = inner.reading.take() {
+                            inner
+                                .stuck
+                                .insert(id, "Something went wrong while reading it.".into());
+                        }
+                        Ok(())
+                    });
+                    self.ctx.changed();
+                }
+            }
+        }
+    }
+
+    /// One piece of the queue's work. `false` when the module has stopped.
+    fn turn(&self) -> bool {
+        let mut guard = lock(&self.inner);
+        let Some(inner) = guard.as_mut() else {
+            return false;
+        };
+        match inner.reader.state {
+            MoneyReaderState::SettingUp => {
+                drop(guard);
+                self.set_up();
+                return true;
+            }
+            MoneyReaderState::Ready => {
+                if let Some(job) = self.job(inner) {
+                    drop(guard);
+                    self.ctx.changed();
+                    self.read(job);
+                    return true;
+                }
+            }
+            MoneyReaderState::Failed => {}
+        }
+        drop(
+            self.bell
+                .wait_timeout(guard, Duration::from_secs(5))
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        true
+    }
+
+    fn set_up(&self) {
+        let done = self.setup.reader.set_up(&self.dir, &self.stopped);
+        let failed = self
+            .with(|inner| {
+                inner.reader = MoneyReader {
+                    state: if done.is_ok() {
+                        MoneyReaderState::Ready
+                    } else {
+                        MoneyReaderState::Failed
+                    },
+                    reason: done.clone().err(),
+                };
+                Ok(done.err())
+            })
+            .ok()
+            .flatten();
+        if let Some(reason) = failed {
+            let _ = self.ctx.record(failure(
+                "The statement reader was not set up",
+                &reason,
+                None,
+            ));
+        }
+        self.ctx.changed();
+    }
+
+    fn job(&self, inner: &mut Inner) -> Option<Job> {
+        let next = inner.waiting().next()?.clone();
+        inner.reading = Some(next.id);
+        let typed = inner.typed.get(&next.id).cloned();
+        let mut saved: Vec<Option<u64>> = Vec::new();
+        let mut words = Vec::new();
+        let kept: Vec<Password> = passwords::all(&self.dir)
+            .into_iter()
+            .filter(|p| !p.removed)
+            .collect();
+        if let Some(typed) = &typed {
+            words.push(typed.clone());
+            saved.push(kept.iter().find(|p| p.secret == *typed).map(|p| p.id));
+        }
+        for p in kept {
+            words.push(p.secret);
+            saved.push(Some(p.id));
+        }
+        Some(Job {
+            id: next.id,
+            file: self.file(&next),
+            name: next.file.clone(),
+            unlocked: self
+                .dir
+                .join("files")
+                .join(format!("{}.unlocked", next.kept)),
+            passwords: words,
+            saved,
+            typed: typed.is_some(),
+        })
+    }
+
+    fn read(&self, job: Job) {
+        let _ = fs::remove_file(&job.unlocked);
+        let answer = self
+            .setup
+            .reader
+            .read(
+                &self.dir,
+                &reader::Ask {
+                    file: &job.file,
+                    name: &job.name,
+                    passwords: &job.passwords,
+                    unlocked: &job.unlocked,
+                },
+                &self.stopped,
+            )
+            .and_then(|bytes| reader::answer(&bytes));
+        let now = self.now();
+        let notices = self.with(|inner| {
+            inner.reading = None;
+            let kept = inner
+                .store
+                .atomic(|store| settle(store, &job, answer, &now, &self.dir));
+            inner.typed.remove(&job.id);
+            if let Ok(notices) = kept {
+                inner.done += 1;
+                return Ok(notices);
+            }
+            let why = "Talaria could not keep what it read. Free up some space, then turn \
+                       Transactions off and on."
+                .to_string();
+            inner.stuck.insert(job.id, why.clone());
+            Ok(vec![(failure("A file was not kept", &why, None), None)])
+        });
+        let _ = fs::remove_file(&job.unlocked);
+        if let Ok(notices) = notices {
+            self.record(notices);
+        }
+        self.ctx.changed();
+    }
+
+    /// The local date and time, `2026-12-26T10:20`.
+    pub fn now(&self) -> String {
+        (self.setup.clock.local)((self.setup.clock.now)())
+    }
+}
+
+/// Keeps what the reader said of one file.
+fn settle(
+    store: &mut Store,
+    job: &Job,
+    answer: Result<reader::Answer, String>,
+    now: &str,
+    dir: &std::path::Path,
+) -> Result<Vec<Notice>, AppError> {
+    let Some(mut statement) = store.data.statements.get(&job.id).cloned() else {
+        return Ok(Vec::new());
+    };
+    // Left out while it was being read.
+    if statement.state != State::Waiting {
+        return Ok(Vec::new());
+    }
+    statement.since = now.into();
+    statement.wrong = false;
+    let failed = match answer {
+        Err(reason) => Some(reason),
+        Ok(answer) => match answer.outcome {
+            Outcome::Locked => {
+                statement.state = State::Password;
+                statement.wrong = job.typed;
+                None
+            }
+            Outcome::Unsupported | Outcome::NoTable => Some(answer.why_not().into()),
+            Outcome::Read => {
+                if let Some(Some(id)) = answer.unlocked_with.and_then(|i| job.saved.get(i)) {
+                    opened(dir, *id, &statement.file)?;
+                }
+                if job.unlocked.exists() {
+                    let file = dir.join("files").join(&statement.kept);
+                    fs::rename(&job.unlocked, &file).map_err(crate::store::failed)?;
+                    crate::store::private(&file);
+                }
+                statement.answer = Some(answer);
+                statement.accounts.clear();
+                None
+            }
+        },
+    };
+    if let Some(reason) = failed {
+        statement.state = State::Failed;
+        statement.reason.clone_from(&reason);
+        store.put_statement(statement)?;
+        return Ok(vec![(
+            failure("A file was not read", &reason, Some(job.id)),
+            None,
+        )]);
+    }
+    let read = statement.state == State::Waiting;
+    store.put_statement(statement)?;
+    if read && count::advance(store, job.id, now)? {
+        return Ok(vec![counted(store, job.id)?]);
+    }
+    Ok(Vec::new())
+}
+
+/// Notes which file a saved password last opened.
+fn opened(dir: &std::path::Path, id: u64, file: &str) -> Result<(), AppError> {
+    let mut all: Vec<Password> = passwords::all(dir);
+    for p in all.iter_mut().filter(|p| p.id == id) {
+        p.opened = Some(mask(file, None));
+    }
+    passwords::keep(dir, &all)
+}
