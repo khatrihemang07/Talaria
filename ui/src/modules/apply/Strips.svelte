@@ -5,6 +5,7 @@
   import { shortDate } from '../../shell/dates';
   import type { ApplyList, ApplyStage } from './types';
   import { addDays, type ApplyView } from './view';
+  import { strip } from './strip';
   import { STAGES } from './words';
 
   let { host, list, view }: { host: ScreenHost; list: ApplyList; view: ApplyView } = $props();
@@ -13,14 +14,6 @@
   const monday = $derived(list.week.days[0]?.date ?? host.now.date);
   const weekday = (date: string) => shortDate(date).split(' ')[0]!;
   const day = (date: string) => Number(date.slice(8));
-
-  let days = $state<HTMLElement>();
-  /** Where the days scroll, the day chosen, or else today, is in sight. */
-  $effect(() => {
-    void list.week.days;
-    const cell = days?.querySelector<HTMLElement>('[aria-pressed="true"], .today');
-    if (days && cell) days.scrollLeft = cell.offsetLeft + cell.offsetWidth - days.offsetLeft - days.clientWidth;
-  });
 
   function stage(id: ApplyStage) {
     const folded = { ...view.folded };
@@ -39,7 +32,7 @@
   </div>
   <div class="week" role="group" aria-label="Week of {shortDate(monday)}">
     <button type="button" class="ibtn" aria-label="Earlier week" disabled={!list.week.earlier} onclick={() => host.setView({ week: addDays(monday, -7), day: null })}><Icon name="back" /></button>
-    <div class="days" bind:this={days}>
+    <div class="days" use:strip={[list.week.days, view.day]}>
       {#each list.week.days as d (d.date)}
         {@const future = d.date > host.now.date}
         <button
