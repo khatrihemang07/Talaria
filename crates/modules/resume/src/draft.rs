@@ -34,6 +34,8 @@ Use the details that make it real: the scale, the hours, who relied on it, what 
 on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
 speaking), no em dashes, no first person.
 - Numbers, tools and names in a line only when its own highlight has them.
+- A highlight's estimate is a number they accepted as theirs. Write it plainly, in the long and \
+the short of that highlight's best line.
 - Every fact stands on the page once, and none that helps is left out. Two lines of one highlight \
 must each tell something the other does not; never split or reword one thing to fill space. With \
 much to tell, write about 20 lines, more than fit: they are chosen by rank, 0 being best. With \
@@ -655,6 +657,39 @@ pub(crate) fn every_job(content: &mut Content, material: &Material) {
             ..Written::default()
         });
     }
+}
+
+/// What to say of each job highlight on the page whose accepted number is on none of its lines.
+pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<String> {
+    let job = |entry: &str| {
+        let found = material.entries.iter().find(|e| e.id == entry);
+        found.is_some_and(|e| e.kind == ResumeEntryKind::Job)
+    };
+    material
+        .highlights
+        .iter()
+        // Words the user gave say what they want said.
+        .filter(|h| job(&h.entry) && !material.preferred.contains_key(&h.id))
+        .filter_map(|h| {
+            let estimate = h.estimate.as_ref()?;
+            let accepted = number::numbers(&estimate.text);
+            let shown: Vec<String> = content
+                .lines
+                .iter()
+                .filter(|l| l.highlight.as_ref() == Some(&h.id))
+                .filter(|l| content.shown.iter().any(|s| s.0 == l.id))
+                .filter_map(|l| crate::sheet::wording(content, &l.id).map(check::plain))
+                .collect();
+            let said = number::numbers(&shown.join("\n"));
+            let left_out = !shown.is_empty()
+                && !accepted.is_empty()
+                && !accepted.iter().any(|n| number::said(*n, &said));
+            left_out.then(|| {
+                let text = estimate.text.trim().trim_end_matches('.');
+                format!("Say the number you accepted for {}: {text}.", h.title)
+            })
+        })
+        .collect()
 }
 
 /// Words that say nothing but how many years: a gap of those alone is one no telling can fill.

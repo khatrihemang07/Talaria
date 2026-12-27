@@ -226,12 +226,15 @@ const NO_SUMMARY: &str = "There is no summary: what was written said more than y
 struct Tried {
     content: Content,
     unsupported: usize,
+    /// What code asks for and the page does not have.
+    missing: usize,
     rewrite: bool,
 }
 
 impl Tried {
-    /// Better is fewer false lines, then one a recruiter would leave as it is, then more wants shown.
-    fn score(&self) -> (usize, bool, std::cmp::Reverse<usize>, usize) {
+    /// Better is fewer false lines, then less missing, then one a recruiter would leave as it is,
+    /// then more wants shown.
+    fn score(&self) -> (usize, usize, bool, std::cmp::Reverse<usize>, usize) {
         let shown = self
             .content
             .wants
@@ -240,6 +243,7 @@ impl Tried {
             .count();
         (
             self.unsupported,
+            self.missing,
             self.rewrite,
             std::cmp::Reverse(shown),
             self.content.remarks.len(),
@@ -380,13 +384,6 @@ fn write(
     });
     let unsupported = before - content.lines.len();
     let mut rewrite = verdict.rewrite;
-    content.remarks = verdict
-        .remarks
-        .iter()
-        .map(|r| r.trim().chars().take(300).collect::<String>())
-        .filter(|r| !r.is_empty())
-        .take(3)
-        .collect();
     if verdict.unsupported.iter().any(|id| id == HEADLINE) {
         let fallback = content.fallback.clone();
         for line in content.lines.iter_mut().filter(|l| l.id == HEADLINE) {
@@ -396,6 +393,17 @@ fn write(
     draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
     draft::match_page(&mut content, wants);
+    // What code finds missing is said first, so that it is never the remark that is dropped.
+    let mut remarks = draft::numbers_left_out(&content, &material);
+    let missing = remarks.len();
+    rewrite |= missing > 0;
+    remarks.extend(verdict.remarks.iter().map(|r| r.trim().to_string()));
+    content.remarks = remarks
+        .iter()
+        .filter(|r| !r.is_empty())
+        .map(|r| r.chars().take(300).collect())
+        .take(missing.max(3))
+        .collect();
     // What code left out, or the reading did, is asked for again.
     let summary = content.lines.iter().any(|l| l.id == SUMMARY);
     if !summary {
@@ -405,6 +413,7 @@ fn write(
     Ok(Some(Tried {
         content,
         unsupported,
+        missing,
         rewrite,
     }))
 }

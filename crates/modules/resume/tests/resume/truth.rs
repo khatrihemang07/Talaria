@@ -269,6 +269,84 @@ fn a_tool_that_was_not_said_is_not_kept_and_a_month_only_when_said() {
     );
 }
 
+/// Sam's work with one more highlight, on the entry of this sort, whose estimate they accepted.
+fn estimated(kind: &str, estimate: &str) -> World {
+    let world = World::filled();
+    let entry = world.overview()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["kind"] == kind)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut story = highlight(&entry, "Typing", "Automated invoice entry", &[], "");
+    story["estimate"] =
+        json!({"text": estimate, "working": "200 invoices a day, 3 minutes each"});
+    let mut answer = nothing();
+    answer["highlights"] = json!([story]);
+    world.ai.answer("tell", answer);
+    world.tell("I automated invoice entry: 200 invoices a day, 3 minutes each.");
+    let h = world
+        .highlights(&entry)
+        .into_iter()
+        .find(|h| h["title"] == "Typing")
+        .unwrap();
+    world.act("estimate_accept", json!({"id": h["id"], "text": estimate}));
+    world
+}
+
+const HOURS: &str = "about 10 hours saved a day";
+
+#[test]
+fn an_accepted_number_missing_from_the_page_has_it_written_again() {
+    let world = estimated("job", HOURS);
+    let (_, page) = world.general();
+    let writes = world.ai.requests("write");
+    assert_eq!(writes.len(), 2);
+    let missed = marked(&writes[1], "a_recruiter_missed").unwrap();
+    assert!(missed.contains(HOURS), "{missed}");
+    // Still not there, the page says so.
+    assert!(page["remarks"][0].as_str().unwrap().contains(HOURS), "{page}");
+}
+
+#[test]
+fn the_writing_that_has_the_accepted_number_wins() {
+    let world = estimated("job", HOURS);
+    let tries = std::sync::atomic::AtomicU32::new(0);
+    world.ai.on("write", move |request| {
+        let mut value = draft(request);
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+            for line in value["lines"].as_array_mut().unwrap() {
+                if line["long"] == "Automated invoice entry" {
+                    let text = "Automated invoice entry, saving about 10 hours a day";
+                    (line["long"], line["short"]) = (json!(text), json!(text));
+                }
+            }
+        }
+        Ok(value)
+    });
+    // A reading with something to say comes with both.
+    world.ai.answer(
+        "judge",
+        json!({"remarks": ["a", "b", "c"], "unsupported": [], "repeats": [], "rewrite": false}),
+    );
+    let (_, page) = world.general();
+    assert!(lines(&page).join("\n").contains("about 10 hours a day"), "{page}");
+    assert_eq!(page["remarks"], json!(["a", "b", "c"]));
+}
+
+#[test]
+fn only_a_jobs_number_must_stand_on_the_page() {
+    for (kind, estimate) in [("project", HOURS), ("job", "hours of typing saved")] {
+        let world = estimated(kind, estimate);
+        let (_, page) = world.general();
+        assert_eq!(page["state"], "ready", "{page}");
+        assert_eq!(world.ai.requests("write").len(), 1, "{kind} {estimate}");
+    }
+}
+
 #[test]
 fn what_is_not_yet_so_is_not_sent_to_the_writer() {
     let world = World::new();
