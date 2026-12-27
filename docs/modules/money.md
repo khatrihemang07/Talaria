@@ -1,6 +1,6 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget, does not pay or move money, and knows no live balance. The approved design is `design/prototypes/transactions-2/a-dashboard/`.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget, does not pay or move money, and knows no live balance. The approved design is `design/prototypes/transactions/`.
 
 ## Decisions
 
