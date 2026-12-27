@@ -99,4 +99,7 @@ export const acts = {
   import: (text: string) => act('import', { text }),
   importAccept: () => act('import_accept', null),
   importDrop: () => act('import_drop', null),
+  mailYes: (id: string) => act('mail_yes', { id }),
+  mailOther: (id: string, job: string | null) => act('mail_other', { id, job }),
+  mailDone: (id: string) => act('mail_done', { id }),
 };

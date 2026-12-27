@@ -132,7 +132,7 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 
 ## Auto Apply
 
-The clickable Table in `design/prototypes/apply/`; its replies belong to a later release.
+The clickable Table in `design/prototypes/apply/`, with replies on, mails apart from messages, and an unsure mail under Needs you only if it asks something.
 
 | Part | Rules |
 |---|---|
@@ -146,8 +146,11 @@ The clickable Table in `design/prototypes/apply/`; its replies belong to a later
 | A job's window | Where it stands, with its action (for questions, only how many), the key facts and the resume, and the message box. Nothing more. Row buttons step through every job that waits. |
 | A job's page | Three tabs. Job: state and action, timeline, fit, what to watch for, what was said, route, description, facts beside. Attempts: newest first, each with result, time and cost, and per page its pictures before and after, actions and answers. Messages. |
 | Messages | The box stands on every job, in its window (the newest four, and a link to all) and on its Messages tab. While a message is read: "Reading your message", quiet, read out once. A question that waits for leave has Yes and No. "Ask me before you submit" and "Use my general resume" are under the box only on a job that has not run yet and is not set so; a choice sends its words and fills nothing in. A new line keeps the newest in sight unless the user scrolled up. What was typed stays if sending failed. |
+| Heard by mail | An applied job reads Received, Asks you (also for an offer), Interview or Rejected, each with its mark, in the State column, its filter (an offer under Asks you), phone rows and the command menu; the line is the engine's. Asks you waits under Needs you with Open on its row; its window and page have Done and Open the mail, an interview Open the mail. Rejected is Over. Thirty days with no mail is only a line, "No reply". The confirmation stands where it did until a mail has something to say, then is kept with what was sent. |
+| Mails | Apart from messages: in the window the newest two and "All 3 mails", on the Job tab all, newest first. Each is who, when, subject and the one sentence in quotation marks, and opens in Mail. No mails, no heading. |
+| A mail that is probably about a job | Above the mails: "Probably about this job", the mail, why, then Yes and Another job (a list of the others, and None of these). Nothing changes before a press; each has Undo. Its row has Check only when the mail asks something. |
 | Questions | Each question once, with the jobs that wait. Chips, a select beyond six options, else a field with the suggestion in it. A quiet "Saved to" line opens the choice; a replaced fact shows old and new. Return moves to the next, ⌘Return sends. What is answered goes; the rest stays. |
-| Settings | Pause, "Get sign-up codes from Mail" with one line on what it does (while Mail could give nothing the line says why, and the switch can only be turned off), "Use resumes from Resume" likewise, a waiting import (what it holds, facts to read, Accept or Discard), then a row each for Profile, Limits, Resumes and Sign-ins. |
+| Settings | Pause, "Get sign-up codes from Mail" with one line on what it does (while Mail could give nothing the line says why, and the switch can only be turned off), "Follow replies in Mail" likewise, off at first, with one line on what is handed over (while off, nothing of mails shows but this switch), "Use resumes from Resume" likewise, a waiting import (what it holds, facts to read, Accept or Discard), then a row each for Profile, Limits, Resumes and Sign-ins. |
 | Settings subpages | Profile (conflicts with the value in use chosen, gaps, facts folded by group, a filter above more than 15, Import: what comes in is read through on Auto Apply's page), limits, resumes, sign-ins without passwords. |
 | Home | Jobs applied to this week; no bar. |
 

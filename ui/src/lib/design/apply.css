@@ -1197,6 +1197,65 @@ body.is-phone .wleft {
   padding-top: 12px;
   margin: 0;
 }
+/* A job's mails, and one that is probably about it. */
+.maybe {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.mails {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-radius: 12px;
+  box-shadow: var(--shadow-s);
+}
+.mails > * + * {
+  border-top: 1px solid var(--line);
+}
+.mailrow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  min-height: 44px;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+.mailrow .who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  align-items: baseline;
+}
+.mailrow .subj {
+  font-weight: 550;
+}
+.mailrow .quote {
+  color: var(--text2);
+  font-size: var(--fs2);
+}
+.maybe > .mailrow {
+  background: var(--card);
+  border-radius: 8px;
+  box-shadow: var(--shadow-s);
+}
+.mails > :first-child {
+  border-radius: 12px 12px 0 0;
+}
+.mails > :last-child {
+  border-radius: 0 0 12px 12px;
+}
+.mails > :only-child {
+  border-radius: 12px;
+}
+.block > .earlier {
+  align-self: flex-start;
+  margin: 0;
+}
+
 .chat {
   list-style: none;
   display: flex;
@@ -1676,7 +1735,9 @@ body.is-phone .pages2 {
   .opt:hover,
   .check2:hover,
   .nowopen:hover,
-  .ptabs button:hover {
+  .ptabs button:hover,
+  .mails .mailrow:hover,
+  .maybe > .mailrow:hover {
     background: var(--hover);
   }
   .stage[aria-pressed="true"]:hover,

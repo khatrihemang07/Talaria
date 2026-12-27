@@ -3,7 +3,9 @@
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import JobButtons from './JobButtons.svelte';
   import KeyFacts from './KeyFacts.svelte';
+  import Mails from './Mails.svelte';
   import Messages from './Messages.svelte';
+  import Probable from './Probable.svelte';
   import Standing from './Standing.svelte';
   import type { ApplyJob } from './types';
 
@@ -29,7 +31,14 @@
   {/if}
 {:else}
   <Standing {job} {canOpen} {host} />
+  {#if job.probable}<Probable probable={job.probable} {host} />{/if}
   <KeyFacts {job} {canOpen} {host} />
+  {#if job.mails.length}
+    <section class="block" aria-label="Mails">
+      <h3>Mails</h3>
+      <Mails {job} {host} latest={2} />
+    </section>
+  {/if}
   <section class="block" aria-label="Messages">
     <h3>Messages</h3>
     {#key row.id}<Messages {job} {host} latest={4} />{/key}
