@@ -1,111 +1,80 @@
 import {
-  type Action,
   defineModule,
   type ItemContext,
+  type ItemRead,
   type ItemView,
 } from '../../lib/modules/types';
-import { money as amount } from '../format';
-import AddPayment from './AddPayment.svelte';
-import { acts, load, type MoneyData, type Payment } from './adapter';
-import { parseAmount } from './amount';
-import Budget from './Budget.svelte';
-import PaymentBody from './PaymentBody.svelte';
-import { CONTRACT } from './types';
+import { SETTING } from '../../shell/setting-names';
+import AddBody from './AddBody.svelte';
+import { ask, load, type MoneyData, NEW, payeeId, stopId } from './adapter';
+import { dayShort, rupees } from './format';
+import MoneySettings from './MoneySettings.svelte';
+import PayeeBody from './PayeeBody.svelte';
+import Picker from './Picker.svelte';
+import Screen from './Screen.svelte';
+import { stopItem } from './stops';
+import Tools from './Tools.svelte';
+import TransactionBody from './TransactionBody.svelte';
+import { CONTRACT, type MoneyPayee, type MoneyTransaction } from './types';
 
-const NEW = 'new:payment';
-const row = (t: Payment) => ({
-  id: t.id,
-  title: t.payee,
-  sub: t.category ?? 'No category yet',
-  extra: t.at,
-  meta: amount(t.amount),
-  amount: true,
-});
+const after = (id: string) => id.slice(id.indexOf(':') + 1);
+const done = { label: 'Done', main: true, close: true };
 
-function add(data: MoneyData, { drafts }: ItemContext): ItemView {
-  const keys = ['payee', 'amount', 'category'].map((k) => `money:${NEW}:${k}`);
-  const read = (i: number) => drafts.get(keys[i]!) ?? '';
-  const value = parseAmount(read(1));
+function add(): ItemView {
   return {
-    title: 'Add a payment',
+    title: 'Add statements',
     meta: '',
-    name: 'the new payment',
-    body: { component: AddPayment, props: { categories: data.categories.map((c) => c.name) } },
-    drafts: keys,
-    hints: ['⌘↵ add'],
-    actions: [
-      {
-        label: value === null ? 'Add payment' : `Add ${amount(value)}`,
-        style: 'primary',
-        main: true,
-        errorField: 'c-amount',
-        check: () => {
-          if (!read(0).trim()) return { field: 'c-payee', message: 'Say who you paid.' };
-          if (!read(1).trim()) return { field: 'c-amount', message: 'Enter an amount.' };
-          if (value === null) {
-            return {
-              field: 'c-amount',
-              message: 'Enter up to 1,000,000.00, written like 1,000.50 or 12,50.',
-            };
-          }
-          if (!read(2)) return { field: null, message: 'Choose a category.' };
-          return null;
-        },
-        act: () => acts.add(read(0).trim(), value!, read(2)),
-      },
-      { label: 'Cancel', close: true },
-    ],
+    name: 'the new statements',
+    body: { component: AddBody, props: {} },
+    actions: [{ label: 'Cancel', close: true }],
   };
 }
 
-function payment(data: MoneyData, t: Payment): ItemView {
-  // Changing a category is a correction, not a completion: stay on the payment.
-  const file = (category: string): Action => ({
-    label: `File as ${category}`,
-    stays: !!t.category,
-    act: () => acts.categorise(t.id, category),
-  });
-  const nothing: Action = { label: '', run: () => {} };
-  const categories = data.categories.map((c) => c.name);
-  const total = data.categories.find((c) => c.name === t.category)?.total;
+function payee(id: string, context: ItemContext): ItemView {
+  const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyPayee>;
   return {
-    title: t.payee,
-    meta: `Paid ${t.at === 'Today' ? 'today' : t.at}`,
-    name: t.payee,
-    body: {
-      component: PaymentBody,
+    title: got.value?.face.name ?? 'Payee',
+    meta: '',
+    name: got.value?.face.name ?? 'this payee',
+    body: { component: PayeeBody, props: { read: got, id } },
+    actions: [done],
+  };
+}
+
+function transaction(data: MoneyData, context: ItemContext): ItemView {
+  const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyTransaction>;
+  const t = got.state === 'missing' ? undefined : got.value;
+  const name = t?.row.face.name ?? 'Payment';
+  const counted = t && (t.row.way === 'out' || t.row.way === 'refund');
+  const title = `Category for ${name}`;
+  const category = counted && {
+    label: 'Choose a category',
+    panel: {
+      kind: 'menu' as const,
+      label: title,
+      width: 376,
+      component: Picker,
       props: {
-        transaction: t,
-        categories,
-        total: total === undefined ? null : amount(total),
-        pick: (c: string) => (c === t.category ? nothing : file(c)),
-      },
-    },
-    actions:
-      t.category || !t.suggest
-        ? [{ label: 'Done', main: true, close: true }]
-        : [{ ...file(t.suggest), style: 'primary', main: true }],
-    keys: Object.fromEntries(
-      categories.map((c, i) => [String(i + 1), c === t.category ? nothing : file(c)]),
-    ),
-    hints: [`1 to ${categories.length} choose`],
-    commands: [
-      ...(!t.category && t.suggest
-        ? [{ label: `File as ${t.suggest}`, icon: 'check' as const, action: file(t.suggest) }]
-        : []),
-      {
-        label: 'Categorise',
-        icon: 'tag',
-        choices: {
-          prompt: 'Choose a category',
-          options: categories.map((c) => ({
-            label: c,
-            hint: t.category === c ? 'Current' : '',
-            action: c === t.category ? nothing : file(c),
-          })),
+        title,
+        current: t.row.category,
+        ids: [t.row.id],
+        payee: t.payee && {
+          id: t.payee.face.id,
+          name: t.payee.face.name,
+          payments: t.payee.payments,
         },
       },
-    ],
+    },
+  };
+  return {
+    title: name,
+    meta: t ? `${dayShort(t.row.date)} · ${rupees(t.row.amount, true)}` : '',
+    name,
+    body: { component: TransactionBody, props: { read: got } },
+    actions: [done],
+    keys: category ? { c: category } : {},
+    hints: category ? ['C category'] : [],
+    commands: category ? [{ label: 'Choose a category', icon: 'tag', action: category }] : [],
   };
 }
 
@@ -114,35 +83,71 @@ export const money = defineModule<MoneyData>({
   contract: CONTRACT,
   icon: 'money',
   tint: 'money',
-  shortcuts: [['Choose a category', '1 to 4']],
-  shortAction: (label) => (label.startsWith('File as ') ? 'File' : label),
-  emptyData: { month: '', limit: 0, spent: 0, categories: [], payments: [] },
+  shortcuts: [
+    ['Search transactions', '/'],
+    ['Select a payment', 'X'],
+    ['Choose a category', 'C'],
+  ],
+  shortAction: (label) => (label === 'Enter password' ? 'Enter' : label),
+  emptyData: { overview: null, list: null, asked: '', monthly: null },
+  queried: true,
   load,
-  list(data, filter) {
-    const only = filter && filter !== 'All' ? filter : null;
-    const shown = data.payments.filter((t) => !only || t.category === only);
-    return {
-      count: data.month,
-      filters: ['All', ...data.categories.map((c) => c.name)],
-      summary: { component: Budget, props: { data } },
-      sections: [{ label: only ?? 'All payments', rows: shown.map(row) }],
-      empty: {
-        title: 'No payments',
-        text: only ? `Nothing filed under ${only} this month.` : 'Payments you add appear here.',
-      },
-    };
+  open: (query, id) => {
+    if (id.startsWith('stop:')) return ask(query, 'stop', { id: after(id) });
+    if (id.startsWith('payee:')) return ask(query, 'payee', { id: after(id) });
+    return ask(query, 'transaction', { id });
   },
+  // The screen draws itself; this is what stands where it has not.
+  list: () => ({
+    count: '',
+    sections: [],
+    empty: { title: 'No statements yet', text: 'Add your bank and card statements.' },
+  }),
+  screen: Screen,
+  tools: Tools,
+  settings: MoneySettings,
+  subpages: {
+    accounts: SETTING.moneyAccounts,
+    statements: SETTING.moneyStatements,
+    passwords: SETTING.moneyPasswords,
+    categories: SETTING.moneyCategories,
+  },
+  settingsRows: [
+    { name: SETTING.moneyAccounts, subpage: 'accounts' },
+    { name: SETTING.moneyStatements, subpage: 'statements' },
+    { name: SETTING.moneyPasswords, subpage: 'passwords' },
+    { name: SETTING.moneyCategories, subpage: 'categories' },
+  ],
   item(data, id, context) {
-    if (id === NEW) return add(data, context);
-    const t = data.payments.find((x) => x.id === id);
-    return t ? payment(data, t) : null;
+    if (id === NEW) return add();
+    if (id.startsWith('new:')) return null;
+    if (id.startsWith('stop:')) return stopItem(data, after(id), context);
+    if (id.startsWith('payee:')) return payee(after(id), context);
+    return transaction(data, context);
   },
-  entries: (data) =>
-    data.payments.map((t) => ({
-      id: t.id,
-      label: t.payee,
-      hint: `${amount(t.amount)}, ${t.at}`,
-      section: 'Payments',
-    })),
-  newItems: [{ id: NEW, label: 'Add a payment', short: 'Add' }],
+  entries(data) {
+    const stops = (data.overview?.stops ?? []).map((s) => ({
+      id: stopId(s.id),
+      label: s.title,
+      hint: s.detail,
+      section: 'Waiting',
+    }));
+    const listed = data.list
+      ? data.list.days.flatMap((d) => d.rows)
+      : (data.overview?.month?.largest ?? []);
+    const payments = listed.map((r) => ({
+      id: r.id,
+      label: r.face.name,
+      hint: `${rupees(r.amount)}, ${dayShort(r.date)}`,
+      section: 'Transactions',
+    }));
+    const payees = (data.monthly?.groups.flatMap((g) => g.rows) ?? []).map((r) => ({
+      id: payeeId(r.face.id!),
+      label: r.face.name,
+      hint: `${rupees(r.amount)} a month`,
+      section: 'Every month',
+    }));
+    return [...stops, ...payments, ...payees];
+  },
+  newItems: [{ id: NEW, label: 'Add statements', short: 'Add' }],
 });

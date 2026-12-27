@@ -168,6 +168,7 @@ export type Figure = {
 		label: string,
 		value: number,
 		display: string,
+		colour?: string | null,
 	}[],
 	total: number,
 } | null,

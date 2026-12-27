@@ -25,6 +25,7 @@ import { CONTRACT as MONEY } from '../modules/money/types';
 import { CONTRACT as RESUME } from '../modules/resume/types';
 import { type FakeApply, fakeApply } from './fake-apply';
 import { type FakeMail, fakeMail } from './fake-mail';
+import { type FakeMoneyOptions, fakeMoney } from './fake-money';
 import { type FakeResume, fakeResume } from './fake-resume';
 
 type Params = Record<string, never> & {
@@ -70,8 +71,9 @@ export type FakeOptions = {
   failed?: { id: Id; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
-  /** One payment with no category yet. */
-  payment?: boolean;
+  money?: FakeMoneyOptions;
+  /** Transactions describes a setting the engine can refuse, as some module's might. */
+  limit?: boolean;
   /** The waiting rows' button archives at once, without opening the item. */
   quick?: boolean;
   /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
@@ -249,7 +251,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     ];
   }
   const moneyInfo = modules.find((m) => m.id === 'money');
-  if (moneyInfo) {
+  if (moneyInfo && options.limit) {
     moneyInfo.settings = [
       {
         key: 'limit',
@@ -340,6 +342,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const mail = fakeMail({ ai: !!options.mailAi, ...options.mail });
   const apply = fakeApply(options.apply);
   const resume = fakeResume(options.resume);
+  const money = fakeMoney(options.money);
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
 
@@ -359,6 +362,8 @@ export function fakeEngine(options: FakeOptions = {}) {
             }))
           : []),
         ...(on('apply') ? apply.waiting() : []),
+        // Only where a test says how Transactions stands, so other tests' lists stay theirs.
+        ...(on('money') && options.money ? money.waiting() : []),
       ],
       figures: modules
         .filter((m) => m.status.state === 'on')
@@ -369,7 +374,9 @@ export function fakeEngine(options: FakeOptions = {}) {
               ? apply.figure()
               : m.id === 'resume'
                 ? resume.figure()
-                : {
+                : m.id === 'money' && options.money
+                  ? money.figure()
+                  : {
                     value: '3',
                     unit: m.id === 'mail' ? 'unread' : 'things',
                     detail: null,
@@ -447,24 +454,7 @@ export function fakeEngine(options: FakeOptions = {}) {
         if (p.module === 'mail') return mail.query(p.name, p.input);
         if (p.module === 'apply') return apply.query(p.name, p.input);
         if (p.module === 'resume') return resume.query(p.name, p.input);
-        return {
-          month: 'December',
-          limit: 100,
-          spent: 0,
-          categories: options.payment ? [{ name: 'Eating out', total: 0 }] : [],
-          payments: options.payment
-            ? [
-                {
-                  id: 't1',
-                  payee: 'Corner Shop',
-                  amount: 3,
-                  category: null,
-                  suggest: null,
-                  at: 'Today',
-                },
-              ]
-            : [],
-        };
+        return money.query(p.name, p.input);
       case 'module_settings_get':
       case 'module_setting_set': {
         const q = p as unknown as { key?: string; value?: string | boolean };
@@ -477,7 +467,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_data_remove':
         return { message: 'Data removed.', undo: null };
       case 'module_act': {
-        const by = p.module === 'apply' ? apply : p.module === 'resume' ? resume : mail;
+        const by = { mail, apply, resume, money }[p.module as Id];
         const done = by.act(p.name, p.input);
         if (done.undo) history.push(done.undo);
         const can = done.undo || done.token.startsWith('send:');
@@ -674,6 +664,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   return {
     transport,
     calls,
+    money,
     modules,
     resume,
     get settings() {

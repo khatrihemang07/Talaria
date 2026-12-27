@@ -1,0 +1,75 @@
+<!-- What is paid to someone, month by month: beside Every month, or in a dialog. -->
+<script lang="ts">
+  import type { ScreenHost } from '../../lib/modules/types';
+  import type { MoneyData } from './adapter';
+  import Face from './Face.svelte';
+  import { dayShort, plural, rupees } from './format';
+  import { colourOf, find } from './looks';
+  import Minis from './Minis.svelte';
+  import Name from './Name.svelte';
+  import Picker from './Picker.svelte';
+  import Pill from './Pill.svelte';
+  import type { MoneyPayee, MoneyRow } from './types';
+
+  let {
+    payee,
+    host,
+    go,
+    all,
+  }: {
+    payee: MoneyPayee;
+    host: ScreenHost;
+    go: (row: MoneyRow) => void;
+    all: (payee: string, name: string) => void;
+  } = $props();
+
+  const categories = $derived(host.data<MoneyData>().overview?.categories ?? []);
+  const colour = $derived(colourOf(find(categories, payee.category)?.colour));
+  const month = $derived(host.data<MoneyData>().monthly?.month ?? null);
+
+  const category = (anchor: HTMLElement) =>
+    host.panel(
+      {
+        kind: 'menu',
+        label: `All payments to ${payee.face.name}`,
+        width: 376,
+        component: Picker,
+        props: {
+          title: `All payments to ${payee.face.name}`,
+          current: payee.category,
+          payee: { id: payee.face.id, name: payee.face.name, payments: payee.payments },
+        },
+      },
+      anchor,
+    );
+</script>
+
+<div class="tx-detail">
+  <header class="tx-dhead">
+    <Face face={payee.face} {categories} category={payee.category} size="l" />
+    <Name face={payee.face} was={payee.was} {host} />
+    <p class="tx-dfig">{rupees(payee.paid, true)}</p>
+    <p class="sub">{payee.monthly ?? `${plural(payee.payments, 'payment')} in all`}</p>
+    <Pill way="out" category={payee.category} {categories} big change={category} disabled={host.off} />
+  </header>
+  <section class="tx-sec" aria-label="Month by month">
+    <header class="tx-ch">
+      <h3>Month by month</h3>
+      <span class="sub">{plural(payee.payments, 'payment')}</span>
+    </header>
+    <Minis name="{payee.face.name} by month" columns={payee.columns} on={month} {colour} labels />
+  </section>
+  <section class="tx-sec" aria-label="Payments">
+    <header class="tx-ch"><h3>Payments</h3></header>
+    {#each payee.latest.slice(0, 10) as x (x.id)}
+      <button type="button" class="tx-line" onclick={() => go(x)}>
+        <span class="d">{dayShort(x.date)}</span>
+        <span class="grow tx-cut sub">{x.account}</span>
+        <span class="tx-amt" class:in={x.way === 'in'}>{x.way === 'in' || x.way === 'refund' ? '+' : ''}{rupees(x.amount)}</span>
+      </button>
+    {/each}
+    {#if payee.payments > 10}
+      <button type="button" class="link tx-all" onclick={() => all(payee.face.id!, payee.face.name)}>Show all {plural(payee.payments, 'payment')}</button>
+    {/if}
+  </section>
+</div>
