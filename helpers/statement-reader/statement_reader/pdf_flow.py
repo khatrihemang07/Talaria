@@ -64,7 +64,10 @@ def _stacked(page_lines: list[list[Line]], vocab: Vocabulary) -> list[Statement]
     surface = pdf_surface([line for lines in page_lines for line in lines])
     statements = make_statements(rows, statement_facts(surface, None, vocab), surface, vocab)
     totals = [c.outcome for s in statements for c in s.checks if c.name == "summary_totals"]
-    return statements if totals and all(outcome == "passed" for outcome in totals) else []
+    # What went out has to be checked: an entry that was not read would otherwise never be missed.
+    covered = all(s.summary.total_debit_paise is not None
+                  or None not in (s.summary.opening_paise, s.summary.closing_paise) for s in statements)
+    return statements if covered and totals and all(outcome == "passed" for outcome in totals) else []
 
 
 def read_pdf(reader: PageReader) -> Result:

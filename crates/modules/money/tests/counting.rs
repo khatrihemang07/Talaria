@@ -195,6 +195,15 @@ fn a_payment_moved_over_holidays_counts_once_where_more_than_the_balance_says_so
         spent(file(sat, own, "", Some(900)), file(mon, own, "", Some(900))),
         5_000
     );
+    // A cash machine's text comes again word for word, and after a deposit so does the balance.
+    let machine = "ATM WDL DEMOTOWN MAIN ROAD S1AC0042";
+    assert_eq!(
+        spent(
+            file(sat, machine, "", Some(900)),
+            file(mon, machine, "", Some(900))
+        ),
+        10_000
+    );
     // The balance alone can come round again; the text alone says nothing; and it is no holiday.
     let other = "UPI/ZORBA TRADERS/PTM99zz88yy77xx66ww";
     for second in [

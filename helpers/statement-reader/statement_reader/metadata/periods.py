@@ -31,9 +31,11 @@ def date_after(surface: Surface, phrases: tuple[str, ...], vocab: Vocabulary) ->
 
 def unlabelled_period(surface: Surface, vocab: Vocabulary) -> tuple[date | None, date | None] | None:
     """A cell that is nothing but a date range ("19 May, 2026 - 18 Jun, 2026"), with no label, or a
-    range in brackets inside one ("your card ending with 1234 (23 Sep - 22 Oct 2026)")."""
+    range in brackets in one that speaks of the statement ("Statement for your card (23 Sep - 22 Oct
+    2026)"), so that an offer's dates are not taken."""
     for cell in surface.cells:
-        for text in (cell.text.strip(), *IN_BRACKETS.findall(cell.text)):
+        bracketed = IN_BRACKETS.findall(cell.text) if "statement" in cell.text.lower() else []
+        for text in (cell.text.strip(), *bracketed):
             if (found := period_value(text, vocab)) is not None:
                 return found
     return None

@@ -5,7 +5,8 @@
 //! id, the balance after, the reference, and at last the text, on the same day.
 //!
 //! What is paid on a bank holiday may stand under its own day on one statement and under the next
-//! working day on another. So a few days apart will do too, where more than the balance agrees.
+//! working day on another. So a few days apart will do too, where the reference agrees, or the
+//! balance does and both texts hold the same long transaction id.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -18,8 +19,9 @@ use crate::text::days;
 const ALIKE: u32 = 60;
 /// How far a run of holidays can move a payment, in days.
 const HOLIDAYS: i64 = 4;
-/// How alike texts must be to say so over holidays. Each holds an id of its own.
-const SURELY: u32 = 90;
+/// How long a word with digits in it is, to be taken for the id of one transaction. A cash
+/// machine's or a shop's number is shorter.
+const ID: usize = 16;
 /// A text that begins another counts only when at least this long.
 const PREFIX: usize = 8;
 
@@ -63,6 +65,18 @@ fn alike(a: &str, b: &str) -> Option<u32> {
     (score >= ALIKE).then_some(score)
 }
 
+/// Both texts hold one transaction's id, and it is the same.
+fn same_id(a: &str, b: &str) -> bool {
+    let ids = |text: &str| -> HashSet<String> {
+        plain(text)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= ID && w.chars().any(|c| c.is_ascii_digit()))
+            .map(str::to_owned)
+            .collect()
+    };
+    !ids(a).is_disjoint(&ids(b))
+}
+
 fn verdict(row: &Row, held: &Transaction) -> Option<Verdict> {
     let day = days(&row.date)?;
     held.printings
@@ -82,9 +96,8 @@ fn verdict(row: &Row, held: &Transaction) -> Option<Verdict> {
             }
             if let (Some(a), Some(b)) = (row.balance_paise, p.balance) {
                 let sure = || {
-                    same(&row.reference, &p.reference).unwrap_or_else(|| {
-                        alike(&row.description, &p.text).is_some_and(|score| score >= SURELY)
-                    })
+                    same(&row.reference, &p.reference)
+                        .unwrap_or_else(|| same_id(&row.description, &p.text))
                 };
                 return decided(1, 0).filter(|_| a == b && (near || sure()));
             }

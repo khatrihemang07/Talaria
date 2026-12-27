@@ -49,7 +49,7 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 
 ## What counts
 
-- **Once.** The same transaction in two statements counts once and keeps every way it was printed; the fullest shows. It may stand a day apart, or up to four over bank holidays where its reference, or its balance and text, agree. Two real payments that look alike on one statement are two.
+- **Once.** The same transaction in two statements counts once and keeps every way it was printed; the fullest shows. It may stand a day apart, or up to four over bank holidays where its reference agrees, or its balance and a transaction id in its text. Two real payments that look alike on one statement are two.
 - **Out and in** are what leaves and reaches the user's savings accounts and cards.
 - **Transfers** count nowhere: between own accounts, and card bills. Found by reference, account number, bill wording, or an amount that fits only one pair within a day. What fits several is left alone. A bill of a card with no statements here counts as spent, under Other, until one arrives.
 - **Not a transfer**, said by the user, is remembered. The side that paid counts as out; the receiving side of a card bill still counts nowhere.

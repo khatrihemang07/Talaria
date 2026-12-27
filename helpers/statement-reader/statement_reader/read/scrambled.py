@@ -34,6 +34,7 @@ def key_of(alphabet: set[str]) -> dict[str, str] | None:
 def find_keys(document: pymupdf.Document) -> Keys:
     """The keys of the document's fonts that draw digits as letters."""
     keys: Keys = {}
+    clashed: set[str] = set()
     seen: set[int] = set()
     for page in document:
         for xref, *_, name, _resource, _encoding in page.get_fonts():
@@ -46,9 +47,13 @@ def find_keys(document: pymupdf.Document) -> Keys:
                 key = key_of({chr(code) for code in font.valid_codepoints()}) if font else None
             except Exception:  # noqa: BLE001 - a font that cannot be opened draws no figures we know of
                 key = None
-            if key:
-                keys[name.split("+")[-1]] = key
-    return keys
+            if not key:
+                continue
+            # Text is told by the font's name alone: two subsets that differ cannot be told apart.
+            base = name.split("+")[-1]
+            if keys.setdefault(base, key) != key:
+                clashed.add(base)
+    return {base: key for base, key in keys.items() if base not in clashed}
 
 
 def unscramble(text: str, font: str, keys: Keys) -> str:

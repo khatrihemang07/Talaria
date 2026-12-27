@@ -30,3 +30,23 @@ def test_an_ordinary_document_has_no_such_font():
     document = pymupdf.open()
     document.new_page().insert_text((50, 50), "RSTUVWXYZA 12.00")
     assert find_keys(document) == {}
+
+
+def test_two_subsets_of_one_name_that_differ_are_left_alone(monkeypatch):
+    class Page:
+        def get_fonts(self):
+            return [(1, "cff", "Type1", "AAAAAA+Fig", "f1", ""), (2, "cff", "Type1", "BBBBBB+Fig", "f2", "")]
+
+    class Document(list):
+        def extract_font(self, xref):
+            return ("", "cff", "Type1", str(xref).encode())
+
+    class Font:
+        def __init__(self, fontbuffer):
+            self.letters = "RSTUVWXYZA" if fontbuffer == b"1" else "CDEFGHIJKL"
+
+        def valid_codepoints(self):
+            return [ord(c) for c in self.letters + ",."]
+
+    monkeypatch.setattr(pymupdf, "Font", Font)
+    assert find_keys(Document([Page()])) == {}

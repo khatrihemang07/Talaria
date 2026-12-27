@@ -33,12 +33,21 @@ def test_with_a_total_and_no_table_it_stays_unread(tmp_path):
     assert bill(tmp_path, debits="250.00").outcome == "no_table"
 
 
+def test_with_a_charge_or_a_balance_that_moved_it_stays_unread(tmp_path):
+    moved = [line.replace("Closing Balance 0.00", "Closing Balance 35.00") for line in LINES]
+    charged = [line.replace("Finance Charges 0.00", "Finance Charges 35.00") for line in moved]
+    assert bill(tmp_path, lines=moved).outcome == "no_table"
+    assert bill(tmp_path, lines=charged).outcome == "no_table"
+    silent = [line for line in LINES if "Balance" not in line]
+    assert bill(tmp_path, lines=silent).outcome == "no_table"
+
+
 def test_without_its_card_or_period_it_stays_unread(tmp_path):
     assert bill(tmp_path, lines=[line for line in LINES if "Period" not in line]).outcome == "no_table"
     assert bill(tmp_path, lines=[line for line in LINES if "Card Number" not in line]).outcome == "no_table"
 
 
-def stacked(tmp_path, spends="370.00", mark="Dr"):
+def stacked(tmp_path, spends="370.00", mark="Dr", only=None):
     document = pymupdf.open()
     page = document.new_page()
     for n, text in enumerate(["Example Bank", "Credit Card Statement",
@@ -46,7 +55,7 @@ def stacked(tmp_path, spends="370.00", mark="Dr"):
         page.insert_text((34, 40 + 20 * n), text)
     figures = [("Opening balance", "Rs.0.00"), ("Total spends", f"Rs.{spends}"),
                ("Payments & Refunds", "Rs.0.00"), ("Total amount due", f"Rs.{spends}")]
-    for n, (label, figure) in enumerate(figures):
+    for n, (label, figure) in enumerate(f for f in figures if only is None or f[0] in only):
         page.insert_text((300, 120 + 20 * n), label)
         page.insert_text((480, 120 + 20 * n), figure)
     for n, (day, text, amount) in enumerate([("30", "CORNER SHOP DEMOTOWN", "Rs.120.00"),
@@ -74,3 +83,7 @@ def test_entries_printed_as_cards_are_transactions(tmp_path):
 def test_entries_that_do_not_agree_with_the_totals_are_not_taken(tmp_path):
     assert stacked(tmp_path, spends="999.00").outcome == "no_table"
     assert stacked(tmp_path, mark="").outcome == "no_table"
+
+
+def test_entries_are_not_taken_where_what_went_out_is_not_checked(tmp_path):
+    assert stacked(tmp_path, only=("Payments & Refunds",)).outcome == "no_table"
