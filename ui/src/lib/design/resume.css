@@ -97,7 +97,8 @@ body.is-phone .r-ways .btn {
   flex: 1 1 auto;
 }
 body.is-phone .r-gaphit {
-  padding-left: 14px;
+  min-height: 66px;
+  padding: 5px 14px;
 }
 
 /* ---------- wide dialogs ---------- */
@@ -648,6 +649,27 @@ body.is-phone .r-form .r-date .field.short {
 .r-lines {
   margin-top: 8px;
 }
+.r-below {
+  margin-top: 8px;
+}
+.r-pan {
+  border-radius: 4px;
+}
+/* A phone's second size: large enough to read, moved about with a finger. */
+.r-pan[data-pan] {
+  overflow-x: auto;
+}
+.r-paper.large {
+  width: 230%;
+}
+.r-zoom {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+}
+.r-preview {
+  overflow-wrap: anywhere;
+}
 .r-editor {
   background: var(--modal);
   border-radius: 12px;
@@ -828,7 +850,7 @@ body.is-phone .r-form .r-date .field.short {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 52px;
   overflow-wrap: anywhere;
 }
 .r-skills li + li {
@@ -846,4 +868,65 @@ body.is-phone .r-form .r-date .field.short {
 body.is-phone .sbody .group > :is(.r-form, .r-answer, .r-skills, .field) {
   padding-top: 8px;
   padding-bottom: 8px;
+}
+
+/* ---------- inside a sheet ---------- */
+/* Words pass out of sight softly under the header and the footer. */
+.modal:has(.r-telling, .r-page, .r-entrybody, .r-posting) .mbody {
+  -webkit-mask-image: linear-gradient(
+    transparent,
+    var(--mask) 14px,
+    var(--mask) calc(100% - 14px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    transparent,
+    var(--mask) 14px,
+    var(--mask) calc(100% - 14px),
+    transparent
+  );
+}
+/* A toast stands over what is there and pushes nothing, least of all a box being typed in. */
+body.is-phone .modal:has(.r-telling, .r-page, .r-entrybody) .toasts.inline {
+  position: relative;
+  z-index: 2;
+  height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  align-content: end;
+}
+body.is-phone .modal:has(.r-telling, .r-page, .r-entrybody) .toasts.inline .toast {
+  margin-bottom: 8px;
+}
+/*
+ * A form with buttons of its own has no use for the sheet's footer while it is typed in, and the
+ * keyboard leaves no room for both.
+ */
+body.is-phone .modal:has(.r-inline:focus-within) .mf {
+  display: none;
+}
+body.is-phone .r-posting.field {
+  max-height: 34vh;
+  overflow: auto;
+}
+/* A phone on its side: with the keyboard up there is room for the field and little else. */
+@media (max-height: 500px) {
+  .modal:has(.r-inline:focus-within) .mf,
+  .modal:has(.r-telling) .mc h2,
+  .modal:has(.r-box textarea:focus) .r-adds {
+    display: none;
+  }
+  .r-left {
+    overflow: auto;
+  }
+  .r-box textarea.field,
+  body.is-phone .r-box textarea.field {
+    min-height: 48px;
+    max-height: 20vh;
+  }
+  .r-posting.field {
+    min-height: 72px;
+    max-height: 30vh;
+    overflow: auto;
+  }
 }

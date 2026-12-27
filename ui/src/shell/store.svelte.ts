@@ -524,7 +524,9 @@ export class App {
     const top = this.top;
     if (top) {
       const stepped = top.kind === 'settings' && this.#backInSettings();
-      if (!stepped && (this.mode !== 'phone' || !top.stepBack?.())) this.close(top);
+      // Inside an item a form closes first, whatever the device.
+      const steps = this.mode === 'phone' || top.kind === 'item';
+      if (!stepped && !(steps && top.stepBack?.())) this.close(top);
     } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
