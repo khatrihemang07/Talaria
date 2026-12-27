@@ -117,6 +117,8 @@ pub(crate) fn settle(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite
     }
     memory.live.open = None;
     memory.live.ended = Some(id);
+    // Nobody is shown the page of an attempt that is over.
+    memory.live.picture = None;
     if let Some((page, picture)) = memory.live.after.take() {
         store::save_picture_after(db, id, page, &picture)?;
     }

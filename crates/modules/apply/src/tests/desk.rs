@@ -320,6 +320,18 @@ fn the_list_groups_folds_sorts_and_filters() {
 }
 
 #[test]
+fn removing_a_ready_job_can_be_taken_back() {
+    let world = World::ready();
+    let ids = world.wait_in_ready(&[ONE]);
+    let removed = world.act("remove", json!({"id": ids[0]}));
+    assert_eq!(world.query("list", json!({}))["matched"], 0);
+    world
+        .call("undo", json!({"undo": removed["undo"]}))
+        .unwrap();
+    assert_eq!(world.row(&ids[0])["state"], "ready");
+}
+
+#[test]
 fn a_thousand_jobs_list_at_once() {
     let world = World::ready();
     let links: Vec<_> = (0..1000)
@@ -335,6 +347,7 @@ fn a_thousand_jobs_list_at_once() {
     let took = began.elapsed();
     assert_eq!(list["matched"], 1000);
     assert_eq!(list["rows"].as_array().unwrap().len(), 50);
+    eprintln!("listed 1,000 jobs in {took:?}");
     // The bound that matters is the release one; a debug build is many times slower.
     let bound = if cfg!(debug_assertions) { 1000 } else { 100 };
     assert!(took < Duration::from_millis(bound), "{took:?}");

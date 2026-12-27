@@ -532,9 +532,8 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
 pub(crate) fn live_picture(run: &Run) -> Result<ApplyLivePicture, AppError> {
     run.memory(|memory| {
         let (picture, data) = memory.live.picture();
-        let data = data.filter(|_| memory.running.is_some());
         ApplyLivePicture {
-            picture: if data.is_some() { picture } else { 0 },
+            picture,
             data: data.map(|d| STANDARD.encode(d)),
         }
     })
