@@ -154,6 +154,17 @@ describe('adding links', () => {
     expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
   });
 
+  it('says why Resume cannot tailor instead of offering it', async () => {
+    const why = 'Add an AI connection in Settings, AI.';
+    const app = await inApply(
+      { modules: ['apply', 'resume'], apply: { tailoring: true }, resume: { missing: why } },
+      390,
+    );
+    await form(app);
+    expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
+    expect(pane().getByText(`No tailoring: ${why}`)).toBeTruthy();
+  });
+
   it('tailors when asked, unless a resume of the user is chosen', async () => {
     const app = await inApply({ apply: { tailoring: true } }, 390);
     await form(app);
