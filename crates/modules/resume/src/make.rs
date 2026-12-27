@@ -27,7 +27,8 @@ each under 25 words. Tell the person what to do, as in \"Say how many people use
 write I. Quote a few words of a line, never its id. Nothing about years, degrees or places. \
 A listed skill needs no line behind it: never remark on that.
 - unsupported: the ids of lines that say something happened which their highlight, or for the \
-summary the record, does not say. Strong wording of a true thing is not a fault.
+summary the record, does not say. Strong wording of a true thing is not a fault, and nor is \
+calling a thing by its ordinary kind, such as SARIMAX a regression model.
 - repeats: the ids of lines that tell what a stronger line of the page already tells.
 - rewrite: true only when the faults matter enough to write the page again.";
 
@@ -392,9 +393,10 @@ fn write(
     }
     draft::every_job(&mut content, &material);
     sheet::one_page(&mut content)?;
-    draft::match_page(&mut content, wants);
+    let unsaid = draft::match_page(&mut content, &material, wants);
     // What code finds missing is said first, so that it is never the remark that is dropped.
     let mut remarks = draft::numbers_left_out(&content, &material);
+    remarks.extend(unsaid);
     let missing = remarks.len();
     rewrite |= missing > 0;
     remarks.extend(verdict.remarks.iter().map(|r| r.trim().to_string()));

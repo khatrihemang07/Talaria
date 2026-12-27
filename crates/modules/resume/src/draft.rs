@@ -29,7 +29,9 @@ hard as the truth allows: every claim must stand in the highlight it is written 
 Use the details that make it real: the scale, the hours, who relied on it, what was hard. A plain \
 \"Built X with Y\" is weak when the highlight tells more.
 - Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs.
-- Use the posting's own words where they are true of the highlight.
+- Use the posting's own words where they are true of the highlight. A want's words are the terms \
+a recruiter searches for: write them exactly, where true. A want that has words is shown only when \
+one of them stands on the page.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
 on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
 speaking), no em dashes, no first person.
@@ -872,16 +874,23 @@ pub(crate) fn assemble(material: &Material, wants: &[Want], draft: Draft, months
             name: g.name.trim().chars().take(60).collect(),
             question: g.question.trim().chars().take(200).collect(),
         })
-        .filter(|g| {
-            !g.name.is_empty() && material.has_skill(&g.name).is_none() && !only_years(&g.name)
-        })
-        .take(10)
+        .filter(|g| fillable(material, &g.name))
+        .take(MOST_GAPS)
         .collect();
     content
 }
 
+const MOST_GAPS: usize = 10;
+
+/// Whether telling could fill a gap of this name.
+fn fillable(material: &Material, name: &str) -> bool {
+    !name.is_empty() && material.has_skill(name).is_none() && !only_years(name)
+}
+
 /// Once the lines are chosen, what is said of each want and stretched skill is held to the page.
-pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
+/// A must whose words are nowhere on it becomes a gap with a question. Says what to tell the
+/// writer of those it claimed to have shown.
+pub(crate) fn match_page(content: &mut Content, material: &Material, wants: &[Want]) -> Vec<String> {
     let page: String = content
         .shown
         .iter()
@@ -899,11 +908,34 @@ pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
     content.stretched.retain(|s| check::names(&page, &s.name));
     let shown = |id: &str| id == HEADLINE || content.shown.iter().any(|s| s.0 == id);
     let mut by = content.shown_by.iter();
+    let mut unsaid = Vec::new();
     for (want, met) in wants.iter().zip(&mut content.wants) {
         let by = by.next().and_then(Option::as_deref);
         if !want.named || want.word.is_empty() {
-            // Nothing to look for: what is claimed stands only with a line of the page named.
-            if !by.is_some_and(shown) {
+            let said =
+                want.words.is_empty() || want.words.iter().any(|w| check::shows(&page, w));
+            if let Some(word) = want.words.first().filter(|_| !said && want.must) {
+                if met.met == ResumeMet::Shown {
+                    unsaid.push(format!(
+                        "Say \"{word}\" where it is true, for: {}.",
+                        want.text
+                    ));
+                }
+                let asked = content.gaps.iter().any(|g| {
+                    check::norm(&g.name) == check::norm(&want.text)
+                        || want.words.iter().any(|w| check::shows(&g.name, w))
+                });
+                if !asked && content.gaps.len() < MOST_GAPS && fillable(material, word) {
+                    content.gaps.push(Gap {
+                        name: word.clone(),
+                        question: format!(
+                            "Have you done anything with {word}? What was it, and what came of it?"
+                        ),
+                    });
+                }
+            }
+            // What is claimed stands only with a line of the page named, and its words on it.
+            if !said || !by.is_some_and(shown) {
                 met.met = ResumeMet::Gap;
             }
             continue;
@@ -920,4 +952,5 @@ pub(crate) fn match_page(content: &mut Content, wants: &[Want]) {
             ResumeMet::Gap
         };
     }
+    unsaid
 }

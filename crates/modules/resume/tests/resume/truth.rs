@@ -347,6 +347,98 @@ fn only_a_jobs_number_must_stand_on_the_page() {
     }
 }
 
+/// A must that is no named thing, with the posting's terms for it.
+fn worded(world: &World, words: &[&str]) {
+    world.ai.answer(
+        "wants",
+        json!({"company": "Maplewood", "title": "Analyst", "wants": [{"text": "Modelling of demand",
+            "must": true, "word": words[0], "named": false, "words": words}]}),
+    );
+}
+
+/// The writer says the first line shows the first want.
+fn claims(value: &mut Value) {
+    value["wants"] = json!([{"want": 0, "met": "shown", "by": "l1"}]);
+}
+
+#[test]
+fn a_want_claimed_without_its_words_is_a_gap_with_a_question() {
+    let world = World::filled();
+    worded(
+        &world,
+        &["regression", "forecasting", "a word far too long to be kept as a term", "fourth"],
+    );
+    written(&world, claims);
+    let (_, page) = world.tailor("We want regression.");
+    let writes = world.ai.requests("write");
+    assert_eq!(writes.len(), 2);
+    let terms = read(&writes[0], "wants")[0]["words"].clone();
+    assert_eq!(
+        terms,
+        json!(["regression", "forecasting", "a word far too long to be kept as a term"
+            .chars()
+            .take(40)
+            .collect::<String>()])
+    );
+    let missed = marked(&writes[1], "a_recruiter_missed").unwrap();
+    assert!(missed.contains("regression"), "{missed}");
+    assert_eq!(page["wants"][0]["met"], "gap");
+    assert!(page["remarks"][0].as_str().unwrap().contains("regression"));
+    let adding = world.overview()["adding"].clone();
+    assert_eq!(adding.as_array().unwrap().len(), 1, "{adding}");
+    assert_eq!(adding[0]["name"], "regression");
+    assert!(adding[0]["question"].as_str().unwrap().contains("regression"));
+}
+
+#[test]
+fn a_want_is_shown_once_one_of_its_words_is_on_the_page() {
+    let world = World::filled();
+    worded(&world, &["regression", "forecast"]);
+    let tries = std::sync::atomic::AtomicU32::new(0);
+    world.ai.on("write", move |request| {
+        let mut value = draft(request);
+        claims(&mut value);
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+            let text = "Rewrote the invoice import in Go that feeds the forecasts";
+            (value["lines"][0]["long"], value["lines"][0]["short"]) = (json!(text), json!(text));
+        }
+        Ok(value)
+    });
+    let (_, page) = world.tailor("We want regression.");
+    assert_eq!(page["wants"][0]["met"], "shown", "{page}");
+    assert_eq!(page["remarks"], json!([]));
+    assert_eq!(world.overview()["adding"], json!([]));
+}
+
+#[test]
+fn a_gap_is_asked_once_and_never_for_a_skill_years_or_a_general_resume() {
+    let world = World::filled();
+    worded(&world, &["regression"]);
+    written(&world, |value| {
+        claims(value);
+        value["gaps"] = json!([{"name": "Regression models", "question": "Built one?"}]);
+    });
+    world.tailor("One posting.");
+    let adding = world.overview()["adding"].clone();
+    assert_eq!(adding.as_array().unwrap().len(), 1, "{adding}");
+    assert_eq!(adding[0]["name"], "Regression models");
+
+    for words in [["Postgres"], ["3 years of experience"]] {
+        let world = World::filled();
+        worded(&world, &words);
+        written(&world, claims);
+        world.tailor("Another.");
+        assert_eq!(world.overview()["adding"], json!([]), "{words:?}");
+    }
+
+    let world = World::filled();
+    worded(&world, &["regression"]);
+    written(&world, claims);
+    let (_, page) = world.general();
+    assert_eq!(page["wants"][0]["met"], "gap");
+    assert_eq!(world.overview()["adding"], json!([]));
+}
+
 #[test]
 fn what_is_not_yet_so_is_not_sent_to_the_writer() {
     let world = World::new();
