@@ -767,6 +767,7 @@ fn sample_activity_starts_afresh_with_the_samples() {
         each(&page["entries"], "title"),
         ["Applied", "Statement counted", "Applied"]
     );
+    assert_eq!(page["entries"][1]["item"], Value::Null);
 }
 
 fn writing(engine: &Engine) -> Value {

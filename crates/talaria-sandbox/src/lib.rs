@@ -48,12 +48,16 @@ fn past() -> Vec<(&'static str, &'static str, Note)> {
         (
             "money",
             "2026-12-19T09:00",
-            done(
-                "money",
-                "s1",
-                "Statement counted",
-                "Harbour Card, 1 to 18 December 2026",
-            ),
+            // Its statement's number is not known here, so it opens nothing.
+            Note {
+                item: None,
+                ..done(
+                    "money",
+                    "",
+                    "Statement counted",
+                    "Harbour Card, 1 to 18 December 2026",
+                )
+            },
         ),
     ]
 }
