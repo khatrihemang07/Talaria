@@ -472,6 +472,13 @@ describe('a job', () => {
     expect(dialog()).toBeTruthy();
   });
 
+  it('offers no opening in the Sandbox, which opens no files', async () => {
+    await at(/UI Engineer at Harbor Co/, { engine: { sandbox: true } });
+    expect(pane().getByText('General')).toBeTruthy();
+    expect(pane().queryByRole('button', { name: 'Open the resume' })).toBeNull();
+    expect(pane().getByText('The Sandbox opens no files.')).toBeTruthy();
+  });
+
   it('names the resume on a phone, which cannot open it', async () => {
     await at(/UI Engineer at Harbor Co/, { device: PHONE }, 390);
     expect(pane().getByText('General')).toBeTruthy();
