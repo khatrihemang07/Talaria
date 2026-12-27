@@ -1097,6 +1097,26 @@ fn undo_of_an_end_given_to_a_waiting_second_application_does_not_queue_it() {
     }
 }
 
+/// A "No" that answers a question on the form is not a no to the second application.
+#[test]
+fn a_bare_no_that_was_asked_for_by_no_one_keeps_the_second_application() {
+    let world = World::ready();
+    let id = applied(&world);
+    world.attempt(|_, desk, _| {
+        let form = page(desk, "The form");
+        let visa = ask("Do you need sponsorship?", None, ApplyBasis::Default);
+        desk.answer(form, vec![name(), visa]).unwrap();
+        let claim = Claim::Stopped(ApplyStop::Questions, String::new());
+        desk.end(claim).unwrap();
+    });
+    world.means(Intent::ApplyAgain, "apply again");
+    world.say(&id, "Please apply again");
+    assert_eq!(world.stop_of(&id), "questions");
+    world.means(Intent::Unclear, "");
+    world.say(&id, "No");
+    assert_eq!(world.stop_of(&id), "questions");
+}
+
 #[test]
 fn a_message_of_a_removed_job_is_read_when_undo_brings_it_back() {
     let world = World::ready();

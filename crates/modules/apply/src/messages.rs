@@ -311,11 +311,16 @@ fn went(db: &Connection, job: &Job) -> rusqlite::Result<Option<Twice>> {
     if store::record(db, job.id, &job.company)?.clicked {
         return Ok(Some(Twice::MayHave));
     }
-    // A second application that waits or runs and has not been clicked keeps its word. One that
-    // has stopped is asked about again: asking once more costs less than sending unasked.
-    if job.twice && matches!(job.state, ApplyState::Queued | ApplyState::Running) {
+    // A second application that was asked for and has not been clicked keeps its word, until
+    // the user acts on the job.
+    if job.twice {
         return Ok(None);
     }
+    sent_before(db, job)
+}
+
+/// The first application of a job that waits again, or has stopped on the way to a second.
+fn sent_before(db: &Connection, job: &Job) -> rusqlite::Result<Option<Twice>> {
     let stood = store::record(db, job.id, &job.company)?.stood;
     Ok(if job.applied.is_some() {
         Some(Twice::Sent)
@@ -388,7 +393,13 @@ fn go_on(
     now: i64,
 ) -> rusqlite::Result<Outcome> {
     job.told.extend(words.iter().cloned());
-    if let Some(twice) = before(db, job)? {
+    let mut sent = before(db, job)?;
+    // A second application that has stopped is not started again by the way: asking once more
+    // costs less than sending unasked.
+    if sent.is_none() && job.twice && job.state == ApplyState::Stopped {
+        sent = sent_before(db, job)?;
+    }
+    if let Some(twice) = sent {
         store::save(db, job)?;
         return Ok(if words.iter().any(|w| twice::declines(w)) {
             say(LEFT)
@@ -507,6 +518,24 @@ fn end_job(
     })
 }
 
+/// Takes a second application back, at the user's no.
+fn refuse_second(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &Job,
+    now: i64,
+) -> rusqlite::Result<Outcome> {
+    if steer::stop_in(db, memory, job.id, now)?.is_none() {
+        // It had stopped by itself.
+        let mut back = job.clone();
+        actions::take_back_second(db, &mut back, now)?;
+        memory.closing.push(back.space());
+        store::save(db, &back)?;
+    }
+    // What is said of it is worked out from what was taken back.
+    Ok(did(LEFT, "Stopped"))
+}
+
 /// Acts on what is meant, with the job as it stands now. `None` for a question about the job,
 /// which is answered from its record and does nothing.
 #[allow(clippy::too_many_lines)] // One intent after another.
@@ -520,16 +549,8 @@ fn act(
     now: i64,
 ) -> rusqlite::Result<Option<Outcome>> {
     // A no that speaks of applying takes a second application back, whatever AI makes of it.
-    if (twice::declines(text) || twice::plain_no(text)) && actions::second_under_way(db, job)? {
-        if steer::stop_in(db, memory, job.id, now)?.is_none() {
-            // It had stopped by itself.
-            let mut back = job.clone();
-            actions::take_back_second(db, &mut back, now)?;
-            memory.closing.push(back.space());
-            store::save(db, &back)?;
-        }
-        // What is said of it is worked out from what was taken back.
-        return Ok(Some(did(LEFT, "Stopped")));
+    if twice::declines(text) && actions::second_under_way(db, job)? {
+        return refuse_second(db, memory, job, now).map(Some);
     }
     // What queues, sends, approves or applies again is done only for the job as the user saw
     // it. Stopping, not applying and looking first are safe whenever they come.
@@ -935,7 +956,10 @@ fn apply(run: &Run, next: &Next, meant: &Meant) -> Result<bool, AppError> {
             .unwrap_or(waiting);
         let before = store::acts(db, job.id)?;
         let takes = store::record(db, job.id, &job.company)?.takes;
-        let outcome = if next.meant.is_some() && !twice::plain_no(text) {
+        // Decided by code before AI was asked: a plain yes, or a plain no, to its question.
+        let outcome = if next.meant.is_some() && twice::plain_no(text) {
+            Some(refuse_second(db, memory, &job, now)?)
+        } else if next.meant.is_some() {
             Some(yes(db, memory, &mut job, text, &then, now)?)
         } else {
             act(db, memory, &mut job, meant, text, &then, now)?
