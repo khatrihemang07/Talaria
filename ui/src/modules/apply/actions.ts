@@ -100,16 +100,11 @@ export function actionsFor(
     case 'trouble':
       return only(main(again), dropping);
     case 'not_eligible':
-      return only(
-        main(anyway),
-        DONE_PLAIN,
-      );
+      return only(main(anyway), DONE_PLAIN);
     case 'already_applied':
       // Only a twin found here can be gone past, not a site that says so itself. The job's line
       // says that this may be a second application.
-      return job.same
-        ? only(DONE, anyway)
-        : only(DONE);
+      return job.same ? only(DONE, anyway) : only(DONE);
     case 'company_limit':
       return only(DONE, again);
     case 'not_applying':
