@@ -29,6 +29,21 @@
 .mf-pickhead {
   color: var(--text2);
 }
+.mf-only {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px;
+}
+.mf-only b {
+  display: block;
+  font-weight: 550;
+}
+.mf-only small {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
 .mf-pick.sub {
   padding-left: 36px;
   font-weight: 450;

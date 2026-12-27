@@ -210,7 +210,7 @@ export function fakeFolders(options: FakeFolders = {}, engine: FakeOptions = {})
   function act(name: string, input: any): string | undefined {
     if (name === 'move') {
       put(input.section, take(input.ids));
-      return `Moved to ${named(input.section).name}. 3 more like it too.`;
+      return `Moved to ${named(input.section).name}.${input.only ? '' : ' 3 more like it too.'}`;
     }
     if (name === 'folder_save') {
       if (state.folders.some((f) => f.id !== input.id && f.name === input.name))

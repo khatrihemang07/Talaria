@@ -6,6 +6,7 @@
   import '../../lib/design/mail-folders.css';
   import { onMount, tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
+  import Switch from '../../lib/design/Switch.svelte';
   import type { PanelHost, ScreenHost } from '../../lib/modules/types';
   import { acts } from './adapter';
   import { type Folder, folderIcon, folderTree, guard, send } from './folder-kit.svelte';
@@ -16,11 +17,14 @@
 
   let folders = $state.raw<Folder[] | null>(null);
   let filter = $state('');
+  /** Not to teach by this move: the same sort of mail stays, and comes, where it did. */
+  let only = $state(false);
   let naming = $state(false);
   let name = $state('');
   let failed = $state(false);
   let list = $state<HTMLElement>();
   let field = $state<HTMLInputElement>();
+  const alone = $derived(ids.length === 1 ? 'Only this one' : `Only these ${ids.length}`);
   const once = guard();
   const off = $derived(host.off || once.busy);
 
@@ -48,7 +52,7 @@
 
   const move = (section: string) =>
     once.run(async () => {
-      if (!(await send(host, acts.move(ids, section)))) return;
+      if (!(await send(host, acts.move(ids, section, only)))) return;
       moved?.();
       leave();
     });
@@ -84,6 +88,12 @@
 <div class="mbody">
   <div class="mc mf-move">
     <input class="field" type="search" aria-label="Filter folders" placeholder="Type to filter" autocomplete="off" enterkeyhint="go" data-first={host.phone ? undefined : true} bind:value={filter} onkeydown={keyed} />
+    {#if !naming}
+      <div class="mf-only">
+        <span><b>{alone}</b><small>Mail like it from the same sender {only ? 'stays where it is' : 'moves too, now and later'}.</small></span>
+        <Switch label={alone} checked={only} onchange={(value) => (only = value)} />
+      </div>
+    {/if}
     <div class="mf-picks" bind:this={list}>
       {#each shown as f (f.id)}
         {#if f.sections.length}
