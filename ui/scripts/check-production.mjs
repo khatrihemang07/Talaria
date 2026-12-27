@@ -22,7 +22,7 @@ const MARKERS = [
 // shows nothing. Each module in src/modules/real.ts has one here.
 const REAL = {
   mail: 'What should it say?',
-  apply: 'What should it do differently?',
+  apply: 'Nothing is opened until you start it.',
   resume: 'Say what to change',
   money: 'Placing them covers all their payments',
 };

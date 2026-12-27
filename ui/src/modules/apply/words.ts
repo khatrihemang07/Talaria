@@ -1,7 +1,7 @@
 /** What Auto Apply says about a job, in the user's words. */
 
 import type { IconName } from '../../lib/design/icons';
-import { dayBefore, shortDate } from '../../shell/dates';
+import { dayBefore, fullDate, shortDate } from '../../shell/dates';
 import { counted } from '../../shell/words';
 import type {
   ApplyBasis,
@@ -201,6 +201,28 @@ const NOTED: Record<string, string> = {
   other: 'Also',
 };
 export const notedName = (name: string) => NOTED[name] ?? name;
+/** A fact as it is read: a page's own data gives dates as 2026-10-15 and kinds as "full time". */
+export const notedValue = (value: string) =>
+  /^\d{4}-\d\d-\d\d$/.test(value)
+    ? fullDate(value)
+    : value.charAt(0).toUpperCase() + value.slice(1);
+const bare = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+/** Whether a sentence says no more than what stands beside it. */
+export const repeats = (sentence: string, beside: string) => bare(beside).includes(bare(sentence));
+/** The facts, each with its sentence only where that adds something and was not given before. */
+export function quoted<T extends { value: string; quote: string | null }>(facts: T[]): T[] {
+  const given = new Set<string>();
+  return facts.map((fact) => {
+    const { quote } = fact;
+    if (!quote || repeats(quote, fact.value) || given.has(quote)) return { ...fact, quote: null };
+    given.add(quote);
+    return fact;
+  });
+}
 
 /** "1:20" since an attempt began. */
 export const clock = (seconds: number) =>
