@@ -102,10 +102,11 @@ fn the_program_reaches_only_what_reading_a_statement_needs() {
         ("write-data", format!("echo x > '{h}/data/files/b.pdf'")),
         ("write-outside", format!("echo x > '{o}/written'")),
     ];
-    let program: String = tries
+    let lines: Vec<String> = tries
         .iter()
         .map(|(name, tried)| format!("if {{ {tried}; }} >/dev/null 2>&1; then echo {name}; fi\n"))
         .collect();
+    let program = lines.concat();
     fs::write(home.join("source/run.py"), program).unwrap();
     fs::write(home.join("data/passwords.json"), "secret\n").unwrap();
     fs::write(home.join("private"), "secret\n").unwrap();
