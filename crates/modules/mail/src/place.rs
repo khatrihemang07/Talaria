@@ -72,6 +72,8 @@ pub(crate) struct Reading {
     pub partial: bool,
     /// Kept as it is, and still to be read.
     pub unfinished: bool,
+    /// Held because it could not be told: read by AI once a day old.
+    pub doubt: bool,
     pub source: Source,
     /// Of the instructions it was read with.
     pub version: u32,
@@ -243,7 +245,11 @@ fn keep(
         (Some(section), "rule".into())
     } else if reading.source == Source::Rule {
         (named, "rule".into())
-    } else if old.how == "rule" && old.mail == read.id {
+    } else if old.how == "rule"
+        && old.mail == read.id
+        // What was only held in doubt has no place of a rule's to keep.
+        && record::flag(db, address, &format!("doubt:{thread}"))?.is_none()
+    {
         (old.section.clone(), old.how.clone())
     } else {
         (named, "ai".into())
@@ -319,6 +325,8 @@ fn keep(
         new.section = Some(next);
     }
     record::put(db, address, &new)?;
+    let doubt = reading.doubt.then_some(new.mail.as_str());
+    record::set_flag(db, address, &format!("doubt:{thread}"), doubt)?;
     // It was read, so it is not one that could not be.
     record::set_flag(db, address, &format!("unreadable:{thread}"), None)?;
     // What is over asks for nothing that was asked before, whichever of the two was read first.
@@ -484,9 +492,89 @@ pub(crate) fn dealt_with(db: &Connection, address: &str, thread: &str) -> rusqli
     Ok(())
 }
 
-/// Moves what the day has moved on: a trip that is over.
+/// A bill that no longer asks, its day long past, lies with the statements.
+fn passed_bills(
+    db: &Connection,
+    address: &str,
+    today: &str,
+    folders: &[folders::Folder],
+) -> rusqlite::Result<()> {
+    let (Some(statements), Some(today)) = (
+        folders::place(folders, "banking/statements"),
+        Date::parse(today),
+    ) else {
+        return Ok(());
+    };
+    let mut statement = db.prepare(
+        "SELECT thread, thing, need, headline, how FROM record
+         WHERE address = ?1 AND section = 'banking/to-pay'",
+    )?;
+    let owed = statement
+        .query_map([address], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let past = |need: Option<&String>, headline: &str, how: &str| {
+        let need = need.and_then(|n| serde_json::from_str::<Need>(n).ok());
+        let Some(need) = need.filter(|n| n.why == "money" && how != "user") else {
+            return false;
+        };
+        let chased = if format!("{headline} {}", need.say)
+            .to_lowercase()
+            .contains("overdue")
+        {
+            OVERDUE
+        } else {
+            OWED
+        };
+        need.by
+            .as_deref()
+            .and_then(Date::parse)
+            .is_some_and(|by| today.days() - by.days() > chased)
+    };
+    let gone: Vec<_> = owed
+        .iter()
+        .map(|o| past(o.2.as_ref(), &o.3, &o.4))
+        .collect();
+    for (o, _) in owed.iter().zip(&gone).filter(|(_, gone)| **gone) {
+        // A bill moves when all that is said of it is past.
+        let waits = o.1.is_some()
+            && owed
+                .iter()
+                .zip(&gone)
+                .any(|(other, gone)| other.1 == o.1 && !*gone);
+        if waits {
+            continue;
+        }
+        db.execute(
+            "UPDATE record SET section = ?3, state = 'due date passed'
+             WHERE address = ?1 AND thread = ?2",
+            [address, &o.0, statements],
+        )?;
+        if let Some(thing) = &o.1 {
+            db.execute(
+                "UPDATE thing SET state = 'due date passed' WHERE address = ?1 AND id = ?2",
+                [address, thing],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Days past its day after which a bill is no longer chased, and one a newer mail calls overdue.
+pub(crate) const OWED: i64 = 7;
+pub(crate) const OVERDUE: i64 = 45;
+
+/// Moves what the day has moved on: a trip that is over, a bill long past.
 pub(crate) fn settle(db: &Connection, address: &str, today: &str) -> rusqlite::Result<()> {
     let folders = folders::all(db, address)?;
+    passed_bills(db, address, today, &folders)?;
     let Some(past) = folders::place(&folders, "travel/past") else {
         return Ok(());
     };

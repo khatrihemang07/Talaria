@@ -59,14 +59,35 @@ pub(crate) fn company_of(address: &str) -> Option<String> {
             chars.as_str()
         )
     });
-    Some(titled.collect::<Vec<_>>().join(" "))
+    Some(capitals(&titled.collect::<Vec<_>>().join(" "), address))
+}
+
+/// A name with its bank's short word in capitals: `ICICI Bank` for `icici.bank.in`.
+pub(crate) fn capitals(name: &str, address: &str) -> String {
+    let bank = address
+        .rsplit_once('@')
+        .and_then(|(_, d)| d.to_lowercase().strip_suffix(".bank.in").map(String::from));
+    let Some(bank) = bank else {
+        return name.into();
+    };
+    let bank = bank.rsplit('.').next().unwrap_or_default();
+    name.split(' ')
+        .map(|word| {
+            if word.len() <= 5 && word.eq_ignore_ascii_case(bank) {
+                word.to_uppercase()
+            } else {
+                word.into()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A sender as a row names them: by name, else by company, never by part of an address.
 pub(crate) fn called(person: &MailPerson) -> String {
     Some(&person.name)
         .filter(|n| !n.is_empty())
-        .cloned()
+        .map(|n| capitals(n, &person.address))
         .or_else(|| company_of(&person.address))
         .unwrap_or_else(|| name_of(person).into_owned())
 }

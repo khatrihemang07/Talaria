@@ -995,6 +995,48 @@ pub(crate) fn unlinked(text: &str) -> String {
         .collect()
 }
 
+/// A text with nothing in it that could be a code: every number of four digits or more, also
+/// spaced out or written in words, every word that mixes letters and digits, and every word of
+/// five capitals or more.
+pub(crate) fn unnumbered(text: &str) -> String {
+    const GONE: &str = "[number]";
+    let line = |line: &str| {
+        let chars: Vec<char> = spelled(&plain(line)).chars().collect();
+        let digit = |n: usize| chars.get(n).is_some_and(char::is_ascii_digit);
+        let mut out = String::new();
+        let mut i = 0;
+        while i < chars.len() {
+            if !digit(i) {
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            let (mut end, mut count) = (i, 0);
+            while digit(end) || " -.,".contains(*chars.get(end).unwrap_or(&'x')) && digit(end + 1) {
+                count += usize::from(digit(end));
+                end += 1;
+            }
+            if count >= 4 {
+                out.push_str(GONE);
+            } else {
+                out.extend(&chars[i..end]);
+            }
+            i = end;
+        }
+        out.split(' ')
+            .map(|word| {
+                let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+                let mixed = bare.chars().any(|c| c.is_ascii_digit())
+                    && bare.chars().any(|c| c.is_ascii_alphabetic());
+                let shouted = bare.len() >= 5 && bare.chars().all(|c| c.is_ascii_uppercase());
+                if mixed || shouted { GONE } else { word }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// A subject as Activity keeps it: without what could be a code.
 pub(crate) fn masked(subject: &str) -> String {
     let words: Vec<&str> = subject.split_whitespace().collect();

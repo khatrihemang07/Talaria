@@ -277,7 +277,7 @@ impl Module for Mail {
             "inbox" => output(shelf::inbox(run)?),
             "folder" => {
                 let input: MailFolderInput = read(input)?;
-                output(shelf::folder(run, &input.id, input.archived.as_deref())?)
+                output(shelf::folder(run, &input)?)
             }
             "list" => output(views::list(run, read::<MailListInput>(input)?)?),
             "search" => output(shelf::search(run, &read::<MailSearchInput>(input)?.text)?),

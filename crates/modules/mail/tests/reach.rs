@@ -15,7 +15,10 @@ struct Random(u64);
 
 impl Random {
     fn below(&mut self, n: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         (self.0 >> 33) % n
     }
 }
@@ -77,7 +80,10 @@ fn check(world: &World, total: u32, seed: u64, step: &str) {
             "module_query",
             json!({"module": "mail", "name": "conversation", "input": {"id": id}}),
         );
-        let in_inbox = world.google().labels_of(&format!("m{n}")).contains(&"INBOX".into());
+        let in_inbox = world
+            .google()
+            .labels_of(&format!("m{n}"))
+            .contains(&"INBOX".into());
         let Ok(talk) = talk else {
             continue;
         };
@@ -98,8 +104,14 @@ fn every_conversation_in_gmails_inbox_can_be_reached() {
         let mut random = Random(seed + 1);
         let messages = (1..=TOTAL)
             .map(|n| {
-                Message::new(&format!("m{n}"), &format!("t{n}"), FROM, &format!("Note {n}"), "Hi.")
-                    .ago(i64::from(n) * 600)
+                Message::new(
+                    &format!("m{n}"),
+                    &format!("t{n}"),
+                    FROM,
+                    &format!("Note {n}"),
+                    "Hi.",
+                )
+                .ago(i64::from(n) * 600)
             })
             .collect();
         let world = World::connected(messages);
@@ -116,10 +128,18 @@ fn every_conversation_in_gmails_inbox_can_be_reached() {
                 "jobs/alerts",
                 "accounts/notices",
             ][usize::try_from(random.below(7)).unwrap()];
-            let folder = ["people", "reading", "banking/to-pay", "jobs/alerts", "banking"]
-                [usize::try_from(random.below(5)).unwrap()];
+            let folder = [
+                "people",
+                "reading",
+                "banking/to-pay",
+                "jobs/alerts",
+                "banking",
+            ][usize::try_from(random.below(5)).unwrap()];
             let (name, input) = match random.below(10) {
-                0 | 1 => ("test_place", json!({"id": id, "reading": {"section": section}})),
+                0 | 1 => (
+                    "test_place",
+                    json!({"id": id, "reading": {"section": section}}),
+                ),
                 2 => ("test_place", json!({"id": id, "reading": {}})),
                 3 => (
                     "test_place",
@@ -131,9 +151,15 @@ fn every_conversation_in_gmails_inbox_can_be_reached() {
                 4 => ("archive", json!({"ids": [id]})),
                 5 => ("to_inbox", json!({"ids": [id]})),
                 6 => ("done", json!({"ids": [id]})),
-                7 => ("folder_hide", json!({"id": folder, "on": random.below(2) == 0})),
+                7 => (
+                    "folder_hide",
+                    json!({"id": folder, "on": random.below(2) == 0}),
+                ),
                 8 => ("sorting_start", Value::Null),
-                _ => ("move", json!({"ids": [id], "section": section, "only": true})),
+                _ => (
+                    "move",
+                    json!({"ids": [id], "section": section, "only": true}),
+                ),
             };
             // Some are refused, such as what is not there.
             let _ = world.try_act(name, input);
@@ -149,8 +175,14 @@ fn every_conversation_in_gmails_inbox_can_be_reached() {
 fn what_waits_is_listed_whole_however_old_it_is() {
     let messages = (1..=120)
         .map(|n| {
-            Message::new(&format!("m{n}"), &format!("t{n}"), FROM, &format!("Note {n}"), "Hi.")
-                .ago(i64::from(n) * 300)
+            Message::new(
+                &format!("m{n}"),
+                &format!("t{n}"),
+                FROM,
+                &format!("Note {n}"),
+                "Hi.",
+            )
+            .ago(i64::from(n) * 300)
         })
         .collect();
     let mut world = World::new(messages);
@@ -169,7 +201,10 @@ fn what_waits_is_listed_whole_however_old_it_is() {
     assert_eq!(listed(&world, "unsorted").len(), 120);
     // Reading: waiting.
     *world.ai.script.lock().unwrap() = Some(Box::new(|_, _| {
-        Err(talaria_core::AppError::new(talaria_core::ErrorCode::Ai, "Down."))
+        Err(talaria_core::AppError::new(
+            talaria_core::ErrorCode::Ai,
+            "Down.",
+        ))
     }));
     let target = json!({"kind": "tool", "tool": "claude", "model": null, "token_file": null});
     let draft = json!({"id": null, "name": "Sample", "target": target, "key": null});

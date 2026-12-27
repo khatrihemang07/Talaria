@@ -219,7 +219,7 @@ fn a_sender_with_no_name_is_called_by_its_domain() {
         "test_place",
         json!({"id": "t1", "reading": {"section": "reading"}}),
     );
-    assert_eq!(rows(&other, "reading")[0].1["who"], "Quill Bank");
+    assert_eq!(rows(&other, "reading")[0].1["who"], "QUILL Bank");
 }
 
 #[test]
@@ -317,7 +317,10 @@ fn what_is_not_read_yet_is_not_unsure() {
     assert_eq!(ids("unsure"), [json!("t3")]);
     // With no AI they are unsorted, however old.
     assert_eq!(ids("unsortedYet"), [json!("t2"), json!("t1")]);
-    assert_eq!((&inbox["unsorted"], &inbox["waiting"]), (&json!(2), &json!(0)));
+    assert_eq!(
+        (&inbox["unsorted"], &inbox["waiting"]),
+        (&json!(2), &json!(0))
+    );
 }
 
 #[test]

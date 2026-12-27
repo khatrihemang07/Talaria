@@ -35,6 +35,8 @@ const WORDS: usize = 3_000;
 const STRIKES: u32 = 3;
 const CODES: &str = "accounts/codes";
 const HOUR: i64 = 60 * 60;
+/// How long what is held in doubt stays unread.
+const DOUBT: i64 = 24 * HOUR;
 
 pub(crate) fn switched_on(run: &Run, key: &str) -> bool {
     !matches!(run.ctx.settings().get(key), Some(SettingValue::Bool(false)))
@@ -101,7 +103,7 @@ struct Due {
     at: i64,
 }
 
-fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
+fn due(db: &Connection, address: &str, now: i64) -> rusqlite::Result<Vec<Due>> {
     let mut held: BTreeMap<String, Vec<Letter>> = BTreeMap::new();
     for letter in store::heads(db)? {
         if !letter.id.starts_with("local-") {
@@ -109,13 +111,16 @@ fn due(db: &Connection, address: &str) -> rusqlite::Result<Vec<Due>> {
         }
     }
     let read: HashMap<String, String> = record::read_to(db, address)?.into_iter().collect();
+    let doubts = record::flags(db, address, "doubt:")?;
     Ok(held
         .into_iter()
         .filter(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)))
         .filter_map(|(thread, letters)| {
             let newest = letters.last()?;
             let theirs = place::theirs(&letters, address)?;
-            (read.get(&thread) != Some(&newest.id)).then(|| Due {
+            let in_doubt =
+                doubts.get(&thread) == Some(&newest.id) && now - newest.at.div_euclid(1000) > DOUBT;
+            (read.get(&thread) != Some(&newest.id) || in_doubt).then(|| Due {
                 newest: newest.id.clone(),
                 theirs: theirs.id.clone(),
                 sender: theirs.head.from.address.clone(),
@@ -305,7 +310,8 @@ fn on_the_mac(
     for_ai: &mut HashSet<(String, String)>,
 ) -> Result<Vec<Due>, AppError> {
     let mut left = Vec::new();
-    let mut all = run.db(|db| due(db, address))?;
+    let now = run.now();
+    let mut all = run.db(|db| due(db, address, now))?;
     all.sort_by_key(|d| std::cmp::Reverse(d.at));
     let mut changed = false;
     for one in all {
@@ -403,7 +409,13 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
             })
             .flatten()
     };
-    if let Some(held) = codes::look(&mail.head.subject, &said) {
+    let held = codes::look(&mail.head.subject, &said);
+    // What could not be told apart is no code to use a day later: AI reads it, without its
+    // numbers.
+    if held == Some(Held::Doubt) && run.now() - mail.at.div_euclid(1000) > DOUBT {
+        return None;
+    }
+    if let Some(held) = held {
         // A parcel's password goes with the parcel: its rule places it, on the Mac.
         if let Held::Code(code) = &held
             && let Some(mut reading) =
@@ -416,6 +428,7 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
             reading.partial = false;
             return Some(reading);
         }
+        let doubt = held == Held::Doubt;
         let (section, headline, code) = match held {
             // Of something that matters: seen among the unsure, and never given to AI.
             Held::Code(_) if codes::matters(&mail.head.subject) => (None, "", None),
@@ -429,6 +442,7 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
             facts: code.map(|c| ("Code".into(), c)).into_iter().collect(),
             who,
             source: Source::Codes,
+            doubt,
             ..Reading::default()
         });
     }
@@ -489,14 +503,19 @@ fn batch(
             return Ok((out, true));
         }
         used += size;
+        // Only what was held in doubt comes this far with a code's words.
+        let held = codes::look(&mail.head.subject, &mail.said()).is_some();
+        let safe = |text: String| {
+            if held { codes::unnumbered(&text) } else { text }
+        };
         out.push(Asked {
             due: due.clone(),
-            subject: codes::unlinked(&compose::one_line(&mail.head.subject)),
-            name: views::name_of(&mail.head.from).to_string(),
+            subject: safe(codes::unlinked(&compose::one_line(&mail.head.subject))),
+            name: safe(views::name_of(&mail.head.from).to_string()),
             address: mail.head.from.address.clone(),
             bulk: mail.head.bulk,
             at: run.local(mail.at.div_euclid(1000)),
-            text,
+            text: safe(text),
         });
         if before >= STRIKES {
             // Never a fourth time.
@@ -909,11 +928,33 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         .take(4)
         .collect();
     let why = said["need"]["why"].as_str().unwrap_or_default();
+    // A bill says how much and by when, from wherever in the answer it does.
+    let owed = section == Some("banking/to-pay");
+    let mut facts = facts;
+    if owed && fact_of(&facts, "amount").is_none() {
+        let amount = [&headline, &detail, &text("summary", 320)]
+            .into_iter()
+            .filter(|said| holds.holds(said))
+            .find_map(|said| rules::amount(said));
+        if let Some((_, amount)) = amount {
+            facts.insert(0, ("Amount".into(), amount));
+        }
+    }
+    let due = || {
+        let written = [&text("moment", 24), &headline]
+            .into_iter()
+            .find_map(|said| {
+                Date::parse(said).or_else(|| dates::found(said, holds.day).first().map(|f| f.date))
+            })?;
+        holds.by(&written.iso())
+    };
     let need =
         (["job", "money", "person", "news"].contains(&why) && form != Some("offer")).then(|| {
             let of = |key: &str| clean(said["need"][key].as_str().unwrap_or_default(), 40);
             let mut say = of("say");
-            let by = holds.by(&of("by"));
+            let by = holds
+                .by(&of("by"))
+                .or_else(|| (owed && why == "money").then(due).flatten());
             // Never the subject, which says nothing of what is asked.
             if say.is_empty() || !holds.holds(&say) {
                 say = match by.as_deref().and_then(Date::parse) {
@@ -998,7 +1039,7 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         detail: rules::rupees(&detail),
         summary: kept(text("summary", 320)),
         facts,
-        who: Some(kept(who))
+        who: Some(views::capitals(&kept(who), &mail.address))
             .filter(|w| !w.is_empty() && !w.contains('@'))
             .unwrap_or_else(|| views::company_of(&mail.address).unwrap_or_default()),
         need,
@@ -1007,6 +1048,7 @@ fn checked(said: &Value, mail: &Asked, folders: &[Folder]) -> Reading {
         application,
         day,
         source: Source::Ai,
+        doubt: false,
         partial: false,
         unfinished: false,
         version: VERSION,
@@ -1117,7 +1159,13 @@ fn give_up(run: &Run, mail: &Asked) -> Result<(), AppError> {
         &mail.due.thread,
         Reading {
             summary: snippet
-                .map(|l| clean(&l.head.snippet, 320))
+                .map(|l| {
+                    let words = clean(&l.head.snippet, 320);
+                    match codes::look(&l.head.subject, &l.said()) {
+                        Some(_) => codes::unnumbered(&words),
+                        None => words,
+                    }
+                })
                 .unwrap_or_default(),
             version: VERSION,
             mail: Some(mail.due.newest.clone()),
@@ -1192,7 +1240,7 @@ struct Reader {
     /// The minute codes were last looked through.
     purged: Option<i64>,
     /// What there was to see when there was nothing to do.
-    seen: Option<(u64, bool, bool, bool)>,
+    seen: Option<(u64, bool, bool, bool, i64)>,
 }
 
 fn key(due: &Due) -> (String, String) {
@@ -1226,7 +1274,9 @@ impl Reader {
         let waiting = self.resume.is_some_and(|at| Instant::now() < at);
         let now = run.now();
         let overdue = run.memory(|m| m.headers.overdue(now))?;
-        if self.seen == Some((changes, ready, loaded, overdue)) {
+        // Looked at each hour too: what was in doubt grows old.
+        let hour = now.div_euclid(HOUR);
+        if self.seen == Some((changes, ready, loaded, overdue, hour)) {
             return Ok(false);
         }
         let mut left = on_the_mac(run, &address, &mut self.for_ai)?;
@@ -1234,7 +1284,13 @@ impl Reader {
             noted(run)?;
         }
         if left.is_empty() || !ready {
-            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded, overdue));
+            self.seen = Some((
+                run.db(|db| Ok(db.total_changes()))?,
+                ready,
+                loaded,
+                overdue,
+                hour,
+            ));
             return Ok(false);
         }
         // Not before it is known whether each was sent to many, unless Gmail has long been silent.
@@ -1259,7 +1315,13 @@ impl Reader {
         let (asked, full) = batch(run, &address, &left, most)?;
         // During the first load only full requests go: the rest may still fill them.
         if asked.is_empty() || (!loaded && !full && most == MAILS) {
-            self.seen = Some((run.db(|db| Ok(db.total_changes()))?, ready, loaded, overdue));
+            self.seen = Some((
+                run.db(|db| Ok(db.total_changes()))?,
+                ready,
+                loaded,
+                overdue,
+                hour,
+            ));
             return Ok(false);
         }
         self.seen = None;

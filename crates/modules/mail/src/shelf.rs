@@ -9,10 +9,11 @@ use talaria_core::{AppError, ComingUp, Figure, FreshRow, HomeContribution, ItemR
 use crate::dates::{Date, WEEKDAYS};
 use crate::folders::{self, Folder};
 use crate::items::{
-    MailAiUse, MailBig, MailFolder, MailFolderView, MailInbox, MailItem, MailOverview, MailReading,
-    MailRecord, MailSearch, MailSection, MailSectionItems, MailSender, MailSorted, MailSorting,
-    MailSortingFolder, MailStep, MailThing,
+    MailAiUse, MailBig, MailFolder, MailFolderInput, MailFolderView, MailInbox, MailItem,
+    MailOverview, MailReading, MailRecord, MailSearch, MailSection, MailSectionItems, MailSender,
+    MailSorted, MailSorting, MailSortingFolder, MailStep, MailThing,
 };
+use crate::place::{OVERDUE, OWED};
 use crate::record::{Need, Record};
 use crate::run::Run;
 use crate::service::Letter;
@@ -34,10 +35,6 @@ pub(crate) use crate::views::{CODE_GOOD, PARCEL_GOOD};
 const NEWS: i64 = 7;
 /// Days after which a person or a task that named no day no longer does.
 const UNDATED: i64 = 21;
-/// Days past its day after which a bill is no longer chased.
-const OWED: i64 = 7;
-/// And one a newer mail calls overdue.
-const OVERDUE: i64 = 45;
 
 #[derive(Debug, Clone)]
 struct Thing {
@@ -913,11 +910,12 @@ fn reads(run: &Run, address: &str) -> Result<bool, AppError> {
         ))
 }
 
-pub(crate) fn folder(
-    run: &Run,
-    id: &str,
-    archived_of: Option<&str>,
-) -> Result<MailFolderView, AppError> {
+pub(crate) fn folder(run: &Run, input: &MailFolderInput) -> Result<MailFolderView, AppError> {
+    let (id, archived_of) = (input.id.as_str(), input.archived.as_deref());
+    let before = input.before.as_deref().and_then(|b| {
+        let (at, id) = b.split_once(':')?;
+        Some((at.parse::<i64>().ok()?, id))
+    });
     let shelf = Shelf::load(run)?;
     let Some(folder) = shelf.top().find(|f| f.id == id) else {
         return Err(AppError::not_found("There is no such folder."));
@@ -926,6 +924,10 @@ pub(crate) fn folder(
     let mut sections: Vec<&Folder> = shelf.sections(id).collect();
     if sections.is_empty() {
         sections.push(folder);
+    }
+    // One section, further down.
+    if let Some(only) = &input.section {
+        sections.retain(|s| s.id == *only);
     }
     Ok(MailFolderView {
         id: folder.id.clone(),
@@ -942,7 +944,17 @@ pub(crate) fn folder(
                     archived = count(within.iter().filter(|u| shelf.away(u)).count());
                     within.retain(|u| shelf.away(u) == wanted);
                 }
+                if input.section.is_some()
+                    && let Some(before) = before
+                {
+                    within.retain(|u| (u.at, u.id()) < before);
+                }
                 let (items, more) = shelf.items(&within, SECTION);
+                let next = within
+                    .get(..SECTION)
+                    .and_then(|page| page.last())
+                    .filter(|_| more > 0)
+                    .map(|u| format!("{}:{}", u.at, u.id()));
                 MailSectionItems {
                     id: s.id.clone(),
                     name: s.name.clone(),
@@ -951,6 +963,7 @@ pub(crate) fn folder(
                     folded: s.folded,
                     items,
                     more,
+                    next,
                     archived,
                 }
             })

@@ -168,6 +168,14 @@ pub(crate) struct MailFolderInput {
     #[specta(optional)]
     #[serde(default)]
     pub archived: Option<String>,
+    /// Gives only this section, further down when `before` is given.
+    #[specta(optional)]
+    #[serde(default)]
+    pub section: Option<String>,
+    /// `next` of the page before.
+    #[specta(optional)]
+    #[serde(default)]
+    pub before: Option<String>,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -179,6 +187,8 @@ pub(crate) struct MailSectionItems {
     pub folded: bool,
     pub items: Vec<MailItem>,
     pub more: u32,
+    /// Where the next page begins, when there is more.
+    pub next: Option<String>,
     /// How many of it are archived and left out of `items`.
     pub archived: u32,
 }

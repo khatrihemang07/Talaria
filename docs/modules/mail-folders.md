@@ -136,4 +136,8 @@ Done, Not doing it, Moved, Trashed, Starred, Folder changes, Sorting turned on, 
 - A reply written by AI is used up once it is queued; Undo gives it back.
 - `archive` takes a conversation's need with it, as seen and not as done. `folder` leaves the archived out of sections of form `mail`, `offer` and `code`, counts them as `archived`, and gives them with input `archived`.
 - There are no reminders yet; `say` says so and keeps the words.
+- A bill AI read gives its amount and day too, checked against the mail, so that it is one with what a rule reads of it. A bill 7 days past its day (45 when called overdue) moves to Statements as `due date passed`.
+- For a sender under `bank.in`, a name of up to five letters is written in capitals.
+- What is held in doubt is read by AI once a day old, with every number of four digits or more, every word of letters and digits and every word of capitals replaced by `[number]`. Codes and links held as certain are never sent.
+- `folder { id, section, before }` pages a section: each gives `next` while there is more.
 
