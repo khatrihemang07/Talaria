@@ -1087,6 +1087,10 @@ body.is-phone .modal.appdialog {
   max-height: 42vh;
   overflow: auto;
 }
+.busy {
+  min-height: 1lh;
+  margin-top: 8px;
+}
 .ended {
   display: flex;
   gap: 12px;

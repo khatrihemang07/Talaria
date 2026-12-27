@@ -757,6 +757,8 @@ export function fakeApply(options: FakeApply = {}) {
       queued: sorted().filter((r) => r.state === 'queued').length,
       paused,
       ended: null,
+      usd: running ? 0.12 : null,
+      busy: null,
       ...options.live,
     };
   }

@@ -5,6 +5,8 @@ import { dayBefore, fullDate, shortDate } from '../../shell/dates';
 import { counted } from '../../shell/words';
 import type {
   ApplyBasis,
+  ApplyBusy,
+  ApplyBusyWith,
   ApplyColumn,
   ApplyLimits,
   ApplyProfile,
@@ -72,6 +74,7 @@ export const STOPS: Record<ApplyStop, Stop> = {
   pick: stop('Which of these should it apply to?', 'Needs a choice', 'fork', 'ask', 'Choose'),
   trouble: stop('Something got in the way', 'Trouble', 'warn', 'bad', 'Look'),
   closed: stop('The posting is closed', 'Closed', 'ban', 'plain'),
+  no_way: stop('There is no way to apply here', 'No way to apply', 'ban', 'plain'),
   not_eligible: stop('The posting rules you out', 'Ruled out', 'ban', 'plain'),
   company_limit: stop(
     'The company takes no more applications for now',
@@ -87,6 +90,14 @@ export const STOPS: Record<ApplyStop, Stop> = {
   ),
   not_applying: stop('You are not applying', 'Not applying', 'ban', 'plain'),
 };
+
+/** A message goes to a job that stopped, by itself or by the user; the engine takes no other. */
+export const takesMessage = (row: ApplyRow) => row.state === 'stopped' || row.again;
+/** Why there is no box, where there is none. */
+export const noMessage = ({ state }: ApplyRow) =>
+  state === 'applied'
+    ? 'It has been sent, so there is nothing left to tell it.'
+    : `${state === 'ready' ? 'Nothing has run yet. ' : ''}You can send a message once it has stopped.`;
 
 /** Applied, or stopped for good: there is nothing left to drop. */
 export const isOver = (row: ApplyRow) => row.stage === 'applied' || row.stage === 'over';
@@ -233,6 +244,17 @@ export const lasted = (seconds: number) =>
     ? `${seconds} s`
     : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
 export const money = (usd: number) => `$${usd.toFixed(2)}`;
+
+const BUSY: Record<ApplyBusyWith, string> = {
+  thinking: 'Thinking',
+  page: 'Waiting for the page',
+  mail: 'Waiting for a mail',
+  reading: 'Reading the posting',
+  resume: 'Resume is writing',
+};
+/** A silence in words, once it is long enough to be wondered about. */
+export const busyLine = (busy: ApplyBusy | null) =>
+  busy && busy.seconds >= 5 ? `${BUSY[busy.what]}, ${lasted(busy.seconds)}` : '';
 /** A group by date, or a day of the week strip. */
 export const dayName = (date: string, today: string) =>
   date === today ? 'Today' : date === dayBefore(today) ? 'Yesterday' : shortDate(date);

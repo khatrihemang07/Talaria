@@ -36,6 +36,13 @@ export type ApplyAttempt = {
 
 export type ApplyBasis = "stated" | "worked_out" | "supported" | "default" | "you";
 
+export type ApplyBusy = {
+	what: ApplyBusyWith,
+	seconds: number,
+};
+
+export type ApplyBusyWith = "thinking" | "page" | "mail" | "reading" | "resume";
+
 export type ApplyChangeInput = {
 	id: string,
 	review: boolean,
@@ -236,6 +243,8 @@ export type ApplyLive = {
 	queued: number,
 	paused: boolean,
 	ended: ApplyRow | null,
+	usd: number | null,
+	busy: ApplyBusy | null,
 };
 
 export type ApplyLivePicture = {
@@ -437,7 +446,7 @@ export type ApplyStartInput = {
 
 export type ApplyState = "ready" | "queued" | "running" | "applied" | "stopped";
 
-export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "not_eligible" | "company_limit" | "already_applied" | "not_applying";
+export type ApplyStop = "questions" | "review" | "captcha" | "code" | "unclear" | "stuck" | "pick" | "trouble" | "closed" | "no_way" | "not_eligible" | "company_limit" | "already_applied" | "not_applying";
 
 export type ApplyTellInput = {
 	id: string,

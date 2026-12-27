@@ -5,15 +5,14 @@
   import { acts } from './adapter';
   import { tellKey } from './stops';
   import type { ApplyJob } from './types';
-  import { when } from './words';
+  import { noMessage, takesMessage, when } from './words';
 
   let { job, host, latest = 0 }: { job: ApplyJob; host: BodyHost; latest?: number } = $props();
 
   const row = $derived(job.row);
   const key = $derived(tellKey(row.id));
   const text = $derived(host.draft(key) ?? '');
-  /** A message goes to a job that stopped, by itself or by the user. */
-  const allowed = $derived(row.state === 'stopped' || row.again);
+  const allowed = $derived(takesMessage(row));
   const shown = $derived(latest ? job.messages.slice(-latest) : job.messages);
   let problem = $state('');
   let sending = $state(false);
@@ -54,6 +53,6 @@
     </div>
     {#if problem}<p class="err" role="alert">{problem}</p>{/if}
   {:else}
-    <p class="sub">A message can be sent once the job has stopped.</p>
+    <p class="sub">{noMessage(row)}</p>
   {/if}
 </div>
