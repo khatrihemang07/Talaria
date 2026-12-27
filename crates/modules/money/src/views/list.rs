@@ -4,12 +4,13 @@ use std::collections::{HashMap, HashSet};
 
 use talaria_core::AppError;
 
-use crate::actions::number;
 use crate::book::{Book, Item, noted};
 use crate::derive::Way;
+use crate::ids::{Id, Key};
+use crate::mask::mask;
 use crate::run::Run;
 use crate::store::Data;
-use crate::text::{day_and_month, grouped, mask, month_name, month_number};
+use crate::text::{day_and_month, grouped, month_name, month_number};
 use crate::types::{
     MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyPayee, MoneyPrinted, MoneyTransaction,
 };
@@ -48,7 +49,9 @@ fn hay(book: &Book, data: &Data, item: &Item) -> String {
         book.face(item).name,
         book.account_name(item.account),
         category.map(|c| c.name.clone()).unwrap_or_default(),
-        data.choice("note", item.id).unwrap_or_default().to_string(),
+        data.choice(Key::Note(item.id))
+            .unwrap_or_default()
+            .to_string(),
         way.into(),
         amounts(item.amount),
     ];
@@ -99,7 +102,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
         if input.month.is_some() && month.is_none() {
             return Err(AppError::validation("That is not a month."));
         }
-        let account = input.account.as_deref().map(|a| number(a, 'a'));
+        let account = input.account.as_deref().map(Id::account);
         let payee = input.payee.as_deref().map(|p| book.key_of(p));
         let words: Vec<String> = input
             .search
@@ -146,8 +149,8 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
             } else {
                 0
             };
-            list.out += item.net();
-            list.money_in += money_in;
+            list.out = list.out.saturating_add(item.net());
+            list.money_in = list.money_in.saturating_add(money_in);
             if input
                 .after
                 .as_ref()
@@ -171,8 +174,8 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                 });
             }
             if let Some(day) = list.days.last_mut().filter(|d| d.date == item.date) {
-                day.out += item.net();
-                day.money_in += money_in;
+                day.out = day.out.saturating_add(item.net());
+                day.money_in = day.money_in.saturating_add(money_in);
                 day.rows.push(book.row(item, &noted));
                 rows += 1;
             }
@@ -211,13 +214,14 @@ fn payee_of(book: &Book, key: &str, until: i32, noted: &HashSet<u64>) -> Option<
         .filter(|i| i.line.payee.as_deref() == Some(key))
         .collect();
     let mut by_month = HashMap::<i32, i64>::new();
-    let mut paid = 0;
-    let mut received = 0;
+    let mut paid = 0_i64;
+    let mut received = 0_i64;
     for item in &mine {
-        *by_month.entry(item.month).or_default() += item.net();
+        let in_month = by_month.entry(item.month).or_default();
+        *in_month = in_month.saturating_add(item.net());
         match item.line.way {
-            Way::Out => paid += item.amount,
-            Way::In | Way::Refund => received += item.amount,
+            Way::Out => paid = paid.saturating_add(item.amount),
+            Way::In | Way::Refund => received = received.saturating_add(item.amount),
             _ => {}
         }
     }
@@ -258,7 +262,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
     run.with(|inner| {
         let book = inner.book();
         let data = &inner.store.data;
-        let item = number(id, 't')
+        let item = Id::transaction(id)
             .and_then(|n| book.item(n))
             .ok_or_else(|| AppError::not_found("That transaction is not here any more."))?;
         let noted = noted(data);
@@ -297,7 +301,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             row: book.row(item, &noted),
             account,
             time: item.time.clone(),
-            note: data.choice("note", item.id).unwrap_or_default().into(),
+            note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
             transfer,
             can_unlink: item.line.way == Way::Transfer,

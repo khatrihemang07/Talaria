@@ -4,10 +4,12 @@ use talaria_core::{AppError, Change, ItemRef};
 
 use crate::book::{Book, UNSORTED, handle};
 use crate::derive::Way;
+use crate::ids::{Id, Key};
+use crate::mask::mask;
 use crate::model::Category;
 use crate::passwords::{self, Password};
-use crate::run::Run;
-use crate::text::{clean, mask};
+use crate::run::{Run, try_again};
+use crate::text::clean;
 use crate::types::{
     MoneyCategoriseInput, MoneyCategoryInput, MoneyCategoryRemoveInput, MoneyNoteInput,
     MoneyPasswordSaveInput, MoneyPlaceInput, MoneyRenameInput,
@@ -16,10 +18,6 @@ use crate::undo::Changes;
 
 fn gone() -> AppError {
     AppError::not_found("That transaction is not here any more.")
-}
-
-pub(crate) fn number(id: &str, letter: char) -> Option<u64> {
-    id.strip_prefix(letter)?.parse().ok()
 }
 
 fn chosen<'a>(book: &'a Book, category: &str) -> Result<&'a str, AppError> {
@@ -36,12 +34,17 @@ fn change(
 ) -> Result<Change, AppError> {
     run.with(|inner| {
         let book = inner.book();
-        inner.store.atomic(|store| {
+        let (change, words) = inner.store.atomic(|store| {
             let mut changes = Changes::new(store);
             let mut change = work(&book, &mut changes)?;
+            let words = changes.words.take();
             change.undo = changes.token()?;
-            Ok(change)
-        })
+            Ok((change, words))
+        })?;
+        if let Some(words) = words {
+            passwords::keep(&run.dir, &words)?;
+        }
+        Ok(change)
     })
 }
 
@@ -63,7 +66,7 @@ pub(crate) fn categorise(run: &Run, input: MoneyCategoriseInput) -> Result<Chang
         }
         let mut items = Vec::new();
         for id in &input.ids {
-            let item = number(id, 't')
+            let item = Id::transaction(id)
                 .and_then(|n| book.item(n))
                 .ok_or_else(gone)?;
             if !matches!(item.line.way, Way::Out | Way::Refund) {
@@ -81,7 +84,7 @@ pub(crate) fn categorise(run: &Run, input: MoneyCategoriseInput) -> Result<Chang
         payees.dedup();
         if input.payee {
             for &key in &payees {
-                changes.choice(&format!("payee:{key}"), Some(&input.category))?;
+                changes.choice(Key::Payee(key), Some(&input.category))?;
             }
             // What was chosen for one of them alone gives way.
             for item in &book.items {
@@ -92,19 +95,19 @@ pub(crate) fn categorise(run: &Run, input: MoneyCategoriseInput) -> Result<Chang
                         .as_deref()
                         .is_some_and(|k| payees.contains(&k))
                 {
-                    changes.choice(&format!("tx:{}", item.id), None)?;
+                    changes.choice(Key::Transaction(item.id), None)?;
                 }
             }
         } else {
             for item in &items {
-                changes.choice(&format!("tx:{}", item.id), Some(&input.category))?;
+                changes.choice(Key::Transaction(item.id), Some(&input.category))?;
             }
         }
         let who = match (payees.as_slice(), items.len()) {
             ([one], _) => book.payee_face(one).name,
             (_, n) => format!("{n} payments"),
         };
-        let item = (items.len() == 1).then(|| format!("t{}", items[0].id));
+        let item = (items.len() == 1).then(|| Id::Transaction(items[0].id).to_string());
         Ok(said(
             &format!("Filed under {category}."),
             "Category changed",
@@ -120,7 +123,7 @@ pub(crate) fn place(run: &Run, input: MoneyPlaceInput) -> Result<Change, AppErro
         let key = book
             .key_of(&input.id)
             .ok_or_else(|| AppError::not_found("That payee is not here any more."))?;
-        changes.choice(&format!("payee:{key}"), Some(&input.category))?;
+        changes.choice(Key::Payee(key), Some(&input.category))?;
         let name = book.payee_face(key).name;
         Ok(said(
             &format!("{name} is in {category}."),
@@ -137,14 +140,11 @@ pub(crate) fn rename_payee(run: &Run, input: MoneyRenameInput) -> Result<Change,
             .key_of(&input.id)
             .ok_or_else(|| AppError::not_found("That payee is not here any more."))?;
         let name = clean(&input.name, 60);
-        changes.choice(
-            &format!("name:{key}"),
-            (!name.is_empty()).then_some(name.as_str()),
-        )?;
+        changes.choice(Key::Name(key), (!name.is_empty()).then_some(name.as_str()))?;
         // Taken off, a name given under a key this payee has taken over must go as well.
         if name.is_empty() {
             for (old, _) in book.joined.iter().filter(|j| j.1 == key) {
-                changes.choice(&format!("name:{old}"), None)?;
+                changes.choice(Key::Name(old), None)?;
             }
         }
         let now = if name.is_empty() {
@@ -166,7 +166,7 @@ pub(crate) fn rename_payee(run: &Run, input: MoneyRenameInput) -> Result<Change,
 
 pub(crate) fn note(run: &Run, input: MoneyNoteInput) -> Result<Change, AppError> {
     change(run, |book, changes| {
-        let item = number(&input.id, 't')
+        let item = Id::transaction(&input.id)
             .and_then(|n| book.item(n))
             .ok_or_else(gone)?;
         let text = input.text.trim();
@@ -175,10 +175,7 @@ pub(crate) fn note(run: &Run, input: MoneyNoteInput) -> Result<Change, AppError>
                 "A note can be 500 characters at most.",
             ));
         }
-        changes.choice(
-            &format!("note:{}", item.id),
-            (!text.is_empty()).then_some(text),
-        )?;
+        changes.choice(Key::Note(item.id), (!text.is_empty()).then_some(text))?;
         let title = if text.is_empty() {
             "Note removed"
         } else {
@@ -195,16 +192,19 @@ pub(crate) fn note(run: &Run, input: MoneyNoteInput) -> Result<Change, AppError>
 
 pub(crate) fn not_transfer(run: &Run, id: &str) -> Result<Change, AppError> {
     change(run, |book, changes| {
-        let item = number(id, 't')
+        let item = Id::transaction(id)
             .and_then(|n| book.item(n))
             .ok_or_else(gone)?;
         if item.line.way != Way::Transfer {
             return Err(AppError::validation("That is not a transfer."));
         }
         let detail = book.face(item).name;
-        changes.choice(&format!("apart:{}", item.id), Some("1"))?;
+        changes.choice(Key::Apart(item.id), Some("1"))?;
         if let Some(other) = item.line.other {
-            changes.choice(&format!("apart:{other}"), Some("1"))?;
+            changes.choice(
+                Key::Apart(u64::try_from(other).map_err(|_| gone())?),
+                Some("1"),
+            )?;
         }
         Ok(said(
             "It counts now.",
@@ -247,7 +247,7 @@ pub(crate) fn category_save(run: &Run, input: MoneyCategoryInput) -> Result<Chan
             return Err(AppError::validation("There is a category of that name."));
         }
         // A removed one must not come back through an old choice.
-        if input.new && changes.store.data.choice("moved", id).is_some() {
+        if input.new && changes.store.data.choice(Key::Moved(id)).is_some() {
             return Err(AppError::validation("That category cannot be added again."));
         }
         let order = old.map_or_else(
@@ -287,21 +287,21 @@ pub(crate) fn category_remove(
             return Err(AppError::validation("Say where its payments go."));
         }
         changes.category(&input.id, None)?;
-        changes.choice(&format!("moved:{}", input.id), Some(&input.to))?;
+        changes.choice(Key::Moved(&input.id), Some(&input.to))?;
         Ok(said("Category removed.", "Category removed", name, None))
     })
 }
 
 pub(crate) fn rename_account(run: &Run, input: MoneyRenameInput) -> Result<Change, AppError> {
     change(run, |book, changes| {
-        let account = number(&input.id, 'a')
+        let account = Id::account(&input.id)
             .and_then(|n| book.account(n))
             .ok_or_else(|| AppError::not_found("That account is not here any more."))?;
         let name = clean(&input.name, 40);
         if name.is_empty() {
             return Err(AppError::validation("Give the account a name."));
         }
-        changes.choice(&format!("account:{}", account.id), Some(&name))?;
+        changes.choice(Key::Account(account.id), Some(&name))?;
         Ok(said("Renamed.", "Account renamed", mask(&name, None), None))
     })
 }
@@ -312,7 +312,7 @@ pub(crate) fn password_save(run: &Run, input: MoneyPasswordSaveInput) -> Result<
         return Err(AppError::validation("Give a name and the password."));
     }
     change(run, |_, changes| {
-        let mut all = passwords::all(&run.dir);
+        let mut all = passwords::load(&run.dir)?;
         if all.iter().any(|p| !p.removed && p.secret == input.password) {
             return Err(AppError::validation("That password is already saved."));
         }
@@ -325,7 +325,9 @@ pub(crate) fn password_save(run: &Run, input: MoneyPasswordSaveInput) -> Result<
             removed: false,
             opened: None,
         });
-        passwords::keep(&run.dir, &all)?;
+        changes.words = Some(all);
+        // It is tried at once on every file waiting for one.
+        try_again(changes.store)?;
         Ok(said(
             "Password saved.",
             "Password saved",
@@ -337,14 +339,14 @@ pub(crate) fn password_save(run: &Run, input: MoneyPasswordSaveInput) -> Result<
 
 pub(crate) fn password_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     change(run, |_, changes| {
-        let mut all = passwords::all(&run.dir);
-        let found = number(id, 'w')
+        let mut all = passwords::load(&run.dir)?;
+        let found = Id::password(id)
             .and_then(|n| all.iter_mut().find(|p| p.id == n && !p.removed))
             .ok_or_else(|| AppError::not_found("That password is not here any more."))?;
         found.removed = true;
         let name = mask(&found.name, None);
         changes.password(found.id, false)?;
-        passwords::keep(&run.dir, &all)?;
+        changes.words = Some(all);
         Ok(said("Password removed.", "Password removed", name, None))
     })
 }

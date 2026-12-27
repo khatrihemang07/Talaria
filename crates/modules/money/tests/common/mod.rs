@@ -25,6 +25,8 @@ const NOW: i64 = 1_798_280_400;
 pub struct Invented {
     pub set_ups: AtomicUsize,
     pub reads: AtomicUsize,
+    /// How often a file that answers two ways was read.
+    pub twice: AtomicUsize,
     /// Setting up fails while this is set.
     pub broken: AtomicBool,
     /// A file beginning `WAIT` is held until this is set.
@@ -57,6 +59,12 @@ impl Reader for Invented {
                 thread::sleep(Duration::from_millis(10));
             }
             return Err("Reading it took too long.".into());
+        }
+        // One answer the first time, the next one after, as a newer reader would give.
+        if let Some(rest) = text.strip_prefix("TWICE\n") {
+            let (first, second) = rest.split_once('\n').ok_or("broken")?;
+            let again = self.twice.fetch_add(1, Ordering::SeqCst) > 0;
+            return Ok(if again { second } else { first }.into());
         }
         if text.starts_with("CRASH") {
             return Err("The reader could not read it.".into());

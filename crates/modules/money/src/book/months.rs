@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{Account, Book};
-use crate::text::{date_of, day_and_month, month_days};
+use crate::text::{date_of, day_and_month, month_days, total};
 use crate::types::{MoneyAccountKind, MoneyMonthState};
 
 /// An account whose statements ended this long before the newest holds no month up.
@@ -102,8 +102,8 @@ impl Book {
 
     pub fn average(months: &[i32], of: impl Fn(i32) -> i64) -> i64 {
         let n = i64::try_from(months.len()).unwrap_or(1).max(1);
-        let sum: i64 = months.iter().map(|m| of(*m)).sum();
-        (sum + sum.signum() * n / 2) / n
+        let sum = total(months.iter().map(|m| of(*m)));
+        sum.saturating_add(sum.signum() * n / 2) / n
     }
 
     pub fn usual(&self, month: i32) -> Option<i64> {

@@ -6,9 +6,10 @@ use talaria_core::{
 
 use crate::book::{Book, noted};
 use crate::derive::Way;
+use crate::ids::Id;
 use crate::model::State;
 use crate::run::{Inner, Run};
-use crate::text::{days, month_name, month_number, month_of, rupees};
+use crate::text::{days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
     MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyMonth, MoneyMonthState,
     MoneyMonthlySeen, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading, MoneyShare,
@@ -190,14 +191,14 @@ fn reading(inner: &Inner) -> MoneyReading {
                 _ => return None,
             };
             Some(MoneyFailed {
-                id: format!("s{}", s.id),
-                file: crate::text::mask(&s.file, None),
+                id: Id::Statement(s.id).to_string(),
+                file: crate::mask::mask(&s.file, None),
                 reason: reason.clone(),
             })
         })
         .collect();
     MoneyReading {
-        now: now.map(|s| crate::text::mask(&s.file, None)),
+        now: now.map(|s| crate::mask::mask(&s.file, None)),
         waiting: count(
             inner
                 .waiting()
@@ -252,7 +253,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
                 .accounts
                 .iter()
                 .map(|a| MoneyAccountName {
-                    id: format!("a{}", a.id),
+                    id: Id::Account(a.id).to_string(),
                     name: a.name.clone(),
                 })
                 .collect(),
@@ -265,7 +266,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
                 let names = who_names(&book);
                 crate::types::MoneyWhoStrip {
                     count: count(names.len()),
-                    total: names.iter().map(|n| n.total).sum(),
+                    total: total(names.iter().map(|n| n.total)),
                     faces: names.into_iter().take(4).map(|n| n.face).collect(),
                 }
             },
@@ -303,7 +304,7 @@ fn bar(book: &Book, month: i32) -> Option<Bar> {
             Some(segment(&c.name, s.amount, c.colour))
         })
         .collect();
-    let rest: i64 = shares.iter().skip(3).map(|s| s.amount).sum();
+    let rest = total(shares.iter().skip(3).map(|s| s.amount));
     if rest > 0 {
         segments.push(segment("Everything else", rest, MoneyColour::Grey));
     }
@@ -342,7 +343,7 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
         let waiting = stop_rows(inner)
             .into_iter()
             .filter_map(|row| {
-                let id: u64 = row.id.strip_prefix('s')?.parse().ok()?;
+                let id = Id::statement(&row.id)?;
                 let since = &inner.store.data.statements.get(&id)?.since;
                 let ago = since.get(..10).and_then(days).map_or(0, |d| today - d);
                 Some(Timed {

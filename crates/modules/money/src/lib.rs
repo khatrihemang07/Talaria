@@ -13,9 +13,11 @@ mod book;
 mod contracts;
 mod count;
 mod derive;
+mod ids;
 mod intake;
 #[cfg(feature = "invented")]
 mod invented;
+mod mask;
 mod model;
 mod monthly;
 mod passwords;
@@ -204,7 +206,11 @@ impl Module for Money {
             "category_save" => actions::category_save(run, read(input)?)?,
             "category_remove" => actions::category_remove(run, read(input)?)?,
             "rename_account" => actions::rename_account(run, read(input)?)?,
-            "password_save" => actions::password_save(run, read(input)?)?,
+            "password_save" => {
+                let saved = actions::password_save(run, read(input)?)?;
+                run.wake();
+                saved
+            }
             "password_remove" => actions::password_remove(run, &id(input)?)?,
             _ => {
                 return Err(AppError::not_found(format!("Transactions cannot {name}.")));

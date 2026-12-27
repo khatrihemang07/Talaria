@@ -6,10 +6,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use sha2::{Digest, Sha256};
 
 use crate::derive::{Choices, Derived, Held, Line, Own, Payee, Way};
+use crate::ids::{Id, Key};
+use crate::mask::mask;
 use crate::model::{State, covered};
 use crate::reader::Direction;
 use crate::store::Data;
-use crate::text::{date_of, day_of, days, hex, mask, month_number};
+use crate::text::{date_of, day_of, days, hex, month_number, total};
 use crate::types::{
     MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyKind, MoneyMonthState,
     MoneyRow, MoneyWay,
@@ -203,21 +205,18 @@ fn choices(data: &Data) -> Choices {
     };
     choices.categories.insert(UNSORTED.into());
     for (key, value) in &data.choices {
-        let Some((kind, id)) = key.split_once(':') else {
-            continue;
-        };
-        let number = || id.parse::<i64>().ok();
-        match kind {
-            "tx" => {
-                if let Some(n) = number() {
+        let number = |n: u64| i64::try_from(n).ok();
+        match Key::read(key) {
+            Some(Key::Transaction(n)) => {
+                if let Some(n) = number(n) {
                     choices.transactions.insert(n, value.clone());
                 }
             }
-            "payee" => drop(choices.payees.insert(id.into(), value.clone())),
-            "name" => drop(choices.names.insert(id.into(), value.clone())),
-            "apart" => choices.not_transfers.extend(number()),
-            "moved" => drop(choices.moved.insert(id.into(), value.clone())),
-            _ => {}
+            Some(Key::Payee(id)) => drop(choices.payees.insert(id.into(), value.clone())),
+            Some(Key::Name(id)) => drop(choices.names.insert(id.into(), value.clone())),
+            Some(Key::Apart(n)) => choices.not_transfers.extend(number(n)),
+            Some(Key::Moved(id)) => drop(choices.moved.insert(id.into(), value.clone())),
+            Some(Key::Note(_) | Key::Account(_)) | None => {}
         }
     }
     choices
@@ -328,11 +327,11 @@ impl Book {
             let sums = months.entry(item.month).or_default();
             sums.transactions += 1;
             if item.line.way == Way::In {
-                sums.money_in += item.amount;
+                sums.money_in = sums.money_in.saturating_add(item.amount);
             }
             if let Some(category) = &item.line.category {
                 let entry = sums.categories.entry(category.clone()).or_default();
-                entry.0 += item.net();
+                entry.0 = entry.0.saturating_add(item.net());
                 entry.1 += u32::from(item.line.way == Way::Out);
             }
         }
@@ -384,11 +383,12 @@ impl Book {
 
     pub fn spent(&self, month: i32) -> i64 {
         self.months.get(&month).map_or(0, |s| {
-            s.categories
-                .iter()
-                .filter(|(c, _)| self.counts(c))
-                .map(|(_, v)| v.0)
-                .sum()
+            total(
+                s.categories
+                    .iter()
+                    .filter(|(c, _)| self.counts(c))
+                    .map(|(_, v)| v.0),
+            )
         })
     }
 
@@ -469,7 +469,7 @@ impl Book {
 
     pub fn row(&self, item: &Item, noted: &HashSet<u64>) -> MoneyRow {
         MoneyRow {
-            id: format!("t{}", item.id),
+            id: Id::Transaction(item.id).to_string(),
             date: item.date.clone(),
             face: self.face(item),
             way: Self::way(item),
@@ -497,6 +497,9 @@ impl Book {
 pub(crate) fn noted(data: &Data) -> HashSet<u64> {
     data.choices
         .keys()
-        .filter_map(|k| k.strip_prefix("note:")?.parse().ok())
+        .filter_map(|k| match Key::read(k) {
+            Some(Key::Note(n)) => Some(n),
+            _ => None,
+        })
         .collect()
 }

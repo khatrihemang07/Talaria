@@ -194,5 +194,17 @@ record!(Choice, "choice", key);
 pub(crate) struct Upload {
     pub id: String,
     pub done: bool,
+    /// Why the file was refused, said again to a part sent again.
+    #[serde(default)]
+    pub refused: Option<String>,
 }
 record!(Upload, "upload", id);
+
+/// The entry of a statement counted by itself, kept with the counting until Activity has it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Pending {
+    pub n: i64,
+    pub detail: String,
+    pub token: String,
+}
+record!(Pending, "pending", n);

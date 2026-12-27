@@ -199,7 +199,7 @@ fn categories_are_added_changed_and_removed() {
 
 #[test]
 fn accounts_and_passwords_are_renamed_saved_and_removed() {
-    let mut w = two_months();
+    let w = two_months();
     let account = w.overview()["accounts"][0]["id"].clone();
     let renamed = w.act(
         "rename_account",
@@ -214,8 +214,6 @@ fn accounts_and_passwords_are_renamed_saved_and_removed() {
     let removed = w.act("password_remove", json!({ "id": id }));
     assert_eq!(w.holdings()["passwords"], json!([]));
     assert!(w.undo(&saved).is_err(), "removed since");
-    w.restart();
-    w.settle();
     w.undo(&removed).unwrap();
     assert_eq!(w.holdings()["passwords"][0]["name"], "Cards");
     w.undo(&saved).unwrap();

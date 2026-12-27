@@ -9,7 +9,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use talaria_core::AppError;
 
-use crate::model::{Account, Category, Choice, Record, Statement, Transaction, Upload};
+use crate::ids::Key;
+use crate::model::{Account, Category, Choice, Pending, Record, Statement, Transaction, Upload};
 use crate::undo::Step;
 
 const VERSION: i64 = 1;
@@ -33,13 +34,13 @@ pub(crate) struct Data {
     pub categories: HashMap<String, Category>,
     pub choices: HashMap<String, String>,
     pub uploads: HashMap<String, Upload>,
+    /// Entries of Activity not yet written, by the number of their undo.
+    pub pending: BTreeMap<i64, Pending>,
 }
 
 impl Data {
-    pub fn choice(&self, kind: &str, id: impl std::fmt::Display) -> Option<&str> {
-        self.choices
-            .get(&format!("{kind}:{id}"))
-            .map(String::as_str)
+    pub fn choice(&self, key: Key) -> Option<&str> {
+        self.choices.get(&key.to_string()).map(String::as_str)
     }
 
     /// The user's categories in their order.
@@ -50,7 +51,27 @@ impl Data {
     }
 
     pub fn account_name<'a>(&'a self, account: &'a Account) -> &'a str {
-        self.choice("account", account.id).unwrap_or(&account.name)
+        self.choice(Key::Account(account.id))
+            .unwrap_or(&account.name)
+    }
+}
+
+/// A change under way. Dropped before it was committed, it is rolled back, and what is held in
+/// memory read again.
+struct Open<'a>(&'a mut Store);
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        let store = &mut *self.0;
+        if store.db.is_autocommit() {
+            return;
+        }
+        let _ = store.db.execute_batch("ROLLBACK");
+        // Where even reading fails, the next change says so.
+        if let Ok(data) = load(&store.db) {
+            store.data = data;
+        }
+        store.changed = true;
     }
 }
 
@@ -129,6 +150,7 @@ fn load(db: &Connection) -> Result<Data, AppError> {
             .into_iter()
             .map(|u| (u.id.clone(), u))
             .collect(),
+        pending: all::<Pending>(db)?.into_iter().map(|p| (p.n, p)).collect(),
     })
 }
 
@@ -185,22 +207,16 @@ impl Store {
         ))
     }
 
-    /// All of `work` is kept, or none of it.
+    /// All of `work` is kept, or none of it, also where it panics.
     pub fn atomic<T>(
         &mut self,
         work: impl FnOnce(&mut Self) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
         self.db.execute_batch("BEGIN").map_err(failed)?;
-        let done = work(self).and_then(|value| {
-            self.db.execute_batch("COMMIT").map_err(failed)?;
-            Ok(value)
-        });
-        if done.is_err() {
-            let _ = self.db.execute_batch("ROLLBACK");
-            self.data = load(&self.db)?;
-            self.changed = true;
-        }
-        done
+        let guard = Open(self);
+        let value = work(guard.0)?;
+        guard.0.db.execute_batch("COMMIT").map_err(failed)?;
+        Ok(value)
     }
 
     fn write<T: Record>(&mut self, record: &T) -> Result<(), AppError> {
@@ -264,6 +280,18 @@ impl Store {
             self.remove(Choice::KIND, key)?;
             self.data.choices.remove(key);
         }
+        Ok(())
+    }
+
+    pub fn put_pending(&mut self, p: Pending) -> Result<(), AppError> {
+        self.write(&p)?;
+        self.data.pending.insert(p.n, p);
+        Ok(())
+    }
+
+    pub fn written(&mut self, n: i64) -> Result<(), AppError> {
+        self.remove(Pending::KIND, &n.to_string())?;
+        self.data.pending.remove(&n);
         Ok(())
     }
 
@@ -342,5 +370,35 @@ impl Store {
             .execute("DELETE FROM undo WHERE n = ?1", [n])
             .map(drop)
             .map_err(failed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use super::*;
+
+    /// No way in through the API makes a change panic, so this is asked of the store itself.
+    #[test]
+    #[allow(clippy::unwrap_used, clippy::panic)]
+    fn a_change_that_panics_keeps_nothing_and_later_ones_go_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut store, _) = Store::open(dir.path()).unwrap();
+        let fell: Result<Result<(), AppError>, _> = catch_unwind(AssertUnwindSafe(|| {
+            store.atomic(|store| {
+                store.set_choice("note:1", Some("lost"))?;
+                panic!("in the middle");
+            })
+        }));
+        assert!(fell.is_err());
+        assert!(store.data.choices.is_empty());
+        store
+            .atomic(|store| store.set_choice("note:2", Some("kept")))
+            .unwrap();
+        drop(store);
+        let (store, _) = Store::open(dir.path()).unwrap();
+        assert_eq!(store.data.choices.len(), 1);
+        assert_eq!(store.data.choices["note:2"], "kept");
     }
 }

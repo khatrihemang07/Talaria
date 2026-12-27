@@ -88,7 +88,11 @@ fn money_back_is_a_refund_from_a_shop_and_never_from_a_person() {
         ),
         got(5, "2026-03-04", 10, "CMS/ 0000 REFUND/x"),
         got(6, "2026-03-04", 40, "INTEREST CREDIT"),
+        // Paid before, so what comes from it is money back. Another, never paid, sends money.
+        paid(7, "2026-03-01", 500, &upi("SWIGGY", "paytmqr1@paytm", "a")),
+        got(8, "2026-03-04", 500, &upi("ZOMATO", "paytmqr2@paytm", "a")),
     ]);
+    assert_eq!(way(&derived, 8), Way::In);
     assert_eq!(
         (way(&derived, 1), category(&derived, 1)),
         (Way::Refund, "eating_out")

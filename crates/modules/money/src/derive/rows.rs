@@ -2,6 +2,8 @@
 
 use super::brands::{self, Brand};
 use super::printed::{What, parse};
+use crate::text::days;
+
 use super::{Held, MoneyAccountKind, Own, text, transfers};
 
 /// One name a transaction was printed with, cleaned.
@@ -83,20 +85,6 @@ impl Row<'_> {
     }
 }
 
-/// Days from a fixed day to `2026-11-29`.
-fn day(date: &str) -> Option<i64> {
-    let mut parts = date.split('-').map(str::parse::<i64>);
-    let (year, month, day) = (
-        parts.next()?.ok()?,
-        parts.next()?.ok()?,
-        parts.next()?.ok()?,
-    );
-    let sane = (1..=9999).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day);
-    let year = if month <= 2 { year - 1 } else { year };
-    let in_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    sane.then(|| year * 365 + year / 4 - year / 100 + year / 400 + in_year)
-}
-
 pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
     let kind = own
         .iter()
@@ -105,7 +93,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
     let mut row = Row {
         held,
         kind,
-        day: day(&held.date),
+        day: days(&held.date),
         what: What::Other,
         names: Vec::new(),
         ids: Vec::new(),

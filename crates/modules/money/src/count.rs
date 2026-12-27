@@ -1,5 +1,7 @@
 //! When a statement counts and when it stops, its accounts, and taking it out again.
 
+use std::collections::HashSet;
+
 use talaria_core::AppError;
 
 use crate::model::{Account, Printing, State, Statement, Transaction};
@@ -56,8 +58,8 @@ pub(crate) fn account_of(store: &Store, section: &Section) -> Option<u64> {
             }
     });
     let first = fit.next()?;
-    // Without a number, only the one account it can be.
-    (visible_digits(section).is_some() || fit.next().is_none()).then_some(first.id)
+    // Only the one account it can be; where two fit, the user says.
+    fit.next().is_none().then_some(first.id)
 }
 
 /// Whether the figures allow it to count by itself.
@@ -126,30 +128,39 @@ pub(crate) fn recount(store: &mut Store, id: u64) -> Result<(), AppError> {
     store.put_statement(statement)
 }
 
-/// Adds a statement's rows: as further printings of what is held, or as new transactions.
+/// Places a statement's rows on the accounts now chosen, as its reading is now: as further
+/// printings of what is held, or as new transactions. A transaction it had before keeps its id,
+/// and so what the user said of it, also where the account or the text is another now.
 fn put_in(store: &mut Store, statement: &Statement) -> Result<(), AppError> {
     let Some(answer) = statement.answer.as_ref() else {
         return Ok(());
     };
-    // Counted before: its printings are only switched on again.
-    let mut again: Vec<Transaction> = store
+    let own = |p: &Printing| p.statement == statement.id;
+    let before: Vec<u64> = store
         .data
         .transactions
         .values()
-        .filter(|t| t.printings.iter().any(|p| p.statement == statement.id))
-        .cloned()
+        .filter(|t| t.printings.iter().any(own))
+        .map(|t| t.id)
         .collect();
-    if !again.is_empty() {
-        for t in &mut again {
-            for p in &mut t.printings {
-                p.live |= p.statement == statement.id;
-            }
+    // What only this statement has goes where its section goes now.
+    for id in &before {
+        let Some(mut t) = store.data.transactions.get(id).cloned() else {
+            continue;
+        };
+        let chosen = t
+            .printings
+            .first()
+            .and_then(|p| statement.accounts.get(p.place.0).copied().flatten());
+        if let Some(account) = chosen.filter(|a| *a != t.account && t.printings.iter().all(own)) {
+            t.account = account;
+            store.put_transaction(t)?;
         }
-        return again.into_iter().try_for_each(|t| store.put_transaction(t));
     }
     let mut accounts: Vec<u64> = statement.accounts.iter().flatten().copied().collect();
     accounts.sort_unstable();
     accounts.dedup();
+    let mut placed = HashSet::new();
     for account in accounts {
         let rows: Vec<_> = answer
             .statements
@@ -193,7 +204,19 @@ fn put_in(store: &mut Store, statement: &Statement) -> Result<(), AppError> {
                     printings: Vec::new(),
                 },
             };
+            t.printings.retain(|p| !own(p));
             t.printings.push(printing);
+            placed.insert(t.id);
+            store.put_transaction(t)?;
+        }
+    }
+    // An old reading's row that is nowhere now goes, unless it is all a transaction has: that
+    // one stays unseen, with what was said of it.
+    for id in before.into_iter().filter(|id| !placed.contains(id)) {
+        if let Some(mut t) = store.data.transactions.get(&id).cloned()
+            && !t.printings.iter().all(own)
+        {
+            t.printings.retain(|p| !own(p));
             store.put_transaction(t)?;
         }
     }

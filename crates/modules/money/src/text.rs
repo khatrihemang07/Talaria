@@ -1,4 +1,4 @@
-//! Dates, months, amounts in words, and what is hidden in printed text.
+//! Dates, months, amounts in words and tidied text.
 
 const MONTHS: [&str; 12] = [
     "January",
@@ -14,6 +14,11 @@ const MONTHS: [&str; 12] = [
     "November",
     "December",
 ];
+
+/// Amounts added up. Never wraps, however much is held.
+pub(crate) fn total(amounts: impl IntoIterator<Item = i64>) -> i64 {
+    amounts.into_iter().fold(0, i64::saturating_add)
+}
 
 /// Bytes written out, two characters each.
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -156,81 +161,6 @@ pub(crate) fn rupees(paise: i64) -> String {
     let whole = (paise.unsigned_abs() + 50) / 100;
     let sign = if paise < 0 && whole > 0 { "−" } else { "" };
     format!("{sign}₹{}", grouped(whole))
-}
-
-/// What is shown of a number that could be an account's: its last four digits.
-fn hidden_number(token: &str) -> String {
-    let last: String = token
-        .chars()
-        .skip(token.chars().count().saturating_sub(4))
-        .collect();
-    format!("XXXX{last}")
-}
-
-/// A PAN: five letters, four digits, a letter.
-fn is_pan(token: &str) -> bool {
-    let b = token.as_bytes();
-    b.len() == 10
-        && b[..5].iter().all(u8::is_ascii_alphabetic)
-        && b[5..9].iter().all(u8::is_ascii_digit)
-        && b[9].is_ascii_alphabetic()
-}
-
-/// A run of letters and digits with what must not be shown taken out: a PAN, and any run of
-/// nine or more digits, other than `keep`, the payment's own reference.
-fn hide_token(token: &str, keep: Option<&str>) -> String {
-    if keep == Some(token) {
-        return token.into();
-    }
-    if is_pan(token) {
-        return "XXXXXXXXXX".into();
-    }
-    let digits = token.bytes().filter(u8::is_ascii_digit).count();
-    let masked = token
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == 'X' || c == 'x');
-    if masked && digits >= 4 && token.len() >= 9 {
-        return hidden_number(token);
-    }
-    // Digits inside other letters, such as `AC123456789012`.
-    let mut out = String::new();
-    let mut run = String::new();
-    for c in token.chars().chain(['\0']) {
-        if c.is_ascii_digit() {
-            run.push(c);
-            continue;
-        }
-        if run.len() >= 9 && keep != Some(run.as_str()) {
-            out.push_str(&hidden_number(&run));
-        } else {
-            out.push_str(&run);
-        }
-        run.clear();
-        if c != '\0' {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// Printed text, a file's name or a payee's name as it may be shown.
-pub(crate) fn mask(text: &str, keep: Option<&str>) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut token = String::new();
-    for c in text.chars().chain(['\0']) {
-        if c.is_ascii_alphanumeric() {
-            token.push(c);
-            continue;
-        }
-        if !token.is_empty() {
-            out.push_str(&hide_token(&token, keep));
-            token.clear();
-        }
-        if c != '\0' {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// Text with nothing that hides or reorders what follows, cut to `limit` characters.

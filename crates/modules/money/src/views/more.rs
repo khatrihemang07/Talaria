@@ -7,12 +7,16 @@ use talaria_core::AppError;
 use crate::book::{Book, UNSORTED};
 use crate::count;
 use crate::derive::Way;
+use crate::ids::Id;
+use crate::mask::mask;
 use crate::model::{State, Statement};
 use crate::passwords;
 use crate::reader::{Direction, Section};
 use crate::run::{Inner, Run};
 use crate::statements::unknown;
-use crate::text::{date_of, day_and_month, mask, month_name, month_number, month_of, period};
+use crate::text::{
+    date_of, day_and_month, month_name, month_number, month_of, period, total as sum,
+};
 use crate::types::{
     MoneyAccount, MoneyCategoryUse, MoneyCheck, MoneyDot, MoneyHoldings, MoneyKind,
     MoneyMonthState, MoneyMonthly, MoneyMonthlyGroup, MoneyMonthlyRow, MoneyNewAccount,
@@ -51,7 +55,7 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
     let mut names: Vec<MoneyWhoName> = by_payee
         .into_iter()
         .filter_map(|(key, items)| {
-            let total: i64 = items.iter().map(|i| i.amount).sum();
+            let total = sum(items.iter().map(|i| i.amount));
             (total >= WORTH_ASKING).then(|| MoneyWhoName {
                 face: book.payee_face(key),
                 total,
@@ -165,14 +169,14 @@ pub(crate) fn monthly(run: &Run) -> Result<MoneyMonthly, AppError> {
                 rows.sort_by(|a, b| (b.amount, &a.face.name).cmp(&(a.amount, &b.face.name)));
                 MoneyMonthlyGroup {
                     name: name.into(),
-                    total: rows.iter().map(|r| r.amount).sum(),
+                    total: sum(rows.iter().map(|r| r.amount)),
                     rows,
                 }
             })
             .collect();
         Ok(MoneyMonthly {
             month: month.map(month_of),
-            total: groups.iter().map(|g| g.total).sum(),
+            total: sum(groups.iter().map(|g| g.total)),
             seen: seen_now,
             of: count_of(book.monthly.len()),
             months: (until - 11..=until).map(month_of).collect(),
@@ -217,7 +221,7 @@ fn stop_row(inner: &Inner, s: &Statement) -> Option<MoneyStopRow> {
         _ => return None,
     };
     Some(MoneyStopRow {
-        id: format!("s{}", s.id),
+        id: Id::Statement(s.id).to_string(),
         kind,
         title,
         detail,
@@ -253,7 +257,9 @@ fn failures(section: &Section) -> Vec<MoneyCheck> {
             .transactions
             .iter()
             .filter(|t| t.direction == way)
-            .fold((0_i64, 0_i64), |a, t| (a.0 + t.amount_paise, a.1 + 1))
+            .fold((0_i64, 0_i64), |a, t| {
+                (a.0.saturating_add(t.amount_paise), a.1 + 1)
+            })
     };
     let (out, outs) = sum(Direction::Debit);
     let (into, ins) = sum(Direction::Credit);
@@ -273,7 +279,9 @@ fn failures(section: &Section) -> Vec<MoneyCheck> {
                     }
                 }
                 if all.len() == before {
-                    let read = said.opening_paise.map(|o| o + into - out);
+                    let read = said
+                        .opening_paise
+                        .map(|o| o.saturating_add(into).saturating_sub(out));
                     all.push(check(
                         "Closing balance",
                         said.closing_paise,
@@ -315,10 +323,8 @@ fn failures(section: &Section) -> Vec<MoneyCheck> {
 pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
     run.with(|inner| {
         let gone = || AppError::not_found("That statement no longer waits.");
-        let s = id
-            .strip_prefix('s')
-            .and_then(|n| n.parse().ok())
-            .and_then(|n: u64| inner.store.data.statements.get(&n))
+        let s = Id::statement(id)
+            .and_then(|n| inner.store.data.statements.get(&n))
             .filter(|s| s.state.stop())
             .ok_or_else(gone)?;
         let row = stop_row(inner, s).ok_or_else(gone)?;
@@ -326,11 +332,11 @@ pub(crate) fn stop(run: &Run, id: &str) -> Result<MoneyStop, AppError> {
         let accounts = if s.state == State::Account {
             unknown(&inner.store, s)
                 .iter()
-                .enumerate()
-                .map(|(n, group)| {
+                .zip(0..)
+                .map(|(group, n)| {
                     let section = &sections[group[0]];
                     MoneyNewAccount {
-                        id: format!("n{n}"),
+                        id: Id::NewAccount(n).to_string(),
                         name: mask(&count::suggested(&inner.store, section), None),
                         kind: count::kind_of(section),
                         ending: count::visible_digits(section)
@@ -398,7 +404,7 @@ fn accounts(book: &Book) -> Vec<MoneyAccount> {
                 .collect();
             let last = a.covered.last();
             MoneyAccount {
-                id: format!("a{}", a.id),
+                id: Id::Account(a.id).to_string(),
                 name: a.name.clone(),
                 kind: a.kind,
                 ending: a.ending.clone(),
@@ -469,7 +475,7 @@ fn statements(inner: &Inner, book: &Book) -> Vec<MoneyStatement> {
                 )
             };
             MoneyStatement {
-                id: format!("s{}", s.id),
+                id: Id::Statement(s.id).to_string(),
                 file: mask(&s.file, None),
                 about: if s.payments() {
                     "PhonePe names".into()
@@ -514,7 +520,7 @@ pub(crate) fn holdings(run: &Run) -> Result<MoneyHoldings, AppError> {
                 .into_iter()
                 .filter(|p| !p.removed)
                 .map(|p| MoneySavedPassword {
-                    id: format!("w{}", p.id),
+                    id: Id::Password(p.id).to_string(),
                     name: mask(&p.name, None),
                     opened: p.opened,
                 })

@@ -3,18 +3,19 @@
 use talaria_core::{AppError, Change, ItemRef};
 
 use crate::count;
+use crate::ids::Id;
+use crate::mask::mask;
 use crate::model::{State, Statement};
-use crate::passwords::{self, Password};
-use crate::run::{Inner, Notice, Run, about, counted};
+use crate::passwords;
+use crate::run::{Inner, Notice, Run, Typed, about, counted};
 use crate::store::Store;
-use crate::text::{clean, mask};
+use crate::text::clean;
 use crate::types::{MoneyAcceptInput, MoneyPasswordInput};
 use crate::undo::Step;
 
 fn statement(store: &Store, id: &str) -> Result<Statement, AppError> {
-    id.strip_prefix('s')
-        .and_then(|n| n.parse().ok())
-        .and_then(|n: u64| store.data.statements.get(&n))
+    Id::statement(id)
+        .and_then(|n| store.data.statements.get(&n))
         .cloned()
         .ok_or_else(|| AppError::not_found("That statement is not here any more."))
 }
@@ -36,7 +37,7 @@ fn change(message: &str, undo: String, title: &str, detail: String, id: u64) -> 
         undo: Some(undo),
         title: title.into(),
         detail,
-        item: Some(ItemRef::new("money", &format!("s{id}"))),
+        item: Some(ItemRef::new("money", &Id::Statement(id).to_string())),
     }
 }
 
@@ -80,24 +81,17 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
     }
     let change = run.with(|inner| {
         let before = stopped(&inner.store, &input.id, State::Password)?;
+        let mut keep = None;
         let change = inner.store.atomic(|store| {
             let mut made = Made::nothing();
-            if input.keep {
-                let mut all = passwords::all(&run.dir);
-                let same = all.iter().any(|p| !p.removed && p.secret == input.password);
-                if !same {
-                    let id = store.next()?;
-                    all.push(Password {
-                        id,
-                        name: format!("For {}", mask(&before.file, None)),
-                        secret: input.password.clone(),
-                        removed: false,
-                        opened: None,
-                    });
-                    passwords::keep(&run.dir, &all)?;
-                    made.password = Some(id);
-                }
+            let saved = passwords::load(&run.dir)?;
+            let new = !saved
+                .iter()
+                .any(|p| !p.removed && p.secret == input.password);
+            if input.keep && new {
+                made.password = Some(store.next()?);
             }
+            keep = made.password;
             let mut s = before.clone();
             s.state = State::Waiting;
             s.wrong = false;
@@ -111,7 +105,8 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
                 before.id,
             ))
         })?;
-        inner.typed.insert(before.id, input.password.clone());
+        let secret = input.password.clone();
+        inner.typed.insert(before.id, Typed { secret, keep });
         Ok(change)
     })?;
     run.wake();
@@ -150,18 +145,16 @@ pub(crate) fn accept(run: &Run, input: MoneyAcceptInput) -> Result<Change, AppEr
             let mut made = Made::nothing();
             let groups = unknown(store, &s);
             let mut names = Vec::new();
-            for (n, sections) in groups.iter().enumerate() {
+            for (n, sections) in (0..).zip(&groups) {
                 let section = &answer.statements[sections[0]];
                 let chosen = input
                     .accounts
                     .iter()
-                    .find(|a| a.id == format!("n{n}"))
+                    .find(|a| a.id == Id::NewAccount(n).to_string())
                     .ok_or_else(|| AppError::validation("Say which each account is."))?;
                 let id = if let Some(same) = &chosen.same {
-                    let mut account = same
-                        .strip_prefix('a')
-                        .and_then(|n| n.parse().ok())
-                        .and_then(|n: u64| store.data.accounts.get(&n))
+                    let mut account = Id::account(same)
+                        .and_then(|n| store.data.accounts.get(&n))
                         .filter(|a| a.live)
                         .cloned()
                         .ok_or_else(|| AppError::validation("That account is not here."))?;
@@ -269,11 +262,13 @@ pub(crate) fn count_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
 pub(crate) fn leave_out(run: &Run, id: &str) -> Result<Change, AppError> {
     run.with(|inner| {
         let before = statement(&inner.store, id)?;
-        if !before.state.stop() && before.state != State::Failed {
+        // One whose outcome could not be kept still says it waits.
+        let stuck = before.state == State::Waiting && inner.stuck.contains_key(&before.id);
+        if !before.state.stop() && before.state != State::Failed && !stuck {
             return Err(AppError::validation("That statement is not waiting."));
         }
-        inner.store.atomic(|store| {
-            let failed = before.state == State::Failed;
+        let change = inner.store.atomic(|store| {
+            let failed = before.state == State::Failed || stuck;
             let mut s = before.clone();
             s.state = State::LeftOut;
             store.put_statement(s)?;
@@ -285,7 +280,9 @@ pub(crate) fn leave_out(run: &Run, id: &str) -> Result<Change, AppError> {
             };
             let detail = about(store, &before);
             Ok(change(message, token, title, detail, before.id))
-        })
+        })?;
+        inner.stuck.remove(&before.id);
+        Ok(change)
     })
 }
 

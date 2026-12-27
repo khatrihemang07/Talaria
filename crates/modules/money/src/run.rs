@@ -18,12 +18,15 @@ use talaria_core::{AppError, ItemRef, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
-use crate::model::{Category, State, Statement};
+use crate::ids::Id;
+use crate::intake::Halves;
+use crate::mask::mask;
+use crate::model::{Category, Pending, State, Statement};
 use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
 use crate::setup::Setup;
 use crate::store::Store;
-use crate::text::{mask, period};
+use crate::text::{days, period};
 use crate::types::{MoneyColour, MoneyIcon, MoneyReader, MoneyReaderState};
 use crate::undo::Step;
 
@@ -35,8 +38,9 @@ pub(crate) struct Inner {
     pub reading: Option<u64>,
     /// Files read since the queue was last empty.
     pub done: u32,
-    /// Passwords typed for one file and not kept. Gone with a restart, when it asks again.
-    pub typed: HashMap<u64, String>,
+    /// Passwords typed for one file, until it was tried. Gone with a restart, when it asks
+    /// again.
+    pub typed: HashMap<u64, Typed>,
     /// Files whose outcome could not be kept, and why. Tried again at the next start.
     pub stuck: HashMap<u64, String>,
 }
@@ -62,6 +66,14 @@ impl Inner {
     }
 }
 
+/// A password typed for one file.
+#[derive(Clone)]
+pub(crate) struct Typed {
+    pub secret: String,
+    /// The number to keep it under, once it has opened the file.
+    pub keep: Option<u64>,
+}
+
 pub(crate) struct Run {
     pub setup: Setup,
     pub ctx: ModuleContext,
@@ -69,6 +81,7 @@ pub(crate) struct Run {
     inner: Mutex<Option<Inner>>,
     bell: Condvar,
     stopped: AtomicBool,
+    pub halves: Halves,
     /// Ends when the queue's thread has.
     gone: Mutex<Option<mpsc::Receiver<()>>>,
 }
@@ -132,10 +145,14 @@ pub(crate) fn about(store: &Store, statement: &Statement) -> String {
     }
 }
 
-/// An entry for something the queue or an action did by itself, with its undo.
-pub(crate) type Notice = (Note, Option<String>);
+/// An entry for something the queue or an action did by itself.
+pub(crate) enum Notice {
+    Said(Note),
+    /// Of a statement counted by itself, with its undo.
+    Counted(Pending),
+}
 
-/// The entry for a statement that has just counted.
+/// The entry for a statement that has just counted, kept until it is written.
 pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
     let n = store.keep_undo(&Step::Counted { statement: id })?;
     let detail = store
@@ -144,14 +161,13 @@ pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
         .get(&id)
         .map(|s| about(store, s))
         .unwrap_or_default();
-    let note = Note {
-        kind: "statement".into(),
-        title: "Statement counted".into(),
+    let pending = Pending {
+        n,
         detail,
-        item: None,
-        failed: false,
+        token: store.token(n)?,
     };
-    Ok((note, Some(store.token(n)?)))
+    store.put_pending(pending.clone())?;
+    Ok(Notice::Counted(pending))
 }
 
 fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
@@ -159,7 +175,7 @@ fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
         kind: "statement".into(),
         title: title.into(),
         detail: detail.into(),
-        item: id.map(|id| ItemRef::new("money", &format!("s{id}"))),
+        item: id.map(|id| ItemRef::new("money", &Id::Statement(id).to_string())),
         failed: true,
     }
 }
@@ -173,7 +189,8 @@ struct Job {
     passwords: Vec<String>,
     /// The saved password at each place, where it is one.
     saved: Vec<Option<u64>>,
-    typed: bool,
+    /// The first of the passwords, where it was typed for this file.
+    typed: Option<Typed>,
 }
 
 impl Run {
@@ -188,6 +205,13 @@ impl Run {
                 }
                 store.set_meta("begun", "1")
             })?;
+        }
+        if passwords::tidy(&dir)? {
+            let _ = ctx.record(failure(
+                "Saved passwords set aside",
+                "They could not be read",
+                None,
+            ));
         }
         if aside {
             let _ = ctx.record(failure(
@@ -208,6 +232,15 @@ impl Run {
             typed: HashMap::new(),
             stuck: HashMap::new(),
         };
+        // What was counted as Talaria quit, taken before the queue can count more.
+        let pending: Vec<Notice> = inner
+            .store
+            .data
+            .pending
+            .values()
+            .cloned()
+            .map(Notice::Counted)
+            .collect();
         let (alive, gone) = mpsc::channel::<()>();
         let run = Arc::new(Self {
             setup,
@@ -216,6 +249,7 @@ impl Run {
             inner: Mutex::new(Some(inner)),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
+            halves: Halves::default(),
             gone: Mutex::new(Some(gone)),
         });
         let queue = run.clone();
@@ -226,6 +260,7 @@ impl Run {
                 queue.work();
             })
             .map_err(|e| AppError::io("Transactions could not start reading.", e))?;
+        run.record(pending);
         Ok(run)
     }
 
@@ -252,13 +287,26 @@ impl Run {
         self.bell.notify_all();
     }
 
+    /// Writes entries to Activity. One of a counted statement that cannot be written now is
+    /// tried again at the next start.
     pub fn record(&self, notices: Vec<Notice>) {
-        for (note, undo) in notices {
-            // Without Activity there is nothing to say it in.
-            let _ = match undo {
-                Some(token) => self.ctx.record_undoable(note, &token),
-                None => self.ctx.record(note),
-            };
+        for notice in notices {
+            match notice {
+                // Without Activity there is nothing to say it in.
+                Notice::Said(note) => drop(self.ctx.record(note)),
+                Notice::Counted(pending) => {
+                    let note = Note {
+                        kind: "statement".into(),
+                        title: "Statement counted".into(),
+                        detail: pending.detail,
+                        item: None,
+                        failed: false,
+                    };
+                    if self.ctx.record_undoable(note, &pending.token).is_ok() {
+                        let _ = self.with(|inner| inner.store.written(pending.n));
+                    }
+                }
+            }
         }
     }
 
@@ -354,8 +402,9 @@ impl Run {
             .filter(|p| !p.removed)
             .collect();
         if let Some(typed) = &typed {
-            words.push(typed.clone());
-            saved.push(kept.iter().find(|p| p.secret == *typed).map(|p| p.id));
+            words.push(typed.secret.clone());
+            let same = kept.iter().find(|p| p.secret == typed.secret);
+            saved.push(same.map(|p| p.id));
         }
         for p in kept {
             words.push(p.secret);
@@ -371,7 +420,7 @@ impl Run {
                 .join(format!("{}.unlocked", next.kept)),
             passwords: words,
             saved,
-            typed: typed.is_some(),
+            typed,
         })
     }
 
@@ -390,14 +439,25 @@ impl Run {
                 },
                 &self.stopped,
             )
-            .and_then(|bytes| reader::answer(&bytes));
+            .and_then(|bytes| {
+                let today = days(self.now().get(..10).unwrap_or_default());
+                reader::answer(&bytes, today.unwrap_or_default())
+            });
         let now = self.now();
         let notices = self.with(|inner| {
-            inner.reading = None;
+            // Named as being read until it is kept, so that a fault here is this file's.
             let kept = inner
                 .store
                 .atomic(|store| settle(store, &job, answer, &now, &self.dir));
+            inner.reading = None;
             inner.typed.remove(&job.id);
+            // The passwords are written only once what goes with them is kept.
+            let kept = kept.and_then(|(notices, words)| {
+                if let Some(words) = words {
+                    passwords::keep(&self.dir, &words)?;
+                }
+                Ok(notices)
+            });
             if let Ok(notices) = kept {
                 inner.done += 1;
                 return Ok(notices);
@@ -406,7 +466,11 @@ impl Run {
                        Transactions off and on."
                 .to_string();
             inner.stuck.insert(job.id, why.clone());
-            Ok(vec![(failure("A file was not kept", &why, None), None)])
+            Ok(vec![Notice::Said(failure(
+                "A file was not kept",
+                &why,
+                None,
+            ))])
         });
         let _ = fs::remove_file(&job.unlocked);
         if let Ok(notices) = notices {
@@ -428,14 +492,17 @@ fn settle(
     answer: Result<reader::Answer, String>,
     now: &str,
     dir: &std::path::Path,
-) -> Result<Vec<Notice>, AppError> {
+) -> Result<(Vec<Notice>, Option<Vec<Password>>), AppError> {
+    let none = (Vec::new(), None);
     let Some(mut statement) = store.data.statements.get(&job.id).cloned() else {
-        return Ok(Vec::new());
+        return Ok(none);
     };
     // Left out while it was being read.
     if statement.state != State::Waiting {
-        return Ok(Vec::new());
+        return Ok(none);
     }
+    let opened_by = answer.as_ref().ok().and_then(|a| a.unlocked_with);
+    let words = opened_by.and_then(|at| words_after(dir, job, at, &statement.file));
     statement.since = now.into();
     statement.wrong = false;
     let failed = match answer {
@@ -443,14 +510,11 @@ fn settle(
         Ok(answer) => match answer.outcome {
             Outcome::Locked => {
                 statement.state = State::Password;
-                statement.wrong = job.typed;
+                statement.wrong = job.typed.is_some();
                 None
             }
             Outcome::Unsupported | Outcome::NoTable => Some(answer.why_not().into()),
             Outcome::Read => {
-                if let Some(Some(id)) = answer.unlocked_with.and_then(|i| job.saved.get(i)) {
-                    opened(dir, *id, &statement.file)?;
-                }
                 if job.unlocked.exists() {
                     let file = dir.join("files").join(&statement.kept);
                     fs::rename(&job.unlocked, &file).map_err(crate::store::failed)?;
@@ -466,24 +530,56 @@ fn settle(
         statement.state = State::Failed;
         statement.reason.clone_from(&reason);
         store.put_statement(statement)?;
-        return Ok(vec![(
-            failure("A file was not read", &reason, Some(job.id)),
-            None,
-        )]);
+        let said = failure("A file was not read", &reason, Some(job.id));
+        return Ok((vec![Notice::Said(said)], words));
     }
     let read = statement.state == State::Waiting;
     store.put_statement(statement)?;
-    if read && count::advance(store, job.id, now)? {
-        return Ok(vec![counted(store, job.id)?]);
+    // A password just kept is tried on every other file waiting for one.
+    if job.typed.as_ref().is_some_and(|t| t.keep.is_some()) && words.is_some() {
+        try_again(store)?;
     }
-    Ok(Vec::new())
+    if read && count::advance(store, job.id, now)? {
+        return Ok((vec![counted(store, job.id)?], words));
+    }
+    Ok((Vec::new(), words))
 }
 
-/// Notes which file a saved password last opened.
-fn opened(dir: &std::path::Path, id: u64, file: &str) -> Result<(), AppError> {
-    let mut all: Vec<Password> = passwords::all(dir);
-    for p in all.iter_mut().filter(|p| p.id == id) {
-        p.opened = Some(mask(file, None));
+/// The passwords file as it is to be once the password at `at` has opened a file: a typed one
+/// to be kept is added, and the saved one notes which file it last opened.
+fn words_after(dir: &std::path::Path, job: &Job, at: usize, file: &str) -> Option<Vec<Password>> {
+    let mut all = passwords::load(dir).ok()?;
+    let opened = Some(mask(file, None));
+    let kept = job.typed.as_ref().filter(|_| at == 0);
+    let saved = job.saved.get(at).copied().flatten();
+    if let Some(saved) = saved {
+        all.iter_mut().find(|p| p.id == saved)?.opened = opened;
+    } else {
+        let typed = kept?;
+        all.push(Password {
+            id: typed.keep?,
+            name: format!("For {}", mask(file, None)),
+            secret: typed.secret.clone(),
+            removed: false,
+            opened,
+        });
     }
-    passwords::keep(dir, &all)
+    Some(all)
+}
+
+/// Every file that waits for a password waits to be read again.
+pub(crate) fn try_again(store: &mut Store) -> Result<(), AppError> {
+    let waiting: Vec<Statement> = store
+        .data
+        .statements
+        .values()
+        .filter(|s| s.state == State::Password)
+        .cloned()
+        .collect();
+    for mut statement in waiting {
+        statement.state = State::Waiting;
+        statement.wrong = false;
+        store.put_statement(statement)?;
+    }
+    Ok(())
 }

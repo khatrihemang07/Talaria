@@ -6,6 +6,8 @@ use std::sync::OnceLock;
 use regex::{Regex, RegexSet};
 use serde::Deserialize;
 
+use crate::mask::{Rule, numbers, pans};
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Raw {
@@ -33,10 +35,7 @@ struct Words {
     handles: RegexSet,
     shared_ids: RegexSet,
     business_ids: RegexSet,
-    /// A PAN, a UPI ID, and a long number, plain, spaced or partly starred out.
-    pan: Option<Regex>,
     id: Option<Regex>,
-    number: Option<Regex>,
 }
 
 fn words() -> &'static Words {
@@ -59,9 +58,7 @@ fn words() -> &'static Words {
                 .collect::<Vec<_>>()),
             shared_ids: set(&raw.shared_ids),
             business_ids: set(&raw.business_ids),
-            pan: Regex::new("(?i)[a-z]{5}[0-9]{4}[a-z]").ok(),
             id: Regex::new(r"\S*@\S*").ok(),
-            number: Regex::new(r"(?i)[x*]*\d(?:[ -]?[x*]*\d){7,}|[x*]*\d{6,}").ok(),
             raw,
         }
     })
@@ -70,24 +67,20 @@ fn words() -> &'static Words {
 /// Longer names and notes than this are cut: nothing real is.
 const LONGEST: usize = 80;
 
+/// A name holds no long number: banks print their own among them.
+const IN_NAMES: Rule = Rule {
+    alone: 6,
+    split: 8,
+    stub: "XX",
+};
+
 /// `text` with no PAN, no UPI ID and no long number, of which the last four digits stay.
 pub(super) fn mask(text: &str) -> String {
-    let mut text = text.replace('\u{fffd}', "");
-    if let Some(pan) = &words().pan {
-        text = pan.replace_all(&text, "").into_owned();
-    }
+    let mut text = pans(&text.replace('\u{fffd}', ""), "");
     if let Some(id) = &words().id {
         text = id.replace_all(&text, "").into_owned();
     }
-    let Some(number) = &words().number else {
-        return text;
-    };
-    let last_four = |found: &regex::Captures| {
-        let digits: Vec<char> = found[0].chars().filter(|c| c.is_numeric()).collect();
-        let tail: String = digits[digits.len().saturating_sub(4)..].iter().collect();
-        format!("XX{tail}")
-    };
-    number.replace_all(&text, last_four).into_owned()
+    numbers(&text, None, &IN_NAMES)
 }
 
 /// What two spellings of one name share: no spaces, case or punctuation.
