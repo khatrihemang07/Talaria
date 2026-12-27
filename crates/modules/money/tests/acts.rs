@@ -283,3 +283,37 @@ fn refusals_change_nothing_and_leave_no_entry() {
     }
     assert_eq!(w.activity().len(), before);
 }
+
+#[test]
+fn activity_opens_a_payee_as_a_payee_a_payment_as_itself_and_no_statement() {
+    let w = World::new();
+    w.first(
+        "nov.pdf",
+        &harbour(
+            "2026-11-01",
+            "2026-11-30",
+            &[(
+                "2026-11-05",
+                "UPI/DR/530000000001/ZORBA STORE/HBNK/zorba@hb/NA",
+                -400,
+                "530000000001",
+            )],
+        ),
+    );
+    let row = w.rows()[0].clone();
+    let payee = row["face"]["id"].as_str().unwrap().to_owned();
+    w.act("rename_payee", json!({"id": payee, "name": "The Corner"}));
+    assert_eq!(
+        w.entry("Payee renamed")["item"]["id"],
+        format!("payee:{payee}")
+    );
+    w.act("place", json!({"id": payee, "category": "other"}));
+    assert_eq!(
+        w.entry("Payee sorted")["item"]["id"],
+        format!("payee:{payee}")
+    );
+    w.act("note", json!({"id": row["id"], "text": "a note"}));
+    assert_eq!(w.entry("Note saved")["item"]["id"], row["id"]);
+    // A statement that was counted has nothing to open.
+    assert!(w.entry("Account added")["item"].is_null());
+}

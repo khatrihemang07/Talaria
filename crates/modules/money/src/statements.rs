@@ -1,6 +1,6 @@
 //! What the user does with a statement: its password, its accounts, counting it or not.
 
-use talaria_core::{AppError, Change, ItemRef};
+use talaria_core::{AppError, Change};
 
 use crate::count;
 use crate::ids::Id;
@@ -31,13 +31,14 @@ fn stopped(store: &Store, id: &str, state: State) -> Result<Statement, AppError>
     Ok(s)
 }
 
-fn change(message: &str, undo: String, title: &str, detail: String, id: u64) -> Change {
+fn change(message: &str, undo: String, title: &str, detail: String) -> Change {
     Change {
         message: message.into(),
         undo: Some(undo),
         title: title.into(),
         detail,
-        item: Some(ItemRef::new("money", &Id::Statement(id).to_string())),
+        // Once it no longer waits there is nothing to open.
+        item: None,
     }
 }
 
@@ -105,7 +106,6 @@ pub(crate) fn password(run: &Run, input: MoneyPasswordInput) -> Result<Change, A
                 token,
                 "Password entered",
                 format!("For {}", mask(&before.file, None)),
-                before.id,
             ))
         })?;
         let secret = input.password.clone();
@@ -204,13 +204,7 @@ pub(crate) fn accept(run: &Run, input: MoneyAcceptInput) -> Result<Change, AppEr
             let mut notices = Vec::new();
             count::advance(store, before.id, &now)?;
             notices.extend(move_on(store, &now)?);
-            let change = change(
-                "Account added.",
-                token,
-                "Account added",
-                names.join(", "),
-                before.id,
-            );
+            let change = change("Account added.", token, "Account added", names.join(", "));
             Ok((change, notices))
         })
     })?;
@@ -270,7 +264,6 @@ pub(crate) fn count_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
                 token,
                 "Statement counted anyway",
                 detail,
-                before.id,
             ))
         })
     })
@@ -296,7 +289,7 @@ pub(crate) fn leave_out(run: &Run, id: &str) -> Result<Change, AppError> {
                 ("Left out.", "Statement left out")
             };
             let detail = about(store, &before);
-            Ok(change(message, token, title, detail, before.id))
+            Ok(change(message, token, title, detail))
         })?;
         inner.stuck.remove(&before.id);
         Ok(change)
@@ -323,7 +316,6 @@ pub(crate) fn remove(run: &Run, id: &str) -> Result<Change, AppError> {
                 store.token(n)?,
                 "Statement removed",
                 detail,
-                before.id,
             ))
         })
     })

@@ -345,6 +345,10 @@ fn home_has_the_latest_open_month_and_what_waits() {
     assert_eq!(home["waiting"][0]["title"], "A statement needs a password");
     assert_eq!(home["waiting"][0]["action"], "Enter password");
     assert_eq!(home["waiting"][0]["since"], "today");
+    // What the interface opens: it knows a statement that waits by its beginning.
+    let stop = w.stops()[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(home["waiting"][0]["item"]["module"], "money");
+    assert_eq!(home["waiting"][0]["item"]["id"], format!("stop:{stop}"));
 }
 
 #[test]

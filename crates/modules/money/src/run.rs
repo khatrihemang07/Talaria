@@ -14,11 +14,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use talaria_core::{AppError, Asker, ItemRef, ModuleContext, Note};
+use talaria_core::{AppError, Asker, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
-use crate::ids::Id;
 use crate::intake::Halves;
 use crate::mask::mask;
 use crate::model::{Category, Pending, State, Statement};
@@ -182,12 +181,12 @@ pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
     Ok(Notice::Kept(pending))
 }
 
-fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
+fn failure(title: &str, detail: &str) -> Note {
     Note {
         kind: "statement".into(),
         title: title.into(),
         detail: detail.into(),
-        item: id.map(|id| ItemRef::new("money", &Id::Statement(id).to_string())),
+        item: None,
         failed: true,
     }
 }
@@ -222,14 +221,12 @@ impl Run {
             let _ = ctx.record(failure(
                 "Saved passwords set aside",
                 "They could not be read",
-                None,
             ));
         }
         if aside {
             let _ = ctx.record(failure(
                 "Transactions started afresh",
                 "What it held could not be read and was set aside",
-                None,
             ));
         }
         let inner = Inner {
@@ -425,11 +422,9 @@ impl Run {
             .ok()
             .flatten();
         if let Some(reason) = failed {
-            let _ = self.ctx.record(failure(
-                "The statement reader was not set up",
-                &reason,
-                None,
-            ));
+            let _ = self
+                .ctx
+                .record(failure("The statement reader was not set up", &reason));
         }
         self.ctx.changed();
     }
@@ -510,7 +505,7 @@ impl Run {
                 .to_string();
             inner.stuck.insert(job.id, why.clone());
             let detail = format!("{}: {why}", mask(&job.name, None));
-            let said = failure("A file was not kept", &detail, None);
+            let said = failure("A file was not kept", &detail);
             let asker = inner.store.data.statements.get(&job.id);
             Ok(vec![Notice::Said(
                 said,
@@ -582,7 +577,7 @@ fn settle(
         statement.reason.clone_from(&reason);
         store.put_statement(statement)?;
         let detail = format!("{}: {reason}", mask(&job.name, None));
-        let said = failure("A file was not read", &detail, Some(job.id));
+        let said = failure("A file was not read", &detail);
         return Ok((vec![Notice::Said(said, asker)], words));
     }
     let read = statement.state == State::Waiting;

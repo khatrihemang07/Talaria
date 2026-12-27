@@ -350,7 +350,8 @@ pub(crate) fn home(run: &Run) -> Result<HomeContribution, AppError> {
                 Some(Timed {
                     at: since.clone(),
                     value: WaitingItem {
-                        item: ItemRef::new("money", &row.id),
+                        // The interface opens a statement that waits by this beginning.
+                        item: ItemRef::new("money", &format!("stop:{}", row.id)),
                         title: row.title,
                         subtitle: row.detail,
                         since: if ago > 0 {

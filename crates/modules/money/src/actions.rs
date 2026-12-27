@@ -49,6 +49,11 @@ fn change(
     })
 }
 
+/// The id the interface opens a payee by; a payment goes by its own.
+fn payee_item(key: &str) -> String {
+    format!("payee:{}", handle(key))
+}
+
 fn said(message: &str, title: &str, detail: String, item: Option<String>) -> Change {
     Change {
         message: message.into(),
@@ -130,7 +135,7 @@ pub(crate) fn place(run: &Run, input: MoneyPlaceInput) -> Result<Change, AppErro
             &format!("{name} is in {category}."),
             "Payee sorted",
             format!("{name}, {category}"),
-            Some(handle(key)),
+            Some(payee_item(key)),
         ))
     })
 }
@@ -160,7 +165,7 @@ pub(crate) fn rename_payee(run: &Run, input: MoneyRenameInput) -> Result<Change,
             "Renamed.",
             "Payee renamed",
             mask(&now, None),
-            Some(handle(key)),
+            Some(payee_item(key)),
         ))
     })
 }
