@@ -389,11 +389,11 @@ body.is-phone .sbody .group.google > .howto {
 .fmail .f-nav.here > svg {
   color: var(--at);
 }
-.fmail .f-nav.over {
+.fmail .f-nav.is-over {
   background: var(--sel);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.fmail .f-nav.sub {
+.fmail .f-nav.f-subnav {
   padding-left: 35px;
   min-height: 26px;
   color: var(--text2);
@@ -405,7 +405,7 @@ body.is-phone .sbody .group.google > .howto {
   gap: 1px;
   padding: 1px 0 3px;
 }
-.fmail .f-nav.add,
+.fmail .f-nav.f-addnew,
 .fmail .f-find {
   color: var(--text2);
 }
@@ -556,7 +556,7 @@ body.is-phone .sbody .group.google > .howto {
   padding-left: 12px;
 }
 .fmail .f-row.open,
-.fmail .f-row.sel {
+.fmail .f-row.is-sel {
   background: var(--sel);
 }
 .fmail .f-row.picked {
@@ -716,7 +716,7 @@ body.is-phone .sbody .group.google > .howto {
   visibility: hidden;
 }
 .fmail .f-row.open .f-tools,
-.fmail .f-row.sel .f-tools {
+.fmail .f-row.is-sel .f-tools {
   background: var(--sel);
 }
 
@@ -726,7 +726,7 @@ body.is-phone .sbody .group.google > .howto {
 .fmail .f-row.code {
   min-height: 56px;
 }
-.fmail .f-row.two + .f-row.two {
+.fmail .f-row.f-tall + .f-row.f-tall {
   margin-top: 1px;
 }
 .fmail .f-two {
@@ -887,7 +887,7 @@ body.is-phone .sbody .group.google > .howto {
   color: var(--text2);
   flex: none;
 }
-.fmail .offers .f-senders {
+.fmail .f-offers .f-senders {
   flex: 0 1 auto;
 }
 .fmail .f-show {
@@ -984,7 +984,7 @@ body.is-phone .sbody .group.google > .howto {
   background: var(--soft);
   border-radius: 14px;
 }
-.fmail .f-soft .f-row.sel,
+.fmail .f-soft .f-row.is-sel,
 .fmail .f-soft .f-row.open {
   background: var(--card);
   box-shadow: var(--shadow-s);
@@ -1878,7 +1878,7 @@ body.is-phone .sbody .group.google > .howto {
   .fmail .f-lhead {
     padding-left: 24px;
   }
-  .fmail .bundle:not(.offers) .f-sdet {
+  .fmail .bundle:not(.f-offers) .f-sdet {
     display: none;
   }
   .fmail .bundle .f-sender:nth-child(n + 3) > span:last-child {
@@ -1944,79 +1944,132 @@ body.is-phone .sbody .group.google > .howto {
   }
 }
 
-/* a phone: one column that scrolls with the page */
-.fmail.phone {
-  display: block;
+/* a phone: one column, a mail a page over it, the places a drawer */
+body.is-phone #scroll.fills {
+  padding-top: var(--safe-top);
+  padding-bottom: var(--keyboard);
 }
-.fmail.phone .f-main {
-  display: block;
+body.is-phone #scroll.fills > #col > .banner {
+  margin: 8px 12px 0;
+}
+.fmail.phone {
+  overflow: hidden;
 }
 .fmail.phone .f-list {
-  overflow: visible;
   margin: 0;
   visibility: visible;
 }
-.fmail.phone .f-lhead {
-  position: static;
-  padding: 0 0 0 4px;
-  gap: 4px;
+.fmail.phone .f-topbar {
+  padding: 8px 12px 6px;
 }
-.fmail.phone .f-lhead .ibtn,
-.fmail.phone .f-bar .ibtn {
+.fmail.phone .f-pill-search {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border-radius: 24px;
+  background: var(--soft);
+  padding: 0 6px;
+}
+.fmail.phone .f-pill-search .ibtn {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+}
+.fmail.phone .f-searchgo {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px 0 4px;
+  color: var(--text2);
+  border-radius: 22px;
+  text-align: left;
+}
+.fmail.phone .f-titlerow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 0 20px;
+  min-height: 44px;
+}
+.fmail.phone .f-titlerow > div {
+  flex: 1;
+  min-width: 0;
+}
+.fmail.phone .f-titlerow h2 {
+  font-size: max(12px, calc(17px * var(--ts)));
+  font-weight: 650;
+}
+.fmail.phone .f-titlerow p {
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail.phone .f-titlerow .ibtn {
   width: 44px;
   height: 44px;
 }
-.fmail.phone .f-digest {
-  visibility: hidden;
-}
 .fmail.phone .f-body {
-  padding: 0 0 24px;
+  padding: 0 0 88px;
 }
-.fmail.phone .f-side {
-  width: 100%;
-  border: 0;
-  background: none;
-  padding: 0;
+.fmail.phone .f-search {
+  align-items: center;
+  gap: 2px;
+  padding: 8px 12px 6px 4px;
 }
-.fmail.phone .f-title {
-  display: none;
+.fmail.phone .f-search .ibtn {
+  width: 44px;
+  height: 44px;
 }
-.fmail.phone .f-nav {
-  min-height: 44px;
-  font-size: max(12px, calc(15px * var(--ts)));
+.fmail.phone .f-search .f-field {
+  min-height: 48px;
+  border-radius: 24px;
 }
-.fmail.phone .f-panel {
-  position: static;
-  width: 100%;
-  border: 0;
-  box-shadow: none;
-  animation: none;
-}
-.fmail.phone .f-pscroll {
-  overflow: visible;
-}
-.fmail.phone .f-read {
-  padding: 12px 4px 24px;
+.fmail.phone .f-h {
+  padding: 8px 16px 0 20px;
 }
 .fmail.phone .f-row {
+  border-radius: 0;
+  padding: 0 0 0 10px;
   min-height: 60px;
-  padding-left: 8px;
+  align-items: flex-start;
+}
+.fmail.phone .f-dot {
+  left: 5px;
+  top: 28px;
 }
 .fmail.phone .f-pick {
-  width: 48px;
+  width: 52px;
+  min-height: 60px;
+  align-self: flex-start;
+  padding-top: 2px;
+}
+.fmail.phone .f-check {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+.fmail.phone .f-tile {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.fmail.phone .f-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .fmail.phone .f-hit {
-  min-height: 60px;
-  flex-wrap: wrap;
-  align-content: center;
-  gap: 0 8px;
-  padding: 8px 4px;
-  line-height: 1.38;
-}
-.fmail.phone .f-row.line .f-hit {
+  width: 100%;
+  flex: none;
   flex-direction: column;
   align-items: stretch;
-  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 0;
+  min-height: 60px;
+  padding: 8px 16px 8px 8px;
+  border-radius: 0;
+  line-height: 1.38;
 }
 .fmail.phone .f-l1 {
   display: flex;
@@ -2029,44 +2082,209 @@ body.is-phone .sbody .group.google > .howto {
   width: auto;
   font-size: max(12px, calc(15px * var(--ts)));
 }
-.fmail.phone .f-two {
-  flex: 1 1 100%;
+.fmail.phone .f-l1 .f-when,
+.fmail.phone .f-l1 .f-amt {
+  min-width: 0;
 }
-.fmail.phone .f-two .f-head {
+.fmail.phone .f-head {
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+.fmail.phone .f-det {
+  display: block;
+}
+.fmail.phone .f-mark {
+  display: grid;
+}
+.fmail.phone .f-hit > .f-amt {
+  text-align: left;
+  font-size: max(12px, calc(20px * var(--ts)));
+  letter-spacing: 0.06em;
+}
+.fmail.phone .f-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 16px 6px 8px;
+  margin-top: -4px;
+}
+.fmail.phone .f-under .f-verb {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+}
+.fmail.phone .f-under .f-due {
   white-space: normal;
 }
-.fmail.phone .f-inline {
-  display: inline;
-}
-.fmail.phone .f-hit > .f-due {
-  display: none;
-}
-.fmail.phone .f-slot {
-  width: auto;
-}
 .fmail.phone .f-row.bundle .f-hit {
-  flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
+  min-height: 60px;
 }
-.fmail.phone .f-row.offers .f-hit {
+.fmail.phone .f-row.bundle .f-who {
+  width: auto;
+  font-size: max(12px, calc(15px * var(--ts)));
+}
+.fmail.phone .f-row.f-offers .f-hit {
   flex-direction: row;
   align-items: center;
 }
-.fmail.phone .f-row.order,
-.fmail.phone .f-row.coming {
-  padding-left: 14px;
-}
-.fmail.phone .f-row.order .f-hit,
-.fmail.phone .f-row.coming .f-hit {
-  flex-wrap: nowrap;
-}
-.fmail.phone .f-who {
+.fmail.phone .f-row.f-offers .f-slot {
   width: auto;
+  align-self: center;
+  padding-right: 12px;
 }
 .fmail.phone .f-bank {
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  padding: 0 12px;
+}
+.fmail.phone .f-row.due {
+  padding: 0;
+  align-items: center;
+}
+.fmail.phone .f-row.due .f-pick {
+  width: 48px;
+  align-self: center;
+  padding: 0;
+}
+.fmail.phone .f-row.due .f-hit {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+}
+.fmail.phone .f-row.due .f-col {
+  flex-direction: row;
+}
+.fmail.phone .f-row.due .f-two {
+  flex: 1;
+}
+.fmail.phone .f-row.due .f-two .f-head {
+  white-space: normal;
+}
+.fmail.phone .f-row.due .f-due {
+  display: block;
+}
+.fmail.phone .f-row.due .f-slot {
+  width: auto;
+  padding-right: 4px;
+  align-self: center;
+}
+.fmail.phone .f-row.due .f-amt {
+  min-width: 0;
+}
+.fmail.phone .f-row.due .f-verb {
+  min-height: 44px;
+  padding: 0 9px;
+}
+.fmail.phone .f-week {
+  padding: 12px 8px 4px;
+}
+.fmail.phone .f-bars {
+  flex: none;
+  min-height: 96px;
+}
+.fmail.phone .f-group.f-soft {
+  margin: 0 12px;
+}
+.fmail.phone .f-row.order,
+.fmail.phone .f-row.coming {
+  padding: 4px 0 4px 14px;
+  border-radius: 14px;
+}
+.fmail.phone .f-row.order .f-hit,
+.fmail.phone .f-row.coming .f-hit {
+  padding: 8px 14px 8px 0;
+}
+.fmail.phone .f-row.order .f-dot,
+.fmail.phone .f-row.coming .f-dot {
+  left: 4px;
+  top: 24px;
+}
+.fmail.phone .f-ofoot .f-verb,
+.fmail.phone .f-verb,
+.fmail.phone .f-done,
+.fmail.phone .f-quiet,
+.fmail.phone .f-fold,
+.fmail.phone .f-select .btn {
+  min-height: 44px;
+}
+.fmail.phone .f-select {
+  bottom: 8px;
+  left: 50%;
+}
+
+.fmail.phone .f-panel {
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+  background: var(--card);
+}
+.fmail.phone .f-bar {
+  min-height: 52px;
+  padding: 0 4px;
+}
+.fmail.phone .f-bar .ibtn {
+  width: 44px;
+  height: 44px;
+}
+/* The arrows are for a screen reader: a finger swipes. */
+.fmail.phone .f-bar .ibtn.sr {
+  width: 1px;
+  height: 1px;
+}
+.fmail.phone .f-pscroll {
+  touch-action: pan-y pinch-zoom;
+}
+.fmail.phone .f-read {
+  padding: 10px 16px 24px;
+  gap: 10px;
+}
+.fmail.phone .f-by b {
+  font-size: max(12px, calc(15px * var(--ts)));
+}
+.fmail.phone .f-by > div > span {
+  white-space: normal;
+}
+.fmail.phone .f-by > div > span small {
+  display: none;
+}
+.fmail.phone .f-strip {
+  gap: 8px;
+  padding: 10px;
+}
+.fmail.phone .f-top {
+  flex-direction: column;
+  gap: 6px;
+}
+.fmail.phone .f-big {
+  width: auto;
+}
+.fmail.phone .f-steps li:not(.now) span {
+  display: none;
+}
+.fmail.phone .f-askbox {
+  flex-direction: column;
+  align-items: stretch;
+}
+/* What is decided comes before the box, each button half the width. */
+.fmail.phone .f-acts {
+  order: -1;
+  margin: 0;
+}
+.fmail.phone .f-acts .f-done,
+.fmail.phone .f-acts .f-verb {
+  flex: 1;
+  min-height: 44px;
+  justify-content: center;
+}
+.fmail.phone .f-ask {
+  flex: none;
+  min-width: 0;
+}
+.fmail.phone .f-field {
+  min-height: 44px;
 }
 .fmail.phone .f-input {
   height: 42px;
@@ -2076,28 +2294,114 @@ body.is-phone .sbody .group.google > .howto {
   width: 44px;
   height: 44px;
 }
-.fmail.phone .f-verb,
-.fmail.phone .f-done,
-.fmail.phone .f-quiet,
-.fmail.phone .f-fold,
-.fmail.phone .f-select .btn {
-  min-height: 44px;
+.fmail.phone .f-foot {
+  padding: 10px 16px calc(10px + var(--safe-bottom));
 }
-.fmail.phone .f-top {
-  flex-direction: column;
-  gap: 6px;
+.fmail.phone .f-foot .btn {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 24px;
 }
-.fmail.phone .f-big {
-  width: auto;
+.fmail.phone .f-foot .f-note {
+  flex-basis: 100%;
 }
-.fmail.phone .f-select {
-  position: sticky;
-  left: 0;
-  bottom: 8px;
-  transform: none;
-  max-width: 100%;
+body.is-phone:has(.fmail .f-panel.reader) #tabs {
+  display: none;
+}
+/* Write never lies over a button. */
+body.is-phone:has(.fmail :is(.mf-first, .f-select, .f-search)) .fabslot {
+  display: none;
 }
 
+/* the places, in from the left */
+.dialog.drawer {
+  position: fixed;
+  z-index: 41;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(312px, 84%);
+  display: flex;
+  flex-direction: column;
+  background: var(--modal);
+  border-radius: 0 18px 18px 0;
+  box-shadow: var(--shadow);
+  overflow-y: auto;
+  padding: var(--safe-top) 0 var(--safe-bottom);
+  animation: f-drawer 0.22s var(--ease);
+}
+@keyframes f-drawer {
+  from {
+    transform: translateX(-100%);
+  }
+}
+.fmail.f-drawer {
+  flex: none;
+  display: block;
+  padding: 8px 2px 24px;
+}
+.fmail.f-drawer .f-side {
+  width: auto;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+.fmail.f-drawer .f-title .ibtn,
+.fmail.f-drawer .f-find {
+  display: none;
+}
+.fmail.f-drawer .f-nav {
+  min-height: 44px;
+  gap: 14px;
+  padding: 0 12px;
+  border-radius: 22px;
+  font-size: max(12px, calc(15px * var(--ts)));
+}
+.fmail.f-drawer .f-nav.f-subnav {
+  padding-left: 46px;
+  font-size: max(12px, calc(13.5px * var(--ts)));
+}
+
+/* what is alone at the foot starts where the mail does */
+.fmail .f-foot.lone {
+  justify-content: flex-start;
+}
+.fmail .f-foot.lone .btn {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fmail .f-foot kbd {
+  font: inherit;
+  font-size: max(12px, calc(12px * var(--ts)));
+  color: var(--text2);
+}
+/* The sender stands once, at the head. */
+.fmail .f-read.headless .msg:last-child > .msghead {
+  display: none;
+}
+.fmail .f-advice {
+  flex-basis: 100%;
+  color: var(--text2);
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.fmail .face.firm {
+  border-radius: 26%;
+  background: var(--chip);
+  color: var(--text2);
+  font-weight: 650;
+  font-size: max(12px, calc(var(--fz, 28px) * 0.36 * var(--ts)));
+  overflow: hidden;
+}
+.fmail .f-bundle .face,
+.fmail .f-sender .face {
+  font-size: max(12px, calc(10px * var(--ts)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog.drawer {
+    animation: none;
+  }
+}
 /* a finger: every target is 44px */
 @media (hover: none), (pointer: coarse) {
   .fmail .f-nav,
@@ -2137,7 +2441,7 @@ body.is-phone .sbody .group.google > .howto {
   .fmail .f-nav:hover {
     background: var(--side-hover);
   }
-  .fmail .f-row:not(.open, .picked, .sel):hover {
+  .fmail .f-row:not(.open, .picked, .is-sel):hover {
     background: var(--hover);
   }
   .fmail .f-row:hover .f-tools {

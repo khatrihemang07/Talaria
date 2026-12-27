@@ -6,14 +6,14 @@
   import { aboutOf } from './about';
   import { allItems, type Conversation, conversation, type Item } from './adapter';
   import Big from './Big.svelte';
+  import Decide from './Decide.svelte';
   import Face from './Face.svelte';
   import { folderIcon, mails } from './folder-kit.svelte';
-  import { dueTone, rowWhen } from './format';
+  import { dueTone, personOf, rowWhen } from './format';
   import Record from './Record.svelte';
   import type { MailFolderView } from './types';
   import type { Screen } from './view.svelte';
   import Why from './Why.svelte';
-  import { nameOf } from './words';
 
   let { screen }: { screen: Screen } = $props();
   const host = $derived(screen.host);
@@ -63,7 +63,39 @@
 
   const name = $derived(item?.who ?? c?.record?.who ?? '');
   const address = $derived(c?.messages.filter((m) => !m.mine).at(-1)?.from.address ?? c?.record?.sender ?? '');
-  const others = $derived((c?.messages.length ?? 0) > 1 ? c!.messages.slice(-3).reverse() : []);
+  /** The other mail of a thing, or else of the same sender, each by its headline. */
+  let thread = $state.raw<{ of: string; rows: Other[] }>({ of: '', rows: [] });
+  type Other = { id: string; headline: string; who: string; at: string };
+  const parts = $derived(c?.thing?.conversations ?? []);
+  $effect(() => {
+    const of = id;
+    const ids = parts.length > 1 ? parts.slice(-3).reverse() : [];
+    if (!of || !ids.length) return;
+    untrack(() => {
+      void Promise.all(ids.map((part) => conversation(host.query, part)))
+        .then((found) => {
+          const rows = found.map((x) => ({
+            id: x.id,
+            headline: x.record?.headline || x.subject,
+            who: x.record?.who ?? x.messages.at(-1)?.from.name ?? '',
+            at: x.messages.at(-1)?.at ?? '',
+          }));
+          thread = { of, rows };
+        })
+        .catch(() => {});
+    });
+  });
+  const ofThing = $derived(parts.length > 1);
+  const others = $derived<Other[]>(
+    ofThing
+      ? thread.of === id
+        ? thread.rows
+        : []
+      : allItems(screen.data)
+          .filter((x) => x.id !== id && x.who === name)
+          .sort((a, b) => b.at.localeCompare(a.at))
+          .slice(0, 3),
+  );
 
   const info = $derived(screen.data.overview?.folders.find((f) => f.id === folder));
   const section = $derived(info?.sections.find((s) => s.id === group));
@@ -89,7 +121,7 @@
     <div class="f-pscroll" data-scroller>
       <div class="f-s">
         <header class="f-swho">
-          <Face who={name} domain={item?.domain ?? ''} size={40} {host} />
+          <Face who={name} domain={item?.domain ?? ''} person={!!item && personOf(item)} size={40} {host} />
           <div><b>{name}</b><small>{address}</small></div>
         </header>
         {#if about.big && item}
@@ -125,13 +157,13 @@
         {/if}
         <Record {screen} {about} />
         {#if others.length}
-          <h4 class="f-cap">Mail about this</h4>
+          <h4 class="f-cap">{ofThing ? 'Mail about this' : `Also from ${name}`}</h4>
           <div class="f-newest">
-            {#each others as message (message.id)}
-              <button type="button" onclick={() => screen.show(about.id)}>
-                <Face who={nameOf(message.from)} size={24} />
-                <span><b>{message.snippet}</b><small>{message.mine ? 'You' : nameOf(message.from)}</small></span>
-                <time>{rowWhen(message.at, host.now.date)}</time>
+            {#each others as other (other.id)}
+              <button type="button" onclick={() => screen.show(ofThing ? about.id : other.id)}>
+                <Face who={other.who} domain={item?.domain ?? ''} person={!!item && personOf(item)} size={24} {host} />
+                <span><b>{other.headline}</b><small>{other.who}</small></span>
+                <time>{rowWhen(other.at, host.now.date)}</time>
               </button>
             {/each}
           </div>
@@ -143,10 +175,7 @@
         <Why {host} drop={(why) => screen.drop(about.id, why)} cancel={() => (screen.dropping = null)} />
       {:else}
         <div class="f-sacts">
-          {#if about.decide}
-            {#if about.need}<button type="button" class="f-done solid" disabled={host.off} onclick={() => screen.done(about.id)}><Icon name="check" /><span>Done</span></button>{/if}
-            <button type="button" class="f-verb" disabled={host.off} onclick={() => (screen.dropping = about.id)}>Not doing it</button>
-          {/if}
+          <Decide {screen} {about} />
           <span class="f-gap"></span>
           <button type="button" class="f-verb" title="Open (Return)" onclick={() => screen.show(about.id)}>Open</button>
           {#if !about.decide && c?.inInbox}<button type="button" class="f-verb" disabled={host.off} onclick={() => screen.archive([about.id])}>Archive</button>{/if}
@@ -167,7 +196,7 @@
           <div class="f-newest">
             {#each inFolder.slice(0, 3) as newest (newest.id)}
               <button type="button" onclick={() => screen.show(newest.id)}>
-                <Face who={newest.who} domain={newest.domain} size={24} {host} />
+                <Face who={newest.who} domain={newest.domain} person={personOf(newest)} size={24} {host} />
                 <span><b class:unread={newest.unread}>{newest.headline}</b><small>{newest.who}</small></span>
                 <time>{rowWhen(newest.at, host.now.date)}</time>
               </button>

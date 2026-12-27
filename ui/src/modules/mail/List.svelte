@@ -1,5 +1,6 @@
 <!-- The middle: the chosen place's header and what is in it. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import { modulePane } from '../../shell/settings-index';
   import { useApp } from '../../shell/store.svelte';
@@ -59,30 +60,54 @@
       { label: 'Mail settings', run: () => app.openSettings(modulePane('mail')) },
     ]);
   }
+  // Where the list was is where it is found again, once there are rows to scroll.
+  let placed = false;
+  $effect(() => {
+    void [data, stale];
+    if (placed || stale || !data.overview) return;
+    placed = true;
+    const top = screen.top;
+    void tick().then(() => screen.list && top && (screen.list.scrollTop = top));
+  });
+  function scrolled() {
+    screen.top = screen.list?.scrollTop ?? 0;
+    screen.keep();
+  }
   function connect() {
     host.openSettings('google');
   }
 </script>
 
-<div class="f-list" class:selecting={screen.selecting || screen.picked.length > 0} bind:this={screen.list} data-scroller>
+<div class="f-list" class:selecting={screen.selecting || screen.picked.length > 0} bind:this={screen.list} data-scroller inert={host.phone && !!screen.open} onscroll={scrolled}>
   {#if !firstRun}
-    <header class="f-lhead" data-tauri-drag-region="deep">
-      {#if host.phone}
-        <button type="button" class="ibtn" aria-label="Folders" aria-expanded={screen.drawer} onclick={() => (screen.drawer = !screen.drawer)}><Icon name="menu" /></button>
-      {:else}
+    {#if host.phone}<h1 class="sr">Mail</h1>{/if}
+    {#if host.phone && place !== 'search'}
+      <div class="f-topbar">
+        <div class="f-pill-search">
+          <button type="button" class="ibtn" aria-label="Folders" onclick={() => screen.folders()}><Icon name="menu" /></button>
+          <button type="button" class="f-searchgo" aria-label="Search" onclick={() => screen.go('search')}><span>Search mail</span></button>
+        </div>
+      </div>
+    {/if}
+    {#if host.phone}
+      {#if place !== 'search'}
+        <div class="f-titlerow">
+          <div><h2>{name}</h2>{#if folder?.line}<p>{folder.line}</p>{/if}</div>
+          <button type="button" class="ibtn" aria-label="More" onclick={more}><Icon name="more" /></button>
+        </div>
+      {/if}
+    {:else}
+      <header class="f-lhead" data-tauri-drag-region="deep">
         <span class="f-hicon"><Icon name={icon} /></span>
-      {/if}
-      <h2>{name}</h2>
-      <span class="f-digest">{id && id !== 'banking' && id !== 'shopping' ? (folder?.line ?? '') : ''}</span>
-      {#if host.phone}
-        <button type="button" class="ibtn" aria-label="Search" onclick={() => screen.go('search')}><Icon name="search" /></button>
-      {/if}
-      <button type="button" class="ibtn" aria-label={screen.selecting ? 'Stop selecting' : 'Select'} title={screen.selecting ? 'Stop selecting' : 'Select'} aria-pressed={screen.selecting} onclick={() => { screen.selecting = !screen.selecting; if (!screen.selecting) screen.picked = []; }}><Icon name="check" /></button>
-      {#if beside}
-        <button type="button" class="ibtn" aria-label={screen.hidden ? 'Show the summary' : 'Hide the summary'} title={screen.hidden ? 'Show the summary' : 'Hide the summary'} onclick={() => (screen.hidden = !screen.hidden)}><Icon name="panel" /></button>
-      {/if}
-      <button type="button" class="ibtn" aria-label="More" title="More" onclick={more}><Icon name="more" /></button>
-    </header>
+        <h2>{name}</h2>
+        <span class="f-digest">{id && id !== 'banking' && id !== 'shopping' ? (folder?.line ?? '') : ''}</span>
+        <button type="button" class="ibtn" aria-label={screen.selecting ? 'Stop selecting' : 'Select'} title={screen.selecting ? 'Stop selecting' : 'Select'} aria-pressed={screen.selecting} onclick={() => { screen.selecting = !screen.selecting; if (!screen.selecting) screen.picked = []; }}><Icon name="check" /></button>
+        {#if beside}
+          <button type="button" class="ibtn" aria-label={screen.hidden ? 'Show the summary' : 'Hide the summary'} title={screen.hidden ? 'Show the summary' : 'Hide the summary'} onclick={() => (screen.hidden = !screen.hidden)}><Icon name="panel" /></button>
+        {/if}
+        <button type="button" class="ibtn" aria-label="More" title="More" onclick={more}><Icon name="more" /></button>
+      </header>
+    {/if}
   {/if}
   <div class="f-body">
     {#if stands.none}

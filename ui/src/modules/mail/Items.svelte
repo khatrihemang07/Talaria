@@ -1,6 +1,7 @@
 <!-- Rows of items, each with what can be done to it. -->
 <script lang="ts">
   import type { Item } from './adapter';
+  import { opens } from './format';
   import { acts } from './adapter';
   import Row, { type Form, type Verb } from './Row.svelte';
   import type { Screen } from './view.svelte';
@@ -17,10 +18,13 @@
       return { label: 'Copy', aria: 'Copy code', code: true, run: () => void screen.copy(code) };
     }
     if (item.need && !item.unsent) {
+      if (item.place === 'accounts/signins')
+        return { label: 'It was me', run: () => screen.done(item.id) };
       if (item.need.why === 'money')
         return { label: 'Mark paid', aria: `Mark paid, ${item.who}`, run: () => screen.done(item.id) };
       if (as === 'bill' || as === 'due') return null;
       if (item.need.why === 'person') return { label: 'Reply', run: () => screen.reply(item.id) };
+      if (opens(item)) return { label: 'Open', run: () => screen.show(item.id) };
       return { label: 'Done', run: () => screen.done(item.id) };
     }
     // Nobody could place it: the one thing to do is to say where it goes.

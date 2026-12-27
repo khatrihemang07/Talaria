@@ -36,6 +36,15 @@ export function stateTone(item: Pick<Item, 'state' | 'need'>): 'ok' | 'wait' | '
   return 'none';
 }
 
+/** Whether a person sent it, as far as the row tells. */
+export const personOf = (item: Pick<Item, 'place' | 'need'>) =>
+  item.place === 'people' || item.need?.why === 'person';
+
+/** What is asked is done by opening it: a test to take, a form to fill. */
+export const opens = (item: Pick<Item, 'need' | 'headline'>) =>
+  item.need?.why === 'job' &&
+  /\b(test|assessment|assignment|exercise|form)\b/i.test(`${item.need.say} ${item.headline}`);
+
 export const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 const bare = (text: string) =>

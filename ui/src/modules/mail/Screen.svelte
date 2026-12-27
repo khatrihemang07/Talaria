@@ -54,18 +54,18 @@
   });
 
   $effect(() => {
-    if (!screen.open && !screen.picked.length && !screen.drawer && !screen.dropping) return;
+    if (!screen.open && !screen.picked.length && !screen.dropping && !(host.phone && screen.place === 'search')) return;
     host.backStep(back);
     return () => host.backStep(null);
   });
   function back() {
-    if (screen.drawer) screen.drawer = false;
-    else if (screen.dropping) screen.dropping = null;
+    if (screen.dropping) screen.dropping = null;
     else if (screen.open) screen.close();
     else if (screen.picked.length || screen.selecting) {
       screen.picked = [];
       screen.selecting = false;
-    } else return false;
+    } else if (host.phone && screen.place === 'search') screen.go('inbox');
+    else return false;
     return true;
   }
 
@@ -111,7 +111,7 @@
       // A double or held press must never act on what has just arrived.
       if (e.repeat || host.guarded) return take();
       const main = reader()?.querySelector<HTMLButtonElement>('.f-foot [data-main]');
-      const sends = main?.textContent === 'Send reply';
+      const sends = !!main?.dataset.sends;
       if (meta) {
         if (main && !main.disabled && sends) {
           take();
@@ -169,10 +169,7 @@
 <div class="fmail" class:phone={host.phone} class:reading={!!screen.open} class:full={!!screen.open && (screen.wide || !beside)} class:beside={panel === 'summary'} bind:clientWidth={width}>
   {#if !host.phone}<Places {screen} />{/if}
   <div class="f-main">
-    {#if host.phone && screen.drawer}<Places {screen} />{/if}
-    {#if !(host.phone && (screen.open || screen.drawer))}
-      <List {screen} {beside} />
-    {/if}
+    <List {screen} {beside} />
     {#if screen.picked.length}
       <div class="f-select" role="toolbar" aria-label="Picked mails">
         <b>{screen.picked.length} picked</b>

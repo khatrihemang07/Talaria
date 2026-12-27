@@ -77,8 +77,11 @@ export type ItemRead<T = unknown> = {
 /** A dialog a module draws itself, such as a column's menu or something to watch. */
 export type PanelSpec = {
   label: string;
-  /** `menu` sits under the button that opened it; the others are dialogs, sheets on a phone. */
-  kind: 'menu' | 'modal' | 'wide';
+  /**
+   * `menu` sits under the button that opened it; `drawer` comes in from the left of a phone; the
+   * others are dialogs, sheets on a phone.
+   */
+  kind: 'menu' | 'modal' | 'wide' | 'drawer';
   component: Panel['component'];
   props?: Record<string, unknown>;
 };
@@ -328,8 +331,8 @@ export type UiModule<Data = unknown> = {
   /** Draws the list itself, under the notice `list` gives. */
   screen?: Component<{ host: ScreenHost }>;
   /**
-   * Its screen takes the window: off a phone the sidebar is a strip of icons while it shows,
-   * there are no hills, and it scrolls in its own panes.
+   * Its screen takes the window: the sidebar is a strip of icons while it shows, there are no
+   * hills, and it scrolls in its own panes.
    */
   fills?: true;
   /**

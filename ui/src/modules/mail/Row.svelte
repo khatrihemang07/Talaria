@@ -13,7 +13,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { Item } from './adapter';
   import Face from './Face.svelte';
-  import { capital, dueTone, rowWhen, stateTone } from './format';
+  import { capital, dueTone, personOf, rowWhen, stateTone } from './format';
 
   let {
     item,
@@ -59,14 +59,18 @@
   const two = $derived(form === 'todo' || form === 'bill' || form === 'code');
   const size = $derived(phone ? 38 : two || form === 'due' ? 30 : 24);
   const big = $derived(form === 'order' || form === 'coming');
+  const person = $derived(personOf(item));
+  /** On a phone a row is a column: who, what, more of it, and under that the verb. */
+  const tall = $derived(phone && !big && form !== 'due');
+  const under = $derived(tall && form !== 'line' && form !== 'pay' && !!(verb || (say && say !== item.headline)));
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="f-row {form}"
-  class:two
+  class:f-tall={two}
   class:unread={item.unread}
-  class:sel={selected}
+  class:is-sel={selected}
   class:open
   class:picked
   data-row={item.id}
@@ -79,12 +83,13 @@
       <button type="button" class="f-pick" aria-label="{picked ? 'Unpick' : 'Pick'} {item.headline}" aria-pressed={picked} tabindex={phone ? undefined : -1} onclick={onpick}>
         {#if picked || (selecting && !phone)}
           <span class="f-check" class:on={picked}>{#if picked}<Icon name="check" />{/if}</span>
-        {:else}<Face who={item.who} domain={item.domain} {size} {host} />{/if}
+        {:else}<Face who={item.who} domain={item.domain} {person} {size} {host} />{/if}
       </button>
     {:else}
-      <span class="f-pick"><Face who={item.who} domain={item.domain} {size} {host} /></span>
+      <span class="f-pick"><Face who={item.who} domain={item.domain} {person} {size} {host} /></span>
     {/if}
   {/if}
+  <div class="f-col">
   <svelte:element
     this={onpress ? 'button' : 'div'}
     type={onpress ? 'button' : undefined}
@@ -94,9 +99,29 @@
     onclick={onpress}
   >
     {#if item.unread}<span class="sr">Unread. </span>{/if}
-    {#if big}
+    {#if tall}
+      <span class="f-l1">
+        <span class="f-who">{item.who}{#if item.count > 1} <span class="f-num">{item.count}</span>{/if}</span>
+        {#if item.unsent}<span class="f-flag">Not sent</span>{/if}
+        {#if item.starred}<span class="f-mark star" title="Starred"><Icon name="star" /><span class="sr">Starred.</span></span>{/if}
+        {#if item.files}<span class="f-mark" title="Has files"><Icon name="clip" /><span class="sr">Has files.</span></span>{/if}
+        {#if form === 'app'}<span class="f-word {stands}">{state}</span>
+        {:else if form === 'pay' || form === 'bill'}<span class="f-amt">{item.amount ?? ''}</span>
+        {:else}<span class="f-when">{when}</span>{/if}
+      </span>
+      {#if form === 'pay'}
+        <span class="f-det">{item.detail}{' · '}{when}</span>
+      {:else}
+        <span class="f-head">{item.headline}</span>
+        {#if form === 'code'}{#if item.code && !host?.off}<span class="f-amt">{item.code}</span>{/if}
+        {:else if item.detail}<span class="f-det">{item.detail}</span>{/if}
+        {#if form === 'app' && item.steps}
+          <span class="f-prog {stands}" aria-hidden="true">{#each item.steps as step, i (i)}<i class:on={i < reached}></i>{/each}</span>
+        {/if}
+      {/if}
+    {:else if big}
       <span class="f-ohead">
-        <Face who={item.who} domain={item.domain} size={form === 'coming' ? 56 : phone ? 38 : 44} {host} />
+        <Face who={item.who} domain={item.domain} {person} size={form === 'coming' ? 56 : phone ? 38 : 44} {host} />
         <span class="f-otext">
           <b>{item.headline}</b>
           <span>{item.detail}</span>
@@ -137,10 +162,6 @@
       {:else if note}
         <span class="f-due {tone}">{note === item.headline ? when : note}</span>
       {/if}
-    {:else if phone}
-      <span class="f-l1"><span class="f-who">{item.who}{#if item.count > 1} <span class="f-num">{item.count}</span>{/if}</span><span class="f-when">{when}</span></span>
-      <span class="f-head">{item.headline}</span>
-      <span class="f-det">{item.detail}</span>
     {:else}
       <span class="f-who">{item.who}{#if item.count > 1} <span class="f-num">{item.count}</span>{/if}</span>
       <span class="f-what"><span class="f-head">{item.headline}</span><span class="f-det">{item.detail}</span></span>
@@ -150,9 +171,20 @@
       <span class="f-when">{when}</span>
     {/if}
   </svelte:element>
+  {#if under}
+    <div class="f-under">
+      {#if verb}
+        <button type="button" class="f-verb" data-f="verb-{item.id}" aria-label={verb.aria} disabled={!verb.code && host?.off} onclick={verb.run}>
+          {#if verb.code}<Icon name="copy" />{/if}<span>{verb.label}</span>
+        </button>
+      {/if}
+      {#if say && say !== item.headline}<span class="f-due {tone}">{say}</span>{/if}
+    </div>
+  {/if}
+  </div>
   {#if form === 'coming' && item.code && !host?.off && verb}
     <div class="f-ofoot"><button type="button" class="f-verb" data-f="verb-{item.id}" onclick={verb.run}><Icon name="copy" /><span>Copy door code</span></button></div>
-  {:else if verb && !big}
+  {:else if verb && !big && !tall}
     <span class="f-slot">
       <button type="button" class="f-verb" data-f="verb-{item.id}" aria-label={verb.aria} disabled={!verb.code && host?.off} onclick={verb.run}>
         {#if verb.code}<Icon name="copy" />{/if}<span>{verb.label}</span>

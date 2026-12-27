@@ -72,7 +72,7 @@
           <div class="f-h"><h3>{s.name}</h3><span class="f-num">{s.items.length + s.more}</span><i></i></div>
         {/if}
         {#if s.form === 'offer'}
-          <div class="f-row bundle offers">
+          <div class="f-row bundle f-offers">
             <span class="f-pick"><span class="f-tile"><Icon name="tag" /></span></span>
             <button type="button" class="f-hit" data-item="group:{s.id}" aria-expanded={isOpen(s)} aria-label="{isOpen(s) ? 'Hide' : 'Show'} {s.name}, {s.items.length}" onclick={() => toggle(s)}>
               <Senders senders={senders(s.items)} host={screen.host} most={phone ? 2 : 4} />

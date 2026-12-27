@@ -45,6 +45,8 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
     /** Without AI there is no summary, so the mail's own first words stand in. */
     begins:
       c && c.writing.state === 'off' && !record?.summary ? (c.messages[0]?.snippet ?? '') : '',
+    /** A sign-in that may not have been the user's. */
+    signin: !!need && (item?.place ?? record?.place) === 'accounts/signins',
     decide: !!need || (thing?.kind === 'application' && !done && !dropped && tone !== 'bad'),
     /** Whether there is anything to say beyond the mail itself. */
     any: !!record || !!item?.big || !!item?.need || !!item?.steps,

@@ -40,6 +40,8 @@
 
   const look = $derived.by((): Look => {
     if (from) return 'unfold';
+    // It slides in by its own style.
+    if (kind === 'drawer') return 'still';
     if (app.mode === 'desk') return 'still';
     if (app.mode === 'tablet' || kind === 'confirm') return 'centre';
     if (kind === 'settings') return 'push';

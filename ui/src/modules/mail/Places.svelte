@@ -5,7 +5,8 @@
   import { folderIcon } from './folder-kit.svelte';
   import type { Screen } from './view.svelte';
 
-  let { screen }: { screen: Screen } = $props();
+  /** `chosen`: told once a place was gone to, to close what it stood in. */
+  let { screen, chosen }: { screen: Screen; chosen?: () => void } = $props();
   const host = $derived(screen.host);
   const overview = $derived(screen.data.overview);
   const folders = $derived((overview?.folders ?? []).filter((f) => !f.hidden));
@@ -34,9 +35,13 @@
     else void screen.change(acts.move([mail], id), [mail], true);
   }
 
+  function go(place: string) {
+    screen.go(place);
+    chosen?.();
+  }
   function jump(folder: string, section: string) {
     screen.unfolded[section] = true;
-    screen.go(`folder:${folder}`);
+    go(`folder:${folder}`);
     requestAnimationFrame(() =>
       screen.list?.querySelector(`[data-section="${CSS.escape(section)}"]`)?.scrollIntoView?.({ block: 'start' }),
     );
@@ -48,10 +53,10 @@
     <h1>Mail</h1>
     <button type="button" class="ibtn" aria-label="Write a mail" title="Write (C)" data-f="f-write" disabled={host.off} onclick={() => screen.write()}><Icon name="edit" /></button>
   </div>
-  <button type="button" class="f-nav f-find" aria-current={screen.place === 'search' ? 'page' : undefined} onclick={() => screen.go('search')}>
+  <button type="button" class="f-nav f-find" aria-current={screen.place === 'search' ? 'page' : undefined} onclick={() => go('search')}>
     <Icon name="search" /><span>Search</span><kbd aria-hidden="true">/</kbd>
   </button>
-  <button type="button" class="f-nav" aria-current={screen.place === 'inbox' ? 'page' : undefined} onclick={() => screen.go('inbox')}>
+  <button type="button" class="f-nav" aria-current={screen.place === 'inbox' ? 'page' : undefined} onclick={() => go('inbox')}>
     <Icon name="inbox" /><span>Inbox</span>{#if overview?.needs}<em>{overview.needs}</em>{/if}
   </button>
   {#if folders.length}<div class="f-label">Folders</div>{/if}
@@ -60,12 +65,12 @@
       type="button"
       class="f-nav"
       class:here={here === folder.id}
-      class:over={over === folder.id}
+      class:is-over={over === folder.id}
       aria-current={here === folder.id ? 'page' : undefined}
       ondragover={(e) => hover(e, folder.id)}
       ondragleave={() => (over = '')}
       ondrop={(e) => drop(e, folder.id, folder.sections.length)}
-      onclick={() => screen.go(`folder:${folder.id}`)}
+      onclick={() => go(`folder:${folder.id}`)}
     >
       <Icon name={folderIcon(folder.icon)} /><span>{folder.name}</span>{#if folder.fresh}<em>{folder.fresh}<span class="sr"> new</span></em>{/if}
     </button>
@@ -74,8 +79,8 @@
         {#each folder.sections.filter((s) => s.count && !s.hidden) as section (section.id)}
           <button
             type="button"
-            class="f-nav sub"
-            class:over={over === section.id}
+            class="f-nav f-subnav"
+            class:is-over={over === section.id}
             ondragover={(e) => hover(e, section.id)}
             ondragleave={() => (over = '')}
             ondrop={(e) => drop(e, section.id, 0)}
@@ -86,11 +91,11 @@
     {/if}
   {/each}
   {#if overview?.sorting.on}
-    <button type="button" class="f-nav add" onclick={() => screen.manage()}><Icon name="plus" /><span>Add folder</span></button>
+    <button type="button" class="f-nav f-addnew" onclick={() => screen.manage()}><Icon name="plus" /><span>Add folder</span></button>
   {/if}
   <div class="f-rule"></div>
   {#each LISTS as [id, name, icon] (id)}
-    <button type="button" class="f-nav" aria-current={screen.place === id ? 'page' : undefined} onclick={() => screen.go(id)}>
+    <button type="button" class="f-nav" aria-current={screen.place === id ? 'page' : undefined} onclick={() => go(id)}>
       <Icon name={icon} /><span>{name}</span>
     </button>
   {/each}

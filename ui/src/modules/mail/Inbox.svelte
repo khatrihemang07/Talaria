@@ -38,13 +38,13 @@
     <section aria-label="Folders">
       <div class="f-h"><h3>Folders</h3><i></i></div>
       {#each folders as folder (folder.id)}
-        <div class="f-row bundle" class:unread={folder.fresh} class:sel={screen.selected === `group:${folder.id}`}>
+        <div class="f-row bundle" class:unread={folder.fresh} class:is-sel={screen.selected === `group:${folder.id}`}>
           {#if folder.fresh}<i class="f-dot" aria-hidden="true"></i>{/if}
           <span class="f-pick"><span class="f-tile"><Icon name={folderIcon(folder.icon)} /></span></span>
           <button type="button" class="f-hit" data-item="group:{folder.id}" onclick={(e) => press(e, folder.id)}>
             <span class="f-who">{folder.name} <span class="f-num">{folder.count}</span></span>
             <span class="f-what">
-              {#if folder.senders.length}<Senders senders={folder.senders} host={screen.host} most={phone ? 3 : 4} />{/if}
+              {#if folder.senders.length}<Senders senders={folder.senders} host={screen.host} most={phone ? 3 : 4} people={folder.id === 'people'} />{/if}
               <span class="f-sdet">{folder.line}</span>
             </span>
           </button>

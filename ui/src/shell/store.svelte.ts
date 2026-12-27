@@ -906,7 +906,6 @@ export class App {
   /** The module shown takes the window, as its screen asks. */
   get fills(): boolean {
     return (
-      this.mode !== 'phone' &&
       !this.noEngine &&
       !this.outdated &&
       !this.page &&
@@ -915,7 +914,7 @@ export class App {
     );
   }
   get sidebarCollapsed(): boolean {
-    return this.fills ? !this.peek : this.settings.sidebarCollapsed;
+    return this.fills && this.mode !== 'phone' ? !this.peek : this.settings.sidebarCollapsed;
   }
   toggleSidebar() {
     // While a screen takes the window the sidebar opens for this visit only.

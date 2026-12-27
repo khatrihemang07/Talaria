@@ -24,6 +24,9 @@
 </script>
 
 <div class="f-search" role="search">
+  {#if screen.host.phone}
+    <button type="button" class="ibtn" aria-label="Back to the inbox" onclick={() => screen.go('inbox')}><Icon name="back" /></button>
+  {/if}
   <label class="f-field">
     <Icon name="search" />
     <input bind:this={field} bind:value={text} oninput={typed} class="f-input" type="search" data-search aria-label="Search mail" placeholder="Search mail and what you said" autocomplete="off" enterkeyhint="search" />

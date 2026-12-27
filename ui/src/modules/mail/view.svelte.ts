@@ -5,6 +5,7 @@
 import type { ScreenHost } from '../../lib/modules/types';
 import { acts, allItems, type Item, type MailData, type View as Shown } from './adapter';
 import { NEW } from './edit';
+import Drawer from './Drawer.svelte';
 import Folders from './Folders.svelte';
 import Menu from './Menu.svelte';
 import MovePicker from './MovePicker.svelte';
@@ -29,12 +30,14 @@ export class Screen {
   /** The summary panel was put away. */
   hidden = $state(false);
   unfolded = $state<Record<string, boolean>>({});
+  /** The sign-in the user said was not theirs. */
+  notMe = $state<string | null>(null);
   /** The item whose "Why not?" is up. */
   dropping = $state<string | null>(null);
   /** The mail that is to have its reply box up once read. */
   replying = $state<string | null>(null);
-  /** The folders, on a phone. */
-  drawer = $state(false);
+  /** How far down the list was. */
+  top = 0;
   /** The list, whose rows say the order everything steps through. */
   list: HTMLElement | null = null;
   /** The rows as they stand. */
@@ -49,6 +52,7 @@ export class Screen {
     const kept = JSON.parse(host.draft(KEPT) ?? '{}') as Kept;
     this.#place = this.place;
     this.hidden = kept.hidden ?? false;
+    if (kept.place === this.place) this.top = kept.top ?? 0;
     this.unfolded = kept.unfolded ?? {};
     if (kept.place === this.place) {
       this.selected = kept.selected ?? null;
@@ -73,6 +77,7 @@ export class Screen {
       open: this.open,
       unfolded: this.unfolded,
       hidden: this.hidden,
+      top: this.top,
     };
     this.host.setDraft(KEPT, JSON.stringify(kept));
   }
@@ -88,6 +93,7 @@ export class Screen {
     this.wide = false;
     this.dropping = null;
     this.#at = 0;
+    this.top = 0;
   }
 
   item(id: string | null): Item | undefined {
@@ -95,7 +101,6 @@ export class Screen {
   }
 
   go(place: string, q?: string) {
-    this.drawer = false;
     if (place !== this.place) this.open = null;
     this.host.setView({ place, q: q ?? (place === 'search' ? this.view.q : undefined) });
   }
@@ -273,8 +278,10 @@ export class Screen {
     if (!ids.length || this.host.off) return;
     this.host.panel({ label: 'Move to', kind: 'modal', component: MovePicker, props: { ids } });
   }
+  folders() {
+    this.host.panel({ label: 'Folders', kind: 'drawer', component: Drawer, props: { screen: this } });
+  }
   manage() {
-    this.drawer = false;
     this.host.panel({ label: 'Manage folders', kind: 'wide', component: Folders });
   }
   menu(anchor: Element, entries: { label: string; run: () => void }[]) {
@@ -284,7 +291,6 @@ export class Screen {
     );
   }
   write() {
-    this.drawer = false;
     this.host.open(NEW);
   }
   reply(id: string) {

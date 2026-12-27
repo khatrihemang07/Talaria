@@ -1,5 +1,5 @@
 /** Mail's screen: its folders and their pages, the summary, selecting, and the keys. */
-import { screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { type FakeMail, type FakeRecord, mailThread } from '../../test/fake-mail';
@@ -92,7 +92,7 @@ const done = (app: Awaited<ReturnType<typeof inMail>>, name: string) =>
     .map((c) => c.params as unknown as { name: string; input: unknown })
     .filter((p) => p.name === name)
     .map((p) => p.input);
-const selected = () => document.querySelector('.f-row.sel [data-item]')?.getAttribute('data-item');
+const selected = () => document.querySelector('.f-row.is-sel [data-item]')?.getAttribute('data-item');
 
 describe('the screen', () => {
   it('takes the window: the sidebar is a strip there and only there, and no setting changes', async () => {
@@ -219,6 +219,7 @@ describe('a code', () => {
     const app = await inMail({}, { device: PHONE }, 390);
     await app.user.click(screen.getByRole('button', { name: 'Folders' }));
     await folder(app, 'Accounts');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await screen.findByRole('button', { name: 'Copy code' });
     app.engine.drop();
     app.engine.changed();
@@ -258,5 +259,46 @@ describe('the box', () => {
       'Ask on Monday{Enter}',
     );
     await waitFor(() => expect(done(app, 'say')).toEqual([{ id: 'odd', text: 'Ask on Monday' }]));
+  });
+});
+
+describe('a phone', () => {
+  const phone = () => inMail({}, { device: PHONE }, 390);
+  const open = () => screen.getByRole('region', { name: 'Open mail' });
+  const swipe = (dx: number, dy: number) => {
+    const body = open().querySelector('.f-pscroll')!;
+    const at = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }] });
+    fireEvent.touchStart(body, at(200, 200));
+    fireEvent.touchMove(body, at(200 + dx, 200 + dy));
+    fireEvent.touchEnd(body, { touches: [] });
+  };
+
+  it('has its folders in a drawer, which Back closes before anything else', async () => {
+    const app = await phone();
+    await app.user.click(screen.getByRole('button', { name: 'Folders' }));
+    screen.getByRole('dialog', { name: 'Folders' });
+    window.talaria?.handleBack();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    screen.getByRole('heading', { level: 2, name: 'Inbox' });
+  });
+
+  it('turns to the next mail on a level swipe, never on a scroll', async () => {
+    const app = await phone();
+    await app.user.click(mailRow(/A note/));
+    await within(open()).findByText('Hello, this is Quill and Co.');
+    swipe(-100, 90);
+    swipe(-40, 0);
+    expect(within(open()).getByText('Hello, this is Quill and Co.')).toBeTruthy();
+    swipe(-120, 10);
+    await within(open()).findByText('Hello, this is Rho Post.');
+  });
+
+  it('closes an open mail on Back, and keeps the list beneath', async () => {
+    const app = await phone();
+    await app.user.click(mailRow(/A note/));
+    await within(open()).findByText('Hello, this is Quill and Co.');
+    window.talaria?.handleBack();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Open mail' })).toBeNull());
+    expect(mailRow(/A note/)).toBeTruthy();
   });
 });

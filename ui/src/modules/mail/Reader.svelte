@@ -3,13 +3,15 @@
   import { tick, untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import { openLink } from '../../lib/client/open-link';
+  import { haptic } from '../../shell/host';
   import type { Action } from '../../lib/modules/types';
   import Ask from './Ask.svelte';
   import { aboutOf } from './about';
   import { acts, type Conversation } from './adapter';
   import Big from './Big.svelte';
+  import Decide from './Decide.svelte';
   import Face from './Face.svelte';
-  import { dueTone, longWhen } from './format';
+  import { dueTone, longWhen, personOf } from './format';
   import Record from './Record.svelte';
   import type { Screen } from './view.svelte';
   import Why from './Why.svelte';
@@ -30,6 +32,9 @@
       ? `to ${[...other.to, ...other.cc].map((p) => (p.address === screen.data.mailbox?.address ? 'me' : nameOf(p))).join(', ')}`
       : '',
   );
+  const person = $derived(!!other?.mine || (!!item && personOf(item)));
+  /** The newest mail's sender stands in the head already. */
+  const headless = $derived(!!other && !other.mine && c?.messages.at(-1)?.id === other.id);
   const up = $derived(screen.neighbour(-1));
   const down = $derived(screen.neighbour(1));
   const missing = $derived(read.state === 'missing');
@@ -76,14 +81,49 @@
     });
   });
 
+  // A sideways swipe on a phone turns to the next or the one before. Only a clearly level move
+  // counts: every move up or down stays the page's own.
+  let from: { x: number; y: number; axis: 'x' | 'y' | null; by: number } | null = null;
+  function touched(e: TouchEvent) {
+    const own = (e.composedPath()[0] as HTMLElement).closest?.('input, textarea, [data-pan]');
+    const designed = e.composedPath().some((x) => x instanceof HTMLElement && x.matches('[data-shadow], .draft'));
+    const at = e.touches[0];
+    from = !host.phone || e.touches.length > 1 || own || designed || !at ? null : { x: at.clientX, y: at.clientY, axis: null, by: 0 };
+    if (scroller) scroller.style.transform = '';
+  }
+  function slid(e: TouchEvent) {
+    const at = e.touches[0];
+    if (!from || !at || e.touches.length > 1) return lifted(false);
+    from.by = at.clientX - from.x;
+    const down = Math.abs(at.clientY - from.y);
+    if (!from.axis && Math.abs(from.by) + down > 12) from.axis = Math.abs(from.by) > down * 2 ? 'x' : 'y';
+    if (from.axis === 'x' && scroller) scroller.style.transform = `translateX(${from.by / 2}px)`;
+  }
+  function lifted(may = true) {
+    const was = from;
+    from = null;
+    if (scroller) scroller.style.transform = '';
+    if (!may || was?.axis !== 'x' || Math.abs(was.by) <= 80) return;
+    const to = was.by < 0 ? down : up;
+    if (!to) return;
+    haptic('tick');
+    screen.show(to);
+  }
+
   function menu(event: MouseEvent) {
     const gmail = c?.gmailUrl;
     screen.menu(event.currentTarget as Element, [
       ...(host.off
         ? []
         : [
+            ...(host.phone
+              ? [
+                  { label: 'Move', run: () => screen.move([id]) },
+                  { label: starred ? 'Remove star' : 'Star', run: () => void screen.change(acts.star([id], !starred), [id]) },
+                ]
+              : []),
             { label: 'Mark unread', run: () => screen.markUnread([id]) },
-            { label: 'Trash', run: () => screen.trash([id]) },
+            ...(host.phone ? [] : [{ label: 'Trash', run: () => screen.trash([id]) }]),
           ]),
       ...(gmail ? [{ label: 'Open in Gmail', run: () => openLink(gmail) }] : []),
     ]);
@@ -94,8 +134,8 @@
 <section class="f-panel reader" class:wide={screen.wide} aria-label="Open mail" tabindex="-1" bind:this={panel}>
   <header class="f-bar" data-tauri-drag-region="deep">
     <button type="button" class="ibtn" aria-label={host.phone ? 'Back' : 'Close'} title="Close (Esc)" onclick={() => screen.close()}><Icon name={host.phone ? 'back' : 'close'} /></button>
-    <button type="button" class="ibtn" aria-label="Previous" title="Previous (K)" disabled={!up} onclick={() => up && screen.show(up)}><Icon name="up" /></button>
-    <button type="button" class="ibtn" aria-label="Next" title="Next (J)" disabled={!down} onclick={() => down && screen.show(down)}><Icon name="down" /></button>
+    <button type="button" class="ibtn" class:sr={host.phone} aria-label="Previous" title="Previous (K)" disabled={!up} onclick={() => up && screen.show(up)}><Icon name="up" /></button>
+    <button type="button" class="ibtn" class:sr={host.phone} aria-label="Next" title="Next (J)" disabled={!down} onclick={() => down && screen.show(down)}><Icon name="down" /></button>
     {#if beside}
       <button type="button" class="ibtn" aria-label={screen.wide ? 'Show the list' : 'Fill the space'} title={screen.wide ? 'Show the list' : 'Fill the space'} onclick={() => (screen.wide = !screen.wide)}><Icon name={screen.wide ? 'shrink' : 'expand'} /></button>
     {/if}
@@ -106,17 +146,22 @@
       {:else}
         <button type="button" class="ibtn" aria-label="Move to inbox" title="Move to inbox" disabled={host.off} onclick={() => screen.toInbox([id])}><Icon name="inbox" /></button>
       {/if}
+      {#if host.phone}
+        <button type="button" class="ibtn" aria-label="Trash" title="Trash" disabled={host.off} onclick={() => screen.trash([id])}><Icon name="trash" /></button>
+      {:else}
       <button type="button" class="ibtn" aria-label="Move" title="Move (V)" disabled={host.off} onclick={() => screen.move([id])}><Icon name="folder" /></button>
       <button type="button" class="ibtn" aria-label={starred ? 'Remove star' : 'Star'} title={starred ? 'Remove star (S)' : 'Star (S)'} aria-pressed={starred} disabled={host.off} onclick={() => void screen.change(acts.star([id], !starred), [id])}><Icon name="star" /></button>
+      {/if}
       <button type="button" class="ibtn" aria-label="More actions" title="More actions" onclick={menu}><Icon name="more" /></button>
     {/if}
   </header>
-  <div class="f-pscroll" bind:this={scroller} data-scroller>
-    <div class="f-read" class:one={c?.messages.length === 1}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="f-pscroll" bind:this={scroller} data-scroller ontouchstart={touched} ontouchmove={slid} ontouchend={() => lifted()} ontouchcancel={() => lifted(false)}>
+    <div class="f-read" class:one={c?.messages.length === 1} class:headless>
       <h2>{c ? c.subject || '(no subject)' : item?.headline || 'Mail'}</h2>
       {#if who}
         <div class="f-by">
-          <Face {who} domain={item?.domain ?? ''} size={host.phone ? 36 : 28} {host} />
+          <Face {who} domain={item?.domain ?? ''} {person} size={host.phone ? 36 : 28} {host} />
           <div>
             <span><b>{who}</b><small>{other && !other.mine ? other.from.address : ''}</small></span>
             <small>{to}{#if c && c.messages.length > 1}{' · '}{c.messages.length} mails{/if}</small>
@@ -161,10 +206,7 @@
             <div class="f-askbox">
               <Ask {screen} {id} />
               {#if about.decide}
-                <span class="f-acts">
-                  {#if about.need}<button type="button" class="f-done" class:solid={!view?.body.props.reply} disabled={host.off} onclick={() => screen.done(id)}><Icon name="check" /><span>Done</span></button>{/if}
-                  <button type="button" class="f-verb" disabled={host.off} onclick={() => (screen.dropping = id)}>Not doing it</button>
-                </span>
+                <span class="f-acts"><Decide {screen} {about} solid={!view?.body.props.reply} /></span>
               {/if}
             </div>
           {/if}
@@ -177,11 +219,15 @@
     </div>
   </div>
   {#if (acting.length || view?.note || host.off) && !missing}
-    <footer class="f-foot">
+    {@const lone = acting.length === 1 && acting[0]!.label === 'Reply' && !view?.note && !host.off}
+    <footer class="f-foot" class:lone>
       {#if host.offReason}<span class="f-note">{host.offReason}</span>
       {:else if view?.note}<span class="f-note">{view.note}</span>{/if}
       {#each acting as action (action.label)}
-        <button type="button" class="btn" class:primary={action.label === 'Send reply'} data-main={action.main || undefined} disabled={host.off && !!action.act} onclick={() => void run(action)}>{action.label}</button>
+        <button type="button" class="btn" class:primary={action.label === 'Send reply'} data-main={action.main || undefined} data-sends={action.label === 'Send reply' || undefined} disabled={host.off && !!action.act} onclick={() => void run(action)}>
+          {#if action.label === 'Reply'}<Icon name="reply" />{/if}{action.label}
+          {#if action.label === 'Reply' && shown.host.keyHints}<kbd aria-hidden="true">R</kbd>{/if}
+        </button>
       {/each}
     </footer>
   {/if}

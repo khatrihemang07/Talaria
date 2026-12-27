@@ -202,7 +202,7 @@
       onscroll={(e) => (under = e.currentTarget.scrollTop > 2)}
     >
       <!-- On a phone the header scrolls away with the content. -->
-      {#if phone}<Band {mainWidth} {mainHeight} />{/if}
+      {#if phone && !app.fills}<Band {mainWidth} {mainHeight} />{/if}
       <div id="col">
         {#if ready}
           {#if app.offline && app.isCompanion}
