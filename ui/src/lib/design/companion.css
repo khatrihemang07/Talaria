@@ -318,6 +318,7 @@ body.is-phone .steps li {
 }
 body.is-phone .banner {
   border-radius: 18px;
+  padding: 6px 8px 6px 14px;
 }
 body.is-phone .confirm.adddlg {
   top: auto;

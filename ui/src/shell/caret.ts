@@ -69,10 +69,14 @@ export function keepCaretVisible(field: HTMLTextAreaElement) {
   if (document.activeElement !== field) return;
   const scroller = scrollerOf(field);
   if (!scroller) return;
+  const view = scroller.getBoundingClientRect();
+  // The whole field, and the button beside it, where there is room for them; else the line typed.
+  const whole = (field.closest('.compose') ?? field).getBoundingClientRect();
+  if (whole.bottom - whole.top + 2 * MARGIN <= view.bottom - view.top) {
+    scroller.scrollTop += revealDelta(whole, view);
+    return;
+  }
   const caret = caretOffset(field);
   const top = field.getBoundingClientRect().top + caret.top;
-  scroller.scrollTop += revealDelta(
-    { top, bottom: top + caret.height },
-    scroller.getBoundingClientRect(),
-  );
+  scroller.scrollTop += revealDelta({ top, bottom: top + caret.height }, view);
 }

@@ -119,3 +119,6 @@ svg {
 :root[data-touched] .row:has(.hit:focus-visible) {
   outline: none;
 }
+:root[data-touched] :is(.tr, .mrow):has(.jmain:focus-visible) {
+  box-shadow: none;
+}

@@ -46,6 +46,12 @@
     return kind === 'find' ? 'page' : 'sheet';
   });
 
+  /** Marks a sheet's content as scrolled, which fades it out under the header. */
+  function scrolled(e: Event) {
+    const body = e.target as HTMLElement;
+    if (body.classList.contains('mbody')) body.classList.toggle('under', body.scrollTop > 2);
+  }
+
   onMount(() => {
     const first = element?.querySelector<HTMLElement>(initial);
     (first ?? element)?.focus({ preventScroll: true });
@@ -68,6 +74,7 @@
   {style}
   inert={!top}
   bind:this={element}
+  onscrollcapture={scrolled}
   use:sheet={{ enabled: () => look === 'sheet' && top, close: () => app.close(layer), pager }}
   in:arrive|global={{ look, from }}
   out:depart|global={{ look, from }}

@@ -186,6 +186,8 @@
   // A change made by a shortcut is no button's doing.
   app.pressed = null;
   onKey(app, e);
+  // The keyboard's Search key has nothing left to do but put the keyboard away.
+  if (app.mode === 'phone' && e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type === 'search') e.target.blur();
 }} />
 
 <div id="app" style="--sw:{width}px" style:visibility={settled ? null : 'hidden'} inert={app.layers.length > 0}>
