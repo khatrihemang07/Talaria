@@ -218,6 +218,22 @@ describe('the list', () => {
     expect(dialog().querySelector('.pos')!.textContent).toMatch(/of 10$/);
   });
 
+  it('is worked from the keyboard: J moves, Return opens, Escape goes back to the row', async () => {
+    const app = await inApply();
+    await app.user.keyboard('j');
+    await app.user.keyboard('j');
+    const row = document.activeElement as HTMLElement;
+    expect(row.textContent).toContain('Web Developer');
+    await app.user.keyboard('{Enter}');
+    await screen.findByRole('dialog', { name: 'Web Developer' });
+    await settle();
+    // The first Escape leaves a field, if one has the focus.
+    await app.user.keyboard('{Escape}');
+    if (screen.queryByRole('dialog')) await app.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
   it('reads a job only when it is opened', async () => {
     const app = await inApply();
     expect(reads(app.engine, 'job')).toHaveLength(0);
