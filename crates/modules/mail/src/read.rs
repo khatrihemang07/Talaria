@@ -84,7 +84,7 @@ pub(crate) fn given(letter: &Letter) -> String {
         .filter(|&c| !codes::unseen(c) && (c == '\n' || !c.is_control()))
         .take(WORDS)
         .collect();
-    words.trim().to_string()
+    codes::unlinked(words.trim())
 }
 
 /// A conversation that is not read in its newest state.
@@ -262,7 +262,27 @@ fn on_the_mac(
 fn local(run: &Run, mail: &Letter) -> Option<Reading> {
     let said = mail.said();
     let who = views::name_of(&mail.head.from).to_string();
+    let address = mail.head.from.address.to_lowercase();
+    let words = ai::own_words(&said);
+    let by_rule = || {
+        rules::read(&rules::Mail {
+            subject: &mail.head.subject,
+            words: &words,
+            domain: address.rsplit_once('@').map_or("", |(_, d)| d),
+            day: day_of(run, mail.at.div_euclid(1000)),
+        })
+    };
     if let Some(held) = codes::look(&mail.head.subject, &said) {
+        // A parcel's password goes with the parcel: its rule places it, on the Mac.
+        if let Held::Code(code) = &held
+            && let Some(mut reading) =
+                by_rule().filter(|r| r.section.as_deref() == Some("shopping/arriving"))
+        {
+            reading.facts.push(("Code".into(), code.clone()));
+            reading.who = who;
+            reading.source = Source::Codes;
+            return Some(reading);
+        }
         let (section, headline, code) = match held {
             Held::Code(code) => (Some(CODES), "Your code", Some(code)),
             Held::Link(kind) => (Some(CODES), kind, None),
@@ -277,13 +297,7 @@ fn local(run: &Run, mail: &Letter) -> Option<Reading> {
             ..Reading::default()
         });
     }
-    let address = mail.head.from.address.to_lowercase();
-    let mut reading = rules::read(&rules::Mail {
-        subject: &mail.head.subject,
-        words: &ai::own_words(&said),
-        domain: address.rsplit_once('@').map_or("", |(_, d)| d),
-        day: day_of(run, mail.at.div_euclid(1000)),
-    })?;
+    let mut reading = by_rule()?;
     reading.who = who;
     Some(reading)
 }
@@ -314,7 +328,7 @@ fn batch(run: &Run, left: &[Due], most: usize) -> Result<(Vec<Asked>, bool), App
         used += size;
         out.push(Asked {
             due: due.clone(),
-            subject: compose::one_line(&mail.head.subject),
+            subject: codes::unlinked(&compose::one_line(&mail.head.subject)),
             name: views::name_of(&mail.head.from).to_string(),
             address: mail.head.from.address.clone(),
             bulk: mail.head.bulk,

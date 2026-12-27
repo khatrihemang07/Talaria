@@ -103,7 +103,7 @@ fn question(run: &Run, choice: &Choice, words: &str) -> Result<Option<AiRequest>
             marked(&views::name_of(&letter.head.from)),
             letter.head.from.address.replace('<', "‹"),
             run.local(letter.at.div_euclid(1000)),
-            marked(&letter.head.subject),
+            marked(&codes::unlinked(&letter.head.subject)),
             marked(&text),
         ));
     }

@@ -306,7 +306,11 @@ impl<'a> Shelf<'a> {
         let amount = record.and_then(|r| fact(r, "amount")).map(String::from);
         let section = self.section(unit).map(String::from);
         let code = record
-            .filter(|r| section.as_deref() == Some(CODES) && self.run.now() - r.at <= CODE_GOOD)
+            .filter(|r| {
+                // A parcel on its way carries the password its delivery asks for.
+                matches!(section.as_deref(), Some(CODES | "shopping/arriving"))
+                    && self.run.now() - r.at <= CODE_GOOD
+            })
             .and_then(|r| fact(r, "code"))
             .map(String::from);
         let big = |over: &str, big: &str, tone: &str| MailBig {

@@ -198,6 +198,31 @@ fn month(word: &str) -> bool {
     .any(|m| word.starts_with(m) && word.len() <= 9)
 }
 
+/// Where a number ends that is too long for a code: a toll-free telephone's, or one of parts
+/// joined by hyphens, such as an order's.
+fn long_number(chars: &[char], from: usize) -> Option<usize> {
+    if from
+        .checked_sub(1)
+        .is_some_and(|b| chars[b].is_ascii_digit())
+    {
+        return None;
+    }
+    let first: String = chars[from..].iter().take(4).collect();
+    let free = first == "1800" || first == "1860";
+    let (mut end, mut count) = (from, 0);
+    while let Some(&c) = chars.get(end) {
+        let joins = (c == '-' || free && c == ' ')
+            && chars.get(end + 1).is_some_and(char::is_ascii_digit);
+        if c.is_ascii_digit() {
+            count += 1;
+        } else if !joins {
+            break;
+        }
+        end += 1;
+    }
+    (count > 8 || free && count == 8).then_some(end)
+}
+
 /// The digit codes a line holds: 4 to 8 digits, also spaced out or in two halves.
 fn digits(line: &str) -> Vec<String> {
     let chars: Vec<char> = line.chars().collect();
@@ -213,6 +238,10 @@ fn digits(line: &str) -> Vec<String> {
     while i < chars.len() {
         if !chars[i].is_ascii_digit() {
             i += 1;
+            continue;
+        }
+        if let Some(end) = long_number(&chars, i) {
+            i = end;
             continue;
         }
         let start = i;
@@ -239,7 +268,7 @@ fn digits(line: &str) -> Vec<String> {
         let previous = start.checked_sub(1).and_then(at);
         let earlier = start.checked_sub(2).and_then(at);
         // Part of an amount, a date, a time, a phone number or a longer word.
-        let joined = previous.is_some_and(|c| c.is_alphabetic() || "₹$+*/".contains(c))
+        let joined = previous.is_some_and(|c| c.is_alphabetic() || "₹$+*/#".contains(c))
             || previous.is_some_and(|c| ".:,".contains(c))
                 && earlier.is_some_and(|c| c.is_ascii_digit());
         let goes_on = at(end).is_some_and(|c| {
@@ -358,7 +387,10 @@ const FOR_A_CODE: [&str; 9] = [
     "security",
     "one-time",
 ];
-const WARNING: [&str; 16] = [
+const WARNING: [&str; 19] = [
+    "protect your",
+    "keep your otp",
+    "to yourself",
     "never share",
     "do not share",
     "don't share",
@@ -392,7 +424,10 @@ const TO_DO_IT: [&str; 7] = [
 
 /// Whether a sentence speaks of a code that proves who one is.
 fn speaks(sentence: &str) -> bool {
-    let s = sentence.to_lowercase();
+    let s = sentence
+        .to_lowercase()
+        .replace("otp-free", "")
+        .replace("otp free", "");
     if part(&s, &COUPON) || part(&s, &["offer code", "gift code"]) {
         return false;
     }
@@ -406,9 +441,71 @@ fn speaks(sentence: &str) -> bool {
     if has(&s, "code") {
         return numbered || any(&s, &FOR_A_CODE) || has(&s, "code is") || has(&s, "is your");
     }
-    // `Use 482913 to sign in`, `आपका 482913 कोड`.
+    // `Your PIN: 4829`, `Use 482913 to sign in`, `आपका 482913 कोड`.
+    if numbered && has(&s, "pin") {
+        return true;
+    }
     let asked = any(&s, &["enter", "use", "type"]) && any(&s, &TO_DO_IT);
     numbered && (part(&s, &["कोड", "पिन"]) || asked)
+}
+
+/// Words that say a code is in this very mail, not only that there are codes.
+const ANNOUNCES: [&str; 24] = [
+    "otp is",
+    "otp:",
+    "code is",
+    "code:",
+    "pin is",
+    "pin:",
+    "passcode is",
+    "passcode:",
+    "password is",
+    "password:",
+    "your verification code",
+    "your one-time",
+    "your one time",
+    "your otp",
+    "your login code",
+    "your security code",
+    "enter the code",
+    "enter this code",
+    "code below",
+    "code you requested",
+    "following code",
+    "कोड है",
+    "आपका कोड",
+    "आपका ओटीपी",
+];
+/// What a number standing alone near these may be a code for.
+const CUES: [&str; 17] = [
+    "code",
+    "otp",
+    "passcode",
+    "pin",
+    "verification",
+    "verify",
+    "sign in",
+    "signing in",
+    "sign up",
+    "signing up",
+    "log in",
+    "logging in",
+    "login",
+    "2-step",
+    "two-step",
+    "two-factor",
+    "authenticat",
+];
+
+fn cues(text: &str) -> bool {
+    let mut s = text.to_lowercase();
+    if part(&s, &COUPON) {
+        return false;
+    }
+    for other in OTHER_CODES {
+        s = s.replace(other, "");
+    }
+    CUES.iter().any(|c| has(&s, c)) || part(&s, &["authenticat", "कोड", "ओटीपी"])
 }
 
 /// A link's kind, when a subject or a sentence names one.
@@ -463,14 +560,28 @@ fn subject_link(subject: &str) -> Option<&'static str> {
             "confirm your email",
             "activate your account",
         ],
-    ) || part(
-        &s,
-        &["पासवर्ड रीसेट", "पासवर्ड बदलें", "पहचान सत्यापित", "ईमेल सत्यापित"],
-    );
+    ) || has(&s, "reset") && has(&s, "password")
+        || has(&s, "secure link to")
+        || part(
+            &s,
+            &["पासवर्ड रीसेट", "पासवर्ड बदलें", "पहचान सत्यापित", "ईमेल सत्यापित"],
+        );
     linked.then(|| kind(&s))
 }
 
-fn body_link(line: &str, whole: &str) -> Option<&'static str> {
+/// A warning of a sign-in that was made, which offers help rather than carries what was asked
+/// for.
+fn warns_of_a_sign_in(whole: &str) -> bool {
+    part(
+        whole,
+        &["new sign-in", "new sign in", "new login", "new device"],
+    ) && part(
+        whole,
+        &["wasn't you", "was not you", "not you?", "was this you"],
+    )
+}
+
+fn body_link(subject: &str, line: &str, whole: &str) -> Option<&'static str> {
     let l = line.to_lowercase();
     let asked = sentences(&l).find(|s| {
         !s.contains("if ")
@@ -491,32 +602,32 @@ fn body_link(line: &str, whole: &str) -> Option<&'static str> {
         return Some(kind(sentence));
     }
     // A footer's offer of help is not a request.
-    if part(
-        &l,
-        &[
-            "forgot", "if you", "if this", "in case", "any time", "anytime",
-        ],
-    ) {
+    if part(&l, &["forgot", "in case", "any time", "anytime"]) || warns_of_a_sign_in(whole) {
         return None;
     }
+    // A payment to confirm is for its owner to see, and no way into an account.
+    let paying = has(&subject.to_lowercase(), "payment");
     let clicks = sentences(&l).find(|s| {
+        if s.contains("if ") {
+            return false;
+        }
         let verb = any(s, &["click", "tap", "use", "follow", "open"]);
-        let proves = part(
-            s,
-            &[
-                "to reset your password",
-                "to set a new password",
-                "to create a new password",
-                "to verify your email",
-                "to verify your account",
-                "to verify your identity",
-                "to confirm your email",
-                "to activate your account",
-            ],
-        );
-        // Every shop says how to sign in; a link that runs out is another thing.
-        let signs = part(s, &["to sign in", "to log in"])
+        let password = has(s, "password") && (has(s, "reset") || s.contains("new password"));
+        let proves = !paying
             && part(
+                s,
+                &[
+                    "to verify your email",
+                    "to verify your account",
+                    "to verify your identity",
+                    "to confirm your email",
+                    "to activate your account",
+                ],
+            );
+        // Every shop says how to sign in. A link to sign in by runs out, or is the whole of
+        // what the sentence asks.
+        let signs = part(s, &["to sign in", "to log in", "to login"])
+            && (part(
                 whole,
                 &[
                     "expires",
@@ -525,10 +636,33 @@ fn body_link(line: &str, whole: &str) -> Option<&'static str> {
                     "did not request",
                     "didn't request",
                 ],
-            );
-        verb && (proves || signs)
+            ) || (part(s, &["link", "button", "tap to", "click to"])
+                && !part(
+                    s,
+                    &[
+                        " and ",
+                        " to see",
+                        " to view",
+                        " to check",
+                        " to claim",
+                        " to get",
+                    ],
+                )));
+        verb && (password || proves || signs)
     });
     clicks.map(kind)
+}
+
+/// Whether a line ends in what could be a code, as `Code 482913` does.
+fn ends_in_one(line: &str) -> bool {
+    let line = line.trim_end_matches(['.', '!', ' ']);
+    candidates(line).iter().any(|c| {
+        line.ends_with(c.as_str())
+            || line
+                .split([':', ' '])
+                .next_back()
+                .is_some_and(|last| !last.is_empty() && c.ends_with(last))
+    })
 }
 
 /// Whether a mail is held back from AI, and why. `words` are those its reader sees.
@@ -540,14 +674,9 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
         .filter(|l| !l.is_empty())
         .collect();
     let whole = lines.join("\n").to_lowercase();
-    // A warning says nothing of this mail unless a code stands in it.
-    let tells =
-        |s: &str| speaks(s) && (!part(&s.to_lowercase(), &WARNING) || !candidates(s).is_empty());
-    let in_subject = tells(&subject);
-    let lines_that_tell: Vec<usize> = (0..lines.len())
-        .filter(|&i| sentences(&lines[i]).any(tells))
-        .collect();
-    let runs_out = part(&whole, &["expire", "valid"]) && part(&whole, &["minute", " min", "मिनट"]);
+    let warns = |s: &str| part(&s.to_lowercase(), &WARNING);
+    let in_subject = speaks(&subject) && (!warns(&subject) || !candidates(&subject).is_empty());
+    // A line that is nothing but a number.
     let alone: Vec<usize> = (0..lines.len())
         .filter(|&i| {
             let found = digits(&lines[i]);
@@ -555,15 +684,53 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
             found.len() == 1 && signs == lines[i].chars().filter(|c| c.is_alphanumeric()).count()
         })
         .collect();
-    let code = in_subject || !lines_that_tell.is_empty() || (runs_out && !alone.is_empty());
-    let link = subject_link(&subject).or_else(|| lines.iter().find_map(|l| body_link(l, &whole)));
+    let window = |t: usize| t.saturating_sub(2)..(t + 4).min(lines.len());
+    // A sentence that speaks of a code tells of one in this mail when the code is in it or near
+    // it, or it says so. A warning's own words say nothing: only a number set apart does.
+    let tells = |i: usize, s: &str| {
+        speaks(s)
+            && (!candidates(s).is_empty()
+                || if warns(s) {
+                    window(i).any(|n| alone.contains(&n))
+                } else {
+                    part(&s.to_lowercase(), &ANNOUNCES)
+                        || window(i).any(|n| alone.contains(&n) || ends_in_one(&lines[n]))
+                })
+    };
+    let lines_that_tell: Vec<usize> = (0..lines.len())
+        .filter(|&i| sentences(&lines[i]).any(|s| tells(i, s)))
+        .collect();
+    // A number set apart, a little after or before words that could be about it. A year is not.
+    let cued: Vec<usize> = alone
+        .iter()
+        .copied()
+        .filter(|&i| {
+            let year = digits(&lines[i])
+                .iter()
+                .any(|d| d.len() == 4 && ("1990".."2040").contains(&d.as_str()));
+            !year
+                && (cues(&subject)
+                    || (i.saturating_sub(3)..(i + 2).min(lines.len())).any(|n| cues(&lines[n])))
+        })
+        .collect();
+    let runs_out = part(&whole, &["expire", "valid"]) && part(&whole, &["minute", " min", "मिनट"]);
+    let code = in_subject
+        || !lines_that_tell.is_empty()
+        || !cued.is_empty()
+        || (runs_out && !alone.is_empty());
+    let link = subject_link(&subject).or_else(|| {
+        lines
+            .iter()
+            .find_map(|l| body_link(&subject, l, &whole))
+    });
     if !code {
         return link.map(Held::Link);
     }
     // Near what speaks of it: the lines before and after, where a layout puts a code.
     let near = |i: usize| {
         in_subject && lines_that_tell.is_empty()
-            || lines_that_tell.iter().any(|&t| i + 2 >= t && i <= t + 3)
+            || lines_that_tell.iter().any(|&t| window(t).contains(&i))
+            || cued.contains(&i)
             || (runs_out && alone.contains(&i))
     };
     let mut found = candidates(&subject);
@@ -580,6 +747,30 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
         [] => link.map_or(Held::Doubt, Held::Link),
         _ => Held::Doubt,
     })
+}
+
+/// A text without its web addresses: any of them may be the key to an account.
+pub(crate) fn unlinked(text: &str) -> String {
+    let address = |word: &str| {
+        let lower = word.to_lowercase();
+        let host = lower.split_once('/').map(|(host, _)| host);
+        lower.contains("://")
+            || lower.contains("www.")
+            // `example.com/k/…`, with no scheme.
+            || host.and_then(|h| h.rsplit_once('.')).is_some_and(|(name, end)| {
+                !name.is_empty() && end.len() >= 2 && end.chars().all(char::is_alphabetic)
+            })
+    };
+    text.split_inclusive(char::is_whitespace)
+        .map(|piece| {
+            let word = piece.trim_end();
+            if address(word) {
+                format!("[link]{}", &piece[word.len()..])
+            } else {
+                piece.to_string()
+            }
+        })
+        .collect()
 }
 
 /// A subject as Activity keeps it: without what could be a code.

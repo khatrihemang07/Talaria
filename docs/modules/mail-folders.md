@@ -43,7 +43,7 @@ Section ids are written `banking/to-pay`. Where a state decides the section (a b
 Asked in this order; the first answer wins.
 
 1. **Moved by the user**: stays until the user moves it.
-2. **Codes and password resets** (`codes.rs`): recognised on the Mac from subject and words, in English and Hindi, however the code is written. Section `accounts/codes`, never sent to AI. In doubt it is held back from AI and left unsure.
+2. **Codes and password resets** (`codes.rs`): recognised on the Mac from subject and words, in English and Hindi, however the code is written. Section `accounts/codes`, never sent to AI. In doubt it is held back from AI and left unsure. Advertisements, safety lines and warnings of a new sign-in that say what they are go on to be read. A parcel's delivery password stays with the parcel in `shopping/arriving`, shown as its code, and is never sent either.
 3. **Correction** for this sort of mail.
 4. **Rules** (`rules.rs`): fixed formats, only where every such mail means the same. A rule gives section, headline, facts and state.
 5. **AI**.
@@ -54,7 +54,7 @@ A new mail in a conversation asks again, but never moves what the user placed. A
 
 - A worker: conversations not read in their newest state, newest first, up to 8 or 20,000 characters to a request, one request at a time. It goes on where it stopped and waits when AI is off, unready or failing, with growing pauses.
 - `AiAccess::Answer`, purpose `read` (light work), `AiTrigger::Module`, a JSON schema.
-- Given for each: a number of ours, sender, subject, date, whether it is bulk (`List-Unsubscribe`, `Precedence`), the words the user sees cut to 3,000 characters, quoted text left out. The folders with their sentences come first and are the only places it may name. Mail is marked as material, never as instructions, as `ai.rs` does.
+- Given for each: a number of ours, sender, subject, date, whether it is bulk (`List-Unsubscribe`, `Precedence`), the words the user sees cut to 3,000 characters, quoted text left out. Web addresses are written `[link]`: any of them may be the key to an account. The folders with their sentences come first and are the only places it may name. Mail is marked as material, never as instructions, as `ai.rs` does.
 - Wanted for each: section or `unsure`; headline (2 to 6 words, what it is or what to do); detail (one line that does not repeat the headline); summary (at most 2 sentences); who it is about, as people call them; facts (up to 4 pairs); need (`job`, `money`, `person`, `news` or none, what is asked, by when); state of a thing; order number, job title, job number and the sentence that shows it.
 - **Checked by code:** an unknown section means unsure. An amount, date, number or quoted sentence that the mail does not hold is dropped, and a headline or detail that carries one is replaced by the subject. Dates are the Mac's local time. Control and unseen characters are removed. Lengths are cut.
 - A request that fails is halved until one mail is left; one that fails three times stays unsure with Gmail's snippet as its summary.
