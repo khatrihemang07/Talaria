@@ -729,7 +729,10 @@ fn a_job_that_leads_to_one_already_sent_stops_before_it_is_filled() {
     until(|| (held.lock().unwrap().len() == 2).then_some(()));
     let rows = world.query("list", json!({"stage": "over"}))["rows"].clone();
     assert_eq!(rows[0]["stop"], "already_applied", "{rows}");
-    assert_eq!(rows[0]["line"], "The same posting as Backend at Umbra");
+    assert_eq!(
+        rows[0]["line"],
+        "The same posting as Backend at Umbra. Apply anyway may send a second application"
+    );
     let gates = held.lock().unwrap();
     assert!(matches!(gates[1], Gate::Refused(_)), "{gates:?}");
 }

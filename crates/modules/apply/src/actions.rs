@@ -191,7 +191,9 @@ fn new_job(link: String, address: String, input: &ApplyAddInput, now: i64) -> Jo
         order: 0,
         again: false,
         company_set: false,
-        reached: None,
+        reached: Vec::new(),
+        same_as: None,
+        twice: false,
         pay: None,
         experience: None,
         fit: None,
@@ -504,16 +506,32 @@ fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
 }
 
 fn apply_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
+    let now = run.now();
+    let second = views::one(run, id)?.same_as.is_some();
     let job = queue_again(
         run,
         id,
-        |job| (job.stop != Some(ApplyStop::NotEligible)).then_some("No rule stopped that job."),
-        |_, job| {
-            job.anyway = true;
+        |job| {
+            (job.stop != Some(ApplyStop::NotEligible) && job.same_as.is_none())
+                .then_some("No rule stopped that job.")
+        },
+        |db, job| {
+            // Sending the same posting again is said on its own, never by the way.
+            if job.same_as.take().is_some() {
+                job.twice = true;
+                store::add(db, job.id, now, &Event::Cleared)?;
+            } else {
+                job.anyway = true;
+            }
             Ok(())
         },
     )?;
-    Ok(about("Queued again.", "Applying anyway", &job))
+    let message = if second {
+        "Queued again. This may be the second application for this posting."
+    } else {
+        "Queued again."
+    };
+    Ok(about(message, "Applying anyway", &job))
 }
 
 fn send(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -666,7 +684,9 @@ fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
     let now = run.now();
     let undone = run.with(|db, _| {
         let found = store::job(db, id)?
-            .filter(|j| !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued));
+            .filter(|j| !j.removed && matches!(j.state, ApplyState::Ready | ApplyState::Queued))
+            // What an attempt has since gone with is no longer to be changed back.
+            .filter(|j| j.attempt == before.attempt);
         let Some(mut job) = found else {
             return Ok(None);
         };
@@ -675,7 +695,8 @@ fn undo_options(run: &Run, id: i64, before: &Job) -> Result<Change, AppError> {
         job.resume.clone_from(&before.resume);
         job.made.clone_from(&before.made);
         job.unmade.clone_from(&before.unmade);
-        job.approved = before.approved;
+        // An approval that was withdrawn is given again only by the user looking again.
+        job.approved &= before.approved;
         job.at = now;
         store::save(db, &job)?;
         Ok(Some(job))
@@ -702,6 +723,8 @@ fn undo_job(
         if (job.state, job.stop, job.removed) != after || job.removed && taken {
             return Ok(false);
         }
+        // Undo gives no approval back.
+        before.approved &= job.approved;
         // Not the session that was halted.
         before.attempt = job.attempt;
         // Its page was closed.

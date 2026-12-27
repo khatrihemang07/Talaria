@@ -1015,7 +1015,7 @@ impl Desk for SessionDesk {
         }
         let now = self.run.moment(self.job);
         let wrong: Vec<String> = self.state().wrong.iter().map(|(_, n)| n.clone()).collect();
-        let gate = self.on(|db, _, job| {
+        let gate = self.on(|db, memory, job| {
             let record = store::record(db, job.id, &job.company)?;
             let last =
                 last || guard::last_label(label, record.attempt_answered, record.answered() > 0);
@@ -1036,6 +1036,12 @@ impl Desk for SessionDesk {
                      form, or clear it, and give the answer again (null for one left blank).",
                     wrong.join("\n- ")
                 );
+                return Ok((Gate::Refused(why), false));
+            }
+            // Once more, under the lock: another job may have been sent since this one got
+            // where it is.
+            if last && let Some(other) = theirs::twin(db, job)? {
+                let why = theirs::stop_as(db, memory, job, &other, now)?;
                 return Ok((Gate::Refused(why), false));
             }
             // Written down, and on disk, before the click is made.

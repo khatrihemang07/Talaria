@@ -25,6 +25,7 @@ use crate::reading;
 use crate::resumes::{self, Asked, Made};
 use crate::setup::Setup;
 use crate::store::{self, Event, Job};
+use crate::theirs;
 use crate::tidy;
 use crate::types::{ApplyMissing, ApplyState, ApplyStop};
 
@@ -165,6 +166,7 @@ pub(crate) fn stop(
     job.why = String::new();
     job.again = false;
     job.by_user = false;
+    job.same_as = None;
     job.at = now;
     job.stopped = store::number(db, "stops")? + 1;
     store::set_meta(db, "stops", Some(&job.stopped.to_string()))?;
@@ -499,18 +501,30 @@ fn read_posting(
             },
         )
     };
+    let sent = |j: &Job| j.applied.is_some() || j.sum.click.is_some();
     let twin = store::all_jobs(db)?.into_iter().find(|j| {
-        let sent = j.applied.is_some();
-        j.id != job.id && (sent || !j.removed && j.id < job.id && j.read) && id(j, &j.company_key())
+        j.id != job.id
+            && !job.twice
+            && (sent(j) || !j.removed && j.id < job.id && j.read)
+            && id(j, &j.company_key())
     });
     if let Some(twin) = twin {
-        let kind = if twin.applied.is_some() {
+        let kind = if sent(&twin) {
             ApplyStop::AlreadyApplied
         } else {
             ApplyStop::NotApplying
         };
         stopped_by_itself(db, memory, job, kind, now)?;
-        job.why = format!("The same posting as {}", twin.about());
+        job.same_as = Some(twin.key());
+        job.why = if sent(&twin) {
+            format!(
+                "The same posting as {}. {}",
+                twin.about(),
+                theirs::MAYBE_TWICE
+            )
+        } else {
+            format!("The same posting as {}", twin.about())
+        };
         store::save(db, job)?;
         return Ok(false);
     }
