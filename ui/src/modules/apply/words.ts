@@ -1,7 +1,7 @@
 /** What Auto Apply says about a job, in the user's words. */
 
 import type { IconName } from '../../lib/design/icons';
-import { dayBefore, localNow, shortDate } from '../../shell/dates';
+import { dayBefore, shortDate } from '../../shell/dates';
 import { counted } from '../../shell/words';
 import type {
   ApplyBasis,
@@ -14,10 +14,13 @@ import type {
   ApplyStop,
 } from './types';
 
+/** The engine's day, which its moments are read against; a device's own may differ. */
+export const todayOf = (list: object | null | undefined, now: { date: string }) =>
+  (list as { today?: string } | null | undefined)?.today ?? now.date;
+
 /** A moment of the engine's, such as "2026-12-26T09:42": "09:42", "Yesterday", "Tue 22 Dec". */
-export function when(at: string, now = new Date()): string {
+export function when(at: string, today: string): string {
   const date = at.slice(0, 10);
-  const today = localNow(now).date;
   if (date === today) return at.slice(11, 16) || 'Today';
   return date === dayBefore(today) ? 'Yesterday' : shortDate(date);
 }
@@ -29,7 +32,8 @@ export const jobName = (row: { title: string; company: string; site: string }) =
 /** The title once the posting is read, the site until then. */
 export const titleOf = (row: ApplyRow) => row.title || row.site;
 /** The company, or the job's number on the site while there is none. */
-export const underTitle = (row: ApplyRow) => row.company || row.number;
+export const underTitle = (row: { company: string; number: string }) =>
+  row.company || (/^\d+$/.test(row.number) ? `job ${row.number}` : row.number);
 
 export const STATES: Record<ApplyState, string> = {
   ready: 'Ready',
@@ -87,6 +91,14 @@ const SHORT: Record<ApplyStop, string> = {
 };
 
 export type Mark = { label: string; tone: 'ok' | 'ask' | 'bad' | 'plain'; icon: IconName };
+const ICON_OF: Partial<Record<ApplyStop, IconName>> = {
+  questions: 'question',
+  review: 'eye',
+  code: 'mail',
+  captcha: 'shield',
+  pick: 'fork',
+  already_applied: 'copy',
+};
 const BAD: ApplyStop[] = ['stuck', 'trouble', 'unclear'];
 const NEEDS: ApplyStop[] = ['questions', 'review', 'captcha', 'code', 'pick'];
 
@@ -94,9 +106,9 @@ export function markOf(row: ApplyRow): Mark {
   if (row.again) return { label: 'Stopped by you', tone: 'plain', icon: 'pause' };
   if (row.stop) {
     const label = SHORT[row.stop];
-    if (BAD.includes(row.stop)) return { label, tone: 'bad', icon: 'alert' };
-    if (NEEDS.includes(row.stop)) return { label, tone: 'ask', icon: 'alert' };
-    return { label, tone: 'plain', icon: 'close' };
+    if (BAD.includes(row.stop)) return { label, tone: 'bad', icon: 'warn' };
+    if (NEEDS.includes(row.stop)) return { label, tone: 'ask', icon: ICON_OF[row.stop] ?? 'warn' };
+    return { label, tone: 'plain', icon: ICON_OF[row.stop] ?? 'ban' };
   }
   const icons: Record<ApplyState, IconName> = {
     ready: 'plus',
@@ -122,12 +134,12 @@ export const ACT_WORDS: Partial<Record<ApplyStop, string>> = {
 };
 
 /** What a column after Updated, or Added, says in a row. */
-export function cellOf(row: ApplyRow, column: ApplyColumn): string {
+export function cellOf(row: ApplyRow, column: ApplyColumn, today: string): string {
   switch (column) {
     case 'added':
-      return when(`${row.added}`);
+      return when(row.added, today);
     case 'applied':
-      return row.applied ? when(row.applied) : '';
+      return row.applied ? when(row.applied, today) : '';
     case 'place':
       return row.place;
     case 'pay':

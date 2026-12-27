@@ -31,6 +31,7 @@
       failed = false;
       const id = got.job?.id;
       if (id && id !== live?.job?.id) {
+        following = true;
         picture = null;
         shown = 0;
       }
@@ -68,11 +69,14 @@
   }
 
   let steps = $state<HTMLElement>();
-  // The newest action stays in view while it is the newest being read.
+  /** Until the user scrolls up to read something older. */
+  let following = true;
+  function scrolled() {
+    if (steps) following = steps.scrollHeight - steps.scrollTop - steps.clientHeight < 8;
+  }
   $effect(() => {
     void live?.doing.length;
-    if (steps && steps.scrollHeight - steps.scrollTop - steps.clientHeight < 120)
-      steps.scrollTop = steps.scrollHeight;
+    if (steps && following) steps.scrollTop = steps.scrollHeight;
   });
 </script>
 
@@ -114,7 +118,7 @@
             {#if picture}
               <img src="data:image/webp;base64,{picture}" alt="The page now{live.page ? `: ${live.page.title || live.page.site}` : ''}" />
             {:else}
-              <p class="sub">No picture yet</p>
+              <p class="sub" role="status">Opening the page</p>
             {/if}
           </div>
           <div class="meters">
@@ -127,7 +131,7 @@
         </div>
         <div class="wright">
           {#if live.words}<p class="agentsaid" role="status">{live.words}</p>{/if}
-          <div class="livesteps" bind:this={steps}>
+          <div class="livesteps" bind:this={steps} onscroll={scrolled}>
             {#if live.doing.length}<Doing doing={live.doing} live />{:else}<p class="sub">What it does appears here.</p>{/if}
           </div>
         </div>

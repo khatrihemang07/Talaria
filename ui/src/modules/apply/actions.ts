@@ -38,11 +38,12 @@ export function actionsFor(
     return only(main({ label: 'Start now', stays: true, act: () => acts.start([id]) }), DONE_PLAIN);
   if (state === 'running') return only(main({ label: 'Watch it', panel: livePanel() }), DONE_PLAIN);
   if (state === 'queued') {
+    const back: Action = { label: 'Move back to Ready', stays: true, act: () => acts.stop(id) };
     const first = data.list?.rows.find((r) => r.stage === stage && r.state === 'queued');
-    if (!first || first.id === id) return only(DONE);
+    if (!first || first.id === id) return only(DONE, back);
     return only(
       main({ label: 'Run next', stays: true, act: () => acts.reorder(id, first.id) }),
-      DONE_PLAIN,
+      back,
     );
   }
 

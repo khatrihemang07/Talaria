@@ -15,7 +15,7 @@
 <dl class="dl keyfacts">
   {#each facts as f (f.name)}<dt>{notedName(f.name)}</dt><dd>{f.value}</dd>{/each}
   <dt>Site</dt><dd>{job.row.site}</dd>
-  <dt>Added</dt><dd>{when(job.addedAt)}</dd>
+  <dt>Added</dt><dd>{when(job.addedAt, host.screen.now.date)}</dd>
   {#if job.reference}<dt>Reference</dt><dd class="sel">{job.reference}</dd>{/if}
   {#if job.resume || job.resumeWhy}
     <dt>{job.row.state === 'applied' ? 'Resume sent' : 'Resume'}</dt>

@@ -32,7 +32,7 @@
   <div class="jobpage">
     <div class="ptitle">
       <h2>{job.row.title || job.row.site}</h2>
-      <p><span class="state {mark.tone}">{mark.label}</span><span class="sub">{[job.row.place, when(job.row.at)].filter(Boolean).join(' · ')}</span></p>
+      <p><span class="state {mark.tone}">{mark.label}</span><span class="sub">{[job.row.place, when(job.row.at, host.screen.now.date)].filter(Boolean).join(' · ')}</span></p>
     </div>
     <div class="ptabs" role="tablist" aria-label="Sections">
       {#each TABS as t, i (t.id)}

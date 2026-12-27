@@ -175,7 +175,7 @@
   <Landscape {width} {height} {low} {high} {from} {phone} avoid={covered} />
   <div class="gutter">
   <div class="bin">
-    <header class="head">
+    <header class="head" class:tooled={!!Tools}>
       {#if activity && !phone}
         {@render backButton()}
       {:else if page && !phone}

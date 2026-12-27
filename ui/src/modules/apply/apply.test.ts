@@ -195,6 +195,55 @@ describe('the list', () => {
     );
   });
 
+  it('keeps the arrows under a chosen stage, not under a search', async () => {
+    const jobs = ['a', 'b'].map((id) => applyJob({ id, title: id.toUpperCase(), company: 'Acme' }));
+    const app = await inApply({ apply: { jobs } });
+    const stages = within(screen.getByRole('group', { name: 'Stages' }));
+    await app.user.click(stages.getByRole('button', { name: /^Queued/ }));
+    await waitFor(() => expect(asked(app.engine).stage).toBe('queued'));
+    expect(screen.getByRole('button', { name: 'Move down: A at Acme' })).toBeTruthy();
+    await app.user.type(screen.getByRole('searchbox', { name: 'Search jobs' }), 'acme');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Move down/ })).toBeNull());
+  });
+
+  it('offers a waiting job its options from the row', async () => {
+    const jobs = [applyJob({ id: 'a', title: 'A', company: 'Acme' })];
+    const app = await inApply({ apply: { jobs } });
+    await app.user.click(screen.getByRole('button', { name: 'Options: A at Acme' }));
+    const menu = await screen.findByRole('dialog', { name: 'Options for A at Acme' });
+    await app.user.click(within(menu).getByRole('switch', { name: 'Review before sending' }));
+    await waitFor(() =>
+      expect(named(app.engine, 'change')).toEqual([
+        { id: 'a', review: true, tailor: false, resume: null },
+      ]),
+    );
+    await app.user.click(within(menu).getByRole('button', { name: 'Move back to Ready' }));
+    await waitFor(() => expect(named(app.engine, 'stop')).toEqual([{ id: 'a' }]));
+  });
+
+  it('gives each reason to wait its own mark', async () => {
+    await inApply();
+    const mark = (title: string) =>
+      screen.getByText(title).closest('.item')!.querySelector('.st svg')!.innerHTML;
+    const titles_ = ['Product Engineer', 'UI Engineer', 'Platform Engineer', 'Backend Engineer'];
+    const marks = [...titles_, 'QA Engineer', 'Data Engineer'].map(mark);
+    expect(new Set(marks).size).toBe(marks.length);
+  });
+
+  it('reads times against the day the engine says it is', async () => {
+    const at = '2026-12-26T10:20';
+    await inApply({ apply: { jobs: [applyJob({ id: 'a', title: 'A', added: at, at })] } });
+    const found = screen.getByText('A').closest('.item')!;
+    expect(found.textContent).toContain('10:20');
+    expect(found.textContent).not.toContain('Yesterday');
+  });
+
+  it('calls an unread job by its number', async () => {
+    const jobs = [applyJob({ id: 'a', title: '', company: '', number: '4412908' })];
+    await inApply({ apply: { jobs } });
+    expect(screen.getByText('job 4412908')).toBeTruthy();
+  });
+
   it('pauses the queue and resumes it', async () => {
     const app = await inApply();
     await app.user.click(screen.getByRole('button', { name: 'Pause' }));
@@ -274,6 +323,14 @@ describe('the list', () => {
     expect(screen.queryByRole('table')).toBeNull();
     await app.user.click(screen.getByRole('button', { name: 'Sort and filter' }));
     const sheet = await screen.findByRole('dialog', { name: 'Sort and filter' });
+    const folds = [...sheet.querySelectorAll('summary span:first-child')];
+    expect(folds.map((e) => e.textContent)).toEqual([
+      'Company',
+      'State',
+      'Added',
+      'Updated',
+      'More filters',
+    ]);
     await app.user.selectOptions(within(sheet).getByRole('combobox', { name: 'Sort' }), 'job:0');
     await waitFor(() => expect(asked(app.engine).sort).toEqual({ by: 'job', down: false }));
   });
@@ -304,6 +361,12 @@ describe('watching', () => {
     await new Promise((r) => setTimeout(r, 1100));
     expect(reads(app.engine, 'live').length).toBeGreaterThan(1);
     expect(reads(app.engine, 'live_picture')).toHaveLength(1);
+  });
+
+  it('says it is opening the page until there is a picture', async () => {
+    const app = await inApply({ apply: { live: { picture: 0 } } });
+    await watch(app);
+    expect(await pane().findByText('Opening the page')).toBeTruthy();
   });
 
   it('stops the job', async () => {
@@ -380,12 +443,12 @@ describe('the full page', () => {
     const first = await screen.findByRole('button', {
       name: 'Enlarge the picture of page 2, after filling',
     });
-    expect(reads(app.engine, 'picture').map((c) => (c.params as { input: unknown }).input)).toEqual(
-      [
-        { id: 'review', page: 2, after: false },
-        { id: 'review', page: 2, after: true },
-      ],
-    );
+    // A small one for each page, then the chosen page before and after.
+    const sent = () =>
+      reads(app.engine, 'picture').map((c) => (c.params as { input: unknown }).input);
+    await waitFor(() => expect(sent()).toContainEqual({ id: 'review', page: 1, after: true }));
+    expect(sent()).toContainEqual({ id: 'review', page: 2, after: false });
+    await waitFor(() => expect(document.querySelectorAll('.pg .thumb img')).toHaveLength(2));
     await app.user.click(first);
     expect(first.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('Usual answer')).toBeTruthy();
@@ -830,6 +893,12 @@ describe('a job', () => {
       ]),
     );
     await done(app, 'start', { ids: ['ready'] }, 'Start now');
+  });
+
+  it('that is queued can be moved back to Ready', async () => {
+    const jobs = [applyJob({ id: 'a', title: 'A', company: 'Acme' })];
+    const app = await at(/A at Acme/, { apply: { jobs } });
+    await done(app, 'stop', { id: 'a' }, 'Move back to Ready');
   });
 
   it('that is queued can be put first', async () => {

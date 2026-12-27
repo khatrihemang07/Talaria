@@ -257,6 +257,8 @@ export type ItemContext = {
   isOn(module: string): boolean;
   /** What `open` has read of this item. */
   read?: ItemRead | undefined;
+  /** Today, as the engine has it. */
+  today: string;
   /** This device is the engine. */
   onEngine: boolean;
   /** One of this module's settings, once read. */

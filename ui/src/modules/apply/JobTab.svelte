@@ -55,7 +55,7 @@
       <section class="psec" aria-label="Timeline">
         <h2>Timeline</h2>
         <ol class="timeline">
-          {#each job.timeline as m, i (i)}<li><span class="when num">{when(m.at)}</span><span>{m.text}</span></li>{/each}
+          {#each job.timeline as m, i (i)}<li><span class="when num">{when(m.at, host.screen.now.date)}</span><span>{m.text}</span></li>{/each}
         </ol>
       </section>
     {/if}
@@ -122,8 +122,8 @@
       {#each job.facts as f (f.name)}<dt>{notedName(f.name)}</dt><dd title={f.quote ?? undefined}>{f.value}</dd>{/each}
       <dt>Site</dt><dd>{row.site}</dd>
       {#if row.number}<dt>Job number</dt><dd class="sel">{row.number}</dd>{/if}
-      <dt>Added</dt><dd>{when(job.addedAt)}</dd>
-      {#if job.appliedAt}<dt>Applied</dt><dd>{when(job.appliedAt)}</dd>{/if}
+      <dt>Added</dt><dd>{when(job.addedAt, host.screen.now.date)}</dd>
+      {#if job.appliedAt}<dt>Applied</dt><dd>{when(job.appliedAt, host.screen.now.date)}</dd>{/if}
     </dl>
   </aside>
 </div>

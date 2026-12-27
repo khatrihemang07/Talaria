@@ -91,5 +91,5 @@
 {/if}
 
 {#if row.state === 'ready' || row.state === 'queued'}
-  <ReadyOptions {job} {host} />
+  <ReadyOptions {row} host={host.screen} />
 {/if}

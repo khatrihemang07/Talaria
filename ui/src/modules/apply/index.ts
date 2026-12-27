@@ -21,7 +21,7 @@ import Questions from './Questions.svelte';
 import Screen from './Screen.svelte';
 import { type ApplyJob, type ApplyMissing, type ApplyQuestions, CONTRACT } from './types';
 import { DEFAULT_VIEW, listInput } from './view';
-import { jobName, markOf, STATES, STOPS, when } from './words';
+import { jobName, markOf, STATES, STOPS, underTitle, when } from './words';
 
 const MISSING: Record<ApplyMissing, { text: string; label?: string; subpage?: string }> = {
   import: { text: 'A profile you brought over waits to be checked.', label: 'Check it' },
@@ -114,7 +114,7 @@ function jobItem(data: ApplyData, id: string, context: ItemContext): ItemView {
   const summary = job?.row ?? data.list?.rows.find((r) => r.id === id);
   // Where it stands is said first in the body.
   const meta = summary
-    ? [summary.company || summary.number, summary.place, when(summary.at)]
+    ? [underTitle(summary), summary.place, when(summary.at, context.today)]
         .filter(Boolean)
         .join(' · ')
     : '';
