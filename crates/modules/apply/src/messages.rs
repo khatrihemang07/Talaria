@@ -239,6 +239,7 @@ struct Done {
     undo: Option<i64>,
 }
 
+#[allow(clippy::unnecessary_wraps)] // Stands where an outcome may say nothing was done.
 fn done(title: &'static str) -> Option<Done> {
     Some(Done { title, undo: None })
 }
@@ -565,7 +566,6 @@ fn act(
             })
         }
         Intent::GoOn | Intent::ApplyAgain | Intent::Send if running => hand(db, job)?,
-        Intent::GoOn => go_on(db, memory, job, &words, now)?,
         // Only a form that was up for review as the user wrote.
         Intent::Send
             if then.state == ApplyState::Stopped
@@ -586,7 +586,7 @@ fn act(
                 did("It will be sent.", "Sending")
             }
         }
-        Intent::Send => go_on(db, memory, job, &words, now)?,
+        Intent::GoOn | Intent::Send => go_on(db, memory, job, &words, now)?,
         Intent::ApplyAgain if twice::declines(text) => say(LEFT),
         Intent::ApplyAgain => match before(db, job)? {
             Some(_) if twice::asked_again(text, &meant.quote) => {

@@ -1202,4 +1202,5 @@ pub(crate) fn invent(
             settled: None,
         },
     )
+    .map(drop)
 }

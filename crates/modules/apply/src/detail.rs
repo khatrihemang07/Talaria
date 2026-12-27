@@ -424,6 +424,7 @@ fn resume_why(job: &Job, going: Option<&Going>) -> Option<String> {
     }
 }
 
+#[allow(clippy::too_many_lines)] // One field after another.
 pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
     let job = views::one(run, id)?;
     run.with(|db, memory| {

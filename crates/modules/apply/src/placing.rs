@@ -36,6 +36,7 @@ const FORMS: [&str; 17] = [
 
 /// A job that was sent, or may have been.
 #[derive(Debug, Clone, Default)]
+#[allow(clippy::struct_excessive_bools)] // Facts of one application, each its own.
 pub(crate) struct Sent {
     pub job: i64,
     pub company: String,
@@ -218,13 +219,13 @@ fn choose(mail: &Mail, thread: Thread, sent: &[Sent]) -> Verdict {
                 .find(|j| j.job == on)
                 .filter(|j| !named || close(mail, j).is_some());
             if let Some(job) = held {
-                let names = (!said.is_empty() && number(&job.number) == said)
+                let same_job = (!said.is_empty() && number(&job.number) == said)
                     || (!title.is_empty() && words(&job.title) == title);
                 // Another send there since: the conversation may now be about that one.
                 let since = sent
                     .iter()
                     .any(|o| o.job != job.job && o.at > last && same_firm(o, job));
-                if job.takes && after(mail, job) && !differs(mail, job) && (names || !since) {
+                if job.takes && after(mail, job) && !differs(mail, job) && (same_job || !since) {
                     return Verdict::Alone(job.job);
                 }
                 if !there.iter().any(|(j, _)| j.job == on) {

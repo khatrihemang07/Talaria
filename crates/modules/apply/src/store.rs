@@ -790,6 +790,7 @@ impl Stood {
 
 /// What starting over forgets of a last click.
 #[derive(Debug, Clone, Copy)]
+#[allow(clippy::struct_field_names)] // `clicked` is named as the record's own is.
 struct Clicked {
     clicked: bool,
     before: usize,
@@ -826,6 +827,7 @@ type Pages<'a> = &'a [(i64, Page)];
 
 /// What a job's events come to.
 #[derive(Debug, Default)]
+#[allow(clippy::struct_excessive_bools)] // Facts of one job, each its own.
 pub(crate) struct Record {
     /// The questions, by meaning, answered on a page of an application.
     applying: HashSet<String>,
@@ -973,6 +975,7 @@ impl Record {
     }
 
     /// Takes one more event in.
+    #[allow(clippy::too_many_lines)] // One event after another.
     pub fn take(&mut self, id: i64, at: i64, event: Event, company: &str) {
         self.last_at = at;
         match event {
