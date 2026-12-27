@@ -90,7 +90,7 @@ describe('the style sheets on a phone', () => {
       /\[data-keyboard\][^{]*#tabs, \.fabslot, \.modulebars[^{]*\{\s*display: none/,
     );
     expect(platform).toMatch(
-      /\[data-keyboard\][^{]*:has\(\.compose:focus-within\) \.mf \{\s*display: none/,
+      /\[data-keyboard\][^{]*:has\(\.compose:focus-within[^{]*\) \.mf \{\s*display: none/,
     );
   });
 
