@@ -102,7 +102,7 @@ title, company, place: as written, empty when not said. country: the country of 
 summary: two plain sentences on the job. duties, must, nice: what one will do, must have and may have, each a short line in your words. skills: the skills named. company_about: one or two sentences on the company. Leave empty what the page does not say.
 facts: only what the page says, each with the sentence that says it copied letter for letter as quote. name is one of pay, experience, place, office (remote, hybrid or on site), kind (full time, contract, internship), posted, closes, contact, applicants, process. value: a few words, such as \"12 to 16 LPA\" or \"3+ years\".
 watch: what one should know before applying, each with its quote: name is one of bond, shifts, travel, fee, unpaid, other.
-fit: for each thing the posting requires, how the profile below meets it: need in a few words, how is met, partly or missing, why in a few words from the profile. Empty when no profile is given.
+fit: for each thing the posting requires, how the profile and resume below meet it: need in a few words, how is met, partly or missing, why in a few words saying where they say so. missing means neither says so, not that the user cannot. Empty when neither is given.
 differences: when a first version of the same posting is given, where this page says something else, each a plain sentence naming both, such as \"The company asks for 3 years; the job board says 1\"; else empty.";
 
 pub(super) fn schema() -> Value {
@@ -167,7 +167,13 @@ fn able(profile: &str) -> String {
 
 /// The question about a page. `job` names the job it should be about and `first` is the version
 /// read before, both only for a company's own page.
-pub(super) fn prompt(source: &Source, profile: &str, job: &str, first: &str) -> String {
+pub(super) fn prompt(
+    source: &Source,
+    profile: &str,
+    resume: &str,
+    job: &str,
+    first: &str,
+) -> String {
     let mut text = format!(
         "Page title: {}\nAddress: {}\n",
         source.title, source.address
@@ -187,6 +193,9 @@ pub(super) fn prompt(source: &Source, profile: &str, job: &str, first: &str) -> 
     let able = able(profile);
     if !able.is_empty() {
         let _ = writeln!(text, "\n<profile>\n{able}\n</profile>");
+    }
+    if !resume.trim().is_empty() {
+        let _ = writeln!(text, "\n<resume>\n{}\n</resume>", resume.trim());
     }
     if !first.is_empty() {
         let _ = writeln!(text, "\n<first-version>\n{first}\n</first-version>");
@@ -336,7 +345,7 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
         })
     });
     let original = source.original();
-    let reading = Reading {
+    let mut reading = Reading {
         site: crate::posting::site(&source.address),
         summary: cut(&read.summary),
         duties: items(read.duties),
@@ -351,6 +360,7 @@ pub(super) fn posting(read: Read, source: &Source) -> Posting {
         fit: fit.collect(),
         first: None,
     };
+    reading.cap(&[]);
     let data = &source.data;
     let or = |said: String, fallback: &str| {
         if said.trim().is_empty() {
@@ -416,6 +426,55 @@ mod tests {
             .collect();
         assert_eq!(facts, [("posted", false), ("pay", true)]);
         assert!(reading.watch.is_empty());
+    }
+
+    #[test]
+    fn the_fit_knows_the_resume_and_never_says_what_the_user_has_not() {
+        let asked = prompt(
+            &Source::default(),
+            "Degree: B.Tech",
+            "Built services in Rust.",
+            "",
+            "",
+        );
+        assert!(
+            asked.contains("<resume>\nBuilt services in Rust."),
+            "{asked}"
+        );
+        let need = |need: &str, how: &str| Wanted {
+            need: need.into(),
+            how: how.into(),
+            why: "You have never used it".into(),
+        };
+        let read = Read {
+            fit: vec![
+                need("Java in production", "met"),
+                need("Kubernetes", "missing"),
+            ],
+            ..Read::default()
+        };
+        let mut reading = posting(read, &Source::default())
+            .reading
+            .unwrap_or_default();
+        reading.cap(&["Java".into()]);
+        let fit: Vec<(ApplyNeedMet, &str)> = reading
+            .fit
+            .iter()
+            .map(|n| (n.how, n.why.as_str()))
+            .collect();
+        assert_eq!(
+            fit,
+            [
+                (
+                    ApplyNeedMet::Partly,
+                    "Your resume lists Java, a stretched skill you have not used"
+                ),
+                (
+                    ApplyNeedMet::Missing,
+                    "Neither your profile nor your resume says so"
+                ),
+            ]
+        );
     }
 
     #[test]

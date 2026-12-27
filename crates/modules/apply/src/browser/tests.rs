@@ -1736,6 +1736,8 @@ fn each_page_from_a_job_board_to_the_send_is_pictured_and_told() {
     let mut hand = Hand::open("board", "board.html");
     let apply = hand.named("Apply");
     hand.must(&["next", &apply], "[]");
+    // What the company's page folds away is opened as it is got to.
+    assert!(hand.printed.contains("Folded away"), "{}", hand.printed);
     let apply = hand.named("Apply for this job");
     hand.must(&["next", &apply], "[]");
     hand.fill(&[

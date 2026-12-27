@@ -378,7 +378,7 @@ pub(crate) fn stuck(
 }
 
 /// Why a posting is not for the user, if it is not.
-fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
+pub(crate) fn ruled_out(posting: &Posting, limits: &crate::types::ApplyLimits) -> Option<String> {
     let page = squash(posting.text());
     // A sentence it quotes must be on the page, or the rule is ignored.
     let quoted = |s: &str| !s.trim().is_empty() && page.contains(&squash(s));
@@ -895,7 +895,17 @@ impl Run {
                     store::save(db, job)?;
                     return Ok(false);
                 }
-                Asked::Given(made) => job.made = Some(*made),
+                Asked::Given(made) => {
+                    // The posting was judged before there was a resume that stretches anything.
+                    if let Some(mut kept) = reading::kept(db, job.id)?
+                        && let Some(read) = &mut kept.reading
+                    {
+                        read.cap(&made.stretched);
+                        read.mark(job);
+                        reading::keep(db, job.id, &kept)?;
+                    }
+                    job.made = Some(*made);
+                }
                 Asked::Failed(why) => {
                     if store::profile(db)?.resumes.is_empty() {
                         stopped_by_itself(db, memory, job, ApplyStop::Trouble, now)?;

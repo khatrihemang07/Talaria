@@ -203,6 +203,8 @@ pub(crate) trait Desk: Send + Sync {
     fn version(&self, posting: Posting) {
         let _ = posting;
     }
+    /// The employer's version that was asked for is not coming.
+    fn no_version(&self) {}
     /// Writes down a page before anything is done on it, and returns its number.
     fn seen(&self, page: Seen) -> Result<u32, AppError>;
     /// Writes down answers. Returns what is wrong with each one refused, or left for the user.

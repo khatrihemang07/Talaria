@@ -746,7 +746,9 @@ impl Work {
         let restart = rest.iter().any(|r| r == "--restart");
         self.pictures += u32::from(pictured);
         let file = pictured.then(|| self.folder.join(format!("page-{}.webp", self.pictures)));
-        let out = match self.round(json!({"cmd": "look", "restart": restart}), file.as_ref()) {
+        let unfold = restart.then(|| posting::site(&self.brief.link));
+        let look = json!({"cmd": "look", "restart": restart, "unfold": unfold});
+        let out = match self.round(look, file.as_ref()) {
             Ok(out) => out,
             Err(error) => return self.trouble(&error),
         };
@@ -962,7 +964,10 @@ impl Work {
         // What a last click led to is written down at once: the session may end before it is read.
         let file = sends.then(|| self.folder.join("seen.webp"));
         let was = signature(&out);
-        match self.round(json!({"cmd": "press", "ref": target}), file.as_ref()) {
+        // What the next page folds away is opened as it is got to, when it is another site's.
+        let unfold = (!sends).then(|| posting::site(&self.brief.link));
+        let press = json!({"cmd": "press", "ref": target, "unfold": unfold});
+        match self.round(press, file.as_ref()) {
             Ok(out) => {
                 if let Some(why) = &out.refused {
                     // The button did not click, so nothing was sent.
@@ -1430,7 +1435,8 @@ impl Work {
         }
         // Kept out before it can be shown anywhere.
         self.keep_link(url);
-        let open = json!({"cmd": "look", "restart": true, "link": url});
+        let unfold = posting::site(&self.brief.link);
+        let open = json!({"cmd": "look", "restart": true, "link": url, "unfold": unfold});
         match self.round(open, None) {
             Ok(out) => {
                 let text = "Opened the link from a mail";
