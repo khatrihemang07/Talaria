@@ -61,10 +61,7 @@ export function actionsFor(
   switch (stop) {
     case null:
       if (job.asking)
-        return only(
-          main({ label: 'Done', act: () => acts.mailDone(job.asking!.id) }),
-          openMail!,
-        );
+        return only(main({ label: 'Done', act: () => acts.mailDone(job.asking!.id) }), openMail!);
       return openMail ? only(main(openMail), DONE_PLAIN) : only(DONE);
     case 'questions': {
       if (!job.open.length) return only(main(again));

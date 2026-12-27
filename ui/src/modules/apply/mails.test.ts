@@ -114,7 +114,9 @@ describe('the states of what was heard', () => {
     await app.user.keyboard('{Meta>}k{/Meta}');
     await app.user.type(screen.getByRole('combobox'), 'Web Engineer');
     const menu = screen.getByRole('dialog', { name: 'Command menu' });
-    const found = within(menu).getAllByRole('option').map((o) => o.textContent!.trim());
+    const found = within(menu)
+      .getAllByRole('option')
+      .map((o) => o.textContent!.trim());
     expect(found).toContain('Web Engineer at Fabrikam Asks you');
   });
 });
@@ -133,7 +135,9 @@ describe('a job with mails', () => {
     expect(rows(block)).toHaveLength(2);
     expect(rows(block)[0]!.textContent).toContain('Fabrikam Careers');
     expect(rows(block)[0]!.textContent).toContain('A next step for Web Engineer');
-    expect(rows(block)[0]!.textContent).toContain('“Please complete the coding test by Wed 30 Dec.”');
+    expect(rows(block)[0]!.textContent).toContain(
+      '“Please complete the coding test by Wed 30 Dec.”',
+    );
     expect(within(block).getByRole('button', { name: 'All 3 mails' })).toBeTruthy();
     const messages = pane().getByRole('region', { name: 'Messages' });
     expect(messages.querySelector('.mailrow')).toBeNull();
@@ -217,7 +221,9 @@ describe('a mail that is probably about a job', () => {
     expect(named(app.engine, 'mail_yes')).toEqual([]);
     await app.user.click(within(box).getByRole('button', { name: 'Yes' }));
     await waitFor(() => expect(named(app.engine, 'mail_yes')).toEqual([{ id: 'maybe-mail' }]));
-    expect(await screen.findByText('Placed with Frontend Engineer. It reads Rejected.')).toBeTruthy();
+    expect(
+      await screen.findByText('Placed with Frontend Engineer. It reads Rejected.'),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
     await waitFor(() =>
       expect(pane().queryByRole('region', { name: 'Probably about this job' })).toBeNull(),
@@ -229,7 +235,11 @@ describe('a mail that is probably about a job', () => {
     await open(app, 'maybe');
     await app.user.click(within(suggestion()).getByRole('button', { name: 'Another job' }));
     const menu = await screen.findByRole('dialog', { name: 'Which job is it about?' });
-    expect(within(menu).getAllByRole('button').map((b) => b.textContent!.trim())).toEqual([
+    expect(
+      within(menu)
+        .getAllByRole('button')
+        .map((b) => b.textContent!.trim()),
+    ).toEqual([
       'Design Engineer, applied Tue 22 Dec',
       'Web Developer, applied Tue 22 Dec',
       'None of these',

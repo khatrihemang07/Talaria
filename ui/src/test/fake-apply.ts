@@ -52,9 +52,7 @@ const WAITS: ApplyStop[] = [
 
 type RowParts = Partial<ApplyRow> & Pick<ApplyRow, 'id'>;
 
-const stageOf = (
-  r: Pick<ApplyRow, 'state' | 'stop' | 'waits' | 'again' | 'heard'>,
-): ApplyStage => {
+const stageOf = (r: Pick<ApplyRow, 'state' | 'stop' | 'waits' | 'again' | 'heard'>): ApplyStage => {
   if (r.again || r.state === 'ready') return 'ready';
   if (r.state === 'queued' || r.state === 'running') return 'queued';
   // What the mails ask for waits; a no is over.
@@ -500,8 +498,7 @@ const dayWords = (date: string) => SHORT.format(new Date(`${date}T00:00:00Z`)).r
 
 /** The newest mail decides, but a receipt never takes back what came after it. */
 const deciding = (mails: ApplyMail[]) =>
-  mails.find((m) => m.kind && m.kind !== 'received' && m.kind !== 'other') ??
-  mails.find((m) => m.kind === 'received');
+  mails.find((m) => m.kind && m.kind !== 'received') ?? mails.find((m) => m.kind === 'received');
 
 const asksOf = (kind: ApplyHeard | null | undefined) => kind === 'asks' || kind === 'offer';
 
@@ -582,7 +579,9 @@ export function mailJobs(): Job[] {
     mail: Partial<ApplyMail>,
     why: string,
   ) => {
-    const rows = others.map((other, i) => sentJob(`${id}-${i}`, other, company, '2026-12-22T10:00'));
+    const rows = others.map((other, i) =>
+      sentJob(`${id}-${i}`, other, company, '2026-12-22T10:00'),
+    );
     const suggested = applyMail({
       id: `${id}-mail`,
       sender: `${company} Careers`,

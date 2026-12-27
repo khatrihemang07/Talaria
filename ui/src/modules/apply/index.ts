@@ -217,7 +217,12 @@ export const apply = defineModule<ApplyData>({
     ...(data.list?.rows ?? []).map((r) => ({
       id: r.id,
       label: jobName(r),
-      hint: r.stop && !r.again ? STOPS[r.stop].title : r.again || r.heard ? markOf(r).label : STATES[r.state],
+      hint:
+        r.stop && !r.again
+          ? STOPS[r.stop].title
+          : r.again || r.heard
+            ? markOf(r).label
+            : STATES[r.state],
       section: 'Jobs',
     })),
   ],
