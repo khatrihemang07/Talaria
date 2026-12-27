@@ -183,6 +183,8 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |
 | Colours | A category's colour and icon are names the engine keeps: `--cat-*` in the tokens, mapped in one file. Words say what colour does. |
 | Settings | The reader's state with Try again, then subpages: Accounts, Statements, Saved passwords, Categories. |
+| Not saved | A note or a payee's new name that never reached the Mac stays, marked "Not saved", with Save and Discard, also when opened again. Where the Mac has something newer it is quoted, and only Save replaces it. |
+| Search | Of every month: the month is said, not chosen, while it lasts. |
 | Back | Returns to where a press led from, as a category to Overview; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
 | Long lists | The next page is read as the end comes near; "Show more" stays for where that cannot be told. |
 | Choosing | On a phone one of a few is a sheet, never the system's list. |

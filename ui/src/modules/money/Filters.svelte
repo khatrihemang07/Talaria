@@ -27,6 +27,8 @@
     options: () => Choice[];
     choose: (value: string) => void;
     clear?: () => void;
+    /** Only says how things stand: nothing to choose just now. */
+    still?: boolean;
   };
 
   const chips = $derived<Chip[]>([
@@ -37,6 +39,8 @@
       icon: 'calendar',
       value: month,
       on: !view.search && !!month,
+      // A search is of every month.
+      still: !!view.search,
       options: () => [
         { value: '', label: 'All months' },
         ...(overview?.months ?? []).map((m) => ({ value: m, label: monthFull(m) })),
@@ -103,11 +107,15 @@
 <div class="tx-filters" role="group" aria-label="Filters">
   {#each chips as chip (chip.key)}
     <span class="wrap" class:on={chip.on}>
-      <button type="button" class="tx-chip" aria-haspopup="dialog" onclick={(e) => show(chip, e.currentTarget)}>
-        {#if chip.key === 'category' && category}<Tile {categories} id={category.id} small />{:else}<Icon name={chip.icon} />{/if}
-        <span>{chip.label}</span>
-        <Icon name="down" />
-      </button>
+      {#if chip.still}
+        <span class="tx-chip"><Icon name={chip.icon} /><span>{chip.label}</span></span>
+      {:else}
+        <button type="button" class="tx-chip" aria-haspopup="dialog" onclick={(e) => show(chip, e.currentTarget)}>
+          {#if chip.key === 'category' && category}<Tile {categories} id={category.id} small />{:else}<Icon name={chip.icon} />{/if}
+          <span>{chip.label}</span>
+          <Icon name="down" />
+        </button>
+      {/if}
       {#if chip.on && chip.clear}
         <button type="button" class="tx-x" aria-label="Remove filter {chip.label}" onclick={chip.clear}><Icon name="close" /></button>
       {/if}

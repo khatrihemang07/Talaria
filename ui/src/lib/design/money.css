@@ -1346,6 +1346,30 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   flex: none;
   field-sizing: content;
 }
+.tx-unsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 10px;
+  background: var(--danger-bg);
+  text-align: left;
+  width: 100%;
+}
+.tx-unsaved .grow {
+  flex: 1 1 10em;
+  overflow-wrap: anywhere;
+}
+.tx-unsaved b {
+  display: block;
+  color: var(--danger);
+  font-weight: 650;
+}
+.tx-unsaved small {
+  display: block;
+  font-size: var(--fs2);
+}
 .tx-printed {
   border-bottom: 1px solid var(--line);
   padding-bottom: 8px;
