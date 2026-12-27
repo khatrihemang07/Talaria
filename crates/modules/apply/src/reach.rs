@@ -242,6 +242,8 @@ pub(crate) trait Desk: Send + Sync {
     fn spending(&self, usd: Option<f64>) {
         let _ = usd;
     }
+    /// Writes down the attempt's cost, once, when its session is over: the last figure told.
+    fn settle(&self) {}
     /// What is waited for from now on, until something new is shown.
     fn busy(&self, what: ApplyBusyWith) {
         let _ = what;

@@ -87,6 +87,29 @@ fn the_cost_runs_along_and_is_written_once_when_the_user_stops_it() {
 }
 
 #[test]
+fn a_cost_that_is_written_down_is_not_counted_again_while_the_job_still_runs() {
+    let world = World::ready();
+    reading_costs(&world);
+    let door = Door::default();
+    let held = door.clone();
+    world.attempt(move |_, desk, halt| {
+        desk.spending(Some(0.05));
+        // As the run does when the session is over, before the job has ended.
+        desk.settle();
+        // A word of the listener's that comes late.
+        desk.spending(Some(0.9));
+        held.wait(halt);
+        fill(desk, vec![name()]);
+    });
+    let id = world.add("globex", "one");
+    world.run();
+    door.arrived();
+    about(&live(&world)["usd"], 0.06);
+    door.open();
+    world.over(&id);
+}
+
+#[test]
 fn a_finished_attempt_is_charged_its_last_figure_only() {
     let world = World::ready();
     reading_costs(&world);
