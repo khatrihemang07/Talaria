@@ -843,21 +843,53 @@ fn ends_in_one(line: &str) -> bool {
     })
 }
 
-/// Whether a line gives how to join a meeting by telephone.
-fn dialled(line: &str) -> bool {
-    let l = line.to_lowercase();
-    l.contains("join by phone") || l.contains("dial-in") || has(&l, "pin") && l.ends_with('#')
+/// Whether a line gives how to join a meeting by telephone: it says so, or it ends a PIN with
+/// `#` and it or a line beside it speaks of dialling, joining or a meeting. A parcel's locker
+/// ends its PIN so too.
+fn dialled(lines: &[&str], n: usize) -> bool {
+    let lower = |n: usize| lines.get(n).map_or_else(String::new, |l| l.to_lowercase());
+    let line = lower(n);
+    let meets = |l: &str| {
+        [
+            "dial",
+            "join by phone",
+            "join the call",
+            "join the meeting",
+            "google meet",
+            "meeting",
+            "conference",
+        ]
+        .iter()
+        .any(|w| l.contains(w))
+    };
+    // A number with its country's code, to ring before giving the PIN, as a call's invitation
+    // writes it. One after it, or on another line, may be anyone's helpline.
+    let rung = line.split_once("pin").is_some_and(|(before, _)| {
+        before
+            .split('+')
+            .skip(1)
+            .any(|after| after.starts_with(|c: char| c.is_ascii_digit()))
+    });
+    line.contains("join by phone")
+        || line.contains("dial-in")
+        || has(&line, "pin")
+            && line.trim_end().ends_with('#')
+            && (rung
+                || meets(&line)
+                || n.checked_sub(1).is_some_and(|n| meets(&lower(n)))
+                || meets(&lower(n + 1)))
 }
 
 /// Whether a mail is held back from AI, and why. `words` are those its reader sees.
 #[allow(clippy::too_many_lines)] // One question after another.
 pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
     let subject = spelled(&plain(subject));
-    let lines: Vec<String> = plain(words)
-        .lines()
-        .map(|l| spelled(l.trim()))
-        // The number of a meeting, dialled by telephone, is no code.
-        .filter(|l| !l.is_empty() && !dialled(l))
+    let words = plain(words);
+    let written: Vec<&str> = words.lines().filter(|l| !l.trim().is_empty()).collect();
+    // The number of a meeting, dialled by telephone, is no code.
+    let lines: Vec<String> = (0..written.len())
+        .filter(|&n| !dialled(&written, n))
+        .map(|n| spelled(written[n].trim()))
         .collect();
     let whole = lines.join("\n").to_lowercase();
     let warns = |s: &str| part(&s.to_lowercase(), &WARNING);
