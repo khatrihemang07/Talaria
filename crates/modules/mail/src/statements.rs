@@ -279,11 +279,13 @@ fn sender(headers: &[String]) -> Option<Sender> {
         return None;
     }
     let name = compose::one_line(&parse::words(&name));
-    let looks = name.contains(['@', '\u{ff20}', '\u{fe6b}', '<', '>']);
-    if looks && !name.eq_ignore_ascii_case(&address) {
-        return None;
-    }
-    let name = parse::display_name(&name, &address);
+    // A name that reads like an address could pass for the sender's, and is not shown. Some banks
+    // write their own that way, so the mail is no less theirs.
+    let name = if name.contains(['<', '>']) {
+        String::new()
+    } else {
+        parse::display_name(&name, &address)
+    };
     Some(Sender { address, name })
 }
 

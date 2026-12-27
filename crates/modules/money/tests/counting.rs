@@ -161,6 +161,52 @@ fn two_look_alikes_on_one_statement_stay_two() {
     assert_eq!(w.month("2026-11")["spent"], 15_000);
 }
 
+/// A payment on a bank holiday, under its own day in one file and the next working day in another.
+#[test]
+fn a_payment_moved_over_holidays_counts_once_where_more_than_the_balance_says_so() {
+    let own = "UPI/ZORBA TRADERS/IBL0123456789abcdef";
+    let file = |day: &str, text: &str, reference: &str, balance: Option<i64>| {
+        let line: [Line; 1] = [(day, text, -50, reference)];
+        let mut one = section(
+            "Harbour Bank",
+            "savings",
+            "XXXXXXXX7788",
+            "2026-11-01",
+            "2026-11-20",
+            &line,
+        );
+        one["transactions"][0]["balance_paise"] = json!(balance);
+        answer(vec![one])
+    };
+    let spent = |first: String, second: String| {
+        let w = World::new();
+        w.first("a.pdf", &first);
+        w.add("b.pdf", &second);
+        w.month("2026-11")["spent"].as_i64().unwrap()
+    };
+    let (sat, mon, fri) = ("2026-11-07", "2026-11-09", "2026-11-13");
+    let known = "111111111111";
+    // The same reference, or the same balance and text.
+    assert_eq!(
+        spent(file(sat, own, known, None), file(mon, "UPI", known, None)),
+        5_000
+    );
+    assert_eq!(
+        spent(file(sat, own, "", Some(900)), file(mon, own, "", Some(900))),
+        5_000
+    );
+    // The balance alone can come round again; the text alone says nothing; and it is no holiday.
+    let other = "UPI/ZORBA TRADERS/PTM99zz88yy77xx66ww";
+    for second in [
+        file(mon, other, "", Some(900)),
+        file(mon, own, "", None),
+        file(mon, own, "", Some(800)),
+        file(fri, own, "", Some(900)),
+    ] {
+        assert_eq!(spent(file(sat, own, "", Some(900)), second), 10_000);
+    }
+}
+
 #[test]
 fn a_different_reference_is_a_different_payment_however_alike() {
     let w = World::new();

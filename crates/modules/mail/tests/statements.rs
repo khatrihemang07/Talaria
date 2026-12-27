@@ -883,10 +883,6 @@ fn a_from_that_could_mislead_is_refused() {
         ("brackets", format!("<x@evil.example> <{BANK}>")),
         ("group", format!("Bank: {BANK};")),
         ("unquoted", format!("x@evil.example, Bank <{BANK}>")),
-        ("named", format!("\"support@other.example\" <{BANK}>")),
-        ("wide", format!("\"support\u{ff20}other.example\" <{BANK}>")),
-        // "a@b.example <x>" as an encoded word.
-        ("encoded", format!("=?utf-8?B?YUBiLmV4YW1wbGU=?= <{BANK}>")),
         ("after", format!("Bank <{BANK}> x@evil.example")),
         (
             "lines",
@@ -912,6 +908,26 @@ fn a_from_that_could_mislead_is_refused() {
     assert_eq!(senders[0]["name"], "Harbour Bank, Retail");
     for (id, _) in &cases {
         assert_eq!(rig.file(id, "2", &[BANK]), json!({"gone": true}), "{id}");
+    }
+}
+
+#[test]
+fn a_name_that_reads_like_an_address_is_not_shown() {
+    for name in [
+        "\"support@other.example\"",
+        "\"statements @ harbourbank . example\"",
+        "\"support\u{ff20}other.example\"",
+        // "a@b.example" as an encoded word.
+        "=?utf-8?B?YUBiLmV4YW1wbGU=?=",
+        // "Bank <x>"
+        "=?utf-8?B?QmFuayA8eD4=?=",
+    ] {
+        let mail = statement("b1", BANK, 1).header("From", &format!("{name} <{BANK}>"));
+        let rig = Rig::connected(vec![mail]);
+        let senders = rig.senders();
+        assert_eq!(addresses(&senders), [BANK], "{name}");
+        assert_eq!(senders[0]["name"], "", "{name}");
+        assert_eq!(ids(&rig.mails(&[BANK], 0, &[]).0), ["b1"], "{name}");
     }
 }
 

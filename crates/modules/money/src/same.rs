@@ -3,6 +3,9 @@
 //! one to one. Both must share account, direction and amount, within a day. Then, strongest
 //! first, what both printed decides, and a disagreement means they are not the same: the bank's
 //! id, the balance after, the reference, and at last the text, on the same day.
+//!
+//! What is paid on a bank holiday may stand under its own day on one statement and under the next
+//! working day on another. So a few days apart will do too, where more than the balance agrees.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +16,10 @@ use crate::text::days;
 
 /// How much two texts must share, in pairs of letters, out of 100.
 const ALIKE: u32 = 60;
+/// How far a run of holidays can move a payment, in days.
+const HOLIDAYS: i64 = 4;
+/// How alike texts must be to say so over holidays. Each holds an id of its own.
+const SURELY: u32 = 90;
 /// A text that begins another counts only when at least this long.
 const PREFIX: usize = 8;
 
@@ -62,9 +69,10 @@ fn verdict(row: &Row, held: &Transaction) -> Option<Verdict> {
         .iter()
         .filter_map(|p| {
             let apart = (days(&p.date)? - day).abs();
-            if apart > 1 {
+            if apart > HOLIDAYS {
                 return None;
             }
+            let near = apart <= 1;
             let decided = |rung, closeness| Some((rung, apart, Reverse(closeness)));
             let same = |a: &Option<String>, b: &Option<String>| {
                 a.as_ref().zip(b.as_ref()).map(|(a, b)| a == b)
@@ -73,7 +81,12 @@ fn verdict(row: &Row, held: &Transaction) -> Option<Verdict> {
                 return decided(0, 0).filter(|_| same);
             }
             if let (Some(a), Some(b)) = (row.balance_paise, p.balance) {
-                return decided(1, 0).filter(|_| a == b);
+                let sure = || {
+                    same(&row.reference, &p.reference).unwrap_or_else(|| {
+                        alike(&row.description, &p.text).is_some_and(|score| score >= SURELY)
+                    })
+                };
+                return decided(1, 0).filter(|_| a == b && (near || sure()));
             }
             if let Some(same) = same(&row.reference, &p.reference) {
                 return decided(2, 0).filter(|_| same);
