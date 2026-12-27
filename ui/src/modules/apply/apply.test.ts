@@ -493,6 +493,33 @@ describe('watching', () => {
     expect(dialog().querySelector('.livesteps > .busy')!.textContent).toBe('');
   });
 
+  it('keeps the newest step in sight as the phone is turned, until the user scrolls up', async () => {
+    const app = await inApply();
+    await watch(app);
+    await pane().findByText('Chose India');
+    const steps = dialog().querySelector<HTMLElement>('.livesteps')!;
+    const size = (width: number, height: number, all: number) => {
+      const of = { clientWidth: width, clientHeight: height, scrollHeight: all };
+      for (const [name, value] of Object.entries(of))
+        Object.defineProperty(steps, name, { value, configurable: true });
+    };
+    size(360, 300, 900);
+    steps.scrollTop = 600;
+    fireEvent.scroll(steps);
+    // Turned: the browser moves the list by itself, which is not the user reading back.
+    size(280, 150, 1200);
+    steps.scrollTop = 0;
+    fireEvent.scroll(steps);
+    expect(steps.scrollTop).toBe(1200);
+    steps.scrollTop = 200;
+    fireEvent.scroll(steps);
+    expect(steps.scrollTop).toBe(200);
+    // Read back by the user: turning it again leaves them where they are.
+    size(360, 300, 900);
+    fireEvent.scroll(steps);
+    expect(steps.scrollTop).toBe(200);
+  });
+
   it('stops the job', async () => {
     const app = await inApply();
     await watch(app);
