@@ -44,7 +44,7 @@
 </script>
 
 {#if conversation}
-  <div class="thread mailitem">
+  <div class="thread">
     {#each conversation.messages as message (message.id)}
       <Message {message} thread={conversation} {own} {host} {person} open={!!open[message.id]} toggle={() => (open[message.id] = !open[message.id])} />
     {/each}
@@ -54,11 +54,11 @@
   {/if}
   {#if reply}<ReplyBox {conversation} {host} {usual} />{/if}
 {:else if read.state === 'missing'}
-  <p class="sub mailitem" role="status">That mail is no longer here.</p>
+  <p class="sub" role="status">That mail is no longer here.</p>
 {:else if read.state === 'offline'}
-  <p class="sub mailitem" role="status">That mail is not in the saved copy.</p>
+  <p class="sub" role="status">That mail is not in the saved copy.</p>
 {:else if read.state === 'failed'}
   <p class="err" role="alert">{read.reason}</p>
 {:else}
-  <p class="sub mailitem" role="status">Reading</p>
+  <p class="sub" role="status">Reading</p>
 {/if}

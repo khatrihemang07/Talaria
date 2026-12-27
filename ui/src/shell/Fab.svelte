@@ -14,9 +14,12 @@
       ? undefined
       : app.newItems.find((n) => n.module === app.screen),
   );
-  // Activity is a record to read, not a place to add to.
+  // Activity is a record to read, not a place to add to; a screen that takes the window has its
+  // own way to add.
   const shown = $derived(
-    app.screen !== 'activity' && !app.page && (home ? app.newItems.length > 0 : !!item),
+    app.screen !== 'activity' &&
+      !app.page &&
+      (home ? app.newItems.length > 0 : !!item && !app.fills),
   );
   const toast = $derived(!!app.toasts.current && !app.toastSheet);
 
@@ -26,8 +29,7 @@
   let turn = 0;
 
   function scrolled(event: Event) {
-    // A screen that takes the window scrolls in a pane of its own, inside the scroller.
-    const y = (event.target as HTMLElement).scrollTop;
+    const y = (event.currentTarget as HTMLElement).scrollTop;
     // A new place is put where it was left, which is not a scroll.
     if (place !== app.screen || y < NEAR_TOP) {
       place = app.screen;
@@ -45,8 +47,8 @@
   });
   $effect(() => {
     const scroller = document.getElementById('scroll');
-    scroller?.addEventListener('scroll', scrolled, { passive: true, capture: true });
-    return () => scroller?.removeEventListener('scroll', scrolled, { capture: true });
+    scroller?.addEventListener('scroll', scrolled, { passive: true });
+    return () => scroller?.removeEventListener('scroll', scrolled);
   });
 
   function press(event: MouseEvent & { currentTarget: HTMLElement }) {

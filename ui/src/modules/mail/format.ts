@@ -18,13 +18,23 @@ export function daysUntil(at: string, today: string): number {
   return Math.round((of(at) - of(today)) / 86_400_000);
 }
 
-/** How pressing what is asked is. */
-export function dueTone(item: Pick<Item, 'need'>, today: string): 'bad' | 'soon' | 'calm' {
+/**
+ * How pressing what is asked is. Red is only for what is wrong, or due within a day; something on
+ * its way is calm good news.
+ */
+export function dueTone(
+  item: Pick<Item, 'need'> & { place?: string | null },
+  today: string,
+): 'bad' | 'soon' | 'good' | 'calm' {
   const need = item.need;
   if (!need) return 'calm';
-  if (need.why === 'news' || /failed/i.test(need.say)) return 'bad';
-  const near = !!need.by && daysUntil(need.by, today) <= 3;
-  return near && (need.why === 'job' || need.why === 'money') ? 'soon' : 'calm';
+  if (/failed|declined|overdue|expired/i.test(need.say) || item.place === 'accounts/signins')
+    return 'bad';
+  if (/\b(arriv|deliver)/i.test(need.say) || item.place === 'shopping/arriving') return 'good';
+  const days = need.by ? daysUntil(need.by, today) : null;
+  if (days === null) return 'calm';
+  if (days <= 1) return 'bad';
+  return days <= 3 && (need.why === 'job' || need.why === 'money') ? 'soon' : 'calm';
 }
 
 /** How a thing stands, from the word the engine has for it. */

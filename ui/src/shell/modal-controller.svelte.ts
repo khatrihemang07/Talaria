@@ -101,6 +101,14 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
+  /** An item its module shows on its own screen is gone to there, and no dialog stays. */
+  #elsewhere(key: string, main = false): boolean {
+    const { module, id } = refOf(key);
+    if (!this.app.ui(module)?.show || id.startsWith('new:') || !this.app.isOn(module)) return false;
+    void this.app.showItem(module, id, main);
+    return true;
+  }
+
   /** The keys being stepped through, as they stand now. */
   #source: (() => string[]) | null = null;
   #extending = false;
@@ -143,13 +151,7 @@ export class ModalController {
         : given?.includes(key)
           ? { list: 'all', keys: given, at: given.indexOf(key) }
           : this.#queueFor(key, options.list);
-    const ui = this.app.ui(ref.module);
-    // Home's waiting list is stepped through in the dialog; anything else shows where it lives.
-    const waited = queue.list === 'wait' && (options.list === 'wait' || this.app.screen === 'home');
-    if (ui?.show && !ref.id.startsWith('new:') && !waited && this.app.isOn(ref.module)) {
-      void this.app.showItem(ref.module, ref.id);
-      return;
-    }
+    if (this.#elsewhere(key, options.main)) return;
     this.wantsMain = options.main ?? false;
     this.moved = false;
     if (!this.view(key)) {
@@ -214,6 +216,7 @@ export class ModalController {
     if (!this.queue || this.turning) return;
     const next = step(this.queue, by);
     if (next === this.queue) return;
+    if (this.#elsewhere(next.keys[next.at]!)) return;
     this.queue = next;
     void this.#extend();
     this.moved = true;
@@ -389,7 +392,11 @@ export class ModalController {
             // What is under the pointer changes now.
             this.lastDone = Date.now();
             this.moved = true;
-            if (next) this.queue = next;
+            const key = next?.keys[next.at];
+            // After this read is in place: going there asks for another.
+            if (key && this.app.ui(refOf(key).module)?.show) {
+              queueMicrotask(() => this.#elsewhere(key));
+            } else if (next) this.queue = next;
             else this.close();
           });
         } else {

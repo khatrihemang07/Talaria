@@ -95,6 +95,7 @@
           <button type="button" class="ibtn" aria-label="Folders" onclick={() => screen.folders()}><Icon name="menu" /></button>
           <button type="button" class="f-searchgo" aria-label="Search" onclick={() => screen.go('search')}><span>Search mail</span></button>
         </div>
+        <button type="button" class="ibtn f-write" aria-label="Write a mail" title={host.offReason || undefined} disabled={host.off} onclick={() => screen.write()}><Icon name="edit" /></button>
       </div>
     {/if}
     {#if host.phone}

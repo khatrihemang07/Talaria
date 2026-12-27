@@ -336,10 +336,10 @@ export type UiModule<Data = unknown> = {
    */
   fills?: true;
   /**
-   * It shows its items on its own screen, not in the dialog: the view that does. The dialog is
-   * still used to step through what is waiting.
+   * It shows its items on its own screen, not in the dialog: the view that does. `main`: the item
+   * was opened to do its main thing.
    */
-  show?: (id: string) => Record<string, unknown>;
+  show?: (id: string, main: boolean) => Record<string, unknown>;
   /** Buttons in the header of its own screen. With them it draws its own way to add. */
   tools?: Component<{ host: ScreenHost }>;
   /** An item's full page, beside the dialog. */

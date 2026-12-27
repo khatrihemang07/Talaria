@@ -33,8 +33,10 @@
     const id = screen.view.open;
     if (!id) return;
     untrack(() => {
-      host.setView({ open: undefined }, { keepPages: true });
-      screen.show(id);
+      const reply = screen.view.reply;
+      host.setView({ open: undefined, reply: undefined }, { keepPages: true });
+      if (reply) screen.reply(id);
+      else screen.show(id);
       // After the shell has put the focus on the place gone to.
       setTimeout(() => document.querySelector<HTMLElement>('.f-panel.reader')?.focus({ preventScroll: true }));
     });

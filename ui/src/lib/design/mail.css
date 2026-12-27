@@ -34,11 +34,6 @@
 .msg > [aria-live]:empty {
   margin-top: -8px;
 }
-/* A mail gets the height there is. */
-body:not(.is-phone) .modal:has(.mailitem) {
-  top: 6vh;
-  max-height: 86vh;
-}
 .gmail {
   align-self: flex-start;
   margin-right: 0;
@@ -85,6 +80,8 @@ body:not(.is-phone) .modal:has(.mailitem) {
   align-items: center;
 }
 .msghead .snip {
+  color: var(--text2);
+  font-weight: 450;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -104,7 +101,7 @@ body:not(.is-phone) .modal:has(.mailitem) {
   /* Never squeezed by the column it is in. */
   flex: none;
 }
-.mc .plain {
+.thread .plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-width: 68ch;
@@ -2320,10 +2317,6 @@ body.is-phone #scroll.fills > #col > .banner {
 body.is-phone:has(.fmail .f-panel.reader) #tabs {
   display: none;
 }
-/* Write never lies over a button. */
-body.is-phone:has(.fmail :is(.mf-first, .f-select, .f-search)) .fabslot {
-  display: none;
-}
 
 /* the places, in from the left */
 .dialog.drawer {
@@ -2625,4 +2618,72 @@ body.is-phone:has(.fmail .f-panel.reader) #col > .sample {
   .fmail .f-ideas button:hover {
     background: var(--hover);
   }
+}
+/* What a mail and what is said of it are worth copying. */
+.fmail
+:is(
+  .f-read h2,
+  .f-by span,
+  .f-sum,
+  .f-facts dd,
+  .f-said p,
+  .f-s h2,
+  .f-swho small,
+  .thread .msg .to,
+  .elsewhere
+) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.thread :is(.elsewhere, .delivery) {
+  overflow-wrap: anywhere;
+}
+.fmail .f-pscroll {
+  overscroll-behavior: none;
+}
+/* Quoted from earlier mail: folded until asked for. */
+.plain .quotefold {
+  display: block;
+  margin: 8px 0;
+  padding-left: 0;
+  white-space: normal;
+}
+.plain .quoted {
+  display: block;
+  color: var(--text2);
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+}
+.fmail .f-due.good,
+.fmail .f-inline b.good {
+  color: var(--at);
+}
+body.is-phone .fmail .draft .field {
+  min-height: 50px;
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+body.is-phone .fmail .draft .field:focus-visible:not([aria-invalid="true"]) {
+  outline-offset: -2px;
+}
+@media (hover: none), (pointer: coarse) {
+  .plain .quotefold {
+    min-height: 44px;
+  }
+}
+/* Writing is beside the search field: nothing floats over a row. */
+.fmail.phone .f-topbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fmail.phone .f-pill-search {
+  flex: 1;
+  min-width: 0;
+}
+.fmail.phone .f-write {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
 }

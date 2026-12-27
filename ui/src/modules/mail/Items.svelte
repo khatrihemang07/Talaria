@@ -13,6 +13,13 @@
   function verb(item: Item, as: Form): Verb | null {
     // An application's row says how far it is; what to do is in its panel.
     if (as === 'app' || as === 'order') return null;
+    // A parcel is waited for, not done: its door code is what may be needed.
+    if (item.place === 'shopping/arriving') {
+      const code = host.off ? null : item.code;
+      return code
+        ? { label: 'Copy door code', code: true, run: () => void screen.copy(code) }
+        : null;
+    }
     if (item.code && !host.off && (as === 'code' || as === 'todo' || as === 'coming')) {
       const code = item.code;
       return { label: 'Copy', aria: 'Copy code', code: true, run: () => void screen.copy(code) };

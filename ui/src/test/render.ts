@@ -37,3 +37,10 @@ export const settle = () => new Promise((r) => setTimeout(r, 450));
 /** The button that opens a mail's row, which others may name too. */
 export const mailRow = (name: RegExp) =>
   screen.getAllByRole('button', { name }).find((button) => button.hasAttribute('data-item'))!;
+/**
+ * Every screen, with Mail's items in the dialog: what the shell's dialog is tried with, Mail's
+ * three short mails being the handiest items. The app itself shows a mail on Mail's screen.
+ */
+export const mailInDialog = registry.map((m) =>
+  m.id === 'mail' ? { ...m, show: undefined, fills: undefined } : m,
+);

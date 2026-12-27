@@ -1,7 +1,19 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dialog, places, renderApp, settle, waitingList } from '../test/render';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import {
+  dialog,
+  mailInDialog,
+  places,
+  renderApp as renderReal,
+  settle,
+  waitingList,
+} from '../test/render';
 import { sized } from '../test/touch';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 const scroller = () => document.getElementById('scroll')!;
 const scrollTo = (y: number) => {
@@ -102,9 +114,9 @@ describe('the New button on a phone', () => {
 
   it("opens a module's form at once, under its full name", async () => {
     const { user } = await renderApp({}, 390);
-    await user.click(tab('Mail'));
-    const fab = screen.getByRole('button', { name: 'Write a mail' });
-    expect(fab.textContent?.trim()).toBe('Write');
+    await user.click(tab('Transactions'));
+    const fab = screen.getByRole('button', { name: 'Add a payment' });
+    expect(fab.textContent?.trim()).toBe('Add');
     await user.click(fab);
     expect(dialog().querySelector('input, textarea')).not.toBeNull();
     await settle();
@@ -132,9 +144,9 @@ describe('the New button on a phone', () => {
   it('says why when changes are off', async () => {
     const { user, engine } = await renderApp({}, 390);
     engine.drop();
-    await user.click(tab('Mail'));
+    await user.click(tab('Transactions'));
     await screen.findByText(/Showing what was last known/);
-    const fab = screen.getByRole('button', { name: 'Write a mail' });
+    const fab = screen.getByRole('button', { name: 'Add a payment' });
     expect(fab.getAttribute('aria-disabled')).toBe('true');
     await user.click(fab);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -236,5 +248,15 @@ describe("a toast in an item's dialog", () => {
     expect(toast()?.closest('.toasts')?.previousElementSibling?.classList.contains('mf')).toBe(
       true,
     );
+  });
+});
+
+describe('Mail on a phone', () => {
+  it('has a pencil by its search field, and no button over its rows', async () => {
+    const { user } = await renderReal({}, 390);
+    await user.click(tab('Mail'));
+    expect(document.querySelector('.fab')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Write a mail' }));
+    expect(dialog().querySelector('input, textarea')).not.toBeNull();
   });
 });

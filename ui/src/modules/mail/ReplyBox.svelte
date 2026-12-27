@@ -44,7 +44,7 @@
   let textbox = $state<HTMLTextAreaElement>();
   /** The line for AI, its button and the field are brought above the footer while typing. */
   function reveal() {
-    const scroller = box?.closest('.mbody, [data-scroller]');
+    const scroller = box?.closest('[data-scroller]');
     if (!box || !scroller) return;
     // Too tall to fit: its end matters, where the words go.
     box.scrollIntoView({ block: box.offsetHeight > scroller.clientHeight ? 'end' : 'nearest' });
@@ -52,7 +52,7 @@
   // The room changes after the field has focus: the footer gains a line, the keyboard comes up,
   // the field grows.
   $effect(() => {
-    const scroller = box?.closest('.mbody, [data-scroller]');
+    const scroller = box?.closest('[data-scroller]');
     if (!box || !scroller) return;
     const resized = new ResizeObserver(() => {
       if (document.activeElement === textbox) reveal();
@@ -65,7 +65,7 @@
   // A draft found waiting is where the user goes on writing, at its end.
   onMount(() => {
     const at = document.activeElement;
-    if (!host.arrived || !textbox?.value || !(at === document.body || at?.id === 'modal' || at?.classList.contains('f-panel') || at?.hasAttribute('data-item'))) return;
+    if (!host.arrived || !textbox?.value || !(at === document.body || at?.classList.contains('f-panel') || at?.hasAttribute('data-item'))) return;
     textbox.focus({ preventScroll: true });
     textbox.setSelectionRange(textbox.value.length, textbox.value.length);
   });

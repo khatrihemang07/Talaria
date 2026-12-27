@@ -21,7 +21,7 @@ export type Message = MailConversation['messages'][number];
 export type Tone = MailTone;
 export type Item = MailItem;
 /** What the screen shows: the inbox, `folder:<id>`, `all`, `unread`, `starred`, `sent`, `search`. */
-export type View = { place?: string; q?: string; open?: string };
+export type View = { place?: string; q?: string; open?: string; reply?: boolean };
 
 export type MailData = {
   /** What these were read for. */

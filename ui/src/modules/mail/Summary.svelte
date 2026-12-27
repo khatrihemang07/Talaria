@@ -133,7 +133,7 @@
         {/if}
         <div class="f-sum">
           {#if about.need && !about.big}
-            <span class="f-due {dueTone({ need: about.need }, host.now.date)}"><b>Needs you</b> · {about.need.say}</span>
+            <span class="f-due {dueTone({ need: about.need, place: item?.place }, host.now.date)}"><b>Needs you</b> · {about.need.say}</span>
           {/if}
           {#if about.begins}
             <p class="f-aside">AI is not reading, so there is no summary. The mail begins:</p>

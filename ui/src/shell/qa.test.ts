@@ -1,7 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { dialog, places, renderApp, settle, waitingList } from '../test/render';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import {
+  dialog,
+  mailInDialog,
+  places,
+  renderApp as renderReal,
+  settle,
+  waitingList,
+} from '../test/render';
 import { actionsBelow, chromeScale } from './fit';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 type User = Awaited<ReturnType<typeof renderApp>>['user'];
 const settingsPane = async (user: User, name: string) => {

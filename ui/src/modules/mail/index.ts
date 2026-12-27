@@ -87,7 +87,7 @@ function compose(data: MailData, { drafts }: ItemContext): ItemView {
 }
 
 function thread(data: MailData, id: string, context: ItemContext): ItemView {
-  const { drafts, wantsMain } = context;
+  const { drafts } = context;
   const read = (context.read ?? { state: 'loading' }) as ItemRead<Conversation>;
   const c = read.value;
   const summary = allItems(data).find((i) => i.id === id);
@@ -101,7 +101,6 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
   const unsent = c
     ? !c.messages.some((m) => m.delivery.state === 'sent')
     : !!summary?.unsent && summary.count === 1;
-  const failed = !!c?.messages.some((m) => m.delivery.state === 'failed');
   const inInbox = c?.inInbox;
   const away: Action | null =
     inInbox === undefined || unsent
@@ -116,12 +115,7 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
   const replying = `mail:replying:${id}`;
   const usual = context.setting('tone');
   const show =
-    can &&
-    // Opened from Home to see what did not go, not to write.
-    ((wantsMain && !failed) ||
-      !!c.written ||
-      c.writing.state === 'busy' ||
-      drafts.get(replying) !== undefined);
+    can && (!!c.written || c.writing.state === 'busy' || drafts.get(replying) !== undefined);
   const state = () => replyTo(c!, (key) => drafts.get(key), usual);
   const field = `reply-${id}`;
 
@@ -172,10 +166,6 @@ function thread(data: MailData, id: string, context: ItemContext): ItemView {
       : show && address
         ? `Sends from ${address}.`
         : '',
-    hints: [
-      ...(can ? [show ? '⌘↵ send' : '↵ reply'] : []),
-      ...(away ? [`E ${away.label.toLowerCase()}`] : []),
-    ],
     commands: [
       ...(can ? [{ label: 'Reply', icon: 'reply' as const, action: reply }] : []),
       ...(away ? [{ label: away.label, icon: 'archive' as const, key: 'E', action: away }] : []),
@@ -205,7 +195,7 @@ export const mail = defineModule<MailData>({
   emptyData: NOTHING,
   screen: Screen,
   fills: true,
-  show: (id) => ({ open: id }),
+  show: (id, main) => ({ open: id, reply: main }),
   queried: true,
   settings: MailSettings,
   subpages: { google: SETTING.google, folders: 'Folders', reading: 'Reading mail' },

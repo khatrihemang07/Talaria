@@ -77,6 +77,8 @@
     if (screen.replying !== id || !c) return;
     untrack(() => {
       screen.replying = null;
+      // What did not go is looked at first, not written over.
+      if (c.messages.some((m) => m.delivery.state === 'failed')) return;
       const reply = view?.actions.find((a) => a.label === 'Reply');
       if (reply) void run(reply);
       else void tick().then(() => document.getElementById(`reply-${id}`)?.focus());
@@ -178,7 +180,7 @@
             {#if about.big && item}<Big {screen} {item} needs={!!about.need} />{/if}
             <div class="f-sum">
               {#if about.need && !about.big}
-                <span class="f-due {dueTone({ need: about.need }, host.now.date)}"><b>Needs you</b> · {about.need.say}</span>
+                <span class="f-due {dueTone({ need: about.need, place: item?.place }, host.now.date)}"><b>Needs you</b> · {about.need.say}</span>
               {/if}
               {#if about.begins}
                 <p class="f-aside">AI is not reading, so there is no summary.</p>

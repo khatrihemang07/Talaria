@@ -923,11 +923,11 @@ export class App {
   }
 
   /** An item on its module's own screen. */
-  async showItem(module: string, id: string) {
+  async showItem(module: string, id: string, main = false) {
     const show = this.ui(module)?.show;
     if (!show) return;
     this.closeAll();
-    this.setView(module, show(id), true);
+    this.setView(module, show(id, main), true);
     await this.go(module);
   }
 

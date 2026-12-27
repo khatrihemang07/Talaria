@@ -1,6 +1,18 @@
 import { screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { changes, dialog, renderApp, settle, waitingList } from '../test/render';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import {
+  changes,
+  dialog,
+  mailInDialog,
+  renderApp as renderReal,
+  settle,
+  waitingList,
+} from '../test/render';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 const open = async (user: Awaited<ReturnType<typeof renderApp>>['user'], from: string) => {
   await user.click(

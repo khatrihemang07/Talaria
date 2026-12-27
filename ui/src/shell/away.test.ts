@@ -2,8 +2,20 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
-import { dialog, mailRow, places, renderApp, settle, waitingList } from '../test/render';
+import {
+  dialog,
+  mailInDialog,
+  mailRow,
+  places,
+  renderApp as renderReal,
+  settle,
+  waitingList,
+} from '../test/render';
 import { Toasts } from './toast-store.svelte';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 /** A Mac newer than any release of this interface, so that releasing changes no test. */
 const NEWER = '99.0.0';
@@ -253,7 +265,9 @@ describe('another version on the Mac', () => {
     await settle();
     await go(user, 'Mail');
     expect(screen.getByText('Update Talaria on this phone to use Mail.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Write/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Write a mail' }).hasAttribute('disabled')).toBe(
+      true,
+    );
     await user.click(mailRow(/Ada Vale/));
     const item = await screen.findByRole('region', { name: 'Open mail' });
     expect(within(item).getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(
