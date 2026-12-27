@@ -449,11 +449,96 @@ fn to_enter(s: &str) -> bool {
         let first = rest.split_whitespace().next().unwrap_or_default();
         rest.is_empty()
             || first.chars().any(|c| c.is_ascii_digit())
-            || ["is ", "below", "to ", "you "]
-                .iter()
-                .any(|w| after.trim_start().starts_with(w))
+            || [
+                "below",
+                "you ",
+                "to verify",
+                "to log in",
+                "to login",
+                "to sign",
+                "to continue",
+                "to confirm",
+                "to complete",
+                "to authori",
+                "to authenticate",
+                "to reset",
+                "to access",
+                "to finish",
+            ]
+            .iter()
+            .any(|w| after.trim_start().starts_with(w))
     });
     followed || s.contains("is your")
+}
+
+/// Whether `code is` or `code:` is followed by what could be one: `Quill Code is old` is not.
+fn handed(sentence: &str) -> bool {
+    let lower = sentence.to_ascii_lowercase();
+    ["code is", "code:"].iter().any(|words| {
+        lower.match_indices(words).any(|(at, _)| {
+            let rest = sentence[at + words.len()..].trim_start_matches([' ', ':', '-']);
+            let next = rest.split_whitespace().next().unwrap_or_default();
+            let next = next.trim_end_matches(['.', ',', '!']);
+            next.is_empty()
+                || next.eq_ignore_ascii_case("below")
+                || next.chars().any(|c| c.is_ascii_digit())
+                || next.len() >= 4 && next.chars().all(|c| c.is_ascii_uppercase() || c == '-')
+        })
+    })
+}
+
+/// Words of a discount, beside which a code buys something and proves nothing.
+fn discount(s: &str) -> bool {
+    let s = s.to_lowercase();
+    any(&s, &["off", "save"])
+        || part(
+            &s,
+            &[
+                "coupon",
+                "promo",
+                "discount",
+                "voucher",
+                "offer",
+                "cashback",
+                "checkout",
+                "valid till",
+                "t&c",
+                "use code",
+                "apply code",
+            ],
+        )
+}
+
+/// Words that say a code is to prove who one is. A warning's words say nothing of it.
+fn proof(text: &str) -> bool {
+    sentences(&text.to_lowercase()).any(|s| {
+        !part(s, &WARNING)
+            && part(
+                s,
+                &[
+                    "verify",
+                    "verification",
+                    "log in",
+                    "log-in",
+                    "login",
+                    "sign in",
+                    "sign-in",
+                    "signing in",
+                    "authoris",
+                    "authoriz",
+                    "authenticat",
+                    "otp",
+                    "one-time",
+                    "one time",
+                    "password",
+                    "passcode",
+                    "security code",
+                    "ओटीपी",
+                    "सत्यापन",
+                    "लॉगिन",
+                ],
+            )
+    })
 }
 
 /// Whether a sentence speaks of a code that proves who one is.
@@ -485,11 +570,9 @@ fn speaks(sentence: &str) -> bool {
 }
 
 /// Words that say a code is in this very mail, not only that there are codes.
-const ANNOUNCES: [&str; 23] = [
+const ANNOUNCES: [&str; 21] = [
     "otp is",
     "otp:",
-    "code is",
-    "code:",
     "pin is",
     "pin:",
     "passcode is",
@@ -776,8 +859,14 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
         let s = subject.to_lowercase();
         has(&s, "your") || any(&s, &NAMED) || part(&s, &HINDI)
     };
-    let in_subject =
-        speaks(&subject) && (!candidates(&subject).is_empty() || theirs && !warns(&subject));
+    // The same of a subject, by what it and the lines that speak of a code say.
+    let of_codes = || lines.iter().filter(|l| has(&l.to_lowercase(), "code"));
+    let shops = (discount(&subject) || of_codes().any(|l| discount(l)))
+        && !proof(&subject)
+        && !of_codes().any(|l| proof(l));
+    let in_subject = !shops
+        && speaks(&subject)
+        && (!candidates(&subject).is_empty() || theirs && !warns(&subject));
     // A line that is nothing but a number.
     let alone: Vec<usize> = (0..lines.len())
         .filter(|&i| {
@@ -798,11 +887,20 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
                     window(i).any(|n| alone.contains(&n))
                 } else {
                     part(&s.to_lowercase(), &ANNOUNCES)
+                        || handed(s)
                         || window(i).any(|n| alone.contains(&n) || ends_in_one(&lines[n]))
                 })
     };
+    // A shop's code: a discount is spoken of beside it and nothing says it proves anything.
+    let sells = |i: usize| {
+        let beside = &lines[i.saturating_sub(2)..(i + 3).min(lines.len())];
+        let close = &lines[i.saturating_sub(1)..(i + 2).min(lines.len())];
+        (discount(&subject) || beside.iter().any(|l| discount(l)))
+            && !proof(&subject)
+            && !close.iter().any(|l| proof(l))
+    };
     let lines_that_tell: Vec<usize> = (0..lines.len())
-        .filter(|&i| sentences(&lines[i]).any(|s| tells(i, s)))
+        .filter(|&i| sentences(&lines[i]).any(|s| tells(i, s)) && !sells(i))
         .collect();
     // A number set apart, a little after or before words that could be about it. A year is not.
     let cued: Vec<usize> = alone
@@ -813,11 +911,14 @@ pub(crate) fn look(subject: &str, words: &str) -> Option<Held> {
                 .iter()
                 .any(|d| d.len() == 4 && ("1990".."2040").contains(&d.as_str()));
             !year
+                && !sells(i)
                 && (cues(&subject)
                     || (i.saturating_sub(3)..(i + 2).min(lines.len())).any(|n| cues(&lines[n])))
         })
         .collect();
-    let runs_out = part(&whole, &["expire", "valid"]) && part(&whole, &["minute", " min", "मिनट"]);
+    let runs_out = part(&whole, &["expire", "valid"])
+        && part(&whole, &["minute", " min", "मिनट"])
+        && !alone.iter().all(|&i| sells(i));
     let code = in_subject
         || !lines_that_tell.is_empty()
         || !cued.is_empty()

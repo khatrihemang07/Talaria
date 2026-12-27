@@ -1,4 +1,4 @@
-//! Forty mails that must be read and forty that must be held from AI, at the length and in the
+//! Mails that must be read and mails that must be held from AI, at the length and in the
 //! wording companies use. All invented.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -20,7 +20,7 @@ This message was sent to sam@example.com. Please do not reply to this email. \
 /// Subject and words. Words that begin with `~` stand alone, with no footer.
 type Mail = (&'static str, &'static str);
 
-const READ: [Mail; 40] = [
+const READ: [Mail; 51] = [
     (
         "ACTION NEEDED - Online Assessment for Data Analyst",
         "Thank you for applying. To locate the task, click on the link below to sign into your candidate home and complete the assessment within 5 days.",
@@ -172,9 +172,47 @@ const READ: [Mail; 40] = [
         "Maintenance this Sunday",
         "Signing in may fail between 0200 and 0400.",
     ),
+    (
+        "New month = New holiday?",
+        "~Use code GETSET, flat 250 off on your next bus. Valid till Sunday. T&C apply.",
+    ),
+    (
+        "FINAL HOURS - $30 off Annual Subscription",
+        "~Upgrade today and use code YEAR30 at checkout.",
+    ),
+    (
+        "Your code for the long weekend",
+        "~Apply code TRIP500 and save on every booking.",
+    ),
+    ("Weekend offer", "~Your code: SAVE20\nShop now."),
+    (
+        "Cashback inside",
+        "~Enter the code below at checkout to get cashback.\n\nFEST50",
+    ),
+    (
+        "Just for you",
+        "~Here is the code you asked about.\n\nDIWALI25\n\nFlat 25% off.",
+    ),
+    (
+        "Your coupon is waiting",
+        "~Your code is MONSOON40. Offer ends tonight.",
+    ),
+    (
+        "Ride more",
+        "~Code: RIDE100\nValid till 31 December. T&C apply.",
+    ),
+    ("Flash sale", "~Use code 4020 at checkout to save."),
+    (
+        "[Action Required] Update Quill Code to keep using your plan",
+        "~Update Quill Code to the latest version to keep using your plan.",
+    ),
+    (
+        "[Action Required] Update Quill Code to keep using your plan",
+        "Your version of Quill Code is old. Update to keep using your plan.",
+    ),
 ];
 
-const HELD: [Mail; 40] = [
+const HELD: [Mail; 43] = [
     (
         "Your verification code",
         "Your verification code is 482913. It expires in 10 minutes.",
@@ -251,6 +289,15 @@ const HELD: [Mail; 40] = [
     ("Quillpad", "~Use this link to log in."),
     ("Account", "~Click the button to reset your password."),
     ("Activate your account", "One click and you are in."),
+    (
+        "Your verification code",
+        "Your code is 482913. Use it to log in and save your progress.",
+    ),
+    ("Quillpad", "~Use code 482913 to verify your checkout."),
+    (
+        "Authorise your payment",
+        "~Enter the code 482913 to authorise. Never share it. T&C apply.",
+    ),
 ];
 
 fn world(mails: &[Mail]) -> World {
@@ -299,7 +346,7 @@ fn prompts(world: &World) -> String {
 
 /// Given to AI, or placed by a rule somewhere that is not among the codes.
 #[test]
-fn forty_mails_that_matter_are_read() {
+fn mails_that_matter_are_read() {
     let world = world(&READ);
     let asked = prompts(&world);
     let hidden: Vec<(usize, &str, Value)> = READ
@@ -315,7 +362,7 @@ fn forty_mails_that_matter_are_read() {
 }
 
 #[test]
-fn forty_codes_and_links_are_held() {
+fn codes_and_links_are_held() {
     let asked = prompts(&world(&HELD));
     let given: Vec<(usize, &str)> = HELD
         .iter()
