@@ -108,4 +108,10 @@ describe('the style sheets on a phone', () => {
       /\[data-touched\] :is\(\.tr, \.mrow\):has\(\.jmain:focus-visible\)/,
     );
   });
+
+  it('keep every sheet between the buttons at a phone’s side', () => {
+    expect(apply).toMatch(
+      /\.dialog\.modal\.wide \{\s*width: min\([^;]*var\(--safe-left\) - var\(--safe-right\)/,
+    );
+  });
 });

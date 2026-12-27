@@ -182,15 +182,23 @@ section.given {
   min-height: 150px;
 }
 
-/* Far wider than the phone, so the page's words can be read; scrolls both ways. */
+/* The sheet stands at its full height, so nothing moves around the picture as it is zoomed. */
+body.is-phone .modal:has(> .zoom) {
+  height: calc(100dvh - var(--safe-top) - 36px);
+}
 body.is-phone .mbody.zoom {
+  display: flex;
   overflow: auto;
   touch-action: pan-x pan-y;
 }
+/* Fitted to the width to begin with, in the middle; `margin: auto` still scrolls to every edge. */
 .zoom img {
   display: block;
-  width: max(100%, 900px);
+  flex: none;
+  margin: auto;
+  width: 100%;
   max-width: none;
+  height: max-content;
 }
 
 /* settings */
@@ -1016,7 +1024,7 @@ body.is-phone .nowbar {
   box-shadow: 0 -1px 0 var(--line);
 }
 body:not(.is-phone) .dialog.modal.wide {
-  width: min(980px, calc(100vw - 32px));
+  width: min(980px, calc(100vw - var(--safe-left) - var(--safe-right) - 32px));
 }
 body.is-phone .modal.appdialog {
   width: 100%;
@@ -1727,10 +1735,13 @@ body.is-phone .days {
   display: flex;
   overflow-x: auto;
   scrollbar-width: none;
+  scroll-snap-type: x mandatory;
   gap: 2px;
 }
 body.is-phone .dcell {
-  flex: 1 0 auto;
+  /* A whole number across once they scroll; see strip.ts. */
+  flex: 1 0 var(--cell, auto);
+  scroll-snap-align: start;
   flex-direction: column;
   padding: 2px 3px;
   line-height: 1.3;
@@ -1780,6 +1791,33 @@ body.is-phone .livesteps {
   flex: 1 1 0;
   min-height: 4em;
   max-height: none;
+}
+
+/*
+ * Very large words: the running job's time and Stop go under its name, the tabs and the group
+ * switch take a second line, and words break only between words.
+ */
+body.is-phone .nowbar,
+body.is-phone .nowopen,
+body.is-phone .groupby,
+body.is-phone .groupby .seg,
+body.is-phone .ptabs {
+  flex-wrap: wrap;
+}
+body.is-phone .nowopen {
+  flex: 1 1 14em;
+}
+body.is-phone .nowopen .txt {
+  flex: 1 1 9em;
+}
+body.is-phone .nowopen .txt > span {
+  overflow-wrap: break-word;
+}
+body.is-phone .nowbar > .btn {
+  margin-left: auto;
+}
+body.is-phone .groupby .seg {
+  max-width: 100%;
 }
 
 /* Large text: a card says all of its line. */
