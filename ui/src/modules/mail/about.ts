@@ -52,7 +52,9 @@ export function aboutOf(id: string, item: Item | undefined, c: Conversation | nu
     offerIgnore: record?.offerIgnore ?? null,
     ignored: record?.ignored ?? false,
     withheld:
-      item?.place === 'accounts/codes' || record?.place === 'accounts/codes'
+      // One the user moved there may have been read before.
+      (item?.place === 'accounts/codes' || record?.place === 'accounts/codes') &&
+      record?.how !== 'user'
         ? 'Not sent to AI: it holds a code.'
         : record?.keptFromAi
           ? // A summary is AI's: it read this mail before the sender was kept from it.
