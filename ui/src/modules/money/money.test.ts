@@ -1,7 +1,7 @@
 /** Transactions as the user sees it and presses it, against the fake engine. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle, waitingList } from '../../test/render';
 import { aboutRupees, rupees } from './format';
@@ -783,5 +783,169 @@ describe('the keyboard after a button goes', () => {
     await app.user.type(box, 'zzz');
     await app.user.click(await screen.findByRole('button', { name: 'Show everything' }));
     await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+});
+
+const android = { platform: 'android' as const };
+const rowsList = () => region('Transactions');
+async function phoneList(width = 390, options: FakeOptions = {}) {
+  const app = await open({ device: android, ...options }, width);
+  await place(app, 'Transactions');
+  await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+  return app;
+}
+const back = async () => {
+  window.talaria?.handleBack();
+  await new Promise((r) => setTimeout(r, 0));
+};
+const first = (name: RegExp) => within(rowsList()).getAllByRole('button', { name })[0]!;
+
+describe('a note saved after its sheet has gone', () => {
+  it('still reaches Transactions, with no complaint', async () => {
+    const app = await phoneList();
+    await app.user.click(first(/^Maple Residency/));
+    const note = await within(dialog('Maple Residency')).findByRole('textbox', { name: 'Note' });
+    await app.user.type(note, 'Paid early');
+    await back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await fireEvent.blur(note);
+    await waitFor(() => expect(acts(app, 'note')).toMatchObject([{ text: 'Paid early' }]));
+    expect(screen.queryByText(/no module/)).toBeNull();
+  });
+});
+
+describe('a phone on its side', () => {
+  it('has no boxes until Select, whatever its width', async () => {
+    const app = await phoneList(844);
+    expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    await app.user.click(first(/^Maple Residency/));
+    // Without layout here there is room beside the list, so it shows there.
+    await waitFor(() => expect(text(region('Selected payment'))).toContain('Maple Residency'));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('leaves selecting once a category is given', async () => {
+    const app = await phoneList(844);
+    await app.user.click(within(rowsList()).getByRole('button', { name: 'Select' }));
+    await app.user.click(first(/^Maple Residency/));
+    await app.user.click(
+      within(screen.getByRole('toolbar')).getByRole('button', { name: 'Category' }),
+    );
+    await app.user.click(within(dialog(/^Category for/)).getByRole('button', { name: 'Other' }));
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0);
+  });
+});
+
+describe('Back', () => {
+  it('returns to Overview from a category pressed there, after leaving selecting', async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+    await app.user.click(within(rowsList()).getByRole('button', { name: 'Select' }));
+    await back();
+    await waitFor(() => expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0));
+    await back();
+    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+  });
+
+  it('goes Home once the user has chosen a place themselves', async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await place(app, 'Every month');
+    await back();
+    await waitFor(() =>
+      expect(screen.queryByRole('radiogroup', { name: 'Transactions' })).toBeNull(),
+    );
+  });
+
+  it('returns to a payee from a payment opened inside it', async () => {
+    const app = await open({ device: android }, 390);
+    await place(app, 'Every month');
+    await app.user.click(await screen.findByRole('button', { name: /^Northway Loan/ }));
+    const payee = () => dialog('Northway Loan');
+    await waitFor(() =>
+      expect(within(payee()).getByRole('region', { name: 'Payments' })).toBeTruthy(),
+    );
+    await app.user.click(
+      within(within(payee()).getByRole('region', { name: 'Payments' })).getAllByRole('button')[0]!,
+    );
+    await waitFor(() =>
+      expect(within(dialog('Northway Loan')).getByRole('textbox', { name: 'Note' })).toBeTruthy(),
+    );
+    await back();
+    await waitFor(() =>
+      expect(within(payee()).getByRole('region', { name: 'Payments' })).toBeTruthy(),
+    );
+    await back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(region('What repeats')).toBeTruthy();
+  });
+});
+
+describe('on a phone', () => {
+  it('asks the keyboard for Go on the password', async () => {
+    const app = await open({ device: android, money: { stops: ['password'] } }, 390);
+    await app.user.click(screen.getByRole('button', { name: /^Enter password/ }));
+    const box = await within(dialog('A statement needs a password')).findByLabelText(
+      'Statement password',
+    );
+    expect(box.getAttribute('enterkeyhint')).toBe('go');
+    expect(box.closest('form')!.querySelector('[type="submit"]')).toBeTruthy();
+  });
+
+  it('chooses a kind from a sheet, not the system’s list', async () => {
+    const app = await open({ device: android, money: { stops: ['account'] } }, 390);
+    await app.user.click(screen.getByRole('button', { name: /^Look/ }));
+    const item = () => dialog('A statement is about a new account');
+    await app.user.click(await within(item()).findByRole('button', { name: 'Kind: Card' }));
+    expect(within(item()).queryByRole('combobox')).toBeNull();
+    await app.user.click(within(dialog('Kind')).getByRole('button', { name: 'Loan' }));
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: 'Kind: Loan' })).toBeTruthy(),
+    );
+  });
+
+  it('shows a category’s list from the top', async () => {
+    const app = await open({ device: android }, 390);
+    const page = document.getElementById('scroll')!;
+    page.scrollTop = 600;
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+    expect(page.scrollTop).toBe(0);
+  });
+
+  it('reads the next page as the end comes near', async () => {
+    const seen: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(run: (typeof seen)[number]) {
+          seen.push(run);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    await phoneList(390, { money: { page: 10 } });
+    const count = () => rowsList().querySelectorAll('[data-key]').length;
+    const before = count();
+    seen.at(-1)!([{ isIntersecting: true }]);
+    await waitFor(() => expect(count()).toBeGreaterThan(before));
+    vi.unstubAllGlobals();
+  });
+
+  it('shows on Home what was spent against usual, with a bar of its categories', async () => {
+    await renderApp({ modules: ['money'], money: {}, device: android }, 390);
+    const card = screen.getByRole('button', { name: /^Transactions:/ });
+    expect(card.querySelectorAll('.minibar i').length).toBeGreaterThan(1);
+    expect(card.textContent).toMatch(/usual/);
   });
 });

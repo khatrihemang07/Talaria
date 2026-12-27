@@ -16,6 +16,7 @@
     current = null,
     ids = [],
     payee = null,
+    after = undefined,
     host,
   }: {
     title: string;
@@ -23,6 +24,8 @@
     /** The payments. Empty with a payee, for everything paid to them. */
     ids?: string[];
     payee?: { id: string; name: string; payments: number } | null;
+    /** Run once the payments are moved. */
+    after?: () => void;
     host: PanelHost;
   } = $props();
 
@@ -69,6 +72,7 @@
 
   function move(category: string, all: boolean) {
     host.close();
+    after?.();
     void host.act('categorise', { ids, category, payee: all });
   }
 </script>

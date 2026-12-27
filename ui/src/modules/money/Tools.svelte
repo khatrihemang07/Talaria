@@ -20,7 +20,7 @@
 </script>
 
 <div class="tx-tools">
-  <Segmented label="Transactions" extra="tx-places" options={PLACES} value={view.place} onchange={(place) => host.setView({ place: place as Place })} />
+  <Segmented label="Transactions" extra="tx-places" options={PLACES} value={view.place} onchange={(place) => host.setView({ place: place as Place, from: undefined })} />
   <button type="button" class="ibtn gear" aria-label="Accounts, statements and categories" title="Accounts, statements and categories" onclick={() => host.openSettings()}>
     <Icon name="gear" />
   </button>

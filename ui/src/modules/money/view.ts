@@ -24,6 +24,8 @@ export type View = {
   /** What the filter's chip says. */
   payeeName?: string;
   search?: string;
+  /** The place a press led from, where Back returns. None once the user picks a place. */
+  from?: Place;
 };
 
 export const viewOf = (state: unknown): View => ({ place: 'overview', ...(state as object) });

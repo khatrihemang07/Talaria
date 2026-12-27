@@ -14,7 +14,7 @@
     if (app.screen !== 'money') void app.go('money');
     run();
   }
-  const go = (row: MoneyRow) => host.run({ label: '', open: { module: 'money', id: row.id } });
+  const go = (row: MoneyRow) => host.run({ label: '', open: { module: 'money', id: row.id }, within: true });
 </script>
 
 {#if read.value}

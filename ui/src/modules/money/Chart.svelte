@@ -3,6 +3,7 @@
   shown. Pressing a column opens its month.
 -->
 <script lang="ts">
+  import { chartPlace } from './chart-place';
   import { aboutRupees, monthFull, plural, rupees, shortMonth } from './format';
   import { lookOf } from './looks';
   import { tip, type Tip } from './tip';
@@ -54,12 +55,16 @@
   const fit = $derived(room ? Math.max(1, Math.floor(room / (phone ? 48 : 28))) : 12);
   const slides = $derived(fit < 12);
   const wide = $derived(room ? room / Math.min(fit, 12) : 56);
-  // It opens on whole columns, with the month shown second from the right where there is one after.
+  /** What the chart was last placed for: another year, or other room. */
+  let placed = '';
   $effect(() => {
     if (!scroller || !slides) return;
     const at = columns.findIndex((c) => c.month === selected);
-    const first = Math.max(0, Math.min(12 - fit, (at < 0 ? 11 : at) + 2 - fit));
-    scroller.scrollLeft = first * wide;
+    const of = `${columns[0]?.month} ${fit}`;
+    const fresh = of !== placed;
+    placed = of;
+    const month = at < 0 ? 11 : at;
+    scroller.scrollLeft = chartPlace({ fit, wide, scrolled: scroller.scrollLeft, month, fresh });
   });
   const current = $derived(
     columns.find((c) => c.month === selected)?.month ?? [...columns].reverse().find((c) => c.state !== 'none')?.month,
