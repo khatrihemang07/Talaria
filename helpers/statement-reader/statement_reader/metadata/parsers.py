@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from ..normalize.amounts import balance_paise
+from ..normalize.amounts import balance_paise, parse_money
 from ..normalize.dates import detect_format, parse_date
 from ..vocabulary import Vocabulary
 
@@ -21,6 +21,14 @@ def _looks_like_money(text: str, vocab: Vocabulary) -> bool:
 
 def money_value(text: str, vocab: Vocabulary) -> int | None:
     return balance_paise(text, vocab) if _looks_like_money(text, vocab) else None
+
+
+def owed_value(text: str, vocab: Vocabulary) -> int | None:
+    """A card's balance is what is owed, so a DR beside it is no minus sign: a CR is."""
+    money = parse_money(text, vocab) if _looks_like_money(text, vocab) else None
+    if money is None:
+        return None
+    return -money.paise if money.negative or money.direction == "credit" else money.paise
 
 
 def total_value(text: str, vocab: Vocabulary) -> int | None:
@@ -60,12 +68,28 @@ def period_value(text: str, vocab: Vocabulary) -> tuple[date | None, date | None
         if separator in lowered:
             index = lowered.index(separator)
             left, right = text[:index], text[index + len(separator):]
-            left, right = left.strip(" :"), right.strip(" :.")
+            left, right = left.strip(" :("), right.strip(" :.)")
             fmt = detect_format([left, right], vocab)  # one format for both ends
             start = parse_date(left, fmt, vocab) if fmt else None
             end = parse_date(right, fmt, vocab) if fmt else None
             if start and end:
                 return start, end
+            if (found := _one_year(left, right, vocab)) is not None:
+                return found
+    return None
+
+
+def _one_year(left: str, right: str, vocab: Vocabulary) -> tuple[date, date] | None:
+    """"23 Sep" and "22 Oct 2026": the year is printed once, at the end."""
+    year = right.split()[-1] if right.split() else ""
+    if not (len(year) == 4 and year.isdigit()):
+        return None
+    for start_year in (int(year), int(year) - 1):
+        ends = [f"{left} {start_year}", right]
+        fmt = detect_format(ends, vocab)
+        start, end = (parse_date(text, fmt, vocab) for text in ends) if fmt else (None, None)
+        if start and end and start <= end:
+            return start, end
     return None
 
 
@@ -75,4 +99,5 @@ def first_mask(text: str, vocab: Vocabulary) -> str | None:
         match = pattern.search(text)
         if match:
             return match.group(0)
-    return None
+    ending = vocab.card_ending.search(text)
+    return f"XXXX{ending.group(1)}" if ending else None

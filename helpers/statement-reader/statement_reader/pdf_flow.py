@@ -5,12 +5,13 @@ from __future__ import annotations
 from .contract import Diagnostics, Result, Statement
 from .locate.headerless import infer_layouts
 from .locate.regions import Region, headerless_regions, locate_regions
+from .locate.stacked import stacked_rows
 from .log import stage
 from .metadata.surface import Surface, pdf_surface
 from .normalize.rows import NormaliseError
 from .read.lines import Line, group_lines
 from .read.pdf_words import Page, PageReader
-from .statements import group_regions, make_statements, segment_group, statement_facts
+from .statements import empty_statement, group_regions, make_statements, segment_group, statement_facts
 from .vocabulary import Vocabulary, load_vocabulary
 
 
@@ -54,6 +55,18 @@ def _headerless(pages: list[Page], page_lines, vocab: Vocabulary) -> list[Statem
     return []
 
 
+def _stacked(page_lines: list[list[Line]], vocab: Vocabulary) -> list[Statement]:
+    """Entries printed as cards: taken only where they agree with the printed totals, since no header
+    says that they are Transactions."""
+    rows = stacked_rows(page_lines, vocab)
+    if not rows:
+        return []
+    surface = pdf_surface([line for lines in page_lines for line in lines])
+    statements = make_statements(rows, statement_facts(surface, None, vocab), surface, vocab)
+    totals = [c.outcome for s in statements for c in s.checks if c.name == "summary_totals"]
+    return statements if totals and all(outcome == "passed" for outcome in totals) else []
+
+
 def read_pdf(reader: PageReader) -> Result:
     vocab = load_vocabulary()
     pages = _pages(reader)
@@ -64,11 +77,14 @@ def read_pdf(reader: PageReader) -> Result:
             regions = locate_regions(pages, vocab)
             statements = _statements(regions, page_lines, vocab) if regions else []
             if not any(s.transactions for s in statements):
-                statements = _headerless(pages, page_lines, vocab)
+                statements = _headerless(pages, page_lines, vocab) or _stacked(page_lines, vocab)
             counts.update(regions=len(regions), statements=len(statements))
     except NormaliseError as error:
         return Result(outcome="no_table", diagnostics=Diagnostics("normalize", error.code, len(pages)))
     statements = [s for s in statements if s.transactions]
+    if not statements:
+        empty = empty_statement(pdf_surface([line for lines in page_lines for line in lines]), vocab)
+        statements = [empty] if empty else []
     if not statements:
         failure = Diagnostics("locate", "no_header_or_columns", len(pages))
         return Result(outcome="no_table", diagnostics=failure)

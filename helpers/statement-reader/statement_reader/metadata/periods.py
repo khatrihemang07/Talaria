@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from ..normalize.dates import date_prefix_words, parse_any
 from ..vocabulary import Vocabulary
 from .parsers import period_value
 from .surface import Surface
+
+IN_BRACKETS = re.compile(r"\(([^()]+)\)")
 
 
 def date_after(surface: Surface, phrases: tuple[str, ...], vocab: Vocabulary) -> date | None:
@@ -27,10 +30,12 @@ def date_after(surface: Surface, phrases: tuple[str, ...], vocab: Vocabulary) ->
 
 
 def unlabelled_period(surface: Surface, vocab: Vocabulary) -> tuple[date | None, date | None] | None:
-    """A cell that is nothing but a date range ("19 May, 2026 - 18 Jun, 2026"), with no label."""
+    """A cell that is nothing but a date range ("19 May, 2026 - 18 Jun, 2026"), with no label, or a
+    range in brackets inside one ("your card ending with 1234 (23 Sep - 22 Oct 2026)")."""
     for cell in surface.cells:
-        if (found := period_value(cell.text.strip(), vocab)) is not None:
-            return found
+        for text in (cell.text.strip(), *IN_BRACKETS.findall(cell.text)):
+            if (found := period_value(text, vocab)) is not None:
+                return found
     return None
 
 

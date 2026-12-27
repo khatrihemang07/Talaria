@@ -2,7 +2,14 @@ from datetime import date
 
 import pytest
 
-from statement_reader.metadata.parsers import count_value, mask_value, money_value, period_value, total_value
+from statement_reader.metadata.parsers import (
+    count_value,
+    mask_value,
+    money_value,
+    owed_value,
+    period_value,
+    total_value,
+)
 from statement_reader.vocabulary import load_vocabulary
 
 V = load_vocabulary()
@@ -53,3 +60,16 @@ def test_the_first_masked_number_anywhere_is_found():
 
 def test_text_that_is_not_a_period_gives_none():
     assert period_value("for the period", V) is None and period_value("a to b", V) is None
+
+
+def test_a_cards_balance_is_what_is_owed():
+    assert owed_value("1,696.06 DR", V) == 169606
+    assert owed_value("1,696.06", V) == 169606
+    assert owed_value("20.00 CR", V) == -2000
+    assert owed_value("-20.00", V) == -2000
+    assert owed_value("12", V) is None
+
+
+def test_a_period_may_print_its_year_once():
+    assert period_value("23 Sep - 22 Oct 2026", V) == (date(2026, 9, 23), date(2026, 10, 22))
+    assert period_value("23 Dec - 22 Jan 2026", V) == (date(2025, 12, 23), date(2026, 1, 22))

@@ -62,8 +62,10 @@ conversion_patterns = ['(?i)^transfer to\b.*\bemi\b']
 plan_interest_startswith = ["interest on emi"]
 
 [charges]
-# Rows that are taxes printed on a line of their own (lower case, matched at the start of the text).
-startswith = ["igst", "cgst", "sgst"]
+# Rows that are taxes or fees printed on a line of their own, which the bank counts with its charges
+# and not with purchases (lower case, matched at the start of the text).
+startswith = ["igst", "cgst", "sgst", "merchant emi proc fee", "memi-int debit",
+  "forgn curr markup"]
 
 [amounts]
 # Text stripped before parsing an amount. Lakh grouping needs no handling: commas are dropped.
@@ -97,6 +99,8 @@ masked_number = '(?<![\dXx*])\d{4}[Xx*]{4,}\d{2,4}(?![\dXx*])'
 # One printed account or card number, possibly in groups ("xxxx xxxx xxxx 9876"): a run of these tokens.
 mask_token = '(?i)^(?:[x*•]+\d*|\d{2,4}[x*•]+\d*|\d{2,4})$'
 masked_account = '(?i)\b[xX*]{3,}\d{3,4}\b'
+# A card named by its last digits in a sentence, used where no masked number is printed.
+card_ending = '(?i)\bcard ending (?:with|in)\s+(\d{4})\b'
 # "TRANSACTIONS FOR <NAME>" style dividers: a cardholder section, not a description line.
 cardholder_divider = '(?i)^transactions for\b'
 account_label_kinds = [
@@ -123,9 +127,9 @@ opening = ["previous balance", "opening balance", "your opening balance", "broug
 closing = ["total amount due", "total outstanding", "billed amount", "your closing balance",
   "closing balance"]
 total_debit = ["purchases / charges", "purchases & other debits", "purchases / debits", "purchases",
-  "total debits"]
+  "total debits", "total spends"]
 total_credit = ["payments / credits", "payment / credits", "payments, reversals & other credits",
-  "payments", "total credits"]
+  "payments", "total credits", "payments & refunds"]
 debit_count = ["dr count"]
 credit_count = ["cr count"]
 charges = ["fee, taxes & interest charges", "finance charges"]
@@ -176,6 +180,13 @@ names = ["bobcard", "uni cards"]
 ifsc_prefix = []
 gstin_pan = []
 kind = "credit_card"
+
+[[issuers]]
+name = "AU Small Finance Bank"
+names = ["au small finance bank", "au credit card"]
+ifsc_prefix = ["AUBL"]
+gstin_pan = []
+kind = "savings"
 
 # Used by the synthetic test fixtures only (tests/synthetic).
 [[issuers]]
