@@ -258,7 +258,7 @@
         {/if}
       </section>
     {/each}
-    {#if adding}
+    {#if adding && folders}
       <FolderAdd {host} done={(made) => { adding = false; if (made) void read(); void refocus('add'); }} />
     {:else if folders?.length}
       <button type="button" class="btn primary mf-start" data-f="add" disabled={host.off} onclick={() => (adding = true)}><Icon name="plus" />Add folder</button>
