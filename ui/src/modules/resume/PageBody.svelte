@@ -141,7 +141,10 @@
             <p class="sub" role="status"><span class="spin" aria-hidden="true"></span> Writing the change</p>
           {:else if change.failed}
             <p class="err" role="alert">{change.failed}</p>
-            <div class="actions"><button type="button" class="btn" disabled={changing.off} onclick={() => decide(acts.changeDrop(page.id))}>Drop it</button></div>
+            <div class="actions">
+              <button type="button" class="btn primary" disabled={changing.off} onclick={() => changing.run(acts.changeSay(page.id, change.asked), onward)}>Try again</button>
+              <button type="button" class="btn" disabled={changing.off} onclick={() => decide(acts.changeDrop(page.id))}>Drop it</button>
+            </div>
           {:else}
             {#if change.note}<p class="sub" role="status">{change.note}</p>{/if}
             {#each change.lines as line, i (i)}

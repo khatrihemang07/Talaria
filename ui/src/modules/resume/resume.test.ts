@@ -1179,3 +1179,93 @@ describe('what else the retest found', () => {
     );
   });
 });
+
+/* ---------- the phone's retest ---------- */
+
+describe('with a phone’s keyboard', () => {
+  const onPhone = (options: FakeOptions = {}) => inResume({ device: PHONE, ...options }, 390);
+  const resize = () => window.dispatchEvent(new Event('resize'));
+
+  it('brings the newest telling back into view as the screen shrinks, unless moved', async () => {
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const app = await onPhone();
+    await openTelling(app);
+    const turns = () => spy.mock.contexts.filter((e) => (e as Element).matches('.r-turn')).length;
+    await waitFor(() => expect(turns()).toBeGreaterThan(0));
+    const before = turns();
+    resize();
+    await waitFor(() => expect(turns()).toBeGreaterThan(before));
+    fireEvent.touchMove(dialog().querySelector('.mbody')!, { touches: [{ clientY: 1 }] });
+    const after = turns();
+    resize();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(turns()).toBe(after);
+    spy.mockRestore();
+  });
+
+  it('hides the footer only while the keyboard is up', () => {
+    const css = readFileSync('src/lib/design/resume.css', 'utf8');
+    expect(css).toMatch(
+      /:root\[data-keyboard\] body\.is-phone \.modal:has\(\.r-inline:focus-within\) \.mf/,
+    );
+    expect(css).not.toMatch(/(^|\n)body\.is-phone \.modal:has\(\.r-inline:focus-within\) \.mf/);
+  });
+
+  it('closes the enlarged page on Back before the sheet, and has a Close', async () => {
+    const app = await onPhone();
+    await openPage(app);
+    await app.user.click(button('Show the page larger'));
+    back();
+    await waitFor(() => expect(button('Show the page larger')).toBeTruthy());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await app.user.click(button('Show the page larger'));
+    await app.user.click(button('Close the large page'));
+    expect(button('Show the page larger')).toBeTruthy();
+  });
+
+  it('shows what is bold above the field, so the buttons do not move under the keyboard', async () => {
+    const app = await onPhone();
+    await openPage(app);
+    await app.user.click(
+      within(pane().getByRole('list', { name: 'Lines on the page' })).getByRole('button', {
+        name: /invoice importer/,
+      }),
+    );
+    const preview = dialog().querySelector('.r-preview')!;
+    const box = dialog().querySelector('.r-editor textarea')!;
+    expect(preview.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('a change that failed', () => {
+  it('can be asked for again in the same words', async () => {
+    const app = await inResume({
+      resume: {
+        general: {
+          change: {
+            asked: 'Shorter summary',
+            working: false,
+            failed: 'The AI did not answer.',
+            note: null,
+            lines: [],
+          },
+        },
+      },
+    });
+    await openPage(app);
+    await app.user.click(button('Try again'));
+    await waitFor(() =>
+      expect(named(app, 'change_say')).toEqual([{ id: 'p1', text: 'Shorter summary' }]),
+    );
+  });
+});
+
+describe('said once', () => {
+  it('names a tailored resume with no job only in its heading', async () => {
+    const app = await inResume({
+      resume: { tailored: [page({ id: 'p7', name: '', posting: 'Someone who writes Go.' })] },
+    });
+    await open(app, /^Tailored resume/);
+    expect(dialog().textContent?.match(/Tailored resume/g)).toHaveLength(1);
+  });
+});

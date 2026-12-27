@@ -78,8 +78,8 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form class="r-editor r-inline" {@attach inSight} aria-label="Edit line" bind:this={root} onsubmit={save} onkeydown={keys}>
-  <textarea class="field" rows="2" aria-label="Line under {line.under}" bind:this={box} value={shown.text} use:grow={shown.text} onbeforeinput={typing} oninput={(e) => typed(e.currentTarget.value)}></textarea>
   {#if shown.bold.length}<p class="sub r-preview"><Rich {text} /></p>{/if}
+  <textarea class="field" rows="2" aria-label="Line under {line.under}" bind:this={box} value={shown.text} use:grow={shown.text} onbeforeinput={typing} oninput={(e) => typed(e.currentTarget.value)}></textarea>
   {#if change.refused}<p class="err" role="alert">{change.refused}</p>{/if}
   <div class="actions">
     <button type="submit" class="btn primary" disabled={change.off || !text.trim()}>Save</button>
