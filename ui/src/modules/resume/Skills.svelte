@@ -26,7 +26,7 @@
 </script>
 
 <div class="group" data-set={SETTING.resumeSkills}>
-  <h3>Your skills</h3>
+  <h3 class="sr">Skills</h3>
   {#if skills.skills.length > MANY}
     <input class="field" type="search" autocomplete="off" placeholder="Filter skills" aria-label="Filter skills" bind:value={filter} />
   {/if}

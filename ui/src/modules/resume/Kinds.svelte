@@ -49,7 +49,7 @@
 {/snippet}
 
 <div class="group" data-set={SETTING.resumeKinds} bind:this={root}>
-  <h3>Kinds of role</h3>
+  <h3 class="sr">Kinds of role</h3>
   <p class="sub">Each has a general resume of its own.</p>
   {#each kinds as kind (kind.id)}
     {#if editing?.id === kind.id}

@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { BodyHost } from '../../lib/modules/types';
+  import { modulePane } from '../../shell/settings-index';
   import { messageOf, useApp } from '../../shell/store.svelte';
   import { acts, type PageRead, pageId, type ResumeData, readPage } from './adapter';
   import { changer } from './change.svelte';
@@ -44,7 +45,7 @@
   <div class="r-none">
     <b>No kind of role yet</b>
     <p class="sub">A general resume is made for a kind of job you look for, such as Software Engineer.</p>
-    <button type="button" class="btn" onclick={() => app.openSettings('module:resume')}>Add a kind of role</button>
+    <button type="button" class="btn" onclick={() => app.openSettings(modulePane('resume', 'kinds'))}>Add a kind of role</button>
   </div>
 {:else if !kind.page}
   <div class="r-none">

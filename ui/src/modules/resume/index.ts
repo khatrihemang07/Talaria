@@ -366,7 +366,16 @@ export const resume = defineModule<ResumeData>({
     );
   },
   settings: ResumeSettings,
-  settingsRows: [SETTING.resumeAbout, SETTING.resumeKinds, SETTING.resumeSkills],
+  subpages: {
+    about: SETTING.resumeAbout,
+    kinds: SETTING.resumeKinds,
+    skills: SETTING.resumeSkills,
+  },
+  settingsRows: [
+    { name: SETTING.resumeAbout, subpage: 'about' },
+    { name: SETTING.resumeKinds, subpage: 'kinds' },
+    { name: SETTING.resumeSkills, subpage: 'skills' },
+  ],
   list,
   item(data, id, context) {
     if (isTell(id)) return telling(data, id, context);

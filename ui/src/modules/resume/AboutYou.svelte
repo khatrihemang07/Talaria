@@ -44,7 +44,7 @@
 </script>
 
 <div class="group" data-set={SETTING.resumeAbout}>
-  <h3>About you</h3>
+  <h3 class="sr">About you</h3>
   <form class="r-form" aria-label="About you" onsubmit={save}>
     <div class="r-pair">
       {#each FIELDS as [key, label, type, complete] (key)}

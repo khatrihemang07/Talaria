@@ -499,12 +499,25 @@ describe('settings', () => {
     fireEvent.keyDown(window, { key: ',', metaKey: true });
     await screen.findByRole('dialog', { name: 'Settings' });
     await app.user.click(within(dialog()).getByRole('button', { name: /^Resume/ }));
-    await within(dialog()).findByRole('heading', { name: 'About you' });
+    await within(dialog()).findByRole('button', { name: /^About you/ });
   }
+  const to = async (app: App, name: RegExp) => {
+    await app.user.click(button(name));
+    await within(dialog()).findByRole('heading', { level: 2, name });
+  };
+
+  it('has a row for each part, saying what is in it', async () => {
+    const app = await inResume();
+    await inSettings(app);
+    expect(button('About you, Sam Carter, Software Engineer')).toBeTruthy();
+    expect(button('Kinds of role, Software Engineer, Data Engineer')).toBeTruthy();
+    expect(button('Skills, 3 skills, 1 close skill')).toBeTruthy();
+  });
 
   it('saves who the user is', async () => {
     const app = await inResume();
     await inSettings(app);
+    await to(app, /^About you/);
     const place = field('Place');
     await app.user.clear(place);
     await app.user.type(place, 'Mumbai');
@@ -517,12 +530,15 @@ describe('settings', () => {
   it('adds a kind of role and a skill, and turns a close skill off', async () => {
     const app = await inResume();
     await inSettings(app);
+    await to(app, /^Kinds of role/);
     await app.user.click(button('Add a kind of role'));
     await app.user.type(field('Kind of role'), 'Data Scientist');
     await app.user.keyboard('{Enter}');
     await waitFor(() =>
       expect(named(app, 'kind_save')).toEqual([{ id: null, name: 'Data Scientist', about: '' }]),
     );
+    await app.user.click(button('Back to Resume'));
+    await to(app, /^Skills/);
     await app.user.type(field('A skill of yours'), 'Go{Enter}');
     await waitFor(() => expect(named(app, 'skill_save')).toEqual([{ name: 'Go' }]));
     await app.user.click(pane().getByRole('switch', { name: 'List Java' }));
