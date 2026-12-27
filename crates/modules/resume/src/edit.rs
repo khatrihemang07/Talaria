@@ -252,7 +252,7 @@ fn keep(
 }
 
 /// How much of a line names it in a message.
-const NAMED: usize = 40;
+const NAMED: usize = 30;
 
 /// What is said of a changed page. A line that was on it, was not taken out and is not on it now
 /// has been pushed off for room, and is named.
@@ -273,11 +273,10 @@ fn saved(was: &Content, now: &Content) -> String {
         .collect();
     match gone.as_slice() {
         [] => "Saved.".into(),
-        [one] => format!(
-            "Saved. A line no longer fits on the page: {one}. It is under Lines that did not fit."
-        ),
+        // A notice is two lines at most, so where the line went is said before its words.
+        [one] => format!("Saved. Moved to Lines that did not fit: {one}"),
         many => format!(
-            "Saved. {} lines no longer fit on the page: {}. They are under Lines that did not fit.",
+            "Saved. {} lines moved to Lines that did not fit: {}",
             many.len(),
             many.join(", ")
         ),

@@ -175,7 +175,7 @@ fn a_change_that_pushes_a_line_off_the_page_says_which() {
             continue;
         }
         said = true;
-        assert!(message.contains("no longer fit"), "{message}");
+        assert!(message.contains("Lines that did not fit:"), "{message}");
         let start: String = gone[0].replace("**", "").chars().take(20).collect();
         assert!(message.contains(&start), "{message} {gone:?}");
     }
