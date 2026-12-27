@@ -243,7 +243,9 @@ export const lasted = (seconds: number) =>
   seconds < 60
     ? `${seconds} s`
     : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
-export const money = (usd: number) => `$${usd.toFixed(2)}`;
+/** A cost under a cent is said so, since two places would call it nothing. */
+export const underCent = (usd: number) => usd < 0.01;
+export const money = (usd: number) => (underCent(usd) ? 'Under $0.01' : `$${usd.toFixed(2)}`);
 
 const BUSY: Record<ApplyBusyWith, string> = {
   thinking: 'Thinking',

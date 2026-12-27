@@ -1,7 +1,7 @@
 /** Auto Apply's screens: the list, adding links, the questions, each reason to stop, the settings. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
+import { applyAttempt, applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
 import { across, firstShown } from './strip';
@@ -154,6 +154,21 @@ describe('the list', () => {
     await app.user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'State, sorted A to Z, filtered' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Move up/ })).toBeNull();
+  });
+
+  it('says a cost under one cent is that, in its column and on an attempt', async () => {
+    const jobs = [applyJob({ id: 'a', title: 'UI', company: 'Acme', usd: 0.004 })];
+    jobs[0]!.detail = { attempts: [applyAttempt({ usd: 0.004 })] };
+    const app = await inApply({ apply: { jobs } });
+    await app.user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = await screen.findByRole('dialog', { name: 'Columns' });
+    await app.user.click(within(menu).getByRole('checkbox', { name: 'AI cost' }));
+    await app.user.keyboard('{Escape}');
+    expect(screen.getByText('Under $0.01')).toBeTruthy();
+    await open(app, /UI at Acme/);
+    await app.user.click(button('Open full page'));
+    await app.user.click(await screen.findByRole('tab', { name: 'Attempts' }));
+    expect(await screen.findByText(/AI cost Under \$0\.01$/)).toBeTruthy();
   });
 
   it('adds columns, none of them at first', async () => {
@@ -434,6 +449,14 @@ describe('watching', () => {
     await pane().findByText('The second page asks where you live.');
     const meters = [...dialog().querySelectorAll('.meters > span:not(.grow)')];
     expect(meters.map((m) => m.textContent)).toEqual(['Time0:42', 'AI costabout $0.12', 'Page2']);
+  });
+
+  it('says a cost under one cent is that, and not that it is about nothing', async () => {
+    const app = await inApply({ apply: { live: { usd: 0.0037 } } });
+    await watch(app);
+    expect((await pane().findByText('AI cost')).parentElement!.textContent).toBe(
+      'AI costUnder $0.01',
+    );
   });
 
   it('says the cost is not known yet rather than nothing', async () => {
