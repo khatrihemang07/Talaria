@@ -674,23 +674,37 @@ impl Module for Asker {
             name: "Auto Apply",
             description: "Asks",
             prerequisites: Vec::new(),
-            settings: vec![SettingDef {
-                key: "mail_codes".into(),
-                label: "Get sign-up codes from Mail".into(),
-                help: None,
-                group: None,
-                control: SettingControl::Toggle { default: false },
-            }],
+            settings: ["mail_codes", "replies"]
+                .map(|key| SettingDef {
+                    key: key.into(),
+                    label: key.into(),
+                    help: None,
+                    group: None,
+                    control: SettingControl::Toggle { default: false },
+                })
+                .into(),
             contract: "",
             undo_survives_restart: false,
             ai_purposes: Vec::new(),
             quiet_acts: &[],
             offers: &[],
-            takes: &[Take {
-                from: "mail",
-                offer: "recent_mails",
-                setting: "mail_codes",
-            }],
+            takes: &[
+                Take {
+                    from: "mail",
+                    offer: "recent_mails",
+                    setting: "mail_codes",
+                },
+                Take {
+                    from: "mail",
+                    offer: "about",
+                    setting: "replies",
+                },
+                Take {
+                    from: "mail",
+                    offer: "placed",
+                    setting: "replies",
+                },
+            ],
         }
     }
 

@@ -106,6 +106,18 @@ A mail in the inbox or spam, or archived, can be listed and read; a draft, a sen
 
 The Sandbox's invented mailbox always has two such mails just arrived: one with a code, one whose link is only written out.
 
+## Replies for Auto Apply
+
+Mail offers `about` and `placed` (ADR 0014), only once the user has turned on "Follow replies in Mail" in Auto Apply, and once reading was started here. What is handed over is what Mail recorded of a mail about a job application, never the mail. Mail says that there is news when it starts, after a reading is stored and after the user moves conversations or takes that back.
+
+`about` takes `{ companies, sites, numbers, titles, threads, since }` and gives `{ mails, more }`: at most 100, newest first, each `{ thread, mail, sender, subject, at, kind, company, title, number, asks, by, sentence }`. Which are the asker's is decided by code: a named conversation; a company named by the sender, the subject, the record's company or its sentence; a number in the record, subject or sentence; the site's domain. A hiring system writes for many companies, so its domain says nothing: a title must then match, or one of the others.
+
+`kind` is `received`, `asks`, `interview`, `offer`, `rejected` or `other`, made from the record's state word, what it asks and its section (`read::heard`). `asks` and `by` are what the record says is wanted of the user.
+
+Never handed over: a code, a sign-in link or a mail held in doubt, a sender kept from AI, junk, trash and spam, a mail no longer held, and anything before the user pressed Start. Each mail is recorded in Activity the first time it is handed over, as "Handed a mail to Auto Apply", as above.
+
+`placed { thread, job, state }` says what became of a conversation. Mail keeps it beside the record and hands nothing back.
+
 ## Settings
 
 On the Mail page: a Google account row saying how the account stands (Not connected; signed out and why; connecting; getting mail; behind and why; or connected and when last checked), Check now once connected, Check for mail, Read mail with AI to sort it and Show senders' icons (both on), then a "Writing" group with About you and Writing tone.
