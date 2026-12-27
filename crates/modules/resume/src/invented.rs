@@ -473,6 +473,7 @@ fn page(run: &Run, db: &Db, ids: &[String], sample: &Sample) -> Result<(), AppEr
             must: *must,
             word: (*text).into(),
             named: *named,
+            terms: Vec::new(),
         })
         .collect();
     let claims: Vec<Value> = sample
@@ -509,7 +510,7 @@ fn page(run: &Run, db: &Db, ids: &[String], sample: &Sample) -> Result<(), AppEr
     // Jan to Dec 2026 and the internship: under two years.
     let mut content = draft::assemble(&material, &wants, draft, 21);
     sheet::one_page(&mut content)?;
-    draft::match_page(&mut content, &wants);
+    draft::match_page(&mut content, &material, &wants);
     if sample.posting.is_some() {
         content.remarks = vec!["No testing is shown, which this posting asks for.".into()];
     }

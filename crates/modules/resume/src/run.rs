@@ -17,7 +17,7 @@ use talaria_core::{
     AiAnswer, AiRequest, AiStop, AppError, ErrorCode, ItemRef, ModuleContext, Note,
 };
 
-use crate::model::{Entry, Kind, Page, Telling};
+use crate::model::{Content, Entry, Kind, Page, Telling};
 use crate::setup::Setup;
 use crate::store::Db;
 use crate::types::{ResumePageState, ResumeTellingState};
@@ -33,6 +33,8 @@ pub(crate) struct Run {
     bell: Condvar,
     /// The AI requests under way, by the item they are for.
     stops: Mutex<HashMap<String, AiStop>>,
+    /// Of pages being written a second time, the first writing and which try it is of.
+    firsts: Mutex<HashMap<String, (u32, Content)>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -114,7 +116,18 @@ impl Run {
             db: Mutex::new(Some(db)),
             bell: Condvar::new(),
             stops: Mutex::default(),
+            firsts: Mutex::default(),
         }))
+    }
+
+    /// Keeps the first writing of a page while a second is made.
+    pub fn hold(&self, item: &str, attempt: u32, content: Content) {
+        lock(&self.firsts).insert(item.into(), (attempt, content));
+    }
+
+    /// Takes what [`Self::hold`] kept.
+    pub fn held(&self, item: &str) -> Option<(u32, Content)> {
+        lock(&self.firsts).remove(item)
     }
 
     pub fn stop(&self) {

@@ -207,6 +207,66 @@ fn a_struck_skill_does_not_go_out_on_a_held_page() {
     assert_eq!(again["stretched"], json!([]));
 }
 
+/// Resume with a page to tailor in `tailor` seconds, read over as worth writing again.
+fn pressed(tailor: u64) -> World {
+    let world = World::hurried(
+        || vec![Box::new(Asker::default())],
+        Duration::from_secs(tailor),
+        Duration::from_secs(40),
+    );
+    world.call(
+        "module_set_enabled",
+        json!({"id": "apply", "enabled": true}),
+    );
+    fill(&world);
+    world.ai.answer(
+        "judge",
+        json!({"remarks": ["Say more"], "unsupported": [], "repeats": [], "rewrite": true}),
+    );
+    world
+}
+
+#[test]
+fn a_second_writing_that_runs_out_of_time_leaves_the_first_to_go() {
+    let world = pressed(6);
+    let held = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (release, tries) = (held.clone(), std::sync::atomic::AtomicU32::new(0));
+    world.ai.on("write", move |request| {
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+            while !release.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        Ok(crate::draft(request))
+    });
+    let got = ask(&world, "kept", "51", "Backend Engineer", true).unwrap();
+    assert_eq!(
+        (&got["general"], &got["why"]),
+        (&json!(false), &Value::Null)
+    );
+    assert_eq!(world.ai.requests("write").len(), 2);
+    let page = world.overview()["tailored"][0].clone();
+    assert_eq!(page["state"], "ready", "{page}");
+    assert_eq!(
+        world.recorded("Resume made")["detail"],
+        "Backend Engineer at Fieldnote"
+    );
+    held.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[test]
+fn late_in_the_time_no_second_writing_is_started() {
+    let world = pressed(6);
+    // Past five elevenths of the time there is.
+    world.ai.on("write", |request| {
+        std::thread::sleep(Duration::from_secs(3));
+        Ok(crate::draft(request))
+    });
+    let got = ask(&world, "late", "52", "Backend Engineer", true).unwrap();
+    assert_eq!(got["general"], false);
+    assert_eq!(world.ai.requests("write").len(), 1);
+}
+
 #[test]
 fn when_tailoring_takes_too_long_the_general_one_goes() {
     let world = World::hurried(

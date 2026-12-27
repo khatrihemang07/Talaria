@@ -166,7 +166,7 @@ A module may draw its own list screen, give an item a full page with Back beside
 | Page | The drawing, large, beside what can be done with it. It is white in light mode and softened in dark. Pressing a line edits it in place; on a phone the lines are also a list. The save button leads the footer. |
 | Changing a page | Say it, then old against new with Keep and Drop, the page drawn as it would be. |
 | What they want | Asked for and nice to have, each Shown, Close skill or Gap in words with a mark. A close skill says what it is close to, and can be struck. |
-| Making | The step it is at, in words: reading the posting, writing, reading it over. The page there was stays in view when it is made again. |
+| Making | The step it is at, in words: reading the posting, writing, filling out lines, reading it over. The page there was stays in view when it is made again. |
 | Settings | Subpages: About you, Kinds of role, Skills. |
 | Home | Resumes tailored this week; no bar. |
 

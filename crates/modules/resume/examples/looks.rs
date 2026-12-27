@@ -20,6 +20,8 @@ fn plain(lines: &[(&str, &str)]) -> Block {
     Block {
         head: None,
         stays: false,
+        project: false,
+        leads: false,
         lines: lines.iter().map(|(id, text)| line(id, text)).collect(),
     }
 }
@@ -34,6 +36,8 @@ fn entry(name: &str, about: &str, right: &str, url: Option<&str>) -> Block {
     Block {
         head: Some(head),
         stays: false,
+        project: false,
+        leads: false,
         lines: Vec::new(),
     }
 }
@@ -46,9 +50,17 @@ fn contact(text: &str, url: Option<&str>) -> Contact {
 }
 
 fn section(title: &str, blocks: Vec<Block>) -> Section {
+    let project = title == "Projects";
     Section {
         title: title.into(),
-        blocks,
+        blocks: blocks
+            .into_iter()
+            .map(|b| Block {
+                project,
+                leads: title == "Experience",
+                ..b
+            })
+            .collect(),
     }
 }
 

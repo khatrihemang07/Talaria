@@ -211,6 +211,8 @@ fn usual(request: &AiRequest) -> Value {
         "write" => draft(request),
         "judge" => json!({"remarks": [], "unsupported": [], "repeats": [], "rewrite": false}),
         "change" => edits(vec![]),
+        // No line has more to tell, unless a test says so.
+        "fill" => json!({"lines": []}),
         _ => nothing(),
     }
 }

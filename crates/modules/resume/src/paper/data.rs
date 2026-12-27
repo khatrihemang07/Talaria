@@ -107,13 +107,14 @@ fn marked(text: &str) -> Vec<Run> {
     runs
 }
 
-/// Gives very long words places to break at.
-fn breakable(runs: Vec<Run>) -> Vec<Run> {
+/// Gives very long words places to break at. The places are characters, which are copied with the
+/// text, so this is not for a contact: the template fits those.
+fn breakable(runs: Vec<Run>, longest: usize) -> Vec<Run> {
     let mut length = 0;
     runs.into_iter()
         .map(|(bold, text)| {
             let mut out = String::with_capacity(text.len());
-            let long = text.split(' ').any(|w| w.chars().count() > LONG_WORD);
+            let long = text.split(' ').any(|w| w.chars().count() > longest);
             for c in text.chars() {
                 length = if c == ' ' { 0 } else { length + 1 };
                 if long && length > BREAK_EVERY && length % BREAK_EVERY == 1 {
@@ -126,8 +127,9 @@ fn breakable(runs: Vec<Run>) -> Vec<Run> {
         .collect()
 }
 
-fn runs(text: &str) -> Vec<Run> {
-    breakable(marked(&clean(text)))
+/// The text in runs; a word longer than `longest` gets places to break at.
+fn runs(text: &str, longest: usize) -> Vec<Run> {
+    breakable(marked(&clean(text)), longest)
 }
 
 /// The text as a reader sees it, without markers.
@@ -146,9 +148,9 @@ fn link(url: Option<&String>) -> Option<String> {
 fn row(head: &Head, label: String) -> Row {
     Row {
         label,
-        name: runs(&head.name),
-        about: runs(&head.about),
-        right: runs(&head.right),
+        name: runs(&head.name, LONG_WORD),
+        about: runs(&head.about, LONG_WORD),
+        right: runs(&head.right, LONG_WORD),
         url: link(head.url.as_ref()),
     }
 }
@@ -170,7 +172,7 @@ pub(super) fn page(
                 .any(|b| b.head.is_some() || !b.lines.is_empty())
         })
         .map(|(s, section)| Section {
-            title: runs(&section.title),
+            title: runs(&section.title, LONG_WORD),
             blocks: section
                 .blocks
                 .iter()
@@ -185,7 +187,7 @@ pub(super) fn page(
                             ids.push(l.id.clone());
                             Line {
                                 label: format!("L{}", ids.len() - 1),
-                                runs: runs(&l.text),
+                                runs: runs(&l.text, LONG_WORD),
                                 bullet: l.bullet,
                             }
                         })
@@ -197,13 +199,13 @@ pub(super) fn page(
     let page = Page {
         look,
         spread,
-        name: runs(&sheet.name),
-        headline: runs(&sheet.headline),
+        name: runs(&sheet.name, LONG_WORD),
+        headline: runs(&sheet.headline, LONG_WORD),
         contacts: sheet
             .contacts
             .iter()
             .map(|c| Contact {
-                runs: runs(&c.text),
+                runs: marked(&clean(&c.text)),
                 url: link(c.url.as_ref()),
             })
             .filter(|c| !c.runs.is_empty())

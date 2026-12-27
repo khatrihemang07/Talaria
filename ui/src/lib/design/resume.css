@@ -729,7 +729,8 @@ body.is-phone .r-form .r-date .field.short {
   font-size: var(--fs2);
 }
 .r-blank {
-  aspect-ratio: 612 / 792;
+  /* A4, as the page that takes its place. */
+  aspect-ratio: 595 / 842;
   width: 100%;
   max-width: 760px;
   margin: 0 auto;
@@ -772,11 +773,19 @@ body.is-phone .r-form .r-date .field.short {
   align-items: center;
   gap: 8px;
 }
-.r-making li.done {
+.r-making li.done,
+.r-making li.later {
   color: var(--text2);
 }
+/* The same room whatever stands in it, so that no row moves. */
+.r-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
 .r-making li .spin {
-  margin: 2px;
   color: var(--accent);
 }
 .r-change {
