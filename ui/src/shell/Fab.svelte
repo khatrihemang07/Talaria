@@ -14,9 +14,12 @@
       ? undefined
       : app.newItems.find((n) => n.module === app.screen),
   );
-  // Activity is a record to read, not a place to add to.
+  // Activity is a record to read, not a place to add to; a screen that takes the window has its
+  // own way to add.
   const shown = $derived(
-    app.screen !== 'activity' && !app.page && (home ? app.newItems.length > 0 : !!item),
+    app.screen !== 'activity' &&
+      !app.page &&
+      (home ? app.newItems.length > 0 : !!item && !app.fills),
   );
   const toast = $derived(!!app.toasts.current && !app.toastSheet);
 

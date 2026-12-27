@@ -78,6 +78,9 @@ pub(crate) struct Head {
     pub ours: String,
     pub references: String,
     pub files: Vec<Part>,
+    /// Sent to many: `List-Unsubscribe` or a bulk `Precedence`.
+    #[serde(default)]
+    pub bulk: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -159,12 +162,19 @@ pub(crate) trait Service: Send + Sync {
     }
     /// A page of the conversations of the last 30 days, and the next page.
     fn list(&self, page: Option<&str>) -> Result<(Vec<String>, Option<String>), Fault>;
+    /// Whether a mail was sent to many, by its headers alone; `None` when there is none.
+    fn bulk(&self, id: &str) -> Result<Option<bool>, Fault>;
     /// A whole conversation, without drafts, spam and trash; `None` when there is none.
     fn thread(&self, id: &str) -> Result<Option<Vec<Letter>>, Fault>;
     /// `None` when the history that far back is gone.
     fn history(&self, since: &str) -> Result<Option<History>, Fault>;
     fn label_thread(&self, id: &str, add: &[&str], remove: &[&str]) -> Result<(), Fault>;
-    fn mark_read(&self, messages: &[String]) -> Result<(), Fault>;
+    /// Adds and takes labels on at most 1,000 mails at once.
+    fn label_mails(&self, mails: &[String], add: &[&str], remove: &[&str]) -> Result<(), Fault>;
+    /// Moves a conversation to the trash.
+    fn trash(&self, thread: &str) -> Result<(), Fault>;
+    /// Takes a conversation out of the trash.
+    fn untrash(&self, thread: &str) -> Result<(), Fault>;
     /// The newest mails received from `since` on, in milliseconds, in the inbox or in spam, or
     /// archived: at most `most`, with who and what about but not their words. Nothing is marked
     /// or changed.

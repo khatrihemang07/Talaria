@@ -71,6 +71,9 @@ pub struct AiConnection {
     pub status: AiStatus,
     /// Whether modules use it unless told otherwise.
     pub is_default: bool,
+    /// The model the user named for light work; see [`crate::AiPurpose::light`].
+    #[specta(optional)]
+    pub light_model: Option<String>,
 }
 
 /// What a module uses.
@@ -132,6 +135,10 @@ pub struct AiDraft {
     /// Endpoint only. Absent keeps the saved key, empty removes it. Required again, even if empty,
     /// when the address of a connection with a saved key changes.
     pub key: Option<String>,
+    /// The model for light work. Absent keeps the saved one, empty removes it.
+    #[specta(optional)]
+    #[serde(default)]
+    pub light_model: Option<String>,
 }
 
 /// What a set of requests came to.

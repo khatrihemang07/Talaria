@@ -4,9 +4,23 @@
 use serde::{Deserialize, Serialize};
 use specta::{Type, Types};
 
+use crate::items::{
+    MailCompanyInput, MailDropInput, MailFlagInput, MailFolderHideInput, MailFolderInput,
+    MailFolderMergeInput, MailFolderOrderInput, MailFolderPreviewInput, MailFolderRemoveInput,
+    MailFolderSaveInput, MailFolderView, MailIdsInput, MailInbox, MailItem, MailKeepInput,
+    MailMoveInput, MailOverview, MailPreview, MailRecord, MailSayInput, MailSearch,
+    MailSearchInput, MailSorting, MailTakeInput, MailThing,
+};
+
 /// Query names, inputs and results.
 pub const QUERIES: &[(&str, &str, &str)] = &[
+    ("overview", "null", "MailOverview"),
+    ("inbox", "null", "MailInbox"),
+    ("folder", "MailFolderInput", "MailFolderView"),
     ("list", "MailListInput", "MailList"),
+    ("search", "MailSearchInput", "MailSearch"),
+    ("sorting", "null", "MailSorting"),
+    ("folder_preview", "MailFolderPreviewInput", "MailPreview"),
     ("conversation", "MailIdInput", "MailConversation"),
     ("file_part", "MailFilePartInput", "MailFilePart"),
 ];
@@ -14,8 +28,30 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
 /// Action names and inputs.
 pub const ACTS: &[(&str, &str)] = &[
     ("opened", "MailIdInput"),
-    ("archive", "MailIdInput"),
-    ("to_inbox", "MailIdInput"),
+    ("done", "MailIdsInput"),
+    ("drop", "MailDropInput"),
+    ("reopen", "MailIdsInput"),
+    ("archive", "MailTakeInput"),
+    ("to_inbox", "MailTakeInput"),
+    ("trash", "MailIdsInput"),
+    ("restore", "MailIdsInput"),
+    ("star", "MailFlagInput"),
+    ("unread", "MailFlagInput"),
+    ("say", "MailSayInput"),
+    ("ignore", "MailCompanyInput"),
+    ("unignore", "MailCompanyInput"),
+    ("move", "MailMoveInput"),
+    ("folder_save", "MailFolderSaveInput"),
+    ("folder_merge", "MailFolderMergeInput"),
+    ("folder_order", "MailFolderOrderInput"),
+    ("folder_hide", "MailFolderHideInput"),
+    ("folder_remove", "MailFolderRemoveInput"),
+    ("sorting_on", "null"),
+    ("sorting_off", "null"),
+    ("sorting_start", "null"),
+    ("sorting_again", "null"),
+    ("keep_from_ai", "MailKeepInput"),
+    ("read_again", "MailIdInput"),
     ("reply", "MailReplyInput"),
     ("send", "MailSendInput"),
     ("send_again", "MailIdInput"),
@@ -33,6 +69,28 @@ pub const ACTS: &[(&str, &str)] = &[
 /// Registers every type.
 pub fn types(types: Types) -> Types {
     types
+        .register::<MailOverview>()
+        .register::<MailInbox>()
+        .register::<MailFolderInput>()
+        .register::<MailFolderView>()
+        .register::<MailSearchInput>()
+        .register::<MailSearch>()
+        .register::<MailSorting>()
+        .register::<MailFolderPreviewInput>()
+        .register::<MailPreview>()
+        .register::<MailTakeInput>()
+        .register::<MailIdsInput>()
+        .register::<MailDropInput>()
+        .register::<MailFlagInput>()
+        .register::<MailSayInput>()
+        .register::<MailCompanyInput>()
+        .register::<MailMoveInput>()
+        .register::<MailFolderSaveInput>()
+        .register::<MailFolderMergeInput>()
+        .register::<MailFolderOrderInput>()
+        .register::<MailFolderHideInput>()
+        .register::<MailFolderRemoveInput>()
+        .register::<MailKeepInput>()
         .register::<MailListInput>()
         .register::<MailList>()
         .register::<MailIdInput>()
@@ -56,12 +114,47 @@ pub(crate) enum MailFilter {
     All,
 }
 
+/// Which conversations a list of items holds, by time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MailPlace {
+    All,
+    Unread,
+    Starred,
+    Sent,
+    /// In the inbox, placed nowhere, and still to be read by AI.
+    Waiting,
+    /// The same while AI does not read.
+    Unsorted,
+    /// In the inbox, read, and placed nowhere.
+    Unsure,
+}
+
+impl MailPlace {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Unread => "unread",
+            Self::Starred => "starred",
+            Self::Sent => "sent",
+            Self::Waiting => "waiting",
+            Self::Unsorted => "unsorted",
+            Self::Unsure => "unsure",
+        }
+    }
+}
+
 #[derive(Debug, Default, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MailListInput {
+    /// Gives `rows`.
     #[specta(optional)]
     #[serde(default)]
     pub filter: MailFilter,
+    /// Gives `items` instead.
+    #[specta(optional)]
+    #[serde(default)]
+    pub place: Option<MailPlace>,
     /// `next` of the page before.
     #[specta(optional)]
     #[serde(default)]
@@ -109,6 +202,9 @@ pub(crate) struct MailList {
     pub unread: u32,
     /// Newest first, 50 to a page.
     pub rows: Vec<MailRow>,
+    /// Only for a `place`.
+    #[specta(optional)]
+    pub items: Vec<MailItem>,
     pub next: Option<String>,
 }
 
@@ -156,6 +252,11 @@ pub(crate) struct MailConversation {
     pub written: Option<MailWritten>,
     /// The mailbox's page for it in Gmail.
     pub gmail_url: String,
+    /// What is recorded of it, once sorting is on.
+    #[specta(optional)]
+    pub record: Option<MailRecord>,
+    #[specta(optional)]
+    pub thing: Option<MailThing>,
 }
 
 #[derive(Debug, Serialize, Type)]

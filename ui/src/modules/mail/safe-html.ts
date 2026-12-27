@@ -264,7 +264,7 @@ const SIMPLE = String.raw`(?:\*|${NAME}|\.${NAME}|#${NAME}|${ATTRIBUTE}|:(?:${PL
 const PART = new RegExp(
   [
     String.raw`(?<type>\*|${NAME})`,
-    String.raw`(?<named>[.#]${NAME})`,
+    `(?<named>[.#]${NAME})`,
     `(?<attribute>${ATTRIBUTE})`,
     String.raw`::?(?<element>first-line|first-letter|before|after)(?![-\w(])`,
     String.raw`:(?<root>root)(?![-\w(])`,

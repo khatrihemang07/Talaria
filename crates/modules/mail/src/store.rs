@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS image (
     PRIMARY KEY (mail, key));
 CREATE TABLE IF NOT EXISTS file (
     mail TEXT NOT NULL, part TEXT NOT NULL, saved TEXT, failed TEXT, PRIMARY KEY (mail, part));
+CREATE TABLE IF NOT EXISTS undo (token TEXT PRIMARY KEY, data TEXT NOT NULL);
 ";
 
 /// Opens `mail.db`. A damaged one is moved aside, and `true` says so.
@@ -66,13 +67,13 @@ fn connect(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 #[cfg(unix)]
-fn private(path: &Path) {
+pub(crate) fn private(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn private(_path: &Path) {}
+pub(crate) fn private(_path: &Path) {}
 
 pub(crate) fn meta(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
@@ -142,6 +143,27 @@ pub(crate) fn heads(db: &Connection) -> rusqlite::Result<Vec<Letter>> {
         "SELECT id, thread, at, labels, head, '' FROM mail WHERE ?1 = '' ORDER BY at, rowid",
         "",
     )
+}
+
+/// Mails held since before it was kept whether each was sent to many.
+pub(crate) fn unmarked(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare(
+        "SELECT id FROM mail WHERE head NOT LIKE '%\"bulk\":%' AND id NOT LIKE 'local-%'
+         ORDER BY at DESC",
+    )?;
+    let found = statement.query_map([], |r| r.get(0))?;
+    found.collect()
+}
+
+pub(crate) fn mark_bulk(db: &Connection, id: &str, bulk: bool) -> rusqlite::Result<()> {
+    if let Some(mut mail) = one(db, id)? {
+        mail.head.bulk = bulk;
+        db.execute(
+            "UPDATE mail SET head = ?2 WHERE id = ?1",
+            params![id, text(&mail.head)],
+        )?;
+    }
+    Ok(())
 }
 
 /// Keeps a mail, under the number of the load that brought it.
@@ -217,6 +239,13 @@ words!(
         Read = "read",
         Send = "send",
         DropDraft = "drop_draft",
+        // The next three set a label on one mail, on or off as the payload says.
+        Star = "star",
+        Unread = "unread",
+        Inbox = "inbox",
+        // These two move a whole conversation.
+        Trash = "trash",
+        Restore = "restore",
     }
 );
 
@@ -248,6 +277,8 @@ pub(crate) struct Entry {
     pub state: Phase,
 }
 
+// Independent facts about an entry.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Payload {
     /// Who and what it is about, for Activity.
@@ -287,6 +318,12 @@ pub(crate) struct Payload {
     /// How often it has been looked for.
     #[serde(default)]
     pub looks: u32,
+    /// Whether the label is to be on.
+    #[serde(default)]
+    pub on: bool,
+    /// The user asked for it, so Activity already says so.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 /// The outbox, in the order it was filled.

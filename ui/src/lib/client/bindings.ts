@@ -32,6 +32,7 @@ export type AiConnection = {
 	hasKey: boolean,
 	status: AiStatus,
 	isDefault: boolean,
+	lightModel?: string | null,
 };
 
 export type AiDraft = {
@@ -39,6 +40,7 @@ export type AiDraft = {
 	name: string,
 	target: AiTarget,
 	key: string | null,
+	light_model?: string | null,
 };
 
 export type AiFound = {
@@ -321,4 +323,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "62d39e759e25";
+export const CONTRACT = "4c3e449785a1";

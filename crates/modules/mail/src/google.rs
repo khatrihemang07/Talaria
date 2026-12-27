@@ -437,6 +437,14 @@ impl Service for Google {
         Ok((ids, answer["nextPageToken"].as_str().map(Into::into)))
     }
 
+    fn bulk(&self, id: &str) -> Result<Option<bool>, Fault> {
+        let path = format!(
+            "messages/{}?format=metadata&metadataHeaders=List-Unsubscribe&metadataHeaders=Precedence",
+            percent(id)
+        );
+        Ok(found(self.0.get(&path))?.map(|message| gmail::sent_to_many(&message)))
+    }
+
     fn thread(&self, id: &str) -> Result<Option<Vec<Letter>>, Fault> {
         let path = format!("threads/{}?format=full", percent(id));
         let Some(answer) = found(self.0.get(&path))? else {
@@ -489,9 +497,29 @@ impl Service for Google {
         }
     }
 
-    fn mark_read(&self, messages: &[String]) -> Result<(), Fault> {
-        let body = json!({"ids": messages, "removeLabelIds": ["UNREAD"]});
+    fn label_mails(&self, mails: &[String], add: &[&str], remove: &[&str]) -> Result<(), Fault> {
+        let mut body = json!({ "ids": mails });
+        if !add.is_empty() {
+            body["addLabelIds"] = json!(add);
+        }
+        if !remove.is_empty() {
+            body["removeLabelIds"] = json!(remove);
+        }
         self.0.post("messages/batchModify", &body).map(drop)
+    }
+
+    fn trash(&self, thread: &str) -> Result<(), Fault> {
+        let path = format!("threads/{}/trash", percent(thread));
+        match self.0.post(&path, &json!({})) {
+            // Gone from there, so there is nothing to move.
+            Err(Fault::Refused(404)) | Ok(_) => Ok(()),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    fn untrash(&self, thread: &str) -> Result<(), Fault> {
+        let path = format!("threads/{}/untrash", percent(thread));
+        self.0.post(&path, &json!({})).map(drop)
     }
 
     fn draft_create(&self, raw: &[u8], thread: Option<&str>) -> Result<(String, String), Fault> {

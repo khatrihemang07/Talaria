@@ -107,6 +107,11 @@ describe('the style sheets on a phone', () => {
     );
   });
 
+  it('keep who a bill is from whole beside a long amount, at every width', () => {
+    expect(mail).toMatch(/\n\.fmail \.f-row\.due \.f-hit \{\s*flex-wrap: wrap/);
+    expect(mail).toMatch(/\n\.fmail \.f-row\.due \.f-two \.f-head \{\s*white-space: normal/);
+  });
+
   it('break a title between words, however large', () => {
     expect(apply).toMatch(/\.head\.tooled h1 \{[^}]*min-width: min-content/);
     expect(responsive).toMatch(/\.head h1 \{[^}]*overflow-wrap: break-word/);

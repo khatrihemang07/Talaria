@@ -1,7 +1,12 @@
 import { screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { dialog, renderApp, waitingList } from '../test/render';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import { dialog, mailInDialog, renderApp as renderReal, waitingList } from '../test/render';
 import { type Box, scene } from './landscape';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 describe('a toast while a sheet is open on a phone', () => {
   it('sits in the sheet, directly above its footer, and in one place only', async () => {

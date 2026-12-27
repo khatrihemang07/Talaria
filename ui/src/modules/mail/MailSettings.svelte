@@ -10,9 +10,13 @@
   import { modulePane } from '../../shell/settings-index';
   import { whenSeen } from '../../shell/dates';
   import { messageOf, useApp } from '../../shell/store.svelte';
+  import { screenHost } from '../../shell/screen-host';
   import { acts, type MailData } from './adapter';
+  import Folders from './Folders.svelte';
+  import ReadingSettings from './ReadingSettings.svelte';
 
-  let { subpage, rest }: { subpage: string | null; rest?: Snippet } = $props();
+  /** `rest` leaves out the settings named, which have their place on a subpage here. */
+  let { subpage, rest }: { subpage: string | null; rest?: Snippet<[string[]?]> } = $props();
   const app = useApp();
   const box = $derived((app.moduleData('mail') as MailData).mailbox);
   const kind = $derived(box?.status.state);
@@ -80,14 +84,18 @@
     event.currentTarget.focus();
     app.confirm(
       'Disconnect Google account?',
-      'This deletes the sign-in and the mail Talaria holds. Your mail in Gmail stays. Files you saved stay in Documents.',
+      'This deletes the sign-in and the mail Talaria holds. Your folders, notes and summaries are kept; Remove Mail data, in Data, deletes them. Your mail in Gmail stays. Files you saved stay in Documents.',
       'Disconnect',
       () => void change(acts.disconnect()),
     );
   }
 </script>
 
-{#if subpage === 'google'}
+{#if subpage === 'folders'}
+  <Folders host={screenHost(app, 'mail')} plain />
+{:else if subpage === 'reading'}
+  <ReadingSettings />
+{:else if subpage === 'google'}
   <div class="group google" data-set={SETTING.google} bind:this={panel}>
     <h3 class="sr">Google account</h3>
     {#if !box}
@@ -169,5 +177,9 @@
     {/if}
     {#if refused}<p class="err" role="alert">{refused}</p>{/if}
   </div>
-  {@render rest?.()}
+  <div class="group">
+    <LinkRow to={modulePane('mail', 'folders')} name="Folders" summary="Their names, what goes in each, and their order" />
+    <LinkRow to={modulePane('mail', 'reading')} name="Reading mail" summary="Sorting, what AI reads, and senders' icons" />
+  </div>
+  {@render rest?.(['reading', 'icons'])}
 {/if}

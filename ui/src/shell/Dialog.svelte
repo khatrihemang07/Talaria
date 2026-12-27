@@ -40,6 +40,8 @@
 
   const look = $derived.by((): Look => {
     if (from) return 'unfold';
+    // It slides in by its own style.
+    if (kind === 'drawer') return 'still';
     if (app.mode === 'desk') return 'still';
     if (app.mode === 'tablet' || kind === 'confirm') return 'centre';
     if (kind === 'settings') return 'push';
@@ -50,6 +52,20 @@
   function scrolled(e: Event) {
     const body = e.target as HTMLElement;
     if (body.classList.contains('mbody')) body.classList.toggle('under', body.scrollTop > 2);
+  }
+
+  // The drawer came in from the left, and is pushed back the same way.
+  let pushed: { x: number; y: number } | null = null;
+  function touched(e: TouchEvent) {
+    const t = e.touches.length === 1 ? e.touches[0] : undefined;
+    pushed = kind === 'drawer' && top && t ? { x: t.clientX, y: t.clientY } : null;
+  }
+  function letGo(e: TouchEvent) {
+    if (!pushed) return;
+    const t = e.changedTouches[0]!;
+    const dx = t.clientX - pushed.x;
+    if (dx < -60 && -dx > Math.abs(t.clientY - pushed.y) * 2) app.close(layer);
+    pushed = null;
   }
 
   onMount(() => {
@@ -75,6 +91,9 @@
   inert={!top}
   bind:this={element}
   onscrollcapture={scrolled}
+  ontouchstart={touched}
+  ontouchend={letGo}
+  ontouchcancel={() => (pushed = null)}
   use:sheet={{ enabled: () => look === 'sheet' && top, close: () => app.close(layer), pager }}
   in:arrive|global={{ look, from }}
   out:depart|global={{ look, from }}

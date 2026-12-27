@@ -82,6 +82,9 @@ pub type Marker = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
 /// Whether an image may be fetched from an address.
 pub type Reach = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 
+/// Where the site of a domain is.
+pub type Sites = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 #[derive(Clone)]
 enum Account {
     Google(Endpoints, Opener),
@@ -97,6 +100,7 @@ pub struct Setup {
     pub(crate) clock: Clock,
     pub(crate) pace: Pace,
     pub(crate) reach: Reach,
+    pub(crate) site: Sites,
     pub(crate) mark: Marker,
     #[cfg(feature = "steps")]
     pub(crate) steps: Option<Steps>,
@@ -162,6 +166,7 @@ impl Setup {
             clock,
             pace: Pace::default(),
             reach: Arc::new(crate::images::public),
+            site: Arc::new(|domain| format!("https://{domain}")),
             mark: Arc::new(crate::files::quarantine),
             #[cfg(feature = "steps")]
             steps: None,
@@ -187,6 +192,13 @@ impl Setup {
     #[must_use]
     pub fn mark(mut self, mark: Marker) -> Self {
         self.mark = mark;
+        self
+    }
+
+    /// Other places for the sites icons come from, for tests.
+    #[must_use]
+    pub fn sites(mut self, site: Sites) -> Self {
+        self.site = site;
         self
     }
 

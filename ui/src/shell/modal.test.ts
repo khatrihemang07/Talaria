@@ -1,10 +1,20 @@
 import { screen, waitFor } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { createClient } from '../lib/client/client';
-import { registry } from '../modules';
-import { fakeEngine } from '../test/fake-engine';
-import { changes, dialog, renderApp, settle, waitingList } from '../test/render';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import {
+  changes,
+  dialog,
+  mailInDialog,
+  renderApp as renderReal,
+  settle,
+  waitingList,
+} from '../test/render';
 import { App } from './store.svelte';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 const open = async (user: Awaited<ReturnType<typeof renderApp>>['user'], from: string) => {
   await user.click(
@@ -111,7 +121,7 @@ describe('opening from a menu', () => {
 describe('a late save, made as a dialog closes', () => {
   async function opened() {
     const engine = fakeEngine();
-    const app = new App(createClient(engine.transport), registry);
+    const app = new App(createClient(engine.transport), mailInDialog);
     await app.refresh();
     app.modal.open({ module: 'mail', id: 'm1' });
     const host = app.modal.host();

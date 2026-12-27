@@ -12,7 +12,13 @@
   const menu = $derived(spec.kind === 'menu');
   // Set on the host itself: a spread would read the getters once and lose what changes.
   const host = $derived(
-    Object.assign(screenHost(app, layer.module), { close: () => app.close(layer) }),
+    Object.assign(screenHost(app, layer.module), {
+      close: () => app.close(layer),
+      // What Back does inside this dialog, not on the screen under it.
+      backStep: (step: (() => boolean) | null) => {
+        layer.stepBack = step ?? undefined;
+      },
+    }),
   );
 
   let element = $state<HTMLElement>();
@@ -36,7 +42,7 @@
   });
 </script>
 
-<Dialog {layer} kind={menu ? 'menu pop' : `modal appdialog${spec.kind === 'wide' ? ' wide' : ''}`} label={spec.label} clear={menu && app.mode !== 'phone'} style={at} initial="[data-first]" bind:element>
+<Dialog {layer} kind={menu ? 'menu pop' : spec.kind === 'drawer' ? 'drawer' : `modal appdialog${spec.kind === 'wide' ? ' wide' : ''}`} label={spec.label} clear={menu && app.mode !== 'phone'} style={at} initial="[data-first]" bind:element>
   {@const Body = spec.component}
   <Body {...spec.props} {host} />
   {#if app.toastSheet === 'panel' && app.top?.id === layer.id}<Toasts inline />{/if}

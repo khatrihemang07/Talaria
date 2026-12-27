@@ -1,7 +1,20 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dialog, places, renderApp, settle, waitingList } from '../test/render';
+import { registry } from '../modules';
+import { type FakeOptions, fakeEngine } from '../test/fake-engine';
+import {
+  dialog,
+  mailInDialog,
+  places,
+  renderApp as renderReal,
+  settle,
+  waitingList,
+} from '../test/render';
 import { sized } from '../test/touch';
+
+/** Mail's items are the dialog's sample here. */
+const renderApp = (options: FakeOptions = {}, width = 1440, engine = fakeEngine(options)) =>
+  renderReal(options, width, engine, mailInDialog);
 
 const scroller = () => document.getElementById('scroll')!;
 const scrollTo = (y: number) => {
@@ -72,8 +85,23 @@ describe('the header on a phone', () => {
 
 describe('filters on a phone', () => {
   it('are one radio group of chips, and the chosen one is brought into view', async () => {
-    const { user } = await renderApp({}, 390);
-    await user.click(tab('Mail'));
+    // No module has a plain list with filters now, so one is given them.
+    const screens = registry.map((m) =>
+      m.id === 'money'
+        ? {
+            ...m,
+            screen: undefined,
+            list: () => ({
+              count: '',
+              filters: ['All', 'Unread'],
+              sections: [],
+              empty: { title: 'Nothing here', text: '' },
+            }),
+          }
+        : m,
+    );
+    const { user } = await renderReal({}, 390, undefined, screens);
+    await user.click(tab('Transactions'));
     const group = screen.getByRole('radiogroup', { name: 'Show' });
     const row = group.parentElement!;
     const [all, unread] = within(group).getAllByRole('radio');
@@ -101,10 +129,10 @@ describe('the New button on a phone', () => {
   });
 
   it("opens a module's form at once, under its full name", async () => {
-    const { user } = await renderApp({}, 390);
-    await user.click(tab('Mail'));
-    const fab = screen.getByRole('button', { name: 'Write a mail' });
-    expect(fab.textContent?.trim()).toBe('Write');
+    const { user } = await renderApp({ modules: ['mail', 'apply'] }, 390);
+    await user.click(tab('Auto Apply'));
+    const fab = screen.getByRole('button', { name: 'Add links' });
+    expect(fab.textContent?.trim()).toBe('Add links');
     await user.click(fab);
     expect(dialog().querySelector('input, textarea')).not.toBeNull();
     await settle();
@@ -132,9 +160,9 @@ describe('the New button on a phone', () => {
   it('says why when changes are off', async () => {
     const { user, engine } = await renderApp({}, 390);
     engine.drop();
-    await user.click(tab('Mail'));
+    await user.click(tab('Transactions'));
     await screen.findByText(/Showing what was last known/);
-    const fab = screen.getByRole('button', { name: 'Write a mail' });
+    const fab = screen.getByRole('button', { name: 'Add statements' });
     expect(fab.getAttribute('aria-disabled')).toBe('true');
     await user.click(fab);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -236,5 +264,15 @@ describe("a toast in an item's dialog", () => {
     expect(toast()?.closest('.toasts')?.previousElementSibling?.classList.contains('mf')).toBe(
       true,
     );
+  });
+});
+
+describe('Mail on a phone', () => {
+  it('has a pencil by its search field, and no button over its rows', async () => {
+    const { user } = await renderReal({}, 390);
+    await user.click(tab('Mail'));
+    expect(document.querySelector('.fab')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Write a mail' }));
+    expect(dialog().querySelector('input, textarea')).not.toBeNull();
   });
 });

@@ -11,13 +11,18 @@
 
   const saved = $derived({
     width: app.settings.sidebarWidth,
-    collapsed: app.settings.sidebarCollapsed,
+    collapsed: app.sidebarCollapsed,
   });
   const now = $derived(dragging ?? saved);
   const width = $derived(sidebarWidth(now, app.mode === 'tablet'));
   const toggle = $derived(now.collapsed ? 'Expand sidebar' : 'Collapse sidebar');
 
   function save(next: SidebarState) {
+    if (app.fills) {
+      app.peek = !next.collapsed;
+      if (next.width !== app.settings.sidebarWidth) void app.set({ sidebarWidth: next.width });
+      return;
+    }
     void app.set({ sidebarWidth: next.width, sidebarCollapsed: next.collapsed });
   }
   function move(event: PointerEvent) {

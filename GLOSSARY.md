@@ -60,6 +60,22 @@ _Avoid_: Thread (in what the user reads), chain
 The one Google account whose mail Talaria holds, and how that copy stands: connected, loading, up to date, behind or signed out.
 _Avoid_: Account (which means an AI sign-in), inbox
 
+**Folder**:
+Where a conversation lives in Mail, by what it says and never by who sent it. A folder can hold **sections**, such as Statements in Banking. A conversation is in exactly one place. The folders are the user's to rename, move, merge and add.
+_Avoid_: Label (Gmail's own mark), category, kind, tag
+
+**Record**:
+What Mail keeps beside a conversation and Gmail does not have: its place, headline, summary, facts, what it wants, and what the user said about it. It outlives the mail itself.
+_Avoid_: Note, metadata, cache
+
+**Need**:
+What a conversation wants from the user now, such as a bill to pay or an answer, until it is done, dropped or its time has passed. Shown under To do. Mail's needs are not waiting items.
+_Avoid_: Task, reminder, action, needs you (a stage of an application)
+
+**Unsure**:
+A conversation nothing could place. It stays in the inbox until the user places it.
+_Avoid_: Other, uncategorised
+
 **Account**:
 The sign-in an AI connection uses when it is not the tool's own. Two connections to the same tool can use different accounts.
 _Avoid_: Profile, identity

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use talaria_core::{AppError, ErrorCode, Note, OfferWork, Offered};
 
-use crate::html;
 use crate::run::Run;
 use crate::service::{Arrived, Fault};
+use crate::{codes, html};
 
 /// The offer's name in the manifest.
 pub(crate) const OFFER: &str = "recent_mails";
@@ -100,23 +100,6 @@ fn whole(mail: Arrived) -> Handed {
     }
 }
 
-/// A subject as Activity keeps it: without what could be a code.
-fn masked(subject: &str) -> String {
-    subject
-        .split_whitespace()
-        .map(|word| {
-            let digits = word.chars().filter(char::is_ascii_digit).count();
-            let signs = word.chars().filter(|c| c.is_alphanumeric()).count();
-            if digits >= 3 || digits > 0 && signs >= 4 {
-                "•••"
-            } else {
-                word
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn failed(run: &Run, fault: Fault) -> AppError {
     let code = if fault == Fault::SignedOut {
         run.signed_out();
@@ -173,7 +156,7 @@ fn read(run: Arc<Run>, to: String, since: i64, id: &str) -> Result<Offered, AppE
     // Only the address: a stranger chooses the name before it.
     let people = crate::compose::people(&mail.mail.sender);
     let from = people.first().map_or("Unknown sender", |p| &p.address);
-    let detail = format!("{from}: {}", masked(&mail.mail.subject));
+    let detail = format!("{from}: {}", codes::masked(&mail.mail.subject));
     Ok(Offered::new(
         serde_json::json!({ "mail": mail }),
         move || {
@@ -198,17 +181,4 @@ fn list(run: &Run, since: i64) -> Result<Offered, AppError> {
     Ok(Offered::new(serde_json::json!({ "mails": mails }), || {
         Ok(())
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_subject_loses_what_could_be_a_code() {
-        assert_eq!(
-            masked("Your code: 482913, or A7K9Q2 (123-456) for step 2 of 3"),
-            "Your code: ••• or ••• ••• for step 2 of 3"
-        );
-    }
 }
