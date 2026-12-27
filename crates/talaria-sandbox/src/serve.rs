@@ -17,7 +17,8 @@ mod devices;
 /// The port the interface's dev server runs on.
 const UI_PORT: u16 = 47831;
 const HEAD_LIMIT: u64 = 16 * 1024;
-const BODY_LIMIT: usize = 64 * 1024;
+/// As much as the companion link takes, so that a part of a file fits.
+const BODY_LIMIT: usize = talaria_link::net::wire::MOST_IN;
 const DRAIN_LIMIT: u64 = 256 * 1024;
 const CONNECTIONS: usize = 32;
 const PATIENCE: Duration = Duration::from_secs(5);

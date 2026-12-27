@@ -109,6 +109,21 @@ export class ModalController {
     return true;
   }
 
+  /** The items this one was opened inside, for Back. */
+  #inside: Queue[] = [];
+
+  /** Back to the item this one was opened inside; false where there is none. */
+  #stepOut(): boolean {
+    const queue = this.#inside.pop();
+    if (!queue) return false;
+    this.queue = queue;
+    this.moved = true;
+    this.wantsMain = false;
+    this.problem = null;
+    void tick().then(focusDialog);
+    return true;
+  }
+
   /** The keys being stepped through, as they stand now. */
   #source: (() => string[]) | null = null;
   #extending = false;
@@ -163,6 +178,7 @@ export class ModalController {
       return;
     }
     this.queue = queue;
+    this.#inside = [];
     this.#source = given?.includes(key) ? source : null;
     this.problem = null;
     void tick().then(() => this.#extend());
@@ -174,7 +190,7 @@ export class ModalController {
     }
     void this.app.refresh();
     const layer = this.app.open({ kind: 'item' });
-    layer.stepBack = () => this.view()?.back?.() ?? false;
+    layer.stepBack = () => (this.view()?.back?.() ?? false) || this.#stepOut();
     const from = layer.back;
     layer.returnFocus = () => {
       const now = this.#last;
@@ -203,6 +219,7 @@ export class ModalController {
     const key = this.key;
     this.#last = key && this.queue ? { key, list: this.queue.list } : null;
     this.queue = null;
+    this.#inside = [];
     this.problem = null;
     this.turning = false;
     this.app.reads.clear();
@@ -227,6 +244,22 @@ export class ModalController {
       const dialog = document.getElementById('modal');
       if (dialog && !dialog.contains(document.activeElement)) focusDialog();
     });
+  }
+
+  /**
+   * The item on screen was dealt with some other way than by one of its actions, such as by the
+   * engine a moment later: go on to the next that `still` waits, or close.
+   */
+  finish(key: string, still: (key: string) => boolean = () => true) {
+    if (!this.queue || this.key !== key) return;
+    let next = complete(this.queue, key);
+    for (const other of next?.keys ?? []) if (next && !still(other)) next = complete(next, other);
+    this.lastDone = Date.now();
+    this.moved = true;
+    this.problem = null;
+    if (!next) return this.close();
+    this.queue = next;
+    void tick().then(focusDialog);
   }
 
   /* ---------- acting ---------- */
@@ -345,7 +378,13 @@ export class ModalController {
   async run(action: Action, key: string | null = this.key, view = this.view(key), left?: Leaving) {
     if (action.again ? this.turning : this.busy || this.guarded) return;
     if (action.close) return this.close();
-    if (action.open) return this.open(action.open);
+    if (action.open) {
+      const from = action.within ? this.queue : null;
+      const trail = this.#inside;
+      this.open(action.open);
+      if (from && this.queue !== from) this.#inside = [...trail, from];
+      return;
+    }
     if (action.page) {
       action.run?.();
       return void this.app.openPage(action.page);

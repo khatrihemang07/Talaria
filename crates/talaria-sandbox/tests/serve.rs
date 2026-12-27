@@ -152,7 +152,7 @@ fn hostile_hosts_and_origins_are_rejected() {
 }
 
 #[test]
-fn only_small_json_requests_are_read() {
+fn only_json_requests_of_the_links_size_are_read() {
     let server = start();
     let port = server.port;
     for kind in [
@@ -166,8 +166,14 @@ fn only_small_json_requests_are_read() {
     assert_eq!(post(port, "Host: localhost\r\n", HOME).0, 415);
     let charset = "Host: localhost\r\nContent-Type: application/json; charset=utf-8\r\n";
     assert_eq!(post(port, charset, HOME).0, 200);
+    // A part of a file, as the interface sends it, fits.
+    let file_part = format!(
+        "{{\"method\": \"home\", \"params\": null{}}}",
+        " ".repeat(720_000)
+    );
+    assert_eq!(post(port, charset, &file_part).0, 200);
     let huge = format!(
-        "POST /call HTTP/1.1\r\n{}Content-Length: 70000\r\n\r\n",
+        "POST /call HTTP/1.1\r\n{}Content-Length: 1100000\r\n\r\n",
         headers("localhost", "")
     );
     assert_eq!(send(port, huge.as_bytes()).0, 413);

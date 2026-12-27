@@ -166,11 +166,12 @@ export type Figure = {
 	unit: string,
 	detail: string | null,
 	bar: {
-	segments: {
+	segments: ({
 		label: string,
 		value: number,
 		display: string,
-	}[],
+		colour: string | null,
+	})[],
 	total: number,
 } | null,
 	link: {
@@ -322,4 +323,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "eb86aeeeba6f";
+export const CONTRACT = "4c3e449785a1";

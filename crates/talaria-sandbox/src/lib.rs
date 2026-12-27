@@ -1,5 +1,5 @@
-//! Mail with an invented mailbox, Auto Apply and Resume on invented work, and a sample module, all
-//! invented data. Never part of a production build.
+//! The real modules on an invented mailbox, invented work and invented statements. Never part of
+//! a production build.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -11,12 +11,10 @@ use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, No
 
 mod contracts;
 mod mail_ai;
-mod money;
 mod resume_ai;
 mod sample_ai;
 #[cfg(feature = "serve")]
 pub mod serve;
-mod support;
 
 pub use sample_ai::SampleAi;
 
@@ -26,9 +24,9 @@ const TIME: &str = "10:20";
 const FIRST_LAUNCH: [&str; 4] = ["mail", "apply", "money", "resume"];
 
 /// Modules that are real, and keep their contract in their own crate.
-pub const OWN_CRATE: [&str; 3] = ["mail", "apply", "resume"];
+pub const OWN_CRATE: [&str; 4] = ["mail", "apply", "resume", "money"];
 
-/// What the sample modules had done before today.
+/// What the modules had done before today.
 fn past() -> Vec<(&'static str, &'static str, Note)> {
     let done = |module: &'static str, id: &str, title: &str, detail: &str| Note {
         kind: "action".into(),
@@ -50,8 +48,17 @@ fn past() -> Vec<(&'static str, &'static str, Note)> {
         ),
         (
             "money",
-            "2026-12-24T18:40",
-            done("money", "t2", "Corner Market", "84.35, Groceries"),
+            "2026-12-19T09:00",
+            // Its statement's number is not known here, so it opens nothing.
+            Note {
+                item: None,
+                ..done(
+                    "money",
+                    "",
+                    "Statement counted",
+                    "Harbour Card, 1 to 18 December 2026",
+                )
+            },
         ),
     ]
 }
@@ -109,12 +116,20 @@ fn resume() -> talaria_resume::Resume {
     }))
 }
 
+/// Transactions with invented statements.
+fn money() -> talaria_money::Money {
+    talaria_money::Money::new(talaria_money::Setup::invented(talaria_money::Clock {
+        now: Arc::new(|| NOW),
+        local: Arc::new(local),
+    }))
+}
+
 /// The sample modules, in the order they are shown. `data_dir` is the engine's.
 pub fn modules(data_dir: &Path) -> Vec<Box<dyn Module>> {
     vec![
         Box::new(mail(data_dir)),
         Box::new(apply()),
-        Box::new(money::Money::default()),
+        Box::new(money()),
         Box::new(resume()),
     ]
 }
@@ -205,9 +220,9 @@ fn module_types() -> Result<Vec<(&'static str, String)>, String> {
         (
             "money",
             "Money",
-            money::types(Types::default()),
-            money::QUERIES,
-            money::ACTS,
+            talaria_money::types(Types::default()),
+            talaria_money::QUERIES,
+            talaria_money::ACTS,
         ),
         (
             "resume",

@@ -1,7 +1,6 @@
 /** Every module screen the interface knows. A module appears only if the engine lists it. */
 import type { UiModule } from '../lib/modules/types';
-import { money } from './money';
 import { real } from './real';
 
-/** The real ones and the samples, for the Sandbox. */
-export const registry: UiModule[] = [...real, money];
+/** The Sandbox has the same screens as the real app; there are no samples of its own left. */
+export const registry: UiModule[] = real;

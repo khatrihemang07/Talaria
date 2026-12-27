@@ -128,7 +128,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "android")]
     identity::check(identity::package_of(&data_dir), SANDBOX)?;
 
-    let engine = Arc::new(host::engine(data_dir).map_err(|e| e.message)?);
+    let resources = app.path().resource_dir()?;
+    let engine = Arc::new(host::engine(data_dir, resources).map_err(|e| e.message)?);
     app.manage(Arc::clone(&engine));
 
     let settings = engine.settings();
@@ -136,8 +137,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
         .initialization_script(theme::first_paint(settings.theme));
     #[cfg(target_os = "android")]
     let window = window.initialization_script(ANDROID_BRIDGE);
+    // The page takes dropped files itself; Tauri's own handler would keep them from it.
     #[cfg(desktop)]
-    let window = desktop::window(app.handle(), window, &settings);
+    let window = desktop::window(app.handle(), window, &settings).disable_drag_drop_handler();
     let window = window.build()?;
     #[cfg(desktop)]
     desktop::built(&window);

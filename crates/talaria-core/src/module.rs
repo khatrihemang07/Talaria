@@ -3,8 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::ai::asking;
 use crate::{
     Ai, AiPurpose, AppError, ComingUp, Figure, FreshRow, ItemRef, Note, SettingDef, SettingValue,
     SettingValues, WaitingItem,
@@ -52,13 +54,32 @@ pub struct Manifest {
 pub(crate) type Amend =
     Arc<dyn Fn(&str, Option<&str>, bool) -> Result<bool, AppError> + Send + Sync>;
 
+/// The device that asked for a change. A module keeps it, with what it has still to do, and hands
+/// it back to [`ModuleContext::record_for`]; it reads nothing of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asker {
+    device_id: Option<String>,
+    device: String,
+}
+
+impl Asker {
+    /// Its id, absent for the engine's own device, and its name.
+    pub(crate) fn parts(&self) -> (Option<String>, String) {
+        (self.device_id.clone(), self.device.clone())
+    }
+}
+
+/// Keeps an entry, with the token of its undo if it has one, as the engine's own or a device's.
+pub(crate) type Record =
+    Arc<dyn Fn(Note, Option<&str>, Option<&Asker>) -> Result<(), AppError> + Send + Sync>;
+
 /// What the engine gives a running module.
 #[derive(Clone)]
 pub struct ModuleContext {
     pub(crate) data_dir: PathBuf,
     pub(crate) settings: Arc<dyn Fn() -> SettingValues + Send + Sync>,
     pub(crate) changed: Arc<dyn Fn() + Send + Sync>,
-    pub(crate) record: Arc<dyn Fn(Note) -> Result<(), AppError> + Send + Sync>,
+    pub(crate) record: Record,
     pub(crate) amend: Amend,
     pub(crate) ai: Ai,
     pub(crate) offers: Offers,
@@ -83,7 +104,30 @@ impl ModuleContext {
     /// Keeps in Activity something the module did by itself. What the user asks for is
     /// recorded by the engine and must not be recorded here.
     pub fn record(&self, note: Note) -> Result<(), AppError> {
-        (self.record)(note)
+        (self.record)(note, None, None)
+    }
+
+    /// As [`Self::record`], for something done by itself that the user can take back: the entry
+    /// offers Undo, which calls [`Module::undo`] with `token`, like that of an action.
+    pub fn record_undoable(&self, note: Note, token: &str) -> Result<(), AppError> {
+        (self.record)(note, Some(token), None)
+    }
+
+    /// Who asked for the action under way on this thread, to say later that what follows from it
+    /// was theirs. `None` outside [`Module::act`].
+    pub fn asker(&self) -> Option<Asker> {
+        asking().map(|(device_id, device)| Asker { device_id, device })
+    }
+
+    /// As [`Self::record`], or with a `token` as [`Self::record_undoable`], for what follows from
+    /// something `asker` asked for: the entry says it came from their device.
+    pub fn record_for(
+        &self,
+        asker: &Asker,
+        note: Note,
+        token: Option<&str>,
+    ) -> Result<(), AppError> {
+        (self.record)(note, token, Some(asker))
     }
 
     /// Rewords the module's own newest entry whose action offered the undo `token`, and offers

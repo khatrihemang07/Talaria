@@ -30,6 +30,10 @@ export const SETTING = {
   resumeEmail: 'Email',
   resumePhone: 'Phone',
   resumeLinks: 'Links',
+  moneyAccounts: 'Accounts',
+  moneyStatements: 'Statements',
+  moneyPasswords: 'Saved passwords',
+  moneyCategories: 'Categories',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;

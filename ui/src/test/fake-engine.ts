@@ -25,6 +25,7 @@ import { CONTRACT as MONEY } from '../modules/money/types';
 import { CONTRACT as RESUME } from '../modules/resume/types';
 import { type FakeApply, fakeApply } from './fake-apply';
 import { type FakeMail, fakeMail } from './fake-mail';
+import { type FakeMoneyOptions, fakeMoney } from './fake-money';
 import { type FakeResume, fakeResume } from './fake-resume';
 
 type Params = Record<string, never> & {
@@ -70,8 +71,9 @@ export type FakeOptions = {
   failed?: { id: Id; reason: string; retry: string };
   /** Offer the first mail under Home's new mail. */
   fresh?: boolean;
-  /** One payment with no category yet. */
-  payment?: boolean;
+  money?: FakeMoneyOptions;
+  /** Transactions describes a setting the engine can refuse, as some module's might. */
+  limit?: boolean;
   /** The waiting rows' button archives at once, without opening the item. */
   quick?: boolean;
   /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
@@ -186,6 +188,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   };
   const count = options.activity?.length ?? 0;
   const activity = (options.activity ?? []).map((a, i) => entry(a, count - i));
+  let written = count;
   let paired = [...(options.paired ?? [])];
   let pairing: PairingCode | null = null;
   let browser: BrowserAccess = {
@@ -249,7 +252,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     ];
   }
   const moneyInfo = modules.find((m) => m.id === 'money');
-  if (moneyInfo) {
+  if (moneyInfo && options.limit) {
     moneyInfo.settings = [
       {
         key: 'limit',
@@ -340,6 +343,24 @@ export function fakeEngine(options: FakeOptions = {}) {
   const mail = fakeMail({ ai: !!options.mailAi, ...options.mail });
   const apply = fakeApply(options.apply);
   const resume = fakeResume(options.resume);
+  const money = fakeMoney(options.money);
+  // What Transactions writes in Activity, newest first, as the engine does.
+  money.onRecord((w) => {
+    const item = w.item ? { module: 'money', id: w.item } : null;
+    const undo = w.token ? { module: 'money', token: w.token } : null;
+    const state = w.failed ? ('failed' as const) : ('done' as const);
+    const { title, detail } = w;
+    activity.unshift(
+      entry(
+        { module: 'money', title, detail, item, undo, state, at: '2026-12-26T10:20' },
+        ++written,
+      ),
+    );
+  });
+  money.onAmend((token, title) => {
+    const found = activity.find((a) => a.undo?.token === token);
+    if (found) Object.assign(found, { title, undo: null });
+  });
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
 
@@ -359,9 +380,13 @@ export function fakeEngine(options: FakeOptions = {}) {
             }))
           : []),
         ...(on('apply') ? apply.waiting() : []),
+        // Only where a test says how Transactions stands, so other tests' lists stay theirs.
+        ...(on('money') && options.money ? money.waiting() : []),
       ],
       figures: modules
         .filter((m) => m.status.state === 'on')
+        // One with nothing to show has no figure at all.
+        .filter((m) => !(m.id === 'money' && options.money && !money.figure()))
         .map((m) => ({
           module: m.id,
           figure:
@@ -369,13 +394,15 @@ export function fakeEngine(options: FakeOptions = {}) {
               ? apply.figure()
               : m.id === 'resume'
                 ? resume.figure()
-                : {
-                    value: '3',
-                    unit: m.id === 'mail' ? 'unread' : 'things',
-                    detail: null,
-                    bar: null,
-                    link: null,
-                  },
+                : m.id === 'money' && options.money
+                  ? money.figure()!
+                  : {
+                      value: '3',
+                      unit: m.id === 'mail' ? 'unread' : 'things',
+                      detail: null,
+                      bar: null,
+                      link: null,
+                    },
         })),
       fresh:
         options.fresh && on('mail')
@@ -447,24 +474,7 @@ export function fakeEngine(options: FakeOptions = {}) {
         if (p.module === 'mail') return mail.query(p.name, p.input);
         if (p.module === 'apply') return apply.query(p.name, p.input);
         if (p.module === 'resume') return resume.query(p.name, p.input);
-        return {
-          month: 'December',
-          limit: 100,
-          spent: 0,
-          categories: options.payment ? [{ name: 'Eating out', total: 0 }] : [],
-          payments: options.payment
-            ? [
-                {
-                  id: 't1',
-                  payee: 'Corner Shop',
-                  amount: 3,
-                  category: null,
-                  suggest: null,
-                  at: 'Today',
-                },
-              ]
-            : [],
-        };
+        return money.query(p.name, p.input);
       case 'module_settings_get':
       case 'module_setting_set': {
         const q = p as unknown as { key?: string; value?: string | boolean };
@@ -477,7 +487,12 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_data_remove':
         return { message: 'Data removed.', undo: null };
       case 'module_act': {
-        const by = p.module === 'apply' ? apply : p.module === 'resume' ? resume : mail;
+        if (p.module === 'money') {
+          const done = money.act(p.name, p.input);
+          const undo = done.undo ? { module: 'money', token: done.token } : null;
+          return { message: done.message, undo };
+        }
+        const by = { mail, apply, resume }[p.module as Exclude<Id, 'money'>];
         const done = by.act(p.name, p.input);
         if (done.undo) history.push(done.undo);
         const can = done.undo || done.token.startsWith('send:');
@@ -485,6 +500,15 @@ export function fakeEngine(options: FakeOptions = {}) {
         return { message: done.message, undo };
       }
       case 'undo':
+        {
+          const of = p.undo as { module: string; token: string };
+          if (of.module === 'money' && of.token.startsWith('money:')) {
+            const answer = money.undo(of.token);
+            const done = activity.find((a) => a.undo?.token === of.token);
+            if (done) Object.assign(done, { undoneAt: '2026-12-26T10:24', undo: null });
+            return answer;
+          }
+        }
         {
           const token = (p.undo as { token: string }).token;
           const done = activity.find((a) => a.undo?.token === token);
@@ -674,6 +698,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   return {
     transport,
     calls,
+    money,
     modules,
     resume,
     get settings() {

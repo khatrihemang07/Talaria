@@ -76,7 +76,7 @@ describe('an engine that has gone quiet', () => {
 
 describe('a setting the engine refuses', () => {
   it('says why at the field, which keeps focus, and never says Saved', async () => {
-    const { user } = await renderApp();
+    const { user } = await renderApp({ limit: true });
     await settingsPane(user, 'Transactions');
     const field = await screen.findByRole('textbox', { name: 'Monthly limit' });
     await user.clear(field);

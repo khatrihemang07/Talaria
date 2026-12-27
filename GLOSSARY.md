@@ -164,6 +164,50 @@ _Avoid_: Custom resume
 Something postings want that no highlight shows. Worth adding lists the most wanted ones.
 _Avoid_: Weakness, missing keyword
 
+**Statement**:
+A file from a bank, card company or lender that lists transactions over a period. It counts at once when its figures add up and its accounts are known.
+_Avoid_: Import, export, feed
+
+**Bank account**:
+A savings account, card or loan of the user's that statements are about. The screens say account where nothing else could be meant.
+_Avoid_: Account on its own in documents (which means an AI sign-in), wallet
+
+**Transaction**:
+One movement of money on one bank account, counted once however many statements print it.
+_Avoid_: Entry, record, expense
+
+**Payee**:
+The person, shop or company on the other side of a transaction, whichever way the money went. Known by the name read from statements, or the one the user gave.
+_Avoid_: Counterparty, merchant, party
+
+**Category**:
+What payments to a payee are for, such as Groceries. There is one level, and each belongs to a payee; one transaction can be given its own.
+_Avoid_: Tag, label, bucket, subcategory
+
+**Not sorted**:
+Where a shop's payments are until someone says what they are for. They count as spent.
+_Avoid_: Uncategorised, unknown
+
+**Place**:
+To say what category a payee's payments belong to, once, for all of them.
+_Avoid_: Classify, tag, assign
+
+**Spent**:
+The payments of a month in the categories that count as spent, less money back. Loans, investments and transfers are outside it unless the user says a category counts.
+_Avoid_: Expenses, outgoings
+
+**Transfer**:
+Money between the user's own bank accounts, or paid towards their own card's bill. Counted nowhere.
+_Avoid_: Internal transfer, self transfer
+
+**Open month**:
+A month whose statements are in for every bank account to its last day, cards aside. Only open months are compared.
+_Avoid_: Complete, closed or finalised month
+
+**Usual**:
+The average of up to six open months before the one shown, from three on.
+_Avoid_: Baseline, budget, normal
+
 **Offer**:
 Something one module hands another when asked, only once the user has allowed that link.
 _Avoid_: Event, integration, permission

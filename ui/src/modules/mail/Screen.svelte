@@ -55,10 +55,15 @@
     return () => watch.disconnect();
   });
 
+  // What Back closes here, before it leaves Mail: the shell's drawer and dialogs close first.
   $effect(() => {
-    if (!screen.open && !screen.picked.length && !screen.dropping && !(host.phone && screen.place === 'search')) return;
-    host.backStep(back);
-    return () => host.backStep(null);
+    const some =
+      !!screen.open ||
+      screen.picked.length > 0 ||
+      screen.selecting ||
+      !!screen.dropping ||
+      (host.phone && screen.place !== 'inbox');
+    if (some) return untrack(() => host.wayBack(() => void back()));
   });
   function back() {
     if (screen.dropping) screen.dropping = null;
@@ -66,7 +71,7 @@
     else if (screen.picked.length || screen.selecting) {
       screen.picked = [];
       screen.selecting = false;
-    } else if (host.phone && screen.place === 'search') screen.go('inbox');
+    } else if (host.phone && screen.place !== 'inbox') screen.go('inbox');
     else return false;
     return true;
   }

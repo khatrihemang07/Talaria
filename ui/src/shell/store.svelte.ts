@@ -1,4 +1,4 @@
-import { getContext, setContext, tick } from 'svelte';
+import { getContext, setContext, tick, untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import { moved, ordered } from '../home/figure-order';
 import type {
@@ -140,8 +140,6 @@ export class App {
   /** The page of settings shown was come back to from one of its subpages. */
   settingsReturned = false;
   editingFigures = $state(false);
-  /** What Back closes inside the screen shown, if anything. */
-  screenBack: (() => boolean) | null = null;
   /** The sidebar was opened while a screen takes the window. */
   peek = $state(false);
   /** A phone with its own samples is being asked to connect to a Mac. */
@@ -597,12 +595,29 @@ export class App {
 
   /* ---------- back ---------- */
 
+  /** Ways back within a module's screen, such as out of selecting, newest last. */
+  #ways = $state.raw<{ module: string; run: () => void }[]>([]);
+
+  /** Back does this first while its module is on screen. Returns how to withdraw it. */
+  wayBack(module: string, run: () => void): () => void {
+    const way = { module, run };
+    this.#ways = [...untrack(() => this.#ways), way];
+    return () => {
+      this.#ways = untrack(() => this.#ways).filter((w) => w !== way);
+    };
+  }
+
+  get #way() {
+    return [...this.#ways].reverse().find((w) => w.module === this.screen);
+  }
+
   get canGoBack(): boolean {
     return (
       this.layers.length > 0 ||
       this.editingFigures ||
       this.connecting ||
       !!this.page ||
+      !!this.#way ||
       this.screen !== 'home'
     );
   }
@@ -618,11 +633,11 @@ export class App {
       // Inside an item a form closes first, whatever the device.
       const steps = this.mode === 'phone' || top.kind === 'item';
       if (!stepped && !(steps && top.stepBack?.())) this.close(top);
-    } else if (this.screenBack?.()) return true;
-    else if (this.editingFigures) this.editingFigures = false;
+    } else if (this.editingFigures) this.editingFigures = false;
     else if (this.connecting) this.connecting = false;
     else if (this.screen === 'activity') void this.leaveActivity();
     else if (this.page) void this.leavePage();
+    else if (this.#way) this.#way.run();
     else if (this.screen !== 'home') void this.go('home');
     else return false;
     return true;

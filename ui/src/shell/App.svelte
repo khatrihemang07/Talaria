@@ -144,6 +144,7 @@
       unscroll();
       dark?.removeEventListener('change', scheme);
       app.toasts.dismiss();
+      document.documentElement.removeAttribute('data-large');
       delete window.talaria;
       document.body.className = '';
     };
@@ -163,6 +164,13 @@
     app.pressed = event.target instanceof Element ? event.target.closest('button') : null;
   }
 
+  /** A file dropped where nothing takes it must not replace the app with itself. */
+  function keepFiles(event: DragEvent) {
+    if (!event.defaultPrevented && event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+    }
+  }
+
   function measureText() {
     const system = textZoom();
     app.zoom = system * TEXT_SIZES[app.textSize];
@@ -170,6 +178,11 @@
     style.setProperty('--chrome-scale', String(chromeScale(app.zoom, system)));
     // 12px on the screen, however the system scales it.
     style.setProperty('--chrome-min', `${12 / system}px`);
+    // Where a line holds few words, layouts stack. CSS cannot tell: the system's text size does
+    // not move what it reckons in em.
+    document.documentElement.toggleAttribute('data-large', app.zoom >= 1.5);
+    // For what is drawn round words and must grow with them, such as initials in a circle.
+    style.setProperty('--zoom', String(app.zoom));
   }
 
   function resized() {
@@ -180,7 +193,7 @@
   }
 </script>
 
-<svelte:window onclickcapture={guard} ontouchstartcapture={() => (document.documentElement.dataset.touched = 'yes')} onresize={resized} onkeydown={(e) => {
+<svelte:window ondragover={keepFiles} ondrop={keepFiles} onclickcapture={guard} ontouchstartcapture={() => (document.documentElement.dataset.touched = 'yes')} onresize={resized} onkeydown={(e) => {
   // Typing on a screen's keyboard says nothing about how the user gets about.
   if (e.key === 'Tab' || e.key.startsWith('Arrow') || e.key === 'Escape') delete document.documentElement.dataset.touched;
   // A change made by a shortcut is no button's doing.

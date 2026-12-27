@@ -21,7 +21,7 @@ pub use domain::registered_domain;
 pub use engine::{Device, Engine};
 pub use error::{AppError, ErrorCode};
 pub use module::{
-    Change, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef, Timed,
+    Asker, Change, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef, Timed,
 };
 pub use offers::{OfferWork, Offered, Offers, Take};
 pub use types::*;

@@ -343,6 +343,9 @@ body:not(.is-phone) .compactrow .tile {
   border-radius: 2px;
   flex: none;
 }
+.legend.named {
+  grid-template-columns: minmax(0, 1fr);
+}
 .legend b {
   color: var(--text);
   font-weight: 650;
@@ -417,12 +420,14 @@ body:not(.is-phone) .compactrow .tile {
 }
 .minis {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 16px 4px 0;
 }
 .minis button {
-  flex: 1;
-  min-width: 0;
+  /* Alike where they fit; a long figure takes a wider card or a line of its own. */
+  flex: 1 1 0;
+  max-width: 100%;
   background: var(--soft);
   border-radius: 16px;
   padding: 12px 14px;
@@ -435,7 +440,35 @@ body:not(.is-phone) .compactrow .tile {
     background: var(--hover);
   }
 }
-.minis span {
+.minis .minibar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.minis .minibar i {
+  flex-basis: 0;
+  min-width: 2px;
+}
+/* A sentence only where the card has a line's room for it. */
+.minis .minimore {
+  display: block;
+  container-type: inline-size;
+  white-space: normal;
+}
+.minis .minidetail {
+  display: none;
+}
+@container (min-width: 240px) {
+  .minis .minidetail {
+    display: block;
+    white-space: normal;
+    margin-top: 4px;
+  }
+}
+.minis button > span {
   font-size: max(12px, calc(13.5px * var(--ts)));
   color: var(--text2);
   white-space: nowrap;
@@ -443,6 +476,8 @@ body:not(.is-phone) .compactrow .tile {
   text-overflow: ellipsis;
 }
 .minis b {
+  display: block;
+  width: 100%;
   white-space: nowrap;
   font-size: max(12px, calc(22px * var(--ts)));
   line-height: 1.2;
@@ -451,45 +486,6 @@ body:not(.is-phone) .compactrow .tile {
 }
 
 /* module screens */
-.budget {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 32px;
-  align-items: end;
-  background: var(--soft);
-  border-radius: 16px;
-  padding: 14px 18px 16px var(--edge);
-  margin-bottom: 8px;
-}
-.budget b.big {
-  font-size: max(12px, calc(26px * var(--ts)));
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  margin-right: 6px;
-}
-.meter {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--line);
-  overflow: hidden;
-  margin-top: 6px;
-}
-.meter i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.cats {
-  display: flex;
-  gap: 24px;
-}
-.cats span {
-  display: block;
-}
-.cats b {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
 .empty {
   padding: 40px 16px 40px var(--edge);
   display: flex;

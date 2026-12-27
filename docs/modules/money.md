@@ -1,0 +1,76 @@
+# Transactions
+
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget, does not pay or move money, and knows no live balance. The approved design is `design/prototypes/transactions/`.
+
+## Decisions
+
+| Question | Answer |
+|---|---|
+| Needs | `uv` on the Mac, to set up the statement reader (ADR 0015). The internet once, at set-up |
+| Data in | PDF, XLS, XLSX and CSV statements the user adds, several at once, from any device. PhonePe's export, for names only |
+| Holds | Every statement, unlocked, for good; what they print; the user's choices |
+| Leaves the Mac | Nothing |
+| Secrets | Statement passwords, in one owner-only file in the module's folder. Never shown again, never in an answer, Activity or a log |
+| By itself | Reads what was added, one file at a time |
+| Waiting items | A statement that needs a password, has a new account, or does not add up. Nothing else |
+| Home | "Spent in November": the latest open month, against usual, and a bar of its categories |
+| AI | None |
+| Undo | Every change, also after a restart |
+| Removing its data | Deletes everything above, and the installed reader |
+
+Later, not now: statements handed over by Mail; bank alert mails; AI suggestions for shops.
+
+## A statement
+
+1. **Added.** Kept in the module's folder under its own id. The very same file again is refused, saying when it was added.
+2. **Read** by the reader, in a process of its own, at most 60 seconds, saved passwords tried first.
+3. **Counted**, when at least one of its checks passed, none failed, and its accounts are known. Activity says so with the bank and the period, and Undo takes the statement out again.
+4. Or it **stops**, and waits for the user:
+
+| Stop | When | The user |
+|---|---|---|
+| `password` | No saved password opens it | Types it, and may keep it for later files |
+| `account` | It is about an account not here yet | Accepts it, names it, or says which one it is |
+| `figures` | A check failed, or nothing could be checked | Counts it anyway or leaves it out |
+
+One stop at a time: an unlocked file can still stop for its account. The first statement ever stops for its accounts too. A file that is no statement is a failure, listed until dismissed. One file that stops or fails never holds up the next.
+
+## What counts
+
+- **Once.** The same transaction in two statements counts once and keeps every way it was printed; the fullest shows. Two real payments that look alike on one statement are two.
+- **Out and in** are what leaves and reaches the user's savings accounts and cards.
+- **Transfers** count nowhere: between own accounts, and card bills. Found by reference, account number, bill wording, or an amount that fits only one pair within a day. What fits several is left alone. A bill of a card with no statements here counts as spent, under Other, until one arrives.
+- **Not a transfer**, said by the user, is remembered. The side that paid counts as out; the receiving side of a card bill still counts nowhere.
+- **Loan accounts** count nowhere; what leaves a savings account for a loan counts under Loans.
+- **Card EMI** reads as what is paid each month.
+- **A refund** lowers its payee's category.
+- **PhonePe** gives names: a row is matched by its UPI reference and amount within a day, whichever of the two files comes first. A row that matches nothing waits and is not counted.
+
+## Payees and categories
+
+A payee is worked out from every way a transaction was printed: the fullest name, joined with others when the UPI ID agrees, or when a cut-off name can be only one. Anything unclear stays apart. Ten categories to start with: Family, Home and bills, Groceries, Eating out, Travel and transport, Shopping, Friends and others, Loans, Investments, Other.
+
+The first that applies decides: the user's choice for this transaction; the user's choice for the payee; a known shop, bank or lender (a data file); a person goes to Friends and others; anything else is Not sorted.
+
+**Who is this?** lists people and shops nobody placed: largest first, at most ten, ₹1,000 or more paid out over the last six open months. Choosing any category for them, Friends and others included, places them.
+
+**Small** payments are ₹200 or less, out, to a payee nobody placed. The list folds two or more on one day into one row.
+
+## Months
+
+- **Open** when every savings account is covered to the month's last day. An account whose statements ended more than 60 days before the newest one no longer holds a month up. Cards do not: the month says "Cards up to 17 November" while they are behind.
+- **Usual** is the average of up to six open months before it, from three on. Months that are not open are never compared.
+- The chart has twelve months and steps back a year at a time.
+- **Monthly**: a payee paid in at least three months running, about once a month, on a similar day.
+
+## Privacy
+
+Account numbers show their last digits only, and a PAN in printed text is masked, in every answer, also to search. Activity names a file's bank and period, a payee only where the user acted on one, and never an amount, a note or printed text. Logs and error details hold counts and codes.
+
+## Limits
+
+20 MB a file, 200 files waiting. A file is untrusted: the reader has no network use, runs with a time limit and little environment, and what it answers is checked before it is kept.
+
+## States
+
+Not set up, setting up, set-up failed (with the reason and Try again); empty; reading, with how many files are left; a stop; partly in; Mac away on a phone (what was seen stays readable).

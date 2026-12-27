@@ -35,6 +35,7 @@ export function screenHost(app: App, module: string): ScreenHost {
     open: (id, options) => app.modal.open({ module, id }, options),
     openPage: (id) => void app.openPage({ module, id }),
     back: () => void app.leavePage(),
+    wayBack: (run) => app.wayBack(module, run),
     act: async (name, input, undone) => {
       const done = await app.change(module, name, input, undone);
       if (done && app.ui(module)?.show) app.modal.lastDone = Date.now();
@@ -62,9 +63,8 @@ export function screenHost(app: App, module: string): ScreenHost {
     get guarded() {
       return app.modal.guarded;
     },
-    backStep: (step) => {
-      app.screenBack = step;
-    },
+    // Only a panel steps back within itself; a screen says `wayBack`.
+    backStep: () => {},
     want: (id, around = []) => {
       // An open dialog reads for itself; once it has gone the screen reads again.
       if (!app.modal.queue) app.reads.want(key(id), around.map(key));

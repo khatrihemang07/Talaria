@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/modules/apply", "crates/modules/mail", "crates/modules/resume", "crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
+members = ["crates/modules/apply", "crates/modules/mail", "crates/modules/money", "crates/modules/resume", "crates/talaria-ai", "crates/talaria-core", "crates/talaria-link", "crates/talaria-sandbox", "src-tauri"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.95"
 license = "UNLICENSED"
@@ -15,9 +15,11 @@ talaria-ai = { path = "crates/talaria-ai" }
 talaria-apply = { path = "crates/modules/apply" }
 talaria-resume = { path = "crates/modules/resume" }
 talaria-mail = { path = "crates/modules/mail" }
+talaria-money = { path = "crates/modules/money" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 toml = "=1.1.8"
+regex = { version = "=1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 # TypeScript generated from the Rust types; the three must be kept on matching releases.
 specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-serde = "=0.0.12"
@@ -141,6 +143,23 @@ debug = false
 # fails to load ("can't find crate for tauri_macros").
 [profile.dev.package.tauri-macros]
 strip = false
+
+# Matching printed rows against their shapes is slow without optimising.
+[profile.dev.package.regex]
+opt-level = 2
+debug = false
+
+[profile.dev.package.regex-automata]
+opt-level = 2
+debug = false
+
+[profile.dev.package.regex-syntax]
+opt-level = 2
+debug = false
+
+[profile.dev.package.aho-corasick]
+opt-level = 2
+debug = false
 
 [profile.release]
 lto = false

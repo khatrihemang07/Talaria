@@ -76,13 +76,16 @@ describe('a Mac that stops answering', () => {
   });
 
   it('turns off choosing a payment’s category', async () => {
-    const { user, engine } = await phone({ payment: true });
+    const { user, engine } = await phone();
     await go(user, 'Transactions');
-    await user.click(screen.getByRole('button', { name: /Corner Shop/ }));
-    const chip = () => within(dialog('Corner Shop')).getByRole('button', { name: 'Eating out' });
-    expect(chip().hasAttribute('disabled')).toBe(false);
+    await user.click(screen.getByRole('radio', { name: 'Transactions' }));
+    await user.click((await screen.findAllByRole('button', { name: /^Maple Residency/ }))[0]!);
+    const chip = async () =>
+      within(dialog('Maple Residency')).findByRole('button', { name: /^Category: Home and bills/ });
+    expect((await chip()).hasAttribute('disabled')).toBe(false);
     engine.stop();
-    await waitFor(() => expect(chip().hasAttribute('disabled')).toBe(true));
+    const off = await chip();
+    await waitFor(() => expect(off.hasAttribute('disabled')).toBe(true));
   });
 
   it('is heard as soon as the stream goes quiet', async () => {
@@ -259,7 +262,7 @@ describe('another version on the Mac', () => {
 
     // Home's New offers only what still works, and Mail's own screen has no New at all.
     await user.click(screen.getByRole('button', { name: 'New' }));
-    expect(screen.getByRole('menuitem', { name: 'Add a payment' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Add statements' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: 'Write a mail' })).toBeNull();
     await user.keyboard('{Escape}');
     await settle();

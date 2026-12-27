@@ -1,0 +1,1234 @@
+/** Transactions as the user sees it and presses it, against the fake engine. */
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { FakeOptions } from '../../test/fake-engine';
+import { dialog, places, renderApp, settle, waitingList } from '../../test/render';
+import { aboutRupees, rupees } from './format';
+
+type App = Awaited<ReturnType<typeof renderApp>>;
+
+async function open(options: FakeOptions = {}, width = 1440): Promise<App> {
+  const app = await renderApp({ modules: ['money'], money: {}, ...options }, width);
+  await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
+  await waitFor(() =>
+    expect(screen.getByRole('radiogroup', { name: 'Transactions' })).toBeTruthy(),
+  );
+  return app;
+}
+const place = async (app: App, name: string) =>
+  app.user.click(
+    within(screen.getByRole('radiogroup', { name: 'Transactions' })).getByRole('radio', { name }),
+  );
+const region = (name: string | RegExp) => screen.getByRole('region', { name });
+const text = (el: Element) => el.textContent?.replace(/\s+/g, ' ') ?? '';
+const acts = (app: App, name: string) =>
+  app.engine.calls
+    .filter((c) => c.method === 'module_act' && (c.params as { name: string }).name === name)
+    .map((c) => (c.params as { input: Record<string, unknown> }).input);
+const undo = (app: App) => app.user.click(screen.getByRole('button', { name: 'Undo' }));
+
+describe('amounts', () => {
+  it.each([
+    [21175000, '₹2,11,750'],
+    [1250, '₹12.50'],
+    [100000000, '₹10,00,000'],
+    [-64000, '−₹640'],
+  ])('writes %i paise', (paise, said) => expect(rupees(paise)).toBe(said));
+  it('shows paise always in full', () => expect(rupees(64000, true)).toBe('₹640.00'));
+  it('writes an average in whole rupees', () => expect(aboutRupees(10702033)).toBe('₹1,07,020'));
+});
+
+describe('Overview', () => {
+  it('says what the engine says of the latest open month', async () => {
+    const app = await open();
+    const main = region('Spent in November');
+    expect(text(main)).toContain(rupees(app.engine.money.spent('2026-11')));
+    expect(text(main)).toMatch(/than usual|usual month/);
+    expect(region('Money in')).toBeTruthy();
+    expect(region('Loans')).toBeTruthy();
+    expect(region('Investments')).toBeTruthy();
+    expect(text(region('Where it went'))).toContain('Home and bills');
+  });
+
+  it('opens the month of the column pressed, and steps back a year', async () => {
+    const app = await open();
+    const chart = () => screen.getByRole('group', { name: 'Spent in each month, by category' });
+    expect(within(chart()).getAllByRole('button')).toHaveLength(12);
+    await app.user.click(within(chart()).getByRole('button', { name: /^October 2026, spent/ }));
+    await waitFor(() => expect(region('Spent in October')).toBeTruthy());
+    await app.user.click(screen.getByRole('button', { name: 'Year before' }));
+    await waitFor(() =>
+      expect(
+        within(chart()).getByRole('button', { name: 'January 2025, no statements' }),
+      ).toBeTruthy(),
+    );
+    await app.user.click(screen.getByRole('button', { name: 'Year after' }));
+    await waitFor(() =>
+      expect(
+        within(chart()).getByRole('button', { name: /^December 2026.*partly in/ }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it('opens the list of what a category holds', async () => {
+    const app = await open();
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(region('Transactions')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Remove filter Groceries' })).toBeTruthy();
+    expect(region('Transactions').querySelector('[data-key]')?.textContent).toContain('Market');
+  });
+
+  it('is where the user left it after being away', async () => {
+    const app = await open({ modules: ['money', 'mail'] });
+    await place(app, 'Every month');
+    await waitFor(() => expect(region('What repeats')).toBeTruthy());
+    await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
+    await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
+    await waitFor(() => expect(region('What repeats')).toBeTruthy());
+  });
+});
+
+describe('Who is this?', () => {
+  const who = () => dialog('Who is this?');
+
+  it('is a slim strip that places one name after another, with Undo', async () => {
+    const app = await open();
+    expect(screen.getByText('8 names to place')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Who is this?' }));
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Suresh Pillai' })).toBeTruthy(),
+    );
+    expect(text(who())).toContain('8 names left');
+    expect(text(who())).toContain('advance for the kitchen shelves');
+    await app.user.click(within(who()).getByRole('button', { name: 'Home and bills' }));
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Kavya Iyer' })).toBeTruthy(),
+    );
+    expect(acts(app, 'place')).toEqual([{ id: 'psuresh', category: 'home' }]);
+    await undo(app);
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Suresh Pillai' })).toBeTruthy(),
+    );
+  });
+
+  it('skips a name, and offers every category behind Something else', async () => {
+    const app = await open();
+    await app.user.click(screen.getByRole('button', { name: 'Who is this?' }));
+    await waitFor(() => expect(within(who()).getByRole('button', { name: 'Skip' })).toBeTruthy());
+    await app.user.click(within(who()).getByRole('button', { name: 'Skip' }));
+    await waitFor(() =>
+      expect(within(who()).getByRole('heading', { name: 'Kavya Iyer' })).toBeTruthy(),
+    );
+    expect(within(who()).queryByRole('button', { name: 'Loans' })).toBeNull();
+    await app.user.click(within(who()).getByRole('button', { name: 'Something else' }));
+    expect(within(who()).getByRole('button', { name: 'Loans' })).toBeTruthy();
+    expect(acts(app, 'place')).toEqual([]);
+  });
+
+  it('is not there when everyone is placed', async () => {
+    await open({ money: { placed: true } });
+    expect(screen.queryByRole('button', { name: 'Who is this?' })).toBeNull();
+  });
+});
+
+describe('Transactions', () => {
+  async function list(options: FakeOptions = {}, width = 1440) {
+    const app = await open(options, width);
+    await place(app, 'Transactions');
+    await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
+    return app;
+  }
+  const pane = () => region('Selected payment');
+  const search = async (app: App, words: string) =>
+    app.user.type(screen.getByRole('searchbox', { name: 'Search all transactions' }), words);
+  const row = (name: RegExp) => within(region('Transactions')).getAllByRole('button', { name })[0]!;
+
+  it('shows a month by day, with the chosen payment beside it', async () => {
+    const app = await list();
+    expect(text(region('Transactions'))).toContain('payments');
+    await app.user.click(row(/^Maple Residency/));
+    await waitFor(() => expect(text(pane())).toContain('₹32,000.00'));
+    expect(text(pane())).toContain('Harbour Bank, ending 4021');
+    expect(within(pane()).getByRole('group', { name: 'Maple Residency by month' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens a dialog where there is no room beside the list', async () => {
+    const app = await list({}, 390);
+    expect(screen.queryByRole('region', { name: 'Selected payment' })).toBeNull();
+    await app.user.click(row(/^Maple Residency/));
+    await waitFor(() => expect(text(dialog('Maple Residency'))).toContain('₹32,000.00'));
+  });
+
+  it('narrows by search across every month, and shows everything again', async () => {
+    const app = await list();
+    await search(app, 'headphones');
+    await waitFor(() => expect(text(region('Transactions'))).toContain('1 payment'));
+    await search(app, 'zzz');
+    await waitFor(() => expect(screen.getByText('Nothing matches')).toBeTruthy());
+    await app.user.click(screen.getByRole('button', { name: 'Show everything' }));
+    await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
+  });
+
+  it('goes to search with /', async () => {
+    const app = await open();
+    await app.user.keyboard('/');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('searchbox', { name: 'Search all transactions' }),
+      ),
+    );
+  });
+
+  it('filters by account, category and direction from their chips', async () => {
+    const app = await list();
+    await app.user.click(screen.getByRole('button', { name: 'In and out' }));
+    await app.user.click(within(dialog('In and out')).getByRole('button', { name: 'Money in' }));
+    await waitFor(() => expect(text(region('Transactions'))).toContain('1 payment'));
+    expect(row(/^Fernlight Labs/)).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Remove filter Money in' }));
+    await app.user.click(screen.getByRole('button', { name: 'Account' }));
+    await app.user.click(within(dialog('Account')).getByRole('button', { name: 'Harbour Card' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove filter Harbour Card' })).toBeTruthy(),
+    );
+  });
+
+  it('folds a day’s small payments into one row, which unfolds by keyboard', async () => {
+    const app = await list();
+    const fold = () => screen.getAllByRole('button', { name: /small payments/ })[0]!;
+    expect(fold().getAttribute('aria-expanded')).toBe('false');
+    expect(text(fold())).toMatch(/\d small payments ₹/);
+    expect(
+      within(region('Transactions')).queryByRole('button', { name: /^Lakshmi Tea Stall/ }),
+    ).toBeNull();
+    fold().focus();
+    await app.user.keyboard('{Enter}');
+    expect(fold().getAttribute('aria-expanded')).toBe('true');
+    expect(row(/^Lakshmi Tea Stall/)).toBeTruthy();
+  });
+
+  it('asks whether a new category is for every payment or only this one', async () => {
+    const app = await list();
+    await app.user.click(row(/^Cedar Electronics|^Loom and Thread/));
+    const pill = () => within(pane()).getByRole('button', { name: /^Category: Shopping/ });
+    await waitFor(() => expect(pill()).toBeTruthy());
+    await app.user.click(pill());
+    const picker = () => dialog(/^Category for/);
+    await app.user.click(within(picker()).getByRole('button', { name: 'Eating out' }));
+    expect(within(picker()).getByRole('button', { name: /^All payments to/ })).toBeTruthy();
+    await app.user.click(within(picker()).getByRole('button', { name: 'Only this one' }));
+    await waitFor(() =>
+      expect(within(pane()).getByRole('button', { name: /^Category: Eating out/ })).toBeTruthy(),
+    );
+    expect(acts(app, 'categorise')[0]).toMatchObject({ category: 'eating_out', payee: false });
+    expect(text(pane())).toContain('Chosen for this payment alone.');
+    await undo(app);
+    await waitFor(() => expect(pill()).toBeTruthy());
+  });
+
+  it('makes a category from the picker and files the payment under it', async () => {
+    const app = await list();
+    await app.user.click(row(/^Cedar Electronics|^Loom and Thread/));
+    await waitFor(() =>
+      expect(within(pane()).getByRole('button', { name: /^Category: Shopping/ })).toBeTruthy(),
+    );
+    await app.user.click(within(pane()).getByRole('button', { name: /^Category: Shopping/ }));
+    const picker = () => dialog(/^Category for|^New category|^Move to/);
+    await app.user.click(within(picker()).getByRole('button', { name: 'New category' }));
+    const name = within(picker()).getByRole('textbox', { name: 'New category name' });
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    await app.user.type(name, 'groceries{Enter}');
+    expect(text(picker())).toContain('There is a category of that name.');
+    await app.user.clear(name);
+    await app.user.type(name, 'Gadgets{Enter}');
+    await app.user.click(await within(picker()).findByRole('button', { name: 'Only this one' }));
+    await waitFor(() =>
+      expect(within(pane()).getByRole('button', { name: /^Category: Gadgets/ })).toBeTruthy(),
+    );
+    expect(acts(app, 'categorise')[0]!.category).toBe(acts(app, 'category_save')[0]!.id);
+  });
+
+  it('opens the category menu with C on a row', async () => {
+    const app = await list();
+    row(/^Cedar Electronics|^Loom and Thread/).focus();
+    await app.user.keyboard('c');
+    await waitFor(() => expect(dialog(/^Category for/)).toBeTruthy());
+  });
+
+  it('moves several ticked payments at once', async () => {
+    const app = await list();
+    const boxes = () =>
+      within(region('Transactions')).getAllByRole('checkbox', {
+        name: /^Select (Corner|Cafe|Citycab)/,
+      });
+    await app.user.click(boxes()[0]!);
+    await app.user.click(boxes()[1]!);
+    const bar = screen.getByRole('toolbar', { name: 'Selected payments' });
+    expect(text(bar)).toContain('2 selected');
+    await app.user.click(within(bar).getByRole('button', { name: 'Category' }));
+    await app.user.click(
+      within(dialog('Category for 2 payments')).getByRole('button', { name: 'Other' }),
+    );
+    await waitFor(() => expect(acts(app, 'categorise')).toHaveLength(1));
+    expect(acts(app, 'categorise')[0]).toMatchObject({ category: 'other', payee: false });
+    expect((acts(app, 'categorise')[0]!.ids as string[]).length).toBe(2);
+  });
+
+  it('saves a note, renames a payee and takes back a transfer', async () => {
+    const app = await list();
+    await app.user.click(row(/^Maple Residency/));
+    await waitFor(() => expect(within(pane()).getByRole('textbox', { name: 'Note' })).toBeTruthy());
+    await app.user.type(within(pane()).getByRole('textbox', { name: 'Note' }), 'Paid early');
+    await app.user.tab();
+    await waitFor(() => expect(acts(app, 'note')).toMatchObject([{ text: 'Paid early' }]));
+    await settle();
+    await app.user.click(within(pane()).getByRole('button', { name: 'Rename payee' }));
+    const name = within(pane()).getByRole('textbox', { name: 'Payee name' });
+    await app.user.clear(name);
+    await app.user.type(name, 'Landlord{Enter}');
+    await waitFor(() => expect(row(/^Landlord/)).toBeTruthy());
+    await app.user.click(row(/^Card bill/));
+    await waitFor(() => expect(text(pane())).toContain('It counts nowhere.'));
+    await app.user.click(within(pane()).getByRole('button', { name: 'This was not a transfer' }));
+    await waitFor(() => expect(acts(app, 'not_transfer')).toHaveLength(1));
+  });
+
+  it('reads further pages on asking', async () => {
+    const app = await list({ money: { page: 10 } });
+    const count = () => region('Transactions').querySelectorAll('[data-key]').length;
+    const first = count();
+    await app.user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(count()).toBeGreaterThan(first));
+  });
+});
+
+describe('Every month', () => {
+  it('lists what repeats in groups, with one payee beside it', async () => {
+    const app = await open();
+    await place(app, 'Every month');
+    await waitFor(() => expect(region('What repeats')).toBeTruthy());
+    expect(text(region('What repeats'))).toContain('Loans and investments');
+    expect(text(region('What repeats'))).toContain('Goes out every month');
+    await app.user.click(
+      within(region('What repeats')).getByRole('button', { name: /^Northway Loan/ }),
+    );
+    await waitFor(() => expect(text(region('Selected payee'))).toContain('Northway Loan'));
+    expect(
+      within(region('What repeats')).getAllByRole('img', { name: /^Seen in \d+ months? of/ })
+        .length,
+    ).toBeGreaterThan(3);
+  });
+});
+
+describe('adding files', () => {
+  const chooser = () => screen.getByLabelText('Statement files') as HTMLInputElement;
+  const file = (name: string, size = 4, holds = name) =>
+    new File([holds, new Uint8Array(Math.max(0, size - holds.length))], name);
+  // A chooser may be told to show every file.
+  const add = (_: App, ...files: File[]) =>
+    userEvent.setup({ applyAccept: false }).upload(chooser(), files);
+
+  it('sends each in parts of at most 700,000 characters', async () => {
+    const app = await open();
+    await add(app, file('Big.pdf', 1_100_000), file('Small.csv'));
+    await waitFor(() => expect(acts(app, 'add_file')).toHaveLength(4));
+    const parts = acts(app, 'add_file');
+    expect(parts.map((p) => [p.name, p.part, p.parts])).toEqual([
+      ['Big.pdf', 0, 3],
+      ['Big.pdf', 1, 3],
+      ['Big.pdf', 2, 3],
+      ['Small.csv', 0, 1],
+    ]);
+    expect(Math.max(...parts.map((p) => (p.data as string).length))).toBeLessThanOrEqual(700_000);
+    await waitFor(() => expect(screen.getByText('Reading Big.pdf')).toBeTruthy());
+    expect(screen.getByText('1 file left after this one.')).toBeTruthy();
+  });
+
+  it('says plainly what it cannot take, until dismissed', async () => {
+    const app = await open();
+    await add(app, file('First.pdf', 4, 'alike'));
+    await waitFor(() => expect(acts(app, 'add_file')).toHaveLength(1));
+    await add(
+      app,
+      file('Photo.png'),
+      file('Huge.pdf', 21 * 1024 * 1024),
+      file('Again.pdf', 4, 'alike'),
+    );
+    // Several are one row, with each in its list.
+    await waitFor(() => expect(screen.getByText('3 files could not be added')).toBeTruthy());
+    await app.user.click(screen.getByRole('button', { name: 'See them' }));
+    expect(screen.getByText(/That file was already added, on 26 December/)).toBeTruthy();
+    expect(screen.getByText('Not a statement file. Add a PDF, XLS, XLSX or CSV.')).toBeTruthy();
+    expect(screen.getByText('Too large. A file can be up to 20 MB.')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Dismiss Photo.png' }));
+    expect(screen.queryByText(/Not a statement file/)).toBeNull();
+    // The next file to dismiss has the keyboard.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Dismiss /),
+    );
+  });
+
+  it('lists what could not be read, and leaves it out on Dismiss', async () => {
+    const app = await open({
+      money: { failed: [{ id: 's901', file: 'Scan.pdf', reason: 'This is not a statement.' }] },
+    });
+    expect(screen.getByText('This is not a statement.')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Dismiss Scan.pdf' }));
+    await waitFor(() => expect(screen.queryByText('Scan.pdf')).toBeNull());
+    expect(acts(app, 'leave_out')).toEqual([{ id: 's901' }]);
+  });
+
+  it('counts many failed files in one row, with each in a list', async () => {
+    const failed = ['Scan.pdf', 'Photo.pdf', 'Notes.csv'].map((file, i) => ({
+      id: `f${i}`,
+      file,
+      reason: 'This is not a statement.',
+    }));
+    const app = await open({ money: { failed } });
+    expect(screen.getByText('3 files could not be added')).toBeTruthy();
+    expect(screen.queryByText('Scan.pdf')).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'See them' }));
+    const panel = () => dialog('Files that could not be added');
+    await app.user.click(within(panel()).getByRole('button', { name: 'Dismiss Scan.pdf' }));
+    await waitFor(() => expect(within(panel()).queryByText('Scan.pdf')).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Dismiss Photo.pdf'),
+    );
+    expect(acts(app, 'leave_out')).toEqual([{ id: 'f0' }]);
+  });
+
+  it('takes files dropped on the window', async () => {
+    const app = await open();
+    const dataTransfer = { types: ['Files'], files: [file('Dropped.pdf')] };
+    await fireEvent.dragOver(window, { dataTransfer });
+    expect(screen.getByText('Drop to add')).toBeTruthy();
+    await fireEvent.drop(window, { dataTransfer });
+    await waitFor(() => expect(acts(app, 'add_file')).toMatchObject([{ name: 'Dropped.pdf' }]));
+    expect(screen.queryByText('Drop to add')).toBeNull();
+  });
+
+  it('is what New does on a phone', async () => {
+    const app = await open({}, 390);
+    await app.user.click(screen.getByRole('button', { name: 'Add statements' }));
+    const form = dialog('Add statements');
+    expect(within(form).getByRole('button', { name: 'Choose files' })).toBeTruthy();
+    await app.user.upload(
+      within(form).getByLabelText('Statement files') as HTMLInputElement,
+      file('Phone.pdf'),
+    );
+    await waitFor(() => expect(acts(app, 'add_file')).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('a stopped statement', () => {
+  const box = (item: Element) =>
+    within(item as HTMLElement).getByLabelText('Statement password') as HTMLInputElement;
+  async function locked(app: App) {
+    await app.user.click(screen.getByRole('button', { name: 'Go through them' }));
+    const item = () => dialog('A statement needs a password');
+    await waitFor(() => expect(box(item())).toBeTruthy());
+    return item;
+  }
+
+  it('stays on a wrong password, says so and keeps the box focused', async () => {
+    const app = await open();
+    const item = await locked(app);
+    await app.user.type(box(item()), 'wrong{Enter}');
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: 'Opening…' })).toBeTruthy(),
+    );
+    expect(acts(app, 'password')).toMatchObject([{ password: 'wrong', keep: true }]);
+    expect(text(item())).toContain('1 of 3');
+    app.engine.money.finishReading();
+    await waitFor(() => expect(text(item())).toContain('That password did not open it.'), {
+      timeout: 3000,
+    });
+    expect(document.activeElement).toBe(box(item()));
+    expect(text(item())).toContain('1 of 3');
+  });
+
+  it('goes to the next once it opened, and on until none is left', async () => {
+    const app = await open();
+    const item = await locked(app);
+    await app.user.type(box(item()), 'open sesame');
+    await app.user.click(within(item()).getByRole('button', { name: 'Open statement' }));
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: 'Opening…' })).toBeTruthy(),
+    );
+    app.engine.money.finishReading();
+    const account = () => dialog('A new account: ending 4417');
+    await waitFor(() => expect(text(account())).toContain('1 of 2'), { timeout: 3000 });
+    await settle();
+    await app.user.click(within(account()).getByRole('button', { name: 'Accept account' }));
+    const figures = () => dialog('A statement does not add up');
+    await waitFor(() =>
+      expect(within(figures()).getByRole('button', { name: 'Leave it out' })).toBeTruthy(),
+    );
+    await settle();
+    await app.user.click(within(figures()).getByRole('button', { name: 'Leave it out' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Go through them' })).toBeNull();
+  });
+
+  it('has the keyboard in the password box once the statement is read', async () => {
+    const app = await open({ money: { stops: ['password'] } });
+    const release = app.engine.hold('module_query');
+    await app.user.click(screen.getByRole('button', { name: /^Enter password/ }));
+    const item = () => dialog('A statement needs a password');
+    await waitFor(() => expect(item()).toBeTruthy());
+    release();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(item()).getByLabelText('Statement password')),
+    );
+  });
+
+  it('offers only accounts of the kind it is, as the one it already is', async () => {
+    const app = await open({ money: { stops: ['account'] } });
+    await app.user.click(screen.getByRole('button', { name: /^Look/ }));
+    const item = () => dialog('A new account: ending 4417');
+    const same = () => within(item()).getByRole('combobox', { name: 'It is this account' });
+    await waitFor(() => expect(same()).toBeTruthy());
+    const offered = () => [...same().querySelectorAll('option')].map((o) => o.textContent);
+    expect(offered()).toEqual(['No, it is new', 'Harbour Card']);
+    await app.user.selectOptions(within(item()).getByRole('combobox', { name: 'Kind' }), 'loan');
+    expect(offered()).toEqual(['No, it is new', 'Northway Loan']);
+  });
+
+  it('accepts a new account, renamed', async () => {
+    const app = await open({ money: { stops: ['account'] } });
+    await app.user.click(screen.getByRole('button', { name: /^Look/ }));
+    const item = () => dialog('A new account: ending 4417');
+    await waitFor(() => expect(within(item()).getByRole('textbox', { name: 'Name' })).toBeTruthy());
+    await app.user.clear(within(item()).getByRole('textbox', { name: 'Name' }));
+    await app.user.type(within(item()).getByRole('textbox', { name: 'Name' }), 'Quay');
+    await app.user.click(within(item()).getByRole('button', { name: 'Accept account' }));
+    await waitFor(() =>
+      expect(acts(app, 'accept_account')).toEqual([
+        { id: 'st-acct', accounts: [{ id: 'n0', name: 'Quay', kind: 'card', same: null }] },
+      ]),
+    );
+  });
+
+  it('shows the figures that are off, to count anyway or leave out', async () => {
+    const app = await open({ money: { stops: ['figures'] } });
+    await app.user.click(screen.getByRole('button', { name: /^See figures/ }));
+    const item = () => dialog('A statement does not add up');
+    await waitFor(() => expect(text(item())).toContain('₹42,180.00'));
+    expect(text(item())).toContain('₹1,250.00');
+    expect(within(item()).getByRole('button', { name: 'Count it anyway' })).toBeTruthy();
+    await app.user.click(within(item()).getByRole('button', { name: 'Leave it out' }));
+    await waitFor(() => expect(acts(app, 'leave_out')).toEqual([{ id: 'st-figs' }]));
+  });
+
+  it('says in one row what many are, in every place', async () => {
+    const app = await open({ money: { held: 20 } });
+    for (const name of ['Overview', 'Transactions', 'Every month']) {
+      await place(app, name);
+      const row = screen.getByText('20 statements need you').closest<HTMLElement>('.tx-note')!;
+      expect(text(row)).toContain('7 passwords, 7 new accounts, 6 do not add up');
+      expect(within(row).getAllByRole('button')).toHaveLength(1);
+    }
+  });
+
+  it('says what one is, with its own button', async () => {
+    await open({ money: { stops: ['password'] } });
+    expect(screen.getByText('A statement needs a password')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Enter password/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Go through them' })).toBeNull();
+  });
+
+  it('is opened from Home', async () => {
+    const app = await renderApp({ modules: ['money'], money: {} });
+    await app.user.click(waitingList().getByRole('button', { name: /^Look/ }));
+    await waitFor(() => expect(dialog('A new account: ending 4417')).toBeTruthy());
+  });
+});
+
+describe('the states', () => {
+  it('starts with one thing to do', async () => {
+    await open({ money: { empty: true } });
+    expect(screen.getByRole('heading', { name: 'No statements yet' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add statement files' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /^Spent in/ })).toBeNull();
+  });
+
+  it('says the reader is being set up, or why it could not be, with Try again', async () => {
+    const app = await open({
+      money: { reader: { state: 'failed', reason: 'uv is not installed.' } },
+    });
+    expect(screen.getByText('uv is not installed.')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByText('Setting up the statement reader')).toBeTruthy());
+  });
+
+  it('keeps what was seen readable on a phone when the Mac is away, with changes off', async () => {
+    const app = await open(
+      {
+        device: { platform: 'android', name: 'Phone', role: 'companion', engineName: 'Sam’s Mac' },
+      },
+      390,
+    );
+    await place(app, 'Transactions');
+    await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
+    await app.user.click(
+      within(region('Transactions')).getAllByRole('button', { name: /^Maple Residency/ })[0]!,
+    );
+    const item = () => dialog('Maple Residency');
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: /^Category:/ })).toBeTruthy(),
+    );
+    app.engine.stop();
+    await waitFor(() =>
+      expect(
+        (within(item()).getByRole('button', { name: /^Category:/ }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    );
+    expect(text(item())).toContain('₹32,000.00');
+  });
+});
+
+describe('settings', () => {
+  async function settings(part: RegExp) {
+    const app = await open();
+    await app.user.click(
+      screen.getByRole('button', { name: 'Accounts, statements and categories' }),
+    );
+    const panel = () => dialog('Settings');
+    await waitFor(() => expect(within(panel()).getByRole('button', { name: part })).toBeTruthy());
+    await app.user.click(within(panel()).getByRole('button', { name: part }));
+    return { app, panel };
+  }
+
+  it('renames a category, stops it counting and removes it, asking where its payees go', async () => {
+    const { app, panel } = await settings(/^Categories/);
+    const name = () => within(panel()).getByRole('textbox', { name: 'Name of Groceries' });
+    await waitFor(() => expect(name()).toBeTruthy());
+    await app.user.click(within(panel()).getByRole('switch', { name: 'Count Groceries as spent' }));
+    await waitFor(() =>
+      expect(acts(app, 'category_save')).toMatchObject([{ id: 'groceries', counts: false }]),
+    );
+    await app.user.click(
+      within(panel()).getByRole('button', { name: 'Icon and colour of Groceries' }),
+    );
+    await app.user.click(within(panel()).getByRole('button', { name: 'Teal' }));
+    await app.user.click(within(panel()).getByRole('button', { name: 'Remove category' }));
+    await app.user.selectOptions(
+      within(panel()).getByRole('combobox', { name: 'Move its payees to' }),
+      'eating_out',
+    );
+    await app.user.click(within(panel()).getByRole('button', { name: 'Remove Groceries' }));
+    await waitFor(() =>
+      expect(acts(app, 'category_remove')).toEqual([{ id: 'groceries', to: 'eating_out' }]),
+    );
+    // The button pressed has gone: the next category has the keyboard.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(
+        'Icon and colour of Eating out',
+      ),
+    );
+  });
+
+  it('adds a category, and refuses a name that is taken', async () => {
+    const { app, panel } = await settings(/^Categories/);
+    const field = () => within(panel()).getByRole('textbox', { name: 'New category name' });
+    await waitFor(() => expect(field()).toBeTruthy());
+    await app.user.type(field(), 'family{Enter}');
+    expect(text(panel())).toContain('There is a category of that name.');
+    await app.user.clear(field());
+    await app.user.type(field(), 'Pets{Enter}');
+    await waitFor(() =>
+      expect(within(panel()).getByRole('textbox', { name: 'Name of Pets' })).toBeTruthy(),
+    );
+  });
+
+  it('removes a statement once confirmed', async () => {
+    const { app, panel } = await settings(/^Statements/);
+    const remove = () =>
+      within(panel()).getByRole('button', { name: 'Remove Harbour-Bank-Nov-2026.pdf' });
+    await waitFor(() => expect(remove()).toBeTruthy());
+    await app.user.click(remove());
+    await app.user.click(
+      within(dialog('Remove this statement?')).getByRole('button', { name: 'Remove' }),
+    );
+    await waitFor(() => expect(acts(app, 'statement_remove')).toEqual([{ id: 's-bank-2026-11' }]));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(
+        /^Remove .*\.(pdf|csv|xlsx)$/,
+      ),
+    );
+  });
+
+  it('saves and removes passwords, and renames an account', async () => {
+    const { app, panel } = await settings(/^Saved passwords/);
+    await waitFor(() => expect(within(panel()).getByLabelText('What to call it')).toBeTruthy());
+    await app.user.type(within(panel()).getByLabelText('What to call it'), 'Quay');
+    await app.user.type(within(panel()).getByLabelText('Password'), 'secret{Enter}');
+    await waitFor(() =>
+      expect(within(panel()).getByRole('button', { name: 'Remove password Quay' })).toBeTruthy(),
+    );
+    expect(text(panel())).not.toContain('secret');
+    await app.user.click(within(panel()).getByRole('button', { name: 'Remove password Quay' }));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(
+        /^Remove password|What to call it/,
+      ),
+    );
+  });
+});
+
+describe('the command menu', () => {
+  it('offers adding statements and what waits', async () => {
+    const app = await open();
+    await app.user.keyboard('{Meta>}k{/Meta}');
+    await app.user.type(screen.getByRole('combobox'), 'statement');
+    const options = within(dialog('Command menu'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(options.join()).toContain('Add statements');
+    expect(options.join()).toContain('A statement needs a password');
+  });
+});
+
+describe('selecting by touch', () => {
+  const rows = () => region('Transactions');
+  async function phone() {
+    const app = await open({ device: { platform: 'android' } }, 390);
+    await place(app, 'Transactions');
+    await waitFor(() => expect(rows().querySelector('[data-key]')).toBeTruthy());
+    return app;
+  }
+
+  it('has no box on a row until Select, then ticks by pressing rows, until Done', async () => {
+    const app = await phone();
+    expect(within(rows()).queryAllByRole('checkbox')).toHaveLength(0);
+    await app.user.click(within(rows()).getByRole('button', { name: 'Select' }));
+    const bar = () => screen.getByRole('toolbar', { name: 'Selected payments' });
+    expect(text(bar())).toContain('0 selected');
+    await app.user.click(within(rows()).getAllByRole('button', { name: /^Maple Residency/ })[0]!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(text(bar())).toContain('1 selected');
+    expect(text(bar())).toContain('₹32,000 out');
+    await app.user.click(within(bar()).getByRole('button', { name: 'Done' }));
+    expect(within(rows()).queryAllByRole('checkbox')).toHaveLength(0);
+    await app.user.click(within(rows()).getAllByRole('button', { name: /^Maple Residency/ })[0]!);
+    await waitFor(() => expect(dialog('Maple Residency')).toBeTruthy());
+  });
+
+  it('says in words the category a face already shows, and keeps a person’s chip', async () => {
+    await phone();
+    const row = (name: RegExp) =>
+      within(rows()).getAllByRole('button', { name })[0]!.closest('.tx-row')!;
+    expect(row(/^Maple Residency/).classList.contains('same')).toBe(true);
+    expect(text(row(/^Maple Residency/))).toContain('Home and bills · Harbour Bank');
+    expect(row(/^Neel Banerjee|^Pranav Kulkarni/).classList.contains('same')).toBe(false);
+  });
+});
+
+describe('the command menu goes to places', () => {
+  async function run(app: App, words: string, label: RegExp) {
+    await app.user.keyboard('{Meta>}k{/Meta}');
+    await app.user.type(screen.getByRole('combobox'), words);
+    // A marked letter is an element of its own, so the words are read from the text.
+    const options = within(dialog('Command menu')).getAllByRole('option');
+    await app.user.click(
+      options.find((o) => label.test(o.querySelector('.txt span')!.textContent!))!,
+    );
+  }
+
+  it('opens Every month, Overview and the cards of names from anywhere', async () => {
+    const app = await renderApp({ modules: ['money'], money: {} });
+    await run(app, 'every month', /^Every month/);
+    await waitFor(() => expect(region('What repeats')).toBeTruthy());
+    await run(app, 'overview', /^Overview/);
+    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await run(app, 'who is', /^Who is this/);
+    await waitFor(() => expect(dialog('Who is this?')).toBeTruthy());
+  });
+});
+
+describe('the Every month card', () => {
+  it('says how many were seen', async () => {
+    await open();
+    expect(text(region('Every month'))).toMatch(/\d of \d seen in November/);
+  });
+});
+
+describe('the keyboard after a button goes', () => {
+  async function list() {
+    const app = await open();
+    await place(app, 'Transactions');
+    await waitFor(() => expect(region('Transactions').querySelector('[data-key]')).toBeTruthy());
+    return app;
+  }
+
+  it('has the category after "This was not a transfer"', async () => {
+    const app = await list();
+    await app.user.click(
+      within(region('Transactions')).getAllByRole('button', { name: /^Card bill/ })[0]!,
+    );
+    const pane = () => region('Selected payment');
+    await app.user.click(
+      await within(pane()).findByRole('button', { name: 'This was not a transfer' }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Category: /),
+    );
+  });
+
+  it('is in search after "Show everything"', async () => {
+    const app = await list();
+    const box = screen.getByRole('searchbox', { name: 'Search all transactions' });
+    await app.user.type(box, 'zzz');
+    await app.user.click(await screen.findByRole('button', { name: 'Show everything' }));
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+});
+
+const android = { platform: 'android' as const };
+const rowsList = () => region('Transactions');
+async function phoneList(width = 390, options: FakeOptions = {}) {
+  const app = await open({ device: android, ...options }, width);
+  await place(app, 'Transactions');
+  await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+  return app;
+}
+const back = async () => {
+  window.talaria?.handleBack();
+  await new Promise((r) => setTimeout(r, 0));
+};
+const first = (name: RegExp) => within(rowsList()).getAllByRole('button', { name })[0]!;
+
+describe('a note saved after its sheet has gone', () => {
+  it('still reaches Transactions, with no complaint', async () => {
+    const app = await phoneList();
+    await app.user.click(first(/^Maple Residency/));
+    const note = await within(dialog('Maple Residency')).findByRole('textbox', { name: 'Note' });
+    await app.user.type(note, 'Paid early');
+    await back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await fireEvent.blur(note);
+    await waitFor(() => expect(acts(app, 'note')).toMatchObject([{ text: 'Paid early' }]));
+    expect(screen.queryByText(/no module/)).toBeNull();
+  });
+});
+
+describe('a phone on its side', () => {
+  it('has no boxes until Select, whatever its width', async () => {
+    const app = await phoneList(844);
+    expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    await app.user.click(first(/^Maple Residency/));
+    // Without layout here there is room beside the list, so it shows there.
+    await waitFor(() => expect(text(region('Selected payment'))).toContain('Maple Residency'));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('leaves selecting once a category is given', async () => {
+    const app = await phoneList(844);
+    await app.user.click(within(rowsList()).getByRole('button', { name: 'Select' }));
+    await app.user.click(first(/^Maple Residency/));
+    await app.user.click(
+      within(screen.getByRole('toolbar')).getByRole('button', { name: 'Category' }),
+    );
+    await app.user.click(within(dialog(/^Category for/)).getByRole('button', { name: 'Other' }));
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+    expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0);
+  });
+});
+
+describe('Back', () => {
+  it('returns to Overview from a category pressed there, after leaving selecting', async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+    await app.user.click(within(rowsList()).getByRole('button', { name: 'Select' }));
+    await back();
+    await waitFor(() => expect(within(rowsList()).queryAllByRole('checkbox')).toHaveLength(0));
+    await back();
+    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+  });
+
+  it('goes Home once the user has chosen a place themselves', async () => {
+    const app = await open({ device: android }, 390);
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await place(app, 'Every month');
+    await back();
+    await waitFor(() =>
+      expect(screen.queryByRole('radiogroup', { name: 'Transactions' })).toBeNull(),
+    );
+  });
+
+  it('returns to a payee from a payment opened inside it', async () => {
+    const app = await open({ device: android }, 390);
+    await place(app, 'Every month');
+    await app.user.click(await screen.findByRole('button', { name: /^Northway Loan/ }));
+    const payee = () => dialog('Northway Loan');
+    await waitFor(() =>
+      expect(within(payee()).getByRole('region', { name: 'Payments' })).toBeTruthy(),
+    );
+    await app.user.click(
+      within(within(payee()).getByRole('region', { name: 'Payments' })).getAllByRole('button')[0]!,
+    );
+    await waitFor(() =>
+      expect(within(dialog('Northway Loan')).getByRole('textbox', { name: 'Note' })).toBeTruthy(),
+    );
+    await back();
+    await waitFor(() =>
+      expect(within(payee()).getByRole('region', { name: 'Payments' })).toBeTruthy(),
+    );
+    await back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(region('What repeats')).toBeTruthy();
+  });
+});
+
+describe('on a phone', () => {
+  it('asks the keyboard for Go on the password', async () => {
+    const app = await open({ device: android, money: { stops: ['password'] } }, 390);
+    await app.user.click(screen.getByRole('button', { name: /^Enter password/ }));
+    const box = await within(dialog('A statement needs a password')).findByLabelText(
+      'Statement password',
+    );
+    expect(box.getAttribute('enterkeyhint')).toBe('go');
+    expect(box.closest('form')!.querySelector('[type="submit"]')).toBeTruthy();
+  });
+
+  it('chooses a kind from a sheet, not the system’s list', async () => {
+    const app = await open({ device: android, money: { stops: ['account'] } }, 390);
+    await app.user.click(screen.getByRole('button', { name: /^Look/ }));
+    const item = () => dialog('A new account: ending 4417');
+    await app.user.click(await within(item()).findByRole('button', { name: 'Kind: Card' }));
+    expect(within(item()).queryByRole('combobox')).toBeNull();
+    await app.user.click(within(dialog('Kind')).getByRole('button', { name: 'Loan' }));
+    await waitFor(() =>
+      expect(within(item()).getByRole('button', { name: 'Kind: Loan' })).toBeTruthy(),
+    );
+  });
+
+  it('shows a category’s list from the top', async () => {
+    const app = await open({ device: android }, 390);
+    const page = document.getElementById('scroll')!;
+    page.scrollTop = 600;
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+    expect(page.scrollTop).toBe(0);
+  });
+
+  it('reads the next page as the end comes near', async () => {
+    const seen: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(run: (typeof seen)[number]) {
+          seen.push(run);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    await phoneList(390, { money: { page: 10 } });
+    const count = () => rowsList().querySelectorAll('[data-key]').length;
+    const before = count();
+    seen.at(-1)!([{ isIntersecting: true }]);
+    await waitFor(() => expect(count()).toBeGreaterThan(before));
+    vi.unstubAllGlobals();
+  });
+
+  it('shows on Home what was spent against usual, with a bar of its categories', async () => {
+    await renderApp({ modules: ['money'], money: {}, device: android }, 390);
+    const card = screen.getByRole('button', { name: /^Transactions:/ });
+    expect(card.querySelectorAll('.minibar i').length).toBeGreaterThan(1);
+    expect(card.textContent).toMatch(/usual/);
+  });
+});
+
+describe('what was typed while the Mac was away', () => {
+  const companion = {
+    platform: 'android' as const,
+    name: 'Phone',
+    role: 'companion' as const,
+    engineName: 'Sam’s Mac',
+  };
+  async function away() {
+    const app = await phoneList(390, { device: companion });
+    await app.user.click(first(/^Maple Residency/));
+    const item = () => dialog('Maple Residency');
+    await within(item()).findByRole('textbox', { name: 'Note' });
+    return { app, item };
+  }
+  const note = (item: () => HTMLElement) =>
+    within(item()).getByRole('textbox', { name: 'Note' }) as HTMLTextAreaElement;
+  async function returns(app: App) {
+    app.engine.recover();
+    app.engine.changed();
+    await waitFor(() => expect(screen.queryByText(/Your Mac is not answering/)).toBeNull());
+  }
+  async function reopen(app: App) {
+    await back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await app.user.click(first(/^Maple Residency/));
+  }
+  /** The note is typed, and the Mac goes before it is left. */
+  async function typedAway() {
+    const { app, item } = await away();
+    await app.user.type(note(item), 'Paid early');
+    app.engine.drop();
+    await app.user.tab();
+    await waitFor(() => expect(within(item()).getByText('Not saved')).toBeTruthy());
+    return { app, item };
+  }
+
+  it('is marked "Not saved" with Save, also when opened again', async () => {
+    const { app, item } = await typedAway();
+    await reopen(app);
+    await waitFor(() => expect(note(item).value).toBe('Paid early'));
+    expect(within(item()).getByText('Not saved')).toBeTruthy();
+    await returns(app);
+    const save = () =>
+      within(item()).getByRole('button', { name: 'Save note' }) as HTMLButtonElement;
+    await waitFor(() => expect(save().disabled).toBe(false));
+    await app.user.click(save());
+    await waitFor(() => expect(within(item()).queryByText('Not saved')).toBeNull());
+    expect(acts(app, 'note').at(-1)).toMatchObject({ text: 'Paid early' });
+  });
+
+  it('never replaces a newer note without saying what is there', async () => {
+    const { app, item } = await typedAway();
+    await returns(app);
+    // Another device writes one meanwhile.
+    const row = app.engine.money.query('transactions', { month: '2026-11', search: 'Maple' }) as {
+      days: { rows: { id: string }[] }[];
+    };
+    app.engine.money.act('note', { id: row.days[0]!.rows[0]!.id, text: 'Paid by cheque' });
+    app.engine.changed();
+    await waitFor(() => expect(text(item())).toContain('It now says “Paid by cheque”.'));
+    const sent = acts(app, 'note').length;
+    await app.user.click(note(item));
+    await app.user.tab();
+    expect(acts(app, 'note')).toHaveLength(sent);
+    await app.user.click(within(item()).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(note(item).value).toBe('Paid by cheque'));
+  });
+
+  it('keeps a payee’s new name the same way', async () => {
+    const { app, item } = await away();
+    await app.user.click(within(item()).getByRole('button', { name: 'Rename payee' }));
+    const field = within(item()).getByRole('textbox', { name: 'Payee name' });
+    await app.user.clear(field);
+    await app.user.type(field, 'Landlord');
+    app.engine.drop();
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(text(item())).toContain('Not saved: “Landlord”'));
+    await returns(app);
+    await app.user.click(within(item()).getByRole('button', { name: 'Save name' }));
+    await waitFor(() => expect(within(dialog('Landlord')).queryByText(/Not saved/)).toBeNull());
+  });
+});
+
+describe('a search', () => {
+  it('is of every month, with no month to choose while it lasts', async () => {
+    const app = await open();
+    await place(app, 'Transactions');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
+    await app.user.type(
+      screen.getByRole('searchbox', { name: 'Search all transactions' }),
+      'maple',
+    );
+    const filters = screen.getByRole('group', { name: 'Filters' });
+    await waitFor(() => expect(text(filters)).toContain('All months'));
+    expect(within(filters).queryByRole('button', { name: /All months|November/ })).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'November' })).toBeTruthy());
+  });
+});
+
+describe('coming back to Overview', () => {
+  it('is where it was scrolled to', async () => {
+    const app = await open({ device: android }, 390);
+    const page = document.getElementById('scroll')!;
+    page.scrollTop = 600;
+    await app.user.click(
+      within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
+    );
+    await waitFor(() => expect(rowsList().querySelector('[data-key]')).toBeTruthy());
+    expect(page.scrollTop).toBe(0);
+    await back();
+    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await waitFor(() => expect(page.scrollTop).toBe(600));
+  });
+});
+
+describe('Home’s small cards', () => {
+  it('say a sentence only where a coloured bar goes with it', async () => {
+    await renderApp({ modules: ['money', 'resume'], money: {}, device: android }, 390);
+    const card = screen.getByRole('button', { name: /^Resume:/ });
+    expect(card.querySelector('.minidetail')).toBeNull();
+  });
+});
+
+describe('very large system text', () => {
+  it('is flagged for the layout, from what the shell measures', async () => {
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get() {
+        return this.style.fontSize === '100px' ? 200 : 0;
+      },
+    });
+    await open();
+    expect(document.documentElement.hasAttribute('data-large')).toBe(true);
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height!);
+  });
+});
+
+describe('opened from Home and from Activity', () => {
+  const start = (more: FakeOptions = {}) => renderApp({ modules: ['money'], money: {}, ...more });
+  const entry = (title: string, id: string) => ({
+    title,
+    detail: 'Sorted',
+    module: 'money',
+    item: { module: 'money', id },
+  });
+  const history = () => screen.getByRole('region', { name: /activity/i });
+
+  it.each([
+    [/^Enter password/, 'A statement needs a password', 'Statement password'],
+    [/^Look/, 'A new account: ending 4417', 'Name'],
+    [/^See figures/, 'A statement does not add up', null],
+  ] as const)('opens what waits (%s), with what it says', async (button, title, field) => {
+    const app = await start();
+    await app.user.click(waitingList().getByRole('button', { name: button }));
+    await waitFor(() => expect(dialog(title)).toBeTruthy());
+    if (field)
+      await waitFor(() => expect(within(dialog(title)).getByLabelText(field)).toBeTruthy());
+    else await waitFor(() => expect(text(dialog(title))).toContain('₹42,180.00'));
+  });
+
+  it('steps on through what waits', async () => {
+    const app = await start();
+    await app.user.click(waitingList().getByRole('button', { name: /^Enter password/ }));
+    for (const title of ['A new account: ending 4417', 'A statement does not add up']) {
+      await app.user.click(screen.getByRole('button', { name: 'Next item' }));
+      await waitFor(() =>
+        expect(within(dialog(title)).getByRole('button', { name: 'Leave it out' })).toBeTruthy(),
+      );
+    }
+  });
+
+  it('opens a payee and a payment from Activity', async () => {
+    const app = await start({ activity: [entry('Payee sorted', 'payee:prent')] });
+    await app.user.click(within(history()).getByRole('button', { name: /Payee sorted/ }));
+    await waitFor(() =>
+      expect(
+        within(dialog('Maple Residency')).getByRole('region', { name: 'Month by month' }),
+      ).toBeTruthy(),
+    );
+    const rows = app.engine.money.query('transactions', { month: '2026-11', search: 'Maple' }) as {
+      days: { rows: { id: string }[] }[];
+    };
+    cleanup();
+    const other = await renderApp({
+      modules: ['money'],
+      money: {},
+      activity: [entry('Note saved', rows.days[0]!.rows[0]!.id)],
+    });
+    await other.user.click(within(history()).getByRole('button', { name: /Note saved/ }));
+    await waitFor(() =>
+      expect(within(dialog('Maple Residency')).getByRole('textbox', { name: 'Note' })).toBeTruthy(),
+    );
+  });
+
+  it.each(['t99999', 'payee:nobody', 'stop:s999'])(
+    'says plainly that %s is not there any more',
+    async (id) => {
+      const app = await start({ activity: [entry('Something', id)] });
+      await app.user.click(within(history()).getByRole('button', { name: /Something/ }));
+      await waitFor(() =>
+        expect(text(screen.getByRole('dialog'))).toContain('That is no longer there.'),
+      );
+      expect(text(screen.getByRole('dialog'))).not.toContain('Reading');
+      await settle();
+      await app.user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    },
+  );
+});
+
+describe('a password entered in a statement opened from Home', () => {
+  const locked = () => dialog('A statement needs a password');
+  async function typed(options: FakeOptions) {
+    const app = await renderApp({ modules: ['mail', 'money'], ...options });
+    await app.user.click(waitingList().getByRole('button', { name: /^Enter password/ }));
+    const box = await within(locked()).findByLabelText('Statement password');
+    const of = () =>
+      text(locked())
+        .match(/(\d+) of (\d+)/)!
+        .slice(1)
+        .map(Number);
+    const before = of();
+    await app.user.type(box, 'open sesame{Enter}');
+    await waitFor(() =>
+      expect(within(locked()).getByRole('button', { name: 'Opening…' })).toBeTruthy(),
+    );
+    app.engine.money.finishReading();
+    return { app, before };
+  }
+
+  it('keeps the other modules’ items to step through', async () => {
+    const { before } = await typed({ money: {} });
+    await waitFor(() => expect(dialog('A new account: ending 4417')).toBeTruthy(), {
+      timeout: 3000,
+    });
+    const [, all] = text(screen.getByRole('dialog'))
+      .match(/(\d+) of (\d+)/)!
+      .slice(1)
+      .map(Number);
+    expect(all).toBe(before[1]! - 1);
+  });
+
+  it('goes on to another module’s item where no statement is left', async () => {
+    const { before } = await typed({ money: { stops: ['password'] } });
+    await waitFor(
+      () => expect(text(screen.getByRole('dialog'))).toContain(`of ${before[1]! - 1}`),
+      { timeout: 3000 },
+    );
+    expect(screen.queryByRole('dialog', { name: 'A statement needs a password' })).toBeNull();
+  });
+});
+
+describe('someone who only pays the user', () => {
+  it('can have all of it shown', async () => {
+    const app = await open();
+    await place(app, 'Transactions');
+    await app.user.click((await screen.findAllByRole('button', { name: /^Fernlight Labs/ }))[0]!);
+    const pane = () => region('Selected payment');
+    await app.user.click(
+      await within(pane()).findByRole('button', { name: /^Show all \d+ transactions/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove filter Fernlight Labs' })).toBeTruthy(),
+    );
+  });
+});
+
+describe('the two greys', () => {
+  it('are told apart: Not sorted is the lighter one', async () => {
+    await open();
+    const dot = (name: string) =>
+      within(region('Spent in November')).getByRole('button', { name }).getAttribute('style');
+    expect(dot('Not sorted')).toContain('var(--cat-unsorted)');
+  });
+});

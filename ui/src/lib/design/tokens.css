@@ -58,6 +58,20 @@
   --face3: #8f86c4;
   --face4: #c98a3c;
   --face5: #6d93b8;
+  /* Spending categories, by the colour the engine names; and money coming in. */
+  --cat-blue: #2f7fb8;
+  --cat-orange: #d2622a;
+  --cat-violet: #6f58b8;
+  --cat-green: #3f8f3f;
+  --cat-pink: #c2508a;
+  --cat-gold: #b9821a;
+  --cat-teal: #0891a0;
+  --cat-red: #a8443a;
+  --cat-indigo: #4a55b5;
+  --cat-grey: #85827a;
+  --cat-unsorted: #c2bfb6;
+  --money-in: #1f7a4f;
+  --money-in-text: #17663f;
   --sw: 232px;
   --edge: 44px;
   --font: "Figtree Variable", Figtree, ui-rounded, -apple-system, system-ui, sans-serif;
@@ -132,6 +146,20 @@
   --c2: #93a78a;
   --c3: #d0a56a;
   --c4: #a39383;
+  /* Spending categories, by the colour the engine names; and money coming in. */
+  --cat-blue: #4a97d0;
+  --cat-orange: #d96f3a;
+  --cat-violet: #8f79d6;
+  --cat-green: #4fa24c;
+  --cat-pink: #d2609b;
+  --cat-gold: #c18d28;
+  --cat-teal: #0a9db0;
+  --cat-red: #d9695c;
+  --cat-indigo: #7d88e0;
+  --cat-grey: #98958b;
+  --cat-unsorted: #5c5a53;
+  --money-in: #4cbf8b;
+  --money-in-text: #4cbf8b;
 }
 /* four lights on the landscape: warm sky to a soft horizon, then stone, sage and deep green ridges */
 [data-theme="light"][data-tod="dawn"] {
@@ -205,4 +233,14 @@
   --k3: #242b23;
   --k4: #1f251f;
   --sun: #d8d4c2;
+}
+
+/* A person's initials in Transactions: the hue is theirs, the rest is the theme's. */
+.tx-face.person {
+  background: hsl(var(--h) 52% 89%);
+  color: hsl(var(--h) 55% 27%);
+}
+:root[data-theme="dark"] .tx-face.person {
+  background: hsl(var(--h) 30% 26%);
+  color: hsl(var(--h) 60% 84%);
 }

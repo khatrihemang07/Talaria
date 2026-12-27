@@ -1,0 +1,102 @@
+# How banks print a row. The first pattern that matches wins, so narrow shapes come first.
+# Matching ignores case. Groups: name, short (the name again, cut), upi, note, number.
+# `what` says what the row is, which names it when no name is printed. `on` limits a shape to
+# savings ("bank") or card statements. `cut` marks names a bank cuts to 8 characters.
+
+# Wrappers taken off before anything else is tried.
+strip = [
+  '^(?:wdl|dep) tfr ',
+  '^(?:to|by) transfer[ -]+',
+  '^[a-z]+ trxn ',
+  '^bil payment ',
+  # The card a purchase was made on: a masked number after "POS".
+  '^pos[ /-]+\d{0,6}(?:[ -]?[x*]{4,})+(?:[ -]?\d{4}\b)?[ /-]+',
+  ' at \d{3,} .*$',
+  ' of mr?s?\.? .*$',
+  '[-/ ]+$',
+]
+
+# A move to or from a numbered account, read before the wrappers come off.
+account = '^(?:(?:wdl|dep) tfr |(?:to|by) transfer[ -]+)?(?:direct dr )?[x*]*(?P<number>\d{4,}) +of +mr?s?\b'
+
+# Who holds the other account, printed after a row that names nobody.
+holder = '\bof +(?:mr|mrs|ms|miss)\b\.? *(?P<name>[^/*]+?)(?: +at +\d{3,}.*)?[-/ ]*$'
+
+format = [
+  # Cards.
+  { on = "card", what = "receipt", re = '^(?:bbps|payment received|payment - thank|thank you|neft payment|autopay|upi payment|netbanking transfer|infinity payment|cc payment|mb payment)' },
+  { on = "card", what = "card", refund = true, re = '^online refund for upi' },
+  { on = "card", what = "card", refund = true, shop = true, re = '^(?:reversal|refund)[- ]+(?:upi-)?(?P<name>.+?)(?: in)?$' },
+  { on = "card", what = "card", shop = true, stray = true, re = '^upi-\d{12}-(?P<name>.+?) in$' },
+  { on = "card", what = "card", shop = true, re = '^upi-(?P<name>\D.*)$' },
+  { on = "card", what = "charge", re = '^(?:yom|ptm|yes)$' },
+  { on = "card", what = "emi_moved", re = 'merchant emi' },
+  { on = "card", what = "emi", re = '\bfp emi\b|^emi\b' },
+  { on = "card", what = "interest", re = '\binterest\b|finance charge' },
+  { on = "card", what = "charge", re = 'gst db @|\b(?:annual|joining|renewal|late payment|overlimit|forex|surcharge|processing) ?(?:fee|charges?)?\b|\b[ics]gst\b|\bfee\b|\bcharges\b' },
+  { on = "card", what = "card", shop = true, re = '^(?P<name>.+?) \S+\.[a-z]+ [a-z]{2,3}\*?(?: \(pay in emis\))?$' },
+  { on = "card", what = "card", shop = true, re = '^(?P<name>.+) \S+ (?:in|ind|us|usa|sg|gb|ie|nl)(?: \(pay in emis\))?$' },
+  { on = "card", what = "card", shop = true, re = '^(?P<name>.+?)(?: \(pay in emis\))?$' },
+
+  # UPI. State Bank cuts the name and the UPI ID.
+  { what = "reversal", re = '^upi/(?:\d+/reversal|(?:rev|rvsl)\b)' },
+  { what = "upi", refund = true, re = '^upi/ref/' },
+  # ICICI, naming nobody but the UPI handle.
+  { what = "upi", re = '^upi/(?P<handle>[^/]*)/upi/[^/]*/\d{6,}/' },
+  { what = "upi", cut = true, re = '^upi/(?:dr|cr)/\d{12}/(?P<name>[^/]*)/[^/]*/(?P<upi>[^/ ]*)/(?P<note>[^/]*)' },
+  { what = "upi", re = '^upi lite\b|upi lite upl/' },
+  # ICICI savings: a full name leads, or a shorter one sits after "UPI/".
+  { what = "upi", re = '^(?:(?P<name>.+?) )?upi/(?P<short>[^/]*)/(?P<upi>[^/]*)/(?P<note>[^/]*)/(?P<bank>[^/]*)/\d{12}/[a-z][a-z0-9]{2}' },
+  { what = "upi", re = '^\d{12} upi/\d{12}/(?P<note>[^/]*)/(?P<upi>[^/]*)/' },
+  { what = "upi", re = '^(?:(?P<name>.+?) )?upi/(?P<upi>[^/]*)/(?P<note>[^/]*)/(?P<bank>[^/]*)/[a-z][a-z0-9]{2}[^/]{10,}' },
+
+  # NEFT, RTGS and IMPS.
+  { what = "neft", re = '^neft\*[a-z]{4}[0-9a-z]*\*[^*]*\*(?P<name>[^*]*?)(?: ?\d{10,}.*)?$' },
+  { what = "rtgs", re = '^rtgs\*[a-z]{4}[0-9a-z]*\*[^*]*\*(?P<name>[^*]*?)(?: ?\d{10,}.*)?$' },
+  { what = "neft", re = '^neft[-/][0-9a-z]*\d[0-9a-z]*[-/](?P<name>[^-/]+)' },
+  { what = "rtgs", re = '^rtgs[-/][0-9a-z]*\d[0-9a-z]*[-/](?P<name>[^-/]+)' },
+  { what = "imps", re = '^mmt/imps/\d+/(?P<note>[^/]*)/(?P<name>[^/]*)' },
+  { what = "imps", re = '^imps/(?:p2a/)?\d{12}/(?:[a-z]{4}-)?(?:x+\d+-)?(?P<name>[^/]+)' },
+
+  # Bank charges and interest.
+  { what = "charge", re = '\b(?:charges?|chgs|chrg|penalty)\b|smschgs|dcardfee|\bamc\b|\bmab\b|annual fee|min(?:imum)? bal' },
+  { what = "interest", re = '^(?:part period |credit )?(?:interest|int\.? ?(?:pd|credit|cr))\b|int\.pd' },
+
+  # Cash.
+  { what = "cash", re = 'atm wdl|atm cash|nfs/cash wdl|cash wdl|^atw[-/ ]|^atm[-/ ]' },
+  { what = "cash_deposit", re = 'csh dep|cash dep|^by cash' },
+
+  # Tax.
+  { what = "tax_refund", refund = false, fixed = "Income Tax Department", re = 'itdtax refund' },
+
+  { what = "neft", re = '^neft' },
+  { what = "rtgs", re = '^rtgs' },
+  { what = "imps", re = '^(?:mmt/)?imps' },
+
+  # Net banking and bills.
+  { what = "net", re = '^(?:inf/(?:inft/)?|bil/inft/)\d+/(?P<note>[^/]*)/(?P<name>[^/]+)$' },
+  { what = "bill", re = '^bil/(?:onl/)?\d{12}/(?P<name>[^/]*)/' },
+  { what = "bill", re = '^bil/\d+/(?P<name>[^/\d]{3,})' },
+  { what = "net", re = '^(?:inf|inft|bil)/' },
+  { what = "net", re = '^inb[ /-]+(?:\d{6,}[ /-]+)?(?P<name>[^/\d*]{3,})' },
+  { what = "net", re = '^inb\b' },
+
+  # Card use on a savings account.
+  { what = "card", shop = true, re = '^(?:net banking )?(?:vin|vps|ips|pcd)/(?P<name>[^/]*?) ?/' },
+  { what = "card", shop = true, refund = true, re = '^(?:credit )?visa ref (?P<name>.+?) in \d\d \d\d \d\d$' },
+  { what = "other", refund = true, re = 'cms/ ?\w+ refund/|\breversal\b|\brefund\b' },
+  { what = "card", shop = true, re = '^pos atm purch +[a-z]*\d{4,} *(?P<name>.+?)(?: +[a-z]+)?$' },
+  { what = "card", shop = true, cut = true, re = 'othpos\d{12}(?P<name>.+?) pos atm' },
+  { what = "card", shop = true, cut = true, re = '^\d{12}(?P<name>.+?) pos atm purch' },
+  { what = "card", shop = true, re = '^pos[ /-]+(?:\d{6,}[ /-]+)(?P<name>[^/]+)' },
+  { what = "card", re = 'pos atm purch|othpos|^pos\b' },
+
+  # Cheques, mandates and the rest.
+  { what = "cheque", re = '^clg/(?P<name>[^/\d]+)/(?P<number>\d{4,})' },
+  { what = "cheque", re = '\b(?:chq|cheque|clg|clearing)\b\D*?(?P<number>\d{4,})' },
+  { what = "cheque", re = '\b(?:chq|cheque|clg|clearing)\b' },
+  { what = "auto", re = '^(?:ach|nach|ecs)(?: ?(?:d|c)r?(?:ebit|edit)?)?[-/ *:]+(?P<name>[^-/*]*[a-z][^-/*]*)' },
+  { what = "auto", re = '^(?:ach|nach|ecs)' },
+  { what = "standing", re = 'standing inst|^si[-/ ]' },
+  { what = "yono", re = '\byono\b' },
+]

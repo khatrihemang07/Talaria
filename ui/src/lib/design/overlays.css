@@ -41,11 +41,17 @@
 .mh {
   flex: none;
   display: flex;
+  /* Large words take a second line rather than push Close off. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: 52px;
   padding: 0 10px 0 20px;
   border-bottom: 1px solid var(--line);
+}
+/* A wrapped button keeps to the right. */
+.mh > .ibtn:last-child {
+  margin-left: auto;
 }
 .mh b {
   font-weight: 650;

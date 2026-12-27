@@ -10,7 +10,7 @@ mod types;
 
 pub use handle::Ai;
 pub(crate) use hub::Hub;
-pub(crate) use record::{Record, asking_from};
+pub(crate) use record::{Record, asking, asking_from};
 pub(crate) use runner::NoAi;
 pub use runner::{
     AiAccess, AiAnswer, AiBounds, AiFate, AiListener, AiPurpose, AiReport, AiRequest, AiRunner,

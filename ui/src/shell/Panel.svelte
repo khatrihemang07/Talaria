@@ -26,9 +26,11 @@
   const at = $derived.by(() => {
     if (!menu || app.mode === 'phone' || !layer.anchor) return undefined;
     const { left, bottom } = layer.anchor;
-    const x = Math.max(8, Math.min(left, window.innerWidth - 296));
+    const width = spec.width ?? 288;
+    const x = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     const y = Math.min(bottom + 6, Math.max(8, window.innerHeight - 420));
-    return `left:${x}px;top:${y}px;max-height:${window.innerHeight - y - 8}px`;
+    const wide = spec.width ? `;width:${spec.width}px` : '';
+    return `left:${x}px;top:${y}px${wide};max-height:${window.innerHeight - y - 8}px`;
   });
   // What had the focus may go as what is shown changes: it stays in the dialog.
   $effect(() => {

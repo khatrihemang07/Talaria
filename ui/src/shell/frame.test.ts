@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import { registry } from '../modules';
 import { type FakeOptions, fakeEngine } from '../test/fake-engine';
 import {
   dialog,
@@ -84,7 +85,22 @@ describe('the header on a phone', () => {
 
 describe('filters on a phone', () => {
   it('are one radio group of chips, and the chosen one is brought into view', async () => {
-    const { user } = await renderApp({ payment: true }, 390);
+    // No module has a plain list with filters now, so one is given them.
+    const screens = registry.map((m) =>
+      m.id === 'money'
+        ? {
+            ...m,
+            screen: undefined,
+            list: () => ({
+              count: '',
+              filters: ['All', 'Unread'],
+              sections: [],
+              empty: { title: 'Nothing here', text: '' },
+            }),
+          }
+        : m,
+    );
+    const { user } = await renderReal({}, 390, undefined, screens);
     await user.click(tab('Transactions'));
     const group = screen.getByRole('radiogroup', { name: 'Show' });
     const row = group.parentElement!;
@@ -107,16 +123,16 @@ describe('the New button on a phone', () => {
     const fab = screen.getByRole('button', { name: 'New' });
     expect(fab.classList.contains('fab')).toBe(true);
     await user.click(fab);
-    expect(screen.getByRole('menuitem', { name: 'Add a payment' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Add statements' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(fab));
   });
 
   it("opens a module's form at once, under its full name", async () => {
-    const { user } = await renderApp({}, 390);
-    await user.click(tab('Transactions'));
-    const fab = screen.getByRole('button', { name: 'Add a payment' });
-    expect(fab.textContent?.trim()).toBe('Add');
+    const { user } = await renderApp({ modules: ['mail', 'apply'] }, 390);
+    await user.click(tab('Auto Apply'));
+    const fab = screen.getByRole('button', { name: 'Add links' });
+    expect(fab.textContent?.trim()).toBe('Add links');
     await user.click(fab);
     expect(dialog().querySelector('input, textarea')).not.toBeNull();
     await settle();
@@ -146,7 +162,7 @@ describe('the New button on a phone', () => {
     engine.drop();
     await user.click(tab('Transactions'));
     await screen.findByText(/Showing what was last known/);
-    const fab = screen.getByRole('button', { name: 'Add a payment' });
+    const fab = screen.getByRole('button', { name: 'Add statements' });
     expect(fab.getAttribute('aria-disabled')).toBe('true');
     await user.click(fab);
     expect(screen.queryByRole('dialog')).toBeNull();
