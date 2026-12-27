@@ -1,0 +1,137 @@
+//! The agent's own words, as they are shown to the user: one short sentence, without passwords,
+//! mail codes or what a mail said, and only when it says something new. They are never taken as
+//! fact by any rule.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::commands::{is_code, words_of};
+
+/// The longest sentence shown.
+const LONGEST: usize = 160;
+/// This many words in a row from a mail are the mail's text.
+const RUN: usize = 4;
+
+#[derive(Default)]
+struct Heard {
+    /// What is never said, and what stands for it.
+    hidden: Vec<(String, String)>,
+    /// The mails the session has read.
+    mails: Vec<String>,
+    last: String,
+}
+
+/// What the session knows that its words must not say. Clones share it.
+#[derive(Clone, Default)]
+pub(super) struct Voice(Arc<Mutex<Heard>>);
+
+/// The words of a text, for finding a run of them in another.
+fn bare(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The first sentence of the first line that has words, without the marks of formatting.
+fn first(words: &str) -> String {
+    let line = words
+        .lines()
+        .map(|l| l.trim().trim_start_matches(['#', '-', '>', ' ']))
+        .find(|l| !l.is_empty() && !l.starts_with("```"))
+        .unwrap_or_default()
+        .replace(['*', '`'], "");
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let end = line
+        .match_indices(['.', '!', '?'])
+        .find(|(at, _)| line[at + 1..].starts_with(' '))
+        .map_or(line.len(), |(at, _)| at + 1);
+    line[..end].to_string()
+}
+
+fn short(text: &str) -> String {
+    let Some((end, _)) = text.char_indices().nth(LONGEST) else {
+        return text.to_string();
+    };
+    let cut = text[..end].rfind(' ').unwrap_or(end);
+    format!("{}...", &text[..cut])
+}
+
+impl Voice {
+    /// What the session knows now.
+    pub fn learn(&self, hidden: Vec<(String, String)>, mails: Vec<String>) {
+        let mut heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        heard.hidden = hidden;
+        heard.mails = mails;
+    }
+
+    /// The sentence to show for what the agent wrote, when there is one.
+    pub fn sentence(&self, words: &str) -> Option<String> {
+        let mut heard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut said = first(words);
+        for (secret, stands) in &heard.hidden {
+            said = said.replace(secret.as_str(), stands);
+        }
+        let spoken = bare(&said).join(" ");
+        for mail in &heard.mails {
+            let theirs = bare(mail);
+            if theirs
+                .windows(RUN)
+                .any(|run| spoken.contains(&run.join(" ")))
+            {
+                return None;
+            }
+            for (code, written) in words_of(mail).iter().filter(|(c, _)| is_code(c)) {
+                said = said.replace(written.as_str(), "(code)");
+                said = said.replace(code.as_str(), "(code)");
+            }
+        }
+        let said = short(&said);
+        // What is written for a program, or again, is not shown.
+        if said.is_empty() || said.starts_with(['{', '[']) || said == heard.last {
+            return None;
+        }
+        heard.last.clone_from(&said);
+        Some(said)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_tidy_sentence_is_shown_once() {
+        let voice = Voice::default();
+        let said = voice.sentence("\n**Uploaded** the resume, now filling `My Information`. Then more.");
+        assert_eq!(
+            said.as_deref(),
+            Some("Uploaded the resume, now filling My Information.")
+        );
+        assert_eq!(
+            voice.sentence("Uploaded the resume, now filling My Information."),
+            None
+        );
+        assert_eq!(voice.sentence("{\"a\": 1}"), None);
+        let long = voice.sentence(&"very ".repeat(60)).unwrap_or_default();
+        assert!(long.len() <= LONGEST + 3 && long.ends_with("..."), "{long}");
+    }
+
+    #[test]
+    fn no_password_code_or_mail_text_is_said() {
+        let voice = Voice::default();
+        voice.learn(
+            vec![("Invented-pw@9x".into(), "(password)".into())],
+            vec!["Your sign-in code is 582014. Please keep it to yourself today.".into()],
+        );
+        for (words, said) in [
+            (
+                "Typing Invented-pw@9x now.",
+                Some("Typing (password) now."),
+            ),
+            ("Entering 582014 in the box.", Some("Entering (code) in the box.")),
+            ("It says please keep it to yourself today.", None),
+        ] {
+            assert_eq!(voice.sentence(words).as_deref(), said, "{words}");
+        }
+    }
+}

@@ -9,6 +9,7 @@ mod serve;
 mod snapshot;
 #[cfg(test)]
 mod tests;
+mod voice;
 #[cfg(test)]
 mod whole;
 mod words;
@@ -23,15 +24,16 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use talaria_core::{
-    AiAccess, AiAnswer, AiBounds, AiRequest, AiTrigger, AppError, ErrorCode, ModuleContext,
+    AiAccess, AiAnswer, AiBounds, AiListener, AiRequest, AiTrigger, AppError, ErrorCode,
+    ModuleContext,
 };
 
 use self::commands::{Work, space_name};
 use self::ego::Ego;
 use self::serve::{Folder, Server};
-use crate::reach::{Brief, Claim, Desk, Halt, Posting, Reach, Ruling};
+use crate::reach::{Brief, Claim, Desk, Doing, Halt, Posting, Reach, Ruling};
 use crate::session;
-use crate::types::ApplyMissing;
+use crate::types::{ApplyDoingKind, ApplyMissing};
 
 /// How long one application may take.
 const SESSION: Duration = Duration::from_mins(30);
@@ -370,6 +372,7 @@ impl Reach for Browser {
         );
         work.window.clone_from(&self.window);
         work.mails = Arc::new(self.ctx.clone());
+        let (voice, told) = (work.voice.clone(), desk.clone());
         let server = Server::start(work, &self.program)
             .map_err(|e| AppError::io("The session could not be prepared.", e))?;
 
@@ -380,6 +383,16 @@ impl Reach for Browser {
         request.folder = Some(folder.path().to_owned());
         request.time_limit = SESSION;
         request.bounds = Some(bounds(self.ctx.data_dir()));
+        request.listener = Some(AiListener::new(move |words| {
+            if let Some(sentence) = voice.sentence(words) {
+                told.doing(Doing {
+                    kind: ApplyDoingKind::Words,
+                    text: sentence,
+                    given: Vec::new(),
+                    picture: None,
+                });
+            }
+        }));
         let answered = ask(&self.ctx, request, halt);
         let work = server.finish();
         if let Ok(answer) = &answered
