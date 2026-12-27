@@ -1568,7 +1568,7 @@ impl Work {
     }
 
     fn stop(&mut self, rest: &[String]) -> Reply {
-        const REASONS: &str = "questions, review, captcha, code, stuck, closed, not_eligible, company_limit, already_applied or trouble";
+        const REASONS: &str = "questions, review, captcha, code, stuck, closed, no_way, not_eligible, company_limit, already_applied or trouble";
         let [reason, why] = rest else {
             return no(format!(
                 "Say: stop <reason> \"<why, or the question>\". The reason is one of {REASONS}."

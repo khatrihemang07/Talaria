@@ -20,7 +20,7 @@ use crate::types::{
     ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyStage, ApplyState, ApplyStop,
 };
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -141,6 +141,9 @@ fn connect(path: &Path) -> Result<Connection, Option<rusqlite::Error>> {
     if version == 1 {
         upgrade(&all)?;
     }
+    if version == 1 || version == 2 {
+        no_way_after_all(&all)?;
+    }
     all.pragma_update(None, "user_version", VERSION)?;
     all.commit()?;
     Ok(db)
@@ -180,6 +183,38 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
         "INSERT OR IGNORE INTO picture_after SELECT job, page, data FROM picture;
          DELETE FROM picture;",
     )?;
+    summarise(db)
+}
+
+/// Version 3 knows that a posting may give no way to apply, which version 2 called closed. A job
+/// stopped so after a session was at its pages, where no page, not the posting and not its line
+/// say it is closed, is one of those. A row that cannot be read is left as it is.
+fn no_way_after_all(db: &Connection) -> rusqlite::Result<()> {
+    let ids: Vec<i64> = db
+        .prepare("SELECT id FROM job ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        let Ok(Some(mut job)) = job(db, id) else {
+            continue;
+        };
+        if job.stop != Some(ApplyStop::Closed) {
+            continue;
+        }
+        let Ok(record) = record(db, id, &job.company) else {
+            continue;
+        };
+        // A quote in the line is the posting's own sentence, as the reading gave it.
+        let said = job.why.starts_with('“')
+            || guard::says_closed(&job.why)
+            || guard::says_closed(&description(db, id)?)
+            || record.pages.iter().any(|(_, p)| guard::says_closed(&p.text));
+        // With no page of a session's, it was the reading of the posting that found it closed.
+        if !said && !record.pages.is_empty() {
+            job.stop = Some(ApplyStop::NoWay);
+            save(db, &job)?;
+        }
+    }
     summarise(db)
 }
 
@@ -1087,7 +1122,72 @@ mod tests {
             assert!(said);
         }
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
+        Ok(())
+    }
+
+    /// A job stopped as closed in version 2: why it says so, the pages a session wrote down, and
+    /// the posting as it was read.
+    fn closed_in_version_2(
+        db: &Connection,
+        why: &str,
+        pages: &[&str],
+        posting: &str,
+    ) -> rusqlite::Result<i64> {
+        let data = serde_json::json!({"link": "https://a.example/1", "address": "a",
+            "state": "stopped", "stop": "closed", "added": 1, "at": 9, "why": why});
+        db.execute(
+            "INSERT INTO job (data, description) VALUES (?1, ?2)",
+            params![data.to_string(), posting],
+        )?;
+        let id = db.last_insert_rowid();
+        add(db, id, 5, &Event::Attempt)?;
+        for (number, text) in (1..).zip(pages) {
+            let page = serde_json::json!({"Page": {"number": number, "title": "Form",
+                "address": "https://a.example/1", "text": text, "picture": false}});
+            db.execute(
+                "INSERT INTO event (job, at, data) VALUES (?1, 5, ?2)",
+                params![id, page.to_string()],
+            )?;
+        }
+        Ok(id)
+    }
+
+    #[test]
+    fn a_job_closed_that_nothing_says_is_closed_had_no_way_to_apply()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let (db, _) = open(dir.path()).map_err(|e| e.to_string())?;
+        let hiring = "Actively hiring. Apply on our other site";
+        let claimed = "Apply leads to a site without this job";
+        let no_way = [
+            closed_in_version_2(&db, claimed, &[hiring], "We are hiring")?,
+            closed_in_version_2(&db, "", &[hiring, "Another site"], "")?,
+        ];
+        let left = [
+            closed_in_version_2(&db, claimed, &["This position is closed", hiring], "")?,
+            closed_in_version_2(&db, claimed, &[hiring], "Applications are closed.")?,
+            closed_in_version_2(&db, "The job is no longer available", &[hiring], "")?,
+            // Quoted by the reading of the posting.
+            closed_in_version_2(&db, "“We stopped hiring”", &[hiring], "")?,
+            // No session was at it: the reading said it.
+            closed_in_version_2(&db, "", &[], "")?,
+        ];
+        db.pragma_update(None, "user_version", 2)?;
+        drop(db);
+
+        let (db, damaged) = open(dir.path()).map_err(|e| e.to_string())?;
+        assert!(!damaged);
+        let stop = |id| job(&db, id).map(|j| j.and_then(|j| j.stop));
+        for id in no_way {
+            assert_eq!(stop(id)?, Some(ApplyStop::NoWay), "{id}");
+        }
+        for id in left {
+            assert_eq!(stop(id)?, Some(ApplyStop::Closed), "{id}");
+        }
+        assert_eq!(job(&db, no_way[0])?.map(|j| j.why), Some(claimed.into()));
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 3);
         Ok(())
     }
 

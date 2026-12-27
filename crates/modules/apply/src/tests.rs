@@ -18,6 +18,7 @@ use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Rul
 use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
 
+mod closed;
 mod desk;
 mod fixes;
 mod listing;

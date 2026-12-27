@@ -506,8 +506,10 @@ fn assert_the_record(world: &World, id: &str, job: &Value) {
     );
     let attempt = &job["attempts"][0];
     assert_eq!(attempt["state"], "applied");
-    assert_eq!(attempt["usd"], 0.25);
-    assert_eq!(job["row"]["usd"], 0.25);
+    // The cost is written once the session is over, which may be after the job is.
+    let charged = until(|| Some(world.job(id)).filter(|job| !job["row"]["usd"].is_null()));
+    assert_eq!(charged["attempts"][0]["usd"], 0.25);
+    assert_eq!(charged["row"]["usd"], 0.25);
     let first = &attempt["pages"][0];
     assert_eq!(
         (&first["before"], &first["after"]),
