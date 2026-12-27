@@ -176,7 +176,10 @@ fn follow(
         if let Some((deed, ..)) = &deed {
             tidy::apply(&all, &choice, deed, words, &mut steps)?;
         }
-        undo::extend(&all, token, steps)?;
+        // The user took the question back: nothing of the answer is kept.
+        if !undo::extend(&all, token, steps)? {
+            return Ok(());
+        }
         all.commit()
     })?;
     let title = deed.as_ref().map(|d| d.1);
@@ -224,7 +227,7 @@ pub(crate) fn ask(
     })?;
     let (told, of) = (run.clone(), thread.clone());
     let (ids, words, token) = (ids.to_vec(), words.to_string(), token.to_string());
-    let stop = ai.ask(request, move |answer| {
+    let asked = ai.ask(request, move |answer| {
         let current = told.memory(|m| m.asking.get(&of).is_some_and(|a| a.number == number));
         if !matches!(current, Ok(true)) {
             return;
@@ -254,7 +257,11 @@ pub(crate) fn ask(
             }
         });
         told.changed();
-    })?;
+    });
+    let Ok(stop) = asked else {
+        run.memory(|m| m.asking.remove(&thread))?;
+        return Ok(false);
+    };
     run.memory(|m| {
         if let Some(a) = m.asking.get_mut(&thread).filter(|a| a.busy) {
             a.stop = Some(stop);
@@ -363,7 +370,11 @@ pub(crate) fn preview(
             }
         });
         told.changed();
-    })?;
+    });
+    let Ok(stop) = stop else {
+        run.memory(|m| m.preview = None)?;
+        return ready(Vec::new());
+    };
     run.memory(|m| {
         if let Some(p) = m
             .preview

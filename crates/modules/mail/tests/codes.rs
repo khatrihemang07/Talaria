@@ -12,7 +12,7 @@ const FROM: &str = "Globex <no-reply@globex.example>";
 /// Subject, text, HTML, and the code a row shows; "" when none is certain.
 type Writing = (&'static str, &'static str, &'static str, &'static str);
 
-const HELD: [Writing; 27] = [
+const HELD: [Writing; 30] = [
     (
         "Your verification code",
         "Your verification code is 482913.",
@@ -120,6 +120,14 @@ const HELD: [Writing; 27] = [
     ),
     ("Your verification code", "Open the app to see it.", "", ""),
     ("Sign in", "Your OTP is 482913 or 771204.", "", ""),
+    (
+        "Sign in",
+        "Use 482913 to sign in to your account.",
+        "",
+        "482913",
+    ),
+    ("Sign in", "Code: 482913", "", "482913"),
+    ("Sign in", "Your PIN is 4829.", "", "4829"),
 ];
 
 /// Mails that speak of codes, passwords and numbers and hold none.

@@ -21,9 +21,7 @@ type Asked = Arc<Mutex<Vec<String>>>;
 type Answer = Option<(u16, Vec<(String, String)>, Vec<u8>)>;
 
 /// Serves what `page` says for a path, and keeps the paths.
-fn site(
-    page: impl Fn(&str) -> Answer + Send + Sync + 'static,
-) -> (String, Asked) {
+fn site(page: impl Fn(&str) -> Answer + Send + Sync + 'static) -> (String, Asked) {
     let asked: Asked = Arc::default();
     let kept = asked.clone();
     let url = serve(move |_, path, _, _| {

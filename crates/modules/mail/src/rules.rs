@@ -187,6 +187,7 @@ fn money(mail: &Mail, text: &str) -> Option<Reading> {
     );
     if let (Some(total), Some((day, written))) = (total, due)
         && part(&lower, &["card", "bill", "statement", "emi", "loan"])
+        && total.chars().any(|c| ('1'..='9').contains(&c))
     {
         let four = last_four(text);
         let mut facts = vec![("Amount", total.clone()), ("Due date", written)];
@@ -323,8 +324,12 @@ fn event(text: &str) -> Option<Event> {
         "will be",
         "yet to",
         "once ",
-        "when your",
+        "when ",
         "attempt",
+        "to be ",
+        "expected",
+        "estimated",
+        "soon",
     ];
     if part(&l, &not) {
         return None;
@@ -470,6 +475,9 @@ mod tests {
             "Rs 500 was spent.",
             "Your order 884213 could not be delivered.",
             "Orders 884213 and order 884999 were delivered.",
+            "Your order 884213 is to be delivered by Monday.",
+            "Your order 884213: estimated, delivered soon.",
+            "Card statement. Total amount due: Rs 0.00. Due date: 05/01/2027.",
         ] {
             assert_eq!(is(unsure), None, "{unsure}");
         }

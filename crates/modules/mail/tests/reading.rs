@@ -855,6 +855,38 @@ fn done_by_ai_can_be_undone_from_activity() {
 }
 
 #[test]
+fn a_question_taken_back_before_the_answer_changes_nothing() {
+    let answering = Arc::new(AtomicBool::new(false));
+    let go = answering.clone();
+    let mut fine = say_of(Vec::new());
+    let world = read(
+        vec![mail(1, SHOP, "Task", "A task.")],
+        Box::new(move |request, stop| {
+            if request.purpose != "ask" {
+                return fine(request, stop);
+            }
+            while !go.load(Ordering::SeqCst) && !stop.stopped() {
+                thread::sleep(Duration::from_millis(10));
+            }
+            answer(json!({"outcome": "done", "text": ""}))
+        }),
+    );
+    settled(&world);
+    let outcome = world.act("say", json!({"id": "t1", "text": "that one is behind me"}));
+    world.undo(&outcome).unwrap();
+    answering.store(true, Ordering::SeqCst);
+    until(|| (asking(&world)["state"] == "idle").then_some(()));
+    assert_eq!(record(&world, "t1")["done"], false);
+    assert_eq!(said(&world), json!([]));
+    assert!(
+        world
+            .google()
+            .labels_of("m1")
+            .contains(&"INBOX".to_string())
+    );
+}
+
+#[test]
 fn a_code_or_a_quiet_sender_is_not_asked_about() {
     let world = read(
         vec![mail(

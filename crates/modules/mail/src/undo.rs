@@ -106,22 +106,22 @@ pub(crate) fn keep(
     Ok(Some(token))
 }
 
-/// Adds to what a change's Undo takes back. Nothing when it was undone already.
-pub(crate) fn extend(db: &Connection, token: &str, more: Vec<Step>) -> rusqlite::Result<()> {
+/// Adds to what a change's Undo takes back. `false` when it was undone already.
+pub(crate) fn extend(db: &Connection, token: &str, more: Vec<Step>) -> rusqlite::Result<bool> {
     let data: Option<String> = db
         .query_row("SELECT data FROM undo WHERE token = ?1", [token], |r| {
             r.get(0)
         })
         .optional()?;
     let Some(mut undo) = data.and_then(|d| serde_json::from_str::<Undo>(&d).ok()) else {
-        return Ok(());
+        return Ok(false);
     };
     undo.steps.extend(more);
     db.execute(
         "UPDATE undo SET data = ?2 WHERE token = ?1",
         [token, &record::text(&undo)],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 /// Takes back the change of a token, once.

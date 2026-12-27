@@ -184,7 +184,11 @@ fn application_key(
 }
 
 /// Reads what needs no AI. Gives back what is left for it, newest first.
-fn on_the_mac(run: &Run, address: &str) -> Result<Vec<Due>, AppError> {
+fn on_the_mac(
+    run: &Run,
+    address: &str,
+    for_ai: &mut HashSet<(String, String)>,
+) -> Result<Vec<Due>, AppError> {
     let mut left = Vec::new();
     let mut all = run.db(|db| due(db, address))?;
     all.sort_by_key(|d| std::cmp::Reverse(d.at));
@@ -193,6 +197,8 @@ fn on_the_mac(run: &Run, address: &str) -> Result<Vec<Due>, AppError> {
         if run.stopped() {
             break;
         }
+        // Codes and rules have nothing to say of it: not looked through again.
+        let known = for_ai.contains(&key(&one));
         let (letters, old, quiet) = run.db(|db| {
             let letters = store::thread(db, &one.thread)?;
             let old = record::one(db, address, &one.thread)?;
@@ -214,6 +220,10 @@ fn on_the_mac(run: &Run, address: &str) -> Result<Vec<Due>, AppError> {
         let Some(mail) = letters.iter().find(|l| l.id == one.theirs) else {
             continue;
         };
+        if known && !quiet {
+            left.push(one);
+            continue;
+        }
         let reading = local(run, mail);
         let reading = match reading {
             Some(mut reading) => {
@@ -234,12 +244,12 @@ fn on_the_mac(run: &Run, address: &str) -> Result<Vec<Due>, AppError> {
             }),
             None => None,
         };
-        match reading {
-            Some(mut reading) => {
-                reading.mail = Some(one.newest.clone());
-                changed |= place::place(run, &one.thread, reading)?;
-            }
-            None => left.push(one),
+        if let Some(mut reading) = reading {
+            reading.mail = Some(one.newest.clone());
+            changed |= place::place(run, &one.thread, reading)?;
+        } else {
+            for_ai.insert(key(&one));
+            left.push(one);
         }
     }
     if changed {
@@ -808,6 +818,8 @@ struct Reader {
     /// A mail whose request the service did not answer: it counts once another is answered,
     /// for then the fault was not the service's.
     suspects: HashSet<(String, String)>,
+    /// Mails that are left to AI.
+    for_ai: HashSet<(String, String)>,
     /// What there was to see when there was nothing to do.
     seen: Option<(u64, bool, bool)>,
 }
@@ -838,7 +850,7 @@ impl Reader {
         if self.seen == Some((changes, ready, loaded)) {
             return Ok(false);
         }
-        let mut left = on_the_mac(run, &address)?;
+        let mut left = on_the_mac(run, &address, &mut self.for_ai)?;
         if left.is_empty() {
             noted(run)?;
         }

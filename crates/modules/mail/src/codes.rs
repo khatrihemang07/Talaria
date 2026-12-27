@@ -295,7 +295,7 @@ fn candidates(line: &str) -> Vec<String> {
     out
 }
 
-const NAMED: [&str; 23] = [
+const NAMED: [&str; 26] = [
     "otp",
     "one time password",
     "one-time password",
@@ -319,6 +319,9 @@ const NAMED: [&str; 23] = [
     "2fa code",
     "your code",
     "enter this code",
+    "your pin",
+    "pin is",
+    "temporary password",
 ];
 const HINDI: [&str; 9] = [
     "ओटीपी",
@@ -377,6 +380,16 @@ const COUPON: [&str; 6] = [
     "coupon", "promo", "discount", "voucher", "referral", "% off",
 ];
 
+const TO_DO_IT: [&str; 7] = [
+    "to verify",
+    "to continue",
+    "to sign in",
+    "to log in",
+    "to login",
+    "to confirm",
+    "to complete",
+];
+
 /// Whether a sentence speaks of a code that proves who one is.
 fn speaks(sentence: &str) -> bool {
     let s = sentence.to_lowercase();
@@ -389,22 +402,13 @@ fn speaks(sentence: &str) -> bool {
     if OTHER_CODES.iter().any(|c| s.contains(c)) {
         return false;
     }
+    let numbered = !digits(sentence).is_empty();
     if has(&s, "code") {
-        return any(&s, &FOR_A_CODE) || has(&s, "code is") || has(&s, "is your");
+        return numbered || any(&s, &FOR_A_CODE) || has(&s, "code is") || has(&s, "is your");
     }
-    // `Enter 482913 to continue`.
-    has(&s, "enter")
-        && !digits(sentence).is_empty()
-        && any(
-            &s,
-            &[
-                "to verify",
-                "to continue",
-                "to sign in",
-                "to log in",
-                "to confirm",
-            ],
-        )
+    // `Use 482913 to sign in`, `आपका 482913 कोड`.
+    let asked = any(&s, &["enter", "use", "type"]) && any(&s, &TO_DO_IT);
+    numbered && (part(&s, &["कोड", "पिन"]) || asked)
 }
 
 /// A link's kind, when a subject or a sentence names one.

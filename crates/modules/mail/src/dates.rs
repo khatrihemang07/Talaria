@@ -262,7 +262,9 @@ fn date_at(tokens: &[Token], at: usize, near: Date) -> Option<(Date, bool, usize
     while is(tokens.get(after), &[" ", ","]) {
         after += 1;
     }
-    match year(tokens, after).filter(|_| tokens.get(after).is_some_and(|token| token.text.len() == 4)) {
+    match year(tokens, after)
+        .filter(|_| tokens.get(after).is_some_and(|token| token.text.len() == 4))
+    {
         Some(said_year) => dated(month, day, Some(said_year), after + 1),
         None => dated(month, day, None, end),
     }
