@@ -18,8 +18,8 @@ fn ready(world: &World, companies: &[&str]) -> Vec<String> {
             "start": false}),
     );
     let checked = world.query("check", json!({"text": links.join("\n")}));
-    let lines = checked["lines"].as_array().unwrap();
-    lines
+    let found = checked["lines"].as_array().unwrap();
+    found
         .iter()
         .map(|l| l["job"]["id"].as_str().unwrap().to_string())
         .collect()
