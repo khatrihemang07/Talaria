@@ -17,14 +17,29 @@ async function inApply(
   await app.user.click(within(places()).getByRole('button', { name: /^Auto Apply/ }));
   return app;
 }
-const row = (name: RegExp) => screen.getByRole('button', { name });
+/** A job's row, by "Title at Company" or by its site. */
+const row = (name: RegExp) => {
+  const [title, company] = name.source.split(' at ');
+  if (name.source.startsWith('^')) return screen.getByRole('button', { name });
+  return screen.getByRole('button', {
+    name: new RegExp(company ? `^${title}\\s*${company}` : `^${title}`),
+  });
+};
 const dialog = () => screen.getByRole('dialog');
 const pane = () => within(dialog());
 const button = (name: string | RegExp) => pane().getByRole('button', { name });
 const main = () => dialog().querySelector<HTMLButtonElement>('.mf [data-main]');
 const footer = () => [...dialog().querySelectorAll('.mf button')].map((b) => b.textContent?.trim());
-const region = (name: string) => screen.getByRole('region', { name });
+/** What is over is folded until it is asked for. */
+async function unfold(app: App) {
+  const over = document.querySelector<HTMLElement>('.gfold[aria-expanded="false"]');
+  if (over) {
+    await app.user.click(over);
+    await settle();
+  }
+}
 async function open(app: App, name: RegExp) {
+  await unfold(app);
   await app.user.click(row(name));
   await screen.findByRole('dialog');
   await waitFor(() => expect(pane().queryAllByText('Reading')).toHaveLength(0));
@@ -39,35 +54,168 @@ const reads = (engine: ReturnType<typeof fakeEngine>, name: string) =>
     (c) => c.method === 'module_query' && (c.params as { name: string }).name === name,
   );
 
+const group = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('.gfold')].find(
+    (b) => b.querySelector('b')!.textContent === name,
+  )!;
+const groups = () => [...document.querySelectorAll('.gfold b')].map((b) => b.textContent);
+const asked = (engine: ReturnType<typeof fakeEngine>) =>
+  (reads(engine, 'list').at(-1)!.params as { input: Record<string, unknown> }).input;
+const titles = () => [...document.querySelectorAll('#col .item .hit b')].map((b) => b.textContent);
+
 describe('the list', () => {
-  it('has what is running first, then what needs you, what is queued and the rest', async () => {
-    await inApply();
-    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Running', 'Needs you', 'Queued', 'Earlier']);
-    expect(within(region('Running')).getByText('Frontend Engineer at Lumen Labs')).toBeTruthy();
-    expect(within(region('Needs you')).getByText('2 questions')).toBeTruthy();
+  it('groups by stage, what needs you first and what is over folded', async () => {
+    const app = await inApply();
+    expect(groups()).toEqual(['Needs you', 'Ready to start', 'Queued', 'Applied', 'Over']);
+    expect(group('Over').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Design Engineer')).toBeNull();
+    await app.user.click(group('Over'));
+    await screen.findByText('Design Engineer');
+    expect(asked(app.engine).folded).toBeUndefined();
   });
 
-  it('names a job by its site until the posting is read', async () => {
+  it('names a job by its site and number until the posting is read', async () => {
     await inApply();
-    expect(within(region('Queued')).getByText('boards.example.org')).toBeTruthy();
+    const job = screen.getByRole('button', { name: /^careers\.alder\.example/ });
+    expect(job.textContent).toContain('9001');
   });
 
-  it('flags only what has gone wrong', async () => {
+  it('says the state in the row and offers a button only where the job needs the user', async () => {
     await inApply();
-    expect(row(/Data Engineer at Marlow/).textContent).toContain('Stuck');
-    expect(row(/Support Engineer at Bluestem/).textContent).toContain('Not confirmed');
-    expect(row(/UI Engineer at Harbor Co/).querySelector('.flag')).toBeNull();
+    const of = (title: string) => screen.getByText(title).closest<HTMLElement>('.item')!;
+    expect(of('Data Engineer').textContent).toContain('Stuck');
+    expect(within(of('Data Engineer')).getByRole('button', { name: /^Tell it: / })).toBeTruthy();
+    expect(of('QA Lead').textContent).toContain('Stopped by you');
+    expect(within(of('Frontend Engineer')).queryAllByRole('button')).toHaveLength(1);
   });
 
-  it('asks the engine for one filter, and for more a page at a time', async () => {
+  it('filters by a stage from the strip and lets go on a second press', async () => {
+    const app = await inApply();
+    const stage = within(screen.getByRole('group', { name: 'Stages' })).getByRole('button', {
+      name: /^Applied/,
+    });
+    await app.user.click(stage);
+    await waitFor(() => expect(groups()).toEqual(['Applied']));
+    expect(asked(app.engine).stage).toBe('applied');
+    await app.user.click(stage);
+    await waitFor(() => expect(groups()).toHaveLength(5));
+  });
+
+  it('filters by a day of the week, and steps a week back', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: /^Fri 25 Dec, 1 updated/ }));
+    await waitFor(() => expect(titles()).toEqual(['Full Stack Engineer']));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: /^Sun 27 Dec, still/ }).disabled,
+    ).toBe(true);
+    await app.user.click(screen.getByRole('button', { name: 'Earlier week' }));
+    await waitFor(() => expect(asked(app.engine).week).toBe('2026-12-14'));
+    expect(asked(app.engine).day).toBeUndefined();
+  });
+
+  it('asks once typing rests, and keeps the search while elsewhere', async () => {
+    const app = await inApply();
+    const before = reads(app.engine, 'list').length;
+    await app.user.type(screen.getByRole('searchbox', { name: 'Search jobs' }), 'harbor');
+    await waitFor(() => expect(titles()).toEqual(['UI Engineer']));
+    expect(reads(app.engine, 'list').length).toBeLessThanOrEqual(before + 2);
+    await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
+    await app.user.click(within(places()).getByRole('button', { name: /^Auto Apply/ }));
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search jobs' }).value).toBe(
+      'harbor',
+    );
+    await app.user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(titles().length).toBeGreaterThan(5));
+  });
+
+  it('never lets an older answer overwrite a newer one', async () => {
+    const app = await inApply();
+    const release = app.engine.hold('module_query');
+    await app.user.click(screen.getByRole('radio', { name: 'None' }));
+    await app.user.click(screen.getByRole('radio', { name: 'Date' }));
+    release();
+    await settle();
+    expect(screen.getByRole('radio', { name: 'Date' }).getAttribute('aria-checked')).toBe('true');
+    expect(groups()[0]).toBe('Today');
+  });
+
+  it('sorts and filters from a heading', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: 'State' }));
+    const menu = await screen.findByRole('dialog', { name: 'State' });
+    await app.user.click(within(menu).getByRole('button', { name: 'A to Z' }));
+    await waitFor(() => expect(asked(app.engine).sort).toEqual({ by: 'state', down: false }));
+    await app.user.click(await within(menu).findByRole('checkbox', { name: /^Stuck/ }));
+    await waitFor(() => expect(titles()).toEqual(['Data Engineer']));
+    await app.user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'State, sorted A to Z, filtered' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Move up/ })).toBeNull();
+  });
+
+  it('adds columns, none of them at first', async () => {
+    const app = await inApply();
+    expect(screen.queryByRole('columnheader', { name: /^Pay/ })).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = await screen.findByRole('dialog', { name: 'Columns' });
+    await app.user.click(within(menu).getByRole('checkbox', { name: 'Pay' }));
+    expect(screen.getByRole('columnheader', { name: 'Pay', hidden: true })).toBeTruthy();
+  });
+
+  it('starts every ready job but the ones the user stopped, or the ones ticked', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: 'Start 1' }));
+    await waitFor(() => expect(named(app.engine, 'start')).toEqual([{ ids: [] }]));
+    expect(screen.getByText('QA Lead')).toBeTruthy();
+    await app.user.click(screen.getByRole('checkbox', { name: 'Select QA Lead at Bramble' }));
+    await app.user.click(await screen.findByRole('button', { name: 'Start 1' }));
+    await waitFor(() => expect(named(app.engine, 'start').at(-1)).toEqual({ ids: ['halted'] }));
+  });
+
+  it('starts a stopped job again from its row', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: 'Start again: QA Lead at Bramble' }));
+    await waitFor(() => expect(named(app.engine, 'start')).toEqual([{ ids: ['halted'] }]));
+  });
+
+  it('reorders the queue and Ready from the keyboard', async () => {
+    const jobs = ['a', 'b', 'c'].map((id) =>
+      applyJob({ id, title: id.toUpperCase(), company: 'Acme' }),
+    );
+    const app = await inApply({ apply: { jobs } });
+    const up = screen.getByRole<HTMLButtonElement>('button', { name: 'Move up: C at Acme' });
+    up.focus();
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(named(app.engine, 'reorder')).toEqual([{ id: 'c', before: 'b' }]));
+    await waitFor(() => expect(titles()).toEqual(['A', 'C', 'B']));
+    expect(screen.getByText('Moved to position 2 of 3.')).toBeTruthy();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Move up: C at Acme');
+    await app.user.click(screen.getByRole('button', { name: 'Move down: C at Acme' }));
+    await waitFor(() =>
+      expect(named(app.engine, 'reorder').at(-1)).toEqual({ id: 'c', before: null }),
+    );
+  });
+
+  it('pauses the queue and resumes it', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: 'Pause' }));
+    await screen.findByText(/Paused\. Nothing/);
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(screen.queryByText(/Paused\. Nothing/)).toBeNull());
+  });
+
+  it('asks for more a page at a time', async () => {
     const app = await inApply({ apply: { page: 5 } });
+    expect(titles()).toHaveLength(5);
     await app.user.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(reads(app.engine, 'list').length).toBeGreaterThan(2));
-    await app.user.click(screen.getByRole('radio', { name: 'Over' }));
-    await screen.findByRole('region', { name: 'Over' });
-    expect(screen.queryByRole('region', { name: 'Queued' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /2 questions/ })).toBeNull();
+    await waitFor(() => expect(titles()).toHaveLength(10));
+  });
+
+  it('steps through the jobs that wait from a row button', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: /^Tell it: Data Engineer/ }));
+    await screen.findByRole('dialog', { name: 'Data Engineer' });
+    expect(dialog().querySelector('.pos')!.textContent).toMatch(/of 10$/);
   });
 
   it('reads a job only when it is opened', async () => {
@@ -76,15 +224,7 @@ describe('the list', () => {
     await open(app, /UI Engineer at Harbor Co/);
     expect(reads(app.engine, 'job').length).toBeGreaterThan(0);
     expect(pane().getByRole('heading', { name: 'UI Engineer' })).toBeTruthy();
-    expect(reads(app.engine, 'picture').length).toBeGreaterThan(0);
-  });
-
-  it('says it is paused and resumes', async () => {
-    const app = await inApply({ apply: { paused: true } });
-    expect(screen.getByText(/Paused/)).toBeTruthy();
-    await app.user.click(screen.getByRole('button', { name: 'Resume' }));
-    await waitFor(() => expect(named(app.engine, 'resume')).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByText(/Paused/)).toBeNull());
+    expect(reads(app.engine, 'picture')).toHaveLength(0);
   });
 
   it('says why nothing is running', async () => {
@@ -100,22 +240,151 @@ describe('the list', () => {
 
   it('invites links when there are none', async () => {
     const app = await inApply({ apply: { jobs: [] } });
-    expect(screen.getByRole('heading', { name: 'No jobs yet' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Paste links to jobs you want' })).toBeTruthy();
     await app.user.click(
-      within(screen.getByRole('main')).getByRole('button', { name: 'Add links' }),
+      within(document.querySelector<HTMLElement>('.first')!).getByRole('button'),
     );
     expect(await screen.findByRole('dialog', { name: 'Add links' })).toBeTruthy();
   });
 
-  it.each([
-    ['Needs you', 'Nothing needs you'],
-    ['Queued', 'Nothing is queued'],
-    ['Applied', 'Nothing applied yet'],
-    ['Over', 'Nothing is over'],
-  ])('says so when %s is empty', async (filter, title) => {
-    const app = await inApply({ apply: { jobs: [] } });
-    await app.user.click(screen.getByRole('radio', { name: filter }));
-    expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
+  it('says when nothing matches, and clears', async () => {
+    const app = await inApply();
+    await app.user.type(screen.getByRole('searchbox', { name: 'Search jobs' }), 'zzz');
+    await screen.findByRole('heading', { name: 'No jobs match' });
+  });
+
+  it('draws short cards and one sheet on a phone', async () => {
+    const app = await inApply({ device: PHONE }, 390);
+    expect(screen.queryByRole('table')).toBeNull();
+    await app.user.click(screen.getByRole('button', { name: 'Sort and filter' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Sort and filter' });
+    await app.user.selectOptions(within(sheet).getByRole('combobox', { name: 'Sort' }), 'job:0');
+    await waitFor(() => expect(asked(app.engine).sort).toEqual({ by: 'job', down: false }));
+  });
+
+  it('still reads the saved copy on a phone, with changes off', async () => {
+    const app = await inApply({ device: PHONE }, 390);
+    app.engine.stop();
+    app.engine.changed();
+    await screen.findByText(/Your Mac is not answering/);
+    expect(screen.getByText('UI Engineer')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start 1' }).disabled).toBe(true);
+  });
+});
+
+describe('watching', () => {
+  const watch = async (app: App) => {
+    await app.user.click(screen.getByRole('button', { name: 'Applying to Lumen Labs, watch it' }));
+    return screen.findByRole('dialog', { name: 'Live view' });
+  };
+
+  it('shows the sentence, the actions with their answers, and asks for a picture once', async () => {
+    const app = await inApply();
+    await watch(app);
+    await pane().findByText('The second page asks where you live.');
+    expect(pane().getByText('Filled First name, Email and 4 more')).toBeTruthy();
+    expect(pane().getByText('Sam Quill')).toBeTruthy();
+    await pane().findByRole('img', { name: /^The page now/ });
+    await new Promise((r) => setTimeout(r, 1100));
+    expect(reads(app.engine, 'live').length).toBeGreaterThan(1);
+    expect(reads(app.engine, 'live_picture')).toHaveLength(1);
+  });
+
+  it('stops the job', async () => {
+    const app = await inApply();
+    await watch(app);
+    await app.user.click(await pane().findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(named(app.engine, 'stop')).toEqual([{ id: 'run' }]));
+  });
+
+  it('says it may be sent once the last button was pressed', async () => {
+    const app = await inApply({ apply: { live: { clicked: true } } });
+    await watch(app);
+    await app.user.click(await pane().findByRole('button', { name: 'Stop, it may be sent' }));
+    const ask = await screen.findByRole('dialog', { name: 'Stop after sending?' });
+    expect(named(app.engine, 'stop')).toEqual([]);
+    await app.user.click(within(ask).getByRole('button', { name: 'Stop it' }));
+    await waitFor(() => expect(named(app.engine, 'stop')).toEqual([{ id: 'run' }]));
+  });
+
+  it('has a bar on other screens that opens the same', async () => {
+    const app = await inApply();
+    expect(screen.queryByRole('button', { name: /^Watch Frontend/ })).toBeNull();
+    await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
+    await app.user.click(
+      screen.getByRole('button', { name: 'Watch Frontend Engineer at Lumen Labs' }),
+    );
+    expect(await screen.findByRole('dialog', { name: 'Live view' })).toBeTruthy();
+  });
+});
+
+describe('the full page', () => {
+  async function page(app: App, name: RegExp) {
+    await open(app, name);
+    await app.user.click(pane().getByRole('button', { name: 'Open full page' }));
+    await screen.findByRole('tablist');
+  }
+
+  it('has three tabs, and Back returns to the row', async () => {
+    const app = await inApply();
+    await page(app, /UI Engineer at Harbor Co/);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Job',
+      'Attempts',
+      'Messages',
+    ]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Harbor Co' })).toBeTruthy();
+    for (const name of ['Timeline', 'How you fit', 'What it was told', 'The job', 'Facts'])
+      expect(
+        screen.getByRole(name === 'Facts' ? 'complementary' : 'region', { name }),
+      ).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Back to Auto Apply' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('UI Engineer'));
+  });
+
+  it('corrects the company', async () => {
+    const app = await inApply();
+    await page(app, /UI Engineer at Harbor Co/);
+    await app.user.click(screen.getByRole('button', { name: 'Correct the name' }));
+    const field = screen.getByRole('textbox', { name: 'Company name' });
+    await app.user.clear(field);
+    await app.user.type(field, 'Harbour Company{Enter}');
+    await waitFor(() =>
+      expect(named(app.engine, 'company_save')).toEqual([
+        { id: 'review', company: 'Harbour Company' },
+      ]),
+    );
+  });
+
+  it('keeps each page its pictures, actions and answers, read when the tab is shown', async () => {
+    const app = await inApply();
+    await page(app, /UI Engineer at Harbor Co/);
+    expect(reads(app.engine, 'picture')).toHaveLength(0);
+    await app.user.click(screen.getByRole('tab', { name: 'Attempts' }));
+    const first = await screen.findByRole('button', {
+      name: 'Enlarge the picture of page 2, after filling',
+    });
+    expect(reads(app.engine, 'picture').map((c) => (c.params as { input: unknown }).input)).toEqual(
+      [
+        { id: 'review', page: 2, after: false },
+        { id: 'review', page: 2, after: true },
+      ],
+    );
+    await app.user.click(first);
+    expect(first.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Usual answer')).toBeTruthy();
+    expect(screen.getByText('Ticked')).toBeTruthy();
+    expect(screen.getByText('Chose India')).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'About you' }));
+    expect(screen.getByText('Sam Quill', { selector: '.answers .sel' })).toBeTruthy();
+  });
+
+  it('takes a message only once the job has stopped', async () => {
+    const app = await inApply();
+    await page(app, /Frontend Engineer at Lumen Labs/);
+    await app.user.click(screen.getByRole('tab', { name: 'Messages' }));
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.getByText('A message can be sent once the job has stopped.')).toBeTruthy();
   });
 });
 
@@ -136,14 +405,15 @@ describe('adding links', () => {
     const resume = pane().getByRole('combobox', { name: 'Resume' });
     expect([...resume.querySelectorAll('option')][0]!.textContent).toBe('Best match first');
     await app.user.selectOptions(resume, 'Frontend');
-    await app.user.click(button('Add 2 jobs'));
-    await screen.findByText('Added 2 jobs.');
+    await app.user.click(button('Add 2 links'));
+    await screen.findByText('Added 2 links.');
     expect(named(app.engine, 'add')).toEqual([
       {
         links: 'https://a.example/1 and https://b.example/2',
         review: true,
         tailor: false,
         resume: 'r2',
+        start: false,
       },
     ]);
   });
@@ -164,10 +434,10 @@ describe('adding links', () => {
     await app.user.selectOptions(resume, 'Frontend');
     expect(pane().queryByRole('switch', { name: 'Tailor the resume' })).toBeNull();
     await app.user.selectOptions(resume, '');
-    await app.user.click(button('Add 1 job'));
-    await screen.findByText('Added 1 job.');
+    await app.user.click(button('Add 1 link'));
+    await screen.findByText('Added 1 link.');
     expect(named(app.engine, 'add')).toEqual([
-      { links: 'https://a.example/1', review: false, tailor: true, resume: null },
+      { links: 'https://a.example/1', review: false, tailor: true, resume: null, start: false },
     ]);
   });
 
@@ -184,7 +454,7 @@ describe('adding links', () => {
   it('keeps what was pasted when closed, and says why nothing was added', async () => {
     const app = await inApply({}, 390);
     await form(app);
-    await app.user.click(button('Add jobs'));
+    await app.user.click(button('Add links'));
     expect(pane().getByRole('alert').textContent).toContain('Paste at least one link.');
     await app.user.type(pane().getByRole('textbox', { name: 'Links' }), 'no link here');
     await app.user.click(button('Close'));
@@ -193,8 +463,41 @@ describe('adding links', () => {
     expect(pane().getByRole<HTMLTextAreaElement>('textbox', { name: 'Links' }).value).toBe(
       'no link here',
     );
-    await app.user.click(button('Add jobs'));
+    await app.user.click(button('Add links'));
     expect((await pane().findByRole('alert')).textContent).toContain('There is no link in that.');
+  });
+});
+
+describe('what was pasted', () => {
+  it('marks each line, counts only the new, and can start them', async () => {
+    const jobs = [
+      applyJob(
+        { id: 'done', state: 'applied', title: 'UI', company: 'Acme' },
+        { link: 'https://a.example/1' },
+      ),
+    ];
+    const app = await inApply({ apply: { jobs } });
+    await app.user.click(screen.getByRole('button', { name: 'Add links' }));
+    await screen.findByRole('dialog', { name: 'Add links' });
+    await app.user.type(
+      pane().getByRole('textbox', { name: 'Links' }),
+      'https://a.example/1{Enter}https://b.example/2{Enter}https://b.example/2{Enter}hello',
+    );
+    const list = await pane().findByRole('list', { name: 'What was pasted' });
+    await waitFor(() =>
+      expect([...list.querySelectorAll('.pmark')].map((m) => m.textContent)).toEqual([
+        'Already here',
+        'New',
+        'Already here',
+        'Not a link',
+      ]),
+    );
+    expect(within(list).getByRole('button', { name: 'Same as UI at Acme, applied' })).toBeTruthy();
+    await app.user.click(pane().getByRole('radio', { name: /^Start now/ }));
+    await app.user.click(button('Add and start 1 link'));
+    await waitFor(() =>
+      expect((named(app.engine, 'add')[0] as { start: boolean }).start).toBe(true),
+    );
   });
 });
 
@@ -209,7 +512,7 @@ describe('counting links', () => {
       pane().getByRole('textbox', { name: 'Links' }),
       '(https://a.example/1), then https://a.example/1.',
     );
-    expect(button('Add 1 job')).toBeTruthy();
+    expect(button('Add 1 link')).toBeTruthy();
   });
 });
 
@@ -423,11 +726,18 @@ describe('a job', () => {
     );
   });
 
+  it('with questions counts them and does not repeat one above them', async () => {
+    await at(/Product Engineer at Fernhill/);
+    const stands = within(pane().getByRole('region', { name: 'Where it stands' }));
+    expect(stands.getByRole('heading', { name: 'It needs 2 answers' })).toBeTruthy();
+    expect(stands.getByText('Nothing has been sent.')).toBeTruthy();
+    expect(stands.queryByText('Needs 2 answers from you')).toBeNull();
+  });
+
   it('to be reviewed is sent only on purpose', async () => {
     const app = await at(/UI Engineer at Harbor Co/);
     expect(main()!.textContent?.trim()).toBe('Send application');
     expect(main()!.dataset.deliberate).toBeDefined();
-    expect(pane().getByText('Full name').closest('details')!.open).toBe(true);
     await app.user.keyboard('{Enter}');
     expect(named(app.engine, 'send')).toEqual([]);
     await done(app, 'send', { id: 'review' }, 'Send application');
@@ -449,7 +759,7 @@ describe('a job', () => {
     const jobs = [
       applyJob(
         { id: 'review', stop: 'review', title: 'UI Engineer', company: 'Harbor Co' },
-        { resume: 'Frontend', resumeWhy: why, resumeFile: true, pages: [], answers: [] },
+        { resume: 'Frontend', resumeWhy: why, resumeFile: true, attempts: [] },
       ),
     ];
     const app = await inApply({ apply: { jobs } });
@@ -484,14 +794,39 @@ describe('a job', () => {
 
   it('that is stuck can be told what to do', async () => {
     const app = await at(/Data Engineer at Marlow/);
-    expect(footer()).toEqual(['Tell the agent', 'Try again', 'Open the page']);
-    await app.user.click(button('Tell the agent'));
-    expect(pane().getByRole('alert').textContent).toContain('Say what it should do differently.');
+    expect(footer()).toEqual(['Try again', 'Open the page', 'Open full page']);
+    await app.user.click(button('Send'));
+    expect(pane().getByRole('alert').textContent).toContain('Say what it should know or do.');
     await app.user.type(
-      pane().getByRole('textbox', { name: 'What should it do differently?' }),
+      pane().getByRole('textbox', { name: 'Message' }),
       'Type the date as 1 February',
     );
-    await done(app, 'tell', { id: 'stuck', text: 'Type the date as 1 February' }, 'Tell the agent');
+    await done(app, 'tell', { id: 'stuck', text: 'Type the date as 1 February' }, 'Send');
+    await waitFor(() => expect(pane().queryByRole('textbox', { name: 'Message' })).toBeNull());
+  });
+
+  it('that is ready is started, or set up first', async () => {
+    const app = await at(/careers\.alder\.example/, { apply: { tailoring: true } });
+    await app.user.click(pane().getByRole('switch', { name: 'Tailor the resume' }));
+    await waitFor(() =>
+      expect(named(app.engine, 'change')).toEqual([
+        { id: 'ready', review: false, tailor: true, resume: null },
+      ]),
+    );
+    await done(app, 'start', { ids: ['ready'] }, 'Start now');
+  });
+
+  it('that is queued can be put first', async () => {
+    const jobs = ['a', 'b'].map((id) => applyJob({ id, title: id.toUpperCase(), company: 'Acme' }));
+    const app = await at(/B at Acme/, { apply: { jobs } });
+    await done(app, 'reorder', { id: 'b', before: 'a' }, 'Run next');
+  });
+
+  it('to be reviewed shows its answers on the page', async () => {
+    const app = await at(/UI Engineer at Harbor Co/);
+    await app.user.click(button('See the answers'));
+    const tab = await screen.findByRole('tab', { name: 'Attempts' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
   });
 
   it('among rivals is picked', async () => {
@@ -539,29 +874,6 @@ describe('a job', () => {
     await done(app, 'try_again', { id: 'dropped' }, 'Apply after all');
   });
 
-  it('lists the answers it chose with why, and folds the rest', async () => {
-    await at(/Product Engineer at Fernhill/);
-    const chosen = within(pane().getByRole('region', { name: 'Answers it chose' }));
-    expect(chosen.getByText('Company website')).toBeTruthy();
-    expect(chosen.getByText('Your resume lists two TypeScript projects.')).toBeTruthy();
-    expect(chosen.queryByText('Full name')).toBeNull();
-    expect(pane().getByText('Full name').closest('details')!.open).toBe(false);
-    expect(pane().getByText(/I agree to the processing/)).toBeTruthy();
-  });
-
-  it('reads pictures one at a time when they are shown, and enlarges one', async () => {
-    const app = await at(/Product Engineer at Fernhill/);
-    expect(reads(app.engine, 'picture')).toHaveLength(0);
-    const release = app.engine.hold('module_query');
-    await app.user.click(pane().getByText('Pictures of the pages'));
-    await waitFor(() => expect(reads(app.engine, 'picture')).toHaveLength(1));
-    release();
-    await waitFor(() => expect(reads(app.engine, 'picture')).toHaveLength(2));
-    const first = await pane().findByRole('button', { name: 'Enlarge page 1' });
-    await app.user.click(first);
-    expect(first.getAttribute('aria-pressed')).toBe('true');
-  });
-
   it('can be dropped, removed and its link copied', async () => {
     const app = await at(/Data Engineer at Marlow/);
     const write = vi.spyOn(navigator.clipboard, 'writeText');
@@ -576,7 +888,7 @@ describe('a job', () => {
     await open(app, /Data Engineer at Marlow/);
     app.engine.stop();
     await waitFor(() => expect(button('Try again').matches(':disabled')).toBe(true));
-    expect(button('Tell the agent').matches(':disabled')).toBe(true);
+    expect(button('Send').matches(':disabled')).toBe(true);
     expect(button('Not applying').matches(':disabled')).toBe(true);
     expect(button('Remove').matches(':disabled')).toBe(true);
     expect(dialog().textContent).toContain('Changes are off until your Mac answers.');

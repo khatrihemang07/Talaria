@@ -1,28 +1,38 @@
 /** What Auto Apply says about a job, in the user's words. */
+
+import type { IconName } from '../../lib/design/icons';
 import { dayBefore, localNow, shortDate } from '../../shell/dates';
 import { counted } from '../../shell/words';
-import type { ApplyLimits, ApplyProfile, ApplyRow, ApplyState, ApplyStop } from './types';
+import type {
+  ApplyBasis,
+  ApplyColumn,
+  ApplyLimits,
+  ApplyProfile,
+  ApplyRow,
+  ApplyStage,
+  ApplyState,
+  ApplyStop,
+} from './types';
 
 /** A moment of the engine's, such as "2026-12-26T09:42": "09:42", "Yesterday", "Tue 22 Dec". */
 export function when(at: string, now = new Date()): string {
   const date = at.slice(0, 10);
   const today = localNow(now).date;
-  if (date === today) return at.slice(11, 16);
+  if (date === today) return at.slice(11, 16) || 'Today';
   return date === dayBefore(today) ? 'Yesterday' : shortDate(date);
 }
 
 /** A job by its title and company, and by its site until the posting was read. */
-export const jobName = (row: ApplyRow) =>
+export const jobName = (row: { title: string; company: string; site: string }) =>
   row.title ? (row.company ? `${row.title} at ${row.company}` : row.title) : row.site;
 
-const FLAGS: Partial<Record<ApplyStop, string>> = {
-  stuck: 'Stuck',
-  trouble: 'Trouble',
-  unclear: 'Not confirmed',
-};
-export const flagOf = (row: ApplyRow) => (row.stop ? FLAGS[row.stop] : undefined);
+/** The title once the posting is read, the site until then. */
+export const titleOf = (row: ApplyRow) => row.title || row.site;
+/** The company, or the job's number on the site while there is none. */
+export const underTitle = (row: ApplyRow) => row.company || row.number;
 
 export const STATES: Record<ApplyState, string> = {
+  ready: 'Ready',
   queued: 'Queued',
   running: 'Applying now',
   applied: 'Applied',
@@ -44,6 +54,145 @@ export const STOPS: Record<ApplyStop, string> = {
   already_applied: 'The company says you have already applied',
   not_applying: 'You are not applying',
 };
+
+export const STAGES: { id: ApplyStage; short: string; name: string }[] = [
+  { id: 'ready', short: 'Ready', name: 'Ready to start' },
+  { id: 'queued', short: 'Queued', name: 'Queued' },
+  { id: 'needs_you', short: 'Needs you', name: 'Needs you' },
+  { id: 'applied', short: 'Applied', name: 'Applied' },
+  { id: 'over', short: 'Over', name: 'Over' },
+];
+
+export const GROUPS = [
+  { value: 'stage', label: 'Stage' },
+  { value: 'date', label: 'Date' },
+  { value: 'none', label: 'None' },
+];
+
+/** The State column's few words for why a job stopped. */
+const SHORT: Record<ApplyStop, string> = {
+  questions: 'Needs answers',
+  review: 'Review',
+  captcha: 'Captcha',
+  code: 'Code',
+  unclear: 'Not confirmed',
+  stuck: 'Stuck',
+  pick: 'Needs a choice',
+  trouble: 'Trouble',
+  closed: 'Closed',
+  not_eligible: 'Ruled out',
+  company_limit: 'Company limit',
+  already_applied: 'Already applied',
+  not_applying: 'Not applying',
+};
+
+export type Mark = { label: string; tone: 'ok' | 'ask' | 'bad' | 'plain'; icon: IconName };
+const BAD: ApplyStop[] = ['stuck', 'trouble', 'unclear'];
+const NEEDS: ApplyStop[] = ['questions', 'review', 'captcha', 'code', 'pick'];
+
+export function markOf(row: ApplyRow): Mark {
+  if (row.again) return { label: 'Stopped by you', tone: 'plain', icon: 'pause' };
+  if (row.stop) {
+    const label = SHORT[row.stop];
+    if (BAD.includes(row.stop)) return { label, tone: 'bad', icon: 'alert' };
+    if (NEEDS.includes(row.stop)) return { label, tone: 'ask', icon: 'alert' };
+    return { label, tone: 'plain', icon: 'close' };
+  }
+  const icons: Record<ApplyState, IconName> = {
+    ready: 'plus',
+    queued: 'activity',
+    running: 'apply',
+    applied: 'check',
+    stopped: 'close',
+  };
+  const tone = row.state === 'applied' || row.state === 'running' ? 'ok' : 'plain';
+  return { label: STATES[row.state], tone, icon: icons[row.state] };
+}
+
+/** A waiting row's one button. */
+export const ACT_WORDS: Partial<Record<ApplyStop, string>> = {
+  questions: 'Answer',
+  review: 'Review',
+  captcha: 'Open page',
+  code: 'Get the code',
+  unclear: 'Check',
+  stuck: 'Tell it',
+  pick: 'Choose',
+  trouble: 'Look',
+};
+
+/** What a column after Updated, or Added, says in a row. */
+export function cellOf(row: ApplyRow, column: ApplyColumn): string {
+  switch (column) {
+    case 'added':
+      return when(`${row.added}`);
+    case 'applied':
+      return row.applied ? when(row.applied) : '';
+    case 'place':
+      return row.place;
+    case 'pay':
+      return row.pay ?? '';
+    case 'experience':
+      return row.experience ?? '';
+    case 'fit':
+      return row.fit ? `${row.fit.met} of ${row.fit.of}` : '';
+    case 'attempts':
+      return row.attempts ? String(row.attempts) : '';
+    case 'site':
+      return row.site;
+    case 'time':
+      return row.seconds ? lasted(row.seconds) : '';
+    case 'cost':
+      return row.usd ? money(row.usd) : '';
+    default:
+      return '';
+  }
+}
+
+/** A choice of the State column is a stop, or else a state. */
+export const stateChoice = (key: string) =>
+  SHORT[key as ApplyStop] ?? STATES[key as ApplyState] ?? key;
+
+export const BASIS: Record<ApplyBasis, string> = {
+  stated: 'Profile',
+  worked_out: 'Worked out',
+  supported: 'From your resume',
+  default: 'Usual answer',
+  you: 'You',
+};
+
+const NOTED: Record<string, string> = {
+  pay: 'Pay',
+  experience: 'Experience',
+  place: 'Place',
+  office: 'Office',
+  kind: 'Kind',
+  posted: 'Posted',
+  closes: 'Closes',
+  contact: 'Contact',
+  applicants: 'Applicants',
+  process: 'Interview',
+  bond: 'Bond',
+  shifts: 'Shifts',
+  travel: 'Travel',
+  fee: 'Fee',
+  unpaid: 'Unpaid',
+  other: 'Also',
+};
+export const notedName = (name: string) => NOTED[name] ?? name;
+
+/** "1:20" since an attempt began. */
+export const clock = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+/** "45 s", "2 min 5 s". */
+export const lasted = (seconds: number) =>
+  seconds < 60
+    ? `${seconds} s`
+    : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
+export const money = (usd: number) => `$${usd.toFixed(2)}`;
+/** A group by date, or a day of the week strip. */
+export const dayName = (date: string, today: string) =>
+  date === today ? 'Today' : date === dayBefore(today) ? 'Yesterday' : shortDate(date);
 
 /**
  * The engine's line for a job when it knows nothing more about it. It repeats what the heading
