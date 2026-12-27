@@ -995,6 +995,12 @@ impl Work {
                     self.google = google;
                 }
                 let mut text = String::from("Clicked.\n");
+                if sends && let Some(sentence) = self.desk.confirmed() {
+                    let _ = writeln!(
+                        text,
+                        "Recorded: the page says it went through. You may end now with: done applied \"{sentence}\". Anything the site still wants, such as verifying your address, is optional and cannot undo this."
+                    );
+                }
                 text.push_str(&self.show(&out, None));
                 said(text)
             }

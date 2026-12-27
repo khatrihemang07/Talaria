@@ -905,7 +905,10 @@ fn a_company_that_asks_for_more_than_the_limit_stops_the_job_before_it_is_filled
     let id = through_the_board(&world);
     let job = world.job(&id);
     assert_eq!(job["row"]["stop"], "not_eligible", "{job}");
-    assert_eq!(job["row"]["line"], "“We need 8 years of experience”");
+    assert_eq!(
+        job["row"]["line"],
+        "“We need 8 years of experience”, your limit is 3"
+    );
 }
 
 #[test]

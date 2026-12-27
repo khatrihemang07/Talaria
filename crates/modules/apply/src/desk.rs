@@ -13,6 +13,7 @@ use crate::codeline;
 use crate::guard::{self, Click};
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
+use crate::proof;
 use crate::reach::{
     Arrival, Brief, Claim, Desk, Doing, Gate, Login, Posting, Proposed, Ruling, Seen,
 };
@@ -679,10 +680,24 @@ impl Ending<'_> {
         self.record.pages.last().map_or("", |(_, p)| &p.text)
     }
 
+    /// Ends the attempt as applied, with these words.
+    fn sent(&mut self, words: &str) -> rusqlite::Result<Ruling> {
+        run::applied(self.db, self.memory, self.job, words.trim(), self.now)?;
+        Ok(Ruling::Over)
+    }
+
     fn applied(&mut self, words: &str) -> rusqlite::Result<Ruling> {
         let said = squash(words);
         let said = said.trim_end_matches(['.', '!']);
         let new = self.record.new_confirmations();
+        if let Some(sentence) = proof::after_the_click(self.job, &self.record) {
+            // The session's words, if they are those of a page; else the page's own.
+            let theirs = !said.is_empty()
+                && new
+                    .iter()
+                    .any(|s| s.contains(said) || said.contains(s.as_str()));
+            return self.sent(if theirs { words } else { &sentence });
+        }
         let quoted = !said.is_empty()
             && squash(self.page()).contains(said)
             && guard::confirmed(words)
@@ -696,11 +711,13 @@ impl Ending<'_> {
                     .into(),
             ));
         }
-        run::applied(self.db, self.memory, self.job, words.trim(), self.now)?;
-        Ok(Ruling::Over)
+        self.sent(words)
     }
 
     fn unclear(&mut self) -> rusqlite::Result<Ruling> {
+        if let Some(sentence) = proof::after_the_click(self.job, &self.record) {
+            return self.sent(&sentence);
+        }
         if !self.record.new_confirmations().is_empty() {
             return Ok(Ruling::NotYet(
                 "The page says it went through: call done applied with those words.".into(),
@@ -723,6 +740,10 @@ impl Ending<'_> {
     ) -> rusqlite::Result<Ruling> {
         use ApplyStop as S;
         let not_yet = |text: &str| Ok(Ruling::NotYet(text.into()));
+        // Whatever the session would stop for, the site has already taken it.
+        if let Some(sentence) = proof::after_the_click(self.job, &self.record) {
+            return self.sent(&sentence);
+        }
         match kind {
             S::Unclear => self.unclear(),
             S::Questions | S::Review if self.record.clicked => not_yet(
@@ -756,6 +777,7 @@ impl Ending<'_> {
                 } else if quoted {
                     self.job.rule = Some(why.trim().into());
                     self.job.rule_ours = false;
+                    self.job.limit = None;
                     self.stop(kind)
                 } else {
                     not_yet("Quote, word for word, the sentence on the page that rules it out.")
@@ -1087,7 +1109,10 @@ impl Desk for SessionDesk {
                     && (guard::error_near(&p.text, words)
                         || p.fields > 0 && p.buttons.iter().any(|b| guard::goes_on(b)))
             };
-            if !record.new_confirmations().is_empty() || !record.pages.last().is_some_and(shows) {
+            if proof::after_the_click(job, &record).is_some()
+                || !record.new_confirmations().is_empty()
+                || !record.pages.last().is_some_and(shows)
+            {
                 return Ok(Gate::Refused(
                     "The page does not show that. Read it, and quote word for word the error or \
                      the next step it asks for. If it shows neither, call done unclear."
@@ -1115,6 +1140,14 @@ impl Desk for SessionDesk {
         })?;
         self.state().clicked = None;
         Ok(())
+    }
+
+    fn confirmed(&self) -> Option<String> {
+        let found = self.on(|db, _, job| {
+            let record = store::record(db, job.id, &job.company)?;
+            Ok(proof::after_the_click(job, &record))
+        });
+        found.ok().flatten().flatten()
     }
 
     fn end(&self, claim: Claim) -> Result<Ruling, AppError> {
