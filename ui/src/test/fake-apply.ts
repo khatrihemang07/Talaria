@@ -592,7 +592,7 @@ const ORDER: ApplyStage[] = ['needs_you', 'ready', 'queued', 'applied', 'over'];
 
 const fieldOf = (r: ApplyRow, column: ApplyColumn): string => {
   if (column === 'job') return r.company;
-  if (column === 'state') return r.stop ?? r.state;
+  if (column === 'state') return r.again ? 'stopped_by_you' : (r.stop ?? r.state);
   if (column === 'place') return r.place;
   if (column === 'site') return r.site;
   if (column === 'line') return r.line;

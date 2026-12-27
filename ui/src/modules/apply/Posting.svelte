@@ -18,7 +18,7 @@
   <h2>The job</h2>
   {#if posting.differences.length}
     <div class="note">
-      <b>{posting.site}’s page leads. Where another differs:</b>
+      <b>The company's own page leads. Where the job board differs:</b>
       <ul class="bul">{#each posting.differences as d, i (i)}<li>{d}</li>{/each}</ul>
     </div>
   {/if}

@@ -283,6 +283,39 @@ describe('the list', () => {
     await waitFor(() => expect(document.activeElement).toBe(row));
   });
 
+  it('steps on into the next page from the job window', async () => {
+    const jobs = ['a', 'b', 'c', 'd', 'e'].map((id) =>
+      applyJob({ id, stop: 'stuck', title: `Job ${id}`, company: 'Acme' }),
+    );
+    const app = await inApply({ apply: { jobs, page: 3 } });
+    await app.user.click(screen.getByRole('button', { name: /^Tell it: Job a/ }));
+    await screen.findByRole('dialog', { name: 'Job a' });
+    const position = () => dialog().querySelector('.pos')!.textContent;
+    await app.user.keyboard('j');
+    await app.user.keyboard('j');
+    await waitFor(() => expect(position()).toBe('3 of 5'));
+    await app.user.keyboard('j');
+    await screen.findByRole('dialog', { name: 'Job d' });
+  });
+
+  it('shows nothing as running while the Mac cannot be reached', async () => {
+    const app = await inApply({ device: PHONE }, 390);
+    app.engine.stop();
+    app.engine.changed();
+    await screen.findByRole('button', { name: 'Was applying when last seen' });
+    expect(document.querySelector('.pulse')).toBeNull();
+    expect(screen.getByText('Was applying')).toBeTruthy();
+    await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
+    expect(screen.queryByRole('button', { name: /^Watch / })).toBeNull();
+  });
+
+  it('words the filter for what the user stopped', async () => {
+    const app = await inApply();
+    await app.user.click(screen.getByRole('button', { name: 'State' }));
+    const menu = await screen.findByRole('dialog', { name: 'State' });
+    expect(await within(menu).findByRole('checkbox', { name: /^Stopped by you/ })).toBeTruthy();
+  });
+
   it('reads a job only when it is opened', async () => {
     const app = await inApply();
     expect(reads(app.engine, 'job')).toHaveLength(0);
@@ -447,6 +480,14 @@ describe('the full page', () => {
       'noopener,noreferrer',
     );
     opened.mockRestore();
+  });
+
+  it('says whose page leads only where the job board differs', async () => {
+    const app = await inApply();
+    await page(app, /UI Engineer at Harbor Co/);
+    expect(
+      screen.getByText("The company's own page leads. Where the job board differs:"),
+    ).toBeTruthy();
   });
 
   it('corrects the company', async () => {
@@ -1035,16 +1076,19 @@ describe('a job', () => {
     expect(stands.getByText(line)).toBeTruthy();
   });
 
-  it.each([
-    ['closed', 'The posting is closed'],
-    ['captcha', 'Asks for a check only you can do'],
-    ['unclear', 'Sent, but nothing confirms it'],
-    ['questions', '3 questions for you'],
-  ] as const)('does not say %s twice', async (stop, line) => {
-    const jobs = [applyJob({ id: 'a', stop, title: 'Tester', company: 'Acme', line })];
+  it('does not say the state’s own word again under its heading', async () => {
+    const jobs = [
+      applyJob({
+        id: 'a',
+        stop: 'not_applying',
+        title: 'Tester',
+        company: 'Acme',
+        line: 'Not applying',
+      }),
+    ];
     await at(/Tester at Acme/, { apply: { jobs } });
     const stands = pane().getByRole('region', { name: 'Where it stands' });
-    expect(within(stands).queryByText(line, { selector: 'p:not(.sub)' })).toBeNull();
+    expect(within(stands).queryByText('Not applying')).toBeNull();
   });
 
   it.each([/Design Engineer at Pinecrest/, /API Engineer at Sable/, /Staff Engineer at Granite/])(

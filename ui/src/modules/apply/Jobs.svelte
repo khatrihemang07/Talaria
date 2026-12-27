@@ -29,7 +29,9 @@
       open: flat || !isFolded(view, g.id),
     })),
   );
-  const needs = $derived(list.rows.filter((r) => r.stage === 'needs_you').map((r) => r.id));
+  // Asked again as the window steps on into later pages.
+  const needs = () =>
+    (host.data<ApplyData>().list?.rows ?? []).filter((r) => r.stage === 'needs_you').map((r) => r.id);
 
   /** Arrows and dragging only while a group shows its own whole order. */
   // A chosen stage or day hides none of it: only what changes a group's own order or members.

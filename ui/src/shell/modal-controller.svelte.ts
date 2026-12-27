@@ -98,9 +98,39 @@ export class ModalController {
     return { list: 'all', keys, at: keys.indexOf(key) };
   }
 
-  open(ref: ItemRef, options: { list?: ListName; main?: boolean; keys?: string[] } = {}) {
+  /** The keys being stepped through, as they stand now. */
+  #source: (() => string[]) | null = null;
+  #extending = false;
+
+  /** With the end of a module's list in sight, ask for its next page and go on into it. */
+  async #extend() {
+    const queue = this.queue;
+    const key = this.key;
+    if (!queue || !key || this.#extending || queue.at < queue.keys.length - 2) return;
+    if (queue.list !== 'all') return;
+    const { module } = refOf(key);
+    const ui = this.app.ui(module);
+    if (!ui?.list(this.app.moduleData(module), this.app.filters[module] ?? '').more) return;
+    this.#extending = true;
+    await this.app.showMore(module);
+    await tick();
+    const source =
+      this.#source ??
+      (() =>
+        rows()
+          .filter((r) => r.dataset.list === 'all')
+          .map((r) => r.dataset.key!));
+    this.#extending = false;
+    if (!this.queue || this.queue.list !== 'all') return;
+    const more = source().filter((k) => !this.queue!.keys.includes(k));
+    if (more.length) this.queue = { ...this.queue, keys: [...this.queue.keys, ...more] };
+  }
+
+  open(ref: ItemRef, options: { list?: ListName; main?: boolean; keys?: () => string[] } = {}) {
     const key = keyOf(ref);
-    const given = options.keys?.map((id) => keyOf({ module: ref.module, id }));
+    const asked = options.keys;
+    const source = asked ? () => asked().map((id) => keyOf({ module: ref.module, id })) : null;
+    const given = source?.();
     const queue: Queue = ref.id.startsWith('new:')
       ? { list: 'form', keys: [key], at: 0 }
       : given?.includes(key)
@@ -117,7 +147,9 @@ export class ModalController {
       return;
     }
     this.queue = queue;
+    this.#source = given?.includes(key) ? source : null;
     this.problem = null;
+    void tick().then(() => this.#extend());
     const row = rowFor(key, queue.list);
     this.#rowIndex = row ? rows().indexOf(row) : -1;
     if (this.app.find('item')) {
@@ -169,6 +201,7 @@ export class ModalController {
     const next = step(this.queue, by);
     if (next === this.queue) return;
     this.queue = next;
+    void this.#extend();
     this.moved = true;
     this.wantsMain = false;
     this.problem = null;

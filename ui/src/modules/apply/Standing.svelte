@@ -7,7 +7,7 @@
   import { stopJob } from './live';
   import { picked, pickedDraft, pickKey } from './stops';
   import type { ApplyJob } from './types';
-  import { markOf, saysMore, STATES, STOPS } from './words';
+  import { markOf, STATES, STOPS } from './words';
 
   let { job, canOpen, host }: { job: ApplyJob; canOpen: boolean; host: BodyHost } = $props();
 
@@ -25,8 +25,10 @@
       : row.again
         ? 'You stopped it'
         : stop
-          ? STOPS[stop]
-          : STATES[row.state],
+          ? STOPS[stop].title
+          : row.state === 'running' && host.off
+            ? 'Was applying when last seen'
+            : STATES[row.state],
   );
   /** What the site said when the application reached it. */
   const said = $derived(row.state === 'applied' ? job.confirmation : null);
@@ -67,7 +69,7 @@
     <!-- The row's line is this same sentence, so it is said only here. -->
     <blockquote class="sel">{said}</blockquote>
     {#if job.reference}<p class="sub">Reference <span class="sel">{job.reference}</span></p>{/if}
-  {:else if saysMore(row.line)}
+  {:else if row.line && row.line !== markOf(row).label}
     <p>{row.line}</p>
   {/if}
   {#if explain}<p class="sub">{explain}</p>{/if}

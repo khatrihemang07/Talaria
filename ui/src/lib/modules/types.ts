@@ -111,7 +111,8 @@ export type ScreenHost = {
   setDraft(key: string, value: string | undefined): void;
   showMore(): void;
   /** Show an item in the dialog, stepping through `keys` if given. */
-  open(id: string, options?: { keys?: string[]; main?: boolean }): void;
+  /** `keys` is asked again when stepping nears the end and there are more to load. */
+  open(id: string, options?: { keys?: () => string[]; main?: boolean }): void;
   openPage(id: string): void;
   /** Leave a full page for the list. */
   back(): void;

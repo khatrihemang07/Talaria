@@ -23,7 +23,7 @@
     row: ApplyRow;
     columns: Column[];
     /** The jobs that wait, which the window steps through. */
-    needs: string[];
+    needs: () => string[];
     /** Null where a job cannot be ticked. */
     ticked: boolean | null;
     ontick: () => void;
@@ -32,14 +32,18 @@
     landing: boolean;
   } = $props();
 
-  const mark = $derived(markOf(row));
+  /** What was running when the Mac was last heard from may not be now. */
+  const stale = $derived(host.off && row.state === 'running');
+  const mark = $derived(
+    stale ? { label: 'Was applying', tone: 'plain' as const, icon: 'apply' as const } : markOf(row),
+  );
   const open = () => host.open(row.id, row.stage === 'needs_you' ? { keys: needs } : undefined);
   /** A press on the row itself is a press on its title. */
   function pressed(e: MouseEvent) {
     if (!(e.target as Element).closest('button, label, input, .grip')) open();
   }
   const today = $derived(host.data<ApplyData>().list?.today ?? host.now.date);
-  const updated = $derived(row.state === 'running' ? 'Now' : when(row.at, today));
+  const updated = $derived(row.state === 'running' && !stale ? 'Now' : when(row.at, today));
 </script>
 
 {#snippet tickBox()}

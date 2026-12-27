@@ -12,7 +12,7 @@
   const name = $derived(now ? jobName(now) : '');
 </script>
 
-{#if now}
+{#if now && !host.off}
   <div class="nowbar">
     <button type="button" class="nowopen" aria-haspopup="dialog" aria-label="Watch {name}" onclick={() => host.panel(livePanel())}>
       <span class="pulse" aria-hidden="true"></span>

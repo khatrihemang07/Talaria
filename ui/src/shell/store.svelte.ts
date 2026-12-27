@@ -487,9 +487,9 @@ export class App {
     if (!keepPages) this.pages[id] = 1;
     void this.#reload(id);
   }
-  showMore(id: string) {
+  showMore(id: string): Promise<void> {
     this.pages[id] = (this.pages[id] ?? 1) + 1;
-    void this.#reload(id);
+    return this.#reload(id);
   }
   async #reload(id: string) {
     const ui = this.ui(id);
