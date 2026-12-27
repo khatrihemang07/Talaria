@@ -9,6 +9,8 @@ strip = [
   '^(?:to|by) transfer[ -]+',
   '^[a-z]+ trxn ',
   '^bil payment ',
+  # The card a purchase was made on: a masked number after "POS".
+  '^pos[ /-]+\d{0,6}(?:[ -]?[x*]{4,})+(?:[ -]?\d{4}\b)?[ /-]+',
   ' at \d{3,} .*$',
   ' of mr?s?\.? .*$',
   '[-/ ]+$',

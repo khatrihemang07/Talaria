@@ -76,6 +76,9 @@ pub(crate) struct Statement {
     pub forced: bool,
     /// The password typed did not open it.
     pub wrong: bool,
+    /// It waited for a password and is being read with one now.
+    #[serde(default)]
+    pub trying: bool,
     pub reason: String,
     /// The user's changes to it that can still be taken back, oldest first.
     #[serde(default)]
@@ -97,6 +100,7 @@ impl Statement {
         self.state = before.state;
         self.forced = before.forced;
         self.wrong = before.wrong;
+        self.trying = false;
         self.reason.clone_from(&before.reason);
     }
 

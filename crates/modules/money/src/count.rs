@@ -278,19 +278,27 @@ pub(crate) fn suggested(store: &Store, section: &Section) -> String {
     } else {
         format!("{issuer} {what}")
     };
-    let taken = |name: &str| {
-        store
-            .data
-            .accounts
-            .values()
-            .any(|a| a.live && store.data.account_name(a).eq_ignore_ascii_case(name))
-    };
-    if taken(&name)
+    if name_taken(store, &name, None)
         && let Some(digits) = visible_digits(section)
     {
         name = format!("{name} {digits}");
     }
+    let plain = name.clone();
+    let mut nth = 1;
+    while name_taken(store, &name, None) {
+        nth += 1;
+        name = format!("{plain} {nth}");
+    }
     name
+}
+
+pub(crate) const TAKEN: &str = "There is an account of that name.";
+
+/// Whether an account here, other than `but`, has this name, however it is written.
+pub(crate) fn name_taken(store: &Store, name: &str, but: Option<u64>) -> bool {
+    store.data.accounts.values().any(|a| {
+        a.live && Some(a.id) != but && store.data.account_name(a).eq_ignore_ascii_case(name)
+    })
 }
 
 /// The key under which two sections are about the same new account.

@@ -45,10 +45,24 @@ impl Acct {
 }
 
 const BIG: [(&str, i64, i64); 3] = [
-    ("ROHAN BHAN", 5200, 7800),
-    ("PRIYA NAMB", 3400, 5800),
-    ("KARTHIK ORU", 2600, 4800),
+    ("Rohan Bhandiwad", 5200, 7800),
+    ("Priya Nambissan", 3400, 5800),
+    ("Karthik Oruganti", 2600, 4800),
 ];
+/// Whose names the savings banks cut, as banks do. A payment app names two of them in full.
+const CUT: [&str; 3] = ["Priya Nambissan", "Karthik Oruganti", "Sandeep Harolikar"];
+
+/// A name as a savings bank prints it.
+fn printed_name(name: &str) -> String {
+    let most = if CUT.contains(&name) { 10 } else { 40 };
+    name.to_uppercase()
+        .chars()
+        .take(most)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 const MID: [&str; 5] = [
     "Neha Chitale",
     "Imran Qasmi",
@@ -168,13 +182,12 @@ impl Month {
 
     /// A payment as the account prints it.
     fn pay(&mut self, account: Acct, day: i64, amount: i64, name: &str) {
-        let raw: String = name.to_uppercase().chars().take(12).collect();
         let text = if account == Acct::Card {
             format!("POS 5310XXXXXX {} BENGALURU IN", name.to_uppercase())
         } else {
             let id = name.to_lowercase().replace(' ', ".");
             let note = *self.random.pick(&["payment", "upi", "sent", "NA"]);
-            format!("UPI/DR/{{ref}}/{}/NWBK/{id}@nw/{note}", raw.trim())
+            format!("UPI/DR/{{ref}}/{}/NWBK/{id}@nw/{note}", printed_name(name))
         };
         self.push(account, day, true, amount, &text);
     }
@@ -380,7 +393,8 @@ impl Month {
         let day = self.random.int(6, 14);
         let amount = self.random.round(1500, 5500, 100);
         let from = self.random.pick(&BIG).0;
-        let text = format!("UPI/CR/{{ref}}/{from}/NWBK/friend@nw/upi");
+        let id = from.to_lowercase().replace(' ', ".");
+        let text = format!("UPI/CR/{{ref}}/{}/NWBK/{id}@nw/upi", printed_name(from));
         self.push(Northway, day, false, amount, &text);
         let to = format!("IMPS/DR/{{ref}}/OWN HARBOUR BANK XX{}", Harbour.last());
         self.push(Northway, 2, true, 30_000, &to);

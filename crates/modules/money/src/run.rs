@@ -123,7 +123,8 @@ pub(crate) fn first_categories() -> Vec<Category> {
     .collect()
 }
 
-/// What Activity says of a counted statement: the bank and the period, never a number.
+/// What Activity says of a statement: the bank and the period, never a number. Where no account
+/// is known yet, the bank it prints, and where it prints none, the file.
 pub(crate) fn about(store: &Store, statement: &Statement) -> String {
     if statement.payments() {
         return "PhonePe names".into();
@@ -135,14 +136,21 @@ pub(crate) fn about(store: &Store, statement: &Statement) -> String {
         .filter_map(|a| store.data.accounts.get(a))
         .map(|a| mask(store.data.account_name(a), None))
         .collect();
+    if names.is_empty() {
+        let sections = statement.answer.iter().flat_map(|a| &a.statements);
+        let banks = sections.filter_map(|s| s.account.issuer.as_deref());
+        names = banks.map(|bank| mask(bank, None)).collect();
+    }
     names.dedup();
+    if names.is_empty() {
+        names.push(mask(&statement.file, None));
+    }
     let (from, to) = statement.period();
     let period = period(from.as_deref(), to.as_deref());
-    if period.is_empty() {
-        names.join(", ")
-    } else {
-        format!("{}, {period}", names.join(", "))
+    if !period.is_empty() {
+        names.push(period);
     }
+    names.join(", ")
 }
 
 /// An entry for something the queue or an action did by itself.
@@ -466,11 +474,9 @@ impl Run {
                        Transactions off and on."
                 .to_string();
             inner.stuck.insert(job.id, why.clone());
-            Ok(vec![Notice::Said(failure(
-                "A file was not kept",
-                &why,
-                None,
-            ))])
+            let detail = format!("{}: {why}", mask(&job.name, None));
+            let said = failure("A file was not kept", &detail, None);
+            Ok(vec![Notice::Said(said)])
         });
         let _ = fs::remove_file(&job.unlocked);
         if let Ok(notices) = notices {
@@ -503,8 +509,12 @@ fn settle(
     }
     let opened_by = answer.as_ref().ok().and_then(|a| a.unlocked_with);
     let words = opened_by.and_then(|at| words_after(dir, job, at, &statement.file));
-    statement.since = now.into();
+    // One tried with a password and still locked has waited since before.
+    if !statement.trying {
+        statement.since = now.into();
+    }
     statement.wrong = false;
+    statement.trying = false;
     let failed = match answer {
         Err(reason) => Some(reason),
         Ok(answer) => match answer.outcome {
@@ -530,7 +540,8 @@ fn settle(
         statement.state = State::Failed;
         statement.reason.clone_from(&reason);
         store.put_statement(statement)?;
-        let said = failure("A file was not read", &reason, Some(job.id));
+        let detail = format!("{}: {reason}", mask(&job.name, None));
+        let said = failure("A file was not read", &detail, Some(job.id));
         return Ok((vec![Notice::Said(said)], words));
     }
     let read = statement.state == State::Waiting;
@@ -579,6 +590,7 @@ pub(crate) fn try_again(store: &mut Store) -> Result<(), AppError> {
     for mut statement in waiting {
         statement.state = State::Waiting;
         statement.wrong = false;
+        statement.trying = true;
         store.put_statement(statement)?;
     }
     Ok(())
