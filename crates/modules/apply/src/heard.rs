@@ -305,11 +305,16 @@ fn asked(said: &Said, now: &str) -> String {
 
 /// The line of a job that its mails give, when they give one.
 pub(crate) fn line(run: &Run, job: &Job) -> Option<String> {
-    let said = job.replies.said.as_ref()?;
-    if said.probable {
+    let replies = &job.replies;
+    if let Some(said) = replies.said.as_ref().filter(|s| s.probable) {
         let asked = asked(said, &run.local(run.now()));
         return Some(format!("Probably for this job: {asked}"));
     }
+    // One that asks nothing changes no state, and is still said.
+    if job.state == ApplyState::Applied && replies.heard.is_none() && replies.probable.is_some() {
+        return Some("A mail from them is probably about this job".into());
+    }
+    let said = replies.said.as_ref()?;
     let shown = if said.sentence.is_empty() {
         &said.subject
     } else {
@@ -824,7 +829,7 @@ fn put(
     run: &Run,
     before: &Kept,
     after: Kept,
-    message: &str,
+    message: Option<&str>,
     title: &str,
 ) -> Result<Change, AppError> {
     let now = run.now();
@@ -862,6 +867,12 @@ fn put(
     told(run, &after)?;
     let job = new.or(old);
     let job = run.db(|db| job.map_or(Ok(None), |id| store::job(db, id)))?;
+    // Without words of its own, it says where the mail went and what that job now reads.
+    let message = match (message, &job) {
+        (Some(message), _) => message.to_owned(),
+        (None, Some(job)) => placed_with(job),
+        (None, None) => "Placed.".into(),
+    };
     let done = match &job {
         Some(job) => about(message, title, job),
         None => change(message, title, after.subject.clone()),
@@ -870,6 +881,24 @@ fn put(
         undo: Some(format!("u{token}")),
         ..done
     })
+}
+
+fn placed_with(job: &Job) -> String {
+    let with = if job.title.is_empty() {
+        job.about()
+    } else {
+        job.title.clone()
+    };
+    let reads = job.replies.heard.map(|heard| match heard {
+        ApplyHeard::Received => "Received",
+        ApplyHeard::Asks | ApplyHeard::Offer => "Asks you",
+        ApplyHeard::Interview => "Interview",
+        ApplyHeard::Rejected => "Rejected",
+    });
+    match reads {
+        Some(reads) => format!("Placed with {with}. It reads {reads}."),
+        None => format!("Placed with {with}."),
+    }
 }
 
 /// Tells Mail where the user left a conversation.
@@ -921,14 +950,14 @@ pub(crate) fn yes(run: &Run, id: &str) -> Result<Change, AppError> {
         place: on(&job),
         ..before.clone()
     };
-    put(run, &before, after, "Placed.", "Placed a mail")
+    put(run, &before, after, None, "Placed a mail")
 }
 
 pub(crate) fn other(run: &Run, input: &ApplyMailOtherInput) -> Result<Change, AppError> {
     let before = kept(run, &input.id)?;
     let (place, message) = match &input.job {
-        Some(job) => (on(&taking(run, job)?), "Placed."),
-        None => (Place::Nowhere, "Left out of your jobs."),
+        Some(job) => (on(&taking(run, job)?), None),
+        None => (Place::Nowhere, Some("Left the mail alone.")),
     };
     let after = Kept {
         place,
@@ -947,7 +976,7 @@ pub(crate) fn done(run: &Run, id: &str) -> Result<Change, AppError> {
         done: true,
         ..before.clone()
     };
-    put(run, &before, after, "Done.", "Marked done")
+    put(run, &before, after, Some("Marked done."), "Marked done")
 }
 
 /// Puts a mail back as it was, unless it was moved since.

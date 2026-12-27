@@ -16,7 +16,8 @@ use crate::run::{Memory, Run, missing};
 use crate::store::{self, Job};
 use crate::types::{
     ApplyCheckInput, ApplyChecked, ApplyChoice, ApplyChoices, ApplyChoicesInput, ApplyColumn,
-    ApplyColumnFilter, ApplyDay, ApplyGroup, ApplyGroupBy, ApplyLine, ApplyLineKind, ApplyList,
+    ApplyColumnFilter, ApplyDay, ApplyGroup, ApplyGroupBy, ApplyHeard, ApplyLine, ApplyLineKind,
+    ApplyList,
     ApplyListInput, ApplyMissing, ApplyNow, ApplyRow, ApplyScope, ApplySort, ApplyStage,
     ApplyStages, ApplyState, ApplyStop, ApplyWeek,
 };
@@ -192,7 +193,11 @@ fn value(column: ApplyColumn, row: &ApplyRow) -> String {
         C::State => row
             .stop
             .map(name)
-            .or_else(|| row.heard.map(name))
+            // An offer asks for an answer: it is counted with what asks.
+            .or_else(|| match row.heard? {
+                ApplyHeard::Offer => Some(name(ApplyHeard::Asks)),
+                heard => Some(name(heard)),
+            })
             .unwrap_or_else(|| name(row.state)),
         C::Place => row.place.clone(),
         C::Pay => row.pay.clone().unwrap_or_default(),

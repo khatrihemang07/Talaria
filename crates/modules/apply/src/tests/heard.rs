@@ -283,6 +283,16 @@ fn yes_to_a_suggestion_says_it_went_through_and_undo_takes_that_back() {
     let job = world.job(&unclear);
     assert_eq!(job["row"]["state"], "stopped");
     let outcome = world.act("mail_yes", json!({ "id": job["probable"]["mail"]["id"] }));
+    assert_eq!(
+        outcome["message"],
+        "Placed with backend. It reads Asks you."
+    );
+    let filtered = json!({"column": "state", "list": {}});
+    let choices = world.query("choices", filtered)["choices"].to_string();
+    assert!(
+        choices.contains("\"asks\"") && !choices.contains("\"offer\""),
+        "{choices}"
+    );
     let job = world.job(&unclear);
     assert_eq!(job["row"]["state"], "applied");
     assert_eq!(job["row"]["heard"], "offer");
