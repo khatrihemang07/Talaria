@@ -9,7 +9,8 @@ import openpyxl
 import xlrd
 
 from ..errors import OpenError
-from ..source import Source, open_stream, read_bytes
+from ..limits import check_grid, check_workbook
+from ..source import Source, read_bytes
 from .cell_text import blank_merged_followers, datetime_text, number_text, pad_rows
 
 Grid = list[list[str]]
@@ -41,8 +42,11 @@ def _cell_text(value: object, number_format: str = "General") -> str:
 
 
 def read_xlsx(source: Source) -> Grid:
-    book = openpyxl.load_workbook(open_stream(source), data_only=True)
+    data = read_bytes(source)
+    check_workbook(data)
+    book = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     for sheet in book.worksheets:
+        check_grid(sheet.max_row, sheet.max_column)  # one far cell stretches the sheet out to it
         grid = [[_cell_text(c.value, c.number_format) for c in row]
                 for row in sheet.iter_rows(min_row=1, min_col=1)]
         if any(cell for row in grid for cell in row):
@@ -56,6 +60,7 @@ def read_xlsx(source: Source) -> Grid:
 def read_xls(source: Source) -> Grid:
     book = xlrd.open_workbook(file_contents=read_bytes(source), formatting_info=True)
     for sheet in book.sheets():
+        check_grid(sheet.nrows, sheet.ncols)
         grid = [[_xls_cell(book, sheet.cell(r, c)) for c in range(sheet.ncols)]
                 for r in range(sheet.nrows)]
         if any(cell for row in grid for cell in row):
@@ -100,7 +105,13 @@ def pick_delimiter(rows_by_delimiter: dict[str, list[list[str]]]) -> str:
 
 
 def _parse(text: str, delimiter: str) -> list[list[str]]:
-    return list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    rows: list[list[str]] = []
+    width = 0
+    for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
+        rows.append(row)
+        width = max(width, len(row))
+        check_grid(len(rows), width)
+    return rows
 
 
 def read_csv(source: Source) -> Grid:

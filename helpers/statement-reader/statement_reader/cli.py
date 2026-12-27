@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import sys
+from typing import TextIO
 
-from . import engine
+from . import engine, limits, log
 from .contract import Diagnostics, Request, Result
 from .document import Document
 from .errors import OpenError, ReadError
@@ -33,6 +35,8 @@ def open_document(unlocked: Unlocked, sniffed: Sniffed) -> Document:
 
 
 def process(request: Request) -> Result:
+    if os.stat(request.file_path).st_size > limits.MAX_FILE_BYTES:
+        return stopped("unsupported", "open", "file_too_large")
     with stage("sniff") as counts:
         sniffed = sniff(request.file_path)
         counts["format"] = sniffed.format
@@ -59,15 +63,47 @@ def process(request: Request) -> Result:
                                unlocked_with=unlocked.unlocked_with)
 
 
+def seal_output() -> tuple[TextIO, TextIO]:
+    """Keeps our own handles on stdout and stderr and points the usual ones at nothing: a library's
+    message or warning can quote the file."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    out = os.fdopen(os.dup(1), "w", encoding="utf-8", errors="replace")
+    errors = os.fdopen(os.dup(2), "w", encoding="utf-8", errors="replace")
+    nothing = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nothing, 1)
+    os.dup2(nothing, 2)
+    os.close(nothing)
+    return out, errors
+
+
+def refuse_network() -> None:
+    def refuse(event: str, _: tuple) -> None:
+        if event.startswith("socket."):
+            raise RuntimeError("the statement reader has no network use")
+
+    sys.addaudithook(refuse)
+
+
 def main() -> int:
+    out, errors = seal_output()
+    log.send_to(errors)
+    refuse_network()
+    limits.limit_cpu()
     try:
-        request = Request.from_json(sys.stdin.read())
-    except (ValueError, KeyError) as error:
+        request = Request.from_json(sys.stdin.buffer.read().decode("utf-8"))
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
         emit("bad_request", error=type(error).__name__)
         return 2
-    result = process(request)
+    try:
+        result = process(request)
+        text = result.to_json()
+    except Exception as error:  # a traceback can quote the file: only the type is told
+        emit("crash", error=type(error).__name__)
+        return 1
     emit("done", outcome=result.outcome)
-    sys.stdout.write(result.to_json() + "\n")
+    out.write(text + "\n")
+    out.flush()
     return 0
 
 

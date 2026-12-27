@@ -7,11 +7,19 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import TextIO
+
+_stream: TextIO | None = None  # None: stderr
+
+
+def send_to(stream: TextIO) -> None:
+    global _stream
+    _stream = stream
 
 
 def emit(event: str, **fields: int | str | bool | None) -> None:
     """One JSON line. Callers pass identifiers and counts, never entered values."""
-    print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+    print(json.dumps({"event": event, **fields}), file=_stream or sys.stderr, flush=True)
 
 
 @contextmanager
