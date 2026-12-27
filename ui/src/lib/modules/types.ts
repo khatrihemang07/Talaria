@@ -2,7 +2,7 @@
  * What a module supplies to the interface: its list rows, what the modal shows, and its actions.
  * The shell owns everything else.
  */
-import type { Component } from 'svelte';
+import type { Component, Snippet } from 'svelte';
 import type { Figure, UndoToken } from '../client/bindings';
 import type { IconName } from '../design/icons';
 
@@ -36,10 +36,12 @@ export type Panel = { component: Component<any>; props: Record<string, unknown> 
 export type ListAction = {
   label: string;
   filter?: string;
-  /** Open the module's settings. */
-  settings?: boolean;
+  /** Open the module's settings, or the subpage of them named. */
+  settings?: boolean | string;
   /** Open one of the module's items, such as its form for adding something. */
   open?: string;
+  /** The one thing to do, where a list has nothing in it. */
+  style?: 'primary';
   act?: { name: string; input: unknown };
 };
 
@@ -236,14 +238,21 @@ export type UiModule<Data = unknown> = {
   list(data: Data, filter: string, context?: ListContext): ListView;
   /** Read one item when it is shown. `item` is then given what was read. */
   open?(query: (name: string, input?: unknown) => Promise<unknown>, id: string): Promise<unknown>;
+  /** A form that shows what the engine holds, so `open` reads it as it would an item. */
+  readsForm?(id: string): boolean;
   /** The quiet change to make when an item that was read is first shown. */
   shown?(id: string): { name: string; input: unknown } | null;
   /** Something in what was read is still on its way, so it is worth reading again soon. */
   arriving?(value: unknown): boolean;
-  /** Shown on the module's settings page, above its other settings. */
-  settings?: Component;
-  /** The names of the rows `settings` draws, so that settings search finds them. */
-  settingsRows?: string[];
+  /**
+   * Draws the module's settings page, or the `subpage` of it. `rest` draws the settings the
+   * engine describes, which the page places where they belong.
+   */
+  settings?: Component<{ subpage: string | null; rest?: Snippet }>;
+  /** The names of its subpages by id. */
+  subpages?: Record<string, string>;
+  /** The rows `settings` draws, and the subpage of each, so that settings search finds them. */
+  settingsRows?: { name: string; subpage?: string }[];
   /** Ids beginning `new:` are the module's forms for adding something. */
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */

@@ -3,8 +3,10 @@ export const SETTING = {
   menuBar: 'Menu bar icon',
   login: 'Open at login',
   theme: 'Theme',
+  textSize: 'Text size',
   light: 'Landscape light',
   figures: 'Home figures',
+  shortcuts: 'Shortcuts',
   engine: 'Engine',
   version: 'Version',
   dataFolder: 'Data folder',
@@ -21,6 +23,9 @@ export const SETTING = {
   applyLimits: 'Limits',
   applyResumes: 'Resumes',
   applyLogins: 'Sign-ins',
+  resumeAbout: 'About you',
+  resumeKinds: 'Kinds of role',
+  resumeSkills: 'Skills',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;

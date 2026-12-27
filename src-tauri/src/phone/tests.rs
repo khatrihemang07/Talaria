@@ -15,7 +15,7 @@ struct Mac {
 }
 
 fn mac_settings() -> Value {
-    json!({ "theme": "dark", "scene": "night", "sidebarWidth": 300, "sidebarCollapsed": true,
+    json!({ "theme": "dark", "textSize": "small", "scene": "night", "sidebarWidth": 300, "sidebarCollapsed": true,
             "figuresCollapsed": true, "figuresOrder": ["mail"], "figuresHidden": [],
             "menuBarIcon": true, "openAtLogin": true })
 }
@@ -121,7 +121,7 @@ fn a_removed_phone_still_names_the_mac() {
 #[test]
 fn look_and_layout_are_the_phones_own_and_the_rest_the_macs() {
     let (phone, _, _folder) = phone(paired(), false);
-    let expected = json!({ "theme": "system", "scene": "night", "sidebarWidth": 232,
+    let expected = json!({ "theme": "system", "textSize": "standard", "scene": "night", "sidebarWidth": 232,
         "sidebarCollapsed": false, "figuresCollapsed": false, "figuresOrder": ["mail"],
         "figuresHidden": [], "menuBarIcon": true, "openAtLogin": true });
     assert_eq!(phone.call("settings_get", Value::Null).unwrap(), expected);
@@ -156,6 +156,29 @@ fn the_theme_can_be_changed_while_the_mac_is_away() {
     let settings = phone.call("settings_set", patch).unwrap();
     assert_eq!(settings["theme"], "light");
     assert_eq!(settings["scene"], "night");
+}
+
+#[test]
+fn the_text_size_is_the_phones_and_needs_no_mac() {
+    let (phone, mac, _folder) = phone(paired(), false);
+    let patch = json!({ "patch": { "textSize": "large" } });
+    let settings = phone.call("settings_set", patch).unwrap();
+    assert_eq!(settings["textSize"], "large");
+    let asked = mac.asked.lock().unwrap();
+    assert!(asked.iter().all(|(method, _)| method == "settings_get"));
+}
+
+#[test]
+fn theme_and_text_size_change_together_while_the_mac_is_away() {
+    let away = Mac {
+        away: true,
+        ..paired()
+    };
+    let (phone, _, _folder) = phone(away, false);
+    let patch = json!({ "patch": { "theme": "light", "textSize": "small" } });
+    let settings = phone.call("settings_set", patch).unwrap();
+    assert_eq!(settings["theme"], "light");
+    assert_eq!(settings["textSize"], "small");
 }
 
 #[test]

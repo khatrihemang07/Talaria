@@ -2,7 +2,6 @@
 import type { UiModule } from '../lib/modules/types';
 import { money } from './money';
 import { real } from './real';
-import { resume } from './resume';
 
 /** The real ones and the samples, for the Sandbox. */
-export const registry: UiModule[] = [...real, money, resume];
+export const registry: UiModule[] = [...real, money];

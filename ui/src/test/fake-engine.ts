@@ -22,8 +22,10 @@ import type { DeviceInfo, Saved, Transport } from '../lib/client/transport';
 import { CONTRACT as APPLY } from '../modules/apply/types';
 import { CONTRACT as MAIL } from '../modules/mail/types';
 import { CONTRACT as MONEY } from '../modules/money/types';
+import { CONTRACT as RESUME } from '../modules/resume/types';
 import { type FakeApply, fakeApply } from './fake-apply';
 import { type FakeMail, fakeMail } from './fake-mail';
+import { type FakeResume, fakeResume } from './fake-resume';
 
 type Params = Record<string, never> & {
   id: string;
@@ -35,9 +37,14 @@ type Params = Record<string, never> & {
   undo: { module: string; token: string };
 };
 
-type Id = 'mail' | 'apply' | 'money';
-const NAMES: Record<Id, string> = { mail: 'Mail', apply: 'Auto Apply', money: 'Transactions' };
-const CONTRACTS: Record<Id, string> = { mail: MAIL, apply: APPLY, money: MONEY };
+type Id = 'mail' | 'apply' | 'money' | 'resume';
+const NAMES: Record<Id, string> = {
+  mail: 'Mail',
+  apply: 'Auto Apply',
+  money: 'Transactions',
+  resume: 'Resume',
+};
+const CONTRACTS: Record<Id, string> = { mail: MAIL, apply: APPLY, money: MONEY, resume: RESUME };
 
 const module = (id: Id): ModuleInfo => ({
   contract: CONTRACTS[id],
@@ -69,6 +76,8 @@ export type FakeOptions = {
   quick?: boolean;
   /** Put a date under Home's coming up and a payment, with Undo, under its activity. */
   past?: boolean;
+  /** Every module is turned off. */
+  off?: boolean;
   /** The waiting rows' button label. */
   action?: string;
   /** The device the interface runs on; the engine's own Mac unless said. */
@@ -90,6 +99,8 @@ export type FakeOptions = {
   needsAi?: boolean;
   /** Mail can ask AI for a reply. */
   mailAi?: boolean;
+  /** What Resume holds, where it differs from the invented work. */
+  resume?: FakeResume;
   /** What Mail holds, where it differs from three short mails. */
   mail?: FakeMail;
 };
@@ -148,6 +159,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let settings: CoreSettings = {
     theme: 'light',
+    textSize: 'standard',
     scene: 'day',
     sidebarWidth: 232,
     sidebarCollapsed: false,
@@ -186,6 +198,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const copies = new Map<string, Saved>();
   const copyKey = (method: string, params: unknown) =>
     `${method} ${JSON.stringify(params ?? null)}`;
+  if (options.off) for (const m of modules) m.status = { state: 'off' };
   const { failed } = options;
   if (failed)
     modules.find((m) => m.id === failed.id)!.status = { state: 'failed', reason: failed.reason };
@@ -196,11 +209,22 @@ export function fakeEngine(options: FakeOptions = {}) {
         key: 'signature',
         label: 'Signature',
         help: null,
-        group: null,
+        group: 'Writing',
         control: { type: 'text', default: 'Sam', multiline: false, placeholder: null },
       },
     ];
   }
+  mailInfo?.settings.unshift({
+    key: 'frequency',
+    label: 'Check for mail',
+    help: null,
+    group: null,
+    control: {
+      type: 'choice',
+      default: '5',
+      options: ['5', '15', '30', '60'].map((value) => ({ value, label: `Every ${value} minutes` })),
+    },
+  });
   const applyInfo = modules.find((m) => m.id === 'apply');
   if (applyInfo) {
     applyInfo.settings = [
@@ -232,7 +256,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     key: 'tone',
     label: 'Writing tone',
     help: null,
-    group: null,
+    group: 'Writing',
     control: {
       type: 'choice',
       default: 'neutral',
@@ -307,6 +331,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const gates: { method: string; open: Promise<void> }[] = [];
   const mail = fakeMail({ ai: !!options.mailAi, ...options.mail });
   const apply = fakeApply(options.apply);
+  const resume = fakeResume(options.resume);
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
 
@@ -334,13 +359,15 @@ export function fakeEngine(options: FakeOptions = {}) {
           figure:
             m.id === 'apply'
               ? apply.figure()
-              : {
-                  value: '3',
-                  unit: m.id === 'mail' ? 'unread' : 'things',
-                  detail: null,
-                  bar: null,
-                  link: null,
-                },
+              : m.id === 'resume'
+                ? resume.figure()
+                : {
+                    value: '3',
+                    unit: m.id === 'mail' ? 'unread' : 'things',
+                    detail: null,
+                    bar: null,
+                    link: null,
+                  },
         })),
       fresh:
         options.fresh && on('mail')
@@ -411,6 +438,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_query':
         if (p.module === 'mail') return mail.query(p.name, p.input);
         if (p.module === 'apply') return apply.query(p.name, p.input);
+        if (p.module === 'resume') return resume.query(p.name, p.input);
         return {
           month: 'December',
           limit: 100,
@@ -441,7 +469,8 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_data_remove':
         return { message: 'Data removed.', undo: null };
       case 'module_act': {
-        const done = p.module === 'apply' ? apply.act(p.name, p.input) : mail.act(p.name, p.input);
+        const by = p.module === 'apply' ? apply : p.module === 'resume' ? resume : mail;
+        const done = by.act(p.name, p.input);
         if (done.undo) history.push(done.undo);
         const can = done.undo || done.token.startsWith('send:');
         const undo = can ? { module: p.module, token: done.token } : null;
@@ -567,11 +596,13 @@ export function fakeEngine(options: FakeOptions = {}) {
     },
     async send(method, params) {
       calls.push({ method, params });
-      // This device's own theme is answered by the device itself.
+      // This device's own look is answered by the device itself.
       const own =
         device.role !== 'engine' &&
         method === 'settings_set' &&
-        Object.keys((params as { patch: object }).patch).join() === 'theme';
+        Object.keys((params as { patch: object }).patch).every(
+          (key) => key === 'theme' || key === 'textSize',
+        );
       if (down && !own) throw new TypeError('Failed to fetch');
       // Saying a mail was seen is no change the user waits for.
       const seen = (params as { name?: string } | null)?.name === 'opened';
@@ -636,6 +667,7 @@ export function fakeEngine(options: FakeOptions = {}) {
     transport,
     calls,
     modules,
+    resume,
     get settings() {
       return settings;
     },

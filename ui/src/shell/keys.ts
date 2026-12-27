@@ -82,6 +82,8 @@ export function onKey(app: App, e: KeyboardEvent) {
   if (e.key === 'Escape') {
     e.preventDefault();
     if (top?.kind === 'item' && typing(e.target)) document.getElementById('modal')?.focus();
+    // Escape closes Settings from a subpage too; Back steps out of it.
+    else if (top?.kind === 'settings' && app.mode !== 'phone') app.close(top);
     else app.handleBack();
     return;
   }

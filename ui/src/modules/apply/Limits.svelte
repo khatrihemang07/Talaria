@@ -35,7 +35,8 @@
 </script>
 
 <div class="group" data-set={SETTING.applyLimits}>
-  <h3>Limits</h3>
+  <!-- The subpage's header already shows the title. -->
+  <h3 class="sr">Limits</h3>
   <p class="sub">A posting outside these stops, with the sentence that says so. Leave empty for no limit.</p>
   <Row name="Most years of experience" help="A posting asking for more is not for you" quiet>
     {#snippet control()}

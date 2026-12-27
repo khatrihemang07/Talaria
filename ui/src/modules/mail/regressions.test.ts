@@ -271,6 +271,7 @@ describe('focus', () => {
   async function settings(app: App) {
     await app.user.click(screen.getByRole('button', { name: 'Settings' }));
     await app.user.click(pane().getByRole('button', { name: 'Mail' }));
+    await app.user.click(pane().getByRole('button', { name: /^Google account/ }));
   }
 
   it('stays in the Google panel after disconnecting and after cancelling', async () => {

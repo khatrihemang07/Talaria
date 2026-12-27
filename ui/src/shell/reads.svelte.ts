@@ -60,7 +60,9 @@ export class ItemReads {
 
   #reads(key: string) {
     const { module, id } = refOf(key);
-    return !id.startsWith('new:') && !!this.app.ui(module)?.open && this.app.isOn(module);
+    const ui = this.app.ui(module);
+    const form = id.startsWith('new:') && !ui?.readsForm?.(id);
+    return !form && !!ui?.open && this.app.isOn(module);
   }
 
   #drop(key: string) {

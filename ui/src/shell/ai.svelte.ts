@@ -1,4 +1,5 @@
 /** Settings, AI: the connections the engine holds, the tools it found, and the form being filled. */
+
 import type {
   AiChoice,
   AiConnection,
@@ -10,6 +11,7 @@ import type {
   AiView,
 } from '../lib/client/bindings';
 import { ApiError } from '../lib/client/client';
+import { parsePane } from './settings-index';
 import { type App, messageOf } from './store.svelte';
 
 export const TOOL_NAMES: Record<AiTool, string> = {
@@ -92,7 +94,7 @@ export class AiController {
   constructor(private app: App) {}
 
   get watched(): boolean {
-    return !!this.app.find('settings') && this.app.settingsPane === 'ai';
+    return !!this.app.find('settings') && parsePane(this.app.settingsPane).page === 'ai';
   }
 
   /** Another engine, or none: nothing held belongs to it. */

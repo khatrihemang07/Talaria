@@ -4,6 +4,7 @@
   import Switch from '../lib/design/Switch.svelte';
   import type { CoreSettings } from '../lib/client/bindings';
   import FigureEditor from '../home/FigureEditor.svelte';
+  import { TEXT_SIZE_OPTIONS, type TextSize } from '../shell/fit';
   import { useApp } from '../shell/store.svelte';
   import { type Light, LIGHTS } from '../shell/landscape';
   import { SETTING } from '../shell/setting-names';
@@ -25,6 +26,11 @@
   <Row name={SETTING.theme} help="System follows your device" column>
     {#snippet control()}
       <Segmented label="Theme" options={THEMES} value={app.settings.theme} onchange={(v) => set(SETTING.theme, { theme: v as CoreSettings['theme'] })} />
+    {/snippet}
+  </Row>
+  <Row name={SETTING.textSize} help="On this device, on top of the system’s text size" column>
+    {#snippet control()}
+      <Segmented label="Text size" extra="pairs" options={TEXT_SIZE_OPTIONS} value={app.textSize} onchange={(v) => set(SETTING.textSize, { textSize: v as TextSize })} />
     {/snippet}
   </Row>
   <Row name={SETTING.light} help="The view across the top of each screen" column>

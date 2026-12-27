@@ -48,7 +48,7 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
     sections: [],
     empty: { title: 'Your inbox is empty', text: 'New mail appears here.' },
   };
-  const connect = { label: 'Connect Google account', settings: true };
+  const connect = { label: 'Connect Google account', settings: 'google' };
 
   if (box?.status.state === 'disconnected' && box.status.reason) {
     view.notice = { text: box.status.reason, alert: true };
@@ -99,7 +99,7 @@ function list(data: MailData, chosen: string, context?: ListContext): ListView {
     if (never) view.empty = { title: 'Your mail could not be fetched yet', text: status.reason };
   } else if (status.state === 'signed_out') {
     view.notice = onEngine
-      ? { text: status.reason, action: { label: 'Sign in again', settings: true } }
+      ? { text: status.reason, action: { label: 'Sign in again', settings: 'google' } }
       : { text: `${status.reason} Sign in again on your Mac.` };
   }
   const unfetched = status.state === 'loading' || (status.state === 'behind' && !box.checkedAt);
@@ -265,7 +265,8 @@ export const mail = defineModule<MailData>({
   emptyData: { filter: 'inbox', mailbox: null, unread: 0, rows: [], next: null },
   queried: true,
   settings: MailSettings,
-  settingsRows: [SETTING.google],
+  subpages: { google: SETTING.google },
+  settingsRows: [{ name: SETTING.google, subpage: 'google' }],
   load,
   open: conversation,
   shown: acts.opened,

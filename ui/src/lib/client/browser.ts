@@ -36,6 +36,7 @@ const SILENCE = 25_000;
 const LONGEST_BACKOFF = 10_000;
 
 const THEME_KEY = 'talaria.ownTheme';
+const TEXT_SIZE_KEY = 'talaria.ownTextSize';
 const PAIRED_KEY = 'talaria.paired';
 const unreachable = { code: 'unreachable', message: 'Could not reach your Mac.' };
 /** Waited for long enough to ask again, which alone does not say the Mac was not reached. */
@@ -61,7 +62,7 @@ const store = (key: string, value: string | null) => {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   } catch {
-    // Without storage the theme follows the system.
+    // Without storage the theme follows the system and the text is Standard.
   }
 };
 
@@ -254,23 +255,31 @@ export function browserTransport(
     }
   }
 
-  /** The theme belongs to this browser: the Mac is never told of it, and its own is ignored. */
-  const withOwnTheme = (value: unknown) => {
+  /**
+   * The theme and text size belong to this browser: the Mac is never told of them, and its own are
+   * ignored.
+   */
+  const withOwnLook = (value: unknown) => {
     settings = value as Record<string, unknown>;
-    return { ...settings, theme: stored(THEME_KEY) ?? 'system' };
+    return {
+      ...settings,
+      theme: stored(THEME_KEY) ?? 'system',
+      textSize: stored(TEXT_SIZE_KEY) ?? 'standard',
+    };
   };
 
   async function send(method: string, params: unknown): Promise<unknown> {
     await settled();
     if (dev) return dev.send(method, params);
     if (method === 'settings_get') {
-      return withOwnTheme(authorised ? await read(method, params) : settings);
+      return withOwnLook(authorised ? await read(method, params) : settings);
     }
     if (method === 'settings_set') {
-      const { theme, ...patch } = (params as { patch: Record<string, unknown> }).patch;
+      const { theme, textSize, ...patch } = (params as { patch: Record<string, unknown> }).patch;
       if (typeof theme === 'string') store(THEME_KEY, theme);
-      if (!Object.keys(patch).length) return withOwnTheme(settings);
-      return withOwnTheme(await change(method, { patch }));
+      if (typeof textSize === 'string') store(TEXT_SIZE_KEY, textSize);
+      if (!Object.keys(patch).length) return withOwnLook(settings);
+      return withOwnLook(await change(method, { patch }));
     }
     const value = await (READS.includes(method) ? read : change)(method, params);
     store(PAIRED_KEY, 'yes');
