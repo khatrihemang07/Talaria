@@ -2,6 +2,7 @@
 <script lang="ts">
   import type { BodyHost } from '../../lib/modules/types';
   import { acts } from './adapter';
+  import OpenResume from './OpenResume.svelte';
   import type { ApplyJob } from './types';
   import { notedName, when } from './words';
 
@@ -21,9 +22,7 @@
     <dd>
       {#if job.resume}<span>{job.resume}</span>{/if}
       {#if job.resumeWhy}<span class="sub">{job.resumeWhy}</span>{/if}
-      {#if job.resumeFile && canOpen}
-        <button type="button" class="btn" disabled={host.off} onclick={() => host.run({ label: 'Open the resume', stays: true, act: () => acts.openResume(job.row.id) })}>Open the resume</button>
-      {/if}
+      <OpenResume {job} {canOpen} {host} />
     </dd>
   {/if}
 </dl>

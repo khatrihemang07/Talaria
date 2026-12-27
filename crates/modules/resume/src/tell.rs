@@ -3,8 +3,6 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,7 +10,9 @@ use talaria_core::{AiAccess, AiRequest, AppError, ErrorCode};
 
 use crate::ask::{self, data, flag, list, object, optional_text, text, words};
 use crate::check;
-use crate::model::{Dismissed, Entry, Highlight, Preferred, Skill, Telling, is_date};
+use crate::material;
+use crate::model::{Dismissed, Entry, Highlight, Skill, Telling, is_date};
+use crate::number::{self, Num};
 use crate::repo;
 use crate::run::{Run, entry_name};
 use crate::store::Db;
@@ -24,7 +24,7 @@ use crate::views;
 const FILE: usize = 60_000;
 
 const INSTRUCTIONS: &str = "You keep a record of one person's work, to write resumes from later. \
-You get what they have told before and what they tell now, and answer with the changes.
+You get what there is already and what they tell now, and answer with the changes.
 - Split what is told into highlights that are each ONE story: how it was before, what they did, \
 with what tools and techniques, and the result. Leave a part empty when it was not said.
 - Add nothing they did not say: no number, tool, scale, result or date. Never guess.
@@ -39,7 +39,8 @@ number itself, such as an amount and a time each: from 40 reports a week and 30 
 \"about 20 hours of reporting a week\" and working \"40 reports a week, 30 minutes each\". Be careful, \
 not generous. Ask no question about the same thing. Without inputs, null.
 - reads_as: one strong resume line, true to the highlight, starting with a verb.
-- with: names of tools and techniques they named. skills: skills they say they have that belong \
+- with: names of tools and techniques they used themselves for it, not what it replaced or what \
+someone else used. skills: every skill they say they have, also one they know a little, that belongs \
 to no highlight.
 - outdated: empty unless a repository is being read.";
 
@@ -189,12 +190,26 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32) {
         Ok(Some(entries)) => Ok(entries),
         Err(e) => Err(e),
     };
+    // The entry it was told on is in the detail already.
+    let named = run
+        .db(|db| {
+            let telling = db.get::<Telling>(id)?;
+            Ok(telling
+                .entry
+                .filter(|_| telling.repo.is_none())
+                .map(|e| entry_name(db, &e)))
+        })
+        .ok()
+        .flatten();
+    let outcome = outcome.map(|mut entries| {
+        entries.retain(|e| Some(e) != named.as_ref());
+        entries
+    });
     let title = match &outcome {
         Ok(entries) if entries.is_empty() => "Told about your work".to_string(),
         Ok(entries) => format!("Told about your work: {}", entries.join(", ")),
         Err(_) => "Told about your work, not yet taken in".to_string(),
     };
-    let mut undoable = outcome.is_ok();
     if let Err(e) = outcome {
         let kept = run.db(|db| {
             let Some(mut telling) = current(db, id, attempt)? else {
@@ -208,21 +223,20 @@ fn work(run: &Arc<Run>, id: &str, attempt: u32) {
         if !matches!(kept, Ok(true)) {
             return;
         }
-    } else {
-        undoable = run
-            .db(|db| Ok(!db.get::<Telling>(id)?.changes.is_empty()))
-            .unwrap_or(false);
     }
+    let Ok((undoable, token)) = run.db(|db| {
+        let undoable = !db.get::<Telling>(id)?.changes.is_empty();
+        Ok((undoable, token(db, id, attempt)?))
+    }) else {
+        return;
+    };
     run.changed();
-    // The action that started this may not have been stored yet.
-    let token = format!("t:{id}:{attempt}");
-    for _ in 0..40 {
-        if !matches!(run.ctx.amend(&token, Some(&title), undoable), Ok(false)) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    run.changed();
+    run.reword(&token, &title, undoable);
+}
+
+/// The undo token of one try of a telling.
+pub(crate) fn token(db: &Db, id: &str, attempt: u32) -> Result<String, AppError> {
+    Ok(format!("t:{id}:{attempt}:{}", db.mark()?))
 }
 
 /// What is asked, and what the answer is checked against.
@@ -235,7 +249,7 @@ struct Asking {
     /// The repository read with it, as a folder.
     repo: Option<String>,
     /// Numbers standing in the repository and its history.
-    read: Vec<f64>,
+    read: Vec<Num>,
 }
 
 fn prepare(run: &Run, id: &str, attempt: u32) -> Result<Option<Asking>, AppError> {
@@ -252,7 +266,7 @@ fn prepare(run: &Run, id: &str, attempt: u32) -> Result<Option<Asking>, AppError
             let folder = repo::folder(path, &run.setup.home, run.ctx.data_dir())?;
             history = repo::history(&folder);
             read = repo::numbers(&folder);
-            read.extend(check::numbers(&history));
+            read.extend(number::numbers(&history));
             Some(folder)
         }
         None => None,
@@ -303,15 +317,6 @@ fn prompt(db: &Db, telling: &Telling) -> Result<(String, HashMap<String, Highlig
     data(&mut prompt, "entries", &entries);
     let skills: Vec<String> = db.all::<Skill>()?.into_iter().map(|s| s.name).collect();
     data(&mut prompt, "skills", &skills);
-    let recent: Vec<String> = db
-        .all::<Telling>()?
-        .into_iter()
-        .rev()
-        .filter(|t| t.id != telling.id && t.state == ResumeTellingState::Done)
-        .take(5)
-        .map(|t| t.text.chars().take(600).collect())
-        .collect();
-    data(&mut prompt, "earlier_tellings", &recent);
     if let Some(entry) = &telling.entry {
         words(&mut prompt, "on_entry", entry);
     }
@@ -349,12 +354,16 @@ fn tried(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Vec<String>>, 
         db.atomic(|| {
             let sources = Sources {
                 said: &said,
-                numbers: [check::numbers(&said), read].concat(),
+                numbers: [number::numbers(&said), read].concat(),
+                skills: material::skills(db)?.into_iter().map(|s| s.0).collect(),
                 before: &before,
                 repository,
                 repo: repo.as_deref(),
             };
-            let mut changes = Changes::new(db);
+            let mut changes = Changes {
+                db,
+                list: telling.changes.clone(),
+            };
             let done = apply(&mut changes, &telling, answer, &sources)?;
             telling.state = ResumeTellingState::Done;
             telling.answer = done.sentence(db, repository);
@@ -383,7 +392,9 @@ fn tried(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Vec<String>>, 
 
 struct Sources<'a> {
     said: &'a str,
-    numbers: Vec<f64>,
+    numbers: Vec<Num>,
+    /// Every skill there was already.
+    skills: Vec<String>,
     before: &'a HashMap<String, Highlight>,
     repository: bool,
     repo: Option<&'a str>,
@@ -465,11 +476,102 @@ fn line(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
 }
 
-/// A month, kept only when its year was said or it is the one there already.
-fn month(value: Option<&str>, known: Option<&str>, said: &str) -> Option<String> {
+const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+/// Whether `said` says the month of `date`, such as `2025-06`: by its name, or in numbers.
+fn month_said(date: &str, said: &str) -> bool {
+    let (year, month) = (&date[..4], &date[5..7]);
+    let number: usize = month.parse().unwrap_or(0);
+    let Some(name) = number.checked_sub(1).and_then(|n| MONTHS.get(n)) else {
+        return false;
+    };
+    let words: Vec<&str> = said
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let named = words.iter().enumerate().any(|(at, word)| {
+        let lower = word.to_lowercase();
+        let same = lower == *name || lower == name[..3] || number == 9 && lower == "sept";
+        // In small letters "may" is a month only beside a day or a year.
+        let digits =
+            |w: Option<&&str>| w.is_some_and(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+        let beside = digits(words.get(at + 1)) || at > 0 && digits(words.get(at - 1));
+        same && (number != 5 || word.starts_with('M') || beside)
+    });
+    let short = number.to_string();
+    named
+        || said
+            .split(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '/' | '.')))
+            .any(|word| {
+                let parts: Vec<&str> = word.split(['-', '/', '.']).collect();
+                parts.contains(&year) && (parts.contains(&month) || parts.contains(&&*short))
+            })
+}
+
+/// A date kept only when its year was said or it is the one there already. Where no month was
+/// said, the year alone.
+fn date(value: Option<&str>, known: Option<&str>, sources: &Sources<'_>) -> Option<String> {
     let value = value?.trim();
-    let allowed = is_date(value) && (known == Some(value) || said.contains(&value[..4]));
-    allowed.then(|| value.to_string())
+    if !is_date(value) {
+        return None;
+    }
+    if known == Some(value) {
+        return Some(value.to_string());
+    }
+    if !sources.said.contains(&value[..4]) {
+        return None;
+    }
+    let whole = value.len() == 4 || sources.repository || month_said(value, sources.said);
+    let value = if whole { value } else { &value[..4] };
+    // A year alone says no more than a month there already.
+    let less = known.is_some_and(|k| k.len() > value.len() && k.starts_with(value));
+    (!less).then(|| value.to_string())
+}
+
+/// The tools a highlight may be said to use: those named now, or already there. A repository's
+/// are the user's to judge.
+fn used(with: Vec<String>, old: &[String], sources: &Sources<'_>) -> Vec<String> {
+    if sources.repository {
+        return with;
+    }
+    // One word of the name is enough, whatever its case or number.
+    let plain = |word: &str| check::norm(word.trim_end_matches('s'));
+    let said: Vec<String> = sources
+        .said
+        .split(|c: char| !(c.is_alphanumeric() || "+#.".contains(c)))
+        .map(|w| w.trim_end_matches('.'))
+        .filter(|w| !w.is_empty())
+        .flat_map(|w| [plain(w), check::norm(w)])
+        .collect();
+    let there = |name: &str| {
+        let wanted = check::norm(name);
+        old.iter()
+            .chain(&sources.skills)
+            .any(|s| check::norm(s) == wanted)
+    };
+    with.into_iter()
+        .filter(|name| {
+            there(name)
+                || check::names(sources.said, name)
+                || name
+                    .split([' ', '-', '/', '(', ')'])
+                    .filter(|w| !["", "of", "the", "and", "for", "a"].contains(w))
+                    .any(|w| said.contains(&check::norm(w)) || said.contains(&plain(w)))
+        })
+        .collect()
 }
 
 fn entries(
@@ -486,6 +588,11 @@ fn entries(
             .all::<Entry>()?
             .into_iter()
             .find(|e| e.id == new.id || e.kind == new.kind && e.name.eq_ignore_ascii_case(&name));
+        // A repository adds to what there is and rewrites none of it.
+        if let Some(entry) = there.as_ref().filter(|_| sources.repository) {
+            refs.insert(new.id.clone(), entry.id.clone());
+            continue;
+        }
         let fresh = there.is_none();
         let mut entry = match there {
             Some(entry) => entry,
@@ -503,24 +610,24 @@ fn entries(
                 // So that it can be read again.
                 repo: sources.repo.map(Into::into),
                 repo_read: None,
+                found: sources.repository,
             },
         };
         refs.insert(new.id.clone(), entry.id.clone());
         let before = serde_json::to_value(&entry).ok();
-        // A repository fills blanks; what the user says may also correct.
         let set = |old: &mut String, new: &str| {
             let new = line(new, 100);
-            if !new.is_empty() && (old.is_empty() || !sources.repository) {
+            if !new.is_empty() {
                 *old = new;
             }
         };
         set(&mut entry.role, &new.role);
         set(&mut entry.place, &new.place);
         set(&mut entry.link, &new.link);
-        if let Some(start) = month(new.start.as_deref(), entry.start.as_deref(), sources.said) {
+        if let Some(start) = date(new.start.as_deref(), entry.start.as_deref(), sources) {
             entry.start = Some(start);
         }
-        if let Some(end) = month(new.end.as_deref(), entry.end.as_deref(), sources.said) {
+        if let Some(end) = date(new.end.as_deref(), entry.end.as_deref(), sources) {
             entry.end = Some(end);
             entry.current = false;
         } else if new.current && entry.end.is_none() {
@@ -535,11 +642,11 @@ fn entries(
 }
 
 /// `text` if all its numbers may be said; otherwise what was there.
-fn checked(text: &str, old: &str, known: &[f64], done: &mut Done) -> String {
+fn checked(text: &str, old: &str, known: &[Num], done: &mut Done) -> String {
     let text = line(text, 600);
     if text.is_empty() {
         old.to_string()
-    } else if check::numbers_known(&text, known) {
+    } else if number::known(&text, known) {
         text
     } else {
         done.blanked = true;
@@ -559,7 +666,7 @@ fn highlight(
     let fresh = old.is_none();
     let mut known = sources.numbers.clone();
     let mut h = if let Some(old) = old {
-        known.extend(check::numbers(&old.facts()));
+        known.extend(number::numbers(&old.facts()));
         old
     } else {
         Highlight {
@@ -584,9 +691,9 @@ fn highlight(
     // who sees it before it is used.
     let estimate = story.estimate.and_then(|w| {
         let (text, working) = (line(&w.text, 200), line(&w.working, 200));
-        let inputs = check::numbers(&working);
-        let known = |n: &&f64| known.iter().any(|k| (k - **n).abs() < 1e-9);
-        let given = inputs.iter().filter(known).count() >= inputs.len().clamp(1, 2);
+        let inputs = number::numbers(&working);
+        let given =
+            inputs.iter().filter(|n| number::said(**n, &known)).count() >= inputs.len().clamp(1, 2);
         (given && !text.is_empty()).then_some(ResumeEstimate {
             text,
             working,
@@ -608,6 +715,7 @@ fn highlight(
         .map(|w| line(w, 40))
         .filter(|w| !w.is_empty())
         .collect();
+    let with = used(with, &h.with, sources);
     if !with.is_empty() {
         h.with = with;
     }
@@ -645,12 +753,9 @@ fn highlight(
         done.added += 1;
     } else {
         done.changed += 1;
-        if changes.db.find::<Preferred>(&h.id)?.is_some() {
-            changes.delete::<Preferred>(&h.id)?;
-        }
     }
     done.touch(&h.entry);
-    changes.put(&h)
+    changes.highlight(&h)
 }
 
 /// Keeps what code allows of the answer. Ids it did not give out are never trusted.
@@ -715,15 +820,15 @@ fn apply(
         h.question = None;
         changes.put(&h)?;
     }
-    for name in answer.skills {
-        let name = line(&name, 40);
+    // Only what was named.
+    for name in used(answer.skills, &[], sources) {
+        let name = line(&name, 100);
+        // Longer than a skill may be: it is no name.
+        if name.chars().count() > 40 {
+            continue;
+        }
         let id = check::norm(&name);
-        // Only what was named.
-        if !sources.repository
-            && !id.is_empty()
-            && check::names(sources.said, &name)
-            && db.find::<Skill>(&id)?.is_none()
-        {
+        if !sources.repository && !id.is_empty() && db.find::<Skill>(&id)?.is_none() {
             changes.put(&Skill {
                 id,
                 name: name.clone(),
@@ -739,8 +844,8 @@ fn apply(
             continue;
         };
         let mut known = sources.numbers.clone();
-        known.extend(check::numbers(&h.facts()));
-        if suggestion.is_empty() || !check::numbers_known(&suggestion, &known) {
+        known.extend(number::numbers(&h.facts()));
+        if suggestion.is_empty() || !number::known(&suggestion, &known) {
             continue;
         }
         h.mark = ResumeMark::Outdated;

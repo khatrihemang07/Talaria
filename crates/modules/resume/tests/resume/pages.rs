@@ -4,7 +4,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode};
 
-use crate::{World, draft, lines, marked, read, until, wants};
+use crate::{World, draft, edit, edits, lines, marked, read, row, said, until, wants};
 
 fn find(folder: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     std::fs::read_dir(folder).ok()?.flatten().find_map(|e| {
@@ -99,9 +99,9 @@ fn a_line_that_claims_more_than_its_highlight_is_left_out() {
         );
         let lines = value["lines"].as_array_mut().unwrap();
         lines.extend([invented, elsewhere, other, wanted, nobody, good]);
-        value["summary"] = json!("Engineer with 12 years. Builds services in Go.");
-        value["headline"] = json!("Kubernetes and Terraform engineer");
-        value["skills"] = json!([{"label": "Languages", "names": ["Go", "Rust", "C++"]}]);
+        value["summary"] = said("Engineer with 12 years. Builds services in Go.", &["Go"]);
+        value["headline"] = said("Kubernetes and Terraform engineer", &[]);
+        value["skills"] = json!([row("Languages", &["Go", "Rust", "C++"])]);
     });
     world
         .ai
@@ -141,7 +141,7 @@ fn a_skill_stretches_only_from_one_they_have_and_never_into_their_work() {
         ]);
         let used = line(value, 1, "Built search over 2,000 recipes in Java");
         value["lines"].as_array_mut().unwrap().push(used);
-        value["skills"] = json!([{"label": "Languages", "names": ["C++", "Java", "COBOL"]}]);
+        value["skills"] = json!([row("Languages", &["C++", "Java", "COBOL"])]);
     });
     world.ai.answer("wants", wants(&[("Java", true)]));
     let (id, page) = world.general();
@@ -182,8 +182,8 @@ fn a_posting_is_read_once_and_only_its_wants_go_on() {
         );
     }
     assert!(marked(&asked[0], "posting").unwrap().contains("SECRETWORD"));
-    let made = world.recorded("Resume made");
-    assert_eq!(made["detail"], "Backend Engineer at Maplewood");
+    // Asked for with no title, so the entry's title says what was made.
+    world.recorded("Resume made: Backend Engineer at Maplewood");
     assert!(
         !world
             .activity()
@@ -331,7 +331,7 @@ fn lines_are_changed_taken_out_and_put_back_and_undone_after_a_restart() {
     let removed = world.act("line_remove", json!({"id": id, "line": search}));
     let now = world.page(&id);
     assert!(!lines(&now).join("").contains("9999"));
-    assert_eq!(now["spare"][0]["id"], json!(search));
+    assert_eq!(now["spare"], json!([]));
     world.act(
         "line_use",
         json!({"id": id, "line": search, "instead": null}),
@@ -368,11 +368,11 @@ fn a_change_asked_in_words_is_checked_shown_and_kept_or_dropped() {
             })
             .unwrap()["id"]
             .clone();
-        Ok(json!({"edits": [
-            {"line": line, "highlight": null, "text": "Built recipe search in C++"},
-            {"line": line, "highlight": null, "text": "Served 5 million users"},
-            {"line": "l999", "highlight": null, "text": "Ghost"},
-        ]}))
+        Ok(edits(vec![
+            edit(&line, Some("Built recipe search in C++"), &["C++"]),
+            edit(&line, Some("Served 5 million users"), &[]),
+            edit(&json!("l999"), Some("Ghost"), &[]),
+        ]))
     });
     let say = json!({"id": id, "text": "Shorter"});
     let drawn = world.query("drawing", json!({"id": id}))["svg"].clone();
@@ -395,7 +395,7 @@ fn a_change_asked_in_words_is_checked_shown_and_kept_or_dropped() {
     world.undo(&kept);
     assert_eq!(lines(&world.page(&id)), before);
 
-    world.ai.answer("change", json!({"edits": []}));
+    world.ai.answer("change", edits(vec![]));
     world.act("change_say", say);
     let change =
         until(|| Some(world.page(&id)["change"].clone()).filter(|c| c["working"] == false));
@@ -482,7 +482,7 @@ fn a_summary_that_says_too_much_is_asked_for_again() {
     let tries = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     written(&world, move |value| {
         if tries.fetch_add(1, Ordering::SeqCst) == 0 {
-            value["summary"] = json!("Served 900 customers a day.");
+            value["summary"] = said("Served 900 customers a day.", &[]);
         }
     });
     let (_, page) = world.general();

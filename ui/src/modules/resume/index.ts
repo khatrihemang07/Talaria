@@ -4,6 +4,8 @@ import {
   type ItemContext,
   type ItemRead,
   type ItemView,
+  type ListAction,
+  type ListContext,
   type ListView,
   type Row,
 } from '../../lib/modules/types';
@@ -20,6 +22,7 @@ import {
   NEW_ENTRY,
   NEW_TAILOR,
   NEW_TELL,
+  OPEN,
   open,
   type PageRead,
   pageId,
@@ -44,36 +47,40 @@ import {
   type ResumeKind,
   type ResumePageRow,
 } from './types';
-import { counted, joined, pageState, pageTitle, when } from './words';
+import { counted, isTailored, joined, pageState, pageTitle, when, within } from './words';
 
 const entryRow = (e: ResumeEntryRow): Row => ({
   id: entryId(e.id),
   title: e.name,
   sub: joined(e.role, e.dates),
-  meta: [
-    e.highlights ? counted(e.highlights, 'highlight') : 'No highlights',
-    e.open ? `${e.open} to answer` : '',
-  ]
-    .filter(Boolean)
-    .join('\n'),
+  // With nothing kept yet, all that is open is what a repository suggested.
+  meta:
+    !e.highlights && e.open
+      ? counted(e.open, 'suggestion')
+      : [
+          e.highlights ? counted(e.highlights, 'highlight') : 'No highlights',
+          e.open ? `${e.open} to answer` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
   ...(e.fresh ? { extra: 'New' } : {}),
 });
 
-const kindRow = (k: ResumeKind): Row =>
+const kindRow = (k: ResumeKind, today: string): Row =>
   k.page
     ? {
         id: pageId(k.page.id),
         title: k.name,
         sub: pageState(k.page),
-        meta: k.page.state === 'ready' ? when(k.page.at) : '',
+        meta: k.page.state === 'ready' ? when(k.page.at, today) : '',
       }
     : { id: kindId(k.id), title: k.name, sub: 'Not made' };
 
-const tailoredRow = (p: ResumePageRow): Row => ({
+const tailoredRow = (p: ResumePageRow, today: string): Row => ({
   id: pageId(p.id),
   title: pageTitle(p),
   sub: pageState(p),
-  meta: when(p.at),
+  meta: when(p.at, today),
   ...(p.state === 'failed' ? { flag: 'Not made' } : {}),
 });
 
@@ -84,7 +91,16 @@ const TELL: Action = {
   open: { module: 'resume', id: NEW_TELL },
 };
 
-function list(data: ResumeData): ListView {
+/** What to do about the thing that keeps a page from being made. */
+function fix(data: ResumeData): ListAction {
+  if (!data.about?.name) return { label: 'Open settings', settings: 'about' };
+  if (!data.overview?.entries.some((e) => e.highlights))
+    return { label: 'Tell it about your work', open: NEW_TELL };
+  return { label: 'Open settings', settings: true };
+}
+
+function list(data: ResumeData, _filter: string, context?: ListContext): ListView {
+  const today = context?.today ?? '';
   const o = data.overview;
   const view: ListView = {
     count: '',
@@ -99,8 +115,7 @@ function list(data: ResumeData): ListView {
     view.loading = 'Reading your work';
     return view;
   }
-  const settings = { label: 'Open settings', settings: true };
-  if (o.missing) view.notice = { text: o.missing, action: settings };
+  if (o.missing) view.notice = { text: o.missing, action: fix(data) };
   const began = o.entries.length || o.tailored.length || o.telling || o.general.some((k) => k.page);
   if (!began) return view;
 
@@ -108,8 +123,8 @@ function list(data: ResumeData): ListView {
   view.summary = { component: Summary, props: { adding: o.adding, telling: o.telling } };
   view.sections = [
     { label: 'Your work', rows: o.entries.map(entryRow) },
-    { label: 'Resumes', rows: o.general.map(kindRow) },
-    { label: 'Tailored', rows: o.tailored.map(tailoredRow) },
+    { label: 'Resumes', rows: o.general.map((k) => kindRow(k, today)) },
+    { label: 'Tailored', rows: o.tailored.map((p) => tailoredRow(p, today)) },
   ]
     .filter((s) => s.rows.length)
     .map((s) => ({ ...s, heading: s.label }));
@@ -127,9 +142,8 @@ function telling(data: ResumeData, id: string, { drafts, read }: ItemContext): I
     style: 'primary',
     main: true,
     stays: true,
-    spends: true,
-    // The telling shows what came of it, with its own Undo.
-    quiet: true,
+    // Several may be told while the first is still being read.
+    again: true,
     errorField: 'resume-tell',
     check: () =>
       text || repo || file
@@ -165,7 +179,7 @@ function entry(data: ResumeData, id: string, context: ItemContext): ItemView {
   const close: Action = { label: 'Close', main: true, close: true };
   // While its details are being changed, saving them is the one thing to do.
   const key = editKey(id);
-  const draft = full && context.drafts.get(key);
+  const editing = !!full && context.drafts.get(OPEN) === `details:${id}`;
   const value = () => ({ ...entryValue(full!), ...JSON.parse(context.drafts.get(key) || '{}') });
   const save: Action = {
     label: 'Save details',
@@ -178,7 +192,10 @@ function entry(data: ResumeData, id: string, context: ItemContext): ItemView {
   };
   const cancel: Action = {
     label: 'Cancel',
-    run: () => context.drafts.set(key, undefined),
+    run: () => {
+      context.drafts.set(key, undefined);
+      context.drafts.set(OPEN, undefined);
+    },
   };
   return {
     title: name,
@@ -188,10 +205,10 @@ function entry(data: ResumeData, id: string, context: ItemContext): ItemView {
     actions:
       got.state === 'missing'
         ? [close]
-        : draft !== undefined
+        : editing
           ? [save, cancel]
           : [tell, { label: 'Done', close: true }],
-    ...(draft !== undefined ? { drafts: [key], hints: ['⌘↵ save'] } : {}),
+    ...(editing ? { drafts: [key, OPEN], hints: ['⌘↵ save'] } : {}),
     commands: full
       ? [
           { label: 'Tell more', icon: 'plus', action: tell },
@@ -237,12 +254,14 @@ function page(data: ResumeData, id: string, context: ItemContext): ItemView {
   const got = (context.read ?? { state: 'loading' }) as ItemRead<PageRead>;
   const full = got.state === 'missing' ? undefined : got.value?.page;
   const general = data.overview?.general.find((k) => k.page?.id === id);
-  const row = full ?? general?.page ?? data.overview?.tailored.find((p) => p.id === id);
-  const title = row ? (row.company ? pageTitle(row) : row.name) : 'Resume';
+  const listed = data.overview?.tailored.find((p) => p.id === id);
+  const row = full ?? general?.page ?? listed;
+  const tailored = !!listed || (!!row && isTailored(full ?? row));
+  const title = row ? (tailored ? pageTitle(row) : row.name) : 'Resume';
   const meta = row
     ? joined(
-        row.company ? 'Tailored resume' : 'General resume',
-        row.state === 'ready' && row.at ? `Made ${when(row.at).toLowerCase()}` : '',
+        tailored ? 'Tailored resume' : 'General resume',
+        row.state === 'ready' && row.at ? `Made ${within(when(row.at, context.today))}` : '',
       )
     : '';
   const again = (label: string, main: boolean): Action => ({
@@ -368,12 +387,30 @@ function newEntry({ drafts }: ItemContext): ItemView {
   };
 }
 
+function itemOf(data: ResumeData, id: string, context: ItemContext): ItemView | null {
+  if (isTell(id)) return telling(data, id, context);
+  if (id === NEW_TAILOR) return tailor(data, context);
+  if (id === NEW_ENTRY) return newEntry(context);
+  const e = idOf('entry', id);
+  if (e) return entry(data, e, context);
+  const p = idOf('page', id);
+  if (p) return page(data, p, context);
+  const k = idOf('kind', id);
+  return k ? kind(data, k) : null;
+}
+
+function closeForm(drafts: ItemContext['drafts']): boolean {
+  if (!drafts.get(OPEN)) return false;
+  drafts.set(OPEN, undefined);
+  return true;
+}
+
 export const resume = defineModule<ResumeData>({
   id: 'resume',
   contract: CONTRACT,
   icon: 'resume',
   tint: 'resume',
-  miniLabel: () => 'resumes tailored',
+  miniLabel: (figure) => `${figure.unit} tailored this week`,
   emptyData: { overview: null, about: null, skills: null },
   load,
   open,
@@ -383,12 +420,12 @@ export const resume = defineModule<ResumeData>({
     // A kind of role with no page has nothing to read.
     if (!value) return false;
     const v = value as { tellings?: { state: string }[]; reading?: boolean } & Partial<PageRead>;
-    return (
+    const coming =
       !!v.tellings?.some((t) => t.state === 'working') ||
       !!v.reading ||
       v.page?.state === 'making' ||
-      !!v.page?.change?.working
-    );
+      !!v.page?.change?.working;
+    return coming && 'long';
   },
   settings: ResumeSettings,
   subpages: {
@@ -398,20 +435,17 @@ export const resume = defineModule<ResumeData>({
   },
   settingsRows: [
     { name: SETTING.resumeAbout, subpage: 'about' },
+    { name: SETTING.resumeName, subpage: 'about' },
+    { name: SETTING.resumeEmail, subpage: 'about' },
+    { name: SETTING.resumePhone, subpage: 'about' },
+    { name: SETTING.resumeLinks, subpage: 'about' },
     { name: SETTING.resumeKinds, subpage: 'kinds' },
     { name: SETTING.resumeSkills, subpage: 'skills' },
   ],
   list,
   item(data, id, context) {
-    if (isTell(id)) return telling(data, id, context);
-    if (id === NEW_TAILOR) return tailor(data, context);
-    if (id === NEW_ENTRY) return newEntry(context);
-    const e = idOf('entry', id);
-    if (e) return entry(data, e, context);
-    const p = idOf('page', id);
-    if (p) return page(data, p, context);
-    const k = idOf('kind', id);
-    return k ? kind(data, k) : null;
+    const view = itemOf(data, id, context);
+    return view && { ...view, back: () => closeForm(context.drafts) };
   },
   entries: (data) => {
     const o = data.overview;

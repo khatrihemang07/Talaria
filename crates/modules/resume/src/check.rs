@@ -93,114 +93,12 @@ fn found(text: &str, name: &str, letter: bool) -> bool {
     })
 }
 
-const UNITS: [&str; 18] = [
-    "two",
-    "three",
-    "four",
-    "five",
-    "six",
-    "seven",
-    "eight",
-    "nine",
-    "ten",
-    "eleven",
-    "twelve",
-    "thirteen",
-    "fourteen",
-    "fifteen",
-    "sixteen",
-    "seventeen",
-    "eighteen",
-    "nineteen",
-];
-const TENS: [&str; 8] = [
-    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
-];
-const SCALES: [(&str, f64); 5] = [
-    ("thousand", 1e3),
-    ("lakh", 1e5),
-    ("million", 1e6),
-    ("crore", 1e7),
-    ("billion", 1e9),
-];
-
-/// The scale that follows a number, such as the `K` of `2K` or " million".
-fn scale(rest: &str) -> f64 {
-    let lower = rest.to_lowercase();
-    let mut letters = lower.chars();
-    let (first, second) = (letters.next(), letters.next());
-    if !second.is_some_and(char::is_alphanumeric) {
-        match first {
-            Some('k') => return 1e3,
-            // Not a small `m`, which is metres or minutes.
-            Some('m') if rest.starts_with('M') => return 1e6,
-            _ => {}
-        }
-    }
-    let word = lower.trim_start_matches([' ', '-']);
-    SCALES
-        .iter()
-        .find(|s| word.starts_with(s.0))
-        .map_or(1.0, |s| s.1)
-}
-
-/// The numbers a text states, `2K`, `2,000` and "two thousand" alike. Digits that are part of a
-/// name, such as `S3`, `p95` or `GPT-4`, are not numbers.
-pub(crate) fn numbers(text: &str) -> Vec<f64> {
-    let mut out = Vec::new();
-    let bytes = text.as_bytes();
-    let mut at = 0;
-    while at < bytes.len() {
-        if !bytes[at].is_ascii_digit() {
-            at += 1;
-            continue;
-        }
-        let before = &text[..at];
-        let previous = before.chars().next_back();
-        let in_name = previous.is_some_and(char::is_alphabetic)
-            || before.strip_suffix('-').is_some_and(|b| {
-                let word = b
-                    .rsplit(|c: char| !c.is_alphanumeric())
-                    .next()
-                    .unwrap_or("");
-                !word.is_empty() && word.chars().all(|c| c.is_uppercase() || c.is_ascii_digit())
-            });
-        let mut end = at;
-        while end < bytes.len() {
-            let digit_next = bytes.get(end + 1).is_some_and(u8::is_ascii_digit);
-            if bytes[end].is_ascii_digit() || matches!(bytes[end], b',' | b'.') && digit_next {
-                end += 1;
-            } else {
-                break;
-            }
-        }
-        let digits: String = text[at..end].chars().filter(|c| *c != ',').collect();
-        if !in_name && let Ok(number) = digits.parse::<f64>() {
-            out.push(number * scale(&text[end..]));
-        }
-        at = end;
-    }
-    let lower = text.to_lowercase();
-    let words: Vec<&str> = lower.split(|c: char| !c.is_alphabetic()).collect();
-    for (i, word) in words.iter().enumerate() {
-        let unit = UNITS.iter().position(|u| u == word).map(|n| n + 2);
-        let ten = TENS.iter().position(|t| t == word).map(|n| (n + 2) * 10);
-        if let Some(n) = unit.or(ten).and_then(|n| u32::try_from(n).ok()) {
-            let times = words
-                .get(i + 1)
-                .and_then(|next| SCALES.iter().find(|s| s.0 == *next))
-                .map_or(1.0, |s| s.1);
-            out.push(f64::from(n) * times);
-        }
-    }
-    out
-}
-
-/// Whether every number of `text` stands in `known`.
-pub(crate) fn numbers_known(text: &str, known: &[f64]) -> bool {
-    numbers(text)
-        .iter()
-        .all(|n| known.iter().any(|k| (k - n).abs() < 1e-9))
+/// Whether `words` hold a name AI said its text has, in the singular or the plural.
+pub(crate) fn shows(words: &str, name: &str) -> bool {
+    let name = name.trim();
+    names(words, name)
+        || names(words, &format!("{name}s"))
+        || name.strip_suffix('s').is_some_and(|one| names(words, one))
 }
 
 /// Bold as `**` in pairs, and no other markup.
@@ -245,19 +143,6 @@ mod tests {
         ] {
             assert_eq!(names(text, name), said, "{name} in {text}");
         }
-    }
-
-    #[test]
-    fn numbers_read_the_same_however_written() {
-        assert_eq!(numbers("2K, 2,000 and 2000"), [2000.0; 3]);
-        assert_eq!(numbers("from 6 to 16 users"), [6.0, 16.0]);
-        assert_eq!(numbers("S3, p95, GPT-4 and UTF-8"), Vec::<f64>::new());
-        assert_eq!(
-            numbers("1.5M rows in 200ms, 40% less"),
-            [1.5e6, 200.0, 40.0]
-        );
-        assert_eq!(numbers("two thousand a day, no one else"), [2000.0]);
-        assert_eq!(numbers("12,00,000 and 3 million"), [1.2e6, 3e6]);
     }
 
     #[test]

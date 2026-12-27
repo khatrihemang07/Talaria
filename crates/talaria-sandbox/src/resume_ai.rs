@@ -46,6 +46,11 @@ fn mentions(text: &str, word: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case(word))
 }
 
+/// The technologies of the sample list that a text names, as the answers declare them.
+fn named(text: &str) -> Vec<&'static str> {
+    KNOWN.into_iter().filter(|k| mentions(text, k)).collect()
+}
+
 /// The answer to a request of Resume's; nothing for another module's.
 pub(crate) fn answer(request: &AiRequest) -> Option<Value> {
     Some(match request.purpose {
@@ -194,7 +199,8 @@ fn write(request: &AiRequest) -> Value {
                 "" => did.to_string(),
                 result => format!("{did}. {result}"),
             };
-            json!({"highlight": h["id"], "long": long, "short": did, "rank": rank})
+            json!({"highlight": h["id"], "long": long, "short": did, "rank": rank,
+                "names": named(&long)})
         })
         .collect();
     let skills: Vec<String> = read(request, "skills")
@@ -215,7 +221,7 @@ fn write(request: &AiRequest) -> Value {
             } else {
                 "gap"
             };
-            json!({"want": i, "met": met})
+            json!({"want": i, "met": met, "by": null})
         })
         .collect();
     let gaps: Vec<Value> = wants
@@ -226,10 +232,10 @@ fn write(request: &AiRequest) -> Value {
             json!({"name": name, "question": format!("Have you worked with {name}? What for?")})
         })
         .collect();
-    let mut rows = vec![json!({"label": "Skills",
+    let mut rows = vec![json!({"label": "Skills", "label_names": [],
         "names": skills.iter().take(10).collect::<Vec<_>>()})];
     let stretched = if stretch {
-        rows.push(json!({"label": "Also", "names": ["Java"]}));
+        rows.push(json!({"label": "Also", "label_names": [], "names": ["Java"]}));
         json!([{"name": "Java", "from": "C++", "why": "Both are typed, object-oriented"}])
     } else {
         json!([])
@@ -247,6 +253,8 @@ fn write(request: &AiRequest) -> Value {
         "" => "Software Engineer",
         headline => headline,
     };
+    let headline = json!({"text": headline, "names": named(headline)});
+    let summary = json!({"text": summary, "names": named(&summary)});
     json!({"headline": headline, "summary": summary, "skills": rows, "lines": lines,
         "stretched": stretched, "wants": met, "gaps": gaps})
 }
@@ -263,7 +271,7 @@ fn change(request: &AiRequest) -> Value {
         work.next()
     };
     let Some(line) = line else {
-        return json!({"edits": []});
+        return json!({"edits": [], "stretched": [], "missing": []});
     };
     let said = text(line, "text");
     let new = (!remove).then(
@@ -275,5 +283,7 @@ fn change(request: &AiRequest) -> Value {
             },
         },
     );
-    json!({"edits": [{"line": line["id"], "highlight": null, "text": new}]})
+    let names = new.as_deref().map(named).unwrap_or_default();
+    json!({"edits": [{"line": line["id"], "highlight": null, "text": new, "names": names}],
+        "stretched": [], "missing": []})
 }

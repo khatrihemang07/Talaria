@@ -17,7 +17,7 @@
   const locked = $derived(app.locked(id));
   const view = $derived(
     ui && !failed
-      ? ui.list(app.moduleData(id), app.filters[id] ?? '', { onEngine: app.device.role === 'engine' })
+      ? ui.list(app.moduleData(id), app.filters[id] ?? '', { onEngine: app.device.role === 'engine', today: app.now.date })
       : null,
   );
   function run(action: ListAction) {

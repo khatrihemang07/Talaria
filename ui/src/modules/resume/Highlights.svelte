@@ -4,13 +4,22 @@
   import type { BodyHost } from '../../lib/modules/types';
   import { entryId } from './adapter';
   import HighlightCard from './HighlightCard.svelte';
-  import type { ResumeEntry } from './types';
-  import { entriesFreshFirst, freshFirst, joined } from './words';
+  import type { ResumeEntry, ResumeHighlight } from './types';
+  import { entriesFreshFirst, freshFirst, joined, steady } from './words';
 
   let { entries, first, working, host }: { entries: ResumeEntry[]; first?: string; working: boolean; host: BodyHost } =
     $props();
+  const ordered = steady<ResumeEntry>((list) => entriesFreshFirst(list, first));
+  const within = new Map<string, ReturnType<typeof steady<ResumeHighlight>>>();
+  const highlightsOf = (entry: ResumeEntry) => {
+    const order = within.get(entry.id) ?? steady<ResumeHighlight>(freshFirst);
+    within.set(entry.id, order);
+    return order(entry.highlights);
+  };
   const shown = $derived(
-    entriesFreshFirst(entries, first).filter((e) => e.highlights.length || e.id === first),
+    ordered(entries)
+      .filter((e) => e.highlights.length || e.id === first)
+      .map((entry) => ({ ...entry, highlights: highlightsOf(entry) })),
   );
 </script>
 
@@ -29,7 +38,7 @@
         <Icon name="chevron" />
       </button>
     </h3>
-    {#each freshFirst(entry.highlights) as highlight (highlight.id)}
+    {#each entry.highlights as highlight (highlight.id)}
       <HighlightCard {highlight} {host} />
     {:else}
       <p class="sub">No highlights yet.</p>

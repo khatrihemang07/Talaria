@@ -1,6 +1,7 @@
 //! `resume.db`: every thing as a row of JSON, and what can be undone.
 
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -94,6 +95,13 @@ impl Db {
         db.execute_batch(SCHEMA).map_err(failed)?;
         db.pragma_update(None, "user_version", VERSION)
             .map_err(failed)?;
+        // Undo tokens carry it, so one of a database set aside is nobody's here.
+        let mark = RandomState::new().hash_one(SystemTime::now());
+        db.execute(
+            "INSERT OR IGNORE INTO meta VALUES ('mark', ?1)",
+            [format!("{mark:016x}")],
+        )
+        .map_err(failed)?;
         Ok((Self(db), aside))
     }
 
@@ -169,6 +177,10 @@ impl Db {
         self.set_raw(T::KIND, record.id(), Some(&value))
     }
 
+    pub fn delete<T: Record>(&self, id: &str) -> Result<(), AppError> {
+        self.set_raw(T::KIND, id, None)
+    }
+
     pub fn about(&self) -> Result<About, AppError> {
         Ok(self.find("about")?.unwrap_or_else(|| About {
             id: "about".into(),
@@ -209,12 +221,27 @@ impl Db {
         self.0
             .execute("INSERT INTO undo (data) VALUES (?1)", [data])
             .map_err(failed)?;
-        Ok(format!("u{}", self.0.last_insert_rowid()))
+        let n = self.0.last_insert_rowid();
+        Ok(format!("u{n}.{}", self.mark()?))
+    }
+
+    pub fn mark(&self) -> Result<String, AppError> {
+        Ok(self.meta("mark")?.unwrap_or_default())
+    }
+
+    /// The row of one of this database's own tokens.
+    fn row(&self, token: &str) -> Result<Option<i64>, AppError> {
+        let mark = self.mark()?;
+        Ok(token
+            .strip_prefix('u')
+            .and_then(|t| t.split_once('.'))
+            .filter(|t| t.1 == mark)
+            .and_then(|t| t.0.parse().ok()))
     }
 
     /// The changes behind a token, if they are still kept.
     pub fn undo_of(&self, token: &str) -> Result<Option<Vec<Delta>>, AppError> {
-        let Some(n) = token.strip_prefix('u').and_then(|n| n.parse::<i64>().ok()) else {
+        let Some(n) = self.row(token)? else {
             return Ok(None);
         };
         let data: Option<String> = self
@@ -227,7 +254,7 @@ impl Db {
     }
 
     pub fn set_undo(&self, token: &str, changes: Option<&[Delta]>) -> Result<(), AppError> {
-        let Some(n) = token.strip_prefix('u').and_then(|n| n.parse::<i64>().ok()) else {
+        let Some(n) = self.row(token)? else {
             return Ok(());
         };
         match changes {

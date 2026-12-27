@@ -26,6 +26,10 @@ export const SETTING = {
   resumeAbout: 'About you',
   resumeKinds: 'Kinds of role',
   resumeSkills: 'Skills',
+  resumeName: 'Name',
+  resumeEmail: 'Email',
+  resumePhone: 'Phone',
+  resumeLinks: 'Links',
 } as const;
 
 export const moduleRow = (module: string) => `${module} module`;

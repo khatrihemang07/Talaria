@@ -55,8 +55,8 @@ export class ModalController {
       wantsMain: this.wantsMain,
       isOn: (other) => this.app.isOn(other),
       read: this.app.reads.get(key),
-      today: this.app.now.date,
       onEngine: this.app.device.role === 'engine',
+      today: this.app.now.date,
       setting: (name) => {
         const value = this.app.knownSettings[module]?.[name];
         return value === undefined ? undefined : String(value);
@@ -126,6 +126,7 @@ export class ModalController {
     }
     void this.app.refresh();
     const layer = this.app.open({ kind: 'item' });
+    layer.stepBack = () => this.view()?.back?.() ?? false;
     const from = layer.back;
     layer.returnFocus = () => {
       const now = this.#last;
@@ -137,7 +138,11 @@ export class ModalController {
         focusRow(all[Math.min(this.#rowIndex, all.length - 1)]);
       } else {
         const nav = document.querySelector<HTMLElement>('[data-places] [aria-current="page"]');
-        if (all.length && !nav) focusRow(all[0]);
+        // A form's opener may go with what the form did, as the first button of an empty list.
+        const first =
+          now?.list === 'form' ? document.querySelector<HTMLElement>('#col button') : null;
+        if (first) first.focus({ preventScroll: true });
+        else if (all.length && !nav) focusRow(all[0]);
         else nav?.focus({ preventScroll: true });
       }
     };
@@ -182,6 +187,24 @@ export class ModalController {
     this.problem = { field: field ?? null, message: error.message };
     if (field) document.getElementById(field)?.focus();
     return true;
+  }
+
+  /** An action that may be run again at once: it says nothing and holds nothing up. */
+  async #send(action: Action, module: string, view: ItemView | null) {
+    const { drafts } = this.app;
+    const spent = (view?.drafts ?? []).map((k) => [k, drafts.get(k)] as const);
+    const { name, input } = action.act!();
+    for (const [k] of spent) drafts.set(k, undefined);
+    const done = await this.app.attempt(
+      async () => {
+        await this.app.client.call('module_act', { module, name, input });
+        await this.app.refresh();
+      },
+      (error) => this.#refused(error, action.errorField),
+    );
+    if (done) return haptic('done');
+    // Nothing went, so what was written is still to be sent, unless there is newer.
+    for (const [k, v] of spent) if (drafts.get(k) === undefined) drafts.set(k, v);
   }
 
   /** A module's own questions and silent changes, for work that outlasts the item on screen. */
@@ -247,7 +270,7 @@ export class ModalController {
    * A reversible change lets the next item take its place; Undo puts it back where it was.
    */
   async run(action: Action, key: string | null = this.key, view = this.view(key)) {
-    if (this.busy || this.guarded) return;
+    if (action.again ? this.turning : this.busy || this.guarded) return;
     if (action.close) return this.close();
     if (action.open) return this.open(action.open);
     if (action.page) {
@@ -279,6 +302,7 @@ export class ModalController {
       this.app.toasts.show(this.app.updateLine(this.app.nameOf(module)));
       return;
     }
+    if (action.again) return this.#send(action, module, view);
     const inModal = this.key === key;
     const before = this.queue;
     const index = before?.keys.indexOf(key) ?? -1;

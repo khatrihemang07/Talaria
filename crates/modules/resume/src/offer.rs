@@ -1,8 +1,8 @@
 //! The offer `resume`: a PDF for a job, tailored when it can be, else the general one that fits.
-//! See docs/modules/resume.md, and ADR 0008.
+//! It answers within the ten minutes the asker waits. See docs/modules/resume.md, and ADR 0008.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -10,17 +10,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, ItemRef, Note, OfferWork, Offered};
 
-use crate::check;
 use crate::make;
-use crate::model::{Page, Role, Strike};
+use crate::model::{Kind, Page, Strike};
 use crate::run::Run;
 use crate::sheet;
 use crate::types::ResumePageState;
 use crate::views::missing_work;
 
 pub(crate) const OFFER: &str = "resume";
-/// A little under the ten minutes the asker waits.
-const LIMIT: Duration = Duration::from_secs(585);
+const SLOW: &str = "Tailoring took too long.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,11 +44,16 @@ pub(crate) fn offer(run: &Arc<Run>, to: &str, input: Value) -> Result<OfferWork,
     Ok(Box::new(move || work(&run, &to, &asked)))
 }
 
-/// Waits for a page being made to be done.
-fn finished(run: &Run, id: &str) -> Result<Page, AppError> {
-    run.wait(LIMIT, |db| {
+/// The page once it is no longer being made, if that is within `limit` and there is one.
+fn finished(run: &Run, id: &str, limit: Duration) -> Result<Page, AppError> {
+    let page = run.wait(limit, |db| {
         Ok(Some(db.get::<Page>(id)?).filter(|p| p.state != ResumePageState::Making))
-    })
+    })?;
+    if page.content.is_some() {
+        Ok(page)
+    } else {
+        Err(AppError::new(ErrorCode::Ai, page.note))
+    }
 }
 
 /// Stores a page as being made and starts on it.
@@ -62,26 +65,25 @@ fn begin(run: &Arc<Run>, mut page: Page) -> Result<String, AppError> {
     Ok(page.id)
 }
 
-fn blank(run: &Run, name: &str) -> Result<Page, AppError> {
-    Ok(Page {
-        id: run.db(|db| db.new_id('p'))?,
-        role: None,
-        job: None,
-        name: name.to_string(),
-        company: String::new(),
-        posting: None,
-        state: ResumePageState::Making,
-        note: String::new(),
-        made: run.now(),
-        taken: false,
-        attempt: 0,
-        content: None,
-        change: None,
-    })
+/// Stops a tailoring that has had its time, so that it does not hold up the general page.
+fn give_up(run: &Run, id: &str) -> Result<(), AppError> {
+    run.db(|db| {
+        let mut page = db.get::<Page>(id)?;
+        if page.state == ResumePageState::Making {
+            page.state = ResumePageState::Failed;
+            page.note = SLOW.into();
+            page.attempt += 1;
+            db.put(&page)?;
+        }
+        Ok(())
+    })?;
+    run.cancel(id);
+    run.changed();
+    Ok(())
 }
 
 /// The page made for this job, tailoring one if there is none. `Err` says why there is none.
-fn tailored(run: &Arc<Run>, asked: &Asked) -> Result<Page, AppError> {
+fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant) -> Result<Page, AppError> {
     let held = run.db(|db| {
         Ok(db.all::<Page>()?.into_iter().rev().find(|p| {
             p.job.as_deref() == Some(&asked.job)
@@ -101,7 +103,7 @@ fn tailored(run: &Arc<Run>, asked: &Asked) -> Result<Page, AppError> {
             run.ctx.ai().ready()?;
             let mut page = match held {
                 Some(page) => page,
-                None => blank(run, asked.title.trim())?,
+                None => make::page(run, asked.title.trim().to_string())?,
             };
             page.job = Some(asked.job.clone());
             page.company = asked.company.trim().to_string();
@@ -109,16 +111,20 @@ fn tailored(run: &Arc<Run>, asked: &Asked) -> Result<Page, AppError> {
             begin(run, page)?
         }
     };
-    let page = finished(run, &id)?;
-    if page.content.is_some() {
-        Ok(page)
-    } else {
-        Err(AppError::new(ErrorCode::Ai, page.note))
-    }
+    let left = end.saturating_duration_since(Instant::now());
+    let limit = run.setup.tailor_time.min(left);
+    let started = Instant::now();
+    finished(run, &id, limit).or_else(|e| {
+        if started.elapsed() < limit {
+            return Err(e);
+        }
+        give_up(run, &id)?;
+        Err(AppError::new(ErrorCode::Ai, SLOW))
+    })
 }
 
 /// The general resume whose kind of role shares the most words with the title, made if need be.
-fn general(run: &Arc<Run>, title: &str) -> Result<(Page, Role), AppError> {
+fn general(run: &Arc<Run>, title: &str, end: Instant) -> Result<Page, AppError> {
     let split = |text: &str| -> Vec<String> {
         text.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -127,11 +133,11 @@ fn general(run: &Arc<Run>, title: &str) -> Result<(Page, Role), AppError> {
             .collect()
     };
     let title = split(title);
-    let (role, page) = run.db(|db| {
-        let mut roles = db.all::<Role>()?;
+    let (kind, page) = run.db(|db| {
+        let mut kinds = db.all::<Kind>()?;
         // The first of those that fit best.
-        roles.reverse();
-        let role = roles
+        kinds.reverse();
+        let kind = kinds
             .into_iter()
             .max_by_key(|r| {
                 let words = split(&format!("{} {}", r.name, r.about));
@@ -141,51 +147,60 @@ fn general(run: &Arc<Run>, title: &str) -> Result<(Page, Role), AppError> {
         let page = db
             .all::<Page>()?
             .into_iter()
-            .find(|p| p.role.as_ref() == Some(&role.id));
-        Ok((role, page))
+            .find(|p| p.kind.as_ref() == Some(&kind.id));
+        Ok((kind, page))
     })?;
     let id = match page {
-        Some(page) if page.content.is_some() => return Ok((page, role)),
+        Some(page) if page.content.is_some() => return Ok(page),
         Some(page) if page.state == ResumePageState::Making => page.id,
         held => {
             run.ctx.ai().ready()?;
             let mut page = match held {
                 Some(page) => page,
-                None => blank(run, &role.name)?,
+                None => make::page(run, kind.name.clone())?,
             };
-            page.role = Some(role.id.clone());
+            page.kind = Some(kind.id);
             begin(run, page)?
         }
     };
-    let page = finished(run, &id)?;
-    if page.content.is_some() {
-        Ok((page, role))
-    } else {
-        Err(AppError::new(ErrorCode::Ai, page.note))
+    finished(run, &id, end.saturating_duration_since(Instant::now()))
+}
+
+/// The page without the skills struck since it was made, kept and drawn again when any went.
+fn unstruck(run: &Run, mut page: Page) -> Result<Page, AppError> {
+    let struck: Vec<String> =
+        run.db(|db| Ok(db.all::<Strike>()?.into_iter().map(|s| s.name).collect()))?;
+    let mut content = page.content.clone().unwrap_or_default();
+    if !sheet::strike(&mut content, &struck) {
+        return Ok(page);
     }
+    sheet::one_page(&mut content)?;
+    page.content = Some(content);
+    let pdf = sheet::pdf(&page)?;
+    sheet::forget(run, &page.id);
+    run.db(|db| db.put(&page))?;
+    sheet::write(run, &page.id, &pdf)?;
+    Ok(page)
 }
 
 fn work(run: &Arc<Run>, to: &str, asked: &Asked) -> Result<Offered, AppError> {
-    let (page, general, why) = match tailored(run, asked) {
+    let end = Instant::now() + run.setup.offer_time;
+    let (page, general, why) = match tailored(run, asked, end) {
         Ok(page) => (page, false, None),
-        Err(e) => {
-            let (page, _) = general(run, &asked.title)?;
-            (page, true, Some(e.message))
-        }
+        Err(e) => (general(run, &asked.title, end)?, true, Some(e.message)),
     };
+    let page = unstruck(run, page)?;
     let content = page.content.clone().unwrap_or_default();
     let drawn = sheet::draw(&sheet::sheet(&content)?).map_err(sheet::unfit)?;
-    let struck: Vec<String> =
-        run.db(|db| Ok(db.all::<Strike>()?.into_iter().map(|s| s.id).collect()))?;
-    let stretched: Vec<&str> = content
-        .stretched
-        .iter()
-        .map(|s| s.name.as_str())
-        .filter(|name| !struck.contains(&check::norm(name)))
-        .collect();
+    if drawn.pages() > 1 {
+        return Err(AppError::validation(
+            "That resume runs over one page. Make it again.",
+        ));
+    }
+    let stretched: Vec<&str> = content.stretched.iter().map(|s| s.name.as_str()).collect();
     let answer = json!({
         "name": make::about(&page),
-        "file": STANDARD.encode(sheet::pdf(&page)?),
+        "file": STANDARD.encode(sheet::kept(run, &page)?),
         "text": drawn.text(),
         "stretched": stretched,
         "general": general,

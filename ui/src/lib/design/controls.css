@@ -45,7 +45,8 @@
     filter: brightness(0.96);
   }
 }
-.btn:disabled {
+.btn:disabled,
+.btn.primary:disabled {
   background: var(--chip);
   color: var(--text2);
   filter: none;

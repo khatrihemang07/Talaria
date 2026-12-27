@@ -497,6 +497,8 @@ pub(crate) struct ResumeChange {
     pub working: bool,
     /// Why it could not be written.
     pub failed: Option<String>,
+    /// What was asked for and was left out, in one line.
+    pub note: Option<String>,
     /// Empty `now` for a line taken out, empty `was` for a new one.
     pub lines: Vec<ResumeChanged>,
 }

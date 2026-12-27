@@ -12,12 +12,13 @@ use talaria_core::{AppError, Change, ItemRef};
 use crate::check;
 use crate::edit;
 use crate::make::{self, about};
+use crate::material::skills;
 use crate::model::is_date;
 use crate::model::{
-    About, Dismissed, Entry, Highlight, Page, Preferred, Role, Skill, Strike, Telling,
+    About, Dismissed, Entry, Highlight, Kind, Page, Preferred, Skill, Strike, Telling,
 };
 use crate::repo;
-use crate::run::{Run, entry_name};
+use crate::run::{INTERRUPTED, Run, entry_name};
 use crate::sheet;
 use crate::store::{Db, private};
 use crate::tell;
@@ -156,12 +157,13 @@ fn working(run: &Arc<Run>, telling: &Telling) -> Result<Change, AppError> {
         tell::start(run, telling.id.clone(), telling.attempt)?;
         "Told. Talaria is taking it in.".into()
     };
+    let token = run.db(|db| tell::token(db, &telling.id, telling.attempt))?;
     Ok(change(
         message,
         "Told about your work",
         detail,
         telling.entry.as_deref(),
-        Some(format!("t:{}:{}", telling.id, telling.attempt)),
+        Some(token),
     ))
 }
 
@@ -209,18 +211,47 @@ fn tell(run: &Arc<Run>, input: ResumeTellInput) -> Result<Change, AppError> {
     telling.gap = input.gap;
     telling.repo.clone_from(&repo);
     telling.file = file.as_ref().map(|f| f.0.clone());
+    // Part of the telling, so that taking it back forgets the folder too.
     if let (Some(repo), Some(id)) = (repo, &telling.entry) {
-        run.db(|db| {
-            let mut entry = db.get::<Entry>(id)?;
-            entry.repo = Some(repo);
-            db.put(&entry)
+        telling.changes = run.db(|db| {
+            db.atomic(|| {
+                let mut changes = Changes::new(db);
+                let mut entry = db.get::<Entry>(id)?;
+                entry.repo = Some(repo);
+                changes.put(&entry)?;
+                Ok(changes.list)
+            })
         })?;
     }
     let telling = told(run, telling, file.map(|f| f.1))?;
     working(run, &telling)
 }
 
+/// A telling that was never taken in goes for good, with its file.
+fn remove_telling(run: &Run, id: &str) -> Result<Change, AppError> {
+    let file = run.db(|db| {
+        db.atomic(|| {
+            let telling = db.get::<Telling>(id)?;
+            revert(db, &telling.changes)?;
+            let file = tell::given(run, &telling);
+            db.delete::<Telling>(id)?;
+            Ok(file)
+        })
+    })?;
+    if let Some(file) = file {
+        // Left behind, it is only clutter.
+        let _ = fs::remove_file(file);
+    }
+    run.changed();
+    Ok(change("Removed.", "Telling removed", "", None, None))
+}
+
 fn take_back_telling(run: &Run, id: &str, attempt: Option<u32>) -> Result<Change, AppError> {
+    let telling = run.db(|db| db.find::<Telling>(id))?;
+    let current = |t: &Telling| attempt.is_none_or(|a| a == t.attempt);
+    if telling.is_some_and(|t| t.state == ResumeTellingState::Failed && current(&t)) {
+        return remove_telling(run, id);
+    }
     let left = run.db(|db| {
         db.atomic(|| {
             let mut telling = db.get::<Telling>(id)?;
@@ -296,6 +327,13 @@ fn entry_save(run: &Run, input: ResumeEntryInput) -> Result<Change, AppError> {
     } else {
         month(input.end)?
     };
+    // Where either is only a year, the years are compared.
+    if let (Some(start), Some(end)) = (&start, &end) {
+        let both = start.len().min(end.len());
+        if end.get(..both) < start.get(..both) {
+            return Err(AppError::validation("The end cannot be before the start."));
+        }
+    }
     let repo = folder(run, input.repo.as_deref())?;
     let added = input.id.is_none();
     let (id, token) = changing(run, |changes| {
@@ -316,6 +354,8 @@ fn entry_save(run: &Run, input: ResumeEntryInput) -> Result<Change, AppError> {
             link: trimmed(&input.link, 200),
             repo,
             repo_read,
+            // The user's own from here on.
+            found: false,
         })?;
         Ok(id)
     })?;
@@ -361,7 +401,7 @@ fn highlight(
     let ((entry, name), token) = changing(run, |changes| {
         let mut h = changes.db.get::<Highlight>(id)?;
         edit(&mut h)?;
-        changes.put(&h)?;
+        changes.highlight(&h)?;
         Ok((h.entry.clone(), entry_name(changes.db, &h.entry)))
     })?;
     Ok(change(message, title, name, Some(&entry), Some(token)))
@@ -370,7 +410,8 @@ fn highlight(
 fn highlight_save(run: &Run, input: ResumeHighlightInput) -> Result<Change, AppError> {
     let mut title = trimmed(&input.title, 100);
     let did = trimmed(&input.did, 600);
-    if title.is_empty() && did.is_empty() {
+    // A page is written from what was done, and never prints a title.
+    if did.is_empty() {
         return Err(AppError::validation("Say what you did."));
     }
     if title.is_empty() {
@@ -396,10 +437,7 @@ fn highlight_save(run: &Run, input: ResumeHighlightInput) -> Result<Change, AppE
             Some(old) => old.id.clone(),
             None => db.new_id('h')?,
         };
-        if db.find::<Preferred>(&id)?.is_some() {
-            changes.delete::<Preferred>(&id)?;
-        }
-        changes.put(&Highlight {
+        changes.highlight(&Highlight {
             id,
             entry: entry.id.clone(),
             title,
@@ -481,11 +519,16 @@ fn suggestions(run: &Run, ids: &[String], keep: bool) -> Result<Change, AppError
                 }
                 _ => return Err(AppError::validation("That is not waiting for a decision.")),
             }
+            let name = entry_name(db, &h.entry);
             // A dropped one is gone; anything else is kept as it is now.
             if db.find::<Highlight>(id)?.is_some() {
-                changes.put(&h)?;
+                changes.highlight(&h)?;
+            } else if db.find::<Entry>(&h.entry)?.is_some_and(|e| e.found)
+                && !db.all::<Highlight>()?.iter().any(|x| x.entry == h.entry)
+            {
+                // The reading made the entry and nothing of it is kept.
+                changes.delete::<Entry>(&h.entry)?;
             }
-            let name = entry_name(db, &h.entry);
             if !entries.contains(&name) {
                 entries.push(name);
             }
@@ -531,12 +574,18 @@ fn about_save(run: &Run, input: ResumeAbout) -> Result<Change, AppError> {
 }
 
 fn skill_save(run: &Run, name: &str) -> Result<Change, AppError> {
-    let name = required(name, 40, "Name the skill.")?;
+    let name = required(name, 100, "Name the skill.")?;
+    if name.chars().count() > 40 {
+        return Err(AppError::validation(
+            "A skill can be 40 characters at most.",
+        ));
+    }
     let id = check::norm(&name);
+    // Told or shown by a highlight, it is listed already.
+    if run.db(skills)?.iter().any(|s| check::norm(&s.0) == id) {
+        return Err(AppError::validation("You have that skill listed."));
+    }
     let ((), token) = changing(run, |changes| {
-        if changes.db.find::<Skill>(&id)?.is_some() {
-            return Err(AppError::validation("You have that skill listed."));
-        }
         changes.put(&Skill {
             id: id.clone(),
             name: name.clone(),
@@ -590,26 +639,41 @@ fn skill_strike(run: &Run, name: &str, struck: bool) -> Result<Change, AppError>
 fn kind_save(run: &Run, input: ResumeKindInput) -> Result<Change, AppError> {
     let name = required(&input.name, 100, "Name the kind of role.")?;
     let added = input.id.is_none();
-    let ((), token) = changing(run, |changes| {
+    let (renamed, token) = changing(run, |changes| {
+        let mut renamed = None;
+        let there = changes.db.all::<Kind>()?.into_iter().any(|k| {
+            Some(&k.id) != input.id.as_ref() && k.name.to_lowercase() == name.to_lowercase()
+        });
+        if there {
+            return Err(AppError::validation(
+                "There is a kind of role with that name already.",
+            ));
+        }
         let id = match &input.id {
-            Some(id) => changes.db.get::<Role>(id)?.id,
+            Some(id) => changes.db.get::<Kind>(id)?.id,
             None => changes.db.new_id('k')?,
         };
         if let Some(mut page) = changes
             .db
             .all::<Page>()?
             .into_iter()
-            .find(|p| p.role.as_ref() == Some(&id) && p.name != name)
+            .find(|p| p.kind.as_ref() == Some(&id) && p.name != name)
         {
             page.name.clone_from(&name);
             changes.put(&page)?;
+            renamed = Some(page.id);
         }
-        changes.put(&Role {
+        changes.put(&Kind {
             id,
             name: name.clone(),
             about: trimmed(&input.about, 2000),
-        })
+        })?;
+        Ok(renamed)
     })?;
+    // Its PDF carries the old name.
+    if let Some(id) = renamed {
+        sheet::forget(run, &id);
+    }
     let title = if added {
         "Kind of role added"
     } else {
@@ -618,30 +682,29 @@ fn kind_save(run: &Run, input: ResumeKindInput) -> Result<Change, AppError> {
     Ok(change("Saved.", title, name, None, Some(token)))
 }
 
-/// Takes pages away with their PDFs.
-fn forget_pages(run: &Run, pages: &[String]) {
-    for id in pages {
+/// Takes pages away with their PDFs, each with the Activity entry still saying it is being made.
+fn forget_pages(run: &Run, pages: &[(String, Option<String>)]) {
+    for (id, being_made) in pages {
         run.cancel(id);
-        // A PDF left behind is only clutter.
-        let _ = sheet::keep(run, id, None);
+        if let Some(token) = being_made {
+            run.reword(token, "Resume not made", false);
+        }
+        sheet::forget(run, id);
     }
 }
 
 fn kind_remove(run: &Run, id: &str) -> Result<Change, AppError> {
     let ((name, pages), token) = changing(run, |changes| {
-        let role = changes.db.get::<Role>(id)?;
-        let pages: Vec<String> = changes
-            .db
-            .all::<Page>()?
-            .into_iter()
-            .filter(|p| p.role.as_deref() == Some(id))
-            .map(|p| p.id)
-            .collect();
-        for page in &pages {
-            changes.delete::<Page>(page)?;
+        let kind = changes.db.get::<Kind>(id)?;
+        let mut pages = Vec::new();
+        for page in changes.db.all::<Page>()? {
+            if page.kind.as_deref() == Some(id) {
+                changes.delete::<Page>(&page.id)?;
+                pages.push((page.id, page.undo));
+            }
         }
-        changes.delete::<Role>(id)?;
-        Ok((role.name, pages))
+        changes.delete::<Kind>(id)?;
+        Ok((kind.name, pages))
     })?;
     forget_pages(run, &pages);
     Ok(change(
@@ -667,33 +730,19 @@ fn making(run: &Arc<Run>, mut page: Page, message: &str) -> Result<Change, AppEr
         return Err(AppError::validation("That resume is being made already."));
     }
     make::queue(&mut page);
+    page.undo = None;
     let ((), token) = changing(run, |changes| changes.put(&page))?;
+    // So that the entry can be reworded however the work ends.
+    page.undo = Some(token.clone());
+    run.db(|db| db.put(&page))?;
     make::start(run, page.id.clone(), page.attempt, Some(token.clone()))?;
     Ok(change(
         message,
-        "Resume asked for",
+        "Resume being made",
         about(&page),
         Some(&page.id),
         Some(token),
     ))
-}
-
-fn new_page(run: &Run, name: String) -> Result<Page, AppError> {
-    Ok(Page {
-        id: run.db(|db| db.new_id('p'))?,
-        role: None,
-        job: None,
-        name,
-        company: String::new(),
-        posting: None,
-        state: ResumePageState::Making,
-        note: String::new(),
-        made: run.now(),
-        taken: false,
-        attempt: 0,
-        content: None,
-        change: None,
-    })
 }
 
 fn make_general(run: &Arc<Run>, role: &str) -> Result<Change, AppError> {
@@ -702,14 +751,14 @@ fn make_general(run: &Arc<Run>, role: &str) -> Result<Change, AppError> {
         let page = db
             .all::<Page>()?
             .into_iter()
-            .find(|p| p.role.as_deref() == Some(role));
-        Ok((db.get::<Role>(role)?, page))
+            .find(|p| p.kind.as_deref() == Some(role));
+        Ok((db.get::<Kind>(role)?, page))
     })?;
     let page = match page {
         Some(page) => page,
         None => Page {
-            role: Some(role.id),
-            ..new_page(run, role.name)?
+            kind: Some(role.id),
+            ..make::page(run, role.name)?
         },
     };
     making(run, page, "Making it.")
@@ -721,7 +770,7 @@ fn tailor(run: &Arc<Run>, input: ResumeTailorInput) -> Result<Change, AppError> 
     let page = Page {
         company: trimmed(&input.company, 80),
         posting: Some(posting),
-        ..new_page(run, trimmed(&input.title, 100))?
+        ..make::page(run, trimmed(&input.title, 100))?
     };
     making(run, page, "Tailoring it.")
 }
@@ -733,12 +782,12 @@ fn make_again(run: &Arc<Run>, id: &str) -> Result<Change, AppError> {
 }
 
 fn page_remove(run: &Run, id: &str) -> Result<Change, AppError> {
-    let (detail, token) = changing(run, |changes| {
+    let ((detail, being_made), token) = changing(run, |changes| {
         let page = changes.db.get::<Page>(id)?;
         changes.delete::<Page>(id)?;
-        Ok(about(&page))
+        Ok((about(&page), page.undo))
     })?;
-    forget_pages(run, &[id.to_string()]);
+    forget_pages(run, &[(id.to_string(), being_made)]);
     Ok(change(
         "Removed.",
         "Resume removed",
@@ -751,7 +800,7 @@ fn page_remove(run: &Run, id: &str) -> Result<Change, AppError> {
 /// Puts the PDF into the user's own documents. A taken name gets a number.
 fn page_save(run: &Run, id: &str) -> Result<Change, AppError> {
     let page = run.db(|db| db.get::<Page>(id))?;
-    let bytes = sheet::pdf(&page)?;
+    let bytes = sheet::kept(run, &page)?;
     let folder = if run.setup.invented {
         run.ctx.data_dir().join("Documents")
     } else {
@@ -811,6 +860,10 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, input: Value) -> Result<Change, Ap
                     .estimate
                     .as_mut()
                     .ok_or_else(|| AppError::not_found("There is no estimate there."))?;
+                // The working explains the number suggested, and no other.
+                if estimate.text.trim() != text {
+                    estimate.working = "Your own number".into();
+                }
                 estimate.text = text;
                 estimate.accepted = true;
                 Ok(())
@@ -857,12 +910,32 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, input: Value) -> Result<Change, Ap
     }
 }
 
+/// A page that was being made or changed when it was last kept, with no work behind it now.
+fn stopped(page: &mut Page) {
+    if page.state == ResumePageState::Making {
+        page.state = if page.content.is_some() {
+            ResumePageState::Ready
+        } else {
+            ResumePageState::Failed
+        };
+        page.note = INTERRUPTED.into();
+        page.undo = None;
+    }
+    if let Some(change) = page.change.as_mut().filter(|c| c.working) {
+        change.working = false;
+        change.failed = Some(INTERRUPTED.into());
+    }
+}
+
 pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
+    let gone = || AppError::not_found("That can no longer be undone.");
     if let Some(telling) = token.strip_prefix("t:") {
+        let mark = run.db(Db::mark)?;
         let (id, attempt) = telling
-            .split_once(':')
+            .strip_suffix(&mark)
+            .and_then(|t| t.strip_suffix(':')?.split_once(':'))
             .and_then(|(id, n)| Some((id, n.parse().ok()?)))
-            .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+            .ok_or_else(gone)?;
         return take_back_telling(run, id, Some(attempt));
     }
     let (left, pages) = run.db(|db| {
@@ -882,8 +955,15 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
     })?;
     for id in &pages {
         run.cancel(id);
-        let page = run.db(|db: &Db| db.find::<Page>(id))?;
-        sheet::keep(run, id, page.as_ref())?;
+        sheet::forget(run, id);
+        // Nobody is making what undo brought back.
+        run.db(|db| match db.find::<Page>(id)? {
+            Some(mut page) => {
+                stopped(&mut page);
+                db.put(&page)
+            }
+            None => Ok(()),
+        })?;
     }
     run.changed();
     let message = if left.is_empty() {
