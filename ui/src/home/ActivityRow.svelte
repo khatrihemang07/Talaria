@@ -38,7 +38,8 @@
       </div>
     </div>
   {/if}
-  {#if a.undo && !a.undoneAt}
+  <!-- A module that is off could only refuse. -->
+  {#if a.undo && !a.undoneAt && (!a.module || app.isOn(a.module))}
     <button type="button" class="btn plain" disabled={app.offline || (!!a.module && app.locked(a.module))} aria-label="Undo: {a.title}, {a.detail}" onclick={undo}>Undo</button>
   {/if}
 </div>
