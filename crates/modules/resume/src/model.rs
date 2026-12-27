@@ -212,6 +212,9 @@ pub(crate) struct Group {
     pub entry: Option<String>,
     /// A job's: its best line stays.
     pub must: bool,
+    /// A degree's or an award's: it stays without a line.
+    #[serde(default)]
+    pub stays: bool,
     /// Ids of the lines that may stand in it, in order.
     pub lines: Vec<String>,
 }

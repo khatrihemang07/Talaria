@@ -26,10 +26,12 @@ fn head(name: &str) -> Head {
 fn sheet() -> Sheet {
     let plain = |id: &str, text: &str| Block {
         head: None,
+        stays: false,
         lines: vec![line(id, text, false)],
     };
     let entry = |name: &str| Block {
         head: Some(head(name)),
+        stays: false,
         lines: vec![],
     };
     Sheet {
@@ -106,6 +108,7 @@ fn one_line(text: &str) -> Sheet {
             title: "Summary".into(),
             blocks: vec![Block {
                 head: None,
+                stays: false,
                 lines: vec![line("x", text, true)],
             }],
         }],
@@ -361,6 +364,23 @@ fn projects_without_room_lose_their_head() {
     let text = fitted.drawn.text();
     assert!(text.contains("Birchfield"), "a job stays");
     assert!(!text.contains("Kettle"), "{text}");
+    assert!(fitted.left_out.contains(&"c6".to_owned()));
+}
+
+#[test]
+fn a_degree_stays_when_its_lines_have_no_room() {
+    let mut degree = sheet();
+    for section in &mut degree.sections {
+        for block in &mut section.blocks {
+            block.stays = block.head.as_ref().is_some_and(|h| h.name == "Kettle");
+        }
+    }
+    let fitted = (15..40)
+        .map(|n| fit(&degree, &crowded(n)).unwrap())
+        .take_while(|f| f.drawn.pages() == 1)
+        .last()
+        .unwrap();
+    assert!(fitted.drawn.text().contains("Kettle"));
     assert!(fitted.left_out.contains(&"c6".to_owned()));
 }
 

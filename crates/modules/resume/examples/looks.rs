@@ -19,6 +19,7 @@ fn line(id: &str, text: &str) -> Line {
 fn plain(lines: &[(&str, &str)]) -> Block {
     Block {
         head: None,
+        stays: false,
         lines: lines.iter().map(|(id, text)| line(id, text)).collect(),
     }
 }
@@ -32,6 +33,7 @@ fn entry(name: &str, about: &str, right: &str, url: Option<&str>) -> Block {
     };
     Block {
         head: Some(head),
+        stays: false,
         lines: Vec::new(),
     }
 }

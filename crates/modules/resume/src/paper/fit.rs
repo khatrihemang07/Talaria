@@ -6,7 +6,7 @@
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
 //!    head), usually the experience. Each of its entries with choices keeps its best line.
 //! 3. Every other entry with choices then gets its best line, best rank first, while there is room.
-//!    An entry left with no line at all, fixed or chosen, loses its head.
+//!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
 //! 4. Then as many lines as fit, by rank. Lines of a block stand in rank order.
 //! 5. A wording whose last row would be nearly empty gives way to the next that does not. A line
 //!    that does not fit is tried in its shorter wordings, and up to two weaker lines may be
@@ -145,8 +145,8 @@ impl Fitter<'_> {
         for (s, section) in sheet.sections.iter_mut().enumerate() {
             let mut b = 0;
             section.blocks.retain(|block| {
-                let keep =
-                    !block.lines.is_empty() || (block.head.is_some() && !offered.contains(&(s, b)));
+                let keep = !block.lines.is_empty()
+                    || (block.head.is_some() && (block.stays || !offered.contains(&(s, b))));
                 b += 1;
                 keep
             });
@@ -184,6 +184,7 @@ impl Fitter<'_> {
     fn needs(&self, chosen: &Chosen, i: usize, size: Size) -> f64 {
         let place = self.choices[i].place;
         let shown = self.sheet.sections[place.0].blocks[place.1].head.is_none()
+            || self.sheet.sections[place.0].blocks[place.1].stays
             || !self.sheet.sections[place.0].blocks[place.1]
                 .lines
                 .is_empty()

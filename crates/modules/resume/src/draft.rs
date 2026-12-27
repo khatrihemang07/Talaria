@@ -307,7 +307,10 @@ fn head(entry: &Entry) -> Heading {
     let right = match (&entry.start, &entry.end, entry.current) {
         // A degree or an award is dated by when it was got.
         (None, Some(end), false) => month_name(end),
-        _ => dates(entry),
+        // As resumes write them.
+        _ => dates(entry)
+            .replace(" to now", " – present")
+            .replace(" to ", " – "),
     };
     Heading {
         name: entry.name.clone(),
@@ -498,6 +501,7 @@ fn place(
                     head: Some(head(e)),
                     entry: Some(e.id.clone()),
                     must: kind == ResumeEntryKind::Job,
+                    stays: record,
                     lines: lines.iter().map(|l| l.id.clone()).collect(),
                 })
             })

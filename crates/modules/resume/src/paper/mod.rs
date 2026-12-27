@@ -52,6 +52,8 @@ pub struct Section {
 pub struct Block {
     /// Its first row; absent for plain lines.
     pub head: Option<Head>,
+    /// The head stays even when none of its lines has room, as a degree does.
+    pub stays: bool,
     /// Its lines.
     pub lines: Vec<Line>,
 }
