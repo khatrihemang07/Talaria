@@ -477,8 +477,11 @@ fn place(
                     .filter(|l| l.entry.as_deref() == Some(&e.id))
                     .collect();
                 lines.sort_by_key(|l| l.rank);
-                // Jobs and degrees are the record; anything else needs something to say.
-                let record = matches!(kind, ResumeEntryKind::Job | ResumeEntryKind::Education);
+                // A job, a degree or an award says something by itself; the rest needs a line.
+                let record = matches!(
+                    kind,
+                    ResumeEntryKind::Job | ResumeEntryKind::Education | ResumeEntryKind::Achievement
+                );
                 (record || !lines.is_empty()).then(|| Group {
                     head: Some(head(e)),
                     entry: Some(e.id.clone()),

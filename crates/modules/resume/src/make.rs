@@ -17,10 +17,13 @@ use crate::sheet;
 use crate::types::{ResumeMet, ResumePageState};
 use crate::wants::{self, Want, Wanted};
 
-const JUDGE: &str = "Read this resume as a recruiter filling these wants, beside the highlights \
-each line was written from. 
-- remarks: what you would miss or not believe, at most three, short and concrete.
-- unsupported: the ids of lines that claim more than their highlight says.
+const JUDGE: &str = "Read this resume as a recruiter filling these wants. record is what the person \
+did. A line with a highlight must stand on that highlight alone; the headline and summary on the \
+whole record. Skills listed in stretched are close to ones they have: that is allowed there.
+- remarks: what you would miss or not believe, or what reads as weak or generic, at most three, \
+short and concrete, naming the line.
+- unsupported: the ids of lines that say something happened which their highlight, or for the \
+summary the record, does not say. Strong wording of a true thing is not a fault.
 - rewrite: true only when the faults matter enough to write the page again.";
 
 #[derive(Debug, Deserialize)]
@@ -161,15 +164,20 @@ struct Tried {
 }
 
 impl Tried {
-    /// Better is fewer false lines, then more wants shown.
-    fn score(&self) -> (usize, std::cmp::Reverse<usize>) {
+    /// Better is fewer false lines, then one a recruiter would leave as it is, then more wants shown.
+    fn score(&self) -> (usize, bool, std::cmp::Reverse<usize>, usize) {
         let shown = self
             .content
             .wants
             .iter()
             .filter(|w| w.met != ResumeMet::Gap)
             .count();
-        (self.unsupported, std::cmp::Reverse(shown))
+        (
+            self.unsupported,
+            self.rewrite,
+            std::cmp::Reverse(shown),
+            self.content.remarks.len(),
+        )
     }
 }
 
@@ -281,9 +289,11 @@ fn write(
     let (mut unsupported, mut rewrite) = (0, false);
     if let Some(verdict) = verdict {
         let before = content.lines.len();
-        content
-            .lines
-            .retain(|l| l.id == "headline" || !verdict.unsupported.contains(&l.id));
+        // Rows of skills hold only what code allowed.
+        content.lines.retain(|l| {
+            let judged = l.highlight.is_some() || l.id == "summary";
+            !judged || !verdict.unsupported.contains(&l.id)
+        });
         unsupported = before - content.lines.len();
         rewrite = verdict.rewrite;
         content.remarks = verdict
@@ -310,10 +320,10 @@ fn judge(
     wants: &[Want],
     content: &Content,
 ) -> Result<Verdict, AppError> {
-    let lines: Vec<Value> = content
-        .shown
-        .iter()
-        .filter_map(|(line, _)| {
+    let headline = "headline".to_string();
+    let lines: Vec<Value> = std::iter::once(&headline)
+        .chain(content.shown.iter().map(|(line, _)| line))
+        .filter_map(|line| {
             let written = content.lines.iter().find(|l| &l.id == line)?;
             let highlight = written
                 .highlight
@@ -326,6 +336,18 @@ fn judge(
         })
         .collect();
     let mut prompt = String::new();
+    let record: Vec<String> = material
+        .entries
+        .iter()
+        .map(|e| {
+            let held = material.highlights.iter().filter(|h| h.entry == e.id);
+            let facts: Vec<String> = held.map(crate::model::Highlight::facts).collect();
+            format!("{}, {}, {}\n{}", e.name, e.role, e.place, facts.join("\n"))
+        })
+        .collect();
+    let stretched: Vec<&String> = content.stretched.iter().map(|s| &s.name).collect();
+    data(&mut prompt, "record", &record);
+    data(&mut prompt, "stretched", &stretched);
     data(&mut prompt, "lines", &lines);
     data(&mut prompt, "wants", &wants);
     let request = ask::request("judge", JUDGE, prompt, verdict_schema());
