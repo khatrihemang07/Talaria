@@ -151,28 +151,34 @@ pub(crate) fn options(run: &Run, input: ApplyChangeInput) -> Result<Change, AppE
         return Err(AppError::not_found("That resume is not here."));
     }
     let now = run.now();
-    let mut job = before.clone();
-    // A resume the user chose is sent as it is.
-    let tailor = input.tailor && input.resume.is_none();
-    let other_resume = job.resume != input.resume || job.tailor != tailor;
-    // What was approved is what was seen.
-    job.approved &= !other_resume && job.review == input.review;
-    if other_resume {
-        job.made = None;
-        job.unmade = None;
-    }
-    job.review = input.review;
-    job.tailor = tailor;
-    job.resume = input.resume;
-    job.at = now;
-    let token = run.with(|db, _| {
+    let changed = run.with(|db, _| {
+        // Read again under the lock: the queue may have taken it meanwhile.
+        let Some(before) = store::job(db, before.id)?.filter(|j| !j.removed && waiting(j)) else {
+            return Ok(None);
+        };
+        let mut job = before.clone();
+        // A resume the user chose is sent as it is.
+        let tailor = input.tailor && input.resume.is_none();
+        let other_resume = job.resume != input.resume || job.tailor != tailor;
+        // What was approved is what was seen.
+        job.approved &= !other_resume && job.review == input.review;
+        if other_resume {
+            job.made = None;
+            job.unmade = None;
+        }
+        job.review = input.review;
+        job.tailor = tailor;
+        job.resume = input.resume;
+        job.at = now;
         store::save(db, &job)?;
         let undo = Undo::Options {
             id: before.id,
-            before: Box::new(before.clone()),
+            before: Box::new(before),
         };
-        store::keep_undo(db, &undo)
+        store::keep_undo(db, &undo).map(|token| Some((job, token)))
     })?;
+    let (job, token) = changed
+        .ok_or_else(|| AppError::validation("Its turn has begun: it can no longer be changed."))?;
     Ok(Change {
         undo: Some(format!("u{token}")),
         ..about("Saved.", "Changed", &job)

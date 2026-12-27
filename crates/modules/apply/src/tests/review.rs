@@ -333,3 +333,26 @@ fn what_is_left_of_an_older_reading_does_not_let_the_click_of_a_newer_go() {
     until(|| (!gates.lock().unwrap().is_empty()).then_some(()));
     assert_eq!(gates.lock().unwrap()[0], Gate::Go);
 }
+
+#[test]
+fn a_change_of_options_does_not_take_a_job_back_from_the_queue() {
+    let world = World::ready();
+    let link = "https://jobs.globex.example/roles/one";
+    let id = added(&world, link);
+    let path = world.dir.path().join("modules/apply/apply.db");
+    let taken: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute(
+            "UPDATE job SET data = json_set(data, '$.state', 'running', '$.attempt', 1)",
+            [],
+        )
+        .unwrap();
+    });
+    *world.fake.meanwhile.lock().unwrap() = Some((std::thread::current().id(), taken));
+    let changed = world.try_act(
+        "change",
+        json!({"id": id, "review": true, "tailor": false, "resume": null}),
+    );
+    assert!(changed.is_err(), "{changed:?}");
+    assert_eq!(world.job(&id)["row"]["state"], "running");
+}

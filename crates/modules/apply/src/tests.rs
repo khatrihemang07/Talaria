@@ -55,6 +55,8 @@ fn local(seconds: i64) -> String {
 type Attempt = dyn Fn(&Brief, &dyn Desk, &Halt) + Send + Sync;
 type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
 
+type Meanwhile = (std::thread::ThreadId, Box<dyn FnOnce() + Send>);
+
 struct Fake {
     read: Mutex<Arc<Read>>,
     attempt: Mutex<Arc<Attempt>>,
@@ -67,6 +69,9 @@ struct Fake {
     faults: Mutex<VecDeque<AppError>>,
     /// Resume, as it answers.
     giver: Arc<resumes::Shared>,
+    /// Run once, the next time this thread reads the clock: something that happens between
+    /// two steps of an act.
+    meanwhile: Mutex<Option<Meanwhile>>,
     /// The desk of every attempt, so that a test can speak for one that is over.
     desks: Mutex<Vec<Arc<dyn Desk>>>,
     /// What an old job's text is cleaned into, and the texts that were given.
@@ -195,8 +200,18 @@ fn setup(fake: &Arc<Fake>) -> Setup {
         fake.clone(),
         Clock {
             now: {
-                let now = fake.now.clone();
-                Arc::new(move || now.load(Ordering::SeqCst))
+                let fake = fake.clone();
+                Arc::new(move || {
+                    let due = fake
+                        .meanwhile
+                        .lock()
+                        .unwrap()
+                        .take_if(|(thread, _)| *thread == std::thread::current().id());
+                    if let Some((_, happens)) = due {
+                        happens();
+                    }
+                    fake.now.load(Ordering::SeqCst)
+                })
             },
             local: Arc::new(local),
         },
@@ -302,6 +317,7 @@ impl World {
             now: Arc::new(AtomicI64::new(NOW)),
             faults: Mutex::default(),
             giver: Arc::default(),
+            meanwhile: Mutex::default(),
             desks: Mutex::default(),
             cleans: Mutex::default(),
             cleaned: Mutex::default(),
