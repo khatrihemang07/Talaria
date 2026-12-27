@@ -196,3 +196,12 @@ pub(crate) struct Upload {
     pub done: bool,
 }
 record!(Upload, "upload", id);
+
+/// The entry of a statement counted by itself, kept with the counting until Activity has it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Pending {
+    pub n: i64,
+    pub detail: String,
+    pub token: String,
+}
+record!(Pending, "pending", n);

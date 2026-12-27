@@ -18,7 +18,7 @@ use talaria_core::{AppError, ItemRef, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
-use crate::model::{Category, State, Statement};
+use crate::model::{Category, Pending, State, Statement};
 use crate::passwords::{self, Password};
 use crate::reader::{self, Outcome};
 use crate::setup::Setup;
@@ -132,10 +132,14 @@ pub(crate) fn about(store: &Store, statement: &Statement) -> String {
     }
 }
 
-/// An entry for something the queue or an action did by itself, with its undo.
-pub(crate) type Notice = (Note, Option<String>);
+/// An entry for something the queue or an action did by itself.
+pub(crate) enum Notice {
+    Said(Note),
+    /// Of a statement counted by itself, with its undo.
+    Counted(Pending),
+}
 
-/// The entry for a statement that has just counted.
+/// The entry for a statement that has just counted, kept until it is written.
 pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
     let n = store.keep_undo(&Step::Counted { statement: id })?;
     let detail = store
@@ -144,14 +148,13 @@ pub(crate) fn counted(store: &mut Store, id: u64) -> Result<Notice, AppError> {
         .get(&id)
         .map(|s| about(store, s))
         .unwrap_or_default();
-    let note = Note {
-        kind: "statement".into(),
-        title: "Statement counted".into(),
+    let pending = Pending {
+        n,
         detail,
-        item: None,
-        failed: false,
+        token: store.token(n)?,
     };
-    Ok((note, Some(store.token(n)?)))
+    store.put_pending(pending.clone())?;
+    Ok(Notice::Counted(pending))
 }
 
 fn failure(title: &str, detail: &str, id: Option<u64>) -> Note {
@@ -208,6 +211,15 @@ impl Run {
             typed: HashMap::new(),
             stuck: HashMap::new(),
         };
+        // What was counted as Talaria quit, taken before the queue can count more.
+        let pending: Vec<Notice> = inner
+            .store
+            .data
+            .pending
+            .values()
+            .cloned()
+            .map(Notice::Counted)
+            .collect();
         let (alive, gone) = mpsc::channel::<()>();
         let run = Arc::new(Self {
             setup,
@@ -226,6 +238,7 @@ impl Run {
                 queue.work();
             })
             .map_err(|e| AppError::io("Transactions could not start reading.", e))?;
+        run.record(pending);
         Ok(run)
     }
 
@@ -252,13 +265,26 @@ impl Run {
         self.bell.notify_all();
     }
 
+    /// Writes entries to Activity. One of a counted statement that cannot be written now is
+    /// tried again at the next start.
     pub fn record(&self, notices: Vec<Notice>) {
-        for (note, undo) in notices {
-            // Without Activity there is nothing to say it in.
-            let _ = match undo {
-                Some(token) => self.ctx.record_undoable(note, &token),
-                None => self.ctx.record(note),
-            };
+        for notice in notices {
+            match notice {
+                // Without Activity there is nothing to say it in.
+                Notice::Said(note) => drop(self.ctx.record(note)),
+                Notice::Counted(pending) => {
+                    let note = Note {
+                        kind: "statement".into(),
+                        title: "Statement counted".into(),
+                        detail: pending.detail,
+                        item: None,
+                        failed: false,
+                    };
+                    if self.ctx.record_undoable(note, &pending.token).is_ok() {
+                        let _ = self.with(|inner| inner.store.written(pending.n));
+                    }
+                }
+            }
         }
     }
 
@@ -396,10 +422,11 @@ impl Run {
             });
         let now = self.now();
         let notices = self.with(|inner| {
-            inner.reading = None;
+            // Named as being read until it is kept, so that a fault here is this file's.
             let kept = inner
                 .store
                 .atomic(|store| settle(store, &job, answer, &now, &self.dir));
+            inner.reading = None;
             inner.typed.remove(&job.id);
             if let Ok(notices) = kept {
                 inner.done += 1;
@@ -409,7 +436,11 @@ impl Run {
                        Transactions off and on."
                 .to_string();
             inner.stuck.insert(job.id, why.clone());
-            Ok(vec![(failure("A file was not kept", &why, None), None)])
+            Ok(vec![Notice::Said(failure(
+                "A file was not kept",
+                &why,
+                None,
+            ))])
         });
         let _ = fs::remove_file(&job.unlocked);
         if let Ok(notices) = notices {
@@ -469,10 +500,11 @@ fn settle(
         statement.state = State::Failed;
         statement.reason.clone_from(&reason);
         store.put_statement(statement)?;
-        return Ok(vec![(
-            failure("A file was not read", &reason, Some(job.id)),
-            None,
-        )]);
+        return Ok(vec![Notice::Said(failure(
+            "A file was not read",
+            &reason,
+            Some(job.id),
+        ))]);
     }
     let read = statement.state == State::Waiting;
     store.put_statement(statement)?;

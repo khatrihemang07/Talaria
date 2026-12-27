@@ -269,11 +269,13 @@ pub(crate) fn count_anyway(run: &Run, id: &str) -> Result<Change, AppError> {
 pub(crate) fn leave_out(run: &Run, id: &str) -> Result<Change, AppError> {
     run.with(|inner| {
         let before = statement(&inner.store, id)?;
-        if !before.state.stop() && before.state != State::Failed {
+        // One whose outcome could not be kept still says it waits.
+        let stuck = before.state == State::Waiting && inner.stuck.contains_key(&before.id);
+        if !before.state.stop() && before.state != State::Failed && !stuck {
             return Err(AppError::validation("That statement is not waiting."));
         }
-        inner.store.atomic(|store| {
-            let failed = before.state == State::Failed;
+        let change = inner.store.atomic(|store| {
+            let failed = before.state == State::Failed || stuck;
             let mut s = before.clone();
             s.state = State::LeftOut;
             store.put_statement(s)?;
@@ -285,7 +287,9 @@ pub(crate) fn leave_out(run: &Run, id: &str) -> Result<Change, AppError> {
             };
             let detail = about(store, &before);
             Ok(change(message, token, title, detail, before.id))
-        })
+        })?;
+        inner.stuck.remove(&before.id);
+        Ok(change)
     })
 }
 

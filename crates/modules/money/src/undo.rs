@@ -30,6 +30,15 @@ pub(crate) enum Thing {
 }
 
 impl Thing {
+    /// What sort of thing it is, for Activity, which names nothing of it.
+    fn what(&self) -> &'static str {
+        match self {
+            Self::Choice { .. } => "Something you chose",
+            Self::Category { .. } => "A category",
+            Self::Password { .. } => "A saved password",
+        }
+    }
+
     fn name(&self) -> String {
         match self {
             Self::Choice { key, .. } => format!("last:choice:{key}"),
@@ -196,7 +205,8 @@ fn revert(run: &Run, store: &mut Store, n: i64, step: Step) -> Result<String, Ap
     match step {
         Step::Things(things) => {
             revert_things(run, store, n, &things)?;
-            Ok(String::new())
+            let what = things.first().map_or("Something you chose", |t| t.0.what());
+            Ok(what.into())
         }
         Step::Counted { statement } => {
             let mut s = statement_of(store, statement)?;
@@ -229,6 +239,11 @@ fn revert(run: &Run, store: &mut Store, n: i64, step: Step) -> Result<String, Ap
             if s.acts.last() != Some(&n) {
                 return Err(refuse(LATER));
             }
+            if s.state == State::Removed {
+                return Err(refuse(
+                    "That statement was taken out since. Undo that first.",
+                ));
+            }
             if s.state == State::Counted {
                 count::take_out(store, statement)?;
             }
@@ -250,7 +265,14 @@ fn revert(run: &Run, store: &mut Store, n: i64, step: Step) -> Result<String, Ap
                 }
                 passwords::keep(&run.dir, &words)?;
             }
-            Ok(String::new())
+            let detail = store
+                .data
+                .statements
+                .get(&statement)
+                .map(|s| about(store, s));
+            Ok(detail
+                .filter(|d| !d.is_empty())
+                .unwrap_or_else(|| "A statement".into()))
         }
     }
 }
