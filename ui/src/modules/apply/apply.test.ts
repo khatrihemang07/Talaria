@@ -168,7 +168,7 @@ describe('the list', () => {
     await open(app, /UI at Acme/);
     await app.user.click(button('Open full page'));
     await app.user.click(await screen.findByRole('tab', { name: 'Attempts' }));
-    expect(await screen.findByText(/AI cost Under \$0\.01$/)).toBeTruthy();
+    expect(await screen.findByText(/AI cost under \$0\.01$/)).toBeTruthy();
   });
 
   it('adds columns, none of them at first', async () => {
@@ -448,7 +448,7 @@ describe('watching', () => {
     await watch(app);
     await pane().findByText('The second page asks where you live.');
     const meters = [...dialog().querySelectorAll('.meters > span:not(.grow)')];
-    expect(meters.map((m) => m.textContent)).toEqual(['Time0:42', 'AI costabout $0.12', 'Page2']);
+    expect(meters.map((m) => m.textContent)).toEqual(['Time0:42', 'AI costAbout $0.12', 'Page2']);
   });
 
   it('says a cost under one cent is that, and not that it is about nothing', async () => {

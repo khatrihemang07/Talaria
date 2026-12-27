@@ -7,7 +7,8 @@
   import Shot from './Shot.svelte';
   import Thumb from './Thumb.svelte';
   import type { ApplyAttempt } from './types';
-  import { lasted, money, STATES, STOPS, when } from './words';
+  import { dollars } from '../../shell/words';
+  import { lasted, STATES, STOPS, when } from './words';
 
   let { id, attempt, host, open }: { id: string; attempt: ApplyAttempt; host: BodyHost; open: boolean } =
     $props();
@@ -27,7 +28,7 @@
   /** Red only for what went wrong, not for what waits for the user. */
   const bad = $derived(!!attempt.stop && STOPS[attempt.stop].tone === 'bad');
   const about = $derived(
-    [when(attempt.at, host.screen.now.date), lasted(attempt.seconds), attempt.usd === null ? '' : `AI cost ${money(attempt.usd)}`]
+    [when(attempt.at, host.screen.now.date), lasted(attempt.seconds), attempt.usd === null ? '' : `AI cost ${dollars(attempt.usd)}`]
       .filter(Boolean)
       .join(' · '),
   );

@@ -2,7 +2,7 @@
 
 import type { IconName } from '../../lib/design/icons';
 import { dayBefore, fullDate, shortDate } from '../../shell/dates';
-import { counted } from '../../shell/words';
+import { counted, dollars } from '../../shell/words';
 import type {
   ApplyBasis,
   ApplyBusy,
@@ -217,6 +217,7 @@ export const notedValue = (value: string) =>
   /^\d{4}-\d\d-\d\d$/.test(value)
     ? fullDate(value)
     : value.charAt(0).toUpperCase() + value.slice(1);
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const bare = (text: string) =>
   text
     .toLowerCase()
@@ -243,9 +244,9 @@ export const lasted = (seconds: number) =>
   seconds < 60
     ? `${seconds} s`
     : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ''}`;
-/** A cost under a cent is said so, since two places would call it nothing. */
-export const underCent = (usd: number) => usd < 0.01;
-export const money = (usd: number) => (underCent(usd) ? 'Under $0.01' : `$${usd.toFixed(2)}`);
+export const money = (usd: number) => capital(dollars(usd));
+/** What a running attempt has cost: an estimate until the bill is there. */
+export const moneySoFar = (usd: number) => (usd < 0.01 ? money(usd) : `About ${dollars(usd)}`);
 
 const BUSY: Record<ApplyBusyWith, string> = {
   thinking: 'Thinking',

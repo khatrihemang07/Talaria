@@ -7,7 +7,7 @@
   import Doing from './Doing.svelte';
   import { stopJob } from './live';
   import type { ApplyLive } from './types';
-  import { busyLine, clock, jobName, markOf, money, underCent, underTitle } from './words';
+  import { busyLine, clock, jobName, markOf, moneySoFar, underTitle } from './words';
 
   let { host }: { host: PanelHost } = $props();
 
@@ -125,7 +125,7 @@
           </div>
           <div class="meters">
             <span><small>Time</small><b class="num">{clock(live.seconds)}</b></span>
-            <span><small>AI cost</small><b class="num">{#if live.usd === null}Not known yet{:else}{#if !underCent(live.usd)}<span class="sr">about{' '}</span>{/if}{money(live.usd)}{/if}</b></span>
+            <span><small>AI cost</small><b class="num">{#if live.usd === null}Not known yet{:else}{moneySoFar(live.usd)}{/if}</b></span>
             <span><small>Page</small><b>{live.page ? live.page.number : 'Posting'}</b></span>
             <span class="grow"></span>
             <button type="button" class="btn" disabled={host.off} onclick={() => stopJob(host, job.id, live!.clicked)}>{live.clicked ? 'Stop, it may be sent' : 'Stop'}</button>
