@@ -396,24 +396,43 @@ const posted = () =>
     return null;
   });
 
-// Opens what a posting folds away, such as "see more": only in its main part, and never anything
-// that applies, signs in, sends a form or leads elsewhere.
-const unfold = () =>
+// Opens what a posting folds away, such as "see more": only in its main part, one press at a
+// time, and never anything inside a link or a form or that submits one. Should the address change
+// all the same, it goes back and presses nothing more there.
+const foldPress = () =>
   page.evaluate(() => {
     const root = document.querySelector("main,[role=main],article") ?? document.body;
     for (const fold of root.querySelectorAll("details")) fold.open = true;
     const MORE = /^(…|\.\.\.)?\s*((see|show|read|view) more( (details|description))?|more)\s*(…|\.\.\.)?$/i;
-    let opened = 0;
-    for (const e of root.querySelectorAll("button,[role=button],a,span[aria-expanded]")) {
-      if (opened >= 6 || !MORE.test((e.innerText || e.getAttribute("aria-label") || "").trim())) continue;
-      const href = e.tagName === "A" ? e.getAttribute("href") : null;
-      if (href && !href.startsWith("#") && !/^javascript:/i.test(href)) continue;
-      if (e.tagName === "BUTTON" && e.form && e.type !== "button") continue;
-      if (e.closest("nav,header,footer,aside")) continue;
+    const pressed = (window.talariaFolds ??= new WeakSet());
+    for (const e of root.querySelectorAll("button,[role=button],span[aria-expanded]")) {
+      if (pressed.has(e) || !MORE.test((e.innerText || e.getAttribute("aria-label") || "").trim())) continue;
+      // A button with a form, its own or one it names, may send it.
+      if (e.form || e.closest("a,area,form,nav,header,footer,aside")) continue;
+      pressed.add(e);
       e.click();
-      opened++;
+      return true;
     }
+    return false;
   });
+
+async function unfold() {
+  const was = await page.url();
+  for (let opened = 0; opened < 6; opened++) {
+    let pressed = false;
+    await unsent(async () => {
+      pressed = await foldPress();
+    });
+    if (!pressed) return;
+    if ((await page.url()) !== was) {
+      await page.evaluate(() => history.back()).catch(() => {});
+      await sleep(500);
+      if ((await page.url()) !== was) await page.goto(was, { timeout: 30000 }).catch(() => {});
+      notes.push("A fold led elsewhere, so no more were opened.");
+      return;
+    }
+  }
+}
 
 async function picture(path) {
   const size = (await page.cdp("Page.getLayoutMetrics")).cssContentSize;
@@ -439,7 +458,7 @@ async function unfoldAway(from) {
   await settle();
   const url = await page.url();
   if (url === from || new URL(url).host.replace(/^www\./, "") === CFG.unfold) return;
-  await unsent(unfold).catch(unlessGone);
+  await unfold().catch(unlessGone);
 }
 
 // The page as it is now, also when it closes while it is being read.
@@ -534,7 +553,7 @@ async function round() {
       await page.reload({ timeout: 30000 }).catch(() => {});
       await settle();
     }
-    await unsent(unfold).catch(unlessGone);
+    await unfold().catch(unlessGone);
     return result();
   }
   // A sign-in window that is still blank is left to the site: only the job's own page is sent to it.

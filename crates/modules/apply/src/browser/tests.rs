@@ -1786,3 +1786,22 @@ fn each_page_from_a_job_board_to_the_send_is_pictured_and_told() {
         println!("picture of the filled page: {size} bytes");
     }
 }
+
+#[test]
+#[ignore = "drives ego-browser"]
+fn see_more_presses_nothing_that_could_lead_away_or_send() {
+    let site = Site::new();
+    let folder = Folder::new().unwrap();
+    let _space = Space("test-folds".into());
+    let config = json!({"cmd": "read", "space": space_name("test-folds"), "page": "p1",
+        "link": site.page("folds.html"), "create": true, "settle": 12_000, "window": window()});
+    let out = Ego::find()
+        .unwrap()
+        .round(config, folder.path(), &Halt::default())
+        .unwrap();
+    assert!(out.main.contains("An ordinary fold, opened."), "{}", out.main);
+    for pressed in ["inside a link", "inside a form", "that submits", "after the address moved"] {
+        assert!(!out.main.contains(pressed), "{pressed}: {}", out.main);
+    }
+    assert!(out.url.ends_with("/folds.html"), "{}", out.url);
+}
