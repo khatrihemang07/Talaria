@@ -46,6 +46,12 @@ export const saveKey = (page: string) => `resume:save:${page}`;
 /** An entry's details while they are being changed. */
 export const editKey = (entry: string) => `resume:entry:${entry}`;
 
+/**
+ * The one form open inside an item, such as `details:<entry>`. What is typed in it is kept apart,
+ * so closing it loses nothing.
+ */
+export const OPEN = 'resume:open';
+
 export const entryId = (id: string) => `entry:${id}`;
 export const pageId = (id: string) => `page:${id}`;
 /** A kind of role that has no page yet. */

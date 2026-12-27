@@ -411,7 +411,7 @@ export function fakeResume(options: FakeResume = {}) {
       name: e.name,
       role: e.role,
       dates: e.dates,
-      highlights: e.highlights.length,
+      highlights: e.highlights.filter((h) => h.mark !== 'suggested').length,
       open: e.highlights.filter(open).length,
       fresh: e.highlights.some((h) => h.mark === 'new' || h.mark === 'changed'),
     })),
@@ -420,10 +420,10 @@ export function fakeResume(options: FakeResume = {}) {
       page: k.page ? rowOf(pages.get(k.page)!) : null,
     })),
     tailored: [...pages.values()]
-      .filter((p) => p.company)
+      .filter((p) => p.company || p.posting)
       .reverse()
       .map(rowOf),
-    tailoredThisWeek: [...pages.values()].filter((p) => p.company).length,
+    tailoredThisWeek: [...pages.values()].filter((p) => p.company || p.posting).length,
     adding: gaps,
     missing: options.missing ?? null,
     suggested: highlights().filter((h) => h.mark === 'suggested').length,
@@ -514,6 +514,11 @@ export function fakeResume(options: FakeResume = {}) {
         break;
       case 'telling_again':
         tellings = tellings.map((t) => (t.id === input.id ? { ...t, state: 'working' } : t));
+        break;
+      // Not the engine's: a test's way to have something marked.
+      case 'highlight_mark':
+        one(input.id, () => ({ mark: input.mark, question: null }));
+        undoable = false;
         break;
       case 'highlight_seen':
         each((h) =>

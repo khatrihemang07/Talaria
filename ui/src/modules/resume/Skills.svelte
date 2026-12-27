@@ -57,7 +57,9 @@
     <h3>Close skills</h3>
     <p class="sub">You have not used these. A tailored resume may list them as skills, never as work you did.</p>
     {#each skills.stretched as skill (skill.name)}
-      <div class="set">
+      <!-- Pressing anywhere on the row presses the switch, which stays the one control. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="set" onclick={(e) => { if (!(e.target as Element).closest('button') && !change.off) void change.run(acts.skillStrike(skill.name, !skill.struck)); }}>
         <span class="l"><b>{skill.name}</b><small>{skill.why}</small></span>
         <Switch label="List {skill.name}" checked={!skill.struck} disabled={change.off} onchange={(on) => change.run(acts.skillStrike(skill.name, !on))} />
       </div>

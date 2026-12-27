@@ -3,11 +3,11 @@
   they are tabs, all kept, so that nothing typed is lost between them.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { BodyHost, ItemRead } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
-  import { aboutOf, type ResumeData, type TellRead } from './adapter';
+  import { aboutOf, OPEN, type ResumeData, type TellRead } from './adapter';
   import Highlights from './Highlights.svelte';
   import History from './History.svelte';
   import PagePane from './PagePane.svelte';
@@ -38,6 +38,12 @@
     { value: 'page', label: 'Page' },
   ];
 
+  // Opened again, it is to tell something, whatever was being looked at.
+  onDestroy(() => {
+    host.setDraft('resume:tell:tab', undefined);
+    host.setDraft(OPEN, undefined);
+  });
+
   let root = $state<HTMLElement>();
   const saw = markSeenOnLeaving(untrack(() => host), () => root);
   $effect(() => {
@@ -53,7 +59,7 @@
   {/if}
   <div class="r-left" hidden={phone && tab !== 'tell'}>
     {#if got?.tellings.length}
-      <History tellings={got.tellings} next={got.next} {host} />
+      <History tellings={got.tellings} next={got.next} visible={!phone || tab === 'tell'} {host} />
     {:else if got}
       <div class="r-log r-hello">
         <b>Say it the way you would to a friend</b>

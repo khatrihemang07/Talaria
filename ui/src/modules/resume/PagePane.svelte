@@ -36,6 +36,13 @@
     });
   });
   const read = $derived(got && got.page.id === pageOf ? got : null);
+  // A page takes minutes, and not every device hears when it is done.
+  const making = $derived(kind?.page?.state === 'making');
+  $effect(() => {
+    if (!making) return;
+    const timer = setInterval(() => void app.refresh(), 3000);
+    return () => clearInterval(timer);
+  });
 </script>
 
 {#if kinds.length > 1}

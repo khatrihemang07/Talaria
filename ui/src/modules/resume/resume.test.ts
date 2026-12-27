@@ -1,7 +1,10 @@
 /** Resume's screens, at the level of what the user sees and does. */
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
+import { entry, highlight, page } from '../../test/fake-resume';
 import { changes, places, renderApp, settle } from '../../test/render';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
@@ -566,5 +569,459 @@ describe('while the Mac does not answer', () => {
     await waitFor(() => expect(button('Edit details')).toHaveProperty('disabled', true));
     expect(button('Add a highlight by hand')).toHaveProperty('disabled', true);
     expect(pane().getAllByRole('article')).toHaveLength(2);
+  });
+});
+
+/* ---------- what a real browser and a real phone turned up ---------- */
+
+const focused = () => document.activeElement as HTMLElement;
+const inDialog = () => dialog().contains(focused()) && focused() !== dialog();
+const card = (name = 'Invoice import') => within(pane().getByRole('article', { name }));
+const back = () => window.talaria!.handleBack();
+
+describe('focus after what was pressed has gone', () => {
+  it('goes to the next control of the highlight after Skip', async () => {
+    const app = await inResume();
+    await openTelling(app);
+    await app.user.click(card().getByRole('button', { name: 'Skip this question' }));
+    await waitFor(() => expect(focused().closest('article')?.ariaLabel).toBe('Invoice import'));
+  });
+
+  it('stays in the highlight after answering', async () => {
+    const app = await inResume();
+    await openTelling(app);
+    await app.user.type(card().getByRole('textbox'), 'About 200');
+    await app.user.click(card().getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(named(app, 'tell')).toHaveLength(1));
+    await waitFor(() => expect(focused().closest('article')?.ariaLabel).toBe('Invoice import'));
+  });
+
+  it('goes to the field on Change, and stays in the highlight after No', async () => {
+    const app = await inResume();
+    await openTelling(app);
+    await app.user.click(card().getByRole('button', { name: 'Change' }));
+    await waitFor(() => expect(focused().getAttribute('aria-label')).toBe('Your estimate'));
+    await app.user.click(card().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(focused().textContent).toContain('Change'));
+    await app.user.click(card().getByRole('button', { name: /^No,/ }));
+    await waitFor(() => expect(card().queryByText(/^Estimate/)).toBeNull());
+    await waitFor(() => expect(focused().closest('article')?.ariaLabel).toBe('Invoice import'));
+  });
+
+  it('goes to the next line after Take out', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button(/^Edit line: Cut order search/));
+    await app.user.click(button('Take out'));
+    await waitFor(() =>
+      expect(focused().getAttribute('aria-label')).toMatch(/^Edit line: Built plot booking/),
+    );
+  });
+
+  it('goes to the next item on the list when one is dismissed', async () => {
+    const gap = (id: string, name: string) => ({ id, name, question: '?', jobs: 2, of: 5 });
+    const app = await inResume({ resume: { gaps: [gap('g1', 'Testing'), gap('g2', 'Queues')] } });
+    await app.user.click(within(main()).getByRole('button', { name: 'Dismiss Testing' }));
+    await waitFor(() => expect(focused().getAttribute('aria-label')).toBe('Dismiss Queues'));
+  });
+
+  it('comes back to the screen when a telling closes and its opener has gone', async () => {
+    const app = await inResume({ resume: { fresh: true } });
+    await app.user.click(within(main()).getByRole('button', { name: 'Tell it about your work' }));
+    await screen.findByRole('log').catch(() => {});
+    await app.user.type(field('Tell it about your work'), 'I ran the newsletter');
+    await app.user.click(button('Tell it'));
+    await waitFor(() => expect(named(app, 'tell')).toHaveLength(1));
+    await settle();
+    await app.user.click(button('Close'));
+    await waitFor(() => expect(main().contains(focused())).toBe(true));
+  });
+
+  it('stays in settings after removing a skill or a kind, and after saving About you', async () => {
+    const app = await inResume();
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await app.user.click(within(dialog()).getByRole('button', { name: /^Resume/ }));
+
+    await app.user.click(await within(dialog()).findByRole('button', { name: /^Skills/ }));
+    await app.user.click(button('Remove Docker'));
+    await waitFor(() => expect(pane().queryByRole('button', { name: 'Remove Docker' })).toBeNull());
+    await waitFor(() => expect(inDialog()).toBe(true));
+    await settle();
+
+    await app.user.click(button('Back to Resume'));
+    await app.user.click(button(/^Kinds of role/));
+    await app.user.click(button(/^Data Engineer/));
+    await app.user.click(button('Remove'));
+    await app.user.click(
+      within(screen.getByRole('dialog', { name: 'Remove this kind of role?' })).getByRole(
+        'button',
+        {
+          name: 'Remove',
+        },
+      ),
+    );
+    await waitFor(() =>
+      expect(pane().queryByRole('button', { name: /^Data Engineer/ })).toBeNull(),
+    );
+    await waitFor(() => expect(focused().textContent).toContain('Add a kind of role'));
+    await settle();
+
+    await app.user.click(button('Back to Resume'));
+    await app.user.click(button(/^About you/));
+    await app.user.type(field('Place'), ' West');
+    await app.user.click(button('Save'));
+    await waitFor(() => expect(named(app, 'about_save')).toHaveLength(1));
+    await waitFor(() => expect(inDialog()).toBe(true));
+  });
+});
+
+describe('more that the browser found', () => {
+  it('sends another telling at once while the screen still catches up', async () => {
+    const app = await inResume();
+    await openTelling(app);
+    const release = app.engine.hold('home');
+    await app.user.type(field('Tell it about your work'), 'first');
+    await app.user.click(button('Tell it'));
+    await waitFor(() => expect(named(app, 'tell')).toHaveLength(1));
+    expect(field('Tell it about your work').value).toBe('');
+    await app.user.type(field('Tell it about your work'), 'second');
+    await app.user.click(button('Tell it'));
+    await waitFor(() => expect(named(app, 'tell')).toHaveLength(2));
+    release();
+  });
+
+  it('opens telling, not settings, when work is what is missing', async () => {
+    const app = await inResume({
+      resume: { fresh: true, missing: 'Tell Talaria about some of your work first.' },
+    });
+    const notice = within(main()).getByText(/about some of your work/).parentElement!;
+    await app.user.click(within(notice).getByRole('button', { name: 'Tell it about your work' }));
+    expect(await screen.findByRole('dialog', { name: 'Tell it about your work' })).toBeTruthy();
+  });
+
+  it('keeps the capitals of a date', async () => {
+    const app = await inResume({ resume: { general: { at: '2026-12-21T09:00' } } });
+    await openPage(app);
+    expect(dialog().textContent).toContain('Made Mon 21 Dec');
+  });
+
+  it('says today of what the engine made today', async () => {
+    const app = await inResume();
+    await openPage(app);
+    expect(dialog().textContent).toContain('Made today at 09:12');
+  });
+
+  it('can remove a telling that failed', async () => {
+    const app = await inResume({
+      resume: {
+        tellings: [
+          {
+            id: 't9',
+            at: '2026-12-26T10:00',
+            text: 'something',
+            with: null,
+            state: 'failed',
+            answer: 'The AI did not answer.',
+            undoable: false,
+            entries: [],
+          },
+        ],
+      },
+    });
+    await openTelling(app);
+    expect(button('Try again')).toBeTruthy();
+    await app.user.click(button('Remove what was not taken in'));
+    await waitFor(() => expect(named(app, 'telling_undo')).toEqual([{ id: 't9' }]));
+  });
+
+  it('has no suggestion ask a question before it is kept, and counts suggestions', async () => {
+    const suggested = (id: string) =>
+      highlight({
+        id,
+        entry: 'e9',
+        title: `Idea ${id}`,
+        did: 'Did it',
+        mark: 'suggested',
+        question: 'How many used it?',
+      });
+    const app = await inResume({
+      resume: {
+        entries: [
+          entry({ id: 'e9', name: 'Tidepool', highlights: [suggested('a'), suggested('b')] }),
+        ],
+      },
+    });
+    const rowText = within(region('Your work')).getByRole('button', { name: /^Tidepool/ });
+    expect(rowText.textContent).toContain('2 suggestions');
+    expect(rowText.textContent).not.toContain('highlights');
+    await open(app, /^Tidepool/);
+    expect(pane().queryByText('How many used it?')).toBeNull();
+  });
+
+  it('goes on asking for as long as something is being read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const app = await inResume();
+      await openTelling(app);
+      await app.user.type(field('Tell it about your work'), 'I wrote the nightly reports');
+      await app.user.click(button('Tell it'));
+      await pane().findByText('Working out your highlights');
+      await vi.advanceTimersByTimeAsync(120_000);
+      // No change event comes.
+      app.engine.resume.answer();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(pane().getByRole('article', { name: 'Nightly reports' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says a struck skill will go when the page is made again or sent', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button('Strike Java'));
+    expect(
+      await pane().findByText('Java will be gone when the page is made again or sent.'),
+    ).toBeTruthy();
+  });
+});
+
+describe('forms inside an item', () => {
+  it('closes only the details on Escape, keeping what was typed', async () => {
+    const app = await inResume();
+    await openEntry(app);
+    await app.user.click(button('Edit details'));
+    await app.user.type(field('Place'), ' West');
+    await app.user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(pane().queryByRole('textbox', { name: 'Place' })).toBeNull();
+    await app.user.click(button('Edit details'));
+    expect(field('Place').value).toBe('Pune West');
+  });
+
+  it('has one highlight form at a time, each keeping what was typed', async () => {
+    const app = await inResume();
+    await openEntry(app);
+    await app.user.click(card().getByRole('button', { name: /^Edit Result/ }));
+    await app.user.type(field('Result'), 'half');
+    await app.user.click(card('Faster order search').getByRole('button', { name: /^Edit Before/ }));
+    expect(pane().getAllByRole('form', { name: /^Edit / })).toHaveLength(1);
+    await app.user.keyboard('{Escape}');
+    expect(pane().queryByRole('form', { name: /^Edit / })).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await app.user.click(card().getByRole('button', { name: /^Edit Result/ }));
+    expect(field('Result').value).toBe('half');
+  });
+
+  it('closes an open form on Back before the sheet', async () => {
+    const app = await inResume({ device: PHONE }, 390);
+    await openEntry(app);
+    await app.user.click(card().getByRole('button', { name: /^Edit Result/ }));
+    back();
+    await waitFor(() => expect(pane().queryByRole('form', { name: /^Edit / })).toBeNull());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('About you', () => {
+  async function inAbout(app: App) {
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await app.user.click(within(dialog()).getByRole('button', { name: /^Resume/ }));
+    await app.user.click(await within(dialog()).findByRole('button', { name: /^About you/ }));
+  }
+
+  it('says a wrong address beside its field, and keeps unsaved words over Back', async () => {
+    const app = await inResume();
+    await inAbout(app);
+    await app.user.clear(field('Email'));
+    await app.user.type(field('Email'), 'sam');
+    await app.user.click(button('Save'));
+    expect(pane().getByRole('alert').textContent).toContain('address');
+    expect(named(app, 'about_save')).toEqual([]);
+    await app.user.click(button('Back to Resume'));
+    await app.user.click(button(/^About you/));
+    expect(field('Email').value).toBe('sam');
+  });
+
+  it('is found by searching for what it holds', async () => {
+    const app = await inResume();
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    for (const word of ['email', 'phone', 'links', 'name']) {
+      const search = pane().getByRole('searchbox', { name: 'Search settings' });
+      await app.user.clear(search);
+      await app.user.type(search, word);
+      expect(pane().getAllByRole('button', { name: /Resume/ }).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('on a phone', () => {
+  const onPhone = (options: FakeOptions = {}) => inResume({ device: PHONE, ...options }, 390);
+  const scrolled = () => vi.spyOn(Element.prototype, 'scrollIntoView');
+
+  it('brings the newest telling into view when the sheet opens, on sending and answered', async () => {
+    const spy = scrolled();
+    const app = await onPhone();
+    await openTelling(app);
+    const turns = () => spy.mock.contexts.filter((e) => (e as Element).matches('.r-turn')).length;
+    await waitFor(() => expect(turns()).toBeGreaterThan(0));
+    let before = turns();
+    await app.user.type(field('Tell it about your work'), 'more');
+    await app.user.click(button('Tell it'));
+    await waitFor(() => expect(turns()).toBeGreaterThan(before));
+    before = turns();
+    app.engine.resume.answer();
+    app.engine.changed();
+    await waitFor(() => expect(turns()).toBeGreaterThan(before));
+    spy.mockRestore();
+  });
+
+  it('opens telling on Tell, whatever tab was left', async () => {
+    const app = await onPhone();
+    await openTelling(app);
+    await app.user.click(pane().getByRole('radio', { name: 'Highlights' }));
+    await app.user.click(button('Close'));
+    await settle();
+    await openTelling(app);
+    expect(pane().getByRole('radio', { name: 'Tell' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps the sheet’s footer out of the way of a form with its own buttons', () => {
+    expect(readFileSync('src/lib/design/resume.css', 'utf8')).toMatch(
+      /body\.is-phone \.modal:has\(\.r-inline:focus-within\) \.mf \{\s*display: none;/,
+    );
+  });
+
+  it('does not press lines on the drawing, which opens large', async () => {
+    const app = await onPhone();
+    await openPage(app);
+    expect(pane().queryAllByRole('button', { name: /^Edit line:/ })).toHaveLength(0);
+    const large = button('Show the page larger');
+    await app.user.click(large);
+    expect(button('Show the whole page').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('adds no folder where the Mac is not the engine’s kind of computer', async () => {
+    const app = await onPhone({ engine: { platform: 'other' } });
+    await openTelling(app);
+    expect(pane().queryByRole('button', { name: 'Add a folder' })).toBeNull();
+  });
+
+  it('says the whole figure on a small card', async () => {
+    const { resume } = await import('./index');
+    expect(resume.miniLabel!({ unit: 'resumes' } as never)).toBe('resumes tailored this week');
+  });
+});
+
+describe('pressing near a line on an iPad', () => {
+  it('opens the nearest line', async () => {
+    const app = await inResume({}, 834);
+    await openPage(app);
+    const paper = dialog().querySelector<HTMLElement>('.r-paper')!;
+    paper.getBoundingClientRect = () => ({ left: 0, top: 0, width: 612, height: 792 }) as DOMRect;
+    const line = button(/^Edit line: Cut order search/);
+    const below = Number.parseFloat(line.style.top) + Number.parseFloat(line.style.height) / 2;
+    fireEvent.click(paper, { clientX: 200, clientY: (below / 100) * 792 + 6, detail: 1 });
+    expect(await pane().findByRole('form', { name: 'Edit line' })).toBeTruthy();
+  });
+});
+
+describe('what stays where it is', () => {
+  it('keeps a highlight in its place when its question is answered', async () => {
+    const h = (id: string, more = {}) => highlight({ id, title: `Story ${id}`, did: 'x', ...more });
+    const app = await inResume({
+      resume: {
+        entries: [
+          entry({
+            id: 'e1',
+            name: 'Maplewood',
+            highlights: [h('a'), h('b', { question: 'How many?' })],
+          }),
+        ],
+      },
+    });
+    await openEntry(app);
+    const order = () =>
+      pane()
+        .getAllByRole('article')
+        .map((a) => a.ariaLabel);
+    expect(order()).toEqual(['Story a', 'Story b']);
+    app.engine.resume.act('highlight_mark', { id: 'b', mark: 'changed' });
+    app.engine.changed();
+    await waitFor(() => expect(card('Story b').getByText('Changed')).toBeTruthy());
+    expect(order()).toEqual(['Story a', 'Story b']);
+  });
+
+  it('brings the progress into view when made again from far down', async () => {
+    const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button('Make again'));
+    await pane().findByText('Making your resume');
+    await waitFor(() =>
+      expect(spy.mock.contexts.some((e) => (e as Element).matches('.r-page'))).toBe(true),
+    );
+    spy.mockRestore();
+  });
+
+  it('calls a tailored page with no company or title what it is', async () => {
+    const app = await inResume({
+      resume: { tailored: [page({ id: 'p7', name: '', posting: 'Someone who writes Go.' })] },
+    });
+    await open(app, /^Tailored resume/);
+    expect(pane().getByRole('heading', { name: 'Tailored resume' })).toBeTruthy();
+    expect(dialog().textContent).not.toContain('General resume');
+  });
+});
+
+describe('a close skill in settings', () => {
+  it('is turned off by pressing anywhere on its row', async () => {
+    const app = await inResume();
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await app.user.click(within(dialog()).getByRole('button', { name: /^Resume/ }));
+    await app.user.click(await within(dialog()).findByRole('button', { name: /^Skills/ }));
+    await app.user.click(pane().getByText(/Typed, compiled services/));
+    await waitFor(() =>
+      expect(named(app, 'skill_strike')).toEqual([{ name: 'Java', struck: true }]),
+    );
+  });
+});
+
+describe('a line’s bold words', () => {
+  it('are edited as plain text and kept', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button(/^Edit line: Built an invoice importer/));
+    const box = field('Line under Maplewood');
+    expect(box.value).toBe('Built an invoice importer in Rust that replaced daily hand entry');
+    await app.user.type(box, ' for suppliers{Enter}');
+    await waitFor(() =>
+      expect(named(app, 'line_save')).toMatchObject([
+        {
+          text: 'Built an invoice importer in **Rust** that replaced daily hand entry for suppliers',
+        },
+      ]),
+    );
+  });
+
+  it('can be made and unmade for what is selected', async () => {
+    const app = await inResume();
+    await openPage(app);
+    await app.user.click(button(/^Edit line: Cut order search/));
+    const box = field('Line under Maplewood');
+    (box as unknown as HTMLTextAreaElement).setSelectionRange(0, 3);
+    await app.user.click(button('Bold'));
+    await app.user.click(button('Save'));
+    await waitFor(() =>
+      expect(named(app, 'line_save')).toMatchObject([
+        { text: '**Cut** order search from 8 seconds to under 1 for 40 daily users' },
+      ]),
+    );
   });
 });
