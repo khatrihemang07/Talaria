@@ -62,6 +62,12 @@ impl Live {
         self.shown = Some(Instant::now());
     }
 
+    /// Waited for from now on, with something just shown.
+    pub fn busy_with(&mut self, what: ApplyBusyWith) {
+        self.busy = what;
+        self.showed();
+    }
+
     /// How long ago that was.
     pub fn quiet(&self) -> u32 {
         self.shown.map_or(0, |at| {

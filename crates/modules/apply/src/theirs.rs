@@ -183,6 +183,7 @@ pub(crate) fn keep(
             text: "Read the company's own version of the posting".into(),
             given: Vec::new(),
         };
+        memory.live.showed();
         store::add(db, job.id, now, &read)?;
     }
     if rule_out(db, memory, job, posting, now)? || !running {

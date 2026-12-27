@@ -347,18 +347,37 @@ pub(crate) fn confirmed(text: &str) -> bool {
     confirmations(text).next().is_some()
 }
 
-const CLOSED: [&str; 10] = [
+const CLOSED: [&str; 8] = [
     "no longer accepting",
     "no longer available",
     "no longer open",
     "not accepting applications",
-    "has been filled",
     "applications are closed",
     "is now closed",
     "job is closed",
     "position is closed",
-    "has expired",
 ];
+
+/// Words that close a posting only in a sentence that speaks of the job: codes and sessions
+/// expire too, and forms get filled.
+const CLOSED_IF_THE_JOB: [&str; 2] = ["has been filled", "has expired"];
+
+const THE_JOB: [&str; 11] = [
+    "job",
+    "jobs",
+    "position",
+    "positions",
+    "posting",
+    "role",
+    "vacancy",
+    "opening",
+    "requisition",
+    "application",
+    "applications",
+];
+
+/// With one of these before them they say what will be, not what is.
+const NOT_SO_YET: [&str; 6] = ["until", "once", "when", "if", "unless", "after"];
 
 const APPLIED_BEFORE: [&str; 3] = [
     "already applied",
@@ -368,7 +387,25 @@ const APPLIED_BEFORE: [&str; 3] = [
 
 /// Whether a page says, in words of its own, why nothing more can be sent there.
 pub(crate) fn says_closed(page: &str) -> bool {
-    holds(page, &CLOSED)
+    holds(page, &CLOSED) || closed_sentence(page).is_some()
+}
+
+/// Whether one sentence says that the job is over.
+fn closes(sentence: &str) -> bool {
+    if holds(sentence, &CLOSED) {
+        return true;
+    }
+    let line = sentence.to_lowercase();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = |text: &str, any: &[&str]| {
+        text.split(|c: char| !c.is_alphanumeric())
+            .any(|word| any.contains(&word))
+    };
+    words(&line, &THE_JOB)
+        && CLOSED_IF_THE_JOB.iter().any(|phrase| {
+            line.find(phrase)
+                .is_some_and(|at| !words(&line[..at], &NOT_SO_YET))
+        })
 }
 
 pub(crate) fn says_applied_before(page: &str) -> bool {
@@ -377,7 +414,7 @@ pub(crate) fn says_applied_before(page: &str) -> bool {
 
 /// The sentence that says it is closed, as written.
 pub(crate) fn closed_sentence(page: &str) -> Option<&str> {
-    sentence(page, &CLOSED)
+    sentences(page).find(|s| closes(s))
 }
 
 /// The sentence that says it was applied to before, as written.
@@ -385,10 +422,12 @@ pub(crate) fn applied_before_sentence(page: &str) -> Option<&str> {
     sentence(page, &APPLIED_BEFORE)
 }
 
+fn sentences(page: &str) -> impl Iterator<Item = &str> {
+    page.split(['\n', '.', '!', '?']).map(str::trim)
+}
+
 fn sentence<'a>(page: &'a str, phrases: &[&str]) -> Option<&'a str> {
-    page.split(['\n', '.', '!', '?'])
-        .map(str::trim)
-        .find(|s| holds(s, phrases))
+    sentences(page).find(|s| holds(s, phrases))
 }
 
 fn holds(page: &str, phrases: &[&str]) -> bool {
@@ -403,6 +442,30 @@ fn holds(page: &str, phrases: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_expired_or_was_filled_closes_only_a_job() {
+        for page in [
+            "Sorry, this job has expired.",
+            "This position has been filled. Thank you",
+            "The requisition has expired",
+            "Applications for this vacancy are over: it has been filled",
+        ] {
+            assert!(says_closed(page), "{page}");
+            assert!(closed_sentence(page).is_some(), "{page}");
+        }
+        for page in [
+            "Your code has expired. Request a new one",
+            "Your session has expired",
+            "The role is open until the position has been filled.",
+            "We stop reading applications once the job has been filled",
+            "Your code has expired. See the job below",
+            "The form has been filled",
+        ] {
+            assert!(!says_closed(page), "{page}");
+            assert_eq!(closed_sentence(page), None, "{page}");
+        }
+    }
 
     #[test]
     fn a_page_only_signs_in_when_nothing_on_it_applies() {

@@ -195,6 +195,14 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
     summarise(db)
 }
 
+/// Whether a job's line is a sentence of the posting's and nothing else: how the reading of one
+/// kept why it was closed. What a session said is its own words, whatever they quote.
+fn one_quotation(line: &str) -> bool {
+    line.strip_prefix('“')
+        .and_then(|rest| rest.strip_suffix('”'))
+        .is_some_and(|said| !said.contains(['“', '”']))
+}
+
 /// Version 3 knows that a posting may give no way to apply, which version 2 called closed. A job
 /// stopped so after a session was at its pages, where no page, not the posting and not its line
 /// say it is closed, is one of those. A row that cannot be read is left as it is.
@@ -213,10 +221,11 @@ fn no_way_after_all(db: &Connection) -> rusqlite::Result<()> {
         let Ok(record) = record(db, id, &job.company) else {
             continue;
         };
-        // A quote in the line is the posting's own sentence, as the reading gave it.
-        let said = job.why.starts_with('“')
-            || guard::says_closed(&job.why)
-            || guard::says_closed(&description(db, id)?)
+        let Ok(posting) = description(db, id) else {
+            continue;
+        };
+        let said = one_quotation(&job.why)
+            || guard::says_closed(&posting)
             || record
                 .pages
                 .iter()
@@ -590,10 +599,15 @@ pub(crate) fn summarise(db: &Connection) -> rusqlite::Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for id in ids {
-        if let Some(mut job) = job(db, id)? {
-            job.sum = record(db, id, &job.company)?.sum();
-            write(db, &job)?;
-        }
+        // A row that cannot be read keeps the summary it had: one is no reason to lose the rest.
+        let Ok(Some(mut job)) = job(db, id) else {
+            continue;
+        };
+        let Ok(record) = record(db, id, &job.company) else {
+            continue;
+        };
+        job.sum = record.sum();
+        write(db, &job)?;
     }
     db.execute("DELETE FROM touched", [])?;
     Ok(())
@@ -759,6 +773,8 @@ pub(crate) struct Record {
     pub click_attempt: u32,
     /// How many pages were written down before that click.
     before_click: usize,
+    /// How many there were when the user asked for a second application.
+    before_again: usize,
     /// The last page that got an answer.
     answered_page: Option<u32>,
     /// This attempt has given an answer.
@@ -785,7 +801,15 @@ pub(crate) struct Record {
 impl Record {
     /// The pages before the last click and those since.
     pub fn at_the_click(&self) -> (Pages<'_>, Pages<'_>) {
-        self.pages.split_at(self.before_click.min(self.pages.len()))
+        let (earlier, since) = self.pages.split_at(self.before_click.min(self.pages.len()));
+        (&earlier[self.compared_from().min(earlier.len())..], since)
+    }
+
+    /// The first page a sentence after the last click is compared with. A second application's
+    /// confirmation may be word for word the first one's, so once it is clicked what was seen
+    /// before the user asked for it does not count. Without a click everything does.
+    fn compared_from(&self) -> usize {
+        if self.clicked { self.before_again } else { 0 }
     }
 
     /// The sentences that say the application went through and were not there before, as
@@ -808,7 +832,7 @@ impl Record {
         } else {
             &after[after.len().saturating_sub(1)..]
         };
-        let earlier: Vec<String> = self.pages[..before]
+        let earlier: Vec<String> = self.pages[self.compared_from().min(before)..before]
             .iter()
             .map(|(_, p)| squash(&p.text))
             .collect();
@@ -944,8 +968,8 @@ impl Record {
                 kind: ApplyDoingKind::Words,
                 ..
             }
-            | Event::Message { .. }
-            | Event::Again => {}
+            | Event::Message { .. } => {}
+            Event::Again => self.before_again = self.pages.len(),
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());
@@ -1208,11 +1232,14 @@ mod tests {
         let no_way = [
             closed_in_version_2(&db, claimed, &[hiring], "We are hiring")?,
             closed_in_version_2(&db, "", &[hiring, "Another site"], "")?,
+            // The agent's own words, also when they sound like a page's or quote a button.
+            closed_in_version_2(&db, "The job is no longer available", &[hiring], "")?,
+            closed_in_version_2(&db, "“Apply” leads to another site", &[hiring], "")?,
+            closed_in_version_2(&db, "“Apply” leads to “Jobs”", &[hiring], "")?,
         ];
         let left = [
             closed_in_version_2(&db, claimed, &["This position is closed", hiring], "")?,
             closed_in_version_2(&db, claimed, &[hiring], "Applications are closed.")?,
-            closed_in_version_2(&db, "The job is no longer available", &[hiring], "")?,
             // Quoted by the reading of the posting.
             closed_in_version_2(&db, "“We stopped hiring”", &[hiring], "")?,
             // No session was at it: the reading said it.
@@ -1233,6 +1260,46 @@ mod tests {
         assert_eq!(job(&db, no_way[0])?.map(|j| j.why), Some(claimed.into()));
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         assert_eq!(version, 3);
+        Ok(())
+    }
+
+    /// One row that cannot be read must not have the whole file taken for damaged: what was sent
+    /// is in it.
+    #[test]
+    fn a_row_that_cannot_be_read_does_not_fail_an_upgrade() -> Result<(), Box<dyn std::error::Error>>
+    {
+        for version in [1, 2] {
+            let dir = tempfile::tempdir()?;
+            let (db, _) = open(dir.path()).map_err(|e| e.to_string())?;
+            let hiring = "Actively hiring";
+            let no_posting = closed_in_version_2(&db, "", &[hiring], "")?;
+            db.execute(
+                "UPDATE job SET description = X'C328' WHERE id = ?1",
+                [no_posting],
+            )?;
+            let no_event = closed_in_version_2(&db, "", &[hiring], "")?;
+            db.execute(
+                "INSERT INTO event (job, at, data) VALUES (?1, 5, 'not a record')",
+                [no_event],
+            )?;
+            let sound = closed_in_version_2(&db, "", &[hiring], "")?;
+            db.pragma_update(None, "user_version", version)?;
+            drop(db);
+
+            let (db, damaged) = open(dir.path()).map_err(|e| e.to_string())?;
+            assert!(!damaged, "{version}");
+            assert_eq!(aside(dir.path()), 0);
+            let stops: Vec<_> = all_jobs(&db)?.iter().map(|j| (j.id, j.stop)).collect();
+            assert_eq!(
+                stops,
+                [
+                    (no_posting, Some(ApplyStop::Closed)),
+                    (no_event, Some(ApplyStop::Closed)),
+                    (sound, Some(ApplyStop::NoWay)),
+                ],
+                "{version}"
+            );
+        }
         Ok(())
     }
 
