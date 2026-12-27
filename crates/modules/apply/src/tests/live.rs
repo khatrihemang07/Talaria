@@ -211,6 +211,48 @@ fn live_counts_pages_within_the_attempt() {
 }
 
 #[test]
+fn whatever_the_list_shows_starts_the_wait_again() {
+    let world = World::ready();
+    let door = Door::default();
+    let held = door.clone();
+    world.attempt(move |_, desk, halt| {
+        let form = page(desk, "The form");
+        desk.answer(form, vec![name()]).unwrap();
+        held.wait(halt);
+        desk.step("The page was slow", false);
+        held.wait(halt);
+        assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+        held.wait(halt);
+        desk.unmade().unwrap();
+        held.wait(halt);
+        assert_eq!(desk.click(form, "Submit", true).unwrap(), Gate::Go);
+        page(desk, "Email is required. Please correct it");
+        held.wait(halt);
+        assert_eq!(desk.not_sent("Email is required").unwrap(), Gate::Go);
+        held.wait(halt);
+        fill(desk, vec![name()]);
+    });
+    world.add("globex", "one");
+    world.run();
+    let seconds = || live(&world)["busy"]["seconds"].as_u64().unwrap();
+    door.arrived();
+    for shown in [
+        "a step",
+        "a last click",
+        "one not made",
+        "a click",
+        "not sent",
+    ] {
+        std::thread::sleep(Duration::from_millis(1100));
+        door.open();
+        door.arrived();
+        // The fourth round's click is followed by a page, written down and not listed.
+        assert_eq!(seconds(), 0, "{shown}: {}", live(&world)["doing"]);
+    }
+    door.open();
+}
+
+#[test]
 fn reading_the_posting_is_said_while_it_lasts() {
     let world = World::ready();
     let door = Door::default();
