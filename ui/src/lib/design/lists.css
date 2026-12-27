@@ -321,16 +321,18 @@ body:not(.is-phone) .compactrow .tile {
   display: block;
   height: 100%;
 }
+/* Two columns while each holds its words and figure, else one: the least width grows with them. */
 .legend {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9.4em, calc(50% - 6px))), 1fr));
   gap: 4px 12px;
+  font-size: max(12px, calc(13px * var(--ts)));
 }
 .legend div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  font-size: max(12px, calc(13px * var(--ts)));
+  column-gap: 6px;
   color: var(--text2);
   white-space: nowrap;
 }

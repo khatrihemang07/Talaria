@@ -93,3 +93,28 @@ describe('Choose modules on Home', () => {
     expect(settings().queryByRole('switch')).toBeNull();
   });
 });
+
+describe('a settings row', () => {
+  it('keeps the room for Saved before its control, so controls end in one line', async () => {
+    const app = await renderApp();
+    await open(app);
+    await page(app, 'Appearance');
+    const control = settings().getByRole('switch', { name: 'Show figures panel' });
+    const row = control.closest('.set')!;
+    expect(row.lastElementChild).toBe(control);
+    expect(control.previousElementSibling?.classList.contains('saved')).toBe(true);
+    await app.user.click(control);
+    await waitFor(() => expect(row.querySelector('.saved')!.textContent).toBe('Saved'));
+  });
+});
+
+describe("a module's prerequisites", () => {
+  it('are said only when it has some', async () => {
+    const app = await renderApp({ needsAi: true });
+    await open(app);
+    await page(app, 'Transactions');
+    expect(dialog('Settings').textContent).not.toMatch(/prerequisites|Needs/i);
+    await page(app, 'Mail Off');
+    expect(settings().getByText('Needs an AI connection. Missing.')).toBeTruthy();
+  });
+});

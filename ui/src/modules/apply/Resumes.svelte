@@ -80,7 +80,8 @@
 </script>
 
 <div class="group" data-set={SETTING.applyResumes} bind:this={root}>
-  <h3>Resumes</h3>
+  <!-- The subpage's header already shows the title. -->
+  <h3 class="sr">Resumes</h3>
   <p class="sub">The one that best matches a job is sent; the usual one when none stands out.</p>
   {#each resumes as r (r.id)}
     {#if editing?.id === r.id}

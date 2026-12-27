@@ -66,7 +66,8 @@
 
 <div class="profile" data-set={SETTING.applyProfile} bind:this={root}>
   <div>
-    <h3>Profile</h3>
+    <!-- The subpage's header already shows the title. -->
+    <h3 class="sr">Profile</h3>
     <p class="sub">What forms are answered from. Each fact is kept once.</p>
   </div>
 

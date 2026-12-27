@@ -92,7 +92,7 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 | Switch | 44 by 28, `role="switch"`. |
 | Chip | 40px; pressed has a 2px accent ring and a tick. |
 | Field | 40px, `--ctl` border; invalid turns danger and takes focus, with the reason beside it. |
-| Figures panel | Edit reorders (buttons or drag) and hides; the panel collapses to a header button. |
+| Figures panel | Edit reorders (buttons or drag) and hides; the panel collapses to a header button. A legend has two columns while both fit, else one; figures wrap, never cut. |
 | Toast | One at a time, 4s, 8s with Undo; waits while hovered, focused or held. Swipe or drag it sideways or down to dismiss; Mac and iPad also have a close button. |
 | Scrollbar | 6px, shows only while scrolling. |
 
@@ -157,11 +157,13 @@ Five pages, then one for each module, marked "Off" while it is off. Each setting
 | AI | Found tools, connections, AI for each module, a Usage row |
 | Devices | The Mac, whether it is ready and what it lacks, paired devices, Add a device, Browser access |
 | Data | Data folder, Remove data for each module |
-| *Modules* | The module's switch, what it needs, "Set up AI" when that is what it waits for, then its settings |
+| *Modules* | The module's switch, what it needs if it needs anything, "Set up AI" when that is what it waits for, then its settings |
+
+In a row with its control beside it, "Saved" appears to the left of the control, so every control ends at the same edge; a tall row says it at its top right. Four choices that do not fit in one row, as Text size at Extra large on a narrow phone, go two by two.
 
 With no engine there are only General, Appearance and Devices. "Choose modules" on Home opens the first module's page, or the list on a phone.
 
-A long page leads to subpages by summary rows: name, one line on what is inside, chevron, one button. What needs attention there (a conflict, a gap, signed out) is said in that line, so no subpage hides it. A subpage has its name in the header with a back arrow, and the list keeps its page current. Back goes from subpage to page to list, focus returning to the row that was left; on the Mac, Escape still closes Settings. Search opens the subpage that holds what was searched for.
+A long page leads to subpages by summary rows: name, one line on what is inside, chevron, one button. What needs attention there (a conflict, a gap, signed out) is said in that line, so no subpage hides it. A subpage has its name in the header with a back arrow, not said again on the page itself (the heading stays for screen readers), and the list keeps its page current. Back goes from subpage to page to list, focus returning to the row that was left; on the Mac, Escape still closes Settings. Search opens the subpage that holds what was searched for.
 
 These pages and subpages replace the settings pages of `talaria.html`.
 

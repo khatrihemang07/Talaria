@@ -42,6 +42,20 @@ describe('the text size', () => {
     expect(size()).toBe('extra_large');
   });
 
+  it('steps through the four in order by arrow keys, however they are laid out', async () => {
+    const { user } = await renderApp({}, 390);
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    await user.click(within(dialog('Settings')).getByRole('button', { name: 'Appearance' }));
+    const choice = within(dialog('Settings')).getByRole('radiogroup', { name: 'Text size' });
+    expect(choice.classList.contains('pairs')).toBe(true);
+    within(choice).getByRole('radio', { name: 'Standard' }).focus();
+    for (const next of ['Large', 'Extra large', 'Small']) {
+      await user.keyboard('{ArrowRight}');
+      expect(document.activeElement).toBe(within(choice).getByRole('radio', { name: next }));
+    }
+  });
+
   it.each([undefined, 'enormous'])('reads %s as standard', async (textSize) => {
     const { user } = await renderApp({
       settings: { textSize: textSize as CoreSettings['textSize'] },

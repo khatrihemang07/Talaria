@@ -88,7 +88,7 @@
 
 {#if sub === 'google'}
   <div class="group google" data-set={SETTING.google} bind:this={panel}>
-    <h3>Google account</h3>
+    <h3 class="sr">Google account</h3>
     {#if !box}
       <p class="sub" role="status">{app.offline ? 'Shown when your Mac answers.' : 'Reading'}</p>
     {:else if kind === 'disconnected' || kind === 'signed_out'}

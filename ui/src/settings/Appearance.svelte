@@ -36,7 +36,7 @@
   </Row>
   <Row name={SETTING.textSize} help="On this device, on top of the system’s text size" column>
     {#snippet control()}
-      <Segmented label="Text size" options={SIZES} value={app.textSize} onchange={(v) => set(SETTING.textSize, { textSize: v as TextSize })} />
+      <Segmented label="Text size" extra="pairs" options={SIZES} value={app.textSize} onchange={(v) => set(SETTING.textSize, { textSize: v as TextSize })} />
     {/snippet}
   </Row>
   <Row name={SETTING.light} help="The view across the top of each screen" column>

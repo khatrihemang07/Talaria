@@ -170,6 +170,16 @@ describe('a subpage', () => {
 });
 
 describe('search', () => {
+  // The browser would send the same Enter on to the Back button the focus has just moved to.
+  it('keeps the Enter that opens a subpage to itself', async () => {
+    const app = await open('Appearance');
+    await app.user.type(settings().getByRole('searchbox'), 'sign-ins');
+    expect(await fireEvent.keyDown(settings().getByRole('searchbox'), { key: 'Enter' })).toBe(
+      false,
+    );
+    await waitFor(() => expect(title()).toBe('Sign-ins'));
+  });
+
   it.each([
     ['limits', /^Limits.*Auto Apply/, 'Limits'],
     ['google', /^Google account.*Mail/, 'Google account'],
@@ -187,6 +197,26 @@ describe('search', () => {
       expect(dialog('Settings').querySelector('.spane')!.contains(document.activeElement)).toBe(
         true,
       ),
+    );
+  });
+});
+
+describe("a subpage's title", () => {
+  it.each([
+    ['Auto Apply', 'Profile', 'What forms are answered from.'],
+    ['Auto Apply', 'Limits', 'A posting outside these stops'],
+    ['Auto Apply', 'Resumes', 'The one that best matches a job is sent'],
+    ['Auto Apply', 'Sign-ins', 'Accounts on job sites.'],
+    ['AI', 'Usage', 'No AI requests this month.'],
+    ['Mail', 'Google account', 'sam@example.com'],
+  ])('is not shown a second time on %s, %s', async (page, name, line) => {
+    const app = await open(page);
+    await app.user.click(await settings().findByRole('button', { name: new RegExp(`^${name}, `) }));
+    const under = settings().getByRole('heading', { level: 3, name });
+    // Still a heading for a screen reader, but not words on the screen.
+    expect(under.classList.contains('sr')).toBe(true);
+    await waitFor(() =>
+      expect(dialog('Settings').querySelector('.sbody')!.textContent).toContain(line),
     );
   });
 });

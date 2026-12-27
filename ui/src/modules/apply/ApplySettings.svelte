@@ -75,7 +75,7 @@
   <Resumes resumes={profile.resumes} change={resuming} />
 {:else if sub === 'logins'}
   <div class="group" data-set={SETTING.applyLogins}>
-    <h3>Sign-ins</h3>
+    <h3 class="sr">Sign-ins</h3>
     <p class="sub">
       Accounts on job sites. Passwords are never shown.
       {profile.signUp ? 'New accounts are made when a site asks.' : 'No new accounts are made: there is no default address and password yet.'}

@@ -758,7 +758,8 @@ body.is-phone .sbody .group > h3 {
 body.is-phone .sbody .group > p:last-child {
   padding-bottom: 12px;
 }
-body.is-phone .sbody .group > h4 {
+body.is-phone .sbody .group > h4,
+body.is-phone .sbody .group > h3.sr + * {
   padding-top: 12px;
 }
 body.is-phone .sbody .group > .actions.spaced {
@@ -792,6 +793,19 @@ body.is-phone .settings .seg button {
   max-width: 100%;
   white-space: normal;
   text-align: center;
+}
+/*
+ * Four choices that one row cannot hold go two by two, never three and one. The width is measured
+ * in em, so it counts for more as the words grow.
+ */
+body.is-phone .set.col:has(> .seg.pairs) {
+  container-type: inline-size;
+}
+@container (max-width: 20em) {
+  body.is-phone .settings .seg.pairs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 body.is-phone .set {
   position: relative;

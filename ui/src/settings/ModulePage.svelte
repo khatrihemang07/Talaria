@@ -159,7 +159,7 @@
           <Switch label="{info.name} module" checked={on} disabled={blocked(info) || app.offline} onchange={(v) => app.setEnabled(id, v)} />
         {/snippet}
       </Row>
-      <p class="sub">{prerequisiteLine(info)}</p>
+      {#if info.prerequisites.length}<p class="sub">{prerequisiteLine(info)}</p>{/if}
       {#if needsAi(info)}<div class="need"><button type="button" class="btn" onclick={() => app.openSettings('ai', SETTING.addConnection)}>Set up AI</button></div>{/if}
       {#if info.status.state === 'failed'}<p class="err" role="alert">{info.status.reason}</p>{/if}
     </div>

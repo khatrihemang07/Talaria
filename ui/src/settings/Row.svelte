@@ -43,6 +43,10 @@
   });
 </script>
 
+{#snippet said()}
+  {#if !quiet}<span class="saved" aria-live="polite">{saved.name === name ? 'Saved' : ''}</span>{/if}
+{/snippet}
+
 <!-- Pressing the row presses its switch, which stays the one control for keyboards and readers. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="set" class:col={column} class:marked data-set={name} bind:this={row} onclick={pressSwitch}>
@@ -50,6 +54,8 @@
     <b>{name}</b>
     {#if help}<small>{help}</small>{/if}
   </div>
+  <!-- Beside a control its room comes first, so controls end in one line; under a tall row, last. -->
+  {#if !column}{@render said()}{/if}
   {@render control?.()}
-  {#if !quiet}<span class="saved" aria-live="polite">{saved.name === name ? 'Saved' : ''}</span>{/if}
+  {#if column}{@render said()}{/if}
 </div>

@@ -56,4 +56,18 @@ describe('the style sheets', () => {
       expect(tokens).toMatch(new RegExp(`${selector} \\{[^}]*--ts: ${scale};`));
     }
   });
+
+  // Measured in em, so the columns give way as the words grow.
+  it("lay a figure's legend in one column when two no longer fit", () => {
+    expect(sheet('lists')).toMatch(
+      /\n\.legend \{[^}]*grid-template-columns: repeat\(auto-fill, minmax\([^;]*[\d.]+em[^}]*font-size:/,
+    );
+    expect(sheet('lists')).toMatch(/\n\.legend div \{[^}]*flex-wrap: wrap/);
+  });
+
+  it('lay four choices out two by two where one row cannot hold them', () => {
+    expect(responsive).toMatch(
+      /@container \(max-width: \d+em\) \{[^@]*\.seg\.pairs \{[^}]*grid-template-columns: repeat\(2,/,
+    );
+  });
 });

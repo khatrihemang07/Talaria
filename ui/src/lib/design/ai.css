@@ -114,7 +114,6 @@ div.need {
 /*
  * A choice goes under its module's name, all of it, when large text leaves no room beside it.
  * The name takes the spare width while they share a line, so the choice only grows once alone.
- * "Saved" comes before the choice, which keeps the right edge.
  */
 .pm .set {
   flex-wrap: wrap;
@@ -123,11 +122,7 @@ div.need {
 .pm .set .l {
   flex: 999 1 8em;
 }
-.pm .set .saved {
-  order: 1;
-}
 .pm select.field {
-  order: 2;
   flex: 1 1 13em;
   min-width: 0;
   max-width: 100%;

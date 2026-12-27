@@ -102,7 +102,10 @@
     bind:value={query}
     onkeydown={(e) => {
       const first = hits[0];
-      if (e.key === 'Enter' && first) jump(first.pane, first.name);
+      if (e.key !== 'Enter' || !first) return;
+      // The focus moves at once, and this Enter would go on to press what it lands on.
+      e.preventDefault();
+      jump(first.pane, first.name);
     }}
   />
   {#if query.trim()}
