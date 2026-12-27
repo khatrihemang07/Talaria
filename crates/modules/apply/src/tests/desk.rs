@@ -534,10 +534,7 @@ fn what_the_user_tells_a_job_is_among_its_messages() {
     world.run();
     until(|| there.load(Ordering::SeqCst).then_some(()));
     world.act("stop", json!({"id": id}));
-    world.act(
-        "tell",
-        json!({"id": id, "text": "The apply button is at the bottom."}),
-    );
+    world.say(&id, "The apply button is at the bottom.");
     assert_eq!(world.stop_of(&id), "applied");
     let messages = world.job(&id)["messages"].clone();
     assert_eq!(messages[0]["you"], true);

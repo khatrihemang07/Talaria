@@ -6,6 +6,7 @@ use std::time::Instant;
 use rusqlite::Connection;
 
 use crate::line;
+use crate::messages;
 use crate::run::Memory;
 use crate::store::{self, Ended, Event, Job};
 use crate::types::{ApplyBusyWith, ApplyState};
@@ -175,6 +176,8 @@ pub(crate) fn settle(db: &Connection, memory: &mut Memory, now: i64) -> rusqlite
     if let Some(job) = job {
         let hold = memory.hold.as_ref().map(|h| h.reason.as_str());
         end(db, &job, hold, now, memory.live.by_user)?;
+        // What the session was never given is said to the job as it stands now.
+        messages::undelivered(db, memory, id, now)?;
         store::summarise(db)?;
     }
     Ok(())

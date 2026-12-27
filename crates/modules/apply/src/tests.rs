@@ -14,6 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::{AppError, Caller, Device, Engine, ErrorCode, Now, Platform, api};
 
+use crate::messages::{Heard, Intent, Meant};
 use crate::reach::{Brief, Claim, Desk, Gate, Halt, Posting, Proposed, Reach, Ruling, Seen};
 use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
@@ -23,6 +24,7 @@ mod desk;
 mod fixes;
 mod listing;
 mod live;
+mod messages;
 mod resumes;
 
 /// Saturday 26 December 2026, 10:20, on a clock without a time zone.
@@ -57,7 +59,10 @@ fn local(seconds: i64) -> String {
 type Attempt = dyn Fn(&Brief, &dyn Desk, &Halt) + Send + Sync;
 type Read = dyn Fn(&Brief) -> Posting + Send + Sync;
 
-type Meanwhile = (std::thread::ThreadId, Box<dyn FnOnce() + Send>);
+type Means = dyn Fn(&Heard) -> Result<Meant, AppError> + Send + Sync;
+type Explains = dyn Fn(&Heard) -> Result<String, AppError> + Send + Sync;
+
+type Meanwhile =(std::thread::ThreadId, Box<dyn FnOnce() + Send>);
 
 struct Fake {
     read: Mutex<Arc<Read>>,
@@ -81,6 +86,11 @@ struct Fake {
     cleaned: Mutex<Vec<String>>,
     /// How long Resume is waited for.
     patience: Mutex<Duration>,
+    /// What AI says a message means, whatever it says, and what it answers about a job.
+    means: Mutex<Arc<Means>>,
+    explains: Mutex<Arc<Explains>>,
+    /// Every request made about a message.
+    heard: Mutex<Vec<Heard>>,
 }
 
 impl Fake {
@@ -177,6 +187,18 @@ impl Reach for Fake {
         self.desks.lock().unwrap().push(desk.clone());
         attempt(brief, desk.as_ref(), halt);
         self.fault()
+    }
+
+    fn understand(&self, heard: &Heard, _: &Halt) -> Result<Meant, AppError> {
+        self.heard.lock().unwrap().push(heard.clone());
+        let means = self.means.lock().unwrap().clone();
+        means(heard)
+    }
+
+    fn explain(&self, heard: &Heard, _: &Halt) -> Result<String, AppError> {
+        self.heard.lock().unwrap().push(heard.clone());
+        let explains = self.explains.lock().unwrap().clone();
+        explains(heard)
     }
 
     fn show(&self, _space: &str) -> Result<(), AppError> {
@@ -325,6 +347,15 @@ impl World {
             cleans: Mutex::default(),
             cleaned: Mutex::default(),
             patience: Mutex::new(Duration::from_mins(10)),
+            means: Mutex::new(Arc::new(|heard: &Heard| {
+                Ok(Meant {
+                    intent: Intent::GoOn,
+                    quote: heard.message.clone(),
+                    reply: String::new(),
+                })
+            })),
+            explains: Mutex::new(Arc::new(|_: &Heard| Ok("It is so.".into()))),
+            heard: Mutex::default(),
         });
         let dir = tempfile::tempdir().unwrap();
         let engine = open(dir.path(), &fake);
@@ -1601,10 +1632,7 @@ fn what_is_told_queues_the_job_again_and_rivals_leave_out_the_job_itself() {
         .map(|r| r["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(rivals, ids[1..]);
-    world.act(
-        "tell",
-        json!({"id": ids[0], "text": "Use the backend resume."}),
-    );
+    world.say(&ids[0], "Use the backend resume.");
     assert_eq!(world.job(&ids[0])["row"]["state"], "queued");
     let links = "https://jobs.umbra.example/roles/a https://jobs.globex.example/roles/b \
                  https://jobs.globex.example/roles/c";

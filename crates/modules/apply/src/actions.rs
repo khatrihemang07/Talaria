@@ -15,6 +15,7 @@ use talaria_core::{AppError, Change, ItemRef};
 
 use crate::list;
 use crate::logins::{Saved, Signup, Vault, write_private};
+use crate::messages;
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
 use crate::run::{self, Memory, Run};
@@ -23,7 +24,7 @@ use crate::store::{self, Answer, Event, Job};
 use crate::types::{
     ApplyAddInput, ApplyAnswerInput, ApplyBasis, ApplyConflict, ApplyFactInput, ApplyIdInput,
     ApplyImportInput, ApplyLimits, ApplyPickInput, ApplyResumeAddInput, ApplyResumeInput,
-    ApplyScope, ApplyState, ApplyStop, ApplyTellInput,
+    ApplyScope, ApplyState, ApplyStop,
 };
 use crate::views::{self, IMPORT};
 
@@ -98,7 +99,7 @@ pub(crate) fn act(run: &Arc<Run>, name: &str, value: Value) -> Result<Change, Ap
         "stop" => steer::stop(run, &read::<ApplyIdInput>(value)?.id),
         "company_save" => steer::company_save(run, &read(value)?),
         "answer" => answer(run, read(value)?),
-        "tell" => tell(run, read(value)?),
+        "tell" => messages::tell(run, read(value)?),
         "try_again" => try_again(run, &read::<ApplyIdInput>(value)?.id),
         "apply_anyway" => apply_anyway(run, &read::<ApplyIdInput>(value)?.id),
         "send" => send(run, &read::<ApplyIdInput>(value)?.id),
@@ -432,7 +433,7 @@ fn queue_again(
 }
 
 /// The user starts it over: nothing is open, and no earlier click counts.
-fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> {
+pub(crate) fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> {
     job.picked |= job.stop == Some(ApplyStop::Pick);
     // A posting that was ruled out or closed is read again.
     if matches!(
@@ -452,49 +453,6 @@ fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::Result<()> 
 fn clicked(run: &Run, id: &str) -> Result<bool, AppError> {
     let job = views::one(run, id)?;
     run.db(|db| Ok(store::record(db, job.id, &job.company)?.clicked))
-}
-
-/// Keeps what the user told a job among its messages.
-fn said_to(db: &Connection, job: &Job, text: String, now: i64) -> rusqlite::Result<()> {
-    store::add(db, job.id, now, &Event::Message { you: true, text }).map(drop)
-}
-
-fn tell(run: &Run, input: ApplyTellInput) -> Result<Change, AppError> {
-    let text = said(&input.text, "Say what should be done differently.")?;
-    let now = run.now();
-    // What may have been sent is never tried again by being told something.
-    if clicked(run, &input.id)? {
-        let mut job = views::one(run, &input.id)?;
-        if !stopped(&job) {
-            return Err(AppError::validation("That job is not stopped."));
-        }
-        job.told.push(text.clone());
-        run.with(|db, memory| {
-            said_to(db, &job, text, now)?;
-            run::stop(db, memory, &mut job, ApplyStop::Unclear, now)
-        })?;
-        return Ok(about(
-            "Noted. It may have gone through already, so it is not tried again by itself: say it \
-             went through, or choose Try again.",
-            "Told what to change",
-            &job,
-        ));
-    }
-    let job = queue_again(
-        run,
-        &input.id,
-        |_| None,
-        |db, job| {
-            said_to(db, job, text.clone(), now)?;
-            job.told.push(text);
-            start_over(db, job, now)
-        },
-    )?;
-    Ok(about(
-        "It tries again with that.",
-        "Told what to change",
-        &job,
-    ))
 }
 
 fn try_again(run: &Run, id: &str) -> Result<Change, AppError> {
@@ -552,7 +510,7 @@ fn send(run: &Run, id: &str) -> Result<Change, AppError> {
 }
 
 #[derive(Clone, Copy)]
-enum Ending {
+pub(crate) enum Ending {
     Applied,
     NotApplying,
     Removed,
@@ -574,39 +532,7 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
         _ => {}
     }
     let now = run.now();
-    let token = run.with(|db, memory| {
-        let mut job = before.clone();
-        match ending {
-            Ending::Applied => {
-                job.state = ApplyState::Applied;
-                job.stop = None;
-                job.again = false;
-                job.applied = Some(now);
-                job.why = String::new();
-                job.at = now;
-            }
-            Ending::NotApplying => {
-                job.state = ApplyState::Stopped;
-                job.stop = Some(ApplyStop::NotApplying);
-                job.again = false;
-                job.why = String::new();
-                job.at = now;
-            }
-            Ending::Removed => job.removed = true,
-        }
-        job.page_open = false;
-        halt(memory, job.id);
-        memory.closing.push(job.space());
-        store::save(db, &job)?;
-        store::keep_undo(
-            db,
-            &Undo::Job {
-                id: job.id,
-                before: Box::new(before.clone()),
-                after: (job.state, job.stop, job.removed),
-            },
-        )
-    })?;
+    let token = run.with(|db, memory| end_job(db, memory, &before, ending, now))?;
     let (message, title) = match ending {
         Ending::Applied => ("Marked as applied.", "Marked applied"),
         Ending::NotApplying => ("You are not applying to this job.", "Not applying"),
@@ -616,6 +542,47 @@ fn take_back(run: &Run, id: &str, ending: Ending) -> Result<Change, AppError> {
         undo: Some(format!("u{token}")),
         ..about(message, title, &before)
     })
+}
+
+/// Ends a job as `ending` says, and keeps the way back. Gives the number of its undo.
+pub(crate) fn end_job(
+    db: &Connection,
+    memory: &mut Memory,
+    before: &Job,
+    ending: Ending,
+    now: i64,
+) -> rusqlite::Result<i64> {
+    let mut job = before.clone();
+    match ending {
+        Ending::Applied => {
+            job.state = ApplyState::Applied;
+            job.stop = None;
+            job.again = false;
+            job.applied = Some(now);
+            job.why = String::new();
+            job.at = now;
+        }
+        Ending::NotApplying => {
+            job.state = ApplyState::Stopped;
+            job.stop = Some(ApplyStop::NotApplying);
+            job.again = false;
+            job.why = String::new();
+            job.at = now;
+        }
+        Ending::Removed => job.removed = true,
+    }
+    job.page_open = false;
+    halt(memory, job.id);
+    memory.closing.push(job.space());
+    store::save(db, &job)?;
+    store::keep_undo(
+        db,
+        &Undo::Job {
+            id: job.id,
+            before: Box::new(before.clone()),
+            after: (job.state, job.stop, job.removed),
+        },
+    )
 }
 
 /// Halts the session of a job the user ends.

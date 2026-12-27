@@ -1,0 +1,227 @@
+//! A second application cannot be taken back. Whether a message asks for one is decided here, by
+//! the message's own words and what stands before it, never by AI's say alone. Where the words
+//! leave room for doubt the answer is no, and the user is asked.
+
+use crate::store::Event;
+use crate::types::ApplyAsks;
+
+/// Words that turn a sentence round, or make it hang on something.
+const NEGATIONS: [&str; 22] = [
+    "not", "no", "never", "nothing", "nor", "neither", "without", "dont", "cant", "wont", "doesnt",
+    "didnt", "isnt", "wasnt", "arent", "shouldnt", "couldnt", "wouldnt", "havent", "hasnt", "if",
+    "unless",
+];
+/// First words of a question that was written without its mark.
+const ASKING: [&str; 12] = [
+    "did", "have", "has", "was", "were", "is", "are", "why", "what", "when", "how", "should",
+];
+/// Words one of which a quote must hold to mean a second time.
+const AGAIN: [&[&str]; 10] = [
+    &["again"],
+    &["reapply"],
+    &["re", "apply"],
+    &["resubmit"],
+    &["resend"],
+    &["redo"],
+    &["twice"],
+    &["second", "time"],
+    &["second", "application"],
+    &["once", "more"],
+];
+/// Plainly yes, to the question just asked.
+const YES: [&str; 7] = [
+    "yes",
+    "yes please",
+    "yes apply again",
+    "do it",
+    "go ahead",
+    "ok",
+    "sure",
+];
+const NO: [&str; 6] = ["no", "no thanks", "no thank you", "dont", "do not", "no dont"];
+/// To apply although a limit rules it out.
+const ANYWAY: [&[&str]; 4] = [
+    &["anyway"],
+    &["all", "the", "same"],
+    &["even", "so"],
+    &["regardless"],
+];
+
+/// The words of a text, lower case, an apostrophe taken out of its word.
+fn words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .replace(['\'', '’'], "")
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn holds<S: AsRef<str>>(text: &[String], run: &[S]) -> bool {
+    !run.is_empty()
+        && text
+            .windows(run.len())
+            .any(|part| part.iter().zip(run).all(|(a, b)| a == b.as_ref()))
+}
+
+/// Whether a message asks, or says no, or hangs on something: then nothing that cannot be taken
+/// back is done on it.
+pub(crate) fn doubtful(message: &str) -> bool {
+    let said = words(message);
+    message.contains(['?', '？'])
+        || said
+            .first()
+            .is_some_and(|first| ASKING.contains(&first.as_str()))
+        || said.iter().any(|word| NEGATIONS.contains(&word.as_str()))
+}
+
+/// Whether these words of the message plainly ask for a second application: they stand in it word
+/// for word, are two words at least, say "again" in some way, and nothing casts doubt.
+pub(crate) fn asked_again(message: &str, quote: &str) -> bool {
+    let said = words(message);
+    let quote = words(quote);
+    !doubtful(message)
+        && quote.len() >= 2
+        && holds(&said, &quote)
+        && AGAIN.iter().any(|again| holds(&quote, again))
+}
+
+pub(crate) fn plain_yes(message: &str) -> bool {
+    !message.contains(['?', '？']) && YES.contains(&words(message).join(" ").as_str())
+}
+
+pub(crate) fn plain_no(message: &str) -> bool {
+    !message.contains(['?', '？']) && NO.contains(&words(message).join(" ").as_str())
+}
+
+/// Whether the message says to apply although something rules the job out.
+pub(crate) fn anyway(message: &str) -> bool {
+    let said = words(message);
+    !doubtful(message) && ANYWAY.iter().any(|run| holds(&said, run))
+}
+
+/// Whether the agent's question for a second application still stands: it was the last message
+/// before `upto` (before now, without it), and nothing has been tried or sent since.
+pub(crate) fn standing(events: &[(i64, i64, Event)], upto: Option<i64>) -> bool {
+    let mut stands = false;
+    let mut answers = false;
+    for (id, _, event) in events {
+        match event {
+            _ if Some(*id) == upto => answers = stands,
+            Event::Message {
+                you: false,
+                asks: Some(ApplyAsks::ApplyAgain),
+                ..
+            } => stands = true,
+            Event::Message { .. } => stands = false,
+            Event::Attempt | Event::Click(_) | Event::Cleared | Event::Again => {
+                stands = false;
+                answers = false;
+            }
+            _ => {}
+        }
+    }
+    if upto.is_some() { answers } else { stands }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plain_words_ask_for_a_second_application() {
+        for (message, quote) in [
+            ("Please apply again", "apply again"),
+            ("APPLY   to it\nAGAIN.", "apply to it again"),
+            ("Send it a second time, please", "a second time"),
+            ("can you redo this application, once more", "once more"),
+        ] {
+            assert!(asked_again(message, quote), "{message}");
+        }
+        for (message, quote) in [
+            // Not in the message.
+            ("Please look at it", "apply again"),
+            ("Apply againt", "apply again"),
+            // One word.
+            ("Again", "Again"),
+            // Nothing that says a second time.
+            ("My notice period is 15 days", "notice period"),
+            // A question, a negation, a condition.
+            ("Should it apply again?", "apply again"),
+            ("Can you apply again?", "apply again"),
+            ("Did you apply again", "apply again"),
+            ("Do not apply again", "apply again"),
+            ("Don't apply again", "apply again"),
+            ("Don’t apply again", "apply again"),
+            ("Never apply again", "apply again"),
+            ("No, apply again", "apply again"),
+            ("Apply again is not what I want", "Apply again"),
+            ("Apply again if they write", "Apply again"),
+        ] {
+            assert!(!asked_again(message, quote), "{message}");
+        }
+    }
+
+    #[test]
+    fn yes_is_one_of_a_few_words() {
+        for message in [
+            "yes",
+            "Yes.",
+            "Yes, please",
+            "yes, apply again",
+            "Do it!",
+            "go ahead",
+            "OK",
+            "Sure",
+        ] {
+            assert!(plain_yes(message), "{message}");
+        }
+        for message in [
+            "yes?",
+            "yes but wait",
+            "not sure",
+            "Yes and use my other resume",
+            "okay then",
+            "",
+        ] {
+            assert!(!plain_yes(message), "{message}");
+        }
+    }
+
+    fn said(you: bool, asks: bool) -> Event {
+        Event::Message {
+            you,
+            text: String::new(),
+            asks: asks.then_some(ApplyAsks::ApplyAgain),
+        }
+    }
+
+    fn events(list: Vec<Event>) -> Vec<(i64, i64, Event)> {
+        (1..).zip(list).map(|(id, e)| (id, 0, e)).collect()
+    }
+
+    #[test]
+    fn a_question_stands_until_something_is_said_or_tried() {
+        assert!(standing(&events(vec![said(false, true)]), None));
+        let answered = events(vec![said(false, true), said(true, false)]);
+        assert!(standing(&answered, Some(2)));
+        assert!(!standing(&answered, None));
+        // Asked after the yes was written: the user had not seen it.
+        assert!(!standing(
+            &events(vec![said(true, false), said(false, true)]),
+            Some(1)
+        ));
+        for between in [
+            said(true, false),
+            said(false, false),
+            Event::Attempt,
+            Event::Cleared,
+            Event::Click("Submit".into()),
+        ] {
+            let list = events(vec![said(false, true), between, said(true, false)]);
+            assert!(!standing(&list, Some(3)));
+        }
+        let after = events(vec![said(false, true), said(true, false), Event::Attempt]);
+        assert!(!standing(&after, Some(2)));
+    }
+}

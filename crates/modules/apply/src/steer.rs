@@ -1,11 +1,12 @@
 //! Steering the queue: starting, ordering, changing and stopping jobs.
 
+use rusqlite::Connection;
 use talaria_core::{AppError, Change};
 
 use crate::actions::{self, Undo, about, change, counted, halt, try_at_once};
 use crate::line;
 use crate::proof;
-use crate::run::{self, Run};
+use crate::run::{self, Memory, Run};
 use crate::store::{self, Event, Job};
 use crate::types::{
     ApplyChangeInput, ApplyCompanyInput, ApplyReorderInput, ApplyStartInput, ApplyState, ApplyStop,
@@ -212,49 +213,63 @@ pub(crate) fn company_save(run: &Run, input: &ApplyCompanyInput) -> Result<Chang
 pub(crate) fn stop(run: &Run, id: &str) -> Result<Change, AppError> {
     let number = views::number(id)?;
     let now = run.moment(number);
-    let stopped = run.with(|db, memory| {
-        let Some(mut job) = store::job(db, number)?.filter(|j| !j.removed) else {
-            return Ok(None);
-        };
-        if !matches!(job.state, ApplyState::Running | ApplyState::Queued) {
-            return Ok(None);
-        }
-        // Read under the same lock a click is written under, so none slips between.
-        let clicked = store::record(db, job.id, &job.company)?.clicked;
-        let running = job.state == ApplyState::Running;
-        halt(memory, job.id);
-        job.approved = false;
-        let record = store::record(db, job.id, &job.company)?;
-        if let Some(sentence) = proof::after_the_click(&job, &record) {
-            run::applied(db, memory, &mut job, &sentence, now)?;
-        } else if clicked {
-            let untold = store::meta(db, "tell")?;
-            run::stop(db, memory, &mut job, ApplyStop::Unclear, now)?;
-            // They know: they stopped it.
-            store::set_meta(db, "tell", untold.as_deref())?;
-            job.by_user = true;
-            job.why = "You stopped it after the last click, so it may have been sent".into();
-        } else {
-            job.state = ApplyState::Ready;
-            job.stop = None;
-            job.why = String::new();
-            // One that never ran is only moved back.
-            job.again = running || job.sum.attempts > 0;
-            job.at = now;
-            job.page_open = false;
-            memory.closing.push(job.space());
-        }
-        store::save(db, &job)?;
-        Ok(Some((job, clicked)))
-    })?;
+    let stopped = run.with(|db, memory| stop_in(db, memory, number, now))?;
     let (job, clicked) = stopped
         .ok_or_else(|| AppError::validation("That job is not running or in line any more."))?;
-    let message = if clicked {
+    let message = stopped_message(&job, clicked);
+    Ok(actions::about(message, "Stopped", &job))
+}
+
+/// What [`stop_in`] did, for the user.
+pub(crate) fn stopped_message(job: &Job, clicked: bool) -> &'static str {
+    if clicked {
         "Stopped. The last click was made, so it may have been sent."
     } else if !job.again {
         "Moved back to Ready."
     } else {
         "Stopped. It waits until you start it again."
+    }
+}
+
+/// [`stop`] under a lock that is held. `None` for a job that is not running or in line;
+/// otherwise it and whether a last click was made.
+pub(crate) fn stop_in(
+    db: &Connection,
+    memory: &mut Memory,
+    number: i64,
+    now: i64,
+) -> rusqlite::Result<Option<(Job, bool)>> {
+    let Some(mut job) = store::job(db, number)?.filter(|j| !j.removed) else {
+        return Ok(None);
     };
-    Ok(actions::about(message, "Stopped", &job))
+    if !matches!(job.state, ApplyState::Running | ApplyState::Queued) {
+        return Ok(None);
+    }
+    // Read under the same lock a click is written under, so none slips between.
+    let clicked = store::record(db, job.id, &job.company)?.clicked;
+    let running = job.state == ApplyState::Running;
+    halt(memory, job.id);
+    job.approved = false;
+    let record = store::record(db, job.id, &job.company)?;
+    if let Some(sentence) = proof::after_the_click(&job, &record) {
+        run::applied(db, memory, &mut job, &sentence, now)?;
+    } else if clicked {
+        let untold = store::meta(db, "tell")?;
+        run::stop(db, memory, &mut job, ApplyStop::Unclear, now)?;
+        // They know: they stopped it.
+        store::set_meta(db, "tell", untold.as_deref())?;
+        job.by_user = true;
+        job.why = "You stopped it after the last click, so it may have been sent".into();
+    } else {
+        job.state = ApplyState::Ready;
+        job.stop = None;
+        job.why = String::new();
+        // One that never ran is only moved back.
+        job.again = running || job.sum.attempts > 0;
+        job.at = now;
+        job.page_open = false;
+        memory.closing.push(job.space());
+    }
+    store::save(db, &job)?;
+    Ok(Some((job, clicked)))
 }

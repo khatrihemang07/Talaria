@@ -100,6 +100,10 @@ _Avoid_: Retry, run, session
 An application that ended its turn without being sent. It says why, and either waits for the user or is over. One the user stops is Ready again instead, unless it may have been sent.
 _Avoid_: Blocked, failed, stuck
 
+**Message**:
+What the user writes to an application, or Talaria writes back there. It is kept on the application and acted on by code from what it means.
+_Avoid_: Chat, comment, note, reply
+
 **Profile**:
 The facts about the user that forms are answered from, each kept once.
 _Avoid_: Answer bank, memory, knowledge

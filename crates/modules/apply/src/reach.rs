@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use talaria_core::AppError;
 
+use crate::messages::{Heard, Meant};
 use crate::reading::Reading;
 use crate::types::{ApplyBasis, ApplyBusyWith, ApplyDoingKind, ApplyGave, ApplyStop};
 
@@ -236,6 +237,15 @@ pub(crate) trait Desk: Send + Sync {
     fn doing(&self, what: Doing) {
         let _ = what;
     }
+    /// What the user has said about the job and the session was not yet given. It is given
+    /// once.
+    fn words(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Adds the session's answer to the user's words to the job's messages.
+    fn reply(&self, text: &str) {
+        let _ = text;
+    }
     /// What AI has cost for this attempt so far, in dollars: an estimate while the session runs
     /// and, where it is said, the bill at its end. Each takes the place of the one before; the
     /// last is written down once the attempt's work has returned. `None` when it cannot be told.
@@ -276,6 +286,10 @@ pub(crate) trait Reach: Send + Sync {
     }
     /// Makes one attempt and returns when its session is over. How it went is on the desk.
     fn attempt(&self, brief: &Brief, desk: Arc<dyn Desk>, halt: &Halt) -> Result<(), AppError>;
+    /// Says what a message means, by a request without tools.
+    fn understand(&self, heard: &Heard, halt: &Halt) -> Result<Meant, AppError>;
+    /// Answers a question about a job from its record, by a request without tools.
+    fn explain(&self, heard: &Heard, halt: &Halt) -> Result<String, AppError>;
     /// Shows the job's page to the user.
     fn show(&self, space: &str) -> Result<(), AppError>;
     /// Closes the job's page.

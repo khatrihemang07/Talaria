@@ -222,8 +222,23 @@ fn stopped(job: &Job, stop: ApplyStop, lines: &Lines) -> String {
     }
 }
 
-/// The line of a job as it stands.
+/// The line of a job as it stands. One that was sent and is not applied now, as while a second
+/// application is made or after it stopped, says so first.
 pub(crate) fn of(job: &Job, lines: &Lines) -> String {
+    let line = as_it_stands(job, lines);
+    let again = job.applied.is_some()
+        && matches!(
+            job.state,
+            ApplyState::Ready | ApplyState::Queued | ApplyState::Stopped
+        );
+    if again {
+        format!("Sent before. {line}")
+    } else {
+        line
+    }
+}
+
+fn as_it_stands(job: &Job, lines: &Lines) -> String {
     match job.state {
         ApplyState::Ready => ready(job),
         ApplyState::Queued => queued(job, lines),

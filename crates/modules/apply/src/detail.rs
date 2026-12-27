@@ -8,14 +8,16 @@ use talaria_core::AppError;
 
 use crate::line::{self, Lines};
 use crate::list;
+use crate::messages;
 use crate::posting;
 use crate::profile::{self, Sensitive};
 use crate::reading::{self, Reading};
 use crate::resumes::Made;
 use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
+use crate::twice;
 use crate::types::{
-    ApplyAnswer, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop,
+    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop,
     ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage,
     ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
 };
@@ -168,7 +170,11 @@ impl Story {
                 story.attempts.push(Attempt::new(at));
                 continue;
             }
-            if let Event::Message { you, text } = event {
+            if let Event::Again = event {
+                story.moment(run, at, "You asked to apply a second time");
+                continue;
+            }
+            if let Event::Message { you, text, .. } = event {
                 if you {
                     story.moment(run, at, format!("You said: {text}"));
                 }
@@ -464,7 +470,14 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let resume_why = resume_why(&job, going.as_ref());
         let description = store::description(db, job.id)?;
         let reading = reading::kept(db, job.id)?.and_then(|k| k.reading);
-        let story = Story::of(run, &job, store::events(db, job.id)?);
+        let events = store::events(db, job.id)?;
+        // The question can still be answered only while nothing was said or done since, and a
+        // job that is running or could simply be started is not asked about.
+        let asks = twice::standing(&events, None) && job.state != ApplyState::Running;
+        let mut story = Story::of(run, &job, events);
+        if asks && let Some(last) = story.messages.last_mut() {
+            last.asks = Some(ApplyAsks::ApplyAgain);
+        }
         let before = store::pages_before(db, job.id)?;
         let after = store::pages_after(db, job.id)?;
         Ok(ApplyJob {
@@ -511,7 +524,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             page_open: job.page_open,
             attempts: attempts(run, &job, &lines, (&before, &after), story.attempts),
             messages: story.messages,
-            reading: false,
+            reading: messages::reading(db, job.id)?,
         })
     })
 }

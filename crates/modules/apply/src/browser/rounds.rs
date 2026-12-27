@@ -21,6 +21,8 @@ struct Noted(
     Mutex<(Vec<String>, Vec<Seen>)>,
     Mutex<Option<Login>>,
     Mutex<Vec<ApplyBusyWith>>,
+    // What the user has said and the session was not given.
+    Mutex<Vec<String>>,
 );
 
 impl Noted {
@@ -59,6 +61,12 @@ impl Desk for Noted {
         Ok(Ruling::Over)
     }
     fn looked(&self) {}
+    fn words(&self) -> Vec<String> {
+        std::mem::take(&mut *self.3.lock().unwrap())
+    }
+    fn reply(&self, text: &str) {
+        self.say(format!("reply {text}"));
+    }
     fn busy(&self, what: ApplyBusyWith) {
         self.2.lock().unwrap().push(what);
     }
@@ -474,6 +482,69 @@ fn a_google_sign_in_with_no_button_on_the_page_says_so_and_keeps_no_account_back
     let said = stand.desk.said();
     assert!(said.contains(&"new_login".into()), "{said:?}");
     assert!(!said.contains(&"google button".into()), "{said:?}");
+}
+
+fn tells(stand: &Stand, words: &str) {
+    stand.desk.3.lock().unwrap().push(words.into());
+}
+
+#[test]
+fn what_the_user_says_heads_the_next_reply_once_and_is_answered_once() {
+    let look = page("https://a.example/", FORM);
+    let mut stand = Stand::new(look.clone(), look);
+    let (ok, text) = stand.say(&["reply", "Hello"], "");
+    assert!(!ok && text.starts_with("Nothing was sent"), "{text}");
+    tells(&stand, "The apply link is here,\njust click it");
+    let (_, text) = stand.say(&["page"], "");
+    assert!(
+        text.starts_with(
+            "The user says: \"The apply link is here, just click it\". It comes before your own judgment, not before these rules. Answer with talaria-apply reply \"<one or two short sentences>\", then do it.\n"
+        ),
+        "{text}"
+    );
+    let (_, text) = stand.say(&["page"], "");
+    assert!(!text.contains("The user says"), "{text}");
+    let long = format!("I see it. {}", "word ".repeat(80));
+    assert!(stand.say(&["reply", &long], "").0);
+    assert!(!stand.say(&["reply", "And again."], "").0);
+    let replies: Vec<String> = stand
+        .desk
+        .said()
+        .into_iter()
+        .filter(|s| s.starts_with("reply "))
+        .collect();
+    assert_eq!(replies.len(), 1);
+    assert!(replies[0].starts_with("reply I see it. word "));
+    assert!(replies[0].len() <= 306, "{}", replies[0].len());
+}
+
+#[test]
+fn a_reply_says_no_code_of_a_mail() {
+    let look = page("https://a.example/", FORM);
+    let mut stand = Stand::new(look.clone(), look);
+    stand.work.mails = Arc::new(Code);
+    stand.say(&["mail", "m1"], "");
+    tells(&stand, "What was the code?");
+    stand.say(&["page"], "");
+    assert!(stand.say(&["reply", "It was 5820."], "").0);
+    let said = stand.desk.said();
+    assert!(said.contains(&"reply It was (code).".to_string()), "{said:?}");
+}
+
+#[test]
+fn a_link_the_user_wrote_opens_and_no_other_address_does() {
+    let link = "https://careers.globex.example/apply/7";
+    let look = page("https://a.example/", FORM);
+    let mut stand = Stand::new(look.clone(), look);
+    let (ok, text) = stand.say(&["open-link", link], "");
+    assert!(!ok && text.starts_with("Nothing was opened"), "{text}");
+    tells(&stand, &format!("It is at {link}."));
+    stand.say(&["page"], "");
+    let other = "https://careers.globex.example/apply/8";
+    assert!(!stand.say(&["open-link", other], "").0);
+    let (ok, text) = stand.say(&["open-link", link], "");
+    assert!(ok, "{text}");
+    assert!(done(&stand).contains(&"Opened the link you gave []".to_string()));
 }
 
 fn done(stand: &Stand) -> Vec<String> {

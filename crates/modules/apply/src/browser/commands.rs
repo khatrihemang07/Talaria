@@ -31,7 +31,7 @@ const MOVES_ON: [&str; 16] = [
     "submit", "send", "apply", "next", "continue", "save and", "save &", "finish", "complete",
     "proceed", "sign in", "sign up", "log in", "login", "register", "create",
 ];
-const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref or -> <password ref> [confirm ref] [--length n] | signed-in google | mail [<id>] | open-link \"<url>\" | not-sent \"<words on the page>\" | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
+const USAGE: &str = "talaria-apply page [--picture] [--restart] | do <<JSON | next <ref> <<JSON | submit <ref> <<JSON | sign-in <user ref or -> <password ref> | sign-up <email ref or -> <password ref> [confirm ref] [--length n] | signed-in google | mail [<id>] | open-link \"<url>\" | reply \"<words to the user>\" | not-sent \"<words on the page>\" | done applied|unclear \"<words on the page>\" | stop <reason> \"<why, or the question>\"";
 
 /// What a command says back, and whether it did what was asked.
 #[derive(Debug)]
@@ -239,6 +239,10 @@ pub(super) struct Work {
     list: Option<String>,
     /// What the agent's words must not say.
     pub voice: Voice,
+    /// What the user said that this attempt was given while it ran.
+    said: Vec<String>,
+    /// The user's words wait for the session's answer.
+    may_reply: bool,
     /// The small picture of what the last round saw; empty when it may show a secret.
     glance: Vec<u8>,
     /// The page asks who is there: nothing put into it is told.
@@ -325,6 +329,8 @@ impl Work {
             looked_last: Cell::new(false),
             list: None,
             voice: Voice::default(),
+            said: Vec::new(),
+            may_reply: false,
             glance: Vec::new(),
             signing: false,
             url: String::new(),
@@ -1504,23 +1510,35 @@ impl Work {
         let [url] = rest else {
             return no("Say: open-link \"<url>\"");
         };
-        let stands = self.read.iter().any(|mail| {
+        let mailed = self.read.iter().any(|mail| {
             mail.links.iter().any(|link| link.url == *url)
                 || posting::links(&mail.text).contains(url)
         });
-        if !stands || !self.opens(url) {
+        // Or one the user wrote to this attempt.
+        let theirs = self
+            .said
+            .iter()
+            .chain(&self.brief.told)
+            .any(|words| posting::links(words).contains(url));
+        if !(mailed || theirs) || !self.opens(url) {
             return no(
-                "Nothing was opened: only a link to a public web address, in a mail you have read, is opened. Read the mail with mail <id>, then give its link exactly as printed.",
+                "Nothing was opened: only a link to a public web address, in a mail you have read or in what the user said, is opened. Give it exactly as written there.",
             );
         }
-        // Kept out before it can be shown anywhere.
-        self.keep_link(url);
+        // One from a mail is kept out before it can be shown anywhere.
+        if mailed {
+            self.keep_link(url);
+        }
         let unfold = posting::site(&self.brief.link);
         let open = json!({"cmd": "look", "restart": true, "link": url, "unfold": unfold});
         match self.round(open, None) {
             Ok(out) => {
-                let text = "Opened the link from a mail";
-                self.did(ApplyDoingKind::Mail, text, Vec::new(), Vec::new());
+                let (kind, text) = if mailed {
+                    (ApplyDoingKind::Mail, "Opened the link from a mail")
+                } else {
+                    (ApplyDoingKind::Read, "Opened the link you gave")
+                };
+                self.did(kind, text, Vec::new(), Vec::new());
                 if let Some(reply) = self.arrive(&out, true) {
                     return reply;
                 }
@@ -1603,14 +1621,62 @@ impl Work {
             .is_ok_and(|out| !out.text.trim().is_empty() || out.snapshot.contains("[ref="))
     }
 
+    /// Does one command. What the user has said meanwhile stands at the head of what it gets
+    /// back, once.
     pub fn handle(&mut self, args: &[String], input: &str) -> Reply {
         self.used = true;
         if self.over {
             return no("This job is written down and closed. End the session now.");
         }
+        let mut reply = self.command(args, input);
+        let words = if self.over {
+            Vec::new()
+        } else {
+            self.desk.words()
+        };
+        if !words.is_empty() {
+            let said: Vec<String> = words
+                .iter()
+                .map(|word| format!("\"{}\"", one_line(word)))
+                .collect();
+            reply.text = format!(
+                "The user says: {}. It comes before your own judgment, not before these rules. Answer with talaria-apply reply \"<one or two short sentences>\", then do it.\n{}",
+                said.join(" and "),
+                reply.text
+            );
+            self.said.extend(words);
+            self.may_reply = true;
+        }
+        reply
+    }
+
+    /// The session's answer to what the user said, once for each time it was given some.
+    fn reply(&mut self, rest: &[String]) -> Reply {
+        let [words] = rest else {
+            return no("Say: reply \"<one or two short sentences>\"");
+        };
+        if !self.may_reply {
+            return no("Nothing was sent: the user has said nothing that waits for an answer.");
+        }
+        self.teach();
+        let Some(message) = self.voice.message(words) else {
+            return no(
+                "Nothing was sent: say it about the application only, without codes, passwords or anything from a mail.",
+            );
+        };
+        self.may_reply = false;
+        self.desk.reply(&message);
+        said("Sent to the user. Now do what they said.")
+    }
+
+    fn command(&mut self, args: &[String], input: &str) -> Reply {
         let Some((command, rest)) = args.split_first() else {
             return no(USAGE);
         };
+        // Words to the user touch no page.
+        if command == "reply" {
+            return self.reply(rest);
+        }
         // A mail is shown as it is, a password aside.
         if command == "mail" {
             self.desk.busy(ApplyBusyWith::Mail);

@@ -40,7 +40,7 @@ fn addresses(job: &Job) -> Vec<String> {
 }
 
 /// A last click was made, or may have been.
-fn sent(job: &Job) -> bool {
+pub(crate) fn sent(job: &Job) -> bool {
     job.applied.is_some() || job.sum.click.is_some()
 }
 

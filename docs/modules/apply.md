@@ -10,7 +10,7 @@ Applies to jobs from links the user adds: opens the posting, fills the form and 
 | States | Ready, Queued, Running, Applied, Stopped. A ready job waits to be started. A stopped job says why, and waits for the user or is over |
 | Sends by itself | Yes. A job can be added to be reviewed first |
 | Runs | One job at a time, in the order the user gave, whenever something is queued and nothing is paused. A stopped job never holds up the others |
-| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007 |
+| AI | `read` (`AiAccess::Answer`) reads a posting. `apply` (`AiAccess::Full`) fills a form, with commands naming the secrets blocked. See ADR 0007. `message` (`AiAccess::Answer`) reads what the user writes |
 | Holds | Profile, limits, resumes, sign-ins, and for every job for good: the posting as read (sections, facts, things to watch for, fit, its own words), every attempt with what it did, said, took and cost, answers and what they rest on, page text, up to two WebP pictures per page (on arrival, and after it was filled) |
 | Secrets | `logins.json`, owner-only, in the module's folder. Talaria types passwords; the agent never needs them and is never shown one |
 | From Mail | Sender and subject of up to five recent mails, and the one the session reads, only once "Get sign-up codes from Mail" is on. See below |
@@ -90,9 +90,35 @@ And it says what is waited for and for how long since the last thing shown (a do
 - A confirmation new since the last click counts from any page written down after it, not only the last: the job is `applied` whatever the session then says or whatever stops it, and the session is told at once that what the site still asks, such as verifying an address, is optional. "You have already applied" on this posting's own page, new since this attempt's click, says it too.
 - Once a last click counts, every stop the agent or a fault states ends as `unclear`, except `applied`, and `already_applied` and `closed` when the page says so. Questions and review first need the click taken back.
 - An approved job sends what the user saw. A changed or new answer is not sent: the approval is dropped and the job waits to be looked at again. The same value written another way is not a change.
-- "Not applying" and telling what to change do not forget a last click: the job stays `unclear`. Only "It went through" or Try again, which says it may be sent twice, go on.
+- "Not applying" and a message do not forget a last click. Only "It went through", Try again, which says it may be sent twice, or plain words for a second application go on.
 - `Stuck` is refused until the agent has read the page again, looked at a picture and tried another way. Then, if nothing was sent, one fresh attempt starts from the posting and is told what failed. Only then does the job stop.
 - After a crash: before a last click the job is queued once more; after one it stops as `unclear`. It is never sent twice. A ready job stays ready.
+
+### Messages
+
+The user can write to any job that is not removed, in any state (ADR 0013). The message is kept and answered "Sent." at once; Activity says that one was sent and for which job, never the words. At most 2000 characters. Messages are read one at a time, in order, beside the queue.
+
+A request without tools (`message`) is given the message, the six before it, the job's title and company, its state in code's words, the open questions and the intents; never page text, answers, passwords or mail. It returns an intent, the words of the message that show it and, when it cannot tell, one question back. Code then acts from the job as it now stands:
+
+| Meant | Not run or stopped, no last click counts | Running | A last click counts, or applied |
+|---|---|---|---|
+| Do or know this | Kept for the job, which starts anew, first in the queue | Given to the session with its next reply | Kept; nothing runs; asks about a second application |
+| Send it as it is | Up for review: sent, as with Send. Else as above | As above | As above |
+| It is sent | Marked applied, on the user's word | Stopped, then the same | The same; said, when already applied |
+| Apply again | As the first row | As the first row | A second application, see below |
+| Not applying | As the action | Stopped, then the action | "It cannot be taken back" |
+| Stop | Queued: back to Ready. Else "It is not running" | As Stop | As Stop |
+| Review first, general resume | As a change; a stopped job keeps it for its next try | Review first holds for this attempt's last click; the resume from the next try | Said that it has been sent |
+| A question | Answered from the job's record, by a second request without tools, at most 400 characters. It can do nothing | The same | The same |
+| Unclear | The question back | The same | The same |
+
+The general resume is the profile's usual one, or with none added the one Resume gives, untailored. A job that a limit ruled out passes it only when the words plainly say to apply anyway; a twin never. A job whose posting was sent under another job, or that the site says was applied to, asks like a sent one.
+
+**A second application** needs plain words: the quoted words stand in the message, are two or more and say "again" in some way, and the message is no question and holds no negation or condition; or the agent's question was the message before, nothing was tried since, and the message is plainly yes. One such word allows one application: after its last click it counts no more. `applied` keeps the first time until a new one replaces it, and the line says "Sent before".
+
+**A running session** gets the words once, at the head of its next command's reply, and may answer once with `reply`, scrubbed as its sentences are, at most 300 characters. No last click is made while words wait. A link in them opens with `open-link`. Words a session never got are said to the job as it stands when the attempt ends; after the user's own Stop they only wait for the next try.
+
+When AI cannot be asked, the job is told why and nothing is done. A message not yet read when Talaria closes is not acted on.
 
 ### When something else fails
 
@@ -183,6 +209,8 @@ Saving a fact under a conflict's name settles it, and under a gap's name fills i
 |---|---|---|
 | Added | Added | How many jobs, or the title and company |
 | Steered | Started, Stopped, Reordered, Changed, Company corrected | Title at company, or how many jobs |
+| Written to | Message sent | Title at company, never the words |
+| Done on a message | Told what to change, Applying again, Sending, Stopped, Changed, Marked applied, Not applying | Title at company; Undo as for the action |
 | Sent by itself | Applied | Title at company |
 | Stopped | Stopped | Title at company, and why in a few words |
 | The user's own changes | Answered, Marked applied, Not applying, Removed, Profile changed | Never an answer |

@@ -28,6 +28,7 @@ mod line;
 mod list;
 mod live;
 mod logins;
+mod messages;
 mod posting;
 mod profile;
 mod proof;
@@ -44,6 +45,7 @@ mod tests;
 mod theirs;
 mod tidy;
 mod tool;
+mod twice;
 mod types;
 mod views;
 
@@ -134,6 +136,10 @@ impl Module for Apply {
                 AiPurpose {
                     id: "apply",
                     label: "Filling forms",
+                },
+                AiPurpose {
+                    id: "message",
+                    label: "Reading your messages",
                 },
             ],
             quiet_acts: &["open_browser", "resume_open"],

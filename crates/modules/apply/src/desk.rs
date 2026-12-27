@@ -11,6 +11,7 @@ use talaria_core::AppError;
 use crate::claims;
 use crate::codeline;
 use crate::guard::{self, Click};
+use crate::messages;
 use crate::posting;
 use crate::profile::{self, Profile, Sensitive};
 use crate::proof;
@@ -57,7 +58,9 @@ pub(crate) struct SessionDesk {
 }
 
 const GONE: &str = "This session is over. Stop.";
-const STILL: &str = "Talaria is still reading the company's version of the posting. Wait (sleep \
+const SAID: &str = "Nothing was done: the user has said something about this job. Read it, then \
+                    do this again.";
+const STILL: &str ="Talaria is still reading the company's version of the posting. Wait (sleep \
                      15), then run the same command again.";
 /// How long a last click waits for that in one go.
 const PATIENCE: Duration = Duration::from_mins(1);
@@ -1137,6 +1140,10 @@ impl Desk for SessionDesk {
                 let why = theirs::stop_as(db, memory, job, &other, now)?;
                 return Ok((Gate::Refused(why), false));
             }
+            // Nothing is sent over words of the user's that the session has not had.
+            if last && messages::pending(db, job.id, job.attempt)? {
+                return Ok((Gate::Refused(SAID.into()), false));
+            }
             // Written down, and on disk, before the click is made.
             if last {
                 store::add(db, job.id, now, &Event::Click(label.into()))?;
@@ -1303,6 +1310,19 @@ impl Desk for SessionDesk {
             };
             store::add(db, job.id, now, &event).map(drop)
         });
+        self.run.changed();
+    }
+
+    fn words(&self) -> Vec<String> {
+        let given = self.on(|db, _, job| messages::deliver(db, job));
+        given.ok().flatten().unwrap_or_default()
+    }
+
+    fn reply(&self, text: &str) {
+        let now = self.run.moment(self.job);
+        let passwords = self.passwords();
+        let text = scrubbed(text, &passwords);
+        let _ = self.on(|db, _, job| messages::answer(db, job.id, now, &text, None));
         self.run.changed();
     }
 

@@ -5,7 +5,7 @@
 //! write nothing afterwards: what it leaves behind is recovered at the next start, exactly as after
 //! a crash.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -13,13 +13,14 @@ use std::thread;
 use std::time::Duration;
 
 use rusqlite::Connection;
-use talaria_core::{AppError, ErrorCode, ItemRef, ModuleContext, Note};
+use talaria_core::{AppError, Asker, ErrorCode, ItemRef, ModuleContext, Note};
 
 use crate::desk::SessionDesk;
 use crate::guard;
 use crate::line;
 use crate::live::{self, Live};
 use crate::logins::Vault;
+use crate::messages;
 use crate::posting;
 use crate::proof;
 use crate::reach::{Brief, Desk as _, Halt, Posting, Reach};
@@ -61,6 +62,10 @@ pub(crate) struct Memory {
     pub cleaning: Option<Halt>,
     /// No more old jobs are cleaned until Talaria starts again.
     pub clean_off: bool,
+    /// Who sent each message that waits to be read, by its event, to say so in Activity.
+    pub askers: HashMap<i64, Asker>,
+    /// The way to stop the request that reads a message.
+    pub hearing: Option<Halt>,
     /// What to keep in Activity once the lock is let go.
     notes: Vec<Note>,
 }
@@ -113,7 +118,7 @@ pub(crate) fn vault_failed(e: std::io::Error) -> AppError {
 }
 
 /// Keeps in Activity, once the lock is let go, that a job was applied to or stopped.
-fn note(memory: &mut Memory, job: &Job, title: &str, detail: String) {
+pub(crate) fn note(memory: &mut Memory, job: &Job, title: &str, detail: String) {
     memory.notes.push(Note {
         kind: "apply".into(),
         title: title.into(),
@@ -718,7 +723,7 @@ impl Run {
             for mut job in store::jobs(db)? {
                 recover(db, memory, &mut job, now)?;
             }
-            Ok(())
+            messages::restarted(db, memory, now)
         })?;
         run.flush();
         if damaged {
@@ -751,7 +756,40 @@ impl Run {
                 }
             })
             .map(drop)
+            .map_err(|e| AppError::io("Auto Apply could not start.", e))?;
+        // Messages are read beside the queue: a form being filled holds none of them up.
+        let run = self.clone();
+        thread::Builder::new()
+            .name("talaria-apply-messages".into())
+            .spawn(move || {
+                while !run.stopped() {
+                    let heard = *lock(&run.rung);
+                    let read = catch_unwind(AssertUnwindSafe(|| messages::read_next(&run)));
+                    if read.is_err() {
+                        messages::give_up(&run);
+                    }
+                    if !matches!(read, Ok(true)) {
+                        run.sleep(heard);
+                    }
+                }
+            })
+            .map(drop)
             .map_err(|e| AppError::io("Auto Apply could not start.", e))
+    }
+
+    /// Takes the saved passwords out of words that are kept or shown.
+    pub fn scrubbed(&self, text: &str) -> String {
+        let Ok(vault) = self.sheet() else {
+            return String::new();
+        };
+        let sheet = vault.sheet;
+        sheet
+            .logins
+            .into_iter()
+            .filter_map(|l| l.password)
+            .chain(sheet.sign_up.map(|s| s.password))
+            .filter(|p| p.chars().count() > 3)
+            .fold(text.to_owned(), |text, p| text.replace(&p, "[hidden]"))
     }
 
     /// Closes pages, looks for what is missing and runs the next job. `true` when it ran one.
@@ -1100,6 +1138,9 @@ impl Run {
                 halt.halt();
             }
             if let Some(halt) = state.memory.cleaning.take() {
+                halt.halt();
+            }
+            if let Some(halt) = state.memory.hearing.take() {
                 halt.halt();
             }
             state.db = None;

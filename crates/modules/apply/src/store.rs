@@ -17,7 +17,7 @@ use crate::profile::{self, Profile};
 use crate::resumes::Made;
 use crate::run::squash;
 use crate::types::{
-    ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyStage, ApplyState, ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyStage, ApplyState, ApplyStop,
 };
 
 const VERSION: i64 = 3;
@@ -173,6 +173,7 @@ fn upgrade(db: &Connection) -> rusqlite::Result<()> {
             let message = Event::Message {
                 you: true,
                 text: text.clone(),
+                asks: None,
             };
             add(db, id, job.at, &message)?;
         }
@@ -672,7 +673,12 @@ pub(crate) enum Event {
     Message {
         you: bool,
         text: String,
+        /// What the agent's question asks leave for.
+        #[serde(default)]
+        asks: Option<ApplyAsks>,
     },
+    /// The user asked for a second application.
+    Again,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -903,7 +909,8 @@ impl Record {
                 kind: ApplyDoingKind::Words,
                 ..
             }
-            | Event::Message { .. } => {}
+            | Event::Message { .. }
+            | Event::Again => {}
             Event::Doing { kind, text, .. } => {
                 if kind == ApplyDoingKind::Trouble {
                     self.trouble = Some(text.clone());
@@ -1120,7 +1127,7 @@ mod tests {
             assert_eq!(job.rank(), job.id);
             assert!(!job.again && !job.company_set);
             let said = events(&db, job.id)?.into_iter().any(|(_, _, e)| {
-                matches!(e, Event::Message { you: true, text } if text == "Use the other resume")
+                matches!(e, Event::Message { you: true, text, .. } if text == "Use the other resume")
             });
             assert!(said);
         }

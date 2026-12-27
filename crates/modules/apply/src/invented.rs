@@ -16,17 +16,18 @@ use crate::drawing;
 use crate::invented_reading;
 use crate::live;
 use crate::logins::{Saved, Signup, write_private};
+use crate::messages::{Heard, Intent, Meant};
 use crate::posting;
 use crate::profile::{Fact, Profile, Resume};
 use crate::reach::{
-    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Seen,
+    Arrival, Brief, Claim, Desk, Doing, Gate, Halt, Posting, Proposed, Reach, Ruling, Seen,
 };
 use crate::reading;
 use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
-    ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing,
+    ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyLimits, ApplyMissing,
     ApplyState, ApplyStop,
 };
 
@@ -228,11 +229,13 @@ impl Invented {
                 ..Seen::default()
             })
         };
-        // As a session does: a command of the browser's runs, then it thinks.
+        // As a session does: a command of the browser's runs, then it thinks. What the user
+        // says meanwhile reaches it with the command's reply.
         let on_page = |times| {
             desk.busy(ApplyBusyWith::Page);
             let goes_on = self.wait(halt, times);
             desk.busy(ApplyBusyWith::Thinking);
+            hear(desk);
             goes_on
         };
         says("I'll open the posting and find the way to apply.");
@@ -304,14 +307,9 @@ impl Invented {
             return Ok(());
         }
         desk.spending(Some(0.21));
+        hear(desk);
         if desk.click(more, "Submit application", true)? != Gate::Go {
-            let kind = if brief.review && !brief.approved {
-                ApplyStop::Review
-            } else {
-                ApplyStop::Questions
-            };
-            desk.end(Claim::Stopped(kind, String::new()))?;
-            return Ok(());
+            return held_back(desk);
         }
         let pressed = Some(drawing::page(2, 4, true));
         did(desk, K::Sent, "Pressed Submit application", &[], pressed);
@@ -321,6 +319,74 @@ impl Invented {
         Self::page(brief, desk, "Sent", SENT, 0)?;
         desk.end(Claim::Applied(SENT.into()))?;
         Ok(())
+    }
+}
+
+/// Takes what the user has said, and answers it as a session would.
+fn hear(desk: &dyn Desk) {
+    let words = desk.words();
+    if words.is_empty() {
+        return;
+    }
+    let said = words.join(" ").to_lowercase();
+    if ["apply link", "click", "http"]
+        .iter()
+        .any(|w| said.contains(w))
+    {
+        let text = "Clicked the apply link you pointed to";
+        did(desk, ApplyDoingKind::Clicked, text, &[], None);
+        desk.reply("I see it. I will click it before anything else.");
+    } else {
+        desk.reply("Got it. I will take that into account before the next step.");
+    }
+}
+
+/// Stops where the last click was refused: to be looked at first, or for what is open.
+fn held_back(desk: &dyn Desk) -> Result<(), AppError> {
+    let review = desk.end(Claim::Stopped(ApplyStop::Review, String::new()))?;
+    if review != Ruling::Over {
+        desk.end(Claim::Stopped(ApplyStop::Questions, String::new()))?;
+    }
+    Ok(())
+}
+
+/// What the invented AI makes of a message: the words the prototype shows, and a few near ones.
+fn meant(message: &str) -> Meant {
+    let said = message.to_lowercase().replace('’', "'");
+    let has = |words: &[&str]| words.iter().any(|w| said.contains(w));
+    let asks = said.trim_end().ends_with('?');
+    let intent = if has(&["again", "redo", "second time", "reapply", "resubmit", "once more"]) {
+        Intent::ApplyAgain
+    } else if has(&["mark it sent", "mark it as sent", "mark as sent", "already sent", "i sent", "went through"]) {
+        Intent::MarkSent
+    } else if has(&["not applying", "not interested", "skip this", "don't apply", "do not apply"]) {
+        Intent::NotApplying
+    } else if has(&["before you submit", "before you send", "ask me", "show me"]) {
+        Intent::ReviewFirst
+    } else if has(&["general resume"]) {
+        Intent::GeneralResume
+    } else if asks || has(&["what went", "why "]) {
+        Intent::Question
+    } else if has(&["stop"]) {
+        Intent::Stop
+    } else if has(&["send it", "submit it"]) {
+        Intent::Send
+    } else if has(&[
+        "apply", "click", "http", "try", "go on", "go ahead", "continue", "notice", "salary",
+        "resume",
+    ]) {
+        Intent::GoOn
+    } else {
+        Intent::Unclear
+    };
+    Meant {
+        intent,
+        quote: message.into(),
+        reply: if intent == Intent::Unclear {
+            "I am not sure what you want done. Should I try this job again?".into()
+        } else {
+            String::new()
+        },
     }
 }
 
@@ -489,6 +555,7 @@ impl Reach for Invented {
         if !self.wait(halt, 1) {
             return Ok(());
         }
+        hear(desk);
         match desk.click(more, "Submit application", true)? {
             Gate::Go => {
                 if !self.wait(halt, 1) {
@@ -497,16 +564,31 @@ impl Reach for Invented {
                 Self::page(brief, desk, "Sent", SENT, 0)?;
                 desk.end(Claim::Applied(SENT.into()))?;
             }
-            Gate::Refused(_) => {
-                let kind = if brief.review && !brief.approved {
-                    ApplyStop::Review
-                } else {
-                    ApplyStop::Questions
-                };
-                desk.end(Claim::Stopped(kind, String::new()))?;
-            }
+            Gate::Refused(_) => return held_back(desk),
         }
         Ok(())
+    }
+
+    fn understand(&self, heard: &Heard, halt: &Halt) -> Result<Meant, AppError> {
+        self.wait(halt, 1);
+        Ok(meant(&heard.message))
+    }
+
+    fn explain(&self, heard: &Heard, halt: &Halt) -> Result<String, AppError> {
+        self.wait(halt, 1);
+        let line = |start: &str| heard.prompt.lines().find_map(|l| l.strip_prefix(start));
+        let asked = heard.message.to_lowercase();
+        Ok(match line("Resume: ") {
+            Some(resume) if asked.contains("send") || asked.contains("sent") => {
+                format!("I used your resume “{resume}”. The answers are under Attempts.")
+            }
+            _ => format!(
+                "Here is where it stands: {}.",
+                line("Its line now: ")
+                    .unwrap_or("nothing more is noted")
+                    .trim_end_matches('.')
+            ),
+        })
     }
 
     fn show(&self, _space: &str) -> Result<(), AppError> {
@@ -977,6 +1059,7 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
             let message = Event::Message {
                 you: true,
                 text: "Send it with the Product engineering resume.".into(),
+                asks: None,
             };
             w.add(again + 610, &message)?;
         }
@@ -1187,6 +1270,33 @@ fn posting_of(db: &Connection, job: &mut Job, sample: &Sample) -> rusqlite::Resu
     store::save(db, job)
 }
 
+/// The talk two of the invented jobs hold: one answered, one that waits for a yes.
+fn talk(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
+    let talk = match job.company.as_str() {
+        "Quillon" => [
+            "What went wrong?",
+            "The Next button on the second page does nothing, so nothing was sent. If you have \
+             the apply link, tell me.",
+        ],
+        "Brightwater" => [
+            "Can you redo this one?",
+            "It may have gone through already. Should I apply a second time?",
+        ],
+        _ => return Ok(()),
+    };
+    let asks = (job.company == "Brightwater").then_some(ApplyAsks::ApplyAgain);
+    for (n, (text, asks)) in talk.iter().zip([None, asks]).enumerate() {
+        let message = Event::Message {
+            you: n == 0,
+            text: (*text).into(),
+            asks,
+        };
+        let later = i64::try_from(n).unwrap_or_default() * 20;
+        store::add(db, job.id, at + 60 + later, &message)?;
+    }
+    Ok(())
+}
+
 /// Fills an empty database with the sample day.
 pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
     let now = run.now();
@@ -1228,6 +1338,7 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
             }
             if job.attempt > 0 {
                 history(db, &job, at)?;
+                talk(db, &job, at)?;
             }
         }
         // The latest five stopped pages are still open.
