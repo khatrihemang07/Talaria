@@ -78,8 +78,8 @@ type State = {
   reading: { now: string | null; waiting: number; done: number };
   reader: MoneyReader;
   queue: string[];
-  /** A password typed, being tried: the statement waits to be read. */
-  trying: { stop: MoneyStop; password: string; keep: boolean }[];
+  /** A password typed, being tried: out of the list until then, its place kept. */
+  trying: { stop: MoneyStop; at: number; password: string; keep: boolean }[];
 };
 
 export const TODAY = '2026-12-26';
@@ -277,6 +277,7 @@ function seed(options: FakeMoneyOptions): State {
   ): MoneyStop => ({
     row: { id, kind, title, detail },
     wrong: false,
+    trying: false,
     accounts: [],
     checks: [],
     transactions: 0,
@@ -578,7 +579,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       reading: reading(),
       stops: state.stops.map((s) => s.row),
       categories: state.categories,
-      accounts: state.accounts.map((a) => ({ id: a.id, name: a.name })),
+      accounts: state.accounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind })),
       month: empty ? null : monthView(month, until),
       columns: empty ? [] : columns,
       earlier: !empty && months.at(-1)! < columns[0]!.month ? shift(until, -12) : null,
@@ -813,9 +814,9 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       // A locked file being tried answers first.
       const tried = state.trying.shift();
       if (tried) {
-        const { stop, password, keep } = tried;
+        const { stop, at, password, keep } = tried;
         state.reading.waiting = Math.max(0, state.reading.waiting - 1);
-        if (password !== 'open sesame') state.stops.unshift({ ...stop, wrong: true });
+        if (password !== 'open sesame') state.stops.splice(at, 0, { ...stop, wrong: true });
         else {
           const file = stop.row.detail.split(',')[0]!;
           state.statements.unshift({
@@ -868,6 +869,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         monthly,
         who,
         stop: () => {
+          const tried = state.trying.find((t) => t.stop.row.id === p.id);
+          if (tried) return { ...tried.stop, wrong: false, trying: true };
           const stop = state.stops.find((s) => s.row.id === p.id);
           if (!stop) throw missing();
           return stop;
@@ -891,8 +894,9 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           return change(() => {
             const stop = state.stops.find((x) => x.row.id === p.id);
             if (!stop) throw missing();
-            state.stops = state.stops.filter((x) => x !== stop);
-            state.trying.push({ stop, password: p.password, keep: p.keep });
+            const at = state.stops.indexOf(stop);
+            state.stops.splice(at, 1);
+            state.trying.push({ stop, at, password: p.password, keep: p.keep });
             state.reading.waiting++;
             return 'Reading it.';
           });

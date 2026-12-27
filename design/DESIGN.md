@@ -167,11 +167,13 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Part | Rules |
 |---|---|
 | Header | The places beside the title, then settings, Add and search. On a phone the places sit under the title and New adds files. |
-| Waiting | A card for each stopped statement, above every place, then what is being sent and read, in words, and files that failed, each with its reason and Dismiss. |
+| Waiting | One row however many statements are stopped, above every place. One says what it is, with its own button. Several say how many need the user and what they are, with "Go through them": the dialog opens on the first and steps to the next as each is settled. On Overview the row and the names to place share a card, a hairline between. |
+| Being added | What is being sent and read, in words. One file that failed is a row with its reason and Dismiss; more are one row with the count, and each is in a dialog. |
+| Stops | A password stays in its dialog while it is tried ("Opening…"), and a wrong one keeps the box focused. Return submits it. An account can only be said to be one of its own kind. |
 | Names to place | One slim strip at the top of Overview: overlapped faces, how many and how much, and a button to the cards. Gone when everyone is placed. |
 | Cards of names | One name at a time: its total, its newest payments, six categories and Something else, Skip. |
-| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels, opening on whole columns. |
-| Beside the chart | Money in, then each category that does not count as spent, each with its twelve months. Under the chart where there is no room. |
+| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels, opening on whole columns. The smallest part is 3px; "partly in" wraps under its month. |
+| Beside the chart | Money in, then each category that does not count as spent, each a compact tile with its twelve months. Under the chart where there is no room. |
 | Tooltip | One for all charts: a mouse over a mark, the keyboard on it, or a finger touching it. It says nothing the mark's own label does not. |
 | List | By day. Two or more small payments of a day are one row with their faces and total, which opens in place. Ticked rows get a bar with Category. |
 | Ticking | With a mouse a row's box shows on hover and focus. On touch there are none until Select, by the filters: then rows tick when pressed, and the bar has the count, total, Category and Done. |

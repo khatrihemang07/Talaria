@@ -40,6 +40,14 @@ const engine = fakeEngine({
   },
 });
 Object.assign(window, { engine });
+// ?slow answers as late as an engine at work might.
+if (asked.has('slow')) {
+  const send = engine.transport.send.bind(engine.transport);
+  engine.transport.send = async (method, params) => {
+    await new Promise((r) => setTimeout(r, Number(asked.get('slow')) || 250));
+    return send(method, params);
+  };
+}
 // A password tried is answered a moment later, as by the reader.
 setInterval(() => {
   if (!asked.has('reading')) engine.money.finishReading();

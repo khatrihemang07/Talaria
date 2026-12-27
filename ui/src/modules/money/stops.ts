@@ -61,21 +61,15 @@ function actions(stop: MoneyStop, drafts: Drafts): Action[] {
 export function stopItem(data: MoneyData, id: string, context: ItemContext): ItemView {
   const got = (context.read ?? { state: 'loading' }) as ItemRead<MoneyStop>;
   const stop = got.state === 'missing' ? undefined : got.value;
-  // While a password is tried the statement is no stop: it keeps the name it had.
-  const was = context.drafts.get(stopKey(id, 'was'));
-  const row =
-    stop?.row ??
-    data.overview?.stops.find((s) => s.id === id) ??
-    (was ? (JSON.parse(was) as MoneyStop['row']) : undefined);
-  const names = ['password', 'keep', 'was'];
+  const row = stop?.row ?? data.overview?.stops.find((s) => s.id === id);
+  const names = ['password', 'keep'];
   for (const a of stop?.accounts ?? []) names.push(`name:${a.id}`, `kind:${a.id}`, `same:${a.id}`);
-  const waiting = got.state === 'missing' && !!was;
   return {
     title: row?.title ?? 'A statement',
     meta: row?.detail ?? '',
     name: 'this statement',
     body: { component: StopBody, props: { read: got, id } },
-    actions: waiting
+    actions: stop?.trying
       ? [{ label: 'Opening…', style: 'primary', run: () => {} }]
       : stop
         ? actions(stop, context.drafts)

@@ -6,59 +6,41 @@
   import type { MoneyData } from './adapter';
   import { dayShort, plural, rupees } from './format';
   import { openStatement, stopKey } from './stops';
-  import type { MoneyHoldings, MoneyStop } from './types';
+  import type { MoneyStop } from './types';
 
   let { read, id, host }: { read: ItemRead<MoneyStop>; id: string; host: BodyHost } = $props();
   const app = useApp();
-  /** The stop last read, still shown while a password is tried on it. */
-  let last = $state.raw<MoneyStop>();
-  $effect.pre(() => {
-    if (read.value) last = read.value;
-  });
-  const stop = $derived(read.value ?? (read.state === 'missing' ? last : undefined));
-  /** Gone from the stops while the dialog shows it: being read, or dealt with. */
+  const stop = $derived(read.value);
+  /** A password is being tried: the engine says so until it knows. */
+  const trying = $derived(!!stop?.trying);
   const gone = $derived(read.state === 'missing');
-  const key = $derived(`money:stop:${id}`);
+  const forget = () => {
+    for (const name of ['password', 'keep']) host.setDraft(stopKey(id, name), undefined);
+  };
+  // It opened, and asks something else now: the password has done its work.
   $effect(() => {
-    const row = read.value?.row;
-    if (row) untrack(() => host.setDraft(stopKey(id, 'was'), JSON.stringify(row)));
+    if (stop && !trying && stop.row.kind !== 'password') untrack(forget);
   });
-
-  /** Whether the engine is done with it, asked until it is. */
-  async function settled(of: string) {
-    const overview = app.moduleData('money') as MoneyData;
-    const reading = overview.overview?.reading;
-    if (!reading) return false;
-    if (!reading.now && !reading.waiting) return true;
-    const holdings = (await host.screen.query('holdings', null)) as MoneyHoldings;
-    return holdings.statements.some((s) => s.id === of) || reading.failed.some((f) => f.id === of);
-  }
+  // A try that has just ended has changed what waits.
+  let tried = false;
   $effect(() => {
-    if (!gone || host.off) return;
-    const of = untrack(() => id);
-    const shown = untrack(() => key);
-    let timer: ReturnType<typeof setTimeout>;
-    let live = true;
-    const ask = async () => {
+    if (tried && !trying) void app.refresh();
+    tried = trying;
+  });
+  // No longer a stop, as once it opened or was dealt with elsewhere: on to the next.
+  $effect(() => {
+    if (!gone) return;
+    const shown = `money:stop:${untrack(() => id)}`;
+    // Not from within the effect: a refresh reads and changes what it would then follow.
+    const timer = setTimeout(async () => {
       // A neighbouring page of the dialog only shows what it has.
       if (app.modal.key !== shown) return;
+      forget();
       await app.refresh();
-      // Read after the refresh: back as a stop, or settled.
-      const back = await host.screen.query('stop', { id: of }).then(Boolean, () => false);
-      if (!live) return;
-      if (!back && (await settled(of))) {
-        const stops = (app.moduleData('money') as MoneyData).overview?.stops ?? [];
-        const waits = (k: string) => stops.some((s) => `money:stop:${s.id}` === k);
-        for (const name of ['password', 'keep', 'was']) host.setDraft(stopKey(of, name), undefined);
-        app.modal.finish(shown, waits);
-      } else if (live) timer = setTimeout(ask, 700);
-    };
-    // Not from within the effect: asking reads and changes what it would then follow.
-    timer = setTimeout(ask, 100);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
+      const stops = (app.moduleData('money') as MoneyData).overview?.stops ?? [];
+      app.modal.finish(shown, (k) => stops.some((s) => `money:stop:${s.id}` === k));
+    });
+    return () => clearTimeout(timer);
   });
 
   let field = $state<HTMLInputElement>();
@@ -71,7 +53,7 @@
   });
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!gone && !host.off) host.run(openStatement(id, { get: host.draft, set: host.setDraft }));
+    if (!trying && !host.off) host.run(openStatement(id, { get: host.draft, set: host.setDraft }));
   }
   const accounts = $derived(host.screen.data<MoneyData>().overview?.accounts ?? []);
   const draft = (name: string) => host.draft(stopKey(id, name));
@@ -95,13 +77,13 @@
   <div class="tx-stop">
     {#if stop.row.kind === 'password'}
       <form class="tx-password" onsubmit={submit}>
-        {#if stop.wrong && !gone}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
+        {#if stop.wrong}<p class="err" data-problem role="alert">That password did not open it.</p>{/if}
         <label for="stop-password">Statement password</label>
-        <input id="stop-password" bind:this={field} use:ready class="field" type="password" autocomplete="off" data-first readonly={gone} value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || (stop.wrong && !gone) || undefined} />
+        <input id="stop-password" bind:this={field} use:ready class="field" type="password" autocomplete="off" data-first readonly={trying} value={draft('password') ?? ''} oninput={(e) => keep('password', e.currentTarget.value)} aria-invalid={host.problem?.field === 'stop-password' || stop.wrong || undefined} />
         {#if host.problem?.field === 'stop-password'}<p class="err" data-problem role="alert">{host.problem.message}</p>{/if}
-        <p class="sub" role="status">{#if gone}<span class="spin" aria-hidden="true"></span> Opening…{/if}</p>
+        <p class="sub" role="status">{#if trying}<span class="spin" aria-hidden="true"></span> Opening…{/if}</p>
         <label class="keep">
-          <input type="checkbox" checked={draft('keep') !== 'no'} disabled={gone} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
+          <input type="checkbox" checked={draft('keep') !== 'no'} disabled={trying} onchange={(e) => keep('keep', e.currentTarget.checked ? 'yes' : 'no')} />
           <span>Keep it for later files</span>
         </label>
         <p class="sub">It stays in one file on your Mac that only you can read, and is never shown again.</p>
@@ -110,21 +92,23 @@
       <p>{plural(stop.transactions, 'payment')} in this file. Say whose they are.</p>
       {#each stop.accounts as account (account.id)}
         {@const same = draft(`same:${account.id}`) ?? ''}
+        {@const kind = draft(`kind:${account.id}`) ?? account.kind}
+        {@const here = accounts.filter((a) => a.kind === kind)}
         <fieldset>
           <legend>{account.name}{account.ending ? `, ending ${account.ending}` : ''}</legend>
           {#if !same}
             <label for="stop-name-{account.id}">Name</label>
             <input id="stop-name-{account.id}" class="field" value={draft(`name:${account.id}`) ?? account.name} oninput={(e) => keep(`name:${account.id}`, e.currentTarget.value)} />
-            <label for="stop-kind-{account.id}">Kind</label>
-            <select id="stop-kind-{account.id}" class="field" value={draft(`kind:${account.id}`) ?? account.kind} onchange={(e) => keep(`kind:${account.id}`, e.currentTarget.value)}>
-              {#each KINDS as [value, label] (value)}<option {value}>{label}</option>{/each}
-            </select>
           {/if}
-          {#if accounts.length}
-            <label for="stop-same-{account.id}">Is it one already here?</label>
+          <label for="stop-kind-{account.id}">Kind</label>
+          <select id="stop-kind-{account.id}" class="field" value={kind} onchange={(e) => { keep(`same:${account.id}`, ''); keep(`kind:${account.id}`, e.currentTarget.value); }}>
+            {#each KINDS as [value, label] (value)}<option {value}>{label}</option>{/each}
+          </select>
+          {#if here.length}
+            <label for="stop-same-{account.id}">It is this account</label>
             <select id="stop-same-{account.id}" class="field" value={same} onchange={(e) => keep(`same:${account.id}`, e.currentTarget.value)}>
               <option value="">No, it is new</option>
-              {#each accounts as a (a.id)}<option value={a.id}>It is {a.name}</option>{/each}
+              {#each here as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
             </select>
           {/if}
         </fieldset>

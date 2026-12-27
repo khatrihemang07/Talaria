@@ -484,6 +484,18 @@ describe('a stopped statement', () => {
     );
   });
 
+  it('offers only accounts of the kind it is, as the one it already is', async () => {
+    const app = await open({ money: { stops: ['account'] } });
+    await app.user.click(screen.getByRole('button', { name: /^Look/ }));
+    const item = () => dialog('A statement is about a new account');
+    const same = () => within(item()).getByRole('combobox', { name: 'It is this account' });
+    await waitFor(() => expect(same()).toBeTruthy());
+    const offered = () => [...same().querySelectorAll('option')].map((o) => o.textContent);
+    expect(offered()).toEqual(['No, it is new', 'Harbour Card']);
+    await app.user.selectOptions(within(item()).getByRole('combobox', { name: 'Kind' }), 'loan');
+    expect(offered()).toEqual(['No, it is new', 'Northway Loan']);
+  });
+
   it('accepts a new account, renamed', async () => {
     const app = await open({ money: { stops: ['account'] } });
     await app.user.click(screen.getByRole('button', { name: /^Look/ }));
