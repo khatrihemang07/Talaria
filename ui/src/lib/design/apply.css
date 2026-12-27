@@ -1228,14 +1228,46 @@ body.is-phone .wleft {
   flex-direction: column;
   gap: 8px;
 }
+.messages:focus:not(:focus-visible) {
+  outline: none;
+}
+.messages .earlier {
+  align-self: flex-start;
+  text-align: left;
+  margin: 0;
+}
+/* Empty, it takes no room, and stays to be heard from. */
+.messages .reading:empty {
+  position: absolute;
+}
+/* Large text: Send goes under a box that has no room beside it. */
 .compose {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: flex-end;
+  justify-content: flex-end;
 }
 .compose textarea.field {
-  flex: 1;
+  flex: 1 1 12em;
   min-width: 0;
+}
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.suggest .chip {
+  min-height: 36px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--fs2);
+  padding: 6px 12px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ctl);
+}
+body.is-touch .suggest .chip {
+  min-height: 44px;
 }
 
 .jobpage {

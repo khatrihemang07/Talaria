@@ -91,14 +91,6 @@ export const STOPS: Record<ApplyStop, Stop> = {
   not_applying: stop('You are not applying', 'Not applying', 'ban', 'plain'),
 };
 
-/** A message goes to a job that stopped, by itself or by the user; the engine takes no other. */
-export const takesMessage = (row: ApplyRow) => row.state === 'stopped' || row.again;
-/** Why there is no box, where there is none. */
-export const noMessage = ({ state }: ApplyRow) =>
-  state === 'applied'
-    ? 'It has been sent, so there is nothing left to tell it.'
-    : `${state === 'ready' ? 'Nothing has run yet. ' : ''}You can send a message once it has stopped.`;
-
 /** Applied, or stopped for good: there is nothing left to drop. */
 export const isOver = (row: ApplyRow) => row.stage === 'applied' || row.stage === 'over';
 
