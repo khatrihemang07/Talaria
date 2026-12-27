@@ -51,7 +51,7 @@ The engine writes it, modules do not (ADR 0003). It is `activity.db` in the data
 - Every changing method stores a `started` entry before the change runs and completes it after. If it cannot be stored, the change does not run. A refusal (validation, not found, prerequisite) leaves no entry; a failure or panic is kept as failed; what is still `started` at launch becomes unconfirmed.
 - A companion's request number is kept with its entry, so a change asked for twice runs once, also after a restart. Answers are kept for seven days.
 - Reading, and the settings that only lay out the window, are not recorded.
-- Modules add what they do by themselves with `ModuleContext::record`, or `record_undoable` where it can be taken back; the link uses `Engine::note`, and `Engine::recorded` for a change it makes itself.
+- Modules add what they do by themselves with `ModuleContext::record`, or `record_undoable` where it can be taken back, and `record_for` where it follows from what a device asked; the link uses `Engine::note`, and `Engine::recorded` for a change it makes itself.
 - Entries name people and subjects, never message bodies, setting values, secrets or an error's technical detail.
 - An entry holds the module's undo token. A module's data being removed takes its entries with it, and leaves one that says so.
 - A database that cannot be read is moved aside, a new one is started, and the user is told.

@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Caller, Change, Device, Engine, ErrorCode, ItemRef, Manifest, Module, ModuleContext,
-    Note, Now, Platform, SettingControl, SettingDef, api,
+    AppError, Asker, Caller, Change, Device, Engine, ErrorCode, ItemRef, Manifest, Module,
+    ModuleContext, Note, Now, Platform, SettingControl, SettingDef, api,
 };
 
 /// What the test can see of, and hold up in, the made-up module.
@@ -24,6 +24,8 @@ struct Probe {
     entered: Arc<Mutex<Option<mpsc::Sender<()>>>>,
     gate: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
     ctx: Arc<Mutex<Option<ModuleContext>>>,
+    /// Who asked for the last action.
+    asker: Arc<Mutex<Option<Asker>>>,
 }
 
 impl Probe {
@@ -99,6 +101,8 @@ impl Module for Fake {
 
     fn act(&mut self, name: &str, input: Value) -> Result<Change, AppError> {
         self.probe.ran.fetch_add(1, Ordering::SeqCst);
+        let ctx = self.probe.ctx.lock().unwrap().clone();
+        *self.probe.asker.lock().unwrap() = ctx.and_then(|c| c.asker());
         match name {
             "refuse" => return Err(AppError::validation("Not like that.")),
             "lost" => return Err(AppError::not_found("It is gone.")),
@@ -1018,4 +1022,43 @@ fn what_a_module_did_by_itself_can_offer_undo() {
     let undo = json!({ "undo": offered(&engine, "Counted again") });
     call(&engine, "undo", undo);
     assert_eq!(probe.ran(), 2);
+}
+
+#[test]
+fn what_follows_from_a_devices_action_is_recorded_as_that_devices() {
+    let probe = Probe::default();
+    let (dir, engine) = ready(&probe);
+    act(&engine, &phone("r1"), "go").unwrap();
+    // Kept as the module keeps its own things, and read back after a restart.
+    let asker = probe.asker.lock().unwrap().clone().unwrap();
+    let kept = serde_json::to_string(&asker).unwrap();
+    let ctx = probe.ctx.lock().unwrap().clone().unwrap();
+    assert_eq!(ctx.asker(), None, "only while it is being asked");
+    drop(engine);
+    let engine = open(dir.path(), &probe);
+    let ctx = probe.ctx.lock().unwrap().clone().unwrap();
+    let asker: Asker = serde_json::from_str(&kept).unwrap();
+    let note = |title: &str| Note {
+        kind: "count".into(),
+        title: title.into(),
+        detail: "a file".into(),
+        item: None,
+        failed: false,
+    };
+    ctx.record_for(&asker, note("Followed"), Some("s9"))
+        .unwrap();
+    ctx.record(note("By itself")).unwrap();
+    let entry = |title: &str| {
+        entries(&engine)
+            .into_iter()
+            .find(|e| e["title"] == title)
+            .unwrap()
+    };
+    let followed = entry("Followed");
+    assert_eq!(
+        (&followed["device"], &followed["here"]),
+        (&json!("Test Phone"), &json!(false))
+    );
+    assert_eq!(followed["undo"], json!({"module": "alpha", "token": "s9"}));
+    assert_eq!(entry("By itself")["here"], true);
 }

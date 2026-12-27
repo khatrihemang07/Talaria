@@ -85,6 +85,11 @@ thread_local! {
     static ASKING: RefCell<Option<(Option<String>, String)>> = const { RefCell::new(None) };
 }
 
+/// Who asked for what this thread is doing: the device's id and name.
+pub(crate) fn asking() -> Option<(Option<String>, String)> {
+    ASKING.with_borrow(Clone::clone)
+}
+
 /// Runs `work`, noting that what it asks AI is asked from `caller`'s device.
 pub(crate) fn asking_from<T>(caller: &Caller, work: impl FnOnce() -> T) -> T {
     struct Restore(Option<(Option<String>, String)>);

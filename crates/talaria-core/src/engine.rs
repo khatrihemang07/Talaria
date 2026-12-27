@@ -255,10 +255,12 @@ impl Engine {
             offers,
             settings: Arc::new(move || values(&lock(&store), id, &defs)),
             changed: Arc::new(move || signal.raise()),
-            record: Arc::new(move |note, undo| {
+            record: Arc::new(move |note, undo, asker| {
+                let (device_id, name) =
+                    asker.map_or_else(|| (None, device.device_name.clone()), crate::Asker::parts);
                 let caller = Caller {
-                    device_id: None,
-                    device: device.device_name.clone(),
+                    device_id,
+                    device: name,
                     request: None,
                 };
                 log.note(Some(id), note, undo, &caller, &moment(&device))?;
