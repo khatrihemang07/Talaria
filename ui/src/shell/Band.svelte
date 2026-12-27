@@ -149,7 +149,7 @@
 {/snippet}
 
 {#snippet pageBack()}
-  <button type="button" class="ibtn backbtn" aria-label="Back to {app.nameOf(app.screen)}" data-f="back" onclick={() => app.leavePage()}>
+  <button type="button" class="ibtn backbtn ofpage" aria-label="Back to {app.nameOf(app.screen)}" data-f="back" onclick={() => app.leavePage()}>
     <Icon name="back" />
   </button>
 {/snippet}

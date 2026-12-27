@@ -271,6 +271,12 @@ body.is-phone .set.gap .field {
   flex: 1;
 }
 
+/* A gap between Back and the title of a job's page. */
+body:not(.is-phone) .head .backbtn.ofpage {
+  margin-left: calc(-1 * var(--edge) - 8px);
+  margin-right: -4px;
+}
+
 /* ---------- the table's screen ---------- */
 
 /* The sticky headings reach the top, so the fade under the header would cut them. */
@@ -612,6 +618,7 @@ body.is-phone .set.gap .field {
 }
 .rowact {
   min-width: 8.5em;
+  text-align: center;
   min-height: 30px;
   padding: 0 12px;
   border-radius: 7px;

@@ -7,7 +7,7 @@
   import Doing from './Doing.svelte';
   import { stopJob } from './live';
   import type { ApplyLive } from './types';
-  import { clock, jobName, markOf } from './words';
+  import { clock, jobName, markOf, underTitle } from './words';
 
   let { host }: { host: PanelHost } = $props();
 
@@ -112,7 +112,7 @@
         <div class="wleft">
           <div class="whose">
             <h2>{job.title || job.site}</h2>
-            <p class="sub">{[job.company || job.number, live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
+            <p class="sub">{[underTitle(job), live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
           </div>
           <div class="screen">
             {#if picture}
