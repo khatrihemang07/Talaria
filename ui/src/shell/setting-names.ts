@@ -3,6 +3,7 @@ export const SETTING = {
   menuBar: 'Menu bar icon',
   login: 'Open at login',
   theme: 'Theme',
+  textSize: 'Text size',
   light: 'Landscape light',
   figures: 'Home figures',
   engine: 'Engine',

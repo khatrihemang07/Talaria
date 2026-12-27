@@ -63,7 +63,7 @@ blockquote {
 }
 .chip.pick small {
   display: block;
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 450;
   color: var(--text2);
 }
@@ -236,7 +236,7 @@ body:not(.is-phone) .waiting {
     min-height: 44px;
   }
   .kept select {
-    font-size: 16px;
+    font-size: max(var(--field-min, 16px), calc(15px * var(--ts)));
   }
 }
 /* In a card, rows are parted by straight hairlines, unfolded facts too. */

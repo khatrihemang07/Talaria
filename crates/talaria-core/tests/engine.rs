@@ -365,6 +365,31 @@ fn removing_data_clears_folder_and_settings_and_leaves_it_off() {
 }
 
 #[test]
+fn settings_saved_without_a_usable_text_size_load_as_standard() {
+    for core in [
+        "theme = \"dark\"\n",
+        "theme = \"dark\"\ntextSize = \"enormous\"\n",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.toml");
+        fs::write(&file, format!("version = 1\n[core]\n{core}")).unwrap();
+        let engine = open(dir.path());
+        let settings = call(&engine, "settings_get", Value::Null);
+        assert_eq!(settings["textSize"], "standard", "{core}");
+        assert_eq!(settings["theme"], "dark", "{core}");
+    }
+}
+
+#[test]
+fn the_text_size_is_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let patch = json!({"patch": {"textSize": "extra_large"}});
+    call(&open(dir.path()), "settings_set", patch);
+    let settings = call(&open(dir.path()), "settings_get", Value::Null);
+    assert_eq!(settings["textSize"], "extra_large");
+}
+
+#[test]
 fn invalid_settings_are_refused_and_change_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let engine = open(dir.path());

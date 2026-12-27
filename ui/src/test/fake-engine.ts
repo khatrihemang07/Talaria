@@ -148,6 +148,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   const calls: { method: string; params: unknown }[] = [];
   let settings: CoreSettings = {
     theme: 'light',
+    textSize: 'standard',
     scene: 'day',
     sidebarWidth: 232,
     sidebarCollapsed: false,
@@ -567,11 +568,13 @@ export function fakeEngine(options: FakeOptions = {}) {
     },
     async send(method, params) {
       calls.push({ method, params });
-      // This device's own theme is answered by the device itself.
+      // This device's own look is answered by the device itself.
       const own =
         device.role !== 'engine' &&
         method === 'settings_set' &&
-        Object.keys((params as { patch: object }).patch).join() === 'theme';
+        Object.keys((params as { patch: object }).patch).every(
+          (key) => key === 'theme' || key === 'textSize',
+        );
       if (down && !own) throw new TypeError('Failed to fetch');
       // Saying a mail was seen is no change the user waits for.
       const seen = (params as { name?: string } | null)?.name === 'opened';

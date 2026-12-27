@@ -34,7 +34,12 @@ export function paneName(app: App, pane: string): string {
 export function settingsIndex(app: App): { pane: string; name: string; paneName: string }[] {
   const NAMES: Record<string, string[]> = {
     general: [SETTING.menuBar, SETTING.login],
-    appearance: [SETTING.theme, SETTING.light, ...(app.figureIds.length ? [SETTING.figures] : [])],
+    appearance: [
+      SETTING.theme,
+      SETTING.textSize,
+      SETTING.light,
+      ...(app.figureIds.length ? [SETTING.figures] : []),
+    ],
     engine: [SETTING.engine, SETTING.version, SETTING.dataFolder],
     ai: [
       SETTING.connections,

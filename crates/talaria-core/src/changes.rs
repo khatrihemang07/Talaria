@@ -17,11 +17,12 @@ use crate::{
 };
 
 /// Settings that only lay out the window: not worth remembering.
-const LAYOUT: [&str; 4] = [
+const LAYOUT: [&str; 5] = [
     "sidebarWidth",
     "sidebarCollapsed",
     "figuresCollapsed",
     "theme",
+    "textSize",
 ];
 
 impl Engine {

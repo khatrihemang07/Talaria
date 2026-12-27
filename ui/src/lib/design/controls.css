@@ -182,7 +182,7 @@
 }
 .label {
   display: block;
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 600;
   color: var(--text2);
   margin-bottom: 6px;
@@ -219,7 +219,7 @@ select.field {
 }
 .err {
   color: var(--danger);
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 550;
 }
 .okt {

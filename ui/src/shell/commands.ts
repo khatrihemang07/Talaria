@@ -1,6 +1,7 @@
 /** What the command menu can do from where the user is. */
 import type { ItemRef } from '../lib/client/bindings';
 import type { IconName } from '../lib/design/icons';
+import type { TextSize } from './fit';
 import { LIGHTS } from './landscape';
 import { keyOf } from './modal-controller.svelte';
 import type { Searchable } from './search';
@@ -152,6 +153,22 @@ export function rootCommands(app: App, target: ItemRef | null): Command[] {
       ],
       settings.theme,
       (v) => void app.set({ theme: v as typeof settings.theme }),
+    ),
+  });
+  out.push({
+    sec: 'Appearance',
+    label: 'Change text size',
+    icon: 'sun',
+    step: choice(
+      'Text size',
+      [
+        ['small', 'Small'],
+        ['standard', 'Standard'],
+        ['large', 'Large'],
+        ['extra_large', 'Extra large'],
+      ],
+      app.textSize,
+      (v) => void app.set({ textSize: v as TextSize }),
     ),
   });
   out.push({

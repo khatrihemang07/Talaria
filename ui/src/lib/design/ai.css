@@ -28,7 +28,7 @@
   background: none;
 }
 .mark-default {
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   font-weight: 650;
   color: var(--at);
   margin-left: 8px;
@@ -45,7 +45,7 @@
 }
 .form small {
   display: block;
-  font-size: 13px;
+  font-size: max(12px, calc(13px * var(--ts)));
   color: var(--text2);
   margin-top: 6px;
 }
