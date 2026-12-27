@@ -188,6 +188,13 @@ describe('finishing a row', () => {
     await within(open()).findByText('Hello, this is Rho Post.');
   });
 
+  it('picks the rows between with Shift and X', async () => {
+    const app = await inMail();
+    await waitFor(() => expect(selected()).toBe('bill'));
+    await app.user.keyboard('xjjj{Shift>}X{/Shift}');
+    expect(screen.getByRole('toolbar', { name: 'Picked mails' }).textContent).toContain('3 picked');
+  });
+
   it('acts on all that is picked at once', async () => {
     const app = await inMail();
     await app.user.click(screen.getByRole('button', { name: /^Pick .*A note/ }));

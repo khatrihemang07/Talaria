@@ -148,7 +148,7 @@
     if (low === 'c') return run(() => screen.write());
     if (low === 'x') {
       const id = screen.open ?? screen.selected;
-      if (id && !id.startsWith('group:')) run(() => screen.pick(id));
+      if (id && !id.startsWith('group:')) run(() => screen.pick(id, e.shiftKey));
       return;
     }
     const ids = screen.targets();
