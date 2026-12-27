@@ -5023,6 +5023,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "talaria-money"
+version = "0.7.0"
+dependencies = [
+ "base64 0.23.1",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "specta",
+ "specta-typescript",
+ "talaria-core",
+ "tempfile",
+ "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
 name = "talaria-resume"
 version = "0.7.0"
 dependencies = [
@@ -5055,6 +5071,7 @@ dependencies = [
  "talaria-core",
  "talaria-link",
  "talaria-mail",
+ "talaria-money",
  "talaria-resume",
  "tempfile",
 ]

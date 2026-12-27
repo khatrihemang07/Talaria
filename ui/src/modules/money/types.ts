@@ -1,54 +1,430 @@
 // Generated from Rust by `make bindings`. Do not edit by hand.
 
-export type AddPaymentInput = {
-	payee: string,
-	amount: number,
-	category: string,
+export type MoneyAcceptAccount = {
+	id: string,
+	name: string,
+	kind: MoneyAccountKind,
+	same?: string | null,
 };
 
-export type CategoriseInput = {
+export type MoneyAcceptInput = {
 	id: string,
-	category: string,
+	accounts: MoneyAcceptAccount[],
 };
+
+export type MoneyAccount = {
+	id: string,
+	name: string,
+	kind: MoneyAccountKind,
+	ending: string | null,
+	transactions: number,
+	from: string | null,
+	to: string | null,
+	gap: string | null,
+};
+
+export type MoneyAccountKind = "bank" | "card" | "loan";
+
+export type MoneyAccountName = {
+	id: string,
+	name: string,
+};
+
+export type MoneyCategoriseInput = {
+	ids: string[],
+	category: string,
+	payee: boolean,
+};
+
+export type MoneyCategory = {
+	id: string,
+	name: string,
+	colour: MoneyColour,
+	icon: MoneyIcon,
+	counts: boolean,
+};
+
+export type MoneyCategoryInput = {
+	id: string,
+	new: boolean,
+	name: string,
+	colour: MoneyColour,
+	icon: MoneyIcon,
+	counts: boolean,
+};
+
+export type MoneyCategoryRemoveInput = {
+	id: string,
+	to: string,
+};
+
+export type MoneyCategoryUse = {
+	category: MoneyCategory,
+	payees: number,
+	transactions: number,
+};
+
+export type MoneyCheck = {
+	name: string,
+	printed: number | null,
+	read: number | null,
+	text: string,
+};
+
+export type MoneyColour = "blue" | "orange" | "violet" | "green" | "pink" | "gold" | "teal" | "red" | "indigo" | "grey";
+
+export type MoneyColumn = {
+	month: string,
+	amount: number,
+	state: MoneyMonthState,
+};
+
+export type MoneyDay = {
+	date: string,
+	out: number,
+	moneyIn: number,
+	rows: MoneyRow[],
+};
+
+export type MoneyDirection = "out" | "in";
+
+export type MoneyDot = "seen" | "missed" | "unknown" | "before";
+
+export type MoneyFace = {
+	id: string | null,
+	name: string,
+	kind: MoneyKind,
+};
+
+export type MoneyFailed = {
+	id: string,
+	file: string,
+	reason: string,
+};
+
+export type MoneyFileInput = {
+	upload: string,
+	name: string,
+	part: number,
+	parts: number,
+	data: string,
+};
+
+export type MoneyHoldings = {
+	reader: MoneyReader,
+	accounts: MoneyAccount[],
+	statements: MoneyStatement[],
+	passwords: MoneySavedPassword[],
+	categories: MoneyCategoryUse[],
+};
+
+export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork" | "train" | "bank" | "rising" | "dots" | "question" | "pill" | "book" | "ticket" | "gift" | "phone" | "paw" | "tools";
+
+export type MoneyIdInput = {
+	id: string,
+};
+
+export type MoneyKind = "person" | "shop" | "bank";
 
 export type MoneyList = {
-	month: string,
-	limit: number,
-	spent: number,
-	categories: {
-		name: string,
-		total: number,
-	}[],
-	payments: Payment[],
+	count: number,
+	out: number,
+	moneyIn: number,
+	days: MoneyDay[],
+	next: string | null,
 };
 
 export type MoneyListInput = {
+	month?: string | null,
 	category?: string | null,
+	account?: string | null,
+	direction?: MoneyDirection | null,
+	payee?: string | null,
+	search?: string | null,
+	after?: string | null,
 };
 
-export type Payment = {
+export type MoneyMonth = {
+	month: string,
+	state: MoneyMonthState,
+	cover: string | null,
+	spent: number,
+	change: number | null,
+	sentence: string,
+	categories: MoneyShare[],
+	beside: MoneyShare[],
+	moneyIn: number,
+	moneyInColumns: MoneyColumn[],
+	transactions: number,
+	largest: MoneyRow[],
+	monthly: MoneyMonthlySeen[],
+	monthlyOf: number,
+};
+
+export type MoneyMonthState = "open" | "partly" | "none";
+
+export type MoneyMonthly = {
+	month: string | null,
+	total: number,
+	seen: number,
+	of: number,
+	months: string[],
+	groups: MoneyMonthlyGroup[],
+};
+
+export type MoneyMonthlyGroup = {
+	name: string,
+	total: number,
+	rows: MoneyMonthlyRow[],
+};
+
+export type MoneyMonthlyRow = {
+	face: MoneyFace,
+	category: string | null,
+	amount: number,
+	day: string,
+	note: string | null,
+	dots: MoneyDot[],
+};
+
+export type MoneyMonthlySeen = {
+	face: MoneyFace,
+	category: string | null,
+	amount: number,
+	seen: boolean,
+};
+
+export type MoneyNewAccount = {
 	id: string,
-	payee: string,
-	at: string,
+	name: string,
+	kind: MoneyAccountKind,
+	ending: string | null,
+};
+
+export type MoneyNoteInput = {
+	id: string,
+	text: string,
+};
+
+export type MoneyOverview = {
+	reader: MoneyReader,
+	empty: boolean,
+	reading: MoneyReading,
+	stops: MoneyStopRow[],
+	categories: MoneyCategory[],
+	accounts: MoneyAccountName[],
+	month: MoneyMonth | null,
+	columns: MoneyStack[],
+	earlier: string | null,
+	later: string | null,
+	months: string[],
+	who: MoneyWhoStrip,
+};
+
+export type MoneyOverviewInput = {
+	month?: string | null,
+	until?: string | null,
+};
+
+export type MoneyPart = {
+	category: string,
+	amount: number,
+};
+
+export type MoneyPasswordInput = {
+	id: string,
+	password: string,
+	keep: boolean,
+};
+
+export type MoneyPasswordSaveInput = {
+	name: string,
+	password: string,
+};
+
+export type MoneyPayee = {
+	face: MoneyFace,
+	was: string | null,
+	category: string | null,
+	placed: boolean,
+	paid: number,
+	received: number,
+	payments: number,
+	monthly: string | null,
+	columns: MoneyColumn[],
+	latest: MoneyRow[],
+};
+
+export type MoneyPlaceInput = {
+	id: string,
+	category: string,
+};
+
+export type MoneyPrinted = {
+	from: string,
+	text: string,
+};
+
+export type MoneyReader = {
+	state: MoneyReaderState,
+	reason: string | null,
+};
+
+export type MoneyReaderState = "ready" | "setting_up" | "failed";
+
+export type MoneyReading = {
+	now: string | null,
+	waiting: number,
+	done: number,
+	failed: MoneyFailed[],
+};
+
+export type MoneyRenameInput = {
+	id: string,
+	name: string,
+};
+
+export type MoneyRow = {
+	id: string,
+	date: string,
+	face: MoneyFace,
+	way: MoneyWay,
 	amount: number,
 	category: string | null,
-	suggest: string | null,
+	account: string,
+	small: boolean,
+	monthly: boolean,
+	note: boolean,
 };
 
-export type PaymentIdInput = {
+export type MoneySavedPassword = {
 	id: string,
+	name: string,
+	opened: string | null,
+};
+
+export type MoneyShare = {
+	category: string,
+	amount: number,
+	payments: number,
+	change: number | null,
+	columns: MoneyColumn[],
+};
+
+export type MoneyStack = {
+	month: string,
+	state: MoneyMonthState,
+	spent: number,
+	parts: MoneyPart[],
+	usual: number | null,
+};
+
+export type MoneyStatement = {
+	id: string,
+	file: string,
+	about: string,
+	from: string | null,
+	to: string | null,
+	transactions: number,
+	added: number,
+	on: string,
+};
+
+export type MoneyStop = {
+	row: MoneyStopRow,
+	wrong: boolean,
+	accounts: MoneyNewAccount[],
+	checks: MoneyCheck[],
+	transactions: number,
+	sample: MoneyStopLine[],
+};
+
+export type MoneyStopKind = "password" | "account" | "figures";
+
+export type MoneyStopLine = {
+	date: string,
+	text: string,
+	amount: number,
+	out: boolean,
+};
+
+export type MoneyStopRow = {
+	id: string,
+	kind: MoneyStopKind,
+	title: string,
+	detail: string,
+};
+
+export type MoneyTransaction = {
+	row: MoneyRow,
+	account: string,
+	time: string | null,
+	note: string,
+	printed: MoneyPrinted[],
+	transfer: string | null,
+	canUnlink: boolean,
+	onlyThis: boolean,
+	payee: MoneyPayee | null,
+};
+
+export type MoneyWay = "out" | "in" | "refund" | "transfer" | "loan";
+
+export type MoneyWho = {
+	names: MoneyWhoName[],
+};
+
+export type MoneyWhoName = {
+	face: MoneyFace,
+	total: number,
+	payments: number,
+	since: string,
+	latest: MoneyWhoPayment[],
+};
+
+export type MoneyWhoPayment = {
+	date: string,
+	account: string,
+	amount: number,
+	message: string | null,
+};
+
+export type MoneyWhoStrip = {
+	count: number,
+	total: number,
+	faces: MoneyFace[],
 };
 
 /** `module_query` names, inputs and results. */
 export type MoneyQueries = {
-	list: { input: MoneyListInput; result: MoneyList };
-	detail: { input: PaymentIdInput; result: Payment };
+	overview: { input: MoneyOverviewInput; result: MoneyOverview };
+	transactions: { input: MoneyListInput; result: MoneyList };
+	transaction: { input: MoneyIdInput; result: MoneyTransaction };
+	payee: { input: MoneyIdInput; result: MoneyPayee };
+	monthly: { input: null; result: MoneyMonthly };
+	who: { input: null; result: MoneyWho };
+	stop: { input: MoneyIdInput; result: MoneyStop };
+	holdings: { input: null; result: MoneyHoldings };
 };
 
 /** `module_act` names and inputs. Each returns an `Outcome`. */
 export type MoneyActs = {
-	categorise: { input: CategoriseInput };
-	add: { input: AddPaymentInput };
+	add_file: { input: MoneyFileInput };
+	set_up_again: { input: null };
+	password: { input: MoneyPasswordInput };
+	accept_account: { input: MoneyAcceptInput };
+	count_anyway: { input: MoneyIdInput };
+	leave_out: { input: MoneyIdInput };
+	categorise: { input: MoneyCategoriseInput };
+	place: { input: MoneyPlaceInput };
+	rename_payee: { input: MoneyRenameInput };
+	note: { input: MoneyNoteInput };
+	not_transfer: { input: MoneyIdInput };
+	category_save: { input: MoneyCategoryInput };
+	category_remove: { input: MoneyCategoryRemoveInput };
+	rename_account: { input: MoneyRenameInput };
+	password_save: { input: MoneyPasswordSaveInput };
+	password_remove: { input: MoneyIdInput };
+	statement_remove: { input: MoneyIdInput };
 };
 
-export const CONTRACT = "54e14d71819e";
+export const CONTRACT = "3cd4cd666e45";
