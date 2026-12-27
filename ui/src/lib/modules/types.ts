@@ -334,6 +334,8 @@ export type UiModule<Data = unknown> = {
   subpages?: Record<string, string>;
   /** The rows `settings` draws, and the subpage of each, so that settings search finds them. */
   settingsRows?: { name: string; subpage?: string }[];
+  /** Places within the module that the command menu can go to, while they are there to go to. */
+  places?(data: Data): { label: string; go: (host: ScreenHost) => void }[];
   /** Ids beginning `new:` are the module's forms for adding something. */
   item(data: Data, id: string, context: ItemContext): ItemView | null;
   /** Every item, for the command menu and for stepping through. */

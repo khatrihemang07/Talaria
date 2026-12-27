@@ -170,10 +170,12 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Waiting | A card for each stopped statement, above every place, then what is being sent and read, in words, and files that failed, each with its reason and Dismiss. |
 | Names to place | One slim strip at the top of Overview: overlapped faces, how many and how much, and a button to the cards. Gone when everyone is placed. |
 | Cards of names | One name at a time: its total, its newest payments, six categories and Something else, Skip. |
-| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels. |
+| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels, opening on whole columns. |
 | Beside the chart | Money in, then each category that does not count as spent, each with its twelve months. Under the chart where there is no room. |
 | Tooltip | One for all charts: a mouse over a mark, the keyboard on it, or a finger touching it. It says nothing the mark's own label does not. |
 | List | By day. Two or more small payments of a day are one row with their faces and total, which opens in place. Ticked rows get a bar with Category. |
+| Ticking | With a mouse a row's box shows on hover and focus. On touch there are none until Select, by the filters: then rows tick when pressed, and the bar has the count, total, Category and Done. |
+| Narrow rows | The category chip is its icon alone, and still opens the menu. Where that would only repeat the face's icon, the name goes in the second line instead. |
 | Detail | Beside the list where there is room (660px of content), else in a dialog or sheet. Full value with paise. |
 | Category | A menu under what was pressed, a sheet on a phone. A single payment of someone paid before asks: all payments to them, or only this one. |
 | Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |

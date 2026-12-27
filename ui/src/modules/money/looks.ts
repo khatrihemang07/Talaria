@@ -1,6 +1,6 @@
 /** The one place a category's colour and icon names become tokens and icons. */
 import type { IconName } from '../../lib/design/icons';
-import type { MoneyCategory, MoneyColour, MoneyFace, MoneyIcon } from './types';
+import type { MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyWay } from './types';
 
 export const COLOURS: [MoneyColour, string][] = [
   ['blue', 'Blue'],
@@ -61,4 +61,26 @@ export function initials(name: string): string {
   const words = name.split(/\s+/).filter(Boolean);
   const last = words.length > 1 ? words[words.length - 1]!.charAt(0) : '';
   return ((words[0]?.charAt(0) ?? '') + last).toUpperCase();
+}
+
+/** The icon of a payee's face. None where the face is initials. */
+export function faceIcon(
+  categories: MoneyCategory[],
+  face: MoneyFace,
+  category: string | null,
+  incoming: boolean,
+): IconName | null {
+  if (!face.id) return 'swap';
+  if (incoming) return 'incoming';
+  if (face.kind === 'person') return null;
+  return face.kind === 'bank' || !category ? 'bank' : lookOf(categories, category).icon;
+}
+
+/** What a payment counts as, as its pill says it. */
+export function pillOf(categories: MoneyCategory[], way: MoneyWay, category: string | null) {
+  if (way === 'transfer') return { icon: 'swap' as const, name: 'Transfer', colour: undefined };
+  if (way === 'loan') return { icon: 'bank' as const, name: 'In the loan', colour: undefined };
+  if (way === 'in')
+    return { icon: 'incoming' as const, name: 'Money in', colour: 'var(--money-in)' };
+  return lookOf(categories, category);
 }

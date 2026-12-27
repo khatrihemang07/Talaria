@@ -79,7 +79,7 @@
       <div class="item tx-note surface" data-key="money:{stopId(stop.id)}" data-list="all">
         <span class="ic warn" aria-hidden="true"><Icon name={ICONS[stop.kind]} /></span>
         <span class="grow"><b>{stop.title}</b><small>{stop.detail}</small></span>
-        <button type="button" class="btn hit" aria-haspopup="dialog" aria-label="{VERBS[stop.kind]}: {stop.title}, {stop.detail}" onclick={() => host.open(stopId(stop.id), { keys: stops.map((s) => stopId(s.id)) })}>{VERBS[stop.kind]}</button>
+        <button type="button" class="btn hit" aria-haspopup="dialog" aria-label="{VERBS[stop.kind]}: {stop.title}, {stop.detail}" onclick={() => host.open(stopId(stop.id), { keys: () => stops.map((s) => stopId(s.id)) })}>{VERBS[stop.kind]}</button>
       </div>
     {/each}
   </div>

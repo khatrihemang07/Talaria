@@ -546,3 +546,67 @@ describe('the command menu', () => {
     expect(options.join()).toContain('A statement needs a password');
   });
 });
+
+describe('selecting by touch', () => {
+  const rows = () => region('Transactions');
+  async function phone() {
+    const app = await open({ device: { platform: 'android' } }, 390);
+    await place(app, 'Transactions');
+    await waitFor(() => expect(rows().querySelector('[data-key]')).toBeTruthy());
+    return app;
+  }
+
+  it('has no box on a row until Select, then ticks by pressing rows, until Done', async () => {
+    const app = await phone();
+    expect(within(rows()).queryAllByRole('checkbox')).toHaveLength(0);
+    await app.user.click(within(rows()).getByRole('button', { name: 'Select' }));
+    const bar = () => screen.getByRole('toolbar', { name: 'Selected payments' });
+    expect(text(bar())).toContain('0 selected');
+    await app.user.click(within(rows()).getAllByRole('button', { name: /^Maple Residency/ })[0]!);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(text(bar())).toContain('1 selected');
+    expect(text(bar())).toContain('₹32,000 out');
+    await app.user.click(within(bar()).getByRole('button', { name: 'Done' }));
+    expect(within(rows()).queryAllByRole('checkbox')).toHaveLength(0);
+    await app.user.click(within(rows()).getAllByRole('button', { name: /^Maple Residency/ })[0]!);
+    await waitFor(() => expect(dialog('Maple Residency')).toBeTruthy());
+  });
+
+  it('says in words the category a face already shows, and keeps a person’s chip', async () => {
+    await phone();
+    const row = (name: RegExp) =>
+      within(rows()).getAllByRole('button', { name })[0]!.closest('.tx-row')!;
+    expect(row(/^Maple Residency/).classList.contains('same')).toBe(true);
+    expect(text(row(/^Maple Residency/))).toContain('Home and bills · Harbour Bank');
+    expect(row(/^Neel Banerjee|^Pranav Kulkarni/).classList.contains('same')).toBe(false);
+  });
+});
+
+describe('the command menu goes to places', () => {
+  async function run(app: App, words: string, label: RegExp) {
+    await app.user.keyboard('{Meta>}k{/Meta}');
+    await app.user.type(screen.getByRole('combobox'), words);
+    // A marked letter is an element of its own, so the words are read from the text.
+    const options = within(dialog('Command menu')).getAllByRole('option');
+    await app.user.click(
+      options.find((o) => label.test(o.querySelector('.txt span')!.textContent!))!,
+    );
+  }
+
+  it('opens Every month, Overview and the cards of names from anywhere', async () => {
+    const app = await renderApp({ modules: ['money'], money: {} });
+    await run(app, 'every month', /^Every month/);
+    await waitFor(() => expect(region('What repeats')).toBeTruthy());
+    await run(app, 'overview', /^Overview/);
+    await waitFor(() => expect(region('Where it went')).toBeTruthy());
+    await run(app, 'who is', /^Who is this/);
+    await waitFor(() => expect(dialog('Who is this?')).toBeTruthy());
+  });
+});
+
+describe('the Every month card', () => {
+  it('says how many were seen', async () => {
+    await open();
+    expect(text(region('Every month'))).toMatch(/\d of \d seen in November/);
+  });
+});

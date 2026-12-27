@@ -9,6 +9,8 @@
   import Face from './Face.svelte';
   import Filters from './Filters.svelte';
   import { dayName, plural, rupees } from './format';
+  import { useApp } from '../../shell/store.svelte';
+  import { touchOnly } from '../../shell/settings-index';
   import { SELECTED, showPayee } from './go';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
@@ -17,6 +19,12 @@
   import { EVERYTHING, listInput, type View } from './view';
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
+  const app = useApp();
+  /** A finger has no hover, so ticking is a mode there. */
+  const touch = $derived(
+    touchOnly(app) || !!window.matchMedia?.('(pointer: coarse)').matches,
+  );
+  let selecting = $state(false);
   const data = $derived(host.data<MoneyData>());
   const categories = $derived(data.overview?.categories ?? []);
   const list = $derived(data.list);
@@ -81,9 +89,14 @@
   const select = (row: MoneyRow) => {
     if (wide) host.setDraft(SELECTED, row.id);
   };
+  function done() {
+    selecting = false;
+    checked.clear();
+  }
   function open(row: MoneyRow) {
+    if (selecting) return void check(row, !checked.has(row.id));
     if (wide) return select(row);
-    host.open(row.id, { keys: shown.map((r) => r.id) });
+    host.open(row.id, { keys: () => shown.map((r) => r.id) });
   }
   async function change(row: MoneyRow, anchor: HTMLElement) {
     const full = (await host.query('transaction', { id: row.id })) as MoneyTransaction;
@@ -132,20 +145,20 @@
       e.preventDefault();
       select(row);
       pane?.querySelector<HTMLElement>('button')?.focus();
-    } else if (e.key === 'Escape' && checked.size) {
+    } else if (e.key === 'Escape' && (checked.size || selecting)) {
       e.preventDefault();
-      checked.clear();
+      done();
     }
   }
 </script>
 
 {#snippet rows(list: MoneyRow[])}
   {#each list as row (row.id)}
-    <Row {row} {categories} selected={wide && row.id === selected} current={row.id === selected} checked={checked.has(row.id)} off={host.off} {open} {select} {check} {change} />
+    <Row {row} {categories} selected={wide && row.id === selected} current={row.id === selected} checked={checked.has(row.id)} box={!touch || selecting} off={host.off} {open} {select} {check} {change} />
   {/each}
 {/snippet}
 
-<div class="tx-split" class:wide class:picking={picked.length > 0}>
+<div class="tx-split" class:wide class:selecting class:picking={selecting || picked.length > 0}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys}>
     <div class="ltop">
@@ -173,9 +186,14 @@
       {:else if stale && host.off}
         <p class="quiet" role="status">That is not in the saved copy.</p>
       {:else}
-        <p class="count" aria-live="polite">
-          {plural(list.count, 'payment')}{list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}
-        </p>
+        <div class="countline">
+          <p class="count" aria-live="polite">
+            {plural(list.count, 'payment')}{list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}
+          </p>
+          {#if touch && !selecting && list.days.length}
+            <button type="button" class="link" onclick={() => (selecting = true)}>Select</button>
+          {/if}
+        </div>
         {#if !list.days.length}
           <div class="tx-none">
             <b>Nothing matches</b>
@@ -213,14 +231,14 @@
         {/if}
       {/if}
     </div>
-    {#if picked.length}
+    {#if selecting || picked.length}
       <div class="tx-selbar" role="toolbar" aria-label="Selected payments">
         <span class="n">
           <b>{picked.length} selected</b>
           <small>{[total('out') ? `${rupees(total('out'))} out` : '', total('in') ? `${rupees(total('in'))} in` : ''].filter(Boolean).join(' · ')}</small>
         </span>
         <button type="button" class="btn primary" disabled={host.off || !movable.length} onclick={(e) => categorise(e.currentTarget)}>Category</button>
-        <button type="button" class="btn" onclick={() => checked.clear()}>Clear</button>
+        <button type="button" class="btn" onclick={done}>Done</button>
       </div>
     {/if}
   </section>
