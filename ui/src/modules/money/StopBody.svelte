@@ -45,7 +45,10 @@
       forget();
       await app.refresh();
       const stops = (app.moduleData('money') as MoneyData).overview?.stops ?? [];
-      app.modal.finish(shown, (k) => stops.some((s) => `money:stop:${s.id}` === k));
+      // Everything else waiting stays, a mail or a job among it.
+      const waits = (k: string) =>
+        !k.startsWith('money:stop:') || stops.some((s) => `money:stop:${s.id}` === k);
+      app.modal.finish(shown, waits);
     });
     return () => clearTimeout(timer);
   });

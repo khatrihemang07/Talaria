@@ -33,7 +33,7 @@
     wrong = !name
       ? 'Give it a name.'
       : categories.some((c) => c.category.name.toLowerCase() === name.toLowerCase())
-        ? 'That name is taken.'
+        ? 'There is a category of that name.'
         : '';
     if (wrong) return;
     const input = { id: crypto.randomUUID(), new: true, name, counts: true };
@@ -85,7 +85,7 @@
           </div>
           {#if removing === c.id}
             <div class="move">
-              <Choose id="tx-move-to" label="Move its payees to" value={to} options={categories.filter((x) => x.category.id !== c.id).map((x) => ({ value: x.category.id, label: x.category.name }))} {host} onchange={(v) => (to = v)} />
+              <Choose id="tx-move-to" label="Move its payees to" value={to} options={[...categories.filter((x) => x.category.id !== c.id && x.category.id !== 'unsorted').map((x) => ({ value: x.category.id, label: x.category.name })), { value: 'unsorted', label: 'Not sorted' }]} {host} onchange={(v) => (to = v)} />
               <button type="button" class="btn danger" disabled={host.off} onclick={() => remove(c.id)}>Remove {c.name}</button>
               <button type="button" class="btn" onclick={() => (removing = null)}>Cancel</button>
             </div>

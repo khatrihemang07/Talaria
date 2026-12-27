@@ -48,7 +48,7 @@
     wrong = !name
       ? 'Give it a name.'
       : categories.some((c) => c.name.toLowerCase() === name.toLowerCase())
-        ? 'That name is taken.'
+        ? 'There is a category of that name.'
         : '';
     if (wrong) return focus('input');
     const input = { id: crypto.randomUUID(), new: true, name, counts: true };

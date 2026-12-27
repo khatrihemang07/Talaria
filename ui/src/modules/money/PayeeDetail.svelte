@@ -74,8 +74,8 @@
         <span class="tx-amt" class:in={x.way === 'in'}>{x.way === 'in' || x.way === 'refund' ? '+' : ''}{rupees(x.amount)}</span>
       </button>
     {/each}
-    {#if payee.payments > 10}
-      <button type="button" class="link tx-all" onclick={() => all(payee.face.id!, payee.face.name)}>Show all {plural(payee.payments, 'payment')}</button>
+    {#if payee.entries > 10}
+      <button type="button" class="link tx-all" onclick={() => all(payee.face.id!, payee.face.name)}>Show all {plural(payee.entries, 'transaction')}</button>
     {/if}
   </section>
 </div>

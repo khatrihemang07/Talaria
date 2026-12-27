@@ -9,7 +9,13 @@
   /** A segment that names its colour has that one; else the module's choice, in order. */
   const colour = (i: number) => {
     const named = figure.bar?.segments[i]?.colour;
-    if (named) return `var(--cat-${named})`;
+    if (named) {
+      // A colour a part before already has is drawn lighter, so the two can be told apart.
+      const again = figure.bar!.segments.slice(0, i).some((s) => s.colour === named);
+      return again
+        ? `color-mix(in srgb, var(--cat-${named}) 45%, var(--soft))`
+        : `var(--cat-${named})`;
+    }
     return `var(--c${app.ui(module)?.figureColours?.[i] ?? (i % COLOURS) + 1})`;
   };
   /** Small whole counts read as a line of stages; anything else as a two-column legend. */
@@ -28,7 +34,8 @@
 {/if}
 {#if figure.detail}<p class="sub">{figure.detail}</p>{/if}
 {#if figure.bar}
-  <div class={counts ? 'stagel' : 'legend'}>
+  <!-- Amounts named by colour stand one to a line, or they drop under some names only. -->
+  <div class={counts ? 'stagel' : 'legend'} class:named={figure.bar.segments.every((s) => s.colour)}>
     {#each figure.bar.segments as s, i (s.label)}
       <div>
         <i style="background:{colour(i)}" aria-hidden="true"></i>

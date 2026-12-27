@@ -45,7 +45,8 @@ export function lookOf(categories: MoneyCategory[], id: string | null | undefine
   const c = find(categories, id);
   return {
     name: c?.name ?? 'Not sorted',
-    colour: colourOf(c?.colour),
+    // Not sorted shares Other's grey in the engine: a lighter one tells them apart.
+    colour: !c || c.id === 'unsorted' ? 'var(--cat-unsorted)' : colourOf(c.colour),
     icon: ICON_NAMES[c?.icon ?? 'question'].icon,
   };
 }

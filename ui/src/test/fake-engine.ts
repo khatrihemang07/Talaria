@@ -188,6 +188,7 @@ export function fakeEngine(options: FakeOptions = {}) {
   };
   const count = options.activity?.length ?? 0;
   const activity = (options.activity ?? []).map((a, i) => entry(a, count - i));
+  let written = count;
   let paired = [...(options.paired ?? [])];
   let pairing: PairingCode | null = null;
   let browser: BrowserAccess = {
@@ -343,6 +344,23 @@ export function fakeEngine(options: FakeOptions = {}) {
   const apply = fakeApply(options.apply);
   const resume = fakeResume(options.resume);
   const money = fakeMoney(options.money);
+  // What Transactions writes in Activity, newest first, as the engine does.
+  money.onRecord((w) => {
+    const item = w.item ? { module: 'money', id: w.item } : null;
+    const undo = w.token ? { module: 'money', token: w.token } : null;
+    const state = w.failed ? ('failed' as const) : ('done' as const);
+    const { title, detail } = w;
+    activity.unshift(
+      entry(
+        { module: 'money', title, detail, item, undo, state, at: '2026-12-26T10:20' },
+        ++written,
+      ),
+    );
+  });
+  money.onAmend((token, title) => {
+    const found = activity.find((a) => a.undo?.token === token);
+    if (found) Object.assign(found, { title, undo: null });
+  });
   const history: (() => void)[] = [];
   const on = (id: string) => modules.some((m) => m.id === id && m.status.state === 'on');
 
@@ -367,6 +385,8 @@ export function fakeEngine(options: FakeOptions = {}) {
       ],
       figures: modules
         .filter((m) => m.status.state === 'on')
+        // One with nothing to show has no figure at all.
+        .filter((m) => !(m.id === 'money' && options.money && !money.figure()))
         .map((m) => ({
           module: m.id,
           figure:
@@ -375,7 +395,7 @@ export function fakeEngine(options: FakeOptions = {}) {
               : m.id === 'resume'
                 ? resume.figure()
                 : m.id === 'money' && options.money
-                  ? money.figure()
+                  ? money.figure()!
                   : {
                       value: '3',
                       unit: m.id === 'mail' ? 'unread' : 'things',
@@ -467,7 +487,12 @@ export function fakeEngine(options: FakeOptions = {}) {
       case 'module_data_remove':
         return { message: 'Data removed.', undo: null };
       case 'module_act': {
-        const by = { mail, apply, resume, money }[p.module as Id];
+        if (p.module === 'money') {
+          const done = money.act(p.name, p.input);
+          const undo = done.undo ? { module: 'money', token: done.token } : null;
+          return { message: done.message, undo };
+        }
+        const by = { mail, apply, resume }[p.module as Exclude<Id, 'money'>];
         const done = by.act(p.name, p.input);
         if (done.undo) history.push(done.undo);
         const can = done.undo || done.token.startsWith('send:');
@@ -475,6 +500,15 @@ export function fakeEngine(options: FakeOptions = {}) {
         return { message: done.message, undo };
       }
       case 'undo':
+        {
+          const of = p.undo as { module: string; token: string };
+          if (of.module === 'money' && of.token.startsWith('money:')) {
+            const answer = money.undo(of.token);
+            const done = activity.find((a) => a.undo?.token === of.token);
+            if (done) Object.assign(done, { undoneAt: '2026-12-26T10:24', undo: null });
+            return answer;
+          }
+        }
         {
           const token = (p.undo as { token: string }).token;
           const done = activity.find((a) => a.undo?.token === token);
