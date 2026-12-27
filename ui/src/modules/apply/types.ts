@@ -287,12 +287,6 @@ export type ApplyMailOtherInput = {
 	job: string | null,
 };
 
-export type ApplyProbable = {
-	mail: ApplyMail,
-	why: string,
-	others: ApplyRow[],
-};
-
 export type ApplyMessage = {
 	at: string,
 	you: boolean,
@@ -372,6 +366,12 @@ export type ApplyPosting = {
 	company: string,
 	differences: string[],
 	original: string,
+};
+
+export type ApplyProbable = {
+	mail: ApplyMail,
+	why: string,
+	others: ApplyRow[],
 };
 
 export type ApplyProfile = {
@@ -533,6 +533,9 @@ export type ApplyActs = {
 	send: { input: ApplyIdInput };
 	mark_applied: { input: ApplyIdInput };
 	not_applying: { input: ApplyIdInput };
+	mail_yes: { input: ApplyIdInput };
+	mail_other: { input: ApplyMailOtherInput };
+	mail_done: { input: ApplyIdInput };
 	remove: { input: ApplyIdInput };
 	open_browser: { input: ApplyIdInput };
 	resume_open: { input: ApplyIdInput };
@@ -549,9 +552,6 @@ export type ApplyActs = {
 	import: { input: ApplyImportInput };
 	import_accept: { input: null };
 	import_drop: { input: null };
-	mail_yes: { input: ApplyIdInput };
-	mail_other: { input: ApplyMailOtherInput };
-	mail_done: { input: ApplyIdInput };
 };
 
-export const CONTRACT = "340215188ed7";
+export const CONTRACT = "b97c40357719";

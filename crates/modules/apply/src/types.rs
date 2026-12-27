@@ -32,6 +32,9 @@ pub const ACTS: &[(&str, &str)] = &[
     ("send", "ApplyIdInput"),
     ("mark_applied", "ApplyIdInput"),
     ("not_applying", "ApplyIdInput"),
+    ("mail_yes", "ApplyIdInput"),
+    ("mail_other", "ApplyMailOtherInput"),
+    ("mail_done", "ApplyIdInput"),
     ("remove", "ApplyIdInput"),
     ("open_browser", "ApplyIdInput"),
     ("resume_open", "ApplyIdInput"),
@@ -83,6 +86,61 @@ pub fn types(types: Types) -> Types {
         .register::<ApplyResumeAddInput>()
         .register::<ApplyResumeInput>()
         .register::<ApplyImportInput>()
+        .register::<ApplyMail>()
+        .register::<ApplyProbable>()
+        .register::<ApplyMailOtherInput>()
+}
+
+/// What a job's mails say of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApplyHeard {
+    /// They have the application.
+    Received,
+    /// They ask for something, such as a test or a form.
+    Asks,
+    Interview,
+    Offer,
+    Rejected,
+}
+
+/// What is kept of one mail about a job. Never the mail itself.
+#[derive(Debug, Clone, Serialize, Type)]
+pub(crate) struct ApplyMail {
+    pub id: String,
+    /// Mail's conversation, which opens it there.
+    pub thread: String,
+    /// Mail's id of the mail.
+    pub mail: String,
+    pub sender: String,
+    pub subject: String,
+    pub at: String,
+    /// The one sentence of the mail that shows where the application stands.
+    pub sentence: String,
+    /// What it says of the job; none for a mail that says nothing of these.
+    pub kind: Option<ApplyHeard>,
+    /// What it asks for, in a few words.
+    pub asks: Option<String>,
+    /// The day, or day and time, it is asked by.
+    pub by: Option<String>,
+}
+
+/// A mail that may be about this job: nothing changes before the user says so.
+#[derive(Debug, Serialize, Type)]
+pub(crate) struct ApplyProbable {
+    pub mail: ApplyMail,
+    pub why: String,
+    /// The other jobs it could be.
+    pub others: Vec<ApplyRow>,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ApplyMailOtherInput {
+    /// The mail's id here.
+    pub id: String,
+    /// The job it is about; none when it is about none of them.
+    pub job: Option<String>,
 }
 
 /// Where a job stands.
@@ -357,6 +415,12 @@ pub(crate) struct ApplyRow {
     pub attempts: u32,
     pub seconds: Option<u32>,
     pub usd: Option<f64>,
+    /// What its mails say of it; only on an applied job.
+    pub heard: Option<ApplyHeard>,
+    /// 30 days without a mail, while replies are followed.
+    pub quiet: bool,
+    /// A mail that may be about it waits for the user's word.
+    pub probable: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
@@ -596,6 +660,13 @@ pub(crate) struct ApplyJob {
     pub messages: Vec<ApplyMessage>,
     /// A message waits to be read, or is being read.
     pub reading: bool,
+    /// The mails placed on it, newest first.
+    pub mails: Vec<ApplyMail>,
+    pub probable: Option<ApplyProbable>,
+    /// The mail whose request waits until the user says it is done.
+    pub asking: Option<ApplyMail>,
+    /// Replies in Mail are followed.
+    pub follows: bool,
 }
 
 #[derive(Debug, Serialize, Type)]
