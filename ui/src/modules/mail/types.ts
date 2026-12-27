@@ -253,7 +253,7 @@ export type MailPreview = {
 	noAi: boolean,
 };
 
-export type MailReading = { state: "on" } | { state: "off" } | { state: "no_connection"; reason: string } | { state: "failing"; reason: string };
+export type MailReading = { state: "on" } | { state: "off" } | { state: "no_connection"; reason: string } | { state: "waiting_for_gmail" } | { state: "failing"; reason: string };
 
 export type MailRecord = {
 	headline: string,
@@ -368,6 +368,10 @@ export type MailSorting = {
 	unsureCount: number,
 	kept: string[],
 	ai: MailAiUse,
+	reading: MailReading,
+	checked: number,
+	total: number,
+	minutesLeft: number | null,
 };
 
 export type MailSortingFolder = {
@@ -482,4 +486,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "0b649ff78ea6";
+export const CONTRACT = "360fe0c54a5a";
