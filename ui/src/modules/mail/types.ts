@@ -160,6 +160,8 @@ export type MailIdsInput = {
 export type MailImages = "none" | "loading" | "loaded" | "partly";
 
 export type MailInbox = {
+	waiting: number,
+	unreadYet: MailItem[],
 	needs: MailItem[],
 	unsure: MailItem[],
 	more: number,
@@ -488,4 +490,4 @@ export type MailActs = {
 	disconnect: { input: null };
 };
 
-export const CONTRACT = "b4bae834901c";
+export const CONTRACT = "664283c4faf3";
