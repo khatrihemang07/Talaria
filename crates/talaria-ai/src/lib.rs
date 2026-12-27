@@ -6,6 +6,7 @@ mod address;
 mod endpoint;
 mod error;
 mod keys;
+mod prices;
 mod process;
 mod search_path;
 mod tools;

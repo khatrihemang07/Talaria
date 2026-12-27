@@ -7,7 +7,41 @@ use serde_json::Value;
 use talaria_core::{AiTool, AiUsage};
 
 use crate::error::Failure;
+use crate::prices;
 use crate::process::Lines;
+
+/// What a listener is told as a run goes on.
+pub(crate) enum Heard {
+    Words(String),
+    /// Everything the run has used so far.
+    Usage(AiUsage),
+}
+
+/// One of Claude's messages as it streams, with what it has used.
+#[derive(Debug)]
+struct Message {
+    /// Tells the messages of a helper apart from the run's own.
+    parent: Option<String>,
+    model: String,
+    usage: Value,
+}
+
+impl Message {
+    fn counts(&self) -> prices::Counts {
+        let of = |name| count(&self.usage, name).unwrap_or(0);
+        let split = &self.usage["cache_creation"];
+        let written = of("cache_creation_input_tokens");
+        let long = count(split, "ephemeral_1h_input_tokens").unwrap_or(0);
+        prices::Counts {
+            input: of("input_tokens"),
+            cache_read: of("cache_read_input_tokens"),
+            // Five minutes is what a cache is written for unless more is asked.
+            write_short: written.saturating_sub(long),
+            write_long: long,
+            output: of("output_tokens"),
+        }
+    }
+}
 
 /// What a run has said so far.
 #[derive(Debug)]
@@ -30,8 +64,10 @@ pub(crate) struct Transcript {
     pub model: Option<String>,
     /// When the first of the answer arrived.
     pub first_output: Option<SystemTime>,
-    /// Where its words go as they arrive, if anyone listens.
-    pub words: Option<Sender<String>>,
+    /// Where its words and running total go as they arrive, if anyone listens.
+    pub ear: Option<Sender<Heard>>,
+    /// The messages streamed so far, to estimate a run that never says its bill.
+    messages: Vec<Message>,
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -93,7 +129,76 @@ impl Transcript {
             version: None,
             model: None,
             first_output: None,
-            words: None,
+            ear: None,
+            messages: Vec::new(),
+        }
+    }
+
+    /// What the messages streamed so far come to. No dollars if any of their models has no
+    /// price.
+    pub(crate) fn estimate(&self) -> Option<AiUsage> {
+        if self.messages.is_empty() {
+            return None;
+        }
+        let mut total = prices::Counts::default();
+        let mut usd = Some(0.0);
+        for message in &self.messages {
+            let counts = message.counts();
+            usd = usd
+                .zip(prices::usd(&message.model, counts))
+                .map(|(so_far, more)| so_far + more);
+            total.input = total.input.saturating_add(counts.input);
+            total.cache_read = total.cache_read.saturating_add(counts.cache_read);
+            total.write_short = total.write_short.saturating_add(counts.write_short);
+            total.write_long = total.write_long.saturating_add(counts.write_long);
+            total.output = total.output.saturating_add(counts.output);
+        }
+        let written = total.write_short.saturating_add(total.write_long);
+        Some(AiUsage {
+            input_tokens: sum(&[Some(total.input), Some(total.cache_read), Some(written)]),
+            fresh_input_tokens: Some(total.input),
+            cache_read_tokens: Some(total.cache_read),
+            cache_write_tokens: Some(written),
+            output_tokens: Some(total.output),
+            usd,
+            estimated: true,
+            ..AiUsage::default()
+        })
+    }
+
+    fn told(&self, heard: Heard) {
+        if let Some(ear) = &self.ear {
+            // Nobody listens any more: nothing to do.
+            let _ = ear.send(heard);
+        }
+    }
+
+    /// A part of a message as it streams. Only what it has used is of interest.
+    fn streamed(&mut self, event: &Value) {
+        let parent = text(&event["parent_tool_use_id"]).map(str::to_owned);
+        let inner = &event["event"];
+        match text(&inner["type"]) {
+            Some("message_start") => self.messages.push(Message {
+                parent,
+                model: text(&inner["message"]["model"])
+                    .unwrap_or_default()
+                    .to_owned(),
+                usage: inner["message"]["usage"].clone(),
+            }),
+            // Its numbers stand in place of the ones said before.
+            Some("message_delta") => {
+                let message = self.messages.iter_mut().rev().find(|m| m.parent == parent);
+                let Some((message, usage)) = message.zip(inner["usage"].as_object()) else {
+                    return;
+                };
+                if let Some(kept) = message.usage.as_object_mut() {
+                    kept.extend(usage.clone());
+                }
+            }
+            _ => return,
+        }
+        if let Some(estimate) = self.estimate() {
+            self.told(Heard::Usage(estimate));
         }
     }
 
@@ -112,15 +217,11 @@ impl Transcript {
 
     /// The text blocks of one message, never its thinking or the tools it calls.
     fn tell(&self, content: &Value) {
-        let Some(words) = &self.words else {
-            return;
-        };
         for block in content.as_array().into_iter().flatten() {
             if block["type"] == "text"
                 && let Some(said) = text(&block["text"])
             {
-                // Nobody listens any more: nothing to do.
-                let _ = words.send(said.to_owned());
+                self.told(Heard::Words(said.to_owned()));
             }
         }
     }
@@ -143,6 +244,7 @@ impl Transcript {
                     self.cause = Some(Failure::UsageLimit);
                 }
             }
+            Some("stream_event") => self.streamed(event),
             Some("result") => {
                 let subtype = text(&event["subtype"]).unwrap_or_default();
                 if event["is_error"] == true || subtype.starts_with("error") {
@@ -177,8 +279,13 @@ impl Transcript {
                         output_tokens: count(usage, "output_tokens"),
                         reasoning_tokens: count(&usage["output_tokens_details"], "thinking_tokens"),
                         usd: event["total_cost_usd"].as_f64(),
+                        estimated: false,
                         raw: Some(usage.clone()),
                     });
+                    // The bill takes the place of the estimate.
+                    if let Some(usage) = &self.usage {
+                        self.told(Heard::Usage(usage.clone()));
+                    }
                 }
             }
             _ => {}

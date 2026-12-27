@@ -11,7 +11,7 @@ use common::{Bench, alive, eventually, stop_later, target};
 use serde_json::json;
 use talaria_core::{
     AiAccess, AiBounds, AiFound, AiListener, AiReport, AiRunner, AiStop, AiTarget, AiTool,
-    ErrorCode,
+    AiUsage, ErrorCode,
 };
 
 const CLAUDE: &str = r#"{"type":"system","subtype":"init","model":"invented-model","claude_code_version":"9.1.2"}
@@ -887,4 +887,173 @@ fn a_listener_that_panics_or_is_slow_does_not_harm_the_run() {
     let answer = listening(|_| std::thread::sleep(Duration::from_secs(30))).unwrap();
     assert_eq!(answer.text, "Done.");
     assert!(started.elapsed() < Duration::from_secs(8));
+}
+
+/// The line that begins a message, as Claude streams it with partial messages.
+fn began(model: &str, input: u64, read: u64, short: u64, long: u64, out: u64) -> String {
+    let usage = json!({"input_tokens": input, "cache_read_input_tokens": read,
+        "cache_creation_input_tokens": short + long,
+        "cache_creation": {"ephemeral_5m_input_tokens": short, "ephemeral_1h_input_tokens": long},
+        "output_tokens": out});
+    let event = json!({"type": "message_start",
+        "message": {"id": "msg_1", "model": model, "usage": usage}});
+    format!("{}\n", json!({"type": "stream_event", "event": event}))
+}
+
+/// The line that says what the message has come to, in place of what was said before.
+fn grew(input: u64, read: u64, short: u64, long: u64, out: u64) -> String {
+    let usage = json!({"input_tokens": input, "cache_read_input_tokens": read,
+        "cache_creation_input_tokens": short + long,
+        "cache_creation": {"ephemeral_5m_input_tokens": short, "ephemeral_1h_input_tokens": long},
+        "output_tokens": out});
+    let event = json!({"type": "message_delta", "usage": usage});
+    format!("{}\n", json!({"type": "stream_event", "event": event}))
+}
+
+fn about(usd: Option<f64>, expected: f64) {
+    let usd = usd.expect("a figure");
+    assert!((usd - expected).abs() < 1e-9, "{usd} is not {expected}");
+}
+
+/// One run with a listener, of a tool that prints `stream` and then does `after`. Gives the
+/// report, and every running total the listener heard.
+fn counted(stream: &str, after: &str, limit: Duration) -> (AiReport, Vec<AiUsage>) {
+    let bench = Bench::new();
+    bench.tool("claude", stream, after);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let kept = heard.clone();
+    let mut request = bench.request();
+    request.time_limit = limit;
+    request.listener = Some(
+        AiListener::new(|_| {})
+            .with_usage(move |usage| kept.lock().unwrap().push(usage.clone())),
+    );
+    let mut report = AiReport::default();
+    let _ = bench.runner().run_reporting(
+        "c1",
+        &target(AiTool::Claude),
+        &request,
+        &AiStop::default(),
+        &mut report,
+    );
+    let heard = heard.lock().unwrap().clone();
+    (report, heard)
+}
+
+/// Two messages whose bills are known.
+fn two_messages() -> String {
+    [
+        began("claude-sonnet-5-6", 100, 2_668_779, 0, 92_049, 6),
+        grew(100, 2_668_779, 0, 92_049, 11_494),
+        "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\"}}\n".into(),
+        began("claude-haiku-5-5", 4, 33_316, 0, 16_612, 6),
+        grew(4, 33_316, 0, 16_612, 203),
+    ]
+    .concat()
+}
+
+#[test]
+fn only_a_request_with_a_listener_asks_for_partial_messages() {
+    let bench = Bench::new();
+    bench.tool("claude", CLAUDE, "");
+    bench.ask(AiTool::Claude).unwrap();
+    assert!(!bench.read("args").contains("--include-partial-messages"));
+    let mut request = bench.request();
+    request.listener = Some(AiListener::new(|_| {}));
+    bench
+        .runner()
+        .run("c1", &target(AiTool::Claude), &request, &AiStop::default())
+        .unwrap();
+    assert!(bench.read("args").contains("--include-partial-messages"));
+}
+
+#[test]
+fn the_listener_hears_the_running_total_and_then_the_bill() {
+    let bill = r#"{"type":"result","subtype":"success","is_error":false,"result":"Done.","usage":{"input_tokens":104,"output_tokens":11697},"total_cost_usd":0.9}"#;
+    let stream = format!("{}{bill}\n", two_messages());
+    let (report, heard) = counted(&stream, "", Duration::from_secs(10));
+    assert_eq!(heard.len(), 5, "{heard:?}");
+    for (usage, expected) in heard.iter().zip([
+        0.635_333_9,
+        0.750_213_9,
+        0.753_872_86,
+        0.753_971_36,
+        0.9,
+    ]) {
+        about(usage.usd, expected);
+    }
+    assert!(heard[3].estimated && !heard[4].estimated);
+    let usage = report.usage.unwrap();
+    about(usage.usd, 0.9);
+    assert!(!usage.estimated);
+}
+
+#[test]
+fn a_run_cut_short_reports_its_tokens_and_an_estimate() {
+    for (after, limit) in [("exit 1", 10), ("/bin/sleep 30", 1)] {
+        let (report, _) = counted(&two_messages(), after, Duration::from_secs(limit));
+        assert!(report.failure.is_some(), "{after}");
+        let usage = report.usage.unwrap();
+        about(usage.usd, 0.753_971_36);
+        assert!(usage.estimated);
+        assert_eq!(usage.fresh_input_tokens, Some(104), "{after}");
+        assert_eq!(usage.cache_read_tokens, Some(2_702_095));
+        assert_eq!(usage.cache_write_tokens, Some(108_661));
+        assert_eq!(usage.input_tokens, Some(2_810_860));
+        assert_eq!(usage.output_tokens, Some(11_697));
+    }
+    // Stopped by whoever asked.
+    let bench = Bench::new();
+    bench.tool("claude", &two_messages(), "/bin/sleep 30");
+    let mut request = bench.request();
+    request.listener = Some(AiListener::new(|_| {}));
+    let mut report = AiReport::default();
+    bench
+        .runner()
+        .run_reporting(
+            "c1",
+            &target(AiTool::Claude),
+            &request,
+            &stop_later(Duration::from_millis(800)),
+            &mut report,
+        )
+        .unwrap_err();
+    about(report.usage.unwrap().usd, 0.753_971_36);
+}
+
+#[test]
+fn each_model_has_its_price() {
+    let cost = |model: &str, input, read, short, long, out| {
+        let stream = began(model, input, read, short, long, out);
+        let (report, _) = counted(&stream, "exit 1", Duration::from_secs(10));
+        report.usage.unwrap().usd
+    };
+    for (model, usd) in [
+        ("claude-sonnet-5-6", 0.0186),
+        ("claude-sonnet-5-5", 0.0186),
+        ("claude-opus-5-6", 0.0372),
+        ("claude-opus-5-5", 0.0372),
+        ("claude-fable-5-2", 0.0742),
+        ("claude-haiku-5-5", 0.000_935),
+        ("claude-haiku-5-5-20261001", 0.000_935),
+    ] {
+        about(cost(model, 1000, 1000, 1000, 1000, 1000), usd);
+    }
+    // A long message of Haiku's costs five times as much: over 100 000 tokens read in all.
+    about(cost("claude-haiku-5-5", 100_000, 0, 0, 0, 1000), 0.0105);
+    about(cost("claude-haiku-5-5", 60_000, 40_001, 0, 0, 1000), 0.034_500_05);
+    assert_eq!(cost("claude-invented-9", 1000, 0, 0, 0, 1000), None);
+}
+
+#[test]
+fn one_unknown_model_makes_the_whole_estimate_unknown() {
+    let stream = format!(
+        "{}{}",
+        began("claude-sonnet-5-6", 10, 0, 0, 0, 5),
+        began("claude-invented-9", 20, 0, 0, 0, 5)
+    );
+    let (report, heard) = counted(&stream, "exit 1", Duration::from_secs(10));
+    let usage = report.usage.unwrap();
+    assert_eq!((usage.usd, usage.input_tokens), (None, Some(30)));
+    assert_eq!(heard.last().unwrap().usd, None);
 }
