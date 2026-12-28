@@ -106,6 +106,12 @@ def _inherit_dates(body: list[Line], dated: dict[int, dict[str, list[Chunk]]], l
     return dict(sorted(anchors.items()))
 
 
+def _height(chunks: list[Chunk]) -> float:
+    """Where the text stands: figures beside it can be a little higher or lower."""
+    words = [w for c in chunks for w in c.words]
+    return sum((w.y0 + w.y1) / 2 for w in words) / len(words)
+
+
 def _section_rows(lines: list[Line], layout: Layout, vocab: Vocabulary,
                   card: str | None) -> list[RawRow]:
     kept = [(line, placed) for line in lines
@@ -118,7 +124,8 @@ def _section_rows(lines: list[Line], layout: Layout, vocab: Vocabulary,
     limit = _wrap_width([line_edge(line_cells(line, layout, vocab), vocab) for line in body])
     members = {i: [i] for i in anchors}
     texty = {i for i, text in descriptions.items() if text.strip()}
-    for index, owner in attach_lines(body, set(anchors), pseudo, _limit(body), texty).items():
+    heights = {i: _height(chunks) for i, placed in anchors.items() if (chunks := placed.get("description"))}
+    for index, owner in attach_lines(body, set(anchors), pseudo, _limit(body), texty, heights).items():
         members[owner].append(index)
     rows = []
     for anchor, indices in members.items():
