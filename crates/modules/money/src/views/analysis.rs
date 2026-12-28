@@ -479,6 +479,8 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
                 .as_ref()
                 .map(|items| flow(&book, None, MoneyMonthState::Open, items)),
             balance: course(&book, span, of),
+            net: Vec::new(),
+            accounts: Vec::new(),
             categories: categories(&book, &mine, earlier_items.as_deref(), &by_month),
             payees: payees(&book, &mine),
             choices: choices.into_iter().map(|c| c.0).collect(),

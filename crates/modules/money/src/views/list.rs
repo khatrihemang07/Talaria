@@ -224,6 +224,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                         let day = days(&item.date)?;
                         book.balances.of_day(id, day, &book.accounts)
                     }),
+                    net: None,
                     rows: Vec::new(),
                 });
             }
@@ -371,10 +372,12 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
         Ok(MoneyTransaction {
             row: book.row(item, &noted),
             account,
+            account_name: String::new(),
             time: item.time.clone(),
             note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
             after: after(&book, data, item),
+            net: None,
             transfer,
             can_unlink: item.line.way == Way::Transfer,
             only_this: item.line.only_this,

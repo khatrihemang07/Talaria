@@ -452,6 +452,9 @@ pub(crate) struct MoneyDay {
     /// What the account held or owed at the end of the day, where the list is of one account and
     /// nothing else narrows it but the month or days. None for a card that shares its bill.
     pub balance: Option<MoneyDayBalance>,
+    /// Net balance at the end of the day, where no account is asked for and nothing else narrows
+    /// the list but the month or days. None where it is not known. Never beside `balance`.
+    pub net: Option<MoneyPoint>,
     pub rows: Vec<MoneyRow>,
 }
 
@@ -463,10 +466,14 @@ pub(crate) struct MoneyTransaction {
     pub row: MoneyRow,
     /// Such as "Harbour Card, ending 5310".
     pub account: String,
+    /// The account's name without its ending.
+    pub account_name: String,
     pub time: Option<String>,
     pub note: String,
     /// The balance printed right after it. None on a card.
     pub after: Option<MoneyDayBalance>,
+    /// Net balance at the end of its day, whatever kind the account is. None where not known.
+    pub net: Option<MoneyPoint>,
     /// Each different way a statement printed it, fullest first.
     pub printed: Vec<MoneyPrinted>,
     /// The other side of a transfer, such as "To Harbour Bank".
@@ -1063,6 +1070,12 @@ pub(crate) struct MoneyAnalysis {
     /// last, each month's end and the first and last day. None before anything is known, and
     /// none past the newest day statements cover.
     pub balance: Vec<MoneyPoint>,
+    /// Net balance on one list of days that `accounts` shares, oldest first, whatever account
+    /// was asked for: every day that the course of Net balance or of any account has a point for.
+    pub net: Vec<MoneyPoint>,
+    /// The course of each of `choices`, in that order. One with no amount known on any of the
+    /// days is left out.
+    pub accounts: Vec<MoneyCourse>,
     /// Those that count as spent, largest first.
     pub categories: Vec<MoneyCompared>,
     /// Paid the most in categories that count as spent, at most ten.
@@ -1100,6 +1113,25 @@ pub(crate) struct MoneyChoice {
     pub id: String,
     pub name: String,
     pub kind: MoneyAccountKind,
+}
+
+/// What one of the choices held or owed over the period.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyCourse {
+    /// As in `choices`, with its name and kind.
+    pub id: String,
+    pub name: String,
+    pub kind: MoneyAccountKind,
+    /// The last digits of each account in it, in the order of the name, where printed.
+    pub endings: Vec<Option<String>>,
+    /// The day its last amount is known for, where that is before the last day of `net`.
+    pub as_of: Option<String>,
+    /// One for each day of `net`: held on a bank account, owed on a card or loan. None where
+    /// nothing is known.
+    #[specta(type = Vec<Option<Number>>)]
+    pub amounts: Vec<Option<i64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
