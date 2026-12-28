@@ -5,8 +5,6 @@ use talaria_core::{AppError, ErrorCode};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Failure {
     NotInstalled,
-    /// The tool cannot be held to answering only, so it is not asked at all.
-    CannotOnlyAnswer,
     /// The request has bounds the connection cannot be held to, so it is not asked at all.
     CannotBeBounded,
     SignedOut,
@@ -40,7 +38,6 @@ impl Failure {
     pub(crate) const fn kind(&self) -> &'static str {
         match self {
             Self::NotInstalled => "not_installed",
-            Self::CannotOnlyAnswer => "unsupported_access",
             Self::CannotBeBounded => "unsupported_bounds",
             Self::SignedOut => "signed_out",
             Self::TokenRefused(_) => "token_refused",
@@ -68,16 +65,13 @@ impl Failure {
     /// The error for the user. `who` names what was asked, `login` the command that signs in.
     pub(crate) fn error(self, who: &str, login: &str, details: Option<String>) -> AppError {
         let code = match self {
-            Self::CannotOnlyAnswer | Self::CannotBeBounded => ErrorCode::Prerequisite,
+            Self::CannotBeBounded => ErrorCode::Prerequisite,
             _ => ErrorCode::Ai,
         };
         let message = match self {
             Self::NotInstalled => format!("{who} is not installed here. Install it, then try again."),
-            Self::CannotOnlyAnswer => format!(
-                "{who} cannot be kept from reading files and using tools, so it is not used for this. Choose another connection for it in Settings, AI."
-            ),
             Self::CannotBeBounded => format!(
-                "{who} cannot be held to what this may touch, so it is not used for it. Choose a Claude connection for it in Settings, AI."
+                "This work needs Claude: {who} cannot be held to what it may touch, such as when filling forms or reading repositories. Choose a Claude connection for it in Settings, AI."
             ),
             Self::SignedOut => {
                 format!("{who} is signed out. In Terminal, run: {login}")

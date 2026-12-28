@@ -144,8 +144,26 @@ const fn access(tool: AiTool, level: AiAccess) -> &'static [&'static str] {
             "features.code_mode_host=false",
         ],
         (AiTool::CommandCode, AiAccess::Full) => &["--yolo"],
-        (AiTool::CommandCode, AiAccess::Answer) => &["--no-skills", "--safe-mode"],
+        // Without `--yolo`, which alone lets it write and run commands. It still loads the user's
+        // MCP servers, so [`DENY_ALL`] stands beside this.
+        (AiTool::CommandCode, AiAccess::Answer) => &[
+            "--permission-mode",
+            "dont-ask",
+            "--no-skills",
+            "--no-plugins",
+            "--safe-mode",
+        ],
     }
+}
+
+/// The settings Command Code finds in the folder it only answers in. A denial beats every other
+/// rule; the names are there beside `*` in case a version does not take that.
+const DENY_ALL: &str = r#"{"permissions":{"deny":["*","Read","Shell","Edit","Write","WebFetch","WebSearch","mcp__*"]}}"#;
+
+fn deny_all(folder: &Path) -> std::io::Result<()> {
+    let settings = folder.join(".commandcode");
+    std::fs::create_dir(&settings)?;
+    std::fs::write(settings.join("settings.json"), DENY_ALL)
 }
 
 /// Claude reads a file named as `@path` in what it is given, with no tool taking part. These switch
@@ -191,11 +209,6 @@ fn without_mentions(text: &str) -> String {
         before = Some(letter);
     }
     safe
-}
-
-/// Whether a tool can be held to answering. Command Code always lets itself read files.
-const fn can_only_answer(tool: AiTool) -> bool {
-    !matches!(tool, AiTool::CommandCode)
 }
 
 fn find(path: &[PathBuf], tool: AiTool) -> Option<PathBuf> {
@@ -438,9 +451,6 @@ fn asked(
     let fail = |failure: Failure| (failure, None);
     let request = call.request;
     let deadline = Instant::now() + request.time_limit;
-    if request.access == AiAccess::Answer && !can_only_answer(tool) {
-        return Err(fail(Failure::CannotOnlyAnswer));
-    }
     if request.bounds.is_some() && tool != AiTool::Claude {
         return Err(fail(Failure::CannotBeBounded));
     }
@@ -456,6 +466,9 @@ fn asked(
     };
     if !folder.is_dir() {
         return Err(fail(Failure::Folder));
+    }
+    if tool == AiTool::CommandCode && request.access == AiAccess::Answer {
+        deny_all(&folder).map_err(|_| fail(Failure::Folder))?;
     }
     let mut env = environment(config, path);
     if tool == AiTool::Claude && request.access == AiAccess::Answer {

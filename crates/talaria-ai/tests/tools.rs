@@ -114,7 +114,8 @@ fn answering(tool: AiTool, name: &str, stream: &str) -> (Vec<String>, Bench) {
     bench.tool(
         name,
         stream,
-        "/bin/ls -A > \"$T/inside\"\n/bin/ls -ld . > \"$T/mode\"",
+        "/bin/ls -A > \"$T/inside\"\n/bin/ls -ld . > \"$T/mode\"\n\
+         [ -f .commandcode/settings.json ] && /bin/cp .commandcode/settings.json \"$T/settings\"",
     );
     let mut request = bench.request();
     request.access = AiAccess::Answer;
@@ -130,12 +131,32 @@ fn answering(tool: AiTool, name: &str, stream: &str) -> (Vec<String>, Bench) {
 
 #[test]
 fn answering_only_runs_in_an_empty_private_folder_that_is_removed() {
-    for (tool, name, stream) in [TOOLS[0], TOOLS[1]] {
+    for (tool, name, stream) in TOOLS {
         let (_, bench) = answering(tool, name, stream);
         let folder = bench.read("pwd").trim().to_owned();
-        assert_eq!(bench.read("inside"), "", "{name}");
+        // Command Code has only the file that denies it everything.
+        let expected = match tool {
+            AiTool::CommandCode => ".commandcode\n",
+            _ => "",
+        };
+        assert_eq!(bench.read("inside"), expected, "{name}");
         assert!(bench.read("mode").starts_with("drwx------"), "{name}");
         assert!(!std::path::Path::new(&folder).exists(), "{name}");
+    }
+}
+
+#[test]
+fn answering_only_keeps_command_code_from_changing_anything() {
+    let (cmd, bench) = answering(AiTool::CommandCode, "cmd", CMD);
+    assert_eq!(
+        cmd.join(" "),
+        "-p --output-format json --no-session --skip-onboarding --no-auto-update \
+         --permission-mode dont-ask --no-skills --no-plugins --safe-mode"
+    );
+    let settings: serde_json::Value = serde_json::from_str(&bench.read("settings")).unwrap();
+    for denied in ["*", "Read", "Shell", "Edit", "Write", "WebFetch", "mcp__*"] {
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.contains(&json!(denied)), "{denied}");
     }
 }
 
@@ -194,30 +215,6 @@ fn answering_only_keeps_claude_from_following_mentions() {
         bench.read("stdin"),
         "@\u{2060}/etc/hosts and (@\u{2060}~/notes) but not ada@example.com"
     );
-}
-
-#[test]
-fn a_tool_that_can_still_act_refuses_to_only_answer() {
-    let bench = Bench::new();
-    bench.tool("cmd", CMD, "");
-    let mut request = bench.request();
-    request.access = AiAccess::Answer;
-    request.folder = None;
-    let error = bench
-        .runner()
-        .run(
-            "c1",
-            &target(AiTool::CommandCode),
-            &request,
-            &AiStop::default(),
-        )
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Prerequisite);
-    assert_eq!(
-        error.message,
-        "Command Code cannot be kept from reading files and using tools, so it is not used for this. Choose another connection for it in Settings, AI."
-    );
-    assert_eq!(bench.read("args"), "", "it was started");
 }
 
 #[test]
@@ -899,10 +896,19 @@ fn only_claude_is_given_a_request_with_bounds() {
             .run_reporting("c1", &target, &request, &AiStop::default(), &mut report)
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Prerequisite);
-        assert!(
-            error.message.contains("Claude connection"),
-            "{}",
-            error.message
+        let who = match &target {
+            AiTarget::Tool {
+                tool: AiTool::Codex,
+                ..
+            } => "Codex",
+            AiTarget::Tool { .. } => "Command Code",
+            AiTarget::Endpoint { .. } => "An endpoint",
+        };
+        assert_eq!(
+            error.message,
+            format!(
+                "This work needs Claude: {who} cannot be held to what it may touch, such as when filling forms or reading repositories. Choose a Claude connection for it in Settings, AI."
+            )
         );
         assert_eq!(report.failure, Some("unsupported_bounds"));
     };
