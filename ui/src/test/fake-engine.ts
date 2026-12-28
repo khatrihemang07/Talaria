@@ -61,6 +61,8 @@ const module = (id: Id): ModuleInfo => ({
 
 export type FakeOptions = {
   modules?: Id[];
+  /** Why Mail could not give Transactions statements now, such as having no account. */
+  noMail?: string;
   /** Why Mail could not give Auto Apply codes now, such as being turned off. */
   noCodes?: string;
   /** Why Mail could give Auto Apply nothing about replies now. */
@@ -262,6 +264,21 @@ export function fakeEngine(options: FakeOptions = {}) {
     ];
   }
   const moneyInfo = modules.find((m) => m.id === 'money');
+  // Only where a test says how Transactions stands, as with its figure.
+  if (moneyInfo && options.money) {
+    moneyInfo.settings = [
+      {
+        key: 'mail_statements',
+        label: 'Get statements from Mail',
+        help: 'Mail hands over the files of statement mails from senders you approve.',
+        group: null,
+        control: { type: 'toggle', default: false },
+      },
+    ];
+    moneyInfo.links = [
+      { from: 'mail', setting: 'mail_statements', unavailable: options.noMail ?? null },
+    ];
+  }
   if (moneyInfo && options.limit) {
     moneyInfo.settings = [
       {
@@ -367,6 +384,7 @@ export function fakeEngine(options: FakeOptions = {}) {
       ),
     );
   });
+  money.onChange(() => changed());
   money.onAmend((token, title) => {
     const found = activity.find((a) => a.undo?.token === token);
     if (found) Object.assign(found, { title, undo: null });
@@ -492,6 +510,7 @@ export function fakeEngine(options: FakeOptions = {}) {
           throw { code: 'validation', message: 'Enter a limit above zero.', details: null };
         }
         if (q.key) stored[q.key] = q.value!;
+        if (q.key === 'mail_statements') money.setMail(q.value === true);
         return { signature: 'Sam', ...stored };
       }
       case 'module_data_remove':

@@ -102,6 +102,8 @@ Each device keeps its own text size: Small 0.93, Standard 1, Large 1.1, Extra la
 - Every item opens in the same frame: tile, module, "2 of 5", previous and next (a sideways swipe on the phone), close; title, one meta line, content; footer actions with the main one first.
 - The top edge is fixed at 9vh, so content changing height never moves the header.
 - Finishing an item brings the next into its place. The waiting list wraps to what was skipped; any list closes after its last. Undo puts the item back where it was.
+- Going through what waits follows it as it changes: what is settled meanwhile is passed over, what begins to wait is taken in, and it closes once nothing waits, saying so. An item opened on purpose that has gone says it is gone.
+- While an action is under way its main button says so ("Adding…").
 - A change that is only a correction (recategorising) stays on the item.
 - After finishing, Return and action keys are ignored for 400ms and while held.
 - Focus is trapped inside; on closing it returns to the row shown, else its neighbour, else navigation.
@@ -193,7 +195,10 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Two greys | Other and Not sorted share a grey name: Not sorted is drawn lighter, in chart, legend and pills; its signs stay in the text's grey. Home draws a repeated colour lighter and gives amounts named by colour a line each. |
 | Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |
 | Colours | A category's colour and icon are names the engine keeps: `--cat-*` in the tokens, mapped in one file. Words say what colour does. |
-| Settings | The reader's state with Try again, then subpages: Accounts, Statements, Saved passwords, Categories. |
+| Settings | The reader's state with Try again, then subpages: Statements from Mail, Accounts, Statements, Saved passwords, Categories. |
+| From Mail | While off, only the switch and what Mail hands over, in the engine's words. On: how it stands (Looking for senders, Fetching, 2 files left, Last looked at, or the trouble with the way to Mail's settings), Look again, then the senders, those off folded. Only what is left is counted: what a sender has brought is its total of all time. |
+| Sender | The address leads and no name stands larger: the address is what is approved. How many mails and when, the newest subject, what has no file, a switch, the whole row its target. Turning one on asks "How far back?", 12 months first; a sender that is on has that in a row below. |
+| Senders found | One quiet line on Overview while more wait to be decided than have been seen. Opening Statements from Mail or dismissing the line counts as seeing them; one found later brings it back. The empty screen offers Mail beside adding files, or says why Mail cannot give. |
 | Not saved | A note or a payee's new name that never reached the Mac stays, marked "Not saved", with Save and Discard, also when opened again. Where the Mac has something newer it is quoted, and only Save replaces it. |
 | Search | Of every month: the month is said, not chosen, while it lasts. |
 | Back | Returns to where a press led from, as a category to Overview, scrolled where it was; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |

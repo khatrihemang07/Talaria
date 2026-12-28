@@ -1,0 +1,120 @@
+//! What is still to ask Mail, in order.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use crate::types::MoneyMailBusy;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Job {
+    /// Look for senders, and then at those already on where `then_fetch`.
+    Find {
+        then_fetch: bool,
+    },
+    /// Look at every sender that is on.
+    All,
+    Look(Look),
+}
+
+/// One look at a sender's mails.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Look {
+    pub address: String,
+    /// Mail has named them all.
+    pub(super) listed: bool,
+    /// Which asking for this look it is: one asked anew takes the place of the one before.
+    pub(super) nth: u64,
+    /// How often each mail's file could not be had in this look.
+    pub(super) tried: BTreeMap<String, u32>,
+}
+
+impl Job {
+    fn about_the_same(&self, other: &Job) -> bool {
+        match (self, other) {
+            (Job::Find { .. }, Job::Find { .. }) | (Job::All, Job::All) => true,
+            (Job::Look(a), Job::Look(b)) => a.address == b.address,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Post {
+    pub(super) jobs: VecDeque<Job>,
+    looks: u64,
+    /// This start has had its first look.
+    pub(super) begun: bool,
+    /// Why Mail could not give now, and why the last ask failed.
+    pub unready: Option<String>,
+    pub failed: Option<String>,
+    pub(super) failures: u32,
+    pub(super) paused_until: i64,
+    pub busy: Option<MoneyMailBusy>,
+}
+
+impl Post {
+    pub fn add(&mut self, mut job: Job) {
+        if let Job::Find { then_fetch } = &mut job {
+            *then_fetch |= self.jobs.contains(&Job::Find { then_fetch: true });
+        }
+        self.jobs.retain(|j| !j.about_the_same(&job));
+        self.jobs.push_back(job);
+    }
+
+    /// Looks at one sender anew.
+    pub fn look(&mut self, address: String) {
+        self.looks += 1;
+        self.add(Job::Look(Look {
+            address,
+            nth: self.looks,
+            ..Look::default()
+        }));
+    }
+
+    pub(super) fn looking(&self, address: &str) -> bool {
+        self.jobs
+            .iter()
+            .any(|j| matches!(j, Job::Look(l) if l.address == address))
+    }
+
+    pub(super) fn finding(&self) -> bool {
+        self.jobs.iter().any(|j| matches!(j, Job::Find { .. }))
+    }
+
+    /// Where this very job stands, if nothing has taken its place.
+    fn place(&self, job: &Job) -> Option<usize> {
+        self.jobs.iter().position(|j| match (j, job) {
+            (Job::Look(a), Job::Look(b)) => a.nth == b.nth,
+            _ => j.about_the_same(job),
+        })
+    }
+
+    pub(super) fn done(&mut self, job: &Job) {
+        if let Some(at) = self.place(job) {
+            self.jobs.remove(at);
+        }
+    }
+
+    /// Behind the others: one that failed holds none of them up.
+    pub(super) fn behind(&mut self, job: &Job) {
+        if let Some(job) = self.place(job).and_then(|at| self.jobs.remove(at)) {
+            self.jobs.push_back(job);
+        }
+    }
+
+    pub(super) fn change(&mut self, job: &Job, change: impl FnOnce(&mut Look)) {
+        if let Some(at) = self.place(job)
+            && let Some(Job::Look(look)) = self.jobs.get_mut(at)
+        {
+            change(look);
+        }
+    }
+
+    /// What the user asks for is done now, whatever failed before, and shows as under way at
+    /// once.
+    pub fn now(&mut self, doing: MoneyMailBusy) {
+        self.busy = Some(doing);
+        self.failures = 0;
+        self.paused_until = 0;
+        self.failed = None;
+    }
+}

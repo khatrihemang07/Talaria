@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::api::dispatch;
-use talaria_core::{AppError, Caller, Device, Engine, Now, Platform};
+use talaria_core::{AppError, Caller, Device, Engine, Module, Now, Platform};
 use talaria_money::{Ask, Clock, Money, Reader, Setup};
 
 /// 26 December 2026, 10:20.
@@ -165,11 +165,20 @@ pub struct World {
     pub reader: Arc<Invented>,
     engine: Option<Engine>,
     uploads: AtomicUsize,
+    /// Seconds the clock has been put forward.
+    pub later: Arc<AtomicI64>,
+    /// Makes the other modules there are beside Transactions.
+    others: Box<dyn Fn() -> Vec<Box<dyn Module>>>,
 }
 
-fn open(dir: &Path, reader: Arc<Invented>) -> Engine {
+fn open(
+    dir: &Path,
+    reader: Arc<Invented>,
+    later: Arc<AtomicI64>,
+    others: Vec<Box<dyn Module>>,
+) -> Engine {
     let clock = Clock {
-        now: Arc::new(|| NOW),
+        now: Arc::new(move || NOW + later.load(Ordering::SeqCst)),
         local: Arc::new(|_| "2026-12-26T10:20".into()),
     };
     let device = Device {
@@ -186,24 +195,34 @@ fn open(dir: &Path, reader: Arc<Invented>) -> Engine {
         }),
     };
     let money = Money::new(Setup::with_reader(clock, reader));
-    Engine::new(dir, vec![Box::new(money)], device).unwrap()
+    let mut modules: Vec<Box<dyn Module>> = vec![Box::new(money)];
+    modules.extend(others);
+    Engine::new(dir, modules, device).unwrap()
 }
 
 impl World {
     pub fn new() -> Self {
+        Self::beside("", Box::new(Vec::new))
+    }
+
+    /// With other modules beside it, and their settings.
+    pub fn beside(settings: &str, others: Box<dyn Fn() -> Vec<Box<dyn Module>>>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("settings.toml"),
-            "version = 1\n[money]\nenabled = true\n",
+            format!("version = 1\n[money]\nenabled = true\n{settings}"),
         )
         .unwrap();
         let reader = Arc::new(Invented::default());
-        let engine = open(dir.path(), reader.clone());
+        let later = Arc::new(AtomicI64::new(0));
+        let engine = open(dir.path(), reader.clone(), later.clone(), others());
         Self {
             dir,
             reader,
             engine: Some(engine),
             uploads: AtomicUsize::new(0),
+            later,
+            others,
         }
     }
 
@@ -214,7 +233,13 @@ impl World {
     /// Quits and starts again, on the same data.
     pub fn restart(&mut self) {
         self.engine = None;
-        self.engine = Some(open(self.dir.path(), self.reader.clone()));
+        let others = (self.others)();
+        self.engine = Some(open(
+            self.dir.path(),
+            self.reader.clone(),
+            self.later.clone(),
+            others,
+        ));
     }
 
     pub fn data(&self) -> PathBuf {

@@ -3,6 +3,10 @@
 //! one to one. Both must share account, direction and amount, within a day. Then, strongest
 //! first, what both printed decides, and a disagreement means they are not the same: the bank's
 //! id, the balance after, the reference, and at last the text, on the same day.
+//!
+//! What is paid on a bank holiday may stand under its own day on one statement and under the next
+//! working day on another. So a few days apart will do too, where the reference agrees, or the
+//! balance does and both texts hold the same long transaction id.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +17,11 @@ use crate::text::days;
 
 /// How much two texts must share, in pairs of letters, out of 100.
 const ALIKE: u32 = 60;
+/// How far a run of holidays can move a payment, in days.
+const HOLIDAYS: i64 = 4;
+/// How long a word with digits in it is, to be taken for the id of one transaction. A cash
+/// machine's or a shop's number is shorter.
+const ID: usize = 16;
 /// A text that begins another counts only when at least this long.
 const PREFIX: usize = 8;
 
@@ -56,15 +65,28 @@ fn alike(a: &str, b: &str) -> Option<u32> {
     (score >= ALIKE).then_some(score)
 }
 
+/// Both texts hold one transaction's id, and it is the same.
+fn same_id(a: &str, b: &str) -> bool {
+    let ids = |text: &str| -> HashSet<String> {
+        plain(text)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= ID && w.chars().any(|c| c.is_ascii_digit()))
+            .map(str::to_owned)
+            .collect()
+    };
+    !ids(a).is_disjoint(&ids(b))
+}
+
 fn verdict(row: &Row, held: &Transaction) -> Option<Verdict> {
     let day = days(&row.date)?;
     held.printings
         .iter()
         .filter_map(|p| {
             let apart = (days(&p.date)? - day).abs();
-            if apart > 1 {
+            if apart > HOLIDAYS {
                 return None;
             }
+            let near = apart <= 1;
             let decided = |rung, closeness| Some((rung, apart, Reverse(closeness)));
             let same = |a: &Option<String>, b: &Option<String>| {
                 a.as_ref().zip(b.as_ref()).map(|(a, b)| a == b)
@@ -73,7 +95,11 @@ fn verdict(row: &Row, held: &Transaction) -> Option<Verdict> {
                 return decided(0, 0).filter(|_| same);
             }
             if let (Some(a), Some(b)) = (row.balance_paise, p.balance) {
-                return decided(1, 0).filter(|_| a == b);
+                let sure = || {
+                    same(&row.reference, &p.reference)
+                        .unwrap_or_else(|| same_id(&row.description, &p.text))
+                };
+                return decided(1, 0).filter(|_| a == b && (near || sure()));
             }
             if let Some(same) = same(&row.reference, &p.reference) {
                 return decided(2, 0).filter(|_| same);

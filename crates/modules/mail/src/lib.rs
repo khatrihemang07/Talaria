@@ -42,6 +42,7 @@ mod service;
 mod setup;
 mod shelf;
 mod shelving;
+mod statements;
 mod store;
 mod sync;
 mod talk;
@@ -231,7 +232,12 @@ impl Module for Mail {
                 #[cfg(feature = "steps")]
                 "test_place",
             ],
-            offers: &[handover::OFFER, about::ABOUT, about::PLACED],
+            offers: &[
+                handover::OFFER,
+                statements::OFFER,
+                about::ABOUT,
+                about::PLACED,
+            ],
             takes: &[],
         }
     }
@@ -259,6 +265,7 @@ impl Module for Mail {
     fn offer(&self, offer: &str, to: &str, input: Value) -> Result<OfferWork, AppError> {
         match offer {
             handover::OFFER => handover::offer(self.running()?, to, input),
+            statements::OFFER => statements::offer(self.running()?, to, input),
             about::ABOUT => about::about(self.running()?, to, input),
             about::PLACED => about::placed(self.running()?, input),
             _ => Err(AppError::not_found(format!(

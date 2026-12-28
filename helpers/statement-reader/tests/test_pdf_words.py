@@ -1,3 +1,4 @@
+import pymupdf
 import pytest
 
 from statement_reader.read.pdf_rules import Rule
@@ -77,3 +78,11 @@ def test_corrupt_bytes_raise_an_open_error():
 
     with pytest.raises(OpenError):
         open_pdf(b"%PDF-1.4 not really")
+
+
+def test_a_date_with_text_straight_after_it_is_a_word_of_its_own(tmp_path):
+    document = pymupdf.open()
+    document.new_page().insert_text((50, 50), "01-08-2026CMS PAYMENT 01-08-2026/7")
+    document.save(tmp_path / "glued.pdf")
+    words = [w.text for w in open_pdf(str(tmp_path / "glued.pdf")).read_page(0).words]
+    assert words == ["01-08-2026", "CMS", "PAYMENT", "01-08-2026/7"]

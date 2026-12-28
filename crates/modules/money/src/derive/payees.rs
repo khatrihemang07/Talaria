@@ -10,7 +10,7 @@ use std::ops::Bound;
 use sha2::{Digest, Sha256};
 
 use super::printed::What;
-use super::rows::{Name, Row};
+use super::rows::{Name, Row, row_atom};
 use super::{MoneyKind, text};
 
 /// What kind of atom, best first: it decides the key.
@@ -178,8 +178,7 @@ fn anchor(rows: &[Row<'_>], atoms: &mut Atoms) -> (Vec<usize>, Vec<Vec<usize>>) 
         } else if let Some(guess) = row.best() {
             atoms.name(guess)
         } else {
-            let label = row.label().to_lowercase().replace(' ', ":");
-            atoms.add(format!("row:{label}"), Rank::Row)
+            atoms.add(row_atom(&row.label()), Rank::Row)
         };
         anchors.push(anchor);
         seen.push(all);
@@ -275,10 +274,23 @@ pub(super) fn group(rows: &[Row<'_>]) -> Grouped {
         .collect();
 
     // A label follows a payee only when every row that had it is now that payee.
+    // What a row went by before it was read better follows it even when rows part ways: a
+    // choice made under it is not to be lost.
+    let mut former = HashSet::new();
     for (row, all) in rows.iter().zip(&mut seen) {
-        let label = row.label().to_lowercase().replace(' ', ":");
-        all.push(atoms.add(format!("row:{label}"), Rank::Row));
+        all.push(atoms.add(row_atom(&row.label()), Rank::Row));
+        for old in &row.former {
+            let rank = match old.split(':').next() {
+                Some("name") => Rank::Name,
+                Some("upi") => Rank::Upi,
+                _ => Rank::Row,
+            };
+            let at = atoms.add(old.clone(), rank);
+            former.insert(at);
+            all.push(at);
+        }
     }
+    let former: HashSet<&str> = former.iter().map(|&at| atoms.text[at].as_str()).collect();
     let mut votes: BTreeMap<(Rank, &str), BTreeMap<&str, usize>> = BTreeMap::new();
     for (all, key) in seen.iter().zip(&keys) {
         for &at in all {
@@ -294,7 +306,7 @@ pub(super) fn group(rows: &[Row<'_>]) -> Grouped {
     }
     let joined: Vec<(String, String)> = votes
         .into_iter()
-        .filter(|((rank, _), to)| *rank != Rank::Row || to.len() == 1)
+        .filter(|((rank, atom), to)| *rank != Rank::Row || to.len() == 1 || former.contains(atom))
         .filter_map(|((_, atom), to)| {
             let most = to
                 .into_iter()
@@ -356,10 +368,11 @@ fn describe(rows: &[Row<'_>], of: &[usize]) -> Group {
     let mut ranked = names.clone();
     ranked.sort_by_key(|name| std::cmp::Reverse(name.rank()));
     let sells = ranked.iter().find_map(|name| text::category_of(&name.raw));
-    let kind = if nameless {
-        MoneyKind::Bank
-    } else if sells.is_some() || of.iter().any(|&i| rows[i].shop) || text::is_business(&raw, &ids) {
+    let shop = sells.is_some() || of.iter().any(|&i| rows[i].shop);
+    let kind = if shop || (!nameless && text::is_business(&raw, &ids)) {
         MoneyKind::Shop
+    } else if nameless {
+        MoneyKind::Bank
     } else {
         MoneyKind::Person
     };

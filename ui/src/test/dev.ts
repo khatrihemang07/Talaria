@@ -15,7 +15,15 @@ const phone = asked.has('phone');
 
 const engine = fakeEngine({
   // ?all adds the other modules, for how their figures sit beside this one's.
-  modules: asked.has('all') ? ['mail', 'apply', 'money', 'resume'] : ['money'],
+  modules: asked.has('all')
+    ? ['mail', 'apply', 'money', 'resume']
+    : asked.has('mail')
+      ? ['mail', 'money']
+      : ['money'],
+  // ?mail=off|looking|none|some|many|trouble|fetching|noaccount: how statements from Mail stand.
+  ...(asked.get('mail') === 'noaccount'
+    ? { noMail: 'Connect a Google account in Mail first.' }
+    : {}),
   // ?history puts changes under Home's Activity.
   activity: asked.has('history')
     ? [
@@ -44,6 +52,21 @@ const engine = fakeEngine({
     empty: asked.has('empty'),
     placed: asked.has('placed'),
     ...(asked.has('nostops') ? { stops: [] } : {}),
+    ...(asked.has('mail') && !['off', 'noaccount'].includes(asked.get('mail')!)
+      ? {
+          mail: {
+            allowed: true,
+            ...(asked.get('mail') === 'looking' ? { busy: 'finding' as const } : {}),
+            ...(asked.get('mail') === 'none' ? { found: 'none' as const } : {}),
+            ...(['some', 'trouble', 'fetching'].includes(asked.get('mail')!)
+              ? { found: 'some' as const }
+              : {}),
+            ...(asked.get('mail') === 'many' ? { found: 'many' as const } : {}),
+            ...(asked.get('mail') === 'trouble' ? { trouble: 'Sign in to Google again.' } : {}),
+            ...(asked.get('mail') === 'fetching' ? { busy: 'fetching' as const } : {}),
+          },
+        }
+      : {}),
     ...(asked.has('reading') ? { reading: { now: 'Harbour-Card-Dec.pdf', waiting: 2 } } : {}),
     ...(asked.has('held') ? { held: Number(asked.get('held')) } : {}),
     ...(asked.has('failed')

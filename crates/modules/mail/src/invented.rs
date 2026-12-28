@@ -14,11 +14,13 @@ use base64::engine::general_purpose::STANDARD;
 use talaria_core::AppError;
 
 use crate::service::{Arrived, Body, Fault, Head, History, Letter, Part, Service, SignIn};
+use crate::statements::{Found, Wanted};
 use crate::{compose, parse};
 
 mod icons;
 pub(crate) mod records;
 mod samples;
+mod statements;
 
 /// The account of the invented mailbox.
 const ADDRESS: &str = "sam@example.com";
@@ -380,5 +382,32 @@ impl Service for Invented {
         state.letters = samples::letters(self.now);
         state.changed.clear();
         state.drafts.clear();
+    }
+
+    /// The mails with statements are kept apart from the mailbox shown.
+    fn statement_ids(
+        &self,
+        wanted: &Wanted,
+        _page: Option<&str>,
+    ) -> Result<(Vec<String>, Option<String>), Fault> {
+        let ids = if self.state().connected {
+            statements::search(self.now, wanted)
+        } else {
+            Vec::new()
+        };
+        Ok((ids, None))
+    }
+
+    fn statement_mail(&self, id: &str, _whole: bool) -> Result<Option<Found>, Fault> {
+        Ok(statements::mails(self.now)
+            .into_iter()
+            .find(|m| m.id == id && self.state().connected))
+    }
+
+    fn statement_file(&self, _mail: &str, part: &Part) -> Result<Vec<u8>, Fault> {
+        part.attachment
+            .as_deref()
+            .map(statements::content)
+            .ok_or(Fault::Refused(404))
     }
 }

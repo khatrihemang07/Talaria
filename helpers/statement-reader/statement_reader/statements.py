@@ -76,6 +76,24 @@ def make_statements(rows: list[RawRow], facts: Facts, surface: Surface, vocab: V
             for s, b in zip(sections, built, strict=True)]
 
 
+def empty_statement(surface: Surface, vocab: Vocabulary) -> Statement | None:
+    """The bill of a card on which nothing happened: it prints no table, and says so with totals of
+    nothing, no charges, and the same balance at both ends. Anything less certain stays a file
+    without a table."""
+    facts = statement_facts(surface, None, vocab)
+    period = fill_period(facts.period, surface, vocab)
+    summary = facts.summary
+    nothing = (summary.total_debit_paise == 0 and summary.total_credit_paise == 0 and facts.charges == 0
+               and summary.opening_paise is not None and summary.opening_paise == summary.closing_paise)
+    if not (nothing and facts.kind == "credit_card" and facts.issuer and facts.mask and all(period)):
+        return None
+    checks = [balance_chain([], summary.opening_paise),
+              summary_totals(Tally(), summary, facts.kind, facts.charges),
+              row_counts([], summary)]
+    return Statement(Account(facts.issuer, facts.kind, facts.mask),
+                     Period(iso(period[0]), iso(period[1])), summary, [], checks)
+
+
 def _log_roles(built: list[Built]) -> None:
     """Counts only: how many rows played a part in an EMI plan."""
     roles = [role for b in built for role in b.roles]

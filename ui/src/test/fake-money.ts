@@ -12,6 +12,7 @@ import type {
   MoneyKind,
   MoneyList,
   MoneyListInput,
+  MoneyMail,
   MoneyMonth,
   MoneyMonthly,
   MoneyMonthState,
@@ -20,6 +21,7 @@ import type {
   MoneyPayee,
   MoneyReader,
   MoneyRow,
+  MoneySender,
   MoneyShare,
   MoneyStatement,
   MoneyStop,
@@ -36,6 +38,16 @@ export type FakeMoneyOptions = {
   stops?: ('password' | 'account' | 'figures')[];
   /** This many statements held back, the kinds taking turns. */
   held?: number;
+  /** How "Get statements from Mail" stands. Off unless said. */
+  mail?: {
+    allowed?: boolean;
+    /** What a look found: nothing, a few senders or many. None looked for yet unless said. */
+    found?: 'none' | 'some' | 'many';
+    trouble?: string;
+    busy?: 'finding' | 'fetching';
+  };
+  /** What a change sets off stays undone until `settle` is called. */
+  slow?: boolean;
   /** A file being read, and how many after it. */
   reading?: { now: string; waiting: number };
   failed?: { id: string; file: string; reason: string }[];
@@ -79,6 +91,7 @@ type State = {
   reading: { now: string | null; waiting: number; done: number };
   reader: MoneyReader;
   queue: string[];
+  mail: MoneyMail;
   /** A password typed, being tried: out of the list until then, its place kept. */
   trying: { stop: MoneyStop; at: number; password: string; keep: boolean; token: string }[];
 };
@@ -151,6 +164,14 @@ export const SAID = {
   figureSoFar: 'So far',
   everythingElse: 'Everything else',
   needsPassword: 'A statement needs a password',
+  mailFirst: 'Turn on Get statements from Mail first.',
+  sameTime: 'It already goes back that far. Choose another time.',
+  alreadyOff: 'That sender is already off.',
+  noSender: 'That sender is not here any more.',
+  senderOn: 'Sender turned on',
+  senderOff: 'Sender turned off',
+  senderTime: "Sender's time changed",
+  fromMail: 'Statements from Mail',
   notAddUp: 'A statement does not add up',
   newAccountEnding: 'A new account: ending {ending}',
 } as const;
@@ -158,6 +179,47 @@ const fill = (words: string, ...with_: string[]) => {
   let n = 0;
   return words.replace(/\{[^}]*\}/g, () => with_[n++] ?? '');
 };
+const sender = (
+  address: string,
+  name: string,
+  mails: number,
+  subject: string,
+  more: Partial<MoneySender> = {},
+): MoneySender => ({
+  address,
+  name,
+  state: 'new',
+  back: 'twelve',
+  mails,
+  from: '2024-01-05',
+  to: '2026-12-02',
+  subject,
+  withoutFile: 0,
+  fetched: 0,
+  left: 0,
+  ...more,
+});
+function senders(found: 'none' | 'some' | 'many'): MoneySender[] {
+  if (found === 'none') return [];
+  const some = [
+    sender('statements@harbourbank.example', 'Harbour Bank', 36, 'Your statement for November'),
+    sender('cards@harbourbank.example', 'Harbour Cards', 24, 'Card statement XXXX5310', {
+      withoutFile: 5,
+    }),
+    sender('no-reply@northway.example', 'Northway', 11, 'Account statement'),
+  ];
+  if (found === 'some') return some;
+  return [
+    ...some,
+    ...Array.from({ length: 9 }, (_, i) =>
+      sender(`estatement${i + 1}@lender${i + 1}.example`, `Lender ${i + 1}`, 10 - i, 'Statement'),
+    ),
+    sender('notice@pay.example', 'Pay', 74, 'Your credit card bill payment was successful', {
+      withoutFile: 74,
+    }),
+  ];
+}
+
 /** One line of Activity, as the engine would write it. */
 export type Written = {
   title: string;
@@ -437,6 +499,17 @@ function seed(options: FakeMoneyOptions): State {
     reader: options.reader ?? { state: 'ready', reason: null },
     queue: [],
     trying: [],
+    mail: {
+      allowed: !!options.mail?.allowed,
+      trouble: options.mail?.trouble ?? null,
+      busy: options.mail?.busy ?? null,
+      checked: options.mail?.found ? '2026-12-26T09:00' : null,
+      senders: senders(options.mail?.found ?? 'none').map((s, i) =>
+        options.mail?.busy === 'fetching' && i === 0
+          ? { ...s, state: 'on' as const, fetched: 2, left: 10 }
+          : s,
+      ),
+    },
   };
 }
 
@@ -656,6 +729,10 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     }));
     return {
       reader: state.reader,
+      fromMail: state.mail.allowed,
+      newSenders: state.mail.allowed
+        ? state.mail.senders.filter((s) => s.state === 'new' && s.withoutFile < s.mails).length
+        : 0,
       empty,
       reading: reading(),
       stops: state.stops.map((s) => s.row),
@@ -857,6 +934,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   type Done = { message: string; token: string; undo?: boolean };
   let listen: (written: Written) => void = () => {};
+  let changed = () => {};
+  /** What the engine does of itself a moment after a change. */
+  const later: (() => void)[] = [];
+  const settle = () => {
+    if (!later.length) return;
+    for (const run of later.splice(0)) run();
+    changed();
+  };
+  const soon = (run: () => void) => {
+    later.push(run);
+    if (!options.slow) setTimeout(settle, 30);
+  };
   let amend: (token: string, title: string) => void = () => {};
   /** What can be taken back, the newest last. */
   const undos: { token: string; before: State; detail: string }[] = [];
@@ -949,7 +1038,75 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     return quiet();
   }
 
+  /** A look for senders, whose answer comes a moment later. */
+  function findSenders() {
+    state.mail.busy = 'finding';
+    soon(() => {
+      state.mail.busy = null;
+      state.mail.checked = `${TODAY}T10:20`;
+      const known = new Set(state.mail.senders.map((s) => s.address));
+      state.mail.senders.push(...senders('some').filter((s) => !known.has(s.address)));
+    });
+  }
+  function fetch() {
+    state.mail.busy = 'fetching';
+    soon(() => {
+      state.mail.busy = null;
+      state.mail.checked = `${TODAY}T10:20`;
+      for (const s of state.mail.senders) {
+        if (!s.left) continue;
+        const what = s.left === 1 ? 'statement' : 'statements';
+        const detail = `${s.name || s.address}, ${s.left} ${what}`;
+        listen({ title: SAID.fromMail, detail, item: null, token: null });
+        s.fetched += s.left;
+        s.left = 0;
+      }
+    });
+  }
+  /** On first, then those to decide about, then those off; the most mails first. */
+  const ordered = () => {
+    const rank = { on: 0, new: 1, off: 2 };
+    return [...state.mail.senders].sort(
+      (a, b) => rank[a.state] - rank[b.state] || b.mails - a.mails,
+    );
+  };
+
   return {
+    settle,
+    get allowed() {
+      return state.mail.allowed;
+    },
+    /** The user turns "Get statements from Mail" on or off: on, it looks for senders. */
+    setMail(allowed: boolean) {
+      state.mail.allowed = allowed;
+      if (!allowed) {
+        state.mail.busy = null;
+        return;
+      }
+      // Turned on, it searches every time, and then looks at the senders already on.
+      findSenders();
+      if (state.mail.senders.some((s) => s.state === 'on')) later.push(fetch);
+    },
+    /** Another sender has been found. */
+    found(address: string) {
+      state.mail.senders.push(sender(address, address.split('@')[0]!, 3, 'Statement'));
+      changed();
+    },
+    /** Told when something has changed by itself. */
+    onChange(run: () => void) {
+      changed = run;
+    },
+    /** Another statement is held back from now on. */
+    waits(id: string, kind: 'password' | 'account' | 'figures') {
+      const like = seed({}).stops.find((s) => s.row.kind === kind)!;
+      const row = { ...like.row, id, detail: `${id}.pdf` };
+      state.stops.push({
+        ...like,
+        row,
+        accounts: like.accounts.map((a) => ({ ...a, id: 'n9', name: id })),
+      });
+      changed();
+    },
     /** Told of every line written in Activity. */
     onRecord(run: (written: Written) => void) {
       listen = run;
@@ -964,6 +1121,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       // The engine refuses where the same thing changed again; here, only the newest goes back.
       if (at !== undos.length - 1) throw invalid(SAID.later);
       state = undos.pop()!.before;
+      // A sender that is on again is looked at.
+      if (state.mail.senders.some((s) => s.state === 'on' && s.left)) fetch();
       return { message: SAID.undone, undo: null };
     },
     /** The file being read is done, and the next starts. A `name` with "not" fails. */
@@ -1024,6 +1183,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           return stop;
         },
         holdings,
+        mail: () => ({ ...state.mail, senders: ordered() }),
       };
       if (!answers[name]) throw { code: 'not_found', message: `No query ${name}.`, details: null };
       return structuredClone(answers[name]());
@@ -1098,6 +1258,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
               names.push(a.name);
             }
             state.stops = state.stops.filter((s) => s !== stop);
+            // Others that waited for the same account are counted a moment later.
+            const same = (s: MoneyStop) => s.accounts.some((a) => a.id === stop.accounts[0]!.id);
+            soon(() => {
+              state.stops = state.stops.filter((s) => !same(s));
+            });
             return {
               message: `${SAID.accountAdded}.`,
               title: SAID.accountAdded,
@@ -1244,6 +1409,34 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
                 : found.about;
             return { message: `${SAID.statementRemoved}.`, title: SAID.statementRemoved, detail };
           });
+        case 'mail_find':
+        case 'mail_check':
+          if (!state.mail.allowed) throw invalid(SAID.mailFirst);
+          if (name === 'mail_find') findSenders();
+          else fetch();
+          // The page shows what is under way, so nothing is said.
+          return quiet();
+        case 'mail_sender': {
+          if (!state.mail.allowed) throw invalid(SAID.mailFirst);
+          const found = state.mail.senders.find((s) => s.address === p.address);
+          if (!found) throw missing(SAID.noSender);
+          const to = p.on ? 'on' : 'off';
+          if (found.state === to && found.back === p.back)
+            throw invalid(p.on ? SAID.sameTime : SAID.alreadyOff);
+          const title =
+            found.state === to ? SAID.senderTime : p.on ? SAID.senderOn : SAID.senderOff;
+          return change(() => {
+            // Found again: what `change` kept is a copy of how things were.
+            const s = state.mail.senders.find((s) => s.address === p.address)!;
+            s.state = to;
+            s.back = p.back;
+            const months: Record<string, number> = { new: 0, three: 3, six: 6, twelve: 12 };
+            const wanted = p.on ? Math.min(s.mails - s.withoutFile, months[p.back] ?? 999) : 0;
+            s.left = Math.max(0, wanted - s.fetched);
+            if (s.left) fetch();
+            return { message: `${title}.`, title, detail: s.name || s.address };
+          });
+        }
         default:
           throw missing(`Transactions cannot ${name}.`);
       }

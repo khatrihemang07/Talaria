@@ -9,7 +9,7 @@ from ..contract import Summary
 from ..vocabulary import Vocabulary
 from .issuer import detect_issuer, detect_kind
 from .labels import find_value
-from .parsers import count_value, first_mask, mask_value, money_value, period_value, total_value
+from .parsers import count_value, first_mask, mask_value, money_value, owed_value, period_value, total_value
 from .periods import unlabelled_period
 from .surface import Surface
 
@@ -58,17 +58,19 @@ def read_facts(surface: Surface, vocab: Vocabulary, heading_mask: str | None = N
                heading_kind: str | None = None) -> Facts:
     """Reads the labelled figures in `surface`. The account heading, when there is one, names the account."""
     facts = Facts()
+    text = " ".join(c.text for c in surface.cells)
+    issuer = detect_issuer(text, vocab)
+    facts.issuer = issuer.name if issuer else None
+    facts.kind = heading_kind or detect_kind(text, vocab, issuer)
     for name, (key, parser) in SUMMARY_FIELDS.items():
+        if parser is money_value and facts.kind == "credit_card":
+            parser = owed_value
         setattr(facts.summary, name,
                 find_value(surface, vocab.facts[key], lambda t, p=parser: p(t, vocab)))
     facts.charges = find_value(surface, vocab.facts["charges"], lambda t: total_value(t, vocab)) or 0
     period = find_value(surface, vocab.period_labels, lambda t: period_value(t, vocab), contains=True)
     facts.period = period or unlabelled_period(surface, vocab) or (None, None)
-    text = " ".join(c.text for c in surface.cells)
     facts.mask = (heading_mask or find_value(surface, vocab.facts["mask"], lambda t: mask_value(t, vocab))
                   or _mask_in_sentence(surface, vocab) or _header_mask(surface, vocab)
                   or first_mask(text, vocab))
-    issuer = detect_issuer(text, vocab)
-    facts.issuer = issuer.name if issuer else None
-    facts.kind = heading_kind or detect_kind(text, vocab, issuer)
     return facts

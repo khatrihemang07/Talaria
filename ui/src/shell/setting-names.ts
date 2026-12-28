@@ -30,6 +30,8 @@ export const SETTING = {
   resumeEmail: 'Email',
   resumePhone: 'Phone',
   resumeLinks: 'Links',
+  moneyMail: 'Statements from Mail',
+  moneyFromMail: 'Get statements from Mail',
   moneyAccounts: 'Accounts',
   moneyStatements: 'Statements',
   moneyPasswords: 'Saved passwords',

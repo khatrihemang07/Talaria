@@ -14,7 +14,7 @@ class Role(Enum):
     """The part a row plays in an EMI plan; every row outside a plan is ORDINARY."""
 
     ORDINARY = "ordinary"
-    CHARGE = "charge"  # a tax printed as a row of its own
+    CHARGE = "charge"  # a tax or fee printed as a row of its own
     INSTALLMENT = "installment"  # one month of a plan: principal plus interest
     CONVERSION = "conversion"  # the purchase moving into the plan (a credit)
     PLAN_INTEREST = "plan_interest"  # the interest printed apart, already inside the installment

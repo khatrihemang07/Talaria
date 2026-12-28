@@ -10,7 +10,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use talaria_core::AppError;
 
 use crate::ids::Key;
-use crate::model::{Account, Category, Choice, Pending, Record, Statement, Transaction, Upload};
+use crate::model::{
+    Account, Category, Choice, Looked, Pending, Record, Sender, Statement, Transaction, Upload,
+    Wanted,
+};
 use crate::undo::Step;
 
 const VERSION: i64 = 1;
@@ -36,6 +39,9 @@ pub(crate) struct Data {
     pub uploads: HashMap<String, Upload>,
     /// Entries of Activity not yet written, by the number of their undo.
     pub pending: BTreeMap<i64, Pending>,
+    pub senders: BTreeMap<String, Sender>,
+    pub wanted: HashMap<String, Wanted>,
+    pub looked: HashMap<String, Looked>,
 }
 
 impl Data {
@@ -151,6 +157,18 @@ fn load(db: &Connection) -> Result<Data, AppError> {
             .map(|u| (u.id.clone(), u))
             .collect(),
         pending: all::<Pending>(db)?.into_iter().map(|p| (p.n, p)).collect(),
+        senders: all::<Sender>(db)?
+            .into_iter()
+            .map(|s| (s.address.clone(), s))
+            .collect(),
+        wanted: all::<Wanted>(db)?
+            .into_iter()
+            .map(|w| (w.id.clone(), w))
+            .collect(),
+        looked: all::<Looked>(db)?
+            .into_iter()
+            .map(|l| (l.id.clone(), l))
+            .collect(),
     })
 }
 
@@ -292,6 +310,49 @@ impl Store {
     pub fn written(&mut self, n: i64) -> Result<(), AppError> {
         self.remove(Pending::KIND, &n.to_string())?;
         self.data.pending.remove(&n);
+        Ok(())
+    }
+
+    pub fn put_sender(&mut self, s: Sender) -> Result<(), AppError> {
+        self.write(&s)?;
+        self.data.senders.insert(s.address.clone(), s);
+        Ok(())
+    }
+
+    pub fn remove_sender(&mut self, address: &str) -> Result<(), AppError> {
+        self.remove(Sender::KIND, address)?;
+        self.data.senders.remove(address);
+        Ok(())
+    }
+
+    pub fn put_wanted(&mut self, w: Wanted) -> Result<(), AppError> {
+        self.write(&w)?;
+        self.data.wanted.insert(w.id.clone(), w);
+        Ok(())
+    }
+
+    pub fn remove_wanted(&mut self, id: &str) -> Result<(), AppError> {
+        self.remove(Wanted::KIND, id)?;
+        self.data.wanted.remove(id);
+        Ok(())
+    }
+
+    /// Forgets what was still to fetch from a sender, of mails before `before`. They are not
+    /// marked as looked at: a longer time lists them again.
+    pub fn drop_wanted(&mut self, address: &str, before: i64) -> Result<(), AppError> {
+        let theirs: Vec<String> = self
+            .data
+            .wanted
+            .values()
+            .filter(|w| w.sender == address && w.at < before)
+            .map(|w| w.id.clone())
+            .collect();
+        theirs.iter().try_for_each(|id| self.remove_wanted(id))
+    }
+
+    pub fn put_looked(&mut self, l: Looked) -> Result<(), AppError> {
+        self.write(&l)?;
+        self.data.looked.insert(l.id.clone(), l);
         Ok(())
     }
 

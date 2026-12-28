@@ -18,6 +18,7 @@ use talaria_core::{AppError, Asker, ModuleContext, Note};
 
 use crate::book::Book;
 use crate::count;
+use crate::from_mail::Post;
 use crate::ids::Id;
 use crate::intake::Halves;
 use crate::mask::mask;
@@ -43,6 +44,8 @@ pub(crate) struct Inner {
     pub typed: HashMap<u64, Typed>,
     /// Files whose outcome could not be kept, and why. Tried again at the next start.
     pub stuck: HashMap<u64, String>,
+    /// What is being asked of Mail.
+    pub post: Post,
 }
 
 impl Inner {
@@ -82,10 +85,15 @@ pub(crate) struct Run {
     pub dir: PathBuf,
     inner: Mutex<Option<Inner>>,
     bell: Condvar,
-    stopped: AtomicBool,
+    pub stopped: AtomicBool,
+    /// Set, and the bell rung, to end the Mail thread's sleep.
+    pub posted: Mutex<bool>,
+    pub post_bell: Condvar,
     pub halves: Halves,
     /// Ends when the queue's thread has.
     gone: Mutex<Option<mpsc::Receiver<()>>>,
+    /// The same of the thread that asks Mail.
+    fetched: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -248,6 +256,7 @@ impl Run {
             done: 0,
             typed: HashMap::new(),
             stuck: HashMap::new(),
+            post: Post::default(),
         };
         // What was counted as Talaria quit, taken before the queue can count more.
         let pending: Vec<Notice> = inner
@@ -266,8 +275,11 @@ impl Run {
             inner: Mutex::new(Some(inner)),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
+            posted: Mutex::new(false),
+            post_bell: Condvar::new(),
             halves: Halves::default(),
             gone: Mutex::new(Some(gone)),
+            fetched: Mutex::new(None),
         });
         let queue = run.clone();
         thread::Builder::new()
@@ -277,6 +289,21 @@ impl Run {
                 queue.work();
             })
             .map_err(|e| AppError::io("Transactions could not start reading.", e))?;
+        let mail = run.clone();
+        let (fetching, fetched) = mpsc::channel::<()>();
+        thread::Builder::new()
+            .name("talaria-money-mail".into())
+            .spawn(move || {
+                let _alive = fetching;
+                // A fault with one mail must not end the fetching.
+                while catch_unwind(AssertUnwindSafe(|| mail.fetch_mail())).is_err()
+                    && !mail.stopped.load(Ordering::Relaxed)
+                {
+                    thread::sleep(Duration::from_secs(5));
+                }
+            })
+            .map_err(|e| AppError::io("Transactions could not start fetching.", e))?;
+        *lock(&run.fetched) = Some(fetched);
         run.record(pending);
         Ok(run)
     }
@@ -285,9 +312,12 @@ impl Run {
         self.stopped.store(true, Ordering::Relaxed);
         *lock(&self.inner) = None;
         self.bell.notify_all();
+        self.post_wake();
         // The queue ends what it runs; give it a moment, so that nothing outlives Talaria.
-        if let Some(gone) = lock(&self.gone).take() {
-            let _ = gone.recv_timeout(Duration::from_secs(2));
+        for gone in [&self.gone, &self.fetched] {
+            if let Some(gone) = lock(gone).take() {
+                let _ = gone.recv_timeout(Duration::from_secs(2));
+            }
         }
     }
 
@@ -297,6 +327,11 @@ impl Run {
         work: impl FnOnce(&mut Inner) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
         lock(&self.inner).as_mut().ok_or_else(off).and_then(work)
+    }
+
+    pub fn post_wake(&self) {
+        *lock(&self.posted) = true;
+        self.post_bell.notify_all();
     }
 
     /// Wakes the queue.
@@ -528,6 +563,8 @@ impl Run {
             self.record(notices);
         }
         self.ctx.changed();
+        // Room for another file from Mail.
+        self.post_wake();
     }
 
     /// The local date and time, `2026-12-26T10:20`.

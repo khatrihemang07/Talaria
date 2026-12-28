@@ -6,11 +6,13 @@ use serde::{Deserialize, Serialize};
 use talaria_core::{AppError, Change};
 
 use crate::count;
+use crate::from_mail;
 use crate::ids::Key;
 use crate::model::{Before, Category, State};
 use crate::passwords::{self, Password};
 use crate::run::{Run, about};
 use crate::store::Store;
+use crate::types::{MoneyBack, MoneyMailBusy, MoneySenderState};
 
 /// One thing the user chose, before and after a change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,6 +66,14 @@ pub(crate) enum Step {
         added: Vec<(u64, String)>,
         /// A password it kept.
         password: Option<u64>,
+    },
+    /// How a sender stood before it was turned on or off, and the change before that.
+    Sender {
+        address: String,
+        state: MoneySenderState,
+        back: MoneyBack,
+        on_at: i64,
+        last: Option<String>,
     },
     /// A statement counted by itself.
     Counted {
@@ -227,6 +237,34 @@ fn revert_things(
     Ok(())
 }
 
+/// Puts a sender back as it was before it was turned on or off.
+fn revert_sender(
+    store: &mut Store,
+    n: i64,
+    address: &str,
+    (state, back, on_at): (MoneySenderState, MoneyBack, i64),
+    last: Option<&str>,
+    now: i64,
+) -> Result<String, AppError> {
+    let name = format!("last:sender:{address}");
+    if store.meta(&name)? != Some(n.to_string()) {
+        return Err(refuse(LATER));
+    }
+    let mut sender = store
+        .data
+        .senders
+        .get(address)
+        .cloned()
+        .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+    sender.state = state;
+    sender.back = back;
+    sender.on_at = on_at;
+    let who = sender.called();
+    from_mail::apply(store, sender, now)?;
+    store.set_meta(&name, last.unwrap_or(""))?;
+    Ok(who)
+}
+
 /// Takes one change back and says what it was about.
 fn revert(
     run: &Run,
@@ -240,6 +278,17 @@ fn revert(
     let statement_of =
         |store: &Store, id: u64| store.data.statements.get(&id).cloned().ok_or_else(gone);
     match step {
+        Step::Sender {
+            address,
+            state,
+            back,
+            on_at,
+            last,
+        } => {
+            let was = (state, back, on_at);
+            let now = (run.setup.clock.now)();
+            revert_sender(store, n, &address, was, last.as_deref(), now)
+        }
         Step::Things(things) => {
             revert_things(run, store, n, &things, words)?;
             let what = things.first().map_or("Something you chose", |t| t.0.what());
@@ -327,6 +376,10 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
             .store
             .undo_step(token)?
             .ok_or_else(|| AppError::not_found("That can no longer be undone."))?;
+        let sender = match &step {
+            Step::Sender { address, .. } => Some(address.clone()),
+            _ => None,
+        };
         let statement = match &step {
             Step::Statement { statement, .. } => Some(*statement),
             _ => None,
@@ -339,6 +392,11 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         })?;
         if let Some(words) = words {
             passwords::keep(&run.dir, &words)?;
+        }
+        // One that is on again is looked at: what it wants may be more than before.
+        if let Some(address) = sender {
+            inner.post.now(MoneyMailBusy::Fetching);
+            inner.post.look(address);
         }
         Ok((detail, statement))
     })?;
@@ -353,6 +411,7 @@ pub(crate) fn undo(run: &Run, token: &str) -> Result<Change, AppError> {
         let _ = run.ctx.amend(&token, None, false);
     }
     run.wake();
+    run.post_wake();
     run.ctx.changed();
     Ok(Change {
         message: "Undone.".into(),

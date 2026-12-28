@@ -114,12 +114,15 @@ export const money = defineModule<MoneyData>({
   tools: Tools,
   settings: MoneySettings,
   subpages: {
+    mail: SETTING.moneyMail,
     accounts: SETTING.moneyAccounts,
     statements: SETTING.moneyStatements,
     passwords: SETTING.moneyPasswords,
     categories: SETTING.moneyCategories,
   },
   settingsRows: [
+    { name: SETTING.moneyMail, subpage: 'mail' },
+    { name: SETTING.moneyFromMail, subpage: 'mail' },
     { name: SETTING.moneyAccounts, subpage: 'accounts' },
     { name: SETTING.moneyStatements, subpage: 'statements' },
     { name: SETTING.moneyPasswords, subpage: 'passwords' },

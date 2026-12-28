@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use talaria_core::AppError;
 
+use crate::statements::{Found, Wanted};
 use crate::types::MailPerson;
 
 /// Why a call to the mailbox did not work. No variant carries text from Google.
@@ -216,4 +217,22 @@ pub(crate) trait Service: Send + Sync {
     }
     /// Starts the invented mailbox over.
     fn reset(&self) {}
+    /// How long until `units` of Gmail's may be spent by what can wait.
+    fn room_for(&self, units: u32) -> Duration {
+        let _ = units;
+        Duration::ZERO
+    }
+    /// A page of the ids of the mails a search for statements finds in the whole mailbox, newest
+    /// first, and the next page.
+    fn statement_ids(
+        &self,
+        wanted: &Wanted,
+        page: Option<&str>,
+    ) -> Result<(Vec<String>, Option<String>), Fault>;
+    /// One mail by its headers, or whole; `None` when there is none of this id.
+    fn statement_mail(&self, id: &str, whole: bool) -> Result<Option<Found>, Fault>;
+    /// The content of a part of such a mail that did not come with it.
+    fn statement_file(&self, mail: &str, part: &Part) -> Result<Vec<u8>, Fault> {
+        self.part(mail, part)
+    }
 }

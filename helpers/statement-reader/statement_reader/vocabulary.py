@@ -49,6 +49,7 @@ class Vocabulary:
         sections = data["sections"]
         self.masked_number = re.compile(sections["masked_number"])
         self.masked_account = re.compile(sections["masked_account"])
+        self.card_ending = re.compile(sections["card_ending"])
         self.cardholder_divider = re.compile(sections["cardholder_divider"])
         self.account_label_kinds = tuple(
             (re.compile(e["pattern"]), e["kind"]) for e in sections["account_label_kinds"])

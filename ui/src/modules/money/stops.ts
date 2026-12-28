@@ -13,6 +13,7 @@ export function openStatement(id: string, drafts: Drafts): Action {
     label: 'Open statement',
     style: 'primary',
     main: true,
+    doing: 'Opening…',
     // The engine takes it and tries it a moment later: the dialog stays until it knows.
     stays: true,
     errorField: 'stop-password',
@@ -33,6 +34,7 @@ function actions(stop: MoneyStop, drafts: Drafts): Action[] {
         label: stop.accounts.length > 1 ? 'Accept accounts' : 'Accept account',
         style: 'primary',
         main: true,
+        doing: 'Adding…',
         act: () =>
           act('accept_account', {
             id,
@@ -52,6 +54,7 @@ function actions(stop: MoneyStop, drafts: Drafts): Action[] {
       label: 'Count it anyway',
       style: 'primary',
       main: true,
+      doing: 'Counting…',
       act: () => act('count_anyway', { id }),
     },
     out,

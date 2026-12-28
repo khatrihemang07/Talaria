@@ -17,6 +17,8 @@ struct Raw {
     noise_notes: Vec<String>,
     noise_names: Vec<String>,
     qr_ids: Vec<String>,
+    qr_names: Vec<String>,
+    gateways: Vec<String>,
     handles: Vec<String>,
     shared_ids: Vec<String>,
     business_ids: Vec<String>,
@@ -32,6 +34,8 @@ struct Words {
     bills: RegexSet,
     noise_names: RegexSet,
     qr_ids: RegexSet,
+    qr_names: RegexSet,
+    gateways: RegexSet,
     handles: RegexSet,
     shared_ids: RegexSet,
     business_ids: RegexSet,
@@ -50,6 +54,8 @@ fn words() -> &'static Words {
             noise_notes: set(&raw.noise_notes),
             noise_names: set(&raw.noise_names),
             qr_ids: set(&raw.qr_ids),
+            qr_names: set(&raw.qr_names),
+            gateways: set(&raw.gateways),
             handles: set(&raw.handles),
             bills: set(&raw
                 .bill_payee
@@ -97,6 +103,18 @@ pub(super) enum Id<'a> {
     Qr(&'a str),
     /// Someone's own: the part before the "@" may spell their name.
     Own(&'a str),
+}
+
+/// A QR company's name, which is not the shop's.
+pub(super) fn is_qr_name(name: &str) -> bool {
+    words().qr_names.is_match(name)
+}
+
+/// The parts of a UPI handle, when a gateway leads it: the others may say who was paid.
+pub(super) fn behind_gateway(id: &str) -> Option<impl Iterator<Item = &str>> {
+    let handle = id.split('@').next().unwrap_or_default();
+    let mut parts = handle.split(['.', '-', '_']);
+    words().gateways.is_match(parts.next()?).then_some(parts)
 }
 
 pub(super) fn is_qr(id: &str) -> bool {

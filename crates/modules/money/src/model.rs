@@ -3,8 +3,9 @@
 use serde::{Deserialize, Serialize};
 use talaria_core::Asker;
 
+use crate::from_mail::File;
 use crate::reader::Answer;
-use crate::types::{MoneyAccountKind, MoneyColour, MoneyIcon};
+use crate::types::{MoneyAccountKind, MoneyBack, MoneyColour, MoneyIcon, MoneySenderState};
 
 /// A thing kept as one row of JSON.
 pub(crate) trait Record: Serialize + serde::de::DeserializeOwned + Clone {
@@ -196,6 +197,66 @@ pub(crate) struct Choice {
     pub value: String,
 }
 record!(Choice, "choice", key);
+
+/// An address Mail found that looks like it sends statements, and what the user said of it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Sender {
+    /// Whole and lower case: what is asked for.
+    pub address: String,
+    pub name: String,
+    pub mails: u32,
+    pub without_file: u32,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub subject: String,
+    pub state: MoneySenderState,
+    pub back: MoneyBack,
+    /// When it was last turned on, in seconds.
+    pub on_at: i64,
+    /// Files fetched in all, and those not yet said in Activity.
+    pub fetched: u32,
+    pub brought: u32,
+}
+record!(Sender, "sender", address);
+
+impl Sender {
+    /// Its mails that have a file.
+    pub fn with_file(&self) -> u32 {
+        self.mails.saturating_sub(self.without_file)
+    }
+
+    /// Waits for the user's word. One that never sends a file has nothing to be fetched.
+    pub fn to_decide(&self) -> bool {
+        self.state == MoneySenderState::New && self.with_file() > 0
+    }
+
+    /// What Activity calls it: its name, or else the address with long numbers hidden.
+    pub fn called(&self) -> String {
+        if self.name.is_empty() {
+            crate::mask::mask(&self.address, None)
+        } else {
+            self.name.clone()
+        }
+    }
+}
+
+/// A mail with files still to fetch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Wanted {
+    pub id: String,
+    pub sender: String,
+    pub at: i64,
+    pub files: Vec<File>,
+}
+record!(Wanted, "wanted", id);
+
+/// A mail that is done with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Looked {
+    pub id: String,
+    pub sender: String,
+}
+record!(Looked, "looked", id);
 
 /// A file arriving in parts.
 #[derive(Debug, Clone, Serialize, Deserialize)]

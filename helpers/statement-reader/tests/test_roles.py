@@ -38,3 +38,10 @@ def test_everything_else_is_ordinary_and_gives_no_direction_hint():
 def test_an_installment_mark_in_a_debit_or_credit_column_counts_too():
     marked = RawRow({"debit": "100.00 M"}, "FP EMI 02/03", 0)
     assert assign_roles([marked], V) == [Role.INSTALLMENT]
+
+
+def test_fees_a_bank_counts_with_its_charges_are_charges_too():
+    fees = ["MERCHANT EMI PROC FEE (EXCL TAX 1.80)", "MEMI-INT DEBIT 1STEMI (EXCL TAX 1.80)",
+            "FORGN CURR MARKUP DB (EXCL TAX 1.80)"]
+    assert assign_roles([row(text) for text in fees], V) == [Role.CHARGE] * 3
+    assert assign_roles([row("MERCHANT OF FEATHERS")], V) == [Role.ORDINARY]

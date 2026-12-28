@@ -5,7 +5,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use talaria_core::api::read;
 use talaria_core::{
-    AppError, Change, ErrorCode, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef,
+    AppError, Change, ErrorCode, HomeContribution, Manifest, Module, ModuleContext,
+    PrerequisiteDef, SettingControl, SettingDef, SettingValue, Take,
 };
 
 mod actions;
@@ -13,6 +14,7 @@ mod book;
 mod contracts;
 mod count;
 mod derive;
+mod from_mail;
 mod ids;
 mod intake;
 #[cfg(feature = "invented")]
@@ -127,13 +129,28 @@ impl Module for Money {
             } else {
                 Vec::new()
             },
-            settings: Vec::new(),
+            settings: vec![SettingDef {
+                key: from_mail::SETTING.into(),
+                label: "Get statements from Mail".into(),
+                help: Some(
+                    "Mail hands over the files of statement mails from senders you approve, and \
+                     nothing else of them."
+                        .into(),
+                ),
+                group: Some("Statements from Mail".into()),
+                control: SettingControl::Toggle { default: false },
+            }],
             contract: CONTRACT,
             undo_survives_restart: true,
             ai_purposes: Vec::new(),
-            quiet_acts: &["add_file"],
+            // What a look brings is recorded when it does.
+            quiet_acts: &["add_file", "mail_find", "mail_check"],
             offers: &[],
-            takes: &[],
+            takes: &[Take {
+                from: from_mail::FROM,
+                offer: from_mail::OFFER,
+                setting: from_mail::SETTING,
+            }],
         }
     }
 
@@ -162,6 +179,16 @@ impl Module for Money {
         Ok(())
     }
 
+    fn check_setting(&self, key: &str, _value: &SettingValue) -> Result<(), AppError> {
+        // Turned on or off: the thread that asks Mail sees it at once.
+        if key == from_mail::SETTING
+            && let Some(run) = &self.run
+        {
+            run.post_wake();
+        }
+        Ok(())
+    }
+
     fn home(&self) -> Result<HomeContribution, AppError> {
         overview::home(self.running()?)
     }
@@ -178,6 +205,7 @@ impl Module for Money {
             "who" => output(more::who(run)?),
             "stop" => output(more::stop(run, &id(input)?)?),
             "holdings" => output(more::holdings(run)?),
+            "mail" => output(from_mail::mail(run)?),
             _ => Err(AppError::not_found(format!(
                 "Transactions has nothing called {name}."
             ))),
@@ -193,6 +221,16 @@ impl Module for Money {
                 quiet("Added.", "Statement added")
             }
             "set_up_again" => set_up_again(run)?,
+            "mail_find" => {
+                from_mail::ask_again(run, from_mail::Job::Find { then_fetch: false })?;
+                // The page shows what is under way: nothing more is said.
+                quiet("", "Looked for senders")
+            }
+            "mail_check" => {
+                from_mail::ask_again(run, from_mail::Job::All)?;
+                quiet("", "Checked Mail")
+            }
+            "mail_sender" => from_mail::sender(run, read(input)?)?,
             "password" => statements::password(run, read(input)?)?,
             "accept_account" => statements::accept(run, read(input)?)?,
             "count_anyway" => statements::count_anyway(run, &id(input)?)?,

@@ -23,7 +23,7 @@ use crate::store::Store;
 use crate::text::{clean, day_and_month, hex};
 use crate::types::MoneyFileInput;
 
-const LARGEST: usize = 20 * 1024 * 1024;
+pub(crate) const LARGEST: usize = 20 * 1024 * 1024;
 /// Characters of base64 in one part.
 const PART: usize = 700_000;
 const PARTS: u32 = 40;
@@ -53,7 +53,7 @@ struct Half {
 pub(crate) struct Halves(Mutex<HashMap<String, Half>>);
 
 /// A whole file, on disk.
-struct Whole {
+pub(crate) struct Whole {
     file: PathBuf,
     hash: String,
 }
@@ -175,6 +175,29 @@ fn keep(run: &Run, store: &mut Store, name: &str, whole: &Whole) -> Result<(), A
         reason: String::new(),
         acts: Vec::new(),
     })
+}
+
+/// Puts a file that came whole on disk, to be kept. No lock is needed.
+pub(crate) fn stage(dir: &Path, bytes: &[u8]) -> Result<Whole, AppError> {
+    let hash = hex(&Sha256::digest(bytes));
+    let file = dir.join("uploads").join("mail").join("whole");
+    write_private(&file, bytes).map_err(no_room)?;
+    Ok(Whole { file, hash })
+}
+
+/// Keeps a file that Mail handed over. One already here, however it stands, passes in silence:
+/// `false` then.
+pub(crate) fn keep_fetched(
+    run: &Run,
+    store: &mut Store,
+    name: &str,
+    whole: &Whole,
+) -> Result<bool, AppError> {
+    if store.data.statements.values().any(|s| s.hash == whole.hash) {
+        return Ok(false);
+    }
+    keep(run, store, name, whole)?;
+    Ok(true)
 }
 
 /// Keeps a whole file, unless it is refused.

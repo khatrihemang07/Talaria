@@ -6,6 +6,7 @@ use talaria_core::{
 
 use crate::book::{Book, noted};
 use crate::derive::Way;
+use crate::from_mail::{FROM, OFFER};
 use crate::ids::Id;
 use crate::model::State;
 use crate::run::{Inner, Run};
@@ -214,6 +215,7 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
     let asked = month_input(input.month.as_deref())?;
     let until = month_input(input.until.as_deref())?;
     let now = month_number(&run.now()).unwrap_or_default();
+    let from_mail = run.ctx.offers().allowed(FROM, OFFER);
     run.with(|inner| {
         let book = inner.book();
         let until = until.unwrap_or(now);
@@ -245,6 +247,13 @@ pub(crate) fn overview(run: &Run, input: MoneyOverviewInput) -> Result<MoneyOver
             .collect();
         Ok(MoneyOverview {
             reader: inner.reader.clone(),
+            from_mail,
+            new_senders: if from_mail {
+                let senders = inner.store.data.senders.values();
+                count(senders.filter(|s| s.to_decide()).count())
+            } else {
+                0
+            },
             empty,
             reading: reading(inner),
             stops: stop_rows(inner),

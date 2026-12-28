@@ -187,9 +187,42 @@ fn does_not_add_up() -> Value {
     answer
 }
 
+/// The month of one account of the invented year, where the name is one Mail's invented mails
+/// use: `harbour-bank-2026-11.pdf`, `harbour-card-locked-2026-11.pdf`. The same payments as the
+/// statement already there, so that they count once.
+fn monthly(name: &str) -> Option<Value> {
+    let stem = name.strip_suffix(".pdf")?;
+    let (account, rest) = [
+        (Acct::Harbour, "harbour-bank-"),
+        (Acct::Card, "harbour-card-locked-"),
+    ]
+    .into_iter()
+    .find_map(|(account, start)| Some((account, stem.strip_prefix(start)?)))?;
+    let month: u32 = rest.strip_prefix("2026-")?.parse().ok()?;
+    let (_, days, lines) = year().into_iter().find(|m| m.0 == month)?;
+    Some(read_answer(vec![month_of(account, month, days, &lines)?]))
+}
+
+/// One account's statement of one month, where it has anything in it.
+fn month_of(account: Acct, month: u32, days: i64, lines: &[year::Line]) -> Option<Value> {
+    let rows: Vec<Value> = lines
+        .iter()
+        .filter(|l| l.account == account)
+        .map(|l| row(&l.date, &l.text, l.amount, l.out, &l.reference))
+        .collect();
+    // December is in only up to the 18th.
+    let to = if month == 12 { 18 } else { days };
+    let from = format!("2026-{month:02}-01");
+    let to = format!("2026-{month:02}-{to:02}");
+    (!rows.is_empty()).then(|| section(account, &from, &to, &rows))
+}
+
 /// What a file of this name holds. Its content only makes one differ from another.
 fn file(name: &str, content: &[u8]) -> Value {
     let name = name.to_lowercase();
+    if let Some(month) = monthly(&name) {
+        return month;
+    }
     if name.contains("new-account") {
         return new_account();
     }
@@ -241,7 +274,7 @@ impl Reader for InventedReader {
             let Some(at) = asked.passwords.iter().position(|p| p == PASSWORD) else {
                 return Ok(br#"{"version":2,"outcome":"locked"}"#.to_vec());
             };
-            let mut answer = locked();
+            let mut answer = monthly(&name).unwrap_or_else(locked);
             answer["unlocked_with"] = json!(at);
             return Ok(answer.to_string().into_bytes());
         }
@@ -412,21 +445,10 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                     format!("2026-{:02}-02T09:00", month + 1)
                 };
                 for account in [Acct::Northway, Acct::Harbour, Acct::Card, Acct::Loan] {
-                    let rows: Vec<Value> = lines
-                        .iter()
-                        .filter(|l| l.account == account)
-                        .map(|l| row(&l.date, &l.text, l.amount, l.out, &l.reference))
-                        .collect();
-                    if rows.is_empty() {
+                    let Some(one) = month_of(account, month, days, &lines) else {
                         continue;
-                    }
-                    let to = if month == 12 { 18 } else { days };
-                    let answer = read_answer(vec![section(
-                        account,
-                        &format!("2026-{month:02}-01"),
-                        &format!("2026-{month:02}-{to:02}"),
-                        &rows,
-                    )]);
+                    };
+                    let answer = read_answer(vec![one]);
                     let slug = account.name().to_lowercase().replace(' ', "-");
                     let name = format!("{slug}-2026-{month:02}.pdf");
                     counted(run, store, &name, &added, &answer)?;

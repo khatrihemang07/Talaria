@@ -18,6 +18,7 @@ What Mail does is in `docs/modules/mail.md`; its queries and actions are those o
 - `disconnect` and `connect` work without Google: `connect` takes any text but a Web application client, opens no browser and succeeds after about 2 seconds.
 - Web images are built-in pictures; nothing is fetched. Saved attachments go into `Documents/Talaria` inside the Sandbox's own data folder, not the user's Documents.
 - Replies by AI go to the Sandbox's sample AI once a connection is set up.
+- What it hands to Transactions is mail of its own, not shown in Mail: six monthly statements from `estatement@harbourbank.example`, three from `statements@harbourcard.example` whose files need the password, a bill with only a link, a mail that says statement and is none, and a look-alike of the bank that fails the check.
 
 Settings: `frequency`, `about`, `tone`.
 
@@ -47,7 +48,9 @@ What Transactions does is in `docs/modules/money.md`; its queries and actions ar
 
 | Name holds | What happens |
 |---|---|
-| `locked` | Asks for a password; `sandbox` opens it |
+| `harbour-bank-2026-MM.pdf` | Harbour Bank's statement of that month, the same payments as the one already there |
+| `harbour-card-locked-2026-MM.pdf` | Harbour Card's statement of that month, behind the password `sandbox` |
+| `locked` otherwise | Asks for a password; `sandbox` opens it |
 | `new-account` | Stops for the new card ending 4417 |
 | `does-not-add-up` | Stops for its figures |
 | `unreadable` | Fails: no list of transactions |
@@ -57,7 +60,7 @@ What Transactions does is in `docs/modules/money.md`; its queries and actions ar
 
 The very same content under the same or another name is refused.
 
-It has no settings.
+Settings: `mail_statements`. Turned on, the senders of Mail's invented statement mails are found (see `mail` above, whose files have the names in this table): six months from Harbour Bank count at once, and the card's three wait for the password.
 
 ## resume
 
