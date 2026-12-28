@@ -343,7 +343,8 @@ export function balanceDrawn(
     p.amount === null ? null : { x: x(p.day), y: y(p.amount), dash: p.incomplete },
   );
   const cls = of.owed ? 'bal owed' : 'bal';
-  if (drawn.grid.length && lo > 0) drawn.note = 'The scale does not start at zero.';
+  // Round ticks may well reach down to nothing though no amount is near it.
+  if (!drawn.grid.some((g) => g.zero)) drawn.note = 'The scale does not start at zero.';
   for (const r of runs(spots)) drawn.lines.push({ d: r.d, cls: r.dash ? `${cls} dash` : cls });
   for (const s of alone(spots)) drawn.marks.push({ x: s.x, y: s.y, cls, square: false });
 

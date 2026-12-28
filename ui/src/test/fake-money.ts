@@ -895,13 +895,31 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         ? wholeMonths(shift(monthOf(span.from), by * n), shift(monthOf(span.to), by * n))
         : { from: dayOn(span.from, by * days), to: dayOn(span.to, by * days) };
     let earlier = step(-1);
-    let later = step(1);
     let then = earlier;
+    // Forward never reaches past the last month with anything in it: a period that would, ends
+    // there, and a financial year is cut there.
+    const last = state.txs.reduce((m, t) => (monthOf(t.date) > m ? monthOf(t.date) : m), FIRST);
+    const till = monthEnd(last);
+    const forward = (): MoneySpan | null => {
+      if (span.to >= till) return null;
+      if (kind === 'year') {
+        const year = (start: string) => {
+          const to = monthEnd(shift(start, 11));
+          return { from: `${start}-01`, to: to < till ? to : till };
+        };
+        const same = year(april(monthOf(span.from)));
+        return span.to < same.to ? same : year(shift(april(monthOf(span.from)), 12));
+      }
+      const next = step(1);
+      if (next.to <= till) return next;
+      return whole
+        ? wholeMonths(shift(last, 1 - n), last)
+        : { from: dayOn(till, 1 - days), to: till };
+    };
+    const later = forward();
     if (kind === 'year') {
       const start = april(monthOf(span.from));
       earlier = wholeMonths(shift(start, -12), shift(start, -1));
-      later = wholeMonths(shift(start, 12), shift(start, 23));
-      if (shift(start, 12) <= end && end <= shift(start, 23)) later.to = monthEnd(end);
       const back = (d: string) =>
         d === monthEnd(monthOf(d))
           ? monthEnd(shift(monthOf(d), -12))
@@ -950,7 +968,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       kind,
       span,
       earlier: earlier.to >= `${FIRST}-01` ? earlier : null,
-      later: later.from <= TODAY ? later : null,
+      later,
       compared,
       months,
       total: flow(span, null, every('open') ? 'open' : every('none') ? 'none' : 'partly'),

@@ -87,6 +87,9 @@ describe('Analysis', () => {
     });
     await app.user.click(period().getByRole('radio', { name: 'Financial year' }));
     await said('2026–27, April to November');
+    // December has something in it: the rest of the year, and then nothing further.
+    await app.user.click(button('Period after'));
+    await said('2026–27, April to December');
     expect(button('Period after').getAttribute('aria-disabled')).toBe('true');
   });
 

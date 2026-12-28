@@ -3,7 +3,7 @@
   paid the most. Its last part is what goes out every month.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { shrinkToFit } from '../../lib/design/fit';
   import Icon from '../../lib/design/Icon.svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
@@ -11,7 +11,6 @@
   import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
   import {
-    arrowsFrom,
     categoryChange,
     changeSaid,
     KINDS,
@@ -61,6 +60,7 @@
   function choose(period: MoneyPeriodKind) {
     // Days of the user's own start as the ones shown.
     const span = period === 'custom' ? analysis?.span : undefined;
+    waiting = 0;
     if (period !== 'custom' || span) host.setView({ period, span });
   }
   const offer = (anchor: HTMLElement) => {
@@ -72,19 +72,36 @@
     };
     host.panel({ kind: 'menu', label: 'Period', component: Choices, props }, anchor);
   };
-  // From the days asked for last, which may not be answered yet.
-  const arrows = $derived.by(() => {
-    const base = view.span ?? (shown?.kind === kind ? shown.span : undefined);
-    const months = data.overview?.months ?? [];
-    return base && months.length
-      ? arrowsFrom(kind, base, months.at(-1)!, months[0]!)
-      : { earlier: null, later: null };
+  /*
+   * The arrows go where the answer says. A press while another period is still read is kept,
+   * forwards less back, and taken from that answer once it is there: none is lost, and none is
+   * a step from an old one.
+   */
+  let waiting = $state(0);
+  const stepTo = (span: MoneySpan) => host.setView({ period: kind, span });
+  function press(by: 1 | -1) {
+    const span = by > 0 ? shown?.later : shown?.earlier;
+    if (stale) waiting += by;
+    else if (span) stepTo(span);
+  }
+  $effect(() => {
+    if (stale || !waiting || !shown) return;
+    const by = Math.sign(waiting);
+    const span = by > 0 ? shown.later : shown.earlier;
+    untrack(() => {
+      // Nothing further that way: the rest of the presses have nowhere to go.
+      waiting = span ? waiting - by : 0;
+      if (span) stepTo(span);
+    });
   });
-  const step = (span: MoneySpan | null) =>
-    span ? () => host.setView({ period: kind, span }) : null;
+  /** Pressable while a period is read, as that one may go further than the one shown. */
+  const arrow = (by: 1 | -1) =>
+    shown && (stale || (by > 0 ? shown.later : shown.earlier)) ? () => press(by) : null;
   const days = $derived(kind === 'custom' ? (view.span ?? analysis?.span) : undefined);
-  const between = (from: string, to: string) =>
+  function between(from: string, to: string) {
+    waiting = 0;
     host.setView({ period: 'custom', span: { from, to } });
+  }
   function wrongDays(from: string, to: string) {
     if (!from || !to) return 'Choose a From and a To date.';
     if (from > to) return 'From is after To.';
@@ -242,8 +259,8 @@
     compact={host.phone}
     onchoose={offer}
     label={shown ? periodSaid(shown.kind, shown.span, host.phone) : ''}
-    onearlier={step(arrows.earlier)}
-    onlater={step(arrows.later)}
+    onearlier={arrow(-1)}
+    onlater={arrow(1)}
     from={days?.from}
     to={days?.to}
     max={today}

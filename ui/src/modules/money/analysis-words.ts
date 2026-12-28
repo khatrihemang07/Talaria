@@ -80,51 +80,6 @@ export function splitSaid(t: MoneyFlow): string {
   return `Of ${rupees(left)} left over, ${rupees(aside)} was set aside and ${rupees(stayed)} stayed in the bank.`;
 }
 
-const monthOn = (month: string, by: number) =>
-  new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1))
-    .toISOString()
-    .slice(0, 7);
-const dayOn = (day: string, by: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
-const monthsBetween = (first: string, last: string) =>
-  (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) * 12 +
-  Number(last.slice(5, 7)) -
-  Number(first.slice(5, 7));
-const monthsSpan = (first: string, last: string) => ({ from: `${first}-01`, to: monthEnd(last) });
-
-/**
- * The periods the arrows go to from the one asked for last, so that a second press before the
- * answer moves again. None reaches past `first` and `last`, the months that hold anything.
- */
-export function arrowsFrom(
-  kind: MoneyPeriodKind,
-  span: MoneySpan,
-  first: string,
-  last: string,
-): { earlier: MoneySpan | null; later: MoneySpan | null } {
-  const [from, to] = [span.from.slice(0, 7), span.to.slice(0, 7)];
-  let earlier: MoneySpan;
-  let later: MoneySpan | null = null;
-  if (kind === 'year') {
-    const april = monthOn(from, -((Number(from.slice(5)) + 8) % 12));
-    earlier = monthsSpan(monthOn(april, -12), monthOn(april, -1));
-    const next = monthOn(april, 12);
-    const end = monthOn(april, 23);
-    if (next <= last) later = monthsSpan(next, end < last ? end : last);
-  } else if (whole(span)) {
-    const n = monthsBetween(from, to) + 1;
-    earlier = monthsSpan(monthOn(from, -n), monthOn(to, -n));
-    const end = monthOn(to, n) < last ? monthOn(to, n) : last;
-    if (end > to) later = monthsSpan(monthOn(end, 1 - n), end);
-  } else {
-    const days = (Date.parse(span.to) - Date.parse(span.from)) / 86_400_000 + 1;
-    earlier = { from: dayOn(span.from, -days), to: dayOn(span.to, -days) };
-    const next = { from: dayOn(span.from, days), to: dayOn(span.to, days) };
-    if (next.from <= monthEnd(last)) later = next;
-  }
-  return { earlier: earlier.to >= `${first}-01` ? earlier : null, later };
-}
-
 /** The days of a month that a period takes only part of, `5 to 30 June`; else nothing. */
 export function partSaid(month: string, span: MoneySpan): string | null {
   const first =

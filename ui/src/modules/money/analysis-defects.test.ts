@@ -5,7 +5,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { describe, expect, it } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { places, renderApp } from '../../test/render';
-import { arrowsFrom } from './analysis-words';
 import { balanceDrawn, type FlowMonth, flowDrawn } from './chart-line';
 import { owedSaid } from './format';
 import Minis from './Minis.svelte';
@@ -118,6 +117,15 @@ describe('the chart’s words', () => {
     for (const name of names) expect(name).toMatch(/^\w{3} 20\d\d$/);
   });
 
+  it('says the scale leaves zero out only where it does', () => {
+    const note = (low: number, high: number) =>
+      balanceDrawn([point('2026-06-01', low), point('2026-07-01', high)], of, wide).note;
+    // A little above nothing, with a tick for it all the same.
+    expect(note(1_00_000_00, 9_00_000_00)).toBe('');
+    expect(note(8_00_000_00, 9_00_000_00)).toBe('The scale does not start at zero.');
+    expect(note(-9_00_000_00, -8_00_000_00)).toBe('');
+  });
+
   it('labels a value once', () => {
     const drawn = balanceDrawn(
       [
@@ -134,31 +142,32 @@ describe('the chart’s words', () => {
 });
 
 describe('the arrows', () => {
-  const span = (from: string, to: string) => ({ from, to });
-  it('step by the period’s length and stop at the last month with anything', () => {
-    const six = span('2026-06-01', '2026-11-30');
-    expect(arrowsFrom('six', six, '2025-07', '2026-12')).toEqual({
-      earlier: span('2025-12-01', '2026-05-31'),
-      later: span('2026-07-01', '2026-12-31'),
-    });
-    expect(
-      arrowsFrom('six', span('2026-07-01', '2026-12-31'), '2025-07', '2026-12').later,
-    ).toBeNull();
-    expect(arrowsFrom('year', span('2026-04-01', '2026-11-30'), '2025-07', '2026-12')).toEqual({
-      earlier: span('2025-04-01', '2026-03-31'),
-      later: null,
-    });
+  it('take the answer’s periods, which stop at the last month with anything', async () => {
+    const app = await open();
+    await app.user.click(button('Period after'));
+    // Six months that would run past December end with it.
+    await said('July to December 2026');
+    expect(button('Period after').getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('move as often as pressed, however late the answers', async () => {
+  it('lose no press, either way, and never step from an old answer', async () => {
     const app = await open();
     await app.user.click(period().getByRole('radio', { name: '3 months' }));
     await said('September to November 2026');
     const release = app.engine.hold('module_query');
     for (let n = 0; n < 3; n++) await app.user.click(button('Period before'));
-    expect(spans(app).at(-1)).toEqual({ from: '2025-12-01', to: '2026-02-28' });
     release();
     await said('December 2025 to February 2026');
+    // Each step was taken from the answer before it, so none was repeated or skipped.
+    expect(
+      spans(app)
+        .slice(-3)
+        .map((s) => s!.from),
+    ).toEqual(['2026-06-01', '2026-03-01', '2025-12-01']);
+    const again = app.engine.hold('module_query');
+    for (const way of ['before', 'before', 'after']) await app.user.click(button(`Period ${way}`));
+    again();
+    await said('September to November 2025');
   });
 });
 
