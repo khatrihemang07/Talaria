@@ -5,8 +5,12 @@
 import type {
   MoneyAcceptAccount,
   MoneyAccount,
+  MoneyAnalysisInput,
+  MoneyBalance,
+  MoneyBalances,
   MoneyCategory,
   MoneyColumn,
+  MoneyDayBalance,
   MoneyFace,
   MoneyHoldings,
   MoneyKind,
@@ -16,6 +20,7 @@ import type {
   MoneyMonth,
   MoneyMonthly,
   MoneyMonthState,
+  MoneyNetTile,
   MoneyOverview,
   MoneyOverviewInput,
   MoneyPayee,
@@ -55,6 +60,12 @@ export type FakeMoneyOptions = {
   placed?: boolean;
   /** Rows to a page of the list. */
   page?: number;
+  /** Two cards that share one bill. */
+  shared?: boolean;
+  /** A savings account whose statements stopped long ago. */
+  old?: boolean;
+  /** No statement says what any account held or owed. */
+  untold?: boolean;
 };
 
 type Payee = {
@@ -279,6 +290,37 @@ const ACCOUNTS = (): State['accounts'] => [
   { id: 'aloan', name: 'Northway Loan', kind: 'loan', ending: '2290' },
 ];
 
+/**
+ * Where each account's balance starts. Northway Bank has no payments of its own, and its
+ * statements begin later than the others'; the loan falls by the same sum every month.
+ */
+const OPENED: Record<string, { paise: number; from: string }> = {
+  abank: { paise: 150_000_00, from: `${FIRST}-01` },
+  acard: { paise: 0, from: `${FIRST}-01` },
+  anorth: { paise: 93_000_00, from: '2026-01-01' },
+  aloan: { paise: 15_00_000_00, from: `${FIRST}-01` },
+  acsig: { paise: 0, from: `${FIRST}-01` },
+  acrupay: { paise: 0, from: `${FIRST}-01` },
+  aold: { paise: 30_000_00, from: `${FIRST}-01` },
+};
+const LOAN_FALLS = 12_000_00;
+/** The last day each account's statements cover, where that is before today. */
+const COVERED: Record<string, string> = {
+  acard: `${NOW}-17`,
+  acsig: `${NOW}-17`,
+  acrupay: `${NOW}-17`,
+  aold: '2025-09-30',
+};
+/** The cards that are owed on one bill. */
+const SHARED = ['acrupay', 'acsig'];
+/** As the engine has it: longer silent than this, and an account is not in net. */
+const STALE = 60;
+const daysApart = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+const monthEnd = (month: string) =>
+  new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0))
+    .toISOString()
+    .slice(0, 10);
+
 function seed(options: FakeMoneyOptions): State {
   const payees: Payee[] = [];
   const txs: Tx[] = [];
@@ -410,6 +452,15 @@ function seed(options: FakeMoneyOptions): State {
   }
   const noted = txs.find((t) => t.payee === 'cedar' && monthOf(t.date) === '2026-10');
   if (noted) noted.note = 'Headphones for Dad';
+  if (options.shared)
+    for (let m = FIRST; m <= NOW; m = shift(m, 1)) {
+      add(day(m, 6), 'fibre', 2300, 'csig');
+      add(day(m, 11), 'basket', 1700, 'crupay');
+    }
+  if (options.old) {
+    add('2025-08-04', 'charges', 600, 'old');
+    add('2025-09-02', 'charges', 600, 'old');
+  }
   if (options.placed)
     for (const p of payees) if (!p.category && p.id !== 'salary') p.category = 'friends';
 
@@ -488,7 +539,20 @@ function seed(options: FakeMoneyOptions): State {
     categories: CATEGORIES(),
     payees,
     txs: empty ? [] : txs,
-    accounts: empty ? [] : ACCOUNTS(),
+    accounts: empty
+      ? []
+      : [
+          ...ACCOUNTS(),
+          ...(options.shared
+            ? [
+                { id: 'acsig', name: 'Northway Signature', kind: 'card' as const, ending: '6602' },
+                { id: 'acrupay', name: 'Northway RuPay', kind: 'card' as const, ending: '6619' },
+              ]
+            : []),
+          ...(options.old
+            ? [{ id: 'aold', name: 'Quayside Savings', kind: 'bank' as const, ending: '1188' }]
+            : []),
+        ],
     stops: empty ? [] : stops,
     statements: empty ? [] : statements,
     passwords: empty
@@ -586,6 +650,207 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     state: stateOf(month),
   });
 
+  /** What a payment does to what its account held, or to what a card is owed. */
+  const moved = (t: Tx, card: boolean) => {
+    const out = t.way === 'out' || t.way === 'transfer' || t.way === 'loan';
+    return (out === card ? 1 : -1) * t.amount;
+  };
+  const through = (id: string) => {
+    const last = COVERED[id];
+    return last && last < TODAY ? last : TODAY;
+  };
+  /** What one account held or owed at the end of a day it is known for. */
+  function closing(id: string, on: string): number | null {
+    const account = state.accounts.find((a) => a.id === id);
+    const opened = OPENED[id];
+    if (options.untold || !account || !opened || on < opened.from) return null;
+    const rows = state.txs.filter((t) => t.account === id && t.date <= on);
+    if (account.kind === 'loan') {
+      const months = span(monthOf(on)).filter((m) => m > FIRST).length;
+      return opened.paise - months * LOAN_FALLS;
+    }
+    if (account.kind === 'card')
+      // A bill is paid off each month, so what is owed is this month's payments.
+      return rows
+        .filter((t) => monthOf(t.date) === monthOf(on))
+        .reduce((n, t) => n + moved(t, true), opened.paise);
+    return rows.reduce((n, t) => n + moved(t, false), opened.paise);
+  }
+  const balanceOf = (id: string, amount: number, on: string): MoneyDayBalance => {
+    const kind = state.accounts.find((a) => a.id === id)!.kind;
+    return {
+      amount,
+      owed: kind !== 'bank',
+      workedOut: kind === 'card' && on !== monthEnd(monthOf(on)),
+    };
+  };
+  /** Every account on one day, and the two cards of one bill as one line. */
+  function onDay(asked: string) {
+    const all = {
+      bank: [] as MoneyBalance[],
+      cards: [] as MoneyBalance[],
+      loans: [] as MoneyBalance[],
+      old: [] as MoneyBalance[],
+      behind: [] as string[],
+      unknown: [] as string[],
+    };
+    const reference = asked < TODAY ? asked : TODAY;
+    const done = new Set<string>();
+    for (const account of state.accounts) {
+      if (done.has(account.id)) continue;
+      const ids = SHARED.includes(account.id) ? SHARED : [account.id];
+      for (const id of ids) done.add(id);
+      const names = ids.map(nameOfAccount);
+      const known = asked < through(account.id) ? asked : through(account.id);
+      const amounts = ids.map((id) => closing(id, known));
+      const stale = daysApart(through(account.id), reference) > STALE;
+      if (amounts.some((a) => a === null)) {
+        if (account.kind !== 'loan' && !stale) all.unknown.push(...names);
+        continue;
+      }
+      const amount = amounts.reduce((n: number, a) => n + a!, 0);
+      const line: MoneyBalance = {
+        accounts: ids.map((id) => {
+          const a = state.accounts.find((x) => x.id === id)!;
+          return { id, name: a.name, kind: a.kind };
+        }),
+        endings: ids.map((id) => state.accounts.find((a) => a.id === id)!.ending),
+        balance: balanceOf(account.id, amount, known),
+        asOf: known < asked ? known : null,
+      };
+      if (account.kind === 'loan') all.loans.push(line);
+      else if (stale) all.old.push(line);
+      else {
+        (account.kind === 'card' ? all.cards : all.bank).push(line);
+        if (line.asOf) all.behind.push(...names);
+      }
+    }
+    for (const list of [all.bank, all.cards, all.loans, all.old])
+      list.sort((a, b) => a.accounts[0]!.name.localeCompare(b.accounts[0]!.name));
+    all.behind.sort();
+    all.unknown.sort();
+    const held = all.bank.reduce((n, b) => n + b.balance.amount, 0);
+    const owed = all.cards.reduce((n, b) => n + b.balance.amount, 0);
+    const net = all.bank.length || all.cards.length ? held - owed : null;
+    return { ...all, held, owed, net };
+  }
+  const latestEnd = () => monthEnd(shift(NOW, -1));
+  function balances(input: { day?: string | null }): MoneyBalances {
+    const asked = input.day ?? latestEnd();
+    const month = monthOf(asked);
+    const before = monthEnd(shift(month, -1));
+    const end = monthEnd(month);
+    const after = asked < end ? end : monthEnd(shift(month, 1));
+    return {
+      day: asked,
+      today: TODAY,
+      earlier: before >= `${FIRST}-01` ? before : null,
+      later: `${monthOf(after)}-01` <= TODAY ? after : null,
+      ...onDay(asked),
+    };
+  }
+  function netTile(month: string, until: string): MoneyNetTile | null {
+    const at = (m: string) => {
+      const on = onDay(monthEnd(m));
+      return { net: on.net, incomplete: on.behind.length + on.unknown.length > 0 };
+    };
+    const shown = at(month);
+    if (shown.net === null) return null;
+    return {
+      day: monthEnd(month),
+      amount: shown.net,
+      incomplete: shown.incomplete,
+      columns: span(until).map((m) => {
+        const { net, incomplete } = at(m);
+        return {
+          month: m,
+          amount: net ?? 0,
+          state: net === null || m > NOW ? 'none' : incomplete ? 'partly' : 'open',
+        };
+      }),
+    };
+  }
+  /** Analysis, for the months of a period that ends with the latest open one. */
+  function analysis(input: MoneyAnalysisInput) {
+    const kind = input.kind ?? 'six';
+    const end = shift(NOW, -1);
+    const length = kind === 'three' ? 3 : kind === 'twelve' || kind === 'year' ? 12 : 6;
+    const asked = input.span ?? {
+      from: `${shift(end, 1 - length)}-01`,
+      to: monthEnd(end),
+    };
+    const months: string[] = [];
+    for (let m = monthOf(asked.from); m <= monthOf(asked.to); m = shift(m, 1)) months.push(m);
+    const flow = (list: string[], month: string | null) => {
+      const coming = list.reduce((n, m) => n + moneyIn(m), 0);
+      const gone = list.reduce((n, m) => n + spent(m), 0);
+      const of = (id: string) => list.reduce((n, m) => n + net(inCategory(m, id)), 0);
+      const aside = of('investments');
+      const left = coming - gone - of('loans');
+      return {
+        month,
+        state: month ? stateOf(month) : ('open' as const),
+        moneyIn: coming,
+        spent: gone,
+        beside: of('loans'),
+        left,
+        aside,
+        stayed: left - aside,
+      };
+    };
+    const earlier = months.map((m) => shift(m, -months.length));
+    const compared = earlier.every((m) => stateOf(m) === 'open')
+      ? { from: `${earlier[0]}-01`, to: monthEnd(earlier.at(-1)!) }
+      : null;
+    const categories = state.categories
+      .filter((c) => c.counts)
+      .map((c) => {
+        const amounts = months.map((m) => net(inCategory(m, c.id)));
+        const amount = amounts.reduce((n, a) => n + a, 0);
+        const before = earlier.reduce((n, m) => n + net(inCategory(m, c.id)), 0);
+        const payments = months.flatMap((m) => inCategory(m, c.id)).length;
+        const change = compared ? amount - before : null;
+        return { category: c.id, amount, payments, change, months: amounts };
+      })
+      .filter((c) => c.amount !== 0)
+      .sort((a, b) => b.amount - a.amount);
+    const payees = state.payees
+      .map((p) => {
+        const list = state.txs.filter(
+          (t) => t.payee === p.id && t.way === 'out' && counts(categoryOf(t)),
+        );
+        const mine = list.filter((t) => months.includes(monthOf(t.date)));
+        return {
+          face: { id: out(p.id), name: p.name, kind: p.kind },
+          category: p.category ?? 'unsorted',
+          amount: sum(mine),
+          payments: mine.length,
+        };
+      })
+      .filter((p) => p.amount > 0)
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 10);
+    const answer = {
+      kind,
+      span: asked,
+      earlier: null,
+      later: null,
+      compared,
+      months: months.map((m) => flow([m], m)),
+      total: flow(months, null),
+      before: compared ? flow(earlier, null) : null,
+      choices: state.accounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind })),
+      balance: months.map((m) => {
+        const on = onDay(monthEnd(m));
+        const incomplete = on.behind.length + on.unknown.length > 0;
+        return { day: monthEnd(m), amount: on.net, incomplete };
+      }),
+      categories,
+      payees,
+    };
+    return answer;
+  }
+
   function monthView(month: string, until: string): MoneyMonth {
     const open = stateOf(month) === 'open';
     const share = (c: MoneyCategory, columns: boolean): MoneyShare => {
@@ -629,6 +894,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       beside: state.categories.filter((c) => !c.counts).map((c) => share(c, true)),
       moneyIn: moneyIn(month),
       moneyInColumns: span(until).map((m) => column(m, moneyIn(m))),
+      net: netTile(month, until),
       transactions: inMonth(month).length,
       largest: inMonth(month)
         .filter((t) => t.way === 'out' && counts(categoryOf(t)))
@@ -777,6 +1043,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const found = state.txs
       .filter((t) => {
         if (input.month && monthOf(t.date) !== input.month) return false;
+        if (input.from && t.date < input.from) return false;
+        if (input.to && t.date > input.to) return false;
         if (input.category && categoryOf(t) !== input.category) return false;
         if (input.account && t.account !== input.account) return false;
         if (input.payee && t.payee !== keyed(input.payee)) return false;
@@ -786,6 +1054,15 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         return words.every((w) => text.includes(w));
       })
       .sort(newest);
+    // A day closes with a balance only where every row of the account's day is here.
+    const whole =
+      !!input.account && !input.category && !input.direction && !input.payee && !words.length;
+    const closes = (on: string): MoneyDayBalance | null => {
+      const id = input.account!;
+      if (SHARED.includes(id) || on > through(id)) return null;
+      const amount = closing(id, on);
+      return amount === null ? null : balanceOf(id, amount, on);
+    };
     const size = options.page ?? 100;
     const dates = [...new Set(found.map((t) => t.date))];
     let start = input.after ? dates.indexOf(input.after) + 1 : 0;
@@ -798,6 +1075,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         date: dates[start]!,
         out: net(list),
         moneyIn: sum(list.filter((t) => t.way === 'in')),
+        balance: whole ? closes(dates[start]!) : null,
         rows: list.map(row),
       });
     }
@@ -848,6 +1126,18 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     if (!t) throw missing(SAID.noTransaction);
     return t;
   };
+  /** What a bank or a loan printed after a payment; cards print no such thing. */
+  function after(t: Tx): MoneyDayBalance | null {
+    const kind = state.accounts.find((a) => a.id === t.account)!.kind;
+    if (kind === 'card') return null;
+    const close = closing(t.account, t.date);
+    if (close === null) return null;
+    const later = state.txs.filter(
+      (o) => o.account === t.account && o.date === t.date && newest(o, t) < 0,
+    );
+    const amount = close - later.reduce((n, o) => n + moved(o, false), 0);
+    return { amount, owed: kind === 'loan', workedOut: false };
+  }
   function transaction(id: string): MoneyTransaction {
     const t = find(id);
     const a = state.accounts.find((x) => x.id === t.account)!;
@@ -856,6 +1146,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       account: `${a.name}, ending ${a.ending}`,
       time: t.time,
       note: t.note,
+      after: after(t),
       printed: [
         {
           from: state.statements.find((s) => s.id === t.statement)?.file ?? 'Harbour-Bank.pdf',
@@ -1174,6 +1465,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         transaction: () => transaction(p.id!),
         payee: () => payee(p.id!),
         monthly,
+        balances: () => balances(p),
+        analysis: () => analysis(p as MoneyAnalysisInput),
         who,
         stop: () => {
           const tried = state.trying.find((t) => t.stop.row.id === p.id);
