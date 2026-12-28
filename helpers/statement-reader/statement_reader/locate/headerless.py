@@ -16,6 +16,7 @@ from .layout import Column, Layout
 
 MIN_ROWS = 2
 EDGE_TOLERANCE = 8.0  # right edges within this many points are one money column
+MOST_MONEY = 3  # debit, credit and balance: more than these are one column taken for several
 MIN_NUMERIC_SHARE = 0.5  # a second date column must appear on this share of rows
 BLANKS = ("-", "--")
 
@@ -42,6 +43,17 @@ def _span(group: list[Chunk]) -> tuple[float, float]:
     return min(c.x0 for c in group), max(c.x1 for c in group)
 
 
+def _joined(groups: list[list[Chunk]]) -> list[list[Chunk]]:
+    """Groups that stand over one another as one: centred amounts share no right edge."""
+    joined: list[list[Chunk]] = []
+    for group in sorted(groups, key=lambda g: _span(g)[0]):
+        if joined and _span(group)[0] < _span(joined[-1])[1]:
+            joined[-1] = [*joined[-1], *group]
+        else:
+            joined.append(group)
+    return joined
+
+
 def _build(dates: list[Column], money: list[Column], marks: list[Column], debit_first: bool) -> Layout:
     names = ["debit", "credit"] if debit_first else ["credit", "debit"]
     fields = ["amount"] if len(money) == 2 else [*names] if len(money) == 3 else []
@@ -64,8 +76,11 @@ def infer_layouts(lines: list[Line], vocab: Vocabulary) -> list[Layout]:
         dates.append(Column("value_date", min(c.x0 for c in second), max(c.x1 for c in second)))
     pool = [c for r in rows for c in r[1:]
             if (parse_money(c.text, vocab) or c.text.strip() in BLANKS) and c.x0 > dates[-1].x1]
+    groups = _clusters(pool)
+    if sum(any(c.text.strip() not in BLANKS for c in g) for g in groups) > MOST_MONEY:
+        groups = _joined(groups)
     money, marks = [], []
-    for group in _clusters(pool):
+    for group in groups:
         real = [c for c in group if c.text.strip() not in BLANKS]
         low, high = _span(group)
         if real:

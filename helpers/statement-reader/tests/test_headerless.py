@@ -45,5 +45,19 @@ def test_a_single_amount_column_plus_balance_gives_one_layout():
     assert [c.field for c in layout.columns] == ["date", "description", "amount", "balance"]
 
 
+def test_centred_amounts_of_unlike_width_are_one_column():
+    # Two credits only, so nothing between them joins their right edges.
+    rows = []
+    for i, (debit, credit) in enumerate([("5,000.00", "-"), ("-", "1,15,000.00"), ("40.00", "-"), ("-", "9.00")]):
+        cells = [("01/03/2026", 80), ("NARRATION TEXT", 250)]
+        cells += [(text, middle + 2.5 * len(text)) for text, middle in ((debit, 370), (credit, 450))]
+        rows.append((100 + 20 * i, [*cells, (f"{100 + i}.00", 550)]))
+    first, second = infer_layouts(words(rows), V)
+    assert [c.field for c in first.columns] == ["date", "description", "debit", "credit", "balance"]
+    assert [c.field for c in second.columns] == ["date", "description", "credit", "debit", "balance"]
+    credit = next(c for c in first.columns if c.field == "credit")
+    assert (credit.x0, credit.x1) == (422.5, 477.5)
+
+
 def test_text_that_is_not_a_ledger_gives_no_layout():
     assert infer_layouts(words([(100, [("hello", 50)]), (120, [("01/03/2026", 80), ("5.00", 200)])]), V) == []
