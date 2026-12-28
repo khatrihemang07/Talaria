@@ -425,12 +425,13 @@ impl Making<'_> {
             AppError::new(ErrorCode::Ai, why)
         })?;
         self.leave_out(&mut content, &verdict.unsupported)?;
-        let remarks = verdict.remarks;
         let flags: HashMap<String, String> = verdict
             .flags
             .into_iter()
             .map(|f| (f.id, f.why.chars().take(300).collect()))
             .collect();
+        let mut remarks = self.own_words(&content, &flags);
+        remarks.extend(verdict.remarks);
 
         let unsaid = draft::match_page(&mut content.clone(), &self.material, &self.wants);
         let numbers = draft::numbers_left_out(&content, &self.material);
@@ -456,6 +457,26 @@ impl Making<'_> {
             }
         }
         Ok(Some(self.settled(content, &remarks)))
+    }
+
+    /// What to tell the user of lines on the page that the reviewer flagged and that stand in words
+    /// of their own: those are never rewritten, so only they can better them.
+    fn own_words(&self, content: &Content, flags: &HashMap<String, String>) -> Vec<String> {
+        let shown = content.shown.iter().filter_map(|(id, _)| {
+            let why = flags.get(id)?;
+            let said = sheet::wording(content, id)?;
+            let own = self
+                .material
+                .preferred
+                .get(&self.highlight(content, id)?.id)?;
+            (own == said).then(|| {
+                let said = check::plain(said);
+                let short: String = said.chars().take(60).collect();
+                let more = if short == said { "" } else { "…" };
+                format!("Your own line \"{short}{more}\": {why}")
+            })
+        });
+        shown.collect()
     }
 
     /// Asks again when a request fails, unless the try was given up or its page removed.
