@@ -165,6 +165,8 @@ pub struct AiTotals {
     pub usd: Option<f64>,
     /// How much of `usd` Talaria worked out.
     pub usd_worked_out: f64,
+    /// How many have a cost, reported or worked out.
+    pub priced: u32,
     /// How many that ended have no cost, neither reported nor worked out.
     pub no_cost: u32,
 }

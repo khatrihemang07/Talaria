@@ -69,7 +69,7 @@ pub(crate) struct Transcript {
     /// The messages streamed so far, to estimate a run that never says its bill.
     messages: Vec<Message>,
     /// When the run began, which some prices go by.
-    began: SystemTime,
+    pub began: SystemTime,
 }
 
 fn text(value: &Value) -> Option<&str> {

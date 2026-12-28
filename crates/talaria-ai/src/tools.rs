@@ -502,7 +502,6 @@ fn asked(
         input,
     };
     let mut transcript = Transcript::of(tool);
-    let began = SystemTime::now();
     let ear = request.listener.clone().map(Ear::open);
     transcript.ear = ear.as_ref().map(|ear| ear.words.clone());
     let finished = process::run(spec, transcript, deadline, call.stop, config.kill_grace)
@@ -519,11 +518,8 @@ fn asked(
     report.model.clone_from(&said.model);
     report.first_output = said.first_output;
     if let Some(usage) = &mut said.usage {
-        price(
-            usage,
-            said.model.as_deref().or(call.model.as_deref()),
-            began,
-        );
+        let model = said.model.as_deref().or(call.model.as_deref());
+        price(usage, model, said.began);
     }
     // A run that was cut short never says its bill: what it streamed tells about what it was.
     report.usage = said.usage.clone().or_else(|| said.estimate());
