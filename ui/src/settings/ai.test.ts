@@ -814,7 +814,7 @@ describe('what AI has been used for', () => {
     expect(group(app, 'Usage')).toContain(
       'Costs are at the services’ prices per token, also where a plan covers them.',
     );
-    expect(group(app, 'Usage')).not.toContain('No price known');
+    expect(group(app, 'Usage')).not.toContain('no known price');
   });
 
   it('leaves out of the quiet line what does not apply, and names models with no price', async () => {
@@ -829,7 +829,7 @@ describe('what AI has been used for', () => {
     await waitFor(() => expect(total(app)).toContain('in 1 request'));
     expect(total(app)).not.toMatch(/worked out|no known cost|failed/);
     expect(group(app, 'Usage')).toContain(
-      'No price known for tiny-model: its tokens are counted, its cost is not.',
+      'Some requests to tiny-model have no known price: their tokens are counted, their cost is not.',
     );
   });
 

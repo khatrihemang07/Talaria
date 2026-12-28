@@ -80,7 +80,7 @@
       </div>
       <p class="sub said">Costs are at the services’ prices per token, also where a plan covers them.</p>
       {#each usage.unpriced as model (model)}
-        <p class="sub said">No price known for {model}: its tokens are counted, its cost is not.</p>
+        <p class="sub said">Some requests to {model} have no known price: their tokens are counted, their cost is not.</p>
       {/each}
       {#if usage.days.length}<UsageChart days={usage.days} period={ai.period} />{/if}
     {:else}
