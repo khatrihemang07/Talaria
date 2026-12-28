@@ -1,9 +1,11 @@
 //! The reviewer flags lines, one request fixes them, and only what changed is checked.
 
+use std::sync::atomic::Ordering;
+
 use serde_json::{Value, json};
 use talaria_core::AiRequest;
 
-use crate::{World, draft, lines, marked, read};
+use crate::{World, draft, lines, marked, read, until};
 
 const SEARCH: &str = "Built search over 2,000 recipes with C++";
 const BETTER: &str = "Built the recipe search of the app in C++, across 2,000 recipes";
@@ -42,6 +44,44 @@ fn fixer(world: &World, start: &'static str, text: &'static str) {
             .collect();
         Ok(json!({ "lines": fixed }))
     });
+}
+
+/// Removes the page once `asked` reviewer requests have been made, the last of them still
+/// unanswered, and gives how many there are a moment later.
+fn removed_during(world: &World, asked: usize) -> usize {
+    let role = world.overview()["general"][0]["id"].clone();
+    world.act("make", json!({"id": role}));
+    let id = world.overview()["general"][0]["page"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    until(|| (world.ai.requests("judge").len() == asked).then_some(()));
+    world.id_act("page_remove", &id);
+    // A retry would follow at once.
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    world.ai.requests("judge").len()
+}
+
+#[test]
+fn a_review_of_a_removed_page_is_not_asked_again() {
+    let world = World::filled();
+    let held = world.ai.hold("judge");
+    assert_eq!(removed_during(&world, 1), 1);
+    held.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn a_check_of_a_removed_page_is_not_asked_again() {
+    let world = World::filled();
+    reviewer(&world, "Built search", None);
+    let ai = world.ai.clone();
+    world.ai.on("fill", move |request| {
+        // From here on the reviewer does not answer.
+        ai.hold("judge");
+        let id = id_of(request, "lines", "Built search");
+        Ok(json!({"lines": [{"id": id, "text": BETTER, "names": ["C++"]}]}))
+    });
+    assert_eq!(removed_during(&world, 2), 2);
 }
 
 #[test]

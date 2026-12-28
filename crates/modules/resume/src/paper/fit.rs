@@ -42,6 +42,8 @@ const STRETCH_FROM: f64 = 0.88;
 /// So many projects show whatever the ranks of other lines, each with so many of its own.
 const PROJECTS: usize = 2;
 const PROJECT_LINES: usize = 2;
+/// From this rank on a line was put last: it is only added when nothing else fills the room.
+pub(crate) const BEHIND: u32 = 1000;
 /// No more drawings than this are spent on adding lines.
 const MOST_DRAWINGS: usize = 40;
 /// How many times shortening weaker lines is tried.
@@ -395,7 +397,7 @@ impl Fitter<'_> {
                 let Some(count) = shown.get_mut(&self.choices[i].place) else {
                     return true;
                 };
-                let take = *count < lines;
+                let take = *count < lines && (lines == 1 || self.choices[i].rank < BEHIND);
                 if take {
                     *count += 1;
                     first.push(i);

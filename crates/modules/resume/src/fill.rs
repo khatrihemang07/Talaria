@@ -14,6 +14,7 @@ use crate::draft::{self, LeftOut};
 use crate::material::{self, Material};
 use crate::model::Content;
 use crate::number;
+use crate::paper::BEHIND;
 use crate::run::Run;
 use crate::sheet;
 use crate::wants::Want;
@@ -73,6 +74,8 @@ pub(crate) struct Asked {
     number: Option<number::Num>,
     /// Something is wrong with it, not only that it may take a term.
     pub wanting: bool,
+    /// It is on the page, not a spare.
+    pub shown: bool,
     held: Value,
 }
 
@@ -133,6 +136,7 @@ pub(crate) fn to_ask(
                 flagged: why.is_some(),
                 number: number.map(|n| n.number),
                 wanting,
+                shown,
                 held,
             })
         })
@@ -214,11 +218,9 @@ pub(crate) fn lines(
     changes
 }
 
-/// So far down that every other line of the page comes first.
-const BEHIND: u32 = 1000;
-
 /// Takes the changes into the page and puts the flagged lines that got no better one last, then
-/// fits it again. Gives how many lines changed; a page that no longer fits stays as it was.
+/// fits it again. Gives how many lines of the page have a new wording; a page that no longer fits
+/// stays as it was.
 pub(crate) fn apply(
     material: &Material,
     content: &mut Content,
@@ -226,7 +228,6 @@ pub(crate) fn apply(
     asked: &[Asked],
 ) -> usize {
     let mut next = content.clone();
-    let mut count = 0;
     for line in &mut next.lines {
         let change = changes.iter().find(|c| c.id == line.id);
         if let Some(change) = change {
@@ -236,7 +237,6 @@ pub(crate) fn apply(
                 line.wordings.push(change.wording.clone());
                 line.wordings.sort_by_key(|w| std::cmp::Reverse(w.len()));
             }
-            count += 1;
         }
         let flagged = asked.iter().any(|a| a.flagged && a.id == line.id);
         if flagged && !change.is_some_and(|c| c.replaces) {
@@ -256,10 +256,13 @@ pub(crate) fn apply(
         }
     }
     draft::every_job(&mut next, material);
-    if sheet::one_page(&mut next).is_ok() {
-        *content = next;
-        count
-    } else {
-        0
+    if sheet::one_page(&mut next).is_err() {
+        return 0;
     }
+    *content = next;
+    changes
+        .iter()
+        .filter(|c| content.shown.iter().any(|s| s.0 == c.id))
+        .filter(|c| sheet::wording(content, &c.id) == Some(c.wording.as_str()))
+        .count()
 }

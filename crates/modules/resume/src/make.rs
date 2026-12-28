@@ -379,13 +379,10 @@ impl Making<'_> {
             return Ok(None);
         }
         // Nothing unread is sent: a reading that fails is asked for once more.
-        let verdict = self
-            .review(&content)
-            .or_else(|_| self.review(&content))
-            .map_err(|e| {
-                let why = format!("The resume could not be read over. {}", e.message);
-                AppError::new(ErrorCode::Ai, why)
-            })?;
+        let verdict = self.twice(|| self.review(&content)).map_err(|e| {
+            let why = format!("The resume could not be read over. {}", e.message);
+            AppError::new(ErrorCode::Ai, why)
+        })?;
         self.leave_out(&mut content, &verdict.unsupported)?;
         let remarks = verdict.remarks;
         let flags: HashMap<String, String> = verdict
@@ -418,6 +415,14 @@ impl Making<'_> {
             }
         }
         Ok(Some(self.settled(content, &remarks)))
+    }
+
+    /// Asks again when a request fails, unless the try was given up or its page removed.
+    fn twice<T>(&self, ask: impl Fn() -> Result<T, AppError>) -> Result<T, AppError> {
+        ask().or_else(|e| match current(self.run, self.id, self.attempt)? {
+            Some(_) => ask(),
+            None => Err(e),
+        })
     }
 
     /// One writing, checked and fitted.
@@ -456,8 +461,13 @@ impl Making<'_> {
     /// One request for every line that needs another go, then a check of those that changed.
     /// Says whether the try is still wanted.
     fn mend(&self, content: &mut Content, needed: &fill::Needed) -> Result<bool, AppError> {
-        let wanting = needed.lines.iter().filter(|a| a.wanting).count().max(1);
-        if !self.note(&format!("Fixing {}", counted(wanting, "line")))? {
+        let on_page = needed.lines.iter().filter(|a| a.wanting && a.shown);
+        let step = match on_page.count() {
+            // Only spares, or a term the page does not say.
+            0 => "Fixing lines".to_string(),
+            n => format!("Fixing {}", counted(n, "line")),
+        };
+        if !self.note(&step)? {
             return Ok(false);
         }
         let mut changes = fill::lines(
@@ -473,10 +483,7 @@ impl Making<'_> {
             if !self.note("Checking the changed lines")? {
                 return Ok(false);
             }
-            match self
-                .check(content, &changes)
-                .or_else(|_| self.check(content, &changes))
-            {
+            match self.twice(|| self.check(content, &changes)) {
                 Ok(refused) => changes.retain(|c| !refused.contains(&c.id)),
                 // What was not read is not used.
                 Err(_) => changes.clear(),

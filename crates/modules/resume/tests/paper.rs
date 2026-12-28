@@ -581,6 +581,30 @@ fn the_two_best_projects_get_two_lines_each_before_job_lines_fill_the_rest() {
 }
 
 #[test]
+fn a_line_put_last_is_no_projects_second_line_but_may_be_its_only_one() {
+    let choice = |id: &str, place, rank| Choice {
+        id: id.into(),
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    // Far more of the job than fits.
+    let mut all: Vec<Choice> = (0..40)
+        .map(|i| choice(&format!("job{i}"), (1, 0), i))
+        .collect();
+    all.push(choice("lantern0", (2, 0), 100));
+    all.push(choice("lantern1", (2, 0), 1101));
+    all.push(choice("kettle0", (2, 1), 1102));
+    let fitted = fit(&sheet(), &all).unwrap();
+    let shown = ids(&fitted.drawn);
+    let has = |id: &str| shown.iter().any(|s| s == id);
+    assert!(has("lantern0") && has("kettle0"), "{shown:?}");
+    assert!(!has("lantern1"), "{shown:?}");
+}
+
+#[test]
 fn positions_and_the_like_make_no_main_section() {
     // As a section of positions would be: none of its entries is owed a line.
     let mut sheet = sheet();

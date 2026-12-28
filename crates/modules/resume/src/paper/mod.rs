@@ -13,7 +13,7 @@ mod fit;
 mod page;
 mod world;
 
-pub(crate) use fit::{FULL_ROW, placed};
+pub(crate) use fit::{BEHIND, FULL_ROW, placed};
 pub use fit::{Fitted, fit, fit_in_look};
 pub use page::{Drawn, draw};
 

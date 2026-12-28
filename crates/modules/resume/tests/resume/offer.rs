@@ -289,6 +289,74 @@ fn the_asker_hears_each_step_and_cost_and_is_given_the_drawing() {
 }
 
 #[test]
+fn the_counts_of_fixes_are_of_lines_on_the_page() {
+    let world = world();
+    fill(&world);
+    let job = world.overview()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Far more work than a page takes.
+    for n in 1..=40 {
+        let did = format!(
+            "Ran task {n} for the invoice team, keeping what it had done, saying what went wrong \
+             and why, and letting any one day be run again by hand without doing anything over"
+        );
+        world.add(&job, &format!("Task {n}"), &did, &[]);
+    }
+    world.ai.on("judge", |request| {
+        if crate::marked(request, "changed").is_some() {
+            return Ok(json!({"unsupported": []}));
+        }
+        let flags: Vec<Value> = crate::read(request, "lines")
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["highlight"].is_string())
+            .map(|l| json!({"id": l["id"], "why": "Says little"}))
+            .collect();
+        Ok(json!({"remarks": [], "flags": flags, "unsupported": []}))
+    });
+    world.ai.on("fill", |request| {
+        let lines: Vec<Value> = crate::read(request, "lines")
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let text = format!("Again, {}", l["text"].as_str().unwrap());
+                json!({"id": l["id"], "text": text, "names": []})
+            })
+            .collect();
+        Ok(json!({ "lines": lines }))
+    });
+    ask(&world, "counted", "63", "Backend Engineer", true).unwrap();
+
+    let review = crate::read(&world.ai.requests("judge")[0], "lines");
+    let work = |on_page: bool| {
+        review
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["highlight"].is_string() && l["on_page"] == on_page)
+            .count()
+    };
+    assert!(work(false) > 0, "no spare line to leave out of the count");
+    let id = world.overview()["tailored"][0]["id"].clone();
+    let page = world.page(id.as_str().unwrap());
+    let fixed = crate::lines(&page)
+        .iter()
+        .filter(|l| l.starts_with("Again, "))
+        .count();
+    let (steps, _) = heard("counted");
+    for step in [
+        format!("Fixing {} lines", work(true)),
+        format!("{fixed} lines fixed"),
+    ] {
+        assert!(steps.contains(&step), "{step} not in {steps:?}");
+    }
+}
+
+#[test]
 fn the_asker_hears_why_the_general_one_is_made() {
     let world = world();
     fill(&world);
