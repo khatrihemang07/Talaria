@@ -58,4 +58,7 @@ export function names(all: string[]): string {
 /** What was held or owed: less than nothing owed on a card is money in credit. */
 export const balanceSaid = (b: { amount: number; owed: boolean }) =>
   b.owed && b.amount < 0 ? `${rupees(-b.amount)} in credit` : rupees(b.amount);
+/** The same with the word for it: `₹100 owed`. */
+export const owedSaid = (b: { amount: number; owed: boolean }) =>
+  `${balanceSaid(b)}${b.owed && b.amount >= 0 ? ' owed' : ''}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

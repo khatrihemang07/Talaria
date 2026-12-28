@@ -2871,11 +2871,11 @@ body.is-phone:has(.tx) .fab span {
 }
 .tx-figures b {
   display: block;
+  white-space: nowrap;
   font-size: max(12px, calc(26px * var(--ts)));
   font-weight: 700;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 .tx-figures small {
   display: block;
@@ -2886,7 +2886,17 @@ body.is-phone:has(.tx) .fab span {
 .tx-figures .split-said {
   margin-top: 18px;
 }
-@container (max-width: 760px) {
+/* Too narrow for two in a row: one under the other. */
+@container (max-width: 320px) {
+  .tx-figures dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tx-figures dl > div:nth-child(n) {
+    padding: 0;
+    border-left: 0;
+  }
+}
+@container (min-width: 321px) and (max-width: 760px) {
   .tx-figures dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2954,8 +2964,12 @@ body.is-phone:has(.tx) .fab span {
   /* Up and down stays the page's. */
   touch-action: pan-y;
 }
+/* Every drawing says its own size and strokes: a bare one is an icon's, small and outlined. */
 .tx-plot svg {
   display: block;
+  width: 100%;
+  height: auto;
+  stroke: none;
   overflow: visible;
 }
 .tx-plot text {
@@ -3083,19 +3097,22 @@ body.is-phone:has(.tx) .fab span {
 .tx-crow .spark {
   width: 100%;
   height: 28px;
+  stroke: none;
   overflow: visible;
 }
+/* Stretched to its column, with strokes that are not. */
 .tx-crow .spark path {
   fill: none;
   stroke: var(--c);
   stroke-width: 2;
   stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
 .tx-crow .spark path.dash {
   stroke-dasharray: 3 3;
 }
-.tx-crow .spark circle {
-  fill: var(--c);
+.tx-crow .spark path.end {
+  stroke-width: 6;
 }
 .tx-crow .ca {
   text-align: right;
@@ -3208,7 +3225,7 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 :root[data-large] .tx-analysis > .tx-period .dates {
   grid-template-columns: minmax(0, 1fr);
 }
-:root[data-large] .tx-figures dl > div {
+:root[data-large] .tx-figures dl > div:nth-child(n) {
   padding: 0;
   border-left: 0;
 }
@@ -3241,4 +3258,39 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 }
 .tx-when .err:empty {
   display: none;
+}
+
+/* A column below nothing hangs from the line for it, hollow: not by colour alone. */
+.tx-mini .col-bar .zero {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--ctl);
+}
+.tx-mini .col-bar i.under {
+  background: transparent;
+  border: 1.5px solid var(--c);
+  border-radius: 0 0 4px 4px;
+}
+/* A narrow pane holds all twelve months, rather than cutting the last ones off. */
+@container detail (max-width: 320px) {
+  :root:not([data-large]) .tx-detail .tx-minis.labels {
+    grid-auto-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+}
+.tx-noplot {
+  display: flex;
+  flex-direction: column;
+}
+/* With larger words three letters no longer fit a column there: its first says the month. */
+@container detail (max-width: 320px) {
+  :root[data-text="large"]:not([data-large]) .tx-detail .tx-minis.labels .m > span,
+  :root[data-text="extra_large"]:not([data-large]) .tx-detail .tx-minis.labels .m > span {
+    display: none;
+  }
+  :root[data-text="large"]:not([data-large]) .tx-detail .tx-minis.labels .m::after,
+  :root[data-text="extra_large"]:not([data-large]) .tx-detail .tx-minis.labels .m::after {
+    content: attr(data-initial);
+  }
 }

@@ -62,7 +62,7 @@ describe('a day the engine refuses', () => {
     const from = within(month()).getByLabelText('From') as HTMLInputElement;
     Object.defineProperty(from, 'validity', { value: { badInput: true } });
     await app.user.click(within(month()).getByRole('button', { name: 'Show' }));
-    expect(text(month())).toContain('That is not a real date.');
+    expect(text(month())).toContain('That is not a whole, real date.');
   });
 
   it('is dropped from a remembered view', () => {
@@ -144,7 +144,7 @@ describe('the day typed in Balances', () => {
     await typed([]);
     Object.defineProperty(field(), 'validity', { value: { badInput: true }, configurable: true });
     await fireEvent.blur(field());
-    expect(screen.getByText('That is not a real date.')).toBeTruthy();
+    expect(screen.getByText('That is not a whole, real date.')).toBeTruthy();
     expect(field().value).toBe('2026-11-30');
   });
 });

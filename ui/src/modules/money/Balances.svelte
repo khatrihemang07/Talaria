@@ -5,7 +5,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { dayWanted, type MoneyData } from './adapter';
   import BalanceRow from './BalanceRow.svelte';
-  import { balanceSaid, dayLong, names, rupees } from './format';
+  import { dayLong, names, owedSaid, rupees } from './format';
   import { comeBack, openAccount, pressed, RETURN } from './go';
   import OlderAccounts from './OlderAccounts.svelte';
   import type { MoneyBalance } from './types';
@@ -56,7 +56,7 @@
       return;
     }
     const why = bad
-      ? 'That is not a real date.'
+      ? 'That is not a whole, real date.'
       : dayRefused(value) || (value > today ? 'Balances go up to today.' : '');
     if (!why) return goDay(value);
     wrong = why;
@@ -75,15 +75,14 @@
     if (shown.net === null)
       return shown.old.length && !shown.unknown.length
         ? 'No account has a recent enough statement.'
-        : 'No statement goes back this far.';
+        : 'No balance is known for this day.';
     const held = `Held ${rupees(shown.held)}`;
     if (shown.owed > 0) return `${held}, less ${rupees(shown.owed)} owed on cards.`;
     if (shown.owed < 0) return `${held}, and ${rupees(-shown.owed)} in credit on cards.`;
     return `${held}. Nothing was owed on cards.`;
   });
   const sum = (lines: MoneyBalance[]) => lines.reduce((n, l) => n + l.balance.amount, 0);
-  const owedSaid = (amount: number) =>
-    `${balanceSaid({ amount, owed: true })}${amount >= 0 ? ' owed' : ''}`;
+  const onCards = (amount: number) => owedSaid({ amount, owed: true });
 
   let root = $state<HTMLElement>();
   $effect(() => {
@@ -133,7 +132,7 @@
           <p class="warn"><Icon name="warn" /><span>Behind: {names(shown.behind)}. Each shows its last known amount and date.</span></p>
         {/if}
         {#if shown.unknown.length}
-          <p class="warn"><Icon name="warn" /><span>Not counted: {names(shown.unknown)}, with no statement this far back.</span></p>
+          <p class="warn"><Icon name="warn" /><span>No balance is known for {names(shown.unknown)} on this day. Not in net.</span></p>
         {/if}
       </section>
     {:else}
@@ -143,8 +142,8 @@
   {#if shown}
     <div class="tx-groups">
       {@render group('Bank accounts', rupees(shown.held), shown.bank)}
-      {@render group('Cards', owedSaid(shown.owed), shown.cards)}
-      {@render group('Loans, not in net', owedSaid(sum(shown.loans)), shown.loans)}
+      {@render group('Cards', onCards(shown.owed), shown.cards)}
+      {@render group('Loans, not in net', onCards(sum(shown.loans)), shown.loans)}
       {#if shown.old.length}
         <button type="button" class="surface tx-older-row" data-at="older" aria-haspopup="dialog" onclick={older}>
           <span class="grow">Older accounts, not in net</span>

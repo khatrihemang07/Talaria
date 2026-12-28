@@ -31,7 +31,7 @@ function outside(event: Event) {
 }
 
 /** Where the tip is to stand, when that is not beside its mark: a point of a chart. */
-export type Where = { x: number; y: number; above?: boolean };
+export type Where = { x: number; y: number; within?: { left: number; right: number } };
 
 export function showTip(target: Element, tip: Tip, where?: Where) {
   hideTip();
@@ -53,9 +53,14 @@ export function showTip(target: Element, tip: Tip, where?: Where) {
     : target.getBoundingClientRect();
   const { offsetWidth: w, offsetHeight: h } = box;
   let x = at.right + 8;
-  let y = where?.above ? where.y - h - 8 : at.top + 8;
-  if (x + w > window.innerWidth - 8) x = at.left - w - 8;
-  if (x < 8) {
+  let y = at.top + 8;
+  const within = where?.within;
+  if (within && within.right > within.left) {
+    // Beside the point, else on its other side, else as far in as it goes.
+    if (x + w > within.right) x = at.left - w - 8;
+    x = Math.max(within.left, Math.min(x, within.right - w));
+  } else if (x + w > window.innerWidth - 8) x = at.left - w - 8;
+  if (x < 8 && !where) {
     x = Math.max(8, Math.min(at.left + at.width / 2 - w / 2, window.innerWidth - w - 8));
     y = at.top - h - 8;
   }

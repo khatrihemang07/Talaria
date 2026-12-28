@@ -1,6 +1,7 @@
 /** Where everything in Analysis's line charts goes: scale, ticks, lines, gaps and words. */
-import { balanceSaid, dayLong, monthFull, monthName, rupees, shortMonth } from './format';
+import { dayLong, monthFull, monthName, owedSaid, rupees, shortMonth } from './format';
 import type { MoneyFlow, MoneyPoint } from './types';
+import { monthEnd } from './view';
 
 /** `null` where nothing is known: the line stops there, and is never drawn to nothing. */
 export type Spot = { x: number; y: number; dash: boolean } | null;
@@ -142,12 +143,15 @@ export type Size = { width: number; zoom: number; phone: boolean };
 /** About how wide a letter of a chart's words is. */
 const LETTER = 7.4;
 
+export const plotHeight = ({ zoom, phone }: Omit<Size, 'width'>) =>
+  Math.round((phone ? 270 : 340) * Math.min(Math.max(1, zoom), 1.25));
+
 function frame(size: Size, lo: number, hi: number, room: { right: number; bottom: number }) {
-  const { width, zoom, phone } = size;
+  const { width, zoom } = size;
   const ticks = niceTicks(lo, hi, 4);
   const step = ticks[1]! - ticks[0]!;
   const labels = ticks.map((t) => tickLabel(t, step));
-  const height = Math.round((phone ? 270 : 340) * Math.min(zoom, 1.25));
+  const height = plotHeight(size);
   const left = Math.round((Math.max(...labels.map((l) => l.length)) * LETTER + 8) * zoom);
   const top = Math.round(24 * zoom);
   const base = height - Math.round(room.bottom * zoom);
@@ -183,14 +187,13 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
   const figures = months.map((m) =>
     m.state === 'none' ? '·' : `${m.left > 0 ? '+' : ''}${shortAmount(m.left)}`,
   );
-  // Figures that would run into each other take turns on up to three lines, or are left out.
-  const about = (width - right - 56 * zoom) / Math.max(1, n);
-  const widest = Math.max(...figures.map((f) => f.length)) * LETTER * zoom;
-  const rows = Math.max(1, Math.ceil((widest + 4) / about));
-  const said = rows <= 3 ? rows : 0;
   // Refunds can leave less than nothing spent in a month.
   const least = Math.min(0, ...months.map((m) => m.moneyIn), ...out);
-  const { drawn, y, plot } = frame(size, least, most, { right, bottom: 28 + 16 * said });
+  // In one row under their months, or not at all: on two they cannot be told whose they are.
+  const widest = Math.max(...figures.map((f) => f.length)) * LETTER * zoom;
+  const room = frame(size, least, most, { right, bottom: 28 }).plot / Math.max(1, n);
+  const said = widest + 4 <= room;
+  const { drawn, y, plot } = frame(size, least, most, { right, bottom: said ? 44 : 28 });
   const slot = plot / Math.max(1, n);
   const x = (i: number) => drawn.left + slot * (i + 0.5);
   const spots = (values: number[]): Spot[] =>
@@ -232,24 +235,43 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
       });
     }
   }
-  const years = new Set(months.map((m) => m.month!.slice(0, 4))).size > 1 && n > 12;
-  const name = (month: string) =>
-    years ? `${shortMonth(month)} ${month.slice(2, 4)}` : shortMonth(month);
-  const each = Math.max(1, Math.ceil(((years ? 6 : 3) * LETTER * zoom + 6) / slot));
+  const spread = new Set(months.map((m) => m.month!.slice(0, 4))).size;
+  const years = spread > 1;
+  // Over more than two years every name says its own, at the same months each year.
+  const many = n > 24;
+  const apart = ((many ? 8 : 3) * LETTER * zoom + 6) / slot;
+  const each = many
+    ? ([1, 2, 3, 4, 6, 12, 24, 60].find((s) => s >= apart) ?? 120)
+    : Math.max(1, Math.ceil(apart));
+  let free = 0;
+  let year = '';
   months.forEach((m, i) => {
-    // Counted back from the newest, which is always named.
-    if ((n - 1 - i) % each === 0)
-      drawn.texts.push({
-        x: x(i),
-        y: drawn.base + 18 * zoom,
-        text: name(m.month!),
-        cls: 'mlabel',
-        anchor: 'middle',
-      });
+    const month = m.month!;
+    // Counted back from the newest, which keeps to the steps; over years, by the calendar.
+    const count = many ? Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1 : n - 1 - i;
+    if (count % each !== 0) return;
+    const text =
+      many || (years && month.slice(0, 4) !== year)
+        ? `${shortMonth(month)} ${month.slice(0, 4)}`
+        : shortMonth(month);
+    const w = text.length * LETTER * zoom;
+    const centre = Math.max(w / 2, Math.min(x(i), width - w / 2));
+    if (centre - w / 2 < free) return;
+    free = centre + w / 2 + 2;
+    year = month.slice(0, 4);
+    drawn.texts.push({
+      x: centre,
+      y: drawn.base + 18 * zoom,
+      text,
+      cls: 'mlabel',
+      anchor: 'middle',
+    });
+  });
+  months.forEach((m, i) => {
     if (said)
       drawn.texts.push({
         x: x(i),
-        y: drawn.base + (36 + 16 * (i % said)) * zoom,
+        y: drawn.base + 36 * zoom,
         text: figures[i]!,
         cls: have[i] && m.left < 0 ? 'mfig neg' : 'mfig',
         anchor: 'middle',
@@ -281,19 +303,18 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
             row('Set aside', m.aside),
             row('Stayed in the bank', m.stayed),
           ],
-      said: `${title}: ${none ? value : `in ${rupees(m.moneyIn)}, out ${rupees(out[i]!)}, ${value}`}`,
+      // All that the tooltip shows.
+      said: `${title}: ${
+        none
+          ? value
+          : `in ${rupees(m.moneyIn)}, out ${rupees(out[i]!)}, spent ${rupees(m.spent)}, loans ${rupees(m.beside)}, ${value}, set aside ${rupees(m.aside)}, stayed in the bank ${rupees(m.stayed)}`
+      }`,
       button: none ? null : `Open ${monthName(month)} on Overview`,
       opens: none ? null : month,
     });
   });
   return drawn;
 }
-
-/** The last day of a month, of any day in it. */
-const lastDay = (day: string) =>
-  new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0))
-    .toISOString()
-    .slice(0, 10);
 
 export function balanceDrawn(
   course: MoneyPoint[],
@@ -326,24 +347,29 @@ export function balanceDrawn(
   for (const r of runs(spots)) drawn.lines.push({ d: r.d, cls: r.dash ? `${cls} dash` : cls });
   for (const s of alone(spots)) drawn.marks.push({ x: s.x, y: s.y, cls, square: false });
 
-  // Highest, lowest, last and first, each said where it stands if there is room.
+  // Last, highest, lowest and first, each said where it stands if there is room, and a value
+  // that is two of them said once.
   const at = (p: MoneyPoint) => ({ p, x: x(p.day), y: y(p.amount!) });
   const wanted = [
+    known.at(-1),
     [...known].reverse().find((p) => p.amount === max),
     known.find((p) => p.amount === min),
-    known.at(-1),
     known[0],
   ];
   const taken: { x: number; y: number; w: number }[] = [];
-  wanted.forEach((point, i) => {
-    if (!point || wanted.indexOf(point) < i) return;
-    const spot = at(point);
+  const written = new Set<string>();
+  for (const point of wanted) {
+    if (!point) continue;
     const text = shortAmount(point.amount!);
+    if (written.has(text)) continue;
+    written.add(text);
+    const spot = at(point);
     const w = text.length * LETTER * zoom;
     const left = Math.max(drawn.left + 2, Math.min(spot.x - w / 2, width - w - 2));
     const above = spot.y - 10;
     const below = spot.y + 18 * zoom;
-    const where = (i === 1 ? [below, above] : [above, below, above - 16 * zoom]).find(
+    const lowest = point.amount === min && min !== max;
+    const where = (lowest ? [below, above] : [above, below, above - 16 * zoom]).find(
       (h) =>
         h > 10 * zoom &&
         h < drawn.base - 3 &&
@@ -352,41 +378,50 @@ export function balanceDrawn(
         ),
     );
     drawn.marks.push({ x: spot.x, y: spot.y, cls, square: false });
-    if (where === undefined) return;
+    if (where === undefined) continue;
     taken.push({ x: left, y: where, w });
     drawn.texts.push({ x: left, y: where, text, cls: 'vlabel', anchor: 'start' });
-  });
+  }
 
-  // The months along the foot, at their first day or their middle, as many as fit.
+  // The months along the foot, only those drawn and each where its days are.
+  const start = begin > of.from ? begin : of.from;
   const daily = dayNumber(end) - dayNumber(of.from) < 92;
-  const years = dayNumber(end) - dayNumber(begin) > 366;
+  const years = start.slice(0, 4) !== end.slice(0, 4);
+  const many = dayNumber(end) - dayNumber(start) > 731;
+  // Months apart where there is no room for each, at the same ones every year.
+  const widthOf = (letters: number) => letters * LETTER * zoom + 6;
+  const monthWide = ((plot - 14) * 30.4) / total;
+  const every =
+    [1, 2, 3, 4, 6, 12, 24, 60].find((s) => s * monthWide >= widthOf(many ? 8 : 3)) ?? 120;
   let free = 0;
-  for (let first = `${of.from.slice(0, 7)}-01`; first <= end; ) {
-    const last = lastDay(first);
-    const from = first < of.from ? of.from : first;
-    const mid = daily
-      ? dayNumber(from)
-      : (dayNumber(from) + dayNumber(last < end ? last : end)) / 2;
+  let year = '';
+  for (let first = `${start.slice(0, 7)}-01`; first <= end; ) {
+    const last = monthEnd(first.slice(0, 7));
+    const from = first < start ? start : first;
+    const next = new Date((dayNumber(last) + 1) * 86_400_000).toISOString().slice(0, 10);
+    const count = Number(first.slice(0, 4)) * 12 + Number(first.slice(5, 7)) - 1;
+    first = next;
+    if (count % every !== 0) continue;
+    const mid =
+      daily || every > 1
+        ? dayNumber(from)
+        : (dayNumber(from) + dayNumber(last < end ? last : end)) / 2;
     const day = new Date(Math.floor(mid) * 86_400_000).toISOString().slice(0, 10);
-    const short = shortMonth(from);
-    const text = daily
-      ? `${Number(from.slice(8))} ${short}`
-      : years
-        ? `${short} ${from.slice(2, 4)}`
-        : short;
+    const short = daily ? `${Number(from.slice(8))} ${shortMonth(from)}` : shortMonth(from);
+    const text =
+      many || (years && from.slice(0, 4) !== year) ? `${short} ${from.slice(0, 4)}` : short;
     const w = text.length * LETTER * zoom;
-    const centre = Math.max(drawn.left + w / 2, Math.min(x(day), width - w / 2));
-    if (from <= end && centre - w / 2 >= free) {
-      free = centre + w / 2 + 6;
-      drawn.texts.push({
-        x: centre,
-        y: drawn.base + 20 * zoom,
-        text,
-        cls: 'mlabel',
-        anchor: 'middle',
-      });
-    }
-    first = new Date((dayNumber(last) + 1) * 86_400_000).toISOString().slice(0, 10);
+    const centre = Math.max(w / 2, Math.min(x(day), width - w / 2));
+    if (centre - w / 2 < free) continue;
+    free = centre + w / 2 + 2;
+    year = from.slice(0, 4);
+    drawn.texts.push({
+      x: centre,
+      y: drawn.base + 20 * zoom,
+      text,
+      cls: 'mlabel',
+      anchor: 'middle',
+    });
   }
 
   drawn.points = known.map((p) => {
@@ -394,7 +429,7 @@ export function balanceDrawn(
     const said = dayLong(p.day, of.today);
     const title = `${said}${p.incomplete ? ', incomplete' : ''}`;
     const amount = { amount: p.amount!, owed: of.owed };
-    const value = `${balanceSaid(amount)}${of.owed && p.amount! >= 0 ? ' owed' : ''}`;
+    const value = owedSaid(amount);
     return {
       x: spot.x,
       dots: [{ x: spot.x, y: spot.y }],

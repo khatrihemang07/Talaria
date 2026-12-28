@@ -129,7 +129,9 @@ describe('Analysis', () => {
     const chart = slider();
     chart.focus();
     await app.user.keyboard('{ArrowRight}');
-    expect(chart.getAttribute('aria-valuetext')).toMatch(/^June 2026: in ₹.*left over$/);
+    expect(chart.getAttribute('aria-valuetext')).toMatch(
+      /^June 2026: in ₹.*left over, set aside ₹.*stayed in the bank ₹/,
+    );
     await app.user.keyboard('{End}');
     expect(chart.getAttribute('aria-valuetext')).toMatch(/^November 2026/);
     expect(chart.getAttribute('aria-valuenow')).toBe('5');

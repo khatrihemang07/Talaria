@@ -4,16 +4,34 @@
 -->
 <script lang="ts">
   import { tick } from 'svelte';
+  import { shrinkToFit } from '../../lib/design/fit';
   import Icon from '../../lib/design/Icon.svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import type { MoneyData } from './adapter';
-  import { categoryChange, changeSaid, KINDS, partSaid, periodSaid, spanSaid, splitSaid } from './analysis-words';
-  import { balanceDrawn, dayNumber, flowDrawn, runs, type Size, sparkSpots } from './chart-line';
+  import {
+    arrowsFrom,
+    categoryChange,
+    changeSaid,
+    KINDS,
+    partSaid,
+    periodSaid,
+    spanSaid,
+    splitSaid,
+  } from './analysis-words';
+  import {
+    balanceDrawn,
+    dayNumber,
+    flowDrawn,
+    plotHeight,
+    runs,
+    type Size,
+    sparkSpots,
+  } from './chart-line';
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
-  import { balanceSaid, dayLong, monthFull, monthName, names, plural, rupees, aboutRupees } from './format';
+  import { owedSaid, dayLong, monthFull, monthName, names, plural, rupees, aboutRupees } from './format';
   import { comeBack, EVERY, focusPlace, goTo, PRESSED, RETURN, showList } from './go';
   import LineChart from './LineChart.svelte';
   import { lookOf } from './looks';
@@ -54,17 +72,23 @@
     };
     host.panel({ kind: 'menu', label: 'Period', component: Choices, props }, anchor);
   };
-  const step = (span: MoneySpan | null | undefined) =>
+  // From the days asked for last, which may not be answered yet.
+  const arrows = $derived.by(() => {
+    const base = view.span ?? (shown?.kind === kind ? shown.span : undefined);
+    const months = data.overview?.months ?? [];
+    return base && months.length
+      ? arrowsFrom(kind, base, months.at(-1)!, months[0]!)
+      : { earlier: null, later: null };
+  });
+  const step = (span: MoneySpan | null) =>
     span ? () => host.setView({ period: kind, span }) : null;
   const days = $derived(kind === 'custom' ? (view.span ?? analysis?.span) : undefined);
-  function between(from: string, to: string) {
-    const span = { from: from || days!.from, to: to || days!.to };
-    host.setView({ period: 'custom', span });
-  }
+  const between = (from: string, to: string) =>
+    host.setView({ period: 'custom', span: { from, to } });
   function wrongDays(from: string, to: string) {
-    const [first, last] = [from || days!.from, to || days!.to];
-    if (first > last) return 'From is after To.';
-    return dayNumber(last) - dayNumber(first) > LONGEST ? 'Choose ten years or less.' : '';
+    if (!from || !to) return 'Choose a From and a To date.';
+    if (from > to) return 'From is after To.';
+    return dayNumber(to) - dayNumber(from) > LONGEST ? 'Choose ten years or less.' : '';
   }
 
   /* ---------- the figures ---------- */
@@ -132,7 +156,7 @@
     const last = known.at(-1);
     if (!first || !last) return null;
     const amount = { amount: last.amount!, owed };
-    const figure = `${balanceSaid(amount)}${owed && amount.amount >= 0 ? ' owed' : ''}`;
+    const figure = owedSaid(amount);
     const change = last.amount! - first.amount!;
     const from = dayLong(first.day, today);
     const moved =
@@ -218,8 +242,8 @@
     compact={host.phone}
     onchoose={offer}
     label={shown ? periodSaid(shown.kind, shown.span, host.phone) : ''}
-    onearlier={step(shown?.earlier)}
-    onlater={step(shown?.later)}
+    onearlier={step(arrows.earlier)}
+    onlater={step(arrows.later)}
     from={days?.from}
     to={days?.to}
     max={today}
@@ -238,7 +262,7 @@
           {#each figures as f (f.name)}
             <div>
               <dt>{f.name}</dt>
-              <dd><b>{rupees(f.value)}</b>{#if f.change}<small>{f.change}</small>{/if}</dd>
+              <dd><b><span {@attach shrinkToFit}>{rupees(f.value)}</span></b>{#if f.change}<small>{f.change}</small>{/if}</dd>
             </div>
           {/each}
         </dl>
@@ -272,7 +296,10 @@
             </p>
             <LineChart label="{subject} over time" about={data.analysisOf} make={balance} phone={host.phone} {touch} noun="a day" open={day} />
           {:else}
-            <p class="said">Nothing is known in this period.</p>
+            <!-- As high as a chart, so that choosing an account does not move what is under it. -->
+            <div class="tx-noplot" style:min-height="{plotHeight({ zoom: app.zoom, phone: host.phone }) + (touch ? 96 : 40)}px">
+              <p class="said">Nothing is known in this period.</p>
+            </div>
           {/if}
         {:else}
           <p class="tx-keyline">
@@ -303,7 +330,8 @@
                 <b class="cn">{look.name}</b>
                 <svg class="spark" viewBox="0 0 96 28" preserveAspectRatio="none" aria-hidden="true">
                   {#each runs(spots) as r, i (i)}<path class:dash={r.dash} d={r.d} />{/each}
-                  {#if spots.length}<circle cx={spots.at(-1)!.x} cy={spots.at(-1)!.y} r="3" />{/if}
+                  <!-- A line of no length with a round end, which stays a circle however the box is drawn. -->
+                  {#if spots.length}<path class="end" d="M{spots.at(-1)!.x} {spots.at(-1)!.y}h0" />{/if}
                 </svg>
                 <span class="ca">{rupees(c.amount)}</span>
                 {#if c.change !== null}<span class="cd">{categoryChange(c.change)}</span>{/if}

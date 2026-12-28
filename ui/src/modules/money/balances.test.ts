@@ -151,14 +151,16 @@ describe('Balances', () => {
   it('names what has no statement this far back, and counts the rest', async () => {
     await balances();
     await choose('2025-10-31');
-    await waitFor(() => expect(text(net())).toContain('Not counted: Northway Bank'));
+    await waitFor(() =>
+      expect(text(net())).toContain('No balance is known for Northway Bank on this day.'),
+    );
     expect(text(net())).toContain('Net balance, incomplete on 31 October 2025');
   });
 
   it('says that nothing is known before any statement', async () => {
     await balances();
     await choose('2025-05-31');
-    await waitFor(() => expect(text(net())).toContain('No statement goes back this far.'));
+    await waitFor(() => expect(text(net())).toContain('No balance is known for this day.'));
     expect(text(net())).toContain('Not known');
     expect(screen.queryByRole('region', { name: 'Bank accounts' })).toBeNull();
   });

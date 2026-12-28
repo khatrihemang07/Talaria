@@ -2,7 +2,7 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { IconName } from '../../lib/design/icons';
-  import { balanceSaid, dayBrief, names } from './format';
+  import { balanceSaid, dayBrief, names, owedSaid } from './format';
   import type { MoneyBalance } from './types';
 
   let {
@@ -36,7 +36,7 @@
       title,
       spoken ? `ending ${spoken}` : '',
       shared ? 'one bill' : '',
-      `${balanceSaid(line.balance)}${line.balance.owed && line.balance.amount >= 0 ? ' owed' : ''}`,
+      owedSaid(line.balance),
       last.replace('Last', 'last'),
       workedOut ? 'worked out from payments' : '',
     ]

@@ -37,8 +37,10 @@
 
   /** The point being read, none until one is. */
   let at = $state(-1);
+  // Derived, so that the same question read again is no change.
+  const question = $derived(about);
   $effect(() => {
-    void about;
+    void question;
     untrack(() => {
       at = -1;
       hideTip();
@@ -56,12 +58,11 @@
     const point = points[at];
     if (!point || !box) return;
     const rect = box.getBoundingClientRect();
-    const finger = pointer === 'touch';
+    // Inside the chart, so that it covers nothing else of the page.
     showTip(
       box,
       { title: point.title, value: point.value, rows: point.rows },
-      // Above the chart under a finger, inside it otherwise.
-      { x: rect.left + point.x, y: rect.top + (finger ? 0 : drawn.top), above: finger },
+      { x: rect.left + point.x, y: rect.top + drawn.top, within: rect },
     );
   }
   function go(i = at) {
@@ -105,6 +106,7 @@
 
 <div
   class="tx-plot"
+  data-at="chart"
   bind:this={box}
   bind:clientWidth={measured}
   role="slider"

@@ -41,37 +41,59 @@
   } = $props();
   const chosen = $derived(kinds?.find((k) => k.value === kind)?.label ?? '');
 
+  // Derived, so that the same days read again are no change to what is being typed.
+  const given = $derived({ from, to, kind });
+  const days = $derived(`${given.from} ${given.to}`);
+  const sort = $derived(given.kind);
   // What is being typed, until it is asked for.
   let first = $state(untrack(() => from));
   let last = $state(untrack(() => to));
   $effect(() => {
-    first = from;
-    last = to;
+    void days;
+    untrack(() => {
+      first = from;
+      last = to;
+    });
   });
   let wrong = $state('');
+  /** The fields the message is about. */
+  let marked = $state.raw({ from: false, to: false });
+  const unmarked = () => {
+    wrong = '';
+    marked = { from: false, to: false };
+  };
+  // Days changed otherwise: what was said of the last ones no longer holds.
+  $effect(() => {
+    void [days, sort];
+    untrack(unmarked);
+  });
   let toField = $state<HTMLInputElement>();
   let fromField = $state<HTMLInputElement>();
 
   /** Why one field's day cannot be asked for. A day that is not real reads as nothing typed. */
   const fault = (field: HTMLInputElement | undefined, day: string) =>
-    field?.validity.badInput ? 'That is not a real date.' : day ? dayRefused(day) : '';
+    field?.validity.badInput ? 'That is not a whole, real date.' : day ? dayRefused(day) : '';
 
   function show(e: SubmitEvent) {
     e.preventDefault();
-    const bad = [
-      [fromField, fault(fromField, first)],
-      [toField, fault(toField, last)],
-    ] as const;
-    const at = bad.find(([, why]) => why);
-    wrong = at
-      ? at[1]
-      : !first && !last
+    const [one, other] = [fault(fromField, first), fault(toField, last)];
+    wrong =
+      one ||
+      other ||
+      check(first, last) ||
+      (!first && !last
         ? 'Choose a From or a To date.'
         : first && last && first > last
           ? 'From is after To.'
-          : check(first, last);
-    if (!wrong) return ondates?.(first, last);
-    (at ? at[0] : first ? toField : fromField)?.focus();
+          : '');
+    if (!wrong) {
+      unmarked();
+      return ondates?.(first, last);
+    }
+    // The one that is bad, else the one left empty, else the last of the two.
+    const atFrom = one || other ? !!one : !first;
+    marked = { from: atFrom, to: !atFrom };
+    (atFrom ? fromField : toField)?.focus();
   }
 </script>
 
@@ -92,8 +114,8 @@
   {/if}
   {#if ondates}
     <form class="dates" novalidate onsubmit={show}>
-      <label><span class="label">From</span><input class="field" type="date" {max} bind:value={first} bind:this={fromField} /></label>
-      <label><span class="label">To</span><input class="field" type="date" {max} aria-invalid={wrong === 'From is after To.' || undefined} bind:value={last} bind:this={toField} /></label>
+      <label><span class="label">From</span><input class="field" type="date" {max} aria-invalid={marked.from || undefined} bind:value={first} bind:this={fromField} /></label>
+      <label><span class="label">To</span><input class="field" type="date" {max} aria-invalid={marked.to || undefined} bind:value={last} bind:this={toField} /></label>
       <button type="submit" class="btn primary">Show</button>
       <p class="err" role="alert">{wrong}</p>
     </form>
