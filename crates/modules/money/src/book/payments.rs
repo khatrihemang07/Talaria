@@ -1,11 +1,11 @@
 //! Payments from a bank account that came after a card's last bill, and are taken off it. Only
 //! what is sure: what could be something else is left.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
-use super::Book;
-use super::bills::{Bill, Paid};
-use crate::derive::{Way, prints_number};
+use super::bills::{Bill, Paid, RECEIPT_WITHIN};
+use super::{Book, Item};
+use crate::derive::{Way, prints_number, says_returned};
 use crate::store::Data;
 use crate::text::days;
 use crate::types::{MoneyAccountKind, MoneyKind};
@@ -13,8 +13,88 @@ use crate::types::{MoneyAccountKind, MoneyKind};
 /// A payment of a bill's own amount counts as it for this long.
 const WITHIN: i64 = 45;
 
+/// A payment that comes back does so within this.
+const BACK_WITHIN: i64 = 7;
+/// A shorter reference is too common to be evidence.
+const SURE: usize = 8;
+
+/// A bill payment arriving on a card.
+struct Receipt {
+    card: u64,
+    day: i64,
+    amount: i64,
+    /// The payment it is matched with.
+    payer: Option<u64>,
+}
+
+fn receipts(book: &Book) -> Vec<Receipt> {
+    book.items
+        .iter()
+        .filter(|i| !i.out && matches!(i.line.way, Way::Transfer | Way::Aside))
+        .filter(|i| {
+            book.account(i.account)
+                .is_some_and(|a| a.kind == MoneyAccountKind::Card)
+        })
+        .filter_map(|i| {
+            Some(Receipt {
+                card: i.account,
+                day: days(&i.date)?,
+                amount: i.amount,
+                payer: i.line.other.and_then(|o| u64::try_from(o).ok()),
+            })
+        })
+        .collect()
+}
+
+/// Whether the money in names the reference the payment carries.
+fn carries(back: &Item, payment: &Item) -> bool {
+    let Some(reference) = payment.reference.as_deref().filter(|r| r.len() >= SURE) else {
+        return false;
+    };
+    back.reference.as_deref() == Some(reference)
+        || back.printed.iter().any(|p| {
+            p.1.split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word.eq_ignore_ascii_case(reference))
+        })
+}
+
+/// The payments that were reversed or bounced: the same amount came back into the same account
+/// soon after, carrying its reference or saying so. Each return undoes one payment.
+fn returned(book: &Book, since: i64) -> HashSet<u64> {
+    let bank: Vec<(i64, &Item)> = book
+        .items
+        .iter()
+        .filter(|i| {
+            book.account(i.account)
+                .is_some_and(|a| a.kind == MoneyAccountKind::Bank)
+        })
+        .filter_map(|i| Some((days(&i.date)?, i)))
+        .collect();
+    let mut undone = HashSet::new();
+    for &(day, back) in bank.iter().filter(|(day, i)| !i.out && *day > since) {
+        let paid = || {
+            bank.iter().filter(|(on, i)| {
+                i.out
+                    && i.account == back.account
+                    && i.amount == back.amount
+                    && (0..=BACK_WITHIN).contains(&(day - on))
+                    && !undone.contains(&i.id)
+            })
+        };
+        let said = || back.printed.iter().any(|p| says_returned(&p.1));
+        let found = paid().find(|(_, i)| carries(back, i)).or_else(|| {
+            // Newest first, as held: the latest one before it.
+            said().then(|| paid().next()).flatten()
+        });
+        let id = found.map(|(_, i)| i.id);
+        undone.extend(id);
+    }
+    undone
+}
+
 /// One payment out of a bank account.
 struct Payment<'a> {
+    id: u64,
     day: i64,
     amount: i64,
     texts: Vec<&'a str>,
@@ -26,13 +106,15 @@ struct Payment<'a> {
 
 /// Those dated after `since`.
 fn payments(book: &Book, since: i64) -> Vec<Payment<'_>> {
+    let undone = returned(book, since);
     let bank = |id: u64| {
         book.account(id)
             .is_some_and(|a| a.kind == MoneyAccountKind::Bank)
     };
     book.items
         .iter()
-        .filter(|i| i.out && bank(i.account) && days(&i.date).is_some_and(|d| d > since))
+        .filter(|i| i.out && bank(i.account) && !undone.contains(&i.id))
+        .filter(|i| days(&i.date).is_some_and(|d| d > since))
         .filter_map(|item| {
             let other = item
                 .line
@@ -54,6 +136,7 @@ fn payments(book: &Book, since: i64) -> Vec<Payment<'_>> {
                 .and_then(|k| book.payees.get(k))
                 .map(|p| p.kind);
             Some(Payment {
+                id: item.id,
                 day: days(&item.date)?,
                 amount: item.amount,
                 texts: item.printed.iter().map(|p| p.1.as_str()).collect(),
@@ -86,6 +169,31 @@ pub(super) fn taken(book: &Book, data: &Data, bills: &[Bill], last: &[usize]) ->
     let Some(since) = last.iter().map(|&at| bills[at].date).min() else {
         return paid;
     };
+    let receipts = receipts(book);
+    let taken = |bill: usize, p: &Payment| Paid {
+        bill,
+        day: p.day,
+        amount: p.amount,
+        receipts: receipts
+            .iter()
+            .filter(|r| r.payer == Some(p.id) && r.day > bills[bill].date)
+            .map(|r| (r.day, r.amount))
+            .collect(),
+    };
+    // Whether the bill has the receipt of this payment in it already.
+    let held = |at: usize, p: &Payment| {
+        let bill = &bills[at];
+        receipts
+            .iter()
+            .filter(|r| bill.cards.contains(&r.card))
+            .filter(|r| r.day <= bill.date || bill.lists(r.card, r.day, r.amount))
+            .any(|r| {
+                r.payer == Some(p.id)
+                    || (r.payer.is_none()
+                        && r.amount == p.amount
+                        && (p.day - r.day).abs() <= RECEIPT_WITHIN)
+            })
+    };
     for payment in payments(book, since) {
         let printed = |numbers: &[String]| prints_number(payment.texts.iter().copied(), numbers);
         let for_bill = last.iter().copied().find(|&at| {
@@ -97,15 +205,11 @@ pub(super) fn taken(book: &Book, data: &Data, bills: &[Bill], last: &[usize]) ->
                 }
         });
         match for_bill {
-            Some(bill) => paid.push(Paid {
-                bill,
-                day: payment.day,
-                amount: payment.amount,
-            }),
+            Some(bill) if !held(bill, &payment) => paid.push(taken(bill, &payment)),
             None if payment.matched.is_none() && payment.open && !printed(&every_card) => {
                 unsure.push(payment);
             }
-            None => {}
+            _ => {}
         }
     }
     // The bill's own amount, where it can be only that bill's and only that payment.
@@ -120,12 +224,9 @@ pub(super) fn taken(book: &Book, data: &Data, bills: &[Bill], last: &[usize]) ->
         let mine: Vec<&Payment> = unsure.iter().filter(|p| fits(at, p)).collect();
         if let [only] = mine.as_slice()
             && last.iter().filter(|&&other| fits(other, only)).count() == 1
+            && !held(at, only)
         {
-            paid.push(Paid {
-                bill: at,
-                day: only.day,
-                amount: only.amount,
-            });
+            paid.push(taken(at, only));
         }
     }
     paid

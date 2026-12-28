@@ -58,12 +58,12 @@ impl OnDay {
             .flat_map(|a| a.accounts.iter().copied())
     }
 
-    /// The line that any of `accounts` is in.
-    pub fn of(&self, accounts: &[u64]) -> Option<&Amount> {
+    /// The lines that hold any of `accounts`, each once.
+    pub fn of<'a>(&'a self, accounts: &'a [u64]) -> impl Iterator<Item = &'a Amount> {
         [&self.bank, &self.cards, &self.loans, &self.old]
             .into_iter()
             .flatten()
-            .find(|a| a.accounts.iter().any(|id| accounts.contains(id)))
+            .filter(|a| a.accounts.iter().any(|id| accounts.contains(id)))
     }
 
     pub fn incomplete(&self) -> bool {
@@ -113,7 +113,7 @@ impl Balances {
                     cards.push((account, section));
                 } else {
                     let series = all.series.entry(account).or_default();
-                    series.add(section, kind, statement.forced);
+                    series.add(section, kind, statement.forced, statement.id);
                 }
             }
             all.cards.add(statement, &cards);
@@ -139,7 +139,8 @@ impl Balances {
             return None;
         }
         let on = self.on(day, accounts);
-        let amount = on.of(&[id]).filter(|a| a.as_of.is_none())?;
+        let ids = [id];
+        let amount = on.of(&ids).next().filter(|a| a.as_of.is_none())?;
         Some(amount.balance.clone())
     }
 
@@ -169,7 +170,7 @@ impl Balances {
                     owed: true,
                     worked_out: owed.worked_out,
                 },
-                as_of: (owed.as_of < day).then_some(owed.as_of),
+                as_of: (owed.known < day).then_some(owed.known),
             };
             if reference.saturating_sub(owed.known) > STALE_DAYS {
                 all.old.push(amount);
@@ -179,12 +180,17 @@ impl Balances {
         }
         for account in accounts.iter().filter(|a| a.kind == MoneyAccountKind::Card) {
             let id = account.id;
-            // A card that shared a bill that stands is within it.
-            if !held.contains(&id)
-                && !self.cards.with_any(id, &held)
-                && !self.cards.opened_empty(id)
-                && !self.silent(account, day)
-            {
+            if held.contains(&id) || self.silent(account, day) {
+                continue;
+            }
+            let unknown = match self.cards.latest_with(id, day) {
+                // It was on a bill that another has replaced: it left, and what it owes is
+                // not known until its own comes.
+                Some(left) => !self.cards.owed_nothing(left, id, day),
+                // No bill of its own yet: within one it shares later, or else unknown.
+                None => !self.cards.with_any(id, &held) && !self.cards.opened_empty(id),
+            };
+            if unknown {
                 all.unknown.push(id);
             }
         }

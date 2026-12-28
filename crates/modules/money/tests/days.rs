@@ -55,7 +55,7 @@ fn days_are_both_included_and_either_may_stand_alone() {
 }
 
 #[test]
-fn days_are_paged_whole_within_their_range() {
+fn days_asked_for_are_paged_whole() {
     let w = World::new();
     let all: Vec<String> = (1..=4).map(|d| format!("2026-11-{d:02}")).collect();
     let mut lines: Vec<Line> = Vec::new();
@@ -82,7 +82,7 @@ fn days_are_paged_whole_within_their_range() {
 }
 
 #[test]
-fn a_range_that_cannot_be_is_refused() {
+fn days_that_cannot_be_are_refused() {
     let w = World::new();
     for (input, said) in [
         (json!({"from": "2026-11-31"}), "That is not a date."),

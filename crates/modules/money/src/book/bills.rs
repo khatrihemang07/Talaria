@@ -9,13 +9,13 @@ use crate::reader::{Direction, Section};
 use crate::text::{days, total};
 
 /// How far apart a payment and its receipt on the card may be dated.
-const RECEIPT_WITHIN: i64 = 3;
+pub(super) const RECEIPT_WITHIN: i64 = 3;
 
 /// One card row: card, day, and what it adds to what is owed.
 type Moved = (u64, i64, i64);
 
-/// The bills of one file by period and closing, each with its opening.
-type InFile = BTreeMap<(Option<i64>, i64, i64), (Bill, Option<i64>)>;
+/// The bills of one file by printed period and closing, each with its opening.
+type InFile = BTreeMap<(Option<i64>, Option<i64>, i64), (Bill, Option<i64>)>;
 
 pub(super) struct Bill {
     pub date: i64,
@@ -30,8 +30,17 @@ pub(super) struct Bill {
     rows: Vec<Moved>,
     /// The days its cards' statements cover.
     covered: Spans,
-    /// The rows after its date while it can stand, by day, each with what it adds.
-    after: Vec<(i64, i64)>,
+    /// The rows after its date while it can stand, by day.
+    after: Vec<Moved>,
+    /// It was paid off before a newer bill took its place.
+    settled: bool,
+}
+
+impl Bill {
+    /// Whether it lists this receipt itself, which may be dated past its last day.
+    pub fn lists(&self, card: u64, day: i64, amount: i64) -> bool {
+        self.rows.contains(&(card, day, amount.saturating_neg()))
+    }
 }
 
 /// A payment from a bank account taken off the last bill of its cards.
@@ -40,6 +49,8 @@ pub(super) struct Paid {
     pub bill: usize,
     pub day: i64,
     pub amount: i64,
+    /// The day and amount of each receipt on a card that it is matched with, after the bill.
+    pub receipts: Vec<(i64, i64)>,
 }
 
 #[derive(Default)]
@@ -56,10 +67,9 @@ pub(super) struct Bills {
 pub(super) struct Owed {
     pub amount: i64,
     pub worked_out: bool,
-    /// The last day its statements cover, up to the day asked.
+    /// The last day its statements cover, up to the day asked. A payment taken off says
+    /// nothing about what else the card did since.
     pub known: i64,
-    /// The latest of `known` and the payments taken off.
-    pub as_of: i64,
 }
 
 fn moved(card: u64, section: &Section) -> impl Iterator<Item = Moved> + '_ {
@@ -75,7 +85,8 @@ fn moved(card: u64, section: &Section) -> impl Iterator<Item = Moved> + '_ {
 impl Bills {
     /// Adds the card sections of one file, each with its card.
     pub fn add(&mut self, statement: &Statement, sections: &[(u64, &Section)]) {
-        // A bill is all the card sections of one file with the same period and closing.
+        // A bill is all the card sections of one file that print the same period, whole, in
+        // part or not at all, and the same closing. It is dated by the latest day among them.
         let mut groups = InFile::new();
         let mut unbilled = Vec::new();
         for &(card, section) in sections {
@@ -84,20 +95,19 @@ impl Bills {
             let rows: Vec<Moved> = moved(card, section).collect();
             let first = start.or_else(|| rows.iter().map(|r| r.1).min());
             let last = end.or_else(|| rows.iter().map(|r| r.1).max());
-            let (Some(first), Some(last)) = (first, last) else {
-                continue;
-            };
-            self.covered
-                .entry(card)
-                .or_default()
-                .add(first.min(last), last.max(first));
+            if let (Some(first), Some(last)) = (first, last) {
+                self.covered
+                    .entry(card)
+                    .or_default()
+                    .add(first.min(last), last.max(first));
+            }
             let Some(closing) = section.summary.closing_paise else {
                 unbilled.extend(rows);
                 continue;
             };
-            let (bill, opening) = groups.entry((start, last, closing)).or_insert_with(|| {
+            let (bill, opening) = groups.entry((start, end, closing)).or_insert_with(|| {
                 let bill = Bill {
-                    date: last,
+                    date: i64::MIN,
                     cards: BTreeSet::new(),
                     closing,
                     opening_only: false,
@@ -106,9 +116,11 @@ impl Bills {
                     rows: Vec::new(),
                     covered: Spans::default(),
                     after: Vec::new(),
+                    settled: false,
                 };
                 (bill, None)
             });
+            bill.date = bill.date.max(last.unwrap_or(i64::MIN));
             bill.cards.insert(card);
             bill.rows.extend(rows);
             *opening = opening.or(section.summary.opening_paise);
@@ -116,7 +128,12 @@ impl Bills {
         if !unbilled.is_empty() {
             self.unbilled.push(unbilled);
         }
-        for ((start, date, _), (bill, opening)) in groups {
+        // One with no day at all cannot be put anywhere.
+        for ((start, _, _), (bill, opening)) in groups {
+            let date = bill.date;
+            if date == i64::MIN {
+                continue;
+            }
             // Kept for now as the opening of this bill; `finish` keeps only the first ones.
             if let (Some(start), Some(opening)) = (start, opening)
                 && start <= date
@@ -131,6 +148,7 @@ impl Bills {
                     rows: Vec::new(),
                     covered: Spans::default(),
                     after: Vec::new(),
+                    settled: false,
                 });
             }
             self.all.push(bill);
@@ -175,11 +193,37 @@ impl Bills {
                 .find(|b| !b.cards.is_disjoint(&bill.cards))
                 .map_or(i64::MAX, |b| b.date);
             let after = self.since(bill, until);
+            // What the newer bill's day itself brought may be the payment of this one.
+            let paid = total(
+                self.since(bill, until.saturating_add(1))
+                    .iter()
+                    .filter(|r| r.2 < 0)
+                    .map(|r| r.2),
+            );
+            let settled = bill.closing.saturating_add(paid) <= 0;
             let covered = self.covered_of(&bill.cards);
             let bill = &mut self.all[at];
             bill.after = after;
+            bill.settled = settled;
             bill.covered = covered;
         }
+    }
+
+    /// The latest bill up to `day` that lists a card.
+    pub fn latest_with(&self, card: u64, day: i64) -> Option<usize> {
+        self.all
+            .iter()
+            .rposition(|b| b.date <= day && b.cards.contains(&card))
+    }
+
+    /// Whether a card owed nothing when it left a bill, as far as can be told.
+    pub fn owed_nothing(&self, at: usize, card: u64, day: i64) -> bool {
+        let bill = &self.all[at];
+        bill.settled
+            && !bill
+                .after
+                .iter()
+                .any(|r| r.0 == card && r.1 <= day && r.2 > 0)
     }
 
     /// The bills that stand on `day`, by their place.
@@ -212,7 +256,7 @@ impl Bills {
     }
 
     /// The rows after a bill and before `until`, by day. A row on two files counts once.
-    fn since(&self, bill: &Bill, until: i64) -> Vec<(i64, i64)> {
+    fn since(&self, bill: &Bill, until: i64) -> Vec<Moved> {
         let newer = self
             .all
             .iter()
@@ -232,43 +276,54 @@ impl Bills {
                 *held = (*held).max(n);
             }
         }
-        let mut rows: Vec<(i64, i64)> = all
+        let mut rows: Vec<Moved> = all
             .into_iter()
-            .flat_map(|((_, day, moved), n)| std::iter::repeat_n((day, moved), n))
+            .flat_map(|(row, n)| std::iter::repeat_n(row, n))
             .collect();
-        rows.sort_unstable();
+        rows.sort_unstable_by_key(|r| (r.1, r.2, r.0));
         rows
     }
 
     fn owed(&self, at: usize, day: i64) -> Option<Owed> {
         let bill = &self.all[at];
         let known = bill.covered.known(day)?;
-        let since = &bill.after[..bill.after.partition_point(|r| r.0 <= known)];
-        let mut amount = total(since.iter().map(|r| r.1)).saturating_add(bill.closing);
-        let mut as_of = known;
+        let since = &bill.after[..bill.after.partition_point(|r| r.1 <= known)];
+        let mut amount = total(since.iter().map(|r| r.2)).saturating_add(bill.closing);
         let mut worked_out = bill.forced || bill.opening_only || known > bill.date;
-        // The rows that are the receipt of a payment already taken off.
+        let paid = || self.paid.iter().filter(|p| p.bill == at && p.day <= day);
+        // The rows that are the receipt of a payment already.
         let mut receipts: Vec<usize> = Vec::new();
-        for paid in self.paid.iter().filter(|p| p.bill == at && p.day <= day) {
-            // The card may show the receipt itself already.
-            let receipt = since.iter().enumerate().find(|(n, (on, moved))| {
-                !receipts.contains(n)
-                    && *moved == paid.amount.saturating_neg()
-                    && (on - paid.day).abs() <= RECEIPT_WITHIN
+        let mut find = |amount: i64, on: &dyn Fn(i64) -> bool| {
+            let found = since.iter().enumerate().find(|(n, row)| {
+                !receipts.contains(n) && row.2 == amount.saturating_neg() && on(row.1)
             });
-            if let Some((n, _)) = receipt {
-                receipts.push(n);
+            receipts.extend(found.map(|f| f.0));
+            found.is_some()
+        };
+        // A payment matched with receipts the card shows already is those rows.
+        let shown: Vec<bool> = paid()
+            .map(|p| {
+                p.receipts
+                    .iter()
+                    .filter(|&&(date, amount)| find(amount, &|d| d == date))
+                    .count()
+                    > 0
+            })
+            .collect();
+        for (paid, shown) in paid().zip(shown) {
+            // The card may show the receipt of an unmatched one, too.
+            if shown || find(paid.amount, &|d| (d - paid.day).abs() <= RECEIPT_WITHIN) {
                 continue;
             }
-            amount = amount.saturating_sub(paid.amount);
-            as_of = as_of.max(paid.day);
-            worked_out = true;
+            // Payments take off no more than is owed; a bill in credit stays so.
+            let left = amount.saturating_sub(paid.amount).max(amount.min(0));
+            worked_out |= left != amount;
+            amount = left;
         }
         Some(Owed {
             amount,
             worked_out,
             known,
-            as_of,
         })
     }
 

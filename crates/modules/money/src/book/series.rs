@@ -41,9 +41,13 @@ impl Spans {
 pub(super) struct Close {
     pub amount: i64,
     pub worked_out: bool,
-    /// Which of two statements to believe about a day: one that adds up, then the longer.
-    rank: (bool, i64),
+    rank: Rank,
 }
+
+/// Which of two statements to believe about a day: one that adds up, then the longer, then the
+/// one with more of the day's rows, so that a file made during a day gives way, and at last the
+/// one added later.
+type Rank = (bool, i64, u32, u64);
 
 #[derive(Default)]
 pub(super) struct Series {
@@ -59,6 +63,7 @@ struct Day {
     net: i64,
     printed: Vec<(i64, i64)>,
     unprinted: bool,
+    rows: u32,
 }
 
 impl Day {
@@ -80,7 +85,7 @@ impl Day {
 
 impl Series {
     /// Adds what one statement prints of the account. One with no balance at all adds nothing.
-    pub fn add(&mut self, section: &Section, kind: MoneyAccountKind, forced: bool) {
+    pub fn add(&mut self, section: &Section, kind: MoneyAccountKind, forced: bool, file: u64) {
         // A loan's balance is what is owed, printed with either sign.
         let loan = kind == MoneyAccountKind::Loan;
         let shown = |b: i64| if loan { b.saturating_abs() } else { b };
@@ -97,6 +102,7 @@ impl Series {
             };
             let day = by_day.entry(date).or_default();
             day.net = day.net.saturating_add(moved);
+            day.rows += 1;
             match row.balance_paise {
                 Some(balance) => day.printed.push((shown(balance), moved)),
                 None => day.unprinted = true,
@@ -128,11 +134,14 @@ impl Series {
         let Some(opening) = opening else {
             return;
         };
-        let rank = (!forced, to);
+        let rank = |date: i64| {
+            let rows = by_day.get(&date).map_or(0, |d| d.rows);
+            (!forced, to, rows, file)
+        };
         let mut running = opening;
         let mut worked_out = forced || printed_opening.is_none();
         if first_row != Some(from) {
-            self.put(from, running, worked_out, rank);
+            self.put(from, running, worked_out, rank(from));
         }
         for (date, day) in &by_day {
             running = running.saturating_add(day.net);
@@ -144,10 +153,10 @@ impl Series {
             } else {
                 worked_out = true;
             }
-            self.put(*date, running, worked_out, rank);
+            self.put(*date, running, worked_out, rank(*date));
         }
         if let Some(closing) = closing {
-            self.put(to, closing, forced, rank);
+            self.put(to, closing, forced, rank(to));
         }
         self.spans.add(from, to);
         if self.first.is_none_or(|f| from < f.0) {
@@ -155,7 +164,7 @@ impl Series {
         }
     }
 
-    fn put(&mut self, date: i64, amount: i64, worked_out: bool, rank: (bool, i64)) {
+    fn put(&mut self, date: i64, amount: i64, worked_out: bool, rank: Rank) {
         if self.closes.get(&date).is_none_or(|c| c.rank <= rank) {
             let close = Close {
                 amount,

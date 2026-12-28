@@ -311,7 +311,8 @@ fn a_span_may_begin_and_end_within_a_month() {
         (5_000_000, 2_000_000, 0, 3_000_000, 0, 3_000_000)
     );
     assert_eq!(a["earlier"], span("2026-08-30", "2026-10-04"));
-    assert_eq!(a["later"], span("2026-11-10", "2026-12-15"));
+    // The next would reach a month with nothing in it: as long, ending with the last.
+    assert_eq!(a["later"], span("2026-10-26", "2026-11-30"));
     assert_eq!(a["compared"], span("2026-08-30", "2026-10-04"));
     assert_eq!(a["categories"][0]["category"], "home");
     assert_eq!(a["categories"][0]["change"], -2_000_000);
@@ -368,4 +369,74 @@ fn a_period_that_cannot_be_is_refused() {
         assert_eq!(refused.code, ErrorCode::Validation, "{input}");
         assert_eq!(refused.message, said, "{input}");
     }
+}
+
+#[test]
+fn the_arrows_stop_at_the_last_month_with_anything() {
+    let w = half_a_year();
+    let later = |kind: &str, from: &str, to: &str| {
+        analysis(&w, json!({"kind": kind, "span": span(from, to)}))["later"].clone()
+    };
+    assert_eq!(
+        later("three", "2026-06-01", "2026-08-31"),
+        span("2026-09-01", "2026-11-30")
+    );
+    assert_eq!(
+        later("three", "2026-08-01", "2026-10-31"),
+        span("2026-09-01", "2026-11-30")
+    );
+    assert_eq!(later("three", "2026-09-01", "2026-11-30"), Value::Null);
+    assert_eq!(later("year", "2026-04-01", "2026-11-30"), Value::Null);
+    // December is partly in.
+    let card = section(
+        "Harbour Card",
+        "credit_card",
+        "XXXX5310",
+        "2026-12-01",
+        "2026-12-12",
+        &[("2026-12-05", "MARLIN BOOKS", -250, "1")],
+    );
+    w.first("card.pdf", &common::answer(vec![card]));
+    assert_eq!(
+        later("three", "2026-09-01", "2026-11-30"),
+        span("2026-10-01", "2026-12-31")
+    );
+    assert_eq!(
+        later("year", "2026-04-01", "2026-11-30"),
+        span("2026-04-01", "2026-12-31")
+    );
+    assert_eq!(
+        later("year", "2025-04-01", "2026-03-31"),
+        span("2026-04-01", "2026-12-31")
+    );
+    assert_eq!(later("year", "2026-04-01", "2026-12-31"), Value::Null);
+}
+
+#[test]
+fn cards_chosen_together_add_up_each_bill_once() {
+    let w = World::new();
+    let card = |mask: &str, days: (&str, &str), closing: i64| {
+        let section = section("Harbour Card", "credit_card", mask, days.0, days.1, &[]);
+        printed(section, Some(0), Some(closing), &[])
+    };
+    let nov = ("2026-11-01", "2026-11-30");
+    w.first(
+        "nov.pdf",
+        &common::answer(vec![card("XXXX5310", nov, 700), card("XXXX6628", nov, 700)]),
+    );
+    let dec = ("2026-12-01", "2026-12-20");
+    w.add("dec.pdf", &common::answer(vec![card("XXXX5310", dec, 450)]));
+    let asked = span("2026-11-30", "2026-12-20");
+    let choice = analysis(&w, json!({}))["choices"][0]["id"].clone();
+    let input = json!({"kind": "custom", "span": asked, "account": choice});
+    let a = analysis(&w, input.clone());
+    assert_eq!(at(&a, "2026-11-30"), 70_000);
+    // The second card has left, and what it owes is not known.
+    assert_eq!(at(&a, "2026-12-20"), 45_000);
+    assert_eq!(
+        a["balance"].as_array().unwrap().last().unwrap()["incomplete"],
+        true
+    );
+    w.add("own.pdf", &common::answer(vec![card("XXXX6628", dec, 80)]));
+    assert_eq!(at(&analysis(&w, input), "2026-12-20"), 53_000);
 }

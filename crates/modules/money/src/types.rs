@@ -972,7 +972,10 @@ pub(crate) struct MoneyBalances {
     pub owed: i64,
     /// Names of accounts in net by an amount older than the day.
     pub behind: Vec<String>,
-    /// Names of accounts that existed already but have no statement this far back. Not in net.
+    /// Names of accounts that existed already and of which nothing is known on the day: no
+    /// statement this far back, no balance or bill amount printed (a card whose statements
+    /// print none), or a card that left a shared bill and has no bill of its own yet. Not in
+    /// net.
     pub unknown: Vec<String>,
     pub bank: Vec<MoneyBalance>,
     /// One for each card bill, however many cards it lists.
@@ -1036,7 +1039,8 @@ pub(crate) struct MoneyAnalysisInput {
 pub(crate) struct MoneyAnalysis {
     pub kind: MoneyPeriodKind,
     pub span: MoneySpan,
-    /// The one before and after of the same length, for the arrows.
+    /// The one before and after of the same length, for the arrows. `later` never reaches past
+    /// the last month with anything in it.
     pub earlier: Option<MoneySpan>,
     pub later: Option<MoneySpan>,
     /// What categories are compared with. None where statements do not cover both.
@@ -1071,7 +1075,8 @@ pub(crate) struct MoneyFlow {
     pub money_in: i64,
     #[specta(type = Number)]
     pub spent: i64,
-    /// Loans, and any other category that does not count as spent, but Investments.
+    /// What was paid towards loans and in any other category that does not count as spent, less
+    /// refunds. Investments are not in it: they are `aside`.
     #[specta(type = Number)]
     pub beside: i64,
     /// Below zero where more went out than came in.

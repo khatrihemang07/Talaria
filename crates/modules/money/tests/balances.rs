@@ -327,3 +327,24 @@ fn the_overview_has_net_at_the_end_of_the_month_shown() {
         "nothing that far back"
     );
 }
+
+#[test]
+fn of_two_files_that_end_on_a_day_the_one_with_more_of_it_is_believed() {
+    let early: &[Line] = &[("2026-11-30", "POS 412345/ZORBA TRADERS", -100, "1")];
+    let full: &[Line] = &[
+        ("2026-11-30", "POS 412345/ZORBA TRADERS", -100, "1"),
+        ("2026-11-30", "POS 412345/QUILL PAPER", -200, "2"),
+    ];
+    let file = |lines: &[Line], closing: i64, after: &[i64]| {
+        let section = harbour("2026-11-01", "2026-11-30", lines);
+        answer(vec![printed(section, Some(1000), Some(closing), after)])
+    };
+    let early = file(early, 900, &[900]);
+    let full = file(full, 700, &[900, 700]);
+    for (first, second) in [(&early, &full), (&full, &early)] {
+        let w = World::new();
+        w.first("a.pdf", first);
+        w.add("b.pdf", second);
+        assert_eq!(one(&on(&w, "2026-11-30"), "bank").0, 70_000);
+    }
+}

@@ -129,18 +129,48 @@ fn usual_span(kind: MoneyPeriodKind, end: i32) -> Days {
     Days::months(first, end)
 }
 
-/// The periods the arrows go to.
-fn arrows(kind: MoneyPeriodKind, span: Days, end: i32) -> (Days, Days) {
+/// The period the arrow forward goes to. It never reaches past the last month with anything in
+/// it: a period of the same length that would, ends with that month instead. A financial year
+/// is cut at that month's end.
+fn later(kind: MoneyPeriodKind, span: Days, last: i32) -> Option<Days> {
+    let end = month_days(last).1;
+    if span.to >= end {
+        return None;
+    }
+    if kind == MoneyPeriodKind::Year {
+        let start = year_start(month(span.from));
+        let year = |start: i32| Days {
+            from: month_days(start).0,
+            to: month_days(start + 11).1.min(end),
+        };
+        // The rest of the year shown, else the next.
+        let same = year(start);
+        return Some(if span.to < same.to {
+            same
+        } else {
+            year(start + 12)
+        });
+    }
+    let next = span.after();
+    if next.to <= end {
+        return Some(next);
+    }
+    Some(match span.whole() {
+        Some(n) => Days::months(last - n + 1, last),
+        None => Days {
+            from: end - (span.to - span.from),
+            to: end,
+        },
+    })
+}
+
+/// The period the arrow back goes to.
+fn earlier(kind: MoneyPeriodKind, span: Days) -> Days {
     if kind != MoneyPeriodKind::Year {
-        return (span.before(), span.after());
+        return span.before();
     }
     let start = year_start(month(span.from));
-    let mut later = Days::months(start + 12, start + 23);
-    // The year under way ends where the statements do.
-    if (start + 12..start + 24).contains(&end) {
-        later.to = month_days(end).1;
-    }
-    (Days::months(start - 12, start - 1), later)
+    Days::months(start - 12, start - 1)
 }
 
 fn state(book: &Book, span: Days, items: &[&Item]) -> MoneyMonthState {
@@ -297,16 +327,20 @@ fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
     let on = book.balances.on(day, &book.accounts);
     let (amount, incomplete) = match of {
         None => (on.net(), on.incomplete()),
-        Some(ids) => on.of(ids).map_or_else(
-            || {
-                if book.balances.nothing_yet(ids, day) {
-                    (Some(0), false)
-                } else {
-                    (None, true)
-                }
-            },
-            |a| (Some(a.balance.amount), a.as_of.is_some()),
-        ),
+        Some(ids) => {
+            // Cards chosen together may stand on a bill each by now.
+            let lines: Vec<_> = on.of(ids).collect();
+            let unknown = ids.iter().any(|id| on.unknown.contains(id));
+            if !lines.is_empty() {
+                let amount = total(lines.iter().map(|l| l.balance.amount));
+                let behind = lines.iter().any(|l| l.as_of.is_some());
+                (Some(amount), unknown || behind)
+            } else if book.balances.nothing_yet(ids, day) {
+                (Some(0), false)
+            } else {
+                (None, true)
+            }
+        }
     };
     MoneyPoint {
         day: date_of(day),
@@ -397,7 +431,8 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             .transpose()?;
         // A transfer's receiving side counts nowhere. Newest first, as held.
         let items: Vec<&Item> = book.items.iter().filter(|i| !i.hidden()).collect();
-        let (earlier, later) = arrows(kind, span, end);
+        let earlier = earlier(kind, span);
+        let later = book.range().and_then(|r| later(kind, span, r.1));
         let then = if kind == MoneyPeriodKind::Year {
             Days {
                 from: year_before(span.from),
@@ -434,10 +469,7 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
                 .first
                 .is_some_and(|first| earlier.to >= first)
                 .then(|| earlier.span()),
-            later: held
-                .newest
-                .is_some_and(|newest| later.from <= newest)
-                .then(|| later.span()),
+            later: later.map(Days::span),
             compared: then.map(Days::span),
             total: flow(&book, None, whole, &mine),
             // Compared only where statements cover every part of it.

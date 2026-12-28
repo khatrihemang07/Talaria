@@ -4,59 +4,9 @@
 
 mod common;
 
-use common::{Line, World, answer, harbour, printed, section};
+use common::cards::{MAIN, NOV, OCT, SECOND, billed, card, cards, line, on, owed_on, unpaid};
+use common::{World, answer, harbour, printed, section};
 use serde_json::{Value, json};
-
-fn card(mask: &str, from: &str, to: &str, lines: &[Line]) -> Value {
-    section("Harbour Card", "credit_card", mask, from, to, lines)
-}
-
-/// A card's section with the bill's opening and closing, in rupees.
-fn billed(mask: &str, (from, to): (&str, &str), owed: (i64, i64), lines: &[Line]) -> Value {
-    printed(card(mask, from, to, lines), Some(owed.0), Some(owed.1), &[])
-}
-
-const MAIN: &str = "XXXX5310";
-const SECOND: &str = "XXXX6628";
-const OCT: (&str, &str) = ("2026-10-01", "2026-10-31");
-const NOV: (&str, &str) = ("2026-11-01", "2026-11-30");
-
-fn on(w: &World, day: &str) -> Value {
-    w.query("balances", json!({ "day": day }))
-}
-
-/// Each card line as its names, what is owed, the date it is of and whether it was worked out.
-fn cards(w: &World, day: &str) -> Vec<(String, i64, Value, bool)> {
-    on(w, day)["cards"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|line| {
-            let names: Vec<&str> = line["accounts"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|a| a["name"].as_str().unwrap())
-                .collect();
-            assert_eq!(line["balance"]["owed"], true);
-            (
-                names.join(" + "),
-                line["balance"]["amount"].as_i64().unwrap(),
-                line["asOf"].clone(),
-                line["balance"]["workedOut"].as_bool().unwrap(),
-            )
-        })
-        .collect()
-}
-
-fn line(
-    name: &str,
-    amount: i64,
-    as_of: Option<&str>,
-    worked_out: bool,
-) -> (String, i64, Value, bool) {
-    (name.into(), amount, json!(as_of), worked_out)
-}
 
 /// October and November of two cards on one bill.
 fn shared() -> World {
@@ -186,36 +136,6 @@ fn rows_printed_on_two_statements_count_once_between_bills() {
     assert_eq!(cards(&w, "2026-11-05")[0].1, 350_000);
 }
 
-/// A bank account, and a card bill of ₹4,000 dated 31 October.
-fn unpaid(payments: &[Line]) -> World {
-    let w = World::new();
-    w.first("oct.pdf", &answer(vec![billed(MAIN, OCT, (0, 4000), &[])]));
-    w.first(
-        "bank.pdf",
-        &answer(vec![printed(
-            section(
-                "Harbour Bank",
-                "savings",
-                "XXXXXXXX7788",
-                "2026-10-01",
-                "2026-12-20",
-                &[],
-            ),
-            Some(50_000),
-            Some(50_000),
-            &[],
-        )]),
-    );
-    w.add("pay.pdf", &harbour("2026-10-01", "2026-12-20", payments));
-    w
-}
-
-fn owed_on(w: &World, day: &str) -> i64 {
-    let lines = cards(w, day);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    lines[0].1
-}
-
 #[test]
 fn a_payment_naming_the_card_is_taken_off_after_the_last_bill() {
     let w = unpaid(&[(
@@ -229,7 +149,7 @@ fn a_payment_naming_the_card_is_taken_off_after_the_last_bill() {
     let now = cards(&w, "2026-11-30");
     assert_eq!(
         now,
-        [line("Harbour Card", 250_000, Some("2026-11-10"), true)]
+        [line("Harbour Card", 250_000, Some("2026-10-31"), true)]
     );
 }
 
@@ -305,4 +225,92 @@ fn a_card_long_silent_is_listed_apart_and_left_out_of_net() {
     assert_eq!(b["owed"], 0);
     assert_eq!(b["old"][0]["balance"]["amount"], 64_000);
     assert_eq!(b["old"][0]["asOf"], "2026-07-31");
+}
+
+/// A card's section that prints no last day.
+fn open_ended(mask: &str, start: Option<&str>, owed: (i64, i64), lines: &[common::Line]) -> Value {
+    let mut section = billed(mask, NOV, owed, lines);
+    section["period"] = json!({"start": start, "end": null});
+    section
+}
+
+#[test]
+fn a_shared_bill_that_prints_no_end_is_still_owed_once() {
+    for start in [Some("2026-11-01"), None] {
+        let w = World::new();
+        w.first(
+            "nov.pdf",
+            &answer(vec![
+                open_ended(
+                    MAIN,
+                    start,
+                    (0, 700),
+                    &[("2026-11-05", "ZORBA TRADERS", -500, "1")],
+                ),
+                open_ended(
+                    SECOND,
+                    start,
+                    (0, 700),
+                    &[("2026-11-20", "QUILL PAPER", -200, "2")],
+                ),
+            ]),
+        );
+        let both = "Harbour Card 5310 + Harbour Card 6628";
+        assert_eq!(
+            cards(&w, "2026-11-20"),
+            [line(both, 70_000, None, false)],
+            "{start:?}"
+        );
+    }
+}
+
+#[test]
+fn two_bills_of_one_file_that_close_alike_over_other_days_stay_two() {
+    let w = World::new();
+    w.first(
+        "nov.pdf",
+        &answer(vec![
+            billed(MAIN, ("2026-11-01", "2026-11-30"), (0, 0), &[]),
+            billed(SECOND, ("2026-11-05", "2026-11-30"), (0, 0), &[]),
+        ]),
+    );
+    assert_eq!(cards(&w, "2026-11-30").len(), 2);
+}
+
+#[test]
+fn a_card_that_leaves_a_shared_bill_is_unknown_until_its_own_comes() {
+    let w = shared();
+    let dec = ("2026-12-01", "2026-12-20");
+    w.add("dec.pdf", &answer(vec![billed(MAIN, dec, (700, 450), &[])]));
+    let b = on(&w, "2026-12-20");
+    assert_eq!(b["unknown"], json!(["Harbour Card 6628"]));
+    assert_eq!(b["owed"], 45_000);
+    assert_eq!(on(&w, "2026-11-30")["unknown"], json!([]));
+    // Long after its statements stopped, it is no longer asked about.
+    w.add(
+        "feb.pdf",
+        &answer(vec![billed(
+            MAIN,
+            ("2027-02-01", "2027-02-05"),
+            (450, 450),
+            &[],
+        )]),
+    );
+    assert_eq!(on(&w, "2027-02-05")["unknown"], json!([]));
+}
+
+#[test]
+fn a_card_that_leaves_a_bill_paid_in_full_owes_nothing() {
+    let w = shared();
+    let dec = ("2026-12-01", "2026-12-20");
+    w.add(
+        "dec.pdf",
+        &answer(vec![billed(
+            MAIN,
+            dec,
+            (700, 0),
+            &[("2026-12-10", "PAYMENT RECEIVED - THANK YOU", 700, "9")],
+        )]),
+    );
+    assert_eq!(on(&w, "2026-12-20")["unknown"], json!([]));
 }
