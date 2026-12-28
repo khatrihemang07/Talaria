@@ -248,7 +248,15 @@ fn the_day_and_the_arrows() {
     for field in ["earlier", "later"] {
         assert_eq!(empty[field], Value::Null);
     }
-    for group in ["bank", "cards", "loans", "old", "behind", "unknown"] {
+    for group in [
+        "bank",
+        "cards",
+        "loans",
+        "old",
+        "behind",
+        "unknown",
+        "unknownCards",
+    ] {
         assert_eq!(empty[group], json!([]), "{group}");
     }
     let since = harbour("2026-09-01", "2026-11-30", &[]);

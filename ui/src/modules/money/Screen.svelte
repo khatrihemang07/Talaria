@@ -15,7 +15,7 @@
   import { lower } from './seen.svelte';
   import SendersLine from './SendersLine.svelte';
   import Status from './Status.svelte';
-  import { hideTip } from './tip';
+  import { hideTip } from '../../lib/tip';
   import { addFiles, uploadsOf } from './uploads.svelte';
   import { viewOf } from './view';
 

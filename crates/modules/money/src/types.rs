@@ -319,7 +319,7 @@ pub(crate) struct MoneyMonth {
     #[specta(type = Number)]
     pub money_in: i64,
     pub money_in_columns: Vec<MoneyColumn>,
-    /// Net balance at the end of the month. None where no bank account or card has a balance.
+    /// Net balance at the end of the month. None where no bank account has a balance.
     pub net: Option<MoneyNetTile>,
     pub transactions: u32,
     /// The largest payments out that count as spent, at most five.
@@ -965,21 +965,23 @@ pub(crate) struct MoneyBalances {
     /// The nearest month end before and after, where there is anything to see.
     pub earlier: Option<String>,
     pub later: Option<String>,
-    /// `held` less `owed`. Loans are never in it. None where nothing is known on this day.
+    /// What the bank accounts held, which is `held`. Cards and loans are never in it. None where
+    /// nothing is known of any bank account on this day.
     #[specta(type = Option<Number>)]
     pub net: Option<i64>,
     #[specta(type = Number)]
     pub held: i64,
-    /// On cards.
+    /// On the cards listed. Not in net.
     #[specta(type = Number)]
     pub owed: i64,
-    /// Names of accounts in net by an amount older than the day.
+    /// Names of bank accounts in net by an amount older than the day.
     pub behind: Vec<String>,
-    /// Names of accounts that existed already and of which nothing is known on the day: no
-    /// statement this far back, no balance or bill amount printed (a card whose statements
-    /// print none), or a card that left a shared bill and has no bill of its own yet. Not in
-    /// net.
+    /// Names of bank accounts that existed already and of which nothing is known on the day: no
+    /// statement this far back, or no balance printed. Not in net.
     pub unknown: Vec<String>,
+    /// The same of cards: no statement this far back, no bill amount printed, or a card that
+    /// left a shared bill and has no bill of its own yet.
+    pub unknown_cards: Vec<String>,
     pub bank: Vec<MoneyBalance>,
     /// One for each card bill, however many cards it lists.
     pub cards: Vec<MoneyBalance>,
@@ -1108,7 +1110,7 @@ pub(crate) struct MoneyPoint {
     /// None where nothing is known.
     #[specta(type = Option<Number>)]
     pub amount: Option<i64>,
-    /// An account is behind or unknown.
+    /// An account is behind or unknown: of Net balance, a bank account.
     pub incomplete: bool,
 }
 

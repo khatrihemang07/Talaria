@@ -1,5 +1,5 @@
 /** Settings, AI: connections to AI, shared by every module. */
-import { screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiRequestRow, AiUsageView } from '../lib/client/bindings';
 import { createClient } from '../lib/client/client';
@@ -51,7 +51,7 @@ describe('the AI page', () => {
       'Modules can use AI once you add a connection. Talaria works without one.',
     );
     expect(text()).toContain(
-      'To only write an answer, Claude and Codex get no tools, and Command Code is not used',
+      'To only write an answer, Claude and Codex get no tools; Command Code may still read files on this Mac while it answers. Filling forms and reading repositories need Claude.',
     );
     expect(text()).toContain('With full access, a tool can run commands on this Mac as you.');
     expect(app.pane.queryByRole('heading', { name: 'Found on this Mac' })).toBeNull();
@@ -721,16 +721,24 @@ describe('offline', () => {
   });
 });
 
-const totals = (patch: Partial<AiUsageView['total']> = {}) => ({
+const totals = (patch: Partial<AiUsageView['total']> = {}): AiUsageView['total'] => ({
   requests: 3,
   failed: 1,
   tokensIn: 12_400,
   tokensOut: 800,
-  usd: 0.25,
+  fresh: 2_400,
+  cacheRead: 9_000,
+  cacheWritten: 1_000,
+  thinking: 300,
+  usd: 4.2,
+  usdWorkedOut: 1.44,
   noCost: 2,
   ...patch,
 });
-const usage = (patch: Partial<AiUsageView['total']> = {}): AiUsageView => ({
+const usage = (
+  patch: Partial<AiUsageView['total']> = {},
+  more: Partial<AiUsageView> = {},
+): AiUsageView => ({
   total: totals(patch),
   rows: [
     {
@@ -742,6 +750,11 @@ const usage = (patch: Partial<AiUsageView['total']> = {}): AiUsageView => ({
       medianSeconds: 4.2,
     },
   ],
+  models: [],
+  connections: [],
+  days: [],
+  unpriced: [],
+  ...more,
 });
 const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow => ({
   id,
@@ -754,6 +767,7 @@ const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow =>
   tokensIn: 115,
   tokensOut: 3,
   usd: 0.004,
+  workedOut: false,
   seconds: 2,
   fate: null,
   edited: null,
@@ -771,7 +785,10 @@ describe('what AI has been used for', () => {
     inUsage(
       {
         ai: {
-          usage: { month: usage(), all: usage({ requests: 9, usd: null, noCost: 9 }) },
+          usage: {
+            month: usage(),
+            all: usage({ requests: 9, usd: null, usdWorkedOut: 0, noCost: 9 }),
+          },
           requests: [
             request(3, { outcome: 'usage_limit', usd: null, tokensIn: null, tokensOut: null }),
             request(2, { at: '2026-12-22T18:00' }),
@@ -785,27 +802,291 @@ describe('what AI has been used for', () => {
   const group = (app: Page, name: string) =>
     spoken(app.pane.getByRole('heading', { level: 3, name }).parentElement);
 
-  it('shows this month by module and purpose, and says which costs were not reported', async () => {
+  const total = (app: Page) => spoken(app.pane.getByRole('group', { name: 'Total' }));
+
+  it('leads with the total, and says what of it is Talaria’s working, unknown or failed', async () => {
     const app = await used();
-    await waitFor(() => expect(group(app, 'Usage')).toContain('Mail: Replies'));
-    expect(group(app, 'Usage')).toContain('3 requests, 1 failed');
-    expect(group(app, 'Usage')).toContain('12.4K tokens in, 800 out');
-    expect(group(app, 'Usage')).toContain('$0.25, with no cost reported for 2');
-    expect(group(app, 'Usage')).toContain('typically 4 s');
+    await waitFor(() => expect(total(app)).toContain('$4.20'));
+    expect(total(app)).toContain('12.4K tokens in, 800 out, in 3 requests');
+    expect(total(app)).toContain(
+      '$1.44 worked out by Talaria · 2 requests with no known cost · 1 failed',
+    );
+    expect(group(app, 'Usage')).toContain(
+      'Costs are at the services’ prices per token, also where a plan covers them.',
+    );
+    expect(group(app, 'Usage')).not.toContain('No price known');
   });
 
-  it('changes to all time by keyboard, and never shows an unreported cost as zero', async () => {
+  it('leaves out of the quiet line what does not apply, and names models with no price', async () => {
+    const app = await used({
+      usage: {
+        month: usage(
+          { usdWorkedOut: 0, noCost: 0, failed: 0, requests: 1 },
+          { unpriced: ['tiny-model'] },
+        ),
+      },
+    });
+    await waitFor(() => expect(total(app)).toContain('in 1 request'));
+    expect(total(app)).not.toMatch(/worked out|no known cost|failed/);
+    expect(group(app, 'Usage')).toContain(
+      'No price known for tiny-model: its tokens are counted, its cost is not.',
+    );
+  });
+
+  it('changes to all time by keyboard, and never shows an unknown cost as zero', async () => {
     const app = await used();
     const month = app.pane.getByRole('radio', { name: 'This month' });
-    await waitFor(() => expect(group(app, 'Usage')).toContain('Mail: Replies'));
+    await waitFor(() => expect(total(app)).toContain('$4.20'));
     month.focus();
     await app.user.keyboard('{ArrowRight}');
-    await waitFor(() => expect(group(app, 'Usage')).toContain('9 requests'));
+    await waitFor(() => expect(total(app)).toContain('in 9 requests'));
     expect(app.pane.getByRole('radio', { name: 'All time' }).getAttribute('aria-checked')).toBe(
       'true',
     );
-    expect(group(app, 'Usage')).toContain('no cost reported');
-    expect(group(app, 'Usage')).not.toContain('$');
+    expect(total(app)).toContain('Cost not known');
+    expect(total(app)).not.toContain('$');
+  });
+
+  it('says after a request’s cost when Talaria worked it out', async () => {
+    const app = await used({ requests: [request(1, { usd: 0.12, workedOut: true })] });
+    await waitFor(() =>
+      expect(group(app, 'Recent requests')).toContain('3 out, $0.12 worked out, 2 s.'),
+    );
+  });
+
+  const day = (date: string, module: 'mail' | 'apply', usd: number | null, tokens = 1000) => ({
+    date,
+    module,
+    name: module === 'mail' ? 'Mail' : 'Auto Apply',
+    total: totals({
+      requests: 1,
+      usd,
+      noCost: usd === null ? 1 : 0,
+      tokensIn: tokens,
+      tokensOut: 0,
+    }),
+  });
+  const DAYS = [
+    day('2026-12-03', 'mail', 0.3, 2000),
+    day('2026-12-03', 'apply', 0.2, 500),
+    day('2026-12-05', 'apply', null, 700),
+  ];
+  const charted = () => used({ usage: { month: usage({}, { days: DAYS }) } });
+  const bars = (app: Page, name: string) => within(app.pane.getByRole('group', { name }));
+
+  it('draws a column a day by module, and says each one in words', async () => {
+    const app = await charted();
+    await app.pane.findByRole('group', { name: 'Cost by day and module' });
+    const chart = bars(app, 'Cost by day and module');
+    expect(chart.getAllByRole('button')).toHaveLength(26);
+    expect(chart.getByRole('button', { name: 'Tuesday 1 December, no requests' })).toBeTruthy();
+    expect(
+      chart.getByRole('button', {
+        name: 'Thursday 3 December, $0.50: Mail $0.30, Auto Apply $0.20',
+      }),
+    ).toBeTruthy();
+    expect(chart.getByRole('button', { name: 'Saturday 5 December, cost not known' })).toBeTruthy();
+    expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
+    expect(text()).toContain('Most in a day: $0.50');
+  });
+
+  it('gives each module its own series colour by its place, whichever are drawn', async () => {
+    const own = { ...day('2026-12-04', 'mail', 0.1), module: null, name: 'Talaria' };
+    const swatches = async (days: AiUsageView['days']) => {
+      const app = await inUsage({
+        modules: ['mail', 'apply', 'money'],
+        ai: { usage: { month: usage({}, { days }) } },
+      });
+      const legend = await app.pane.findByRole('list', { name: 'Modules' });
+      return within(legend)
+        .getAllByRole('listitem')
+        .map((li) => `${spoken(li).trim()} ${li.querySelector('i')!.style.background}`);
+    };
+    expect(await swatches([own, ...DAYS])).toEqual([
+      'Mail var(--use-1)',
+      'Auto Apply var(--use-2)',
+      'Talaria var(--use-own)',
+    ]);
+    cleanup();
+    expect(await swatches([day('2026-12-03', 'apply', 0.2)])).toEqual(['Auto Apply var(--use-2)']);
+  });
+
+  it('switches to tokens, and is read with one tab stop and the arrows', async () => {
+    const app = await charted();
+    await app.user.click(await app.pane.findByRole('radio', { name: 'Tokens' }));
+    const chart = bars(app, 'Tokens by day and module');
+    const third = chart.getByRole('button', {
+      name: 'Thursday 3 December, 2,500 tokens: Mail 2,000, Auto Apply 500',
+    });
+    const stops = chart.getAllByRole('button').filter((b) => b.tabIndex === 0);
+    expect(stops).toEqual([chart.getByRole('button', { name: /^Saturday 5 December/ })]);
+    third.focus();
+    await app.user.keyboard('{ArrowRight}');
+    expect(focused()).toBe(chart.getByRole('button', { name: 'Friday 4 December, no requests' }));
+    await app.user.keyboard('{End}');
+    expect(focused()).toBe(chart.getByRole('button', { name: /^Saturday 26 December/ }));
+    await app.user.keyboard('{Home}');
+    expect(focused()).toBe(chart.getByRole('button', { name: /^Tuesday 1 December/ }));
+  });
+
+  const use = (
+    purpose: string,
+    label: string,
+    patch: Partial<AiUsageView['total']>,
+    medianSeconds: number | null = null,
+  ) => ({ module: 'mail', name: 'Mail', purpose, label, total: totals(patch), medianSeconds });
+  const broken = () =>
+    used({
+      usage: {
+        month: usage(
+          { usd: 4 },
+          {
+            rows: [
+              use('a', 'Unpriced, few', { usd: null, tokensIn: 10, tokensOut: 1 }),
+              use('b', 'Cheap', { usd: 1 }),
+              use('c', 'Unpriced, many', { usd: null, tokensIn: 90_000, tokensOut: 1 }),
+              use(
+                'd',
+                'Dear',
+                {
+                  requests: 5,
+                  noCost: 1,
+                  failed: 0,
+                  usd: 3,
+                  fresh: 2_000,
+                  cacheRead: null,
+                  cacheWritten: 0,
+                  tokensOut: 800,
+                  thinking: 300,
+                },
+                125,
+              ),
+            ],
+            models: [{ name: null, total: totals({ usd: 4 }) }],
+            connections: [{ name: 'Work server', total: totals({ usd: 4 }) }],
+          },
+        ),
+      },
+    });
+  const rows = (app: Page) =>
+    [
+      ...app.pane
+        .getByRole('heading', { name: 'Breakdown' })
+        .parentElement!.querySelectorAll('summary'),
+    ].map(spoken);
+
+  it('breaks the total down, dearest first and those of unknown cost by tokens after', async () => {
+    const app = await broken();
+    await app.pane.findByRole('heading', { name: 'Breakdown' });
+    expect(rows(app).map((r) => r.match(/Mail: (Dear|Cheap|Unpriced, \w+)/)?.[1])).toEqual([
+      'Dear',
+      'Cheap',
+      'Unpriced, many',
+      'Unpriced, few',
+    ]);
+    expect(rows(app)[0]).toContain('$3.00');
+    expect(rows(app)[0]).toContain('75% of the cost');
+    expect(rows(app)[0]).toContain('12.4K tokens in, 800 out');
+    expect(rows(app)[2]).toContain('Cost not known');
+    expect(rows(app)[2]).not.toContain('%');
+  });
+
+  it('opens a row to the rest, saying what was not reported', async () => {
+    const app = await broken();
+    const row = (await app.pane.findByText('Mail: Dear')).closest('details')!;
+    await app.user.click(row.querySelector('summary')!);
+    expect(row.open).toBe(true);
+    const said = [...row.querySelectorAll('dt')].map(
+      (dt) => `${spoken(dt)}: ${spoken(dt.nextElementSibling)}`,
+    );
+    expect(said).toEqual([
+      'New tokens: 2,000',
+      'From cache: Not reported',
+      'Written to cache: 0',
+      'Written out: 800',
+      'Of which thinking: 300',
+      'Average cost per request: $0.75',
+      'Typically takes: 2 min 5 s',
+      'Failures: None',
+    ]);
+  });
+
+  it('breaks down by model or connection, which have no time to say', async () => {
+    const app = await broken();
+    await app.user.click(await app.pane.findByRole('radio', { name: 'Model' }));
+    expect(rows(app)).toEqual([expect.stringContaining('Model not named')]);
+    await app.user.click(app.pane.getByRole('radio', { name: 'Connection' }));
+    expect(rows(app)).toEqual([expect.stringContaining('Work server')]);
+    expect(text()).not.toContain('Typically takes');
+  });
+
+  const COSTS = {
+    month: { sent: 4, sentUsd: 3.2, unsent: 2, unsentUsd: 1.1 },
+    all: { sent: 9, sentUsd: 9, unsent: 0, unsentUsd: 0 },
+  };
+  const applying = (more: FakeOptions = {}) =>
+    inUsage({
+      modules: ['apply'],
+      ai: { usage: { month: usage(), all: usage() } },
+      apply: { costs: COSTS },
+      ...more,
+    });
+  const asked = (app: Page) =>
+    sent(app, 'module_query')
+      .map((p) => p as { name: string; input: unknown })
+      .filter((p) => p.name === 'costs')
+      .map((p) => p.input);
+  const applications = (app: Page) => app.pane.queryByRole('group', { name: 'Applications' });
+
+  it('says what applications cost, as Auto Apply has it, for the period shown', async () => {
+    const app = await applying();
+    await waitFor(() => expect(applications(app)).not.toBeNull());
+    expect(spoken(applications(app))).toContain('$0.80 on average for one that was sent, 4 sent');
+    expect(spoken(applications(app))).toContain('$1.10 on 2 not sent');
+    expect(spoken(applications(app))).toContain('This is part of the total above.');
+    expect(asked(app).at(-1)).toEqual({ period: 'month' });
+    await app.user.click(app.pane.getByRole('radio', { name: 'All time' }));
+    await waitFor(() => expect(spoken(applications(app))).toContain('$1.00 on average'));
+    expect(spoken(applications(app))).not.toContain('not sent');
+    expect(asked(app).at(-1)).toEqual({ period: 'all' });
+  });
+
+  it('opens Auto Apply’s list, dearest first', async () => {
+    const app = await applying();
+    await waitFor(() => expect(applications(app)).not.toBeNull());
+    await app.user.click(app.pane.getByRole('button', { name: 'Show them, dearest first' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    await waitFor(() =>
+      expect(
+        sent(app, 'module_query').map((p) => p as { name: string; input: object }),
+      ).toContainEqual(
+        expect.objectContaining({
+          name: 'list',
+          input: { group: 'none', sort: { by: 'cost', down: true } },
+        }),
+      ),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'AI cost, sorted Highest first' }),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['Auto Apply is off', { off: true }],
+    ['there is nothing to say', { apply: {} }],
+  ])('leaves applications out when %s', async (_, options) => {
+    const app = await applying(options);
+    await waitFor(() => expect(total(app)).toContain('$4.20'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(applications(app)).toBeNull();
+  });
+
+  it('leaves applications out when they cannot be read', async () => {
+    const app = await applying({ apply: { costs: null } });
+    await waitFor(() => expect(asked(app).length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(applications(app)).toBeNull();
+    expect(total(app)).toContain('$4.20');
   });
 
   it('lists the latest requests, with more on asking', async () => {

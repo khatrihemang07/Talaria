@@ -6,7 +6,7 @@
   import { untrack } from 'svelte';
   import { useApp } from '../../shell/store.svelte';
   import { type Drawn, nearest, type Size } from './chart-line';
-  import { hideTip, showTip } from './tip';
+  import { hideTip, showTip } from '../../lib/tip';
 
   let {
     label,

@@ -31,7 +31,7 @@ qr_names = ['^bharatpe\b', '^web ?upi$']
 business_ids = ['paytmqr', '\.rzp@', '^paytm-', '^cf\.', '@cash\b', 'easebuzz', '^pppl', 'merchant', '^q\d{6,}', '^bharatpe', '@okbiz', '^gpay-', 'store', 'shop', 'mart@']
 
 # A QR code's ID, which names nobody.
-qr_ids = ['^paytmqr\w+$', '^q\d{6,}$', '^bharatpe[.\d]\w*$', '^gpay-\d\w*$']
+qr_ids = ['^paytmqr\w+$', '^q\d{6,}$', '^bharatpe[.\d]\w*$', '^gpay-\d\w*$', '^sbibhiminstant\d\w*$']
 
 # What follows the "@" of a UPI ID, for names printed with a space in its place.
 handles = ['^ok\w+$', '^(?:ybl|ibl|axl|paytm|apl|yapl|upi)$', '^pt(?:hdfc|axis|sbi|yes)$']

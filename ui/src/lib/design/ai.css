@@ -134,3 +134,188 @@ body.is-phone .pm .set:not(.col) .l {
 body.is-phone .pm .set > select.field {
   flex: 1 1 100%;
 }
+/* Settings, AI, Usage: the total, large, with what it is made of under it. */
+.spent {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 4px;
+  overflow-wrap: anywhere;
+}
+.spent .big {
+  font-size: max(12px, calc(32px * var(--ts)));
+  font-weight: 700;
+  line-height: 1.2;
+}
+.spent small {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+/*
+ * The usage chart: a column a day or month, stacked by module. Columns share the width down to their
+ * least, which grows with the words, and then slide; on touch each is a whole target.
+ */
+.use-chart {
+  margin-top: 8px;
+  padding: 4px 0;
+  min-width: 0;
+  font-size: max(12px, calc(12.5px * var(--ts)));
+}
+.use-chart .seg {
+  align-self: flex-start;
+}
+.use-chart .scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.use-chart .cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--least), 1fr);
+}
+@media (pointer: coarse) {
+  .use-chart .cols {
+    grid-auto-columns: minmax(max(44px, var(--least)), 1fr);
+  }
+}
+body.is-phone .use-chart .cols {
+  grid-auto-columns: minmax(max(44px, var(--least)), 1fr);
+}
+.use-chart .col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.use-chart .col:focus-visible {
+  outline-offset: -2px;
+}
+.use-chart .plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 140px;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.use-chart .stack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  width: min(24px, 70%);
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+}
+.use-chart .stack i {
+  flex-basis: 0;
+  min-height: 2px;
+}
+.use-chart .m {
+  text-align: center;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.use-chart .keys-of {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.use-chart .keys-of li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text2);
+}
+.use-chart .keys-of i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+/* The breakdown: a row each, which opens to the rest. */
+.use-row + .use-row {
+  border-top: 1px solid var(--line);
+}
+.use-row summary {
+  display: block;
+  padding: 10px 0;
+  min-height: 44px;
+  cursor: pointer;
+  list-style-position: outside;
+  overflow-wrap: anywhere;
+}
+.use-row summary::-webkit-details-marker {
+  display: none;
+}
+.use-row .top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.use-row .top b {
+  font-weight: 550;
+  min-width: 0;
+}
+.use-row .top .num {
+  margin-left: auto;
+  font-weight: 650;
+}
+.use-row .chev {
+  display: inline-block;
+  color: var(--text2);
+  margin-right: 6px;
+}
+.use-row[open] .chev {
+  transform: rotate(90deg);
+}
+.use-row .share {
+  display: block;
+  height: 6px;
+  margin: 6px 0 4px;
+  border-radius: 3px;
+  background: var(--chip);
+  overflow: hidden;
+}
+.use-row .share i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.use-row small {
+  display: block;
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
+.use-row dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 12px;
+  font-size: var(--fs2);
+}
+.use-row dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.use-row dt {
+  color: var(--text2);
+}
+.use-row dd {
+  margin: 0 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.use-by {
+  display: flex;
+}
+body.is-phone .use-by > .seg {
+  flex: 1;
+}

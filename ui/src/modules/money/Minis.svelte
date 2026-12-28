@@ -1,7 +1,7 @@
 <!-- Small columns, a month each: the chosen one strong, a month not all in faint. -->
 <script lang="ts">
   import { monthFull, rupees, shortMonth } from './format';
-  import { tip } from './tip';
+  import { tip } from '../../lib/tip';
   import type { MoneyColumn } from './types';
 
   let {

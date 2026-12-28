@@ -95,6 +95,7 @@ pub(crate) fn balances(run: &Run, input: MoneyBalancesInput) -> Result<MoneyBala
             owed: on.owed(),
             behind: names(&book, on.behind()),
             unknown: names(&book, on.unknown.iter().copied()),
+            unknown_cards: names(&book, on.unknown_cards.iter().copied()),
             bank: lines(&book, &on.bank),
             cards: lines(&book, &on.cards),
             loans: lines(&book, &on.loans),

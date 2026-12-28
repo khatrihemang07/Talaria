@@ -90,15 +90,14 @@ describe('Balances', () => {
     const said = says(app, '2026-11-30');
     expect(text(net())).toContain('Net balance on 30 November');
     expect(text(net())).toContain(rupees(said.net!));
-    expect(text(net())).toContain(
-      `Held ${rupees(said.held)}, less ${rupees(said.owed)} owed on cards.`,
-    );
+    expect(text(net())).toContain('Held in your bank accounts. Cards and loans are not in it.');
     expect(text(region('Bank accounts'))).toContain('Harbour Bank');
     expect(text(region('Bank accounts'))).toContain('·· 4021');
-    expect(text(region('Cards'))).toContain(`${rupees(said.owed)} owed`);
+    expect(text(region('Cards, not in net'))).toContain(`${rupees(said.owed)} owed`);
     // A loan is listed and not counted.
     expect(line('Loans, not in net', /^Northway Loan, .* owed\. Show payments/)).toBeTruthy();
-    expect(said.net).toBe(said.held - said.owed);
+    expect(said.owed).toBeGreaterThan(0);
+    expect(said.net).toBe(said.held);
   });
 
   it('follows the month chosen on Overview', async () => {
@@ -133,19 +132,43 @@ describe('Balances', () => {
   });
 
   it('gives the last known amount of a day not covered, with its date, and names it', async () => {
-    const app = await balances();
+    const app = await balances({ money: { late: true } });
     await app.user.click(screen.getByRole('button', { name: 'Today' }));
     await shows('2026-12-26');
     expect(text(net())).toContain('Net balance, incomplete on 26 December');
-    expect(text(net())).toContain('Behind: Harbour Card.');
-    expect(line('Cards', /^Harbour Card, .*last known 17 Dec/)).toBeTruthy();
-    expect(text(region('Cards'))).toContain('Last known 17 Dec');
+    // A card as far behind is not named: it is not in net.
+    expect(text(net())).toContain('Behind: Northway Bank.');
+    expect(line('Cards, not in net', /^Harbour Card, .*last known 17 Dec/)).toBeTruthy();
+    expect(text(region('Cards, not in net'))).toContain('Last known 17 Dec');
+  });
+
+  it('does not call net incomplete for a card that is behind', async () => {
+    const app = await balances();
+    await app.user.click(screen.getByRole('button', { name: 'Today' }));
+    await shows('2026-12-26');
+    expect(line('Cards, not in net', /^Harbour Card, .*last known 17 Dec/)).toBeTruthy();
+    expect(text(net())).not.toContain('incomplete');
+    expect(text(net())).not.toContain('Behind');
+  });
+
+  it('says of which card no amount is known, with no card to list', async () => {
+    await balances({ money: { untold: true } });
+    await waitFor(() =>
+      expect(text(region('Cards, not in net'))).toContain(
+        'No amount is known for Harbour Card on this day.',
+      ),
+    );
+    expect(within(region('Cards, not in net')).queryByRole('button')).toBeNull();
+    expect(text(net())).toContain('No bank balance is known for this day.');
+    expect(text(net())).not.toContain('Harbour Card');
   });
 
   it('says when an amount was worked out from payments', async () => {
     await balances();
     await choose('2026-11-12');
-    await waitFor(() => expect(text(region('Cards'))).toContain('worked out from payments'));
+    await waitFor(() =>
+      expect(text(region('Cards, not in net'))).toContain('worked out from payments'),
+    );
   });
 
   it('names what has no statement this far back, and counts the rest', async () => {
@@ -160,14 +183,15 @@ describe('Balances', () => {
   it('says that nothing is known before any statement', async () => {
     await balances();
     await choose('2025-05-31');
-    await waitFor(() => expect(text(net())).toContain('No balance is known for this day.'));
+    await waitFor(() => expect(text(net())).toContain('No bank balance is known for this day.'));
     expect(text(net())).toContain('Not known');
     expect(screen.queryByRole('region', { name: 'Bank accounts' })).toBeNull();
   });
 
   it('shows one bill of two cards as one row, and asks which card to list', async () => {
     const app = await balances({ money: { shared: true } });
-    const row = () => line('Cards', /^Northway RuPay and Northway Signature, .*Choose a card/);
+    const row = () =>
+      line('Cards, not in net', /^Northway RuPay and Northway Signature, .*Choose a card/);
     expect(text(row())).toContain('·· 6619 and ·· 6602, one bill');
     await app.user.click(row());
     await app.user.click(

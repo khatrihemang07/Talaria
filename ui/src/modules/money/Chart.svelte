@@ -8,7 +8,7 @@
   import { chartPlace, labelShift } from './chart-place';
   import { aboutRupees, monthFull, plural, rupees, shortMonth } from './format';
   import { lookOf } from './looks';
-  import { tip, type Tip } from './tip';
+  import { tip, type Tip } from '../../lib/tip';
   import type { MoneyCategory, MoneyStack } from './types';
 
   let {
