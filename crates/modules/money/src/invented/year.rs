@@ -9,6 +9,10 @@ pub(super) enum Acct {
     Card,
     Loan,
     NewCard,
+    /// A second card on the Harbour Card's bill.
+    Travel,
+    /// A card no longer used.
+    Old,
 }
 
 impl Acct {
@@ -19,17 +23,21 @@ impl Acct {
             Self::Card => ("Harbour", "credit_card", "4000XXXXXXXX5310"),
             Self::Loan => ("Northway", "loan", "XXXXXXXX9082"),
             Self::NewCard => ("Northway", "credit_card", "4000XXXXXXXX4417"),
+            Self::Travel => ("Harbour", "credit_card", "4000XXXXXXXX6628"),
+            Self::Old => ("Cedar", "credit_card", "4000XXXXXXXX3309"),
         };
         json!({"issuer": issuer, "kind": kind, "mask": mask})
     }
 
-    fn last(self) -> &'static str {
+    pub(super) fn last(self) -> &'static str {
         match self {
             Self::Northway => "2041",
             Self::Harbour => "7788",
             Self::Card => "5310",
             Self::Loan => "9082",
             Self::NewCard => "4417",
+            Self::Travel => "6628",
+            Self::Old => "3309",
         }
     }
 
@@ -40,6 +48,8 @@ impl Acct {
             Self::Card => "Harbour Card",
             Self::Loan => "Northway Loan",
             Self::NewCard => "Northway Card",
+            Self::Travel => "Harbour Travel Card",
+            Self::Old => "Cedar Card",
         }
     }
 }

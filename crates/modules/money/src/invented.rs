@@ -199,22 +199,97 @@ fn monthly(name: &str) -> Option<Value> {
     .into_iter()
     .find_map(|(account, start)| Some((account, stem.strip_prefix(start)?)))?;
     let month: u32 = rest.strip_prefix("2026-")?.parse().ok()?;
-    let (_, days, lines) = year().into_iter().find(|m| m.0 == month)?;
-    Some(read_answer(vec![month_of(account, month, days, &lines)?]))
+    let sections = month_of(account, month, &year());
+    (!sections.is_empty()).then(|| read_answer(sections))
 }
 
-/// One account's statement of one month, where it has anything in it.
-fn month_of(account: Acct, month: u32, days: i64, lines: &[year::Line]) -> Option<Value> {
-    let rows: Vec<Value> = lines
+/// What a savings account held, and what the loan owed, before January. Rupees.
+fn opened(account: Acct) -> i64 {
+    match account {
+        Acct::Northway => 240_000,
+        Acct::Harbour => 60_000,
+        Acct::Loan => 1_800_000,
+        // What the card's bill of the December before came to.
+        _ => 41_200,
+    }
+}
+
+/// What a line adds to what its account holds, or on a card or loan to what is owed.
+fn moved(line: &year::Line) -> i64 {
+    let owed = matches!(line.account, Acct::Card | Acct::Loan);
+    if line.out == owed {
+        line.amount
+    } else {
+        -line.amount
+    }
+}
+
+/// Whether the second card of the bill paid it: its tickets and its books.
+fn travel(line: &year::Line) -> bool {
+    ["NORTHLINE", "PAPERTRAIL"]
         .iter()
-        .filter(|l| l.account == account)
-        .map(|l| row(&l.date, &l.text, l.amount, l.out, &l.reference))
-        .collect();
+        .any(|shop| line.text.contains(shop))
+}
+
+/// One account's statement of one month, where it has anything in it, with the balances it
+/// prints. The Harbour Card's is one bill of two cards.
+fn month_of(account: Acct, month: u32, year: &[(u32, i64, Vec<year::Line>)]) -> Vec<Value> {
+    let Some((_, days, lines)) = year.iter().find(|m| m.0 == month) else {
+        return Vec::new();
+    };
+    let mut lines: Vec<&year::Line> = lines.iter().filter(|l| l.account == account).collect();
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let before = year
+        .iter()
+        .filter(|m| m.0 < month)
+        .flat_map(|m| &m.2)
+        .filter(|l| l.account == account);
+    let opening = opened(account) + before.map(moved).sum::<i64>();
+    let closing = opening + lines.iter().map(|l| moved(l)).sum::<i64>();
     // December is in only up to the 18th.
-    let to = if month == 12 { 18 } else { days };
+    let to = if month == 12 { 18 } else { *days };
     let from = format!("2026-{month:02}-01");
     let to = format!("2026-{month:02}-{to:02}");
-    (!rows.is_empty()).then(|| section(account, &from, &to, &rows))
+    let summary = json!({"opening_paise": opening * 100, "closing_paise": closing * 100});
+    let printed = |account: Acct, lines: &[&year::Line]| {
+        let rows: Vec<Value> = lines
+            .iter()
+            .map(|l| {
+                let text = l.text.replace("POS 5310", &format!("POS {}", account.last()));
+                row(&l.date, &text, l.amount, l.out, &l.reference)
+            })
+            .collect();
+        let mut section = section(account, &from, &to, &rows);
+        section["summary"] = summary.clone();
+        section
+    };
+    if account == Acct::Card {
+        let (second, first): (Vec<&year::Line>, Vec<_>) = lines.iter().partition(|l| travel(l));
+        return vec![
+            printed(Acct::Card, &first),
+            printed(Acct::Travel, &second),
+        ];
+    }
+    // A savings or loan statement prints the balance after each row, day by day.
+    lines.sort_by(|a, b| a.date.cmp(&b.date));
+    let mut section = printed(account, &lines);
+    let mut balance = opening;
+    for (n, line) in lines.iter().enumerate() {
+        balance += moved(line);
+        section["transactions"][n]["balance_paise"] = json!(balance * 100);
+    }
+    vec![section]
+}
+
+/// The last statements of the card no longer used: nothing on them, and a little left owing.
+fn old_card(month: u32, days: u32) -> Value {
+    let from = format!("2026-{month:02}-01");
+    let to = format!("2026-{month:02}-{days}");
+    let mut section = section(Acct::Old, &from, &to, &[]);
+    section["summary"] = json!({"opening_paise": 64_000, "closing_paise": 64_000});
+    read_answer(vec![section])
 }
 
 /// What a file of this name holds. Its content only makes one differ from another.
@@ -353,11 +428,19 @@ fn counted(
 }
 
 fn accounts(store: &mut Store) -> Result<(), AppError> {
-    for account in [Acct::Northway, Acct::Harbour, Acct::Card, Acct::Loan] {
+    let all = [
+        Acct::Northway,
+        Acct::Harbour,
+        Acct::Card,
+        Acct::Loan,
+        Acct::Travel,
+        Acct::Old,
+    ];
+    for account in all {
         let printed = account.printed();
         let section = serde_json::from_value(json!({"account": printed})).map_err(failed)?;
         let kind = match account {
-            Acct::Card => MoneyAccountKind::Card,
+            Acct::Card | Acct::Travel | Acct::Old => MoneyAccountKind::Card,
             Acct::Loan => MoneyAccountKind::Loan,
             _ => MoneyAccountKind::Bank,
         };
@@ -430,7 +513,9 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
         inner.store.atomic(|store| {
             accounts(store)?;
             let mut paid = Vec::new();
-            for (month, days, lines) in year() {
+            let year = year();
+            for (month, _, lines) in &year {
+                let month = *month;
                 paid.extend(lines.iter().filter(|l| l.out).map(|l| {
                     (
                         l.date.clone(),
@@ -445,14 +530,21 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                     format!("2026-{:02}-02T09:00", month + 1)
                 };
                 for account in [Acct::Northway, Acct::Harbour, Acct::Card, Acct::Loan] {
-                    let Some(one) = month_of(account, month, days, &lines) else {
+                    let sections = month_of(account, month, &year);
+                    // No loan statement came for August.
+                    if sections.is_empty() || (account == Acct::Loan && month == 8) {
                         continue;
-                    };
-                    let answer = read_answer(vec![one]);
+                    }
+                    let answer = read_answer(sections);
                     let slug = account.name().to_lowercase().replace(' ', "-");
                     let name = format!("{slug}-2026-{month:02}.pdf");
                     counted(run, store, &name, &added, &answer)?;
                 }
+            }
+            for (month, days) in [(1, 31), (2, 28)] {
+                let name = format!("cedar-card-2026-{month:02}.pdf");
+                let added = format!("2026-{:02}-02T09:00", month + 1);
+                counted(run, store, &name, &added, &old_card(month, days))?;
             }
             app_names(store, run, &paid)?;
             place(store)?;
