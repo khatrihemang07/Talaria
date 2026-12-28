@@ -54,6 +54,8 @@ export type MenuRow = { label: string; icon: IconName; run: () => void };
 
 /** Where the drafts a module keeps are put away on this device. */
 export const DRAFTS = 'talaria.drafts';
+/** Where the time each module last changed is kept on this device. */
+const CHANGED = 'talaria.changed';
 export const OFFLINE_REASON = 'Changes are off until the engine answers.';
 /** How often a visible page asks again, only while a read has failed. */
 const RECHECK = 5000;
@@ -91,6 +93,37 @@ function put<T>(record: Record<string, T>, key: string, value: T | undefined): R
   const next = { ...record, [key]: value as T };
   if (value === undefined) delete next[key];
   return next;
+}
+
+/** The module a call changes, if it changes one. */
+function changes(method: keyof Api, params: unknown): string | undefined {
+  if (method === 'module_act') return (params as Api['module_act']['params']).module;
+  if (method === 'undo') return (params as Api['undo']['params']).undo.module;
+  if (
+    method === 'module_setting_set' ||
+    method === 'module_set_enabled' ||
+    method === 'module_data_remove'
+  )
+    return (params as { id: string }).id;
+  return undefined;
+}
+
+/** The same client, telling of every change to a module that may have got through. */
+function noting(client: Client, changed: (module: string) => void): Client {
+  return {
+    ...client,
+    async call(method, params) {
+      const module = changes(method, params);
+      try {
+        const answer = await client.call(method, params);
+        if (module) changed(module);
+        return answer;
+      } catch (error) {
+        if (module && error instanceof ApiError && error.code === 'unconfirmed') changed(module);
+        throw error;
+      }
+    },
+  };
 }
 
 /** Settings a companion changes by itself, without the Mac. */
@@ -174,9 +207,12 @@ export class App {
   #views: Record<string, ViewRead> = {};
   /** Numbers every reading as it is asked for, so that an older answer never lands on a newer. */
   #asks = 0;
-  /** The newest whole reading shown, and the newest view read that found the Mac away. */
+  /** The newest whole reading shown, and the newest view reads that missed or reached the Mac. */
   #shown = 0;
   #missed = 0;
+  #reached = 0;
+  /** When each module was last known to have changed; `*` stands for all of them. */
+  #changed: Record<string, number> = {};
   /** A layer that has just closed, whose focus has not yet gone back. */
   #closing: Layer | null = null;
   #refreshing = 0;
@@ -185,11 +221,14 @@ export class App {
   #alongside: (() => void)[] = [];
   #writing = 0;
 
+  readonly client: Client;
+
   constructor(
-    readonly client: Client,
+    client: Client,
     readonly registry: UiModule[],
     options: { host?: boolean } = {},
   ) {
+    this.client = noting(client, (module) => this.#noteChange(module));
     this.host = options.host ?? false;
     this.modal = new ModalController(this);
     this.devices = new DevicesController(this);
@@ -197,6 +236,23 @@ export class App {
     this.ai = new AiController(this);
     this.reads = new ItemReads(this);
     this.#takeUp();
+    try {
+      this.#changed = JSON.parse(localStorage.getItem(CHANGED) ?? '{}');
+    } catch {
+      // Nothing kept that can be read.
+    }
+  }
+
+  #noteChange(module = '*') {
+    this.#changed[module] = Date.now();
+    try {
+      localStorage.setItem(CHANGED, JSON.stringify(this.#changed));
+    } catch {
+      // No room: it is still known while the app is open.
+    }
+  }
+  #changedAt(module: string): number {
+    return Math.max(this.#changed['*'] ?? 0, this.#changed[module] ?? 0);
   }
 
   #keeps(key: string): boolean {
@@ -254,7 +310,10 @@ export class App {
     }, SKELETON_AFTER);
     void this.refresh().finally(() => clearTimeout(timer));
     const stops = [
-      this.client.subscribe(() => void this.refresh()),
+      this.client.subscribe(() => {
+        this.#noteChange();
+        void this.refresh();
+      }),
       this.client.onChecking(() => {
         // Asking again takes up to half a minute.
         this.toasts.show(CHECKING, undefined, 35_000);
@@ -347,6 +406,12 @@ export class App {
       if (turn !== this.#refreshing) return this.#latest;
       // The device has just learnt it is not paired: ask it what it is now.
       if (!again && (error as ApiError).code === 'not_paired') return this.#read(turn, true);
+      if (this.engine) {
+        // A view read asked for later may get through, and then the Mac is not away.
+        await this.#viewsAfter(turn);
+        if (turn !== this.#refreshing) return this.#latest;
+        if (turn < this.#reached) return this.refresh();
+      }
       this.#applyAlongside();
       // Keep what was last known, read-only; a first load may still have the saved copy.
       this.clock = Date.now();
@@ -418,17 +483,17 @@ export class App {
   }
 
   /**
-   * Reads the saved copy. An answer read under a contract this interface does not speak is as
-   * good as none.
+   * Reads the saved copy. An answer read under a contract this interface does not speak, or not
+   * after `since`, is as good as none.
    */
-  #savedReader(found?: (at: number) => void): Read {
+  #savedReader(found?: (at: number) => void, since = 0): Read {
     return async (method, params) => {
       const copy = await this.client.saved(method, params);
       const spoken =
         method === 'module_query'
           ? this.ui((params as Api['module_query']['params']).module)?.contract
           : CONTRACT;
-      if (!copy || copy.contract !== spoken) {
+      if (!copy || copy.contract !== spoken || copy.at <= since) {
         throw new ApiError('unreachable', 'Could not reach your Mac.');
       }
       found?.(copy.at);
@@ -602,18 +667,11 @@ export class App {
     const saved = this.#savedReader();
     if (!this.offline && !this.locked(id)) {
       let answered = false;
-      // A phone shows what it last saw of this very question while the Mac is asked.
-      if (this.isCompanion && !this.broken[id]) {
-        this.#load(ui, saved).then(
-          (data) => {
-            if (!answered && !passed()) this.data = put(this.data, id, data);
-          },
-          () => {},
-        );
-      }
+      if (this.isCompanion && !this.broken[id]) this.#meanwhile(ui, () => !answered && !passed());
       try {
         const data = await this.#load(ui, (method, params) => this.client.call(method, params));
         answered = true;
+        this.#reached = Math.max(this.#reached, asked.turn);
         if (passed()) return newer();
         asked.live = true;
         this.data = put(this.data, id, data);
@@ -626,6 +684,7 @@ export class App {
         // A whole reading finds out what this device now is.
         if (code === 'not_paired') return this.refresh();
         if (code !== 'unreachable') {
+          this.#reached = Math.max(this.#reached, asked.turn);
           asked.live = true;
           this.data = put(this.data, id, undefined);
           this.broken = put(this.broken, id, messageOf(error));
@@ -644,6 +703,27 @@ export class App {
     } catch {
       // Not in the saved copy, which the list says.
     }
+  }
+
+  /**
+   * A phone shows what it last saw of this very question while the Mac is asked, unless the
+   * module has changed since.
+   */
+  #meanwhile(ui: UiModule, wanted: () => boolean) {
+    const since = this.#changedAt(ui.id);
+    let oldest = Date.now();
+    const read = this.#savedReader((at) => {
+      oldest = Math.min(oldest, at);
+    }, since);
+    this.#load(ui, read).then(
+      (data) => {
+        if (!wanted() || this.#changedAt(ui.id) !== since) return;
+        // What counts on from when it was read counts from when the copy was.
+        const timed = typeof (data as { readAt?: unknown }).readAt === 'number';
+        this.data = put(this.data, ui.id, timed ? { ...(data as object), readAt: oldest } : data);
+      },
+      () => {},
+    );
   }
 
   /* ---------- this device ---------- */

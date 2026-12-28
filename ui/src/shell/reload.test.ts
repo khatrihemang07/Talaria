@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createClient } from '../lib/client/client';
 import { registry } from '../modules';
+import type { ApplyData } from '../modules/apply/adapter';
 import type { MoneyData } from '../modules/money/adapter';
 import { type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
 import { App } from './store.svelte';
@@ -227,5 +228,137 @@ describe('on a phone, a question asked before', () => {
     expect(month()).toBe('2026-11');
     release();
     await vi.waitFor(() => expect(month()).toBe('2026-10'));
+  });
+});
+
+describe('a saved copy from before the last change', () => {
+  const PETS = { new: true, id: 'c-pets', name: 'Pets', colour: 1, icon: 'tag', counts: true };
+
+  /** Asks for October again with the live answer held, and says what shows meanwhile. */
+  async function meanwhile({ engine, app, month }: Awaited<ReturnType<typeof start>>) {
+    const release = engine.hold('module_query');
+    app.setView('money', { tmonth: '2026-10' });
+    await rest();
+    const shown = month();
+    release();
+    await vi.waitFor(() => expect(month()).toBe('2026-10'));
+    return shown;
+  }
+  async function visited() {
+    const at = await start(PHONE_MONEY);
+    await at.see('2026-10');
+    await at.see('2026-11');
+    await rest();
+    return at;
+  }
+
+  it('is not shown after a change made here', async () => {
+    const at = await visited();
+    await at.app.quietly('money', 'category_save', PETS);
+    expect(await meanwhile(at)).toBe('2026-11');
+  });
+
+  it('is not shown after an Undo here', async () => {
+    const at = await visited();
+    await at.app.undoToken({ module: 'money', token: 'u1' });
+    await at.see('2026-11');
+    // The whole reading after the Undo asked for November only.
+    expect(await meanwhile(at)).toBe('2026-11');
+  });
+
+  it('is not shown after the engine says something changed', async () => {
+    const at = await visited();
+    const stop = at.app.start();
+    await rest();
+    at.engine.changed();
+    await rest();
+    expect(await meanwhile(at)).toBe('2026-11');
+    stop();
+  });
+
+  it('is still known to be old after the app starts again', async () => {
+    const at = await visited();
+    await at.app.quietly('money', 'category_save', PETS);
+    const app = new App(createClient(at.engine.transport), registry);
+    await app.refresh();
+    const month = () => JSON.parse((app.data.money as MoneyData).asked || '{}').month;
+    app.setView('money', { place: 'transactions', tmonth: '2026-11' });
+    await vi.waitFor(() => expect(month()).toBe('2026-11'));
+    expect(await meanwhile({ ...at, app, month })).toBe('2026-11');
+  });
+
+  it('is shown when it was read after the change', async () => {
+    const at = await visited();
+    await at.app.quietly('money', 'category_save', PETS);
+    await rest();
+    await at.see('2026-10');
+    await at.see('2026-11');
+    expect(await meanwhile(at)).toBe('2026-10');
+  });
+
+  it('is still shown while the Mac is away', async () => {
+    const at = await visited();
+    await at.app.quietly('money', 'category_save', PETS);
+    at.engine.drop();
+    at.app.setView('money', { tmonth: '2026-10' });
+    await vi.waitFor(() => expect(at.month()).toBe('2026-10'));
+    expect(at.app.offline).toBe(true);
+  });
+
+  it('keeps the time it was read, for what counts on from then', async () => {
+    const { engine, app } = await start({ modules: ['apply'], device: PHONE });
+    const jobs = () => app.data.apply as ApplyData;
+    const search = async (text: string) => {
+      app.setView('apply', { search: text });
+      await vi.waitFor(() => expect(jobs().input.search ?? '').toBe(text));
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const first = Date.now();
+    await search('a');
+    await search('');
+    vi.setSystemTime(first + 60_000);
+    const release = engine.hold('module_query');
+    app.setView('apply', { search: 'a' });
+    await vi.waitFor(() => expect(jobs().input.search).toBe('a'));
+    expect(jobs().readAt).toBe(first);
+    release();
+    await vi.waitFor(() => expect(jobs().readAt).toBeGreaterThanOrEqual(first + 60_000));
+    vi.useRealTimers();
+  });
+});
+
+describe('a whole reading that fails after a later view read got through', () => {
+  it('does not turn the app offline, and reads again', async () => {
+    const { engine, app, see, asked } = await start();
+    await see('2026-11');
+    const release = engine.hold('engine_info');
+    const old = app.refresh();
+    await rest();
+    await see('2026-10');
+    engine.refuse('modules_list', 'Could not reach your Mac.', 'unreachable');
+    const from = engine.calls.length;
+    release();
+    await old;
+    expect(app.offline).toBe(false);
+    expect(asked(from)).toContain('home');
+  });
+
+  it('waits for one still on its way before saying the Mac is away', async () => {
+    const { engine, app, month, see } = await start();
+    await see('2026-11');
+    const release = engine.hold('engine_info');
+    const old = app.refresh();
+    await rest();
+    const answer = engine.hold('module_query');
+    app.setView('money', { tmonth: '2026-10' });
+    await rest();
+    engine.refuse('modules_list', 'Could not reach your Mac.', 'unreachable');
+    release();
+    await rest();
+    expect(app.offline).toBe(false);
+    answer();
+    await old;
+    expect(app.offline).toBe(false);
+    expect(month()).toBe('2026-10');
   });
 });
