@@ -992,6 +992,71 @@ describe('what AI has been used for', () => {
     expect(text()).not.toContain('Typically takes');
   });
 
+  const COSTS = {
+    month: { sent: 4, sentUsd: 3.2, unsent: 2, unsentUsd: 1.1 },
+    all: { sent: 9, sentUsd: 9, unsent: 0, unsentUsd: 0 },
+  };
+  const applying = (more: FakeOptions = {}) =>
+    inUsage({
+      modules: ['apply'],
+      ai: { usage: { month: usage(), all: usage() } },
+      apply: { costs: COSTS },
+      ...more,
+    });
+  const asked = (app: Page) =>
+    sent(app, 'module_query')
+      .map((p) => p as { name: string; input: unknown })
+      .filter((p) => p.name === 'costs')
+      .map((p) => p.input);
+  const applications = (app: Page) => app.pane.queryByRole('group', { name: 'Applications' });
+
+  it('says what applications cost, as Auto Apply has it, for the period shown', async () => {
+    const app = await applying();
+    await waitFor(() => expect(applications(app)).not.toBeNull());
+    expect(spoken(applications(app))).toContain('$0.80 on average for one that was sent, 4 sent');
+    expect(spoken(applications(app))).toContain('$1.10 on 2 not sent');
+    expect(spoken(applications(app))).toContain('This is part of the total above.');
+    expect(asked(app).at(-1)).toEqual({ period: 'month' });
+    await app.user.click(app.pane.getByRole('radio', { name: 'All time' }));
+    await waitFor(() => expect(spoken(applications(app))).toContain('$1.00 on average'));
+    expect(spoken(applications(app))).not.toContain('not sent');
+    expect(asked(app).at(-1)).toEqual({ period: 'all' });
+  });
+
+  it('opens Auto Apply’s list, dearest first', async () => {
+    const app = await applying();
+    await waitFor(() => expect(applications(app)).not.toBeNull());
+    await app.user.click(app.pane.getByRole('button', { name: 'Show them, dearest first' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    await waitFor(() =>
+      expect(sent(app, 'module_query').map((p) => p as { name: string; input: object })).toContainEqual(
+        expect.objectContaining({
+          name: 'list',
+          input: { group: 'none', sort: { by: 'cost', down: true } },
+        }),
+      ),
+    );
+    expect(await screen.findByRole('button', { name: 'AI cost, sorted Highest first' })).toBeTruthy();
+  });
+
+  it.each([
+    ['Auto Apply is off', { off: true }],
+    ['there is nothing to say', { apply: {} }],
+  ])('leaves applications out when %s', async (_, options) => {
+    const app = await applying(options);
+    await waitFor(() => expect(total(app)).toContain('$4.20'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(applications(app)).toBeNull();
+  });
+
+  it('leaves applications out when they cannot be read', async () => {
+    const app = await applying({ apply: { costs: null } });
+    await waitFor(() => expect(asked(app).length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(applications(app)).toBeNull();
+    expect(total(app)).toContain('$4.20');
+  });
+
   it('lists the latest requests, with more on asking', async () => {
     const app = await used({}, 390);
     await waitFor(() => expect(group(app, 'Recent requests')).toContain('Usage limit reached'));

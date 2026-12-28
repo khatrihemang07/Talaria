@@ -3,6 +3,7 @@
   import type { Attachment } from 'svelte/attachments';
   import type { AiRequestRow, AiTotals } from '../lib/client/bindings';
   import Segmented from '../lib/design/Segmented.svelte';
+  import { screenHost } from '../shell/screen-host';
   import { SETTING } from '../shell/setting-names';
   import { useApp } from '../shell/store.svelte';
   import { capital, counted } from '../shell/words';
@@ -23,6 +24,13 @@
   const app = useApp();
   const ai = app.ai;
   const usage = $derived(ai.usage);
+  /** Modules with something of their own to say about it. */
+  const applied = $derived(
+    app.active.flatMap((m) => {
+      const Part = app.isOn(m.id) ? app.ui(m.id)?.aiUsage : undefined;
+      return Part ? [{ id: m.id, Part, host: screenHost(app, m.id) }] : [];
+    }),
+  );
   const PERIODS = [
     { value: 'month', label: 'This month' },
     { value: 'all', label: 'All time' },
@@ -83,6 +91,11 @@
   {/if}
 </div>
 {#if usage?.total.requests}<UsageBreakdown {usage} />{/if}
+{#if usage}
+  {#each applied as m (m.id)}
+    <m.Part host={m.host} period={ai.period} read={usage} open={() => void app.go(m.id)} />
+  {/each}
+{/if}
 {#if ai.requests.length}
   <div class="group">
     <h3>Recent requests</h3>
