@@ -503,3 +503,13 @@ fn the_remark_is_counted_in_characters() {
     let text = ranged("XXXshop@okx", "आशा फेनविकQuill Books");
     assert_eq!(named(&text), "Quill Books");
 }
+
+/// A shop's QR code may stand where its name belongs.
+#[test]
+fn a_qr_codes_id_after_the_remark_is_no_name() {
+    let text = ranged(
+        "XXXshop@okx",
+        "asha fenwiSBIBHIMINSTANT00000000000000000okx",
+    );
+    assert_eq!(named(&text), "UPI payment");
+}
