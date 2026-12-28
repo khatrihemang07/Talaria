@@ -153,6 +153,37 @@ impl ProcessReader {
         held
     }
 
+    /// The names and contents of the reader's own sources, as one mark.
+    fn mark(&self) -> String {
+        let mut files = Vec::new();
+        let mut folders = vec![self.source.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if path.is_dir() {
+                    if !(name.starts_with('.') || name == "__pycache__" || name == "tests") {
+                        folders.push(path);
+                    }
+                } else if [".py", ".toml", ".lock"]
+                    .iter()
+                    .any(|end| name.ends_with(end))
+                {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        let mut all = Sha256::new();
+        for path in files {
+            let name = path.strip_prefix(&self.source).unwrap_or(&path);
+            all.update(name.display().to_string());
+            all.update(fs::read(&path).unwrap_or_default());
+        }
+        hex(&all.finalize())
+    }
+
     /// What the set-up was made from: another lock file means setting up again.
     fn made_from(&self) -> String {
         let lock = fs::read(self.source.join("uv.lock")).unwrap_or_default();
@@ -287,6 +318,10 @@ fn command(program: &Path, folder: &Path) -> Command {
 }
 
 impl Reader for ProcessReader {
+    fn made_of(&self) -> String {
+        self.mark()
+    }
+
     fn set_up(&self, data: &Path, stop: &AtomicBool) -> Result<(), String> {
         let environment = Self::environment(data);
         let ready = environment.join("talaria-ready");

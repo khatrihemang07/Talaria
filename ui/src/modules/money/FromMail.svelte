@@ -8,6 +8,7 @@
   import Row from '../../settings/Row.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { SETTING } from '../../shell/setting-names';
+  import type { MoneyData } from './adapter';
   import { useApp } from '../../shell/store.svelte';
   import { MAIL_SETTING, openMail, unavailable } from './mail-link';
   import { fetching, lastLooked } from './mail-words';
@@ -26,6 +27,8 @@
   );
   const mail = $derived(asked.value);
   const why = $derived(unavailable(app));
+  /** Files that came and still wait: for a password, an account, or figures to be looked at. */
+  const held = $derived(host.data<MoneyData>().overview?.stops.length ?? 0);
   /** Never sent a file: there is nothing to fetch, so nothing to decide. */
   const linksOnly = (s: MoneySender) => s.state === 'new' && s.withoutFile >= s.mails;
   const senders = $derived(mail?.senders.filter((s) => s.state !== 'off' && !linksOnly(s)) ?? []);
@@ -69,6 +72,9 @@
         {#if mail.busy}<span class="spin" aria-hidden="true"></span>{/if}
         {mail.busy === 'finding' ? 'Looking for senders' : mail.busy === 'fetching' ? fetching(mail) : lastLooked(mail, host.now.date)}
       </p>
+      {#if held}
+        <p class="tx-warn">{held === 1 ? '1 statement waits' : `${held} statements wait`} for you on Transactions.</p>
+      {/if}
       {#if mail.trouble && !why}
         <p class="tx-warn" role="alert">{mail.trouble}</p>
         <button type="button" class="btn" onclick={() => openMail(app)}>Open Mail’s settings</button>

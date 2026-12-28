@@ -35,6 +35,10 @@ pub struct Invented {
     pub broken: AtomicBool,
     /// A file beginning `WAIT` is held until this is set.
     pub open: AtomicBool,
+    /// Which reader this is; empty says nothing about it.
+    pub made_of: Mutex<String>,
+    /// A better reader: the checks that failed now pass.
+    pub mended: AtomicBool,
 }
 
 impl Reader for Invented {
@@ -44,6 +48,10 @@ impl Reader for Invented {
             return Err("It needs the internet once.".into());
         }
         Ok(())
+    }
+
+    fn made_of(&self) -> String {
+        self.made_of.lock().unwrap().clone()
     }
 
     fn read(&self, _data: &Path, asked: &Ask, stop: &AtomicBool) -> Result<Vec<u8>, String> {
@@ -58,7 +66,10 @@ impl Reader for Invented {
             thread::sleep(Duration::from_millis(5));
         }
         self.reads.fetch_add(1, Ordering::SeqCst);
-        let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
+        let mut text = fs::read_to_string(file).map_err(|e| e.to_string())?;
+        if self.mended.load(Ordering::SeqCst) {
+            text = text.replace("\"failed\"", "\"passed\"");
+        }
         if text.starts_with("HANG") {
             for _ in 0..30 {
                 if stop.load(Ordering::SeqCst) {

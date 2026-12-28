@@ -231,6 +231,13 @@ impl Run {
                 store.set_meta("begun", "1")
             })?;
         }
+        let reader = setup.reader.made_of();
+        if !reader.is_empty() && store.meta("read_by")?.as_ref() != Some(&reader) {
+            store.atomic(|store| {
+                read_again(store)?;
+                store.set_meta("read_by", &reader)
+            })?;
+        }
         if passwords::tidy(&dir)? {
             let _ = ctx.record(failure(
                 "Saved passwords set aside",
@@ -677,6 +684,23 @@ fn words_after(dir: &std::path::Path, job: &Job, at: usize, file: &str) -> Optio
         });
     }
     Some(all)
+}
+
+/// What the last reader could not add up or make out waits for this one. Nothing of it was counted.
+fn read_again(store: &mut Store) -> Result<(), AppError> {
+    let stuck: Vec<Statement> = store
+        .data
+        .statements
+        .values()
+        .filter(|s| matches!(s.state, State::Figures | State::Failed))
+        .cloned()
+        .collect();
+    for mut statement in stuck {
+        statement.state = State::Waiting;
+        statement.reason = String::new();
+        store.put_statement(statement)?;
+    }
+    Ok(())
 }
 
 /// Every file that waits for a password waits to be read again.

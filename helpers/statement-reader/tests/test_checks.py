@@ -137,3 +137,14 @@ def test_a_credited_tax_row_is_counted_once_in_the_card_identity():
     tally = Tally.of([t for t, _ in rows], [r for _, r in rows])
     summary = Summary(opening_paise=0, closing_paise=100000)
     assert summary_totals(tally, summary, "credit_card").outcome == "passed"
+
+
+def test_a_card_in_credit_is_billed_nothing_when_both_totals_agree():
+    rows = [tx_row(600, "credit"), tx_row(200, "debit")]
+    agreeing = Summary(opening_paise=0, closing_paise=0, total_debit_paise=200, total_credit_paise=600)
+    assert summary_totals(ordinary(rows), agreeing, "credit_card").outcome == "passed"
+    one_total = Summary(opening_paise=0, closing_paise=0, total_credit_paise=600)
+    assert summary_totals(ordinary(rows), one_total, "credit_card").outcome == "failed"
+    owing = Summary(opening_paise=0, closing_paise=0, total_debit_paise=600, total_credit_paise=200)
+    reversed_rows = [tx_row(200, "credit"), tx_row(600, "debit")]
+    assert summary_totals(ordinary(reversed_rows), owing, "credit_card").outcome == "failed"

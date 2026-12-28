@@ -28,6 +28,12 @@ pub trait Reader: Send + Sync {
     /// Gets ready, once, keeping what it needs in the module's folder. The error is for the user.
     fn set_up(&self, data: &Path, stop: &AtomicBool) -> Result<(), String>;
 
+    /// Which reader this is, so that a changed one reads again what the last one could not.
+    /// Empty says nothing about it.
+    fn made_of(&self) -> String {
+        String::new()
+    }
+
     /// Reads one file, trying the passwords in order, and returns the result's JSON. Where the
     /// file was locked, an unlocked copy goes to `unlocked`. The error is for the user.
     fn read(&self, data: &Path, asked: &Ask, stop: &AtomicBool) -> Result<Vec<u8>, String>;
