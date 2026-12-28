@@ -18,7 +18,11 @@ use crate::types::{
 };
 use crate::{derive, monthly};
 
+pub(crate) mod balances;
 mod months;
+mod series;
+
+use balances::Balances;
 
 pub(crate) const UNSORTED: &str = "unsorted";
 /// ₹200: at most this, out, to a payee nobody placed, is small.
@@ -90,6 +94,7 @@ pub(crate) struct Book {
     pub months: BTreeMap<i32, Sums>,
     states: BTreeMap<i32, MoneyMonthState>,
     pub monthly: HashMap<String, monthly::Seen>,
+    pub balances: Balances,
 }
 
 pub(crate) fn handle(key: &str) -> String {
@@ -345,8 +350,10 @@ impl Book {
             months,
             states: BTreeMap::new(),
             monthly: HashMap::new(),
+            balances: Balances::default(),
             items,
         };
+        book.balances = Balances::new(data, &book.accounts);
         book.states = book.month_states();
         book.monthly = monthly::find(&book);
         book

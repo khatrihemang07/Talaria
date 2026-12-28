@@ -2,12 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use super::balances::STALE_DAYS;
 use super::{Account, Book};
 use crate::text::{date_of, day_and_month, month_days, total};
 use crate::types::{MoneyAccountKind, MoneyMonthState};
-
-/// An account whose statements ended this long before the newest holds no month up.
-const STALE_DAYS: i64 = 60;
 
 impl Book {
     pub(super) fn month_states(&self) -> BTreeMap<i32, MoneyMonthState> {
