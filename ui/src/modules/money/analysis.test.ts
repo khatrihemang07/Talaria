@@ -219,6 +219,24 @@ describe('Analysis', () => {
     await waitFor(() => expect(pressed()).toEqual(['Northway Bank']));
   });
 
+  it('brings the chart back into view when a row is pressed below it', async () => {
+    const app = await open();
+    await said('June to November 2026');
+    const trend = document.querySelector<HTMLElement>('.tx-trend')!;
+    const scrolled = vi.fn();
+    trend.scrollIntoView = scrolled;
+    const top = vi.spyOn(trend, 'getBoundingClientRect');
+    const press = (name: RegExp) =>
+      app.user.click(within(region('Balance of each account')).getByRole('button', { name }));
+    top.mockReturnValue({ top: 40 } as DOMRect);
+    await press(/^Harbour Bank, /);
+    await waitFor(() => expect(region('Harbour Bank over time')).toBeTruthy());
+    expect(scrolled).not.toHaveBeenCalled();
+    top.mockReturnValue({ top: -300 } as DOMRect);
+    await press(/^Net balance, /);
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+  });
+
   it('lists each bank’s balance of the day beside a point of Net balance alone', async () => {
     const app = await open();
     await said('June to November 2026');

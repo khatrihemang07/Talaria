@@ -434,6 +434,7 @@ describe('the list of any days', () => {
     await waitFor(() => expect(region('Spent in December')).toBeTruthy());
     await place(app, 'Transactions');
     await shownList();
+    expect(text(listed().querySelector('.tx-dbal')!)).toContain('Net balance, incomplete');
     await app.user.click(listed().querySelector<HTMLElement>('.tx-row .hit')!);
     await waitFor(() => expect(fact('Net balance, end of')).toContain('incomplete'));
   });

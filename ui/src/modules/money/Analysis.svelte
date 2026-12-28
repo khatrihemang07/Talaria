@@ -169,7 +169,12 @@
   function draw(of: string) {
     host.setDraft(SIDE, 'balance');
     host.setView({ of: of || undefined });
+    // Out of view, as on a phone, the chart would change unseen.
+    void tick().then(() => {
+      if (trend && trend.getBoundingClientRect().top < 0) trend.scrollIntoView?.({ block: 'start' });
+    });
   }
+  let trend = $state<HTMLElement>();
   const drawnOf = $derived(
     side === 'balance' ? (shown?.choices.find((c) => c.id === view.of)?.id ?? '') : null,
   );
@@ -328,7 +333,7 @@
         <p class="sub">{shown.compared ? `Before is ${spanSaid(shown.compared)}.` : 'No comparison: statements do not cover as long just before, in whole months.'}</p>
       </section>
 
-      <section class="tx-trend" aria-label={side === 'balance' ? `${subject} over time` : 'Money in and money out by month'}>
+      <section class="tx-trend" bind:this={trend} aria-label={side === 'balance' ? `${subject} over time` : 'Money in and money out by month'}>
         <header>
           <Segmented
             label="What the chart shows"

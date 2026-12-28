@@ -265,8 +265,9 @@
   /** The chip of a day: what the one account listed closed with, or for all of them Net balance. */
   function closed({ balance, net }: MoneyDay) {
     if (balance) return { word: balance.owed ? 'Owed' : 'Balance', figure: balanceSaid(balance) };
-    const amount = net?.amount;
-    return amount == null ? null : { word: 'Net balance', figure: rupees(amount) };
+    if (!net || net.amount === null) return null;
+    const word = net.incomplete ? 'Net balance, incomplete' : 'Net balance';
+    return { word, figure: rupees(net.amount) };
   }
 </script>
 
