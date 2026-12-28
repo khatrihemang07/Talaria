@@ -1,9 +1,11 @@
 /* The two new places, the four-place header and the list's new parts. Colours come from base.css. */
 :root{
   --fl-spent:#aaa596; --fl-loans:#6f6a5d; --fl-aside:#93bba5; --fl-stayed:#0e6b4b; --ask:#8a4b06;
+  --gap-left:rgba(14,107,75,.15); --gap-over:rgba(190,110,20,.28);
 }
 :root[data-theme="dark"]{
   --fl-spent:#7d796d; --fl-loans:#bdb8a8; --fl-aside:#376f56; --fl-stayed:#3cbd8d; --ask:#efbc78;
+  --gap-left:rgba(60,189,141,.18); --gap-over:rgba(239,160,90,.34);
 }
 
 /* four places */
@@ -72,45 +74,68 @@
 .an .apart+.apart,.sheet>.pair{border-top:1px solid var(--line)}
 .ph{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin-bottom:14px}
 .ph h2{font-size:19px;font-weight:700;letter-spacing:-.005em}
-.flowgrid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:32px;align-items:stretch}
-.ledgerbox{display:flex;flex-direction:column;gap:10px}
-.ledger{display:flex;flex-direction:column}
-.lrow{display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:baseline;gap:0 10px;min-height:34px;padding:5px 0}
-.lrow i,.trow2 i.ln,.keyline i{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--c);align-self:center;flex:none}
-.lrow i.nokey,.trow2 i.nokey{background:none}
-.lrow i.ln,.trow2 i.ln{height:3px;border-radius:2px;background:var(--text)}
-.lrow dt{color:var(--text2)}
-.lrow dd{font-weight:650;font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
-.lrow.sum{border-top:1px solid var(--ctl);margin-top:6px;padding-top:12px}
-.lrow.sum dt{color:var(--text);font-weight:700}
-.lrow.sum dd{font-size:28px;font-weight:700;line-height:1.15}
-.lrow.of{grid-template-columns:14px minmax(0,1fr) auto;padding-left:0}
-.lrow.of dd{font-size:16px}
-.mcols{min-width:0;min-height:252px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
-.overtime .mcols{min-height:210px;margin-top:8px}
-.chart.months .mlabel{font-size:12.5px}
-.chart.months .mfig{font-size:13px;font-weight:700;fill:var(--text)}
-.chart.months .mfig.neg{fill:var(--ask)}
-.chart .inline-under{stroke:var(--card);stroke-width:7;stroke-linecap:round}
-.chart .inline{stroke:var(--text);stroke-width:3;stroke-linecap:round}
-.chart.months .col:focus-visible .hit-area{stroke:var(--accent);stroke-width:2}
-.overtime .figure{margin-top:-4px}
-.overtime .why{max-width:80ch}
-.keyline{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:8px;font-size:13px;color:var(--text2);align-items:center}
-.keyline>span{display:inline-flex;align-items:center;gap:6px}
-.keyline i.solid{background:var(--fl-stayed)}
-.keyline i.solid.stone{background:var(--fl-loans)}
-.keyline i.hatched{background:repeating-linear-gradient(45deg,var(--fl-stayed) 0 2px,var(--card) 2px 4px);box-shadow:inset 0 0 0 1px var(--fl-stayed)}
+.hfigs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.hfig{padding:0 20px;min-width:0}
+.hfig:first-child{padding-left:0}
+.hfig+.hfig{border-left:1px solid var(--line)}
+.hfig dt{font-size:14px;font-weight:600;color:var(--text2)}
+.hfig b{display:block;font-size:28px;font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hfig small{display:block;font-size:13px;color:var(--text2);line-height:1.35}
+.split-say{margin-top:18px;font-size:16px}
+.before{margin-top:2px}
+
+.trend .ph{justify-content:flex-start;gap:8px 12px;margin-bottom:12px}
+.seg.views{background:var(--chip);align-self:center}
+.seg.views button[aria-checked="true"]{background:var(--card);box-shadow:var(--shadow-s)}
+.csay{font-size:16px;margin-bottom:6px}
+.csay b{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.keyline{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--text2);align-items:center}
+.keyline>span{display:inline-flex;align-items:center;gap:7px}
+.keyline i{width:18px;height:0;border-top:3px solid var(--fl-stayed);flex:none}
+.keyline i.kl.out,.keyline i.kl.owed{border-color:var(--fl-loans)}
+.keyline i.kl.dash{border-top-style:dashed;border-color:var(--text2)}
+.keyline i.kf{width:14px;height:12px;border:0;border-radius:3px;background:var(--gap-left)}
+.keyline i.kf.over{background:var(--gap-over)}
+.plotbox{margin-top:6px;min-width:0;touch-action:pan-y;cursor:crosshair;border-radius:8px}
+.plotbox svg{display:block}
+.chart.lines .grid{stroke:var(--line);stroke-width:1}
+.chart.lines .zero{stroke:var(--ctl);stroke-width:1.5}
+.chart.lines .axis{fill:var(--text2);font-weight:500}
+.chart.lines .mlabel{fill:var(--text2);font-weight:550}
+.chart.lines .mfig{fill:var(--text);font-weight:700}
+.chart.lines .mfig.neg{fill:var(--ask)}
+.chart.lines .vlabel{fill:var(--text);font-weight:700;stroke:var(--card);stroke-width:4;paint-order:stroke}
+.chart.lines .tag{font-weight:700;stroke:var(--card);stroke-width:4;paint-order:stroke}
+.chart.lines .tag.in{fill:var(--at)}
+.chart.lines .tag.out{fill:var(--text2)}
+.chart .ln{fill:none;stroke-width:2.75;stroke-linecap:round;stroke-linejoin:round}
+.chart .ln.in,.chart .ln.bal{stroke:var(--fl-stayed)}
+.chart .ln.out,.chart .ln.owed{stroke:var(--fl-loans)}
+.chart .ln.dash{stroke-dasharray:4 5;stroke-width:2.25}
+.chart .mk{stroke:var(--card);stroke-width:1.5}
+.chart .mk.in,.chart .mk.bal{fill:var(--fl-stayed)}
+.chart .mk.out,.chart .mk.owed{fill:var(--fl-loans)}
+.chart .gap{fill:var(--gap-left);stroke:none}
+.chart .gap.over{fill:var(--gap-over)}
+.chart .vguide{stroke:var(--text);stroke-width:1;opacity:.55}
+.chart .ring{fill:none;stroke:var(--text);stroke-width:1.75}
+.under-chart{min-height:52px;display:flex;align-items:center;justify-content:center;margin-top:6px;text-align:center}
+.under-chart .btn{min-height:44px;white-space:normal}
+.cnote{margin-top:6px}
 
 .pair{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px;align-items:start}
 .an .pair>.apart{border-top:0}
 .an .pair .ph{min-height:32px}
-.cats .cat{margin-left:-7px;width:calc(100% + 7px)}
-.cats .total{margin-left:0}
-.nocompare{margin:-8px 0 12px}
-.cats.alone .cat{grid-template-columns:30px minmax(0,1fr) auto}
-.cats.alone .total{grid-template-columns:minmax(0,1fr) auto}
-.cats.alone .cd{display:none}
+.crow{display:grid;grid-template-columns:30px minmax(0,1fr) 96px 92px 112px;align-items:center;column-gap:10px;width:100%;min-height:48px;padding:4px 6px;border-radius:8px}
+.crow .ctile{background:color-mix(in srgb,var(--c) 16%,var(--card))}
+.crow .cn{display:block;font-weight:600;min-width:0;line-height:1.25}
+.crow .ca{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.crow .cd{font-size:12.5px;color:var(--text2);text-align:right;font-variant-numeric:tabular-nums}
+.chart.spark .ln{stroke:var(--c);stroke-width:2}
+.chart.spark .ln.dash{stroke-dasharray:3 3}
+.chart.spark circle{fill:var(--c)}
+.cats.alone .crow{grid-template-columns:30px minmax(0,1fr) 96px 92px}
+.ctotal{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);margin-top:8px;padding:10px 6px 0;font-weight:700;font-variant-numeric:tabular-nums}
 .prow{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;column-gap:10px;width:100%;min-height:48px;padding:2px 6px;border-radius:8px;margin-bottom:4px}
 .prow b{display:block;font-weight:600}
 .every{margin:12px 0 0;scroll-margin-top:12px}
@@ -144,7 +169,8 @@
 /* ---------- narrower ---------- */
 .is-tablet .bal{grid-template-columns:minmax(260px,5fr) minmax(0,7fr);gap:24px}
 .is-tablet .netfig{font-size:44px}
-.is-tablet .flowgrid{grid-template-columns:250px minmax(0,1fr);gap:20px}
+.is-tablet .hfig{padding:0 12px}
+.is-tablet .hfig b{font-size:23px}
 .is-tablet .sheet{padding:0 20px}
 .is-tablet .pair{grid-template-columns:minmax(0,1fr);gap:0}
 .is-tablet .pair>.payees{border-top:1px solid var(--line)}
@@ -168,11 +194,18 @@
 .is-phone .dfield .field{width:100%}
 .is-phone .sheet{padding:0 14px}
 .is-phone .an .apart{padding:20px 0}
-.is-phone .flowgrid{grid-template-columns:minmax(0,1fr);gap:16px}
+.is-phone .hfigs{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 0}
+.is-phone .hfig{padding:0 0 0 12px}
+.is-phone .hfig:nth-child(odd){padding:0 12px 0 0;border-left:0}
+.is-phone .hfig b{font-size:22px}
+.is-phone .trend .ph>*{min-height:44px}
 .is-phone .pair{display:block}
 .is-phone .pair>.payees{border-top:1px solid var(--line)}
-.is-phone .cats .cat{margin-left:-6px;width:calc(100% + 12px)}
-.is-phone .cats.alone .cat .cn{grid-row:1/3}
+.is-phone .crow,.is-phone .cats.alone .crow{grid-template-columns:30px minmax(0,1fr) 60px auto;column-gap:8px;padding:4px 0;min-height:54px}
+.is-phone .crow .ctile,.is-phone .crow .cn,.is-phone .crow .spark{grid-row:1/3}
+.is-phone .crow .ca{grid-column:4;grid-row:1}
+.is-phone .crow .cd{grid-column:4;grid-row:2}
+.is-phone .cats.alone .crow .ca{grid-row:1/3}
 .is-phone .prow{min-height:48px;padding:2px 0}
 .is-phone .every .detailpane{display:none}
 .is-phone .nettile .tl small{line-height:1.3}
@@ -185,5 +218,37 @@
 @media (hover:hover) and (pointer:fine){
   .brow:hover,.olderrow:hover,.prow:hover{background:var(--hover)}
   .ibtn.boxed:not(:disabled):hover{background:var(--hover)}
-  .chart.months .col[tabindex]:hover .hit-area{fill:color-mix(in srgb,var(--text) 5%,transparent)}
+}
+
+/* Analysis where its words are large for its room (em is of the text, so these follow the text size) */
+#ctip .trow2 i.nokey{background:none}
+#ctip .trow2 i.ln{width:12px;height:3px;border-radius:2px;background:var(--fl-stayed)}
+.hfig b{white-space:nowrap}
+.figures,.an .cats{container-type:inline-size}
+.crow .cn{white-space:normal;overflow-wrap:anywhere}
+@container (max-width:52em){
+  .an .hfigs{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 0}
+  .an .hfig{padding:0 0 0 12px;border-left:1px solid var(--line)}
+  .an .hfig:nth-child(odd){padding:0 12px 0 0;border-left:0}
+}
+@container (max-width:18em){
+  .an .hfigs{grid-template-columns:minmax(0,1fr)}
+  .an .hfig:nth-child(n){padding:0;border-left:0}
+}
+/* a category's line goes under its name once they would meet */
+@container (max-width:28em){
+  #device:not(.is-phone) .crow{grid-template-columns:30px minmax(0,1fr) auto;row-gap:2px}
+  #device:not(.is-phone) .crow .ctile{grid-row:1/3}
+  #device:not(.is-phone) .crow .cn{grid-column:2;grid-row:1}
+  #device:not(.is-phone) .crow .spark{grid-column:2;grid-row:2}
+  #device:not(.is-phone) .crow .ca{grid-column:3;grid-row:1}
+  #device:not(.is-phone) .crow .cd{grid-column:3;grid-row:2}
+}
+@container (max-width:17em){
+  #device.is-phone .crow{grid-template-columns:30px minmax(0,1fr) auto;row-gap:2px}
+  #device.is-phone .crow .ctile{grid-row:1/4}
+  #device.is-phone .crow .cn{grid-column:2/4;grid-row:1}
+  #device.is-phone .crow .spark{grid-column:2;grid-row:2/4}
+  #device.is-phone .crow .ca{grid-column:3;grid-row:2}
+  #device.is-phone .crow .cd{grid-column:3;grid-row:3}
 }

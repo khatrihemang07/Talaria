@@ -54,56 +54,7 @@ function periodBar(span){
   return h('div.period', null, choose, arrows, kind === 'custom' ? h('div.fromto', null, day('from', 'From'), day('to', 'To')) : null);
 }
 
-/* ---------- columns, one a month ---------- */
-/* o: items {m, parts:[{v, color}], line, note, noteCls, part, none, said, tip, run, key}, name */
-var chartSeq = 0;
-function monthColumns(box, o){
-  var k = Math.max(1, parseFloat(getComputedStyle(box).fontSize) / (phone() ? 16.5 : 15));
-  var n = o.items.length, least = Math.round((phone() ? 52 : 44) * k), W = Math.max(box.clientWidth, n * least), H = o.h;
-  var slot = W / n, bw = Math.round(Math.min(48, slot * .56)), top = 8, base = H - 40, id = 'ht' + (++chartSeq);
-  var hi = 1, lo = 0;
-  o.items.forEach(function(it){
-    var total = (it.parts || []).reduce(function(a, p){ return a + p.v; }, 0);
-    hi = Math.max(hi, total, it.line || 0); lo = Math.min(lo, total);
-  });
-  var scale = (base - top) / (hi - lo), zero = base + lo * scale;
-  var svg = sv('svg', {viewBox:'0 0 ' + W + ' ' + H, width:W, height:H, class:'chart months', role:'group', 'aria-label':o.name});
-  svg.appendChild(sv('defs', null, sv('pattern', {id:id, width:7, height:7, patternUnits:'userSpaceOnUse', patternTransform:'rotate(45)'}, sv('rect', {width:3, height:7, class:'hatch'}))));
-  svg.appendChild(sv('line', {x1:0, x2:W, y1:Math.round(zero) + .5, y2:Math.round(zero) + .5, class:'grid'}));
-  o.items.forEach(function(it, i){
-    var x = Math.round(slot * i + (slot - bw) / 2), cx = slot * i + slot / 2;
-    var g = sv('g', {class:'col', tabindex:it.run ? '0' : null, role:it.run ? 'button' : 'img', 'data-f':it.key, 'aria-label':it.said});
-    g.appendChild(sv('rect', {x:slot * i + 1, y:0, width:slot - 2, height:H, rx:8, class:'hit-area'}));
-    var y = zero, shown = (it.parts || []).filter(function(p){ return p.v !== 0; });
-    shown.forEach(function(p, k){
-      var hh = Math.max(3, Math.abs(p.v) * scale);
-      if(p.v > 0){
-        var gap = k ? 2 : 0;
-        g.appendChild(sv('path', {d:topRound(x, y - hh, bw, Math.max(1, hh - gap), k === shown.length - 1 ? 5 : 0), style:'fill:' + p.color}));
-        y -= hh;
-      } else g.appendChild(sv('rect', {x:x, y:zero + 1, width:bw, height:hh, style:'fill:' + p.color}));
-    });
-    if(it.part && shown.length) g.appendChild(sv('path', {d:topRound(x, y, bw, Math.max(0, zero - y), 5), fill:'url(#' + id + ')'}));
-    if(it.line != null && !it.none){
-      var ly = zero - it.line * scale;
-      g.appendChild(sv('line', {x1:x - 5, x2:x + bw + 5, y1:ly, y2:ly, class:'inline-under'}));
-      g.appendChild(sv('line', {x1:x - 5, x2:x + bw + 5, y1:ly, y2:ly, class:'inline'}));
-    }
-    g.appendChild(sv('text', {x:cx, y:base + 18, 'text-anchor':'middle', class:'mlabel', text:monthName(it.m, true) + (it.part ? '*' : '')}));
-    g.appendChild(sv('text', {x:cx, y:base + 35, 'text-anchor':'middle', class:'mfig ' + (it.noteCls || ''), text:it.note}));
-    if(it.run) press(g, it.run);
-    hover(g, g, it.tip);
-    svg.appendChild(g);
-  });
-  add(box, svg);
-  box.scrollLeft = box.scrollWidth;
-}
-function colsBox(name, make){
-  var box = h('div.mcols', {'aria-label':name});
-  box.redraw = function(){ clear(box); monthColumns(box, make(box)); };
-  later.push(function(){ if(box.clientWidth) box.redraw(); });
-  return box;
-}
+function signed(v){ return (v > 0 ? '+' : '') + short(v); }
 function tipRows(tip, rows){
   rows.forEach(function(r){
     var row = h('div.trow2', null, r[2] ? h('i' + (r[2] === 'line' ? '.ln' : '')) : h('i.nokey'), h('span', {text:r[0]}), h('b', {text:r[1]}));
@@ -112,104 +63,320 @@ function tipRows(tip, rows){
   });
 }
 
-/* ---------- 1. in, out and left over ---------- */
-function signed(v){ return (v > 0 ? '+' : '') + short(v); }
-function flowSection(span){
-  var list = monthsOf(span), t = flow(rowsIn(span.from, span.to));
-  function line(cls, name, value, color){
-    var key = h('i' + (color === 'line' ? '.ln' : color ? '' : '.nokey'), {'aria-hidden':'true'});
-    if(color && color !== 'line') key.style.setProperty('--c', color);
-    return h('div.lrow' + (cls ? '.' + cls : ''), null, key, h('dt', {text:name}), h('dd', {text:value}));
+/* ---------- 2. four figures ---------- */
+function against4(now, before){
+  var d = now - before;
+  return Math.abs(d) < 500 ? 'About the same as before' : money(Math.abs(d)) + (d > 0 ? ' more' : ' less') + ' than before';
+}
+function splitSentence(t){
+  if(!t.moneyIn && !t.spent && !t.beside && !t.aside) return 'No money moved in this period.';
+  if(t.left < 0) return money(-t.left) + ' more went out than came in.' + (t.aside > 0 ? ' ' + money(t.aside) + ' was still set aside, so the bank went down by ' + money(-t.stayed) + '.' : '');
+  if(!t.aside) return 'All of the ' + money(t.left) + ' left over stayed in the bank.';
+  if(t.stayed < 0) return money(t.aside) + ' was set aside, ' + money(-t.stayed) + ' more than was left over, so the bank went down by that.';
+  return 'Of ' + money(t.left) + ' left over, ' + money(t.aside) + ' was set aside and ' + money(t.stayed) + ' stayed in the bank.';
+}
+function figureSection(span){
+  var t = flow(rowsIn(span.from, span.to)), prior = spanBefore(span), was = prior && flow(rowsIn(prior.from, prior.to));
+  function one(name, value, key){
+    return h('div.hfig', null, h('dt', {text:name}), h('dd', null, h('b', {text:money(value)}), was ? h('small', {text:against4(value, was[key])}) : null));
   }
-  var gone = list.filter(function(f){ return f.state === 'none'; });
-  var partly = list.filter(function(f){ return f.state === 'partly'; });
-  var notes = [];
-  if(gone.length) notes.push((gone.length > 1 ? monthName(gone[0].month) + ' to ' + monthName(gone[gone.length - 1].month) : monthFull(gone[0].month)) + ': no statements.');
-  if(partly.length) notes.push('* ' + names(partly.map(function(f){ return monthName(f.month); })) + ': partly in.');
-  if(t.left < 0) notes.push('More went out than came in.');
-  var ledger = h('dl.ledger', {'aria-label':'The whole period'},
-    line('', 'Money in', money(t.moneyIn), 'line'),
-    line('', 'Spent', money(-t.spent), 'var(--fl-spent)'),
-    line('', 'Loans', money(-t.beside), 'var(--fl-loans)'),
-    line('sum', 'Left over', money(t.left)),
-    line('of', 'Set aside', money(t.aside), 'var(--fl-aside)'),
-    line('of', 'Stayed in the bank', money(t.stayed), 'var(--fl-stayed)'));
-  var chart = colsBox('Each month', function(box){
-    return {name:'Money in, and where it went, each month', h:Math.max(phone() ? 220 : 252, box.clientHeight), items:list.map(function(f){
-      var none = f.state === 'none';
-      return {m:f.month, key:'flow-' + f.month, none:none, part:f.state === 'partly', line:f.moneyIn,
-        parts:none ? [] : [{v:Math.max(0, f.spent), color:'var(--fl-spent)'}, {v:Math.max(0, f.beside), color:'var(--fl-loans)'}, {v:Math.max(0, f.aside), color:'var(--fl-aside)'}, {v:Math.max(0, f.stayed), color:'var(--fl-stayed)'}],
-        note:none ? '·' : signed(f.left), noteCls:f.left < 0 ? 'neg' : '',
-        said:monthFull(f.month) + (none ? ', no statements' : ', in ' + money(f.moneyIn) + ', spent ' + money(f.spent) + ', loans ' + money(f.beside) + ', left over ' + money(f.left) + (f.state === 'partly' ? ', partly in' : '')),
-        run:none ? null : function(){ S.month = S.tmonth = f.month; S.bday = null; goTab('overview'); focusKey('tab-overview'); },
-        tip:function(tip){
-          add(tip, [h('div.tsub', {text:monthFull(f.month) + (f.state === 'partly' ? ', partly in' : '')}), h('b', {text:none ? 'No statements' : money(f.left) + ' left over'})]);
-          if(!none) tipRows(tip, [['Money in', money(f.moneyIn), 'line'], ['Spent', money(f.spent), 'var(--fl-spent)'], ['Loans', money(f.beside), 'var(--fl-loans)'], ['Set aside', money(f.aside), 'var(--fl-aside)'], ['Stayed', money(f.stayed), 'var(--fl-stayed)']]);
-        }};
-    })};
-  });
-  return h('section.apart.flow', {'aria-labelledby':'h-flow'},
-    h('header.ph', null, h('h2', {id:'h-flow', text:'In, out and left over'}), h('span.sub', {text:'Under each month, what was left over'})),
-    h('div.flowgrid', null, h('div.ledgerbox', null, ledger, notes.map(function(x){ return h('p.sub', {text:x}); })), chart));
+  return h('section.apart.figures', {'aria-label':'The whole period'},
+    h('dl.hfigs', null, one('Money in', t.moneyIn, 'moneyIn'), one('Spent', t.spent, 'spent'), one('Loans', t.beside, 'beside'), one('Left over', t.left, 'left')),
+    h('p.split-say', {text:splitSentence(t)}),
+    h('p.sub.before', {text:prior ? 'Before is ' + spanText(prior) + '.' : 'No comparison: statements do not cover as long just before, in whole months.'}));
 }
 
-/* ---------- 2. net balance over time ---------- */
-function balanceSection(span){
+/* ---------- 3. one line chart ---------- */
+/* net balance, or one account: every day up to 92 days, else each week and month end */
+function dayBefore1(d){ var x = dateOf(d); x.setDate(x.getDate() - 1); return iso(x); }
+function seriesOf(span, id){
+  /* it starts from what the day before closed at, so the change is what the period did */
+  var end = minDay(span.to, TODAY), total = daysFrom(span.from, end), daily = total < 92, days = [dayBefore1(span.from)];
+  var u = id && units().filter(function(x){ return x.id === id; })[0];
+  for(var i = 0; i <= total; i++){
+    var x = dateOf(span.from); x.setDate(x.getDate() + i); var d = iso(x);
+    if(daily || i % 7 === 0 || i === total || d === monthEnd(d.slice(0, 7))) days.push(d);
+  }
+  return days.map(function(d){
+    if(!u){ var s = snapshot(d); return {day:d, amount:s.net, incomplete:s.behind.length + s.unknown.length > 0}; }
+    var b = balanceOf(u, d);
+    return {day:d, amount:b ? b.amount : null, incomplete:!!(b && b.asOf)};
+  });
+}
+/* round steps: 1, 2, 2.5 or 5 of a power of ten */
+function axisSteps(lo, hi, about){
+  var raw = (hi - lo || 1) / (about || 4), pow = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+  var size = [1, 2, 2.5, 5, 10].filter(function(m){ return m * pow >= raw; })[0] * pow;
+  var out = [], from = Math.floor(lo / size) * size, to = Math.ceil(hi / size) * size;
+  for(var v = from; v <= to + size / 2; v += size) out.push(Math.round(v));
+  return out;
+}
+/* the frame both lines are drawn in; k is how much larger than usual the text is */
+function chartFrame(box, o){
+  var k = Math.max(1, parseFloat(getComputedStyle(box).fontSize) / (phone() ? 16.5 : 15));
+  var W = box.clientWidth, H = Math.round((phone() ? 270 : 340) * Math.min(k, 1.25));
+  var left = Math.round((phone() ? 40 : 52) * k), right = phone() ? 6 : Math.round(o.right * k);
+  var top = Math.round(24 * k), bottom = Math.round(o.bottom * k);
+  var steps = axisSteps(o.lo, o.hi, o.about), lo = steps[0], hi = steps[steps.length - 1];
+  var f = {k:k, W:W, H:H, left:left, right:right, top:top, base:H - bottom, plot:W - left - right};
+  f.y = function(v){ return f.base - (v - lo) / (hi - lo || 1) * (f.base - top); };
+  f.text = function(x, y, str, cls, anchor, size){ return sv('text', {x:x, y:y, class:cls, 'text-anchor':anchor || 'middle', style:'font-size:' + (size || 12.5) * k + 'px', text:str}); };
+  f.svg = sv('svg', {viewBox:'0 0 ' + W + ' ' + H, width:W, height:H, class:'chart lines', 'aria-hidden':'true'});
+  steps.forEach(function(v){
+    var y = Math.round(f.y(v)) + .5;
+    f.svg.appendChild(sv('line', {x1:left, x2:W, y1:y, y2:y, class:v === 0 ? 'zero' : 'grid'}));
+    f.svg.appendChild(f.text(left - 6, y + 4 * k, short(v), 'axis', 'end', 12));
+  });
+  return f;
+}
+function poly(points){ return points.map(function(p, i){ return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(''); }
+/* runs of a line, told apart where it stops or turns from whole to incomplete */
+function drawLine(svg, pts, cls){
+  for(var i = 1; i < pts.length; i++){
+    var a = pts[i - 1], b = pts[i]; if(!a || !b) continue;
+    svg.appendChild(sv('path', {d:poly([[a.x, a.y], [b.x, b.y]]), class:cls + (a.dash || b.dash ? ' dash' : '')}));
+  }
+}
+function mark(svg, p, shape, cls){
+  svg.appendChild(shape === 'square' ? sv('rect', {x:p.x - 3.5, y:p.y - 3.5, width:7, height:7, class:cls}) : sv('circle', {cx:p.x, cy:p.y, r:4, class:cls}));
+}
+
+function inOutChart(box, list){
+  var out = list.map(function(f){ return f.spent + f.beside; });
+  var have = list.map(function(f){ return f.state !== 'none'; });
+  var hi = Math.max.apply(null, list.map(function(f){ return f.moneyIn; }).concat(out, [1]));
+  var n = list.length, k0 = Math.max(1, parseFloat(getComputedStyle(box).fontSize) / (phone() ? 16.5 : 15));
+  var slot0 = (box.clientWidth - (phone() ? 46 : 52 + 76) * k0) / n;
+  var figs = list.map(function(f){ return f.state === 'none' ? '·' : signed(f.left).replace('₹', phone() ? '' : '₹'); });
+  var widest = Math.max.apply(null, figs.map(function(s){ return s.length; })) * 7.2 * k0;
+  var rows = Math.min(3, Math.max(1, Math.ceil((widest + 4) / slot0)));
+  var f = chartFrame(box, {lo:0, hi:hi, right:76, bottom:24 + 16 * rows + 4}), slot = f.plot / n;
+  function x(i){ return f.left + slot * (i + .5); }
+  function pts(values){ return list.map(function(m, i){ return have[i] ? {x:x(i), y:f.y(values[i]), dash:m.state === 'partly'} : null; }); }
+  var ins = pts(list.map(function(m){ return m.moneyIn; })), outs = pts(out);
+  /* the gap between the two, cut where they cross */
+  for(var i = 1; i < n; i++){
+    if(!have[i - 1] || !have[i]) continue;
+    var a = ins[i - 1], b = ins[i], c = outs[i - 1], d = outs[i], g0 = c.y - a.y, g1 = d.y - b.y;
+    var fill = function(points, over){ f.svg.appendChild(sv('path', {d:poly(points) + 'Z', class:over ? 'gap over' : 'gap'})); };
+    if(g0 * g1 < 0){
+      var t = g0 / (g0 - g1), cross = [a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t];
+      fill([[a.x, a.y], cross, [c.x, c.y]], g0 < 0); fill([cross, [b.x, b.y], [d.x, d.y]], g1 < 0);
+    } else fill([[a.x, a.y], [b.x, b.y], [d.x, d.y], [c.x, c.y]], g0 + g1 < 0);
+  }
+  drawLine(f.svg, outs, 'ln out'); drawLine(f.svg, ins, 'ln in');
+  outs.forEach(function(p){ if(p) mark(f.svg, p, 'square', 'mk out'); });
+  ins.forEach(function(p){ if(p) mark(f.svg, p, 'circle', 'mk in'); });
+  /* each line named at its end */
+  var last = have.lastIndexOf(true);
+  if(last >= 0){
+    /* the upper name a little high and the lower a little low, both kept above the foot */
+    var inUp = ins[last].y <= outs[last].y;
+    var up = inUp ? ins[last] : outs[last], down = inUp ? outs[last] : ins[last];
+    var uy = up.y + (phone() ? -9 : 4), dy = down.y + (phone() ? 17 * f.k : 4);
+    dy = Math.min(dy, f.base - 4); uy = Math.min(uy, dy - 16 * f.k);
+    [[up, inUp ? 0 : 1, uy], [down, inUp ? 1 : 0, dy]].forEach(function(e){
+      var name = (phone() ? ['In', 'Out'] : ['Money in', 'Money out'])[e[1]], cls = e[1] ? 'tag out' : 'tag in';
+      f.svg.appendChild(phone() ? f.text(Math.min(e[0].x + 10, f.W - 2), e[2], name, cls, 'end') : f.text(e[0].x + 11, e[2], name, cls, 'start'));
+    });
+  }
+  var short3 = slot >= 28 * f.k;
+  list.forEach(function(m, i){
+    f.svg.appendChild(f.text(x(i), f.base + 18 * f.k, short3 ? monthName(m.month, true) : monthName(m.month).charAt(0), 'mlabel'));
+    f.svg.appendChild(f.text(x(i), f.base + (36 + 16 * (i % rows)) * f.k, figs[i], 'mfig' + (have[i] && m.left < 0 ? ' neg' : ''), 'middle', 12.5));
+  });
+  return {frame:f, points:list.map(function(m, i){
+    var none = !have[i], over = m.left < 0, head = monthFull(m.month) + (m.state === 'partly' ? ', part of the month' : '');
+    var value = none ? 'No statements' : over ? money(-m.left) + ' more out than in' : money(m.left) + ' left over';
+    return {x:x(i), dots:none ? [] : [ins[i], outs[i]], head:head, value:value,
+      rows:none ? [] : [['Money in', money(m.moneyIn), 'line'], ['Spent', money(m.spent)], ['Loans', money(m.beside)], ['Set aside', money(m.aside)], ['Stayed in the bank', money(m.stayed)]],
+      said:head + ': ' + (none ? value : 'in ' + money(m.moneyIn) + ', out ' + money(out[i]) + ', ' + value),
+      button:none ? null : 'Open ' + monthName(m.month) + ' on Overview',
+      open:none ? null : function(){ S.month = S.tmonth = m.month; S.bday = null; goTab('overview'); focusKey('tab-overview'); }};
+  })};
+}
+
+function balanceChart(box, span, series, owed){
+  var known = series.filter(function(p){ return p.amount != null; });
+  var values = known.map(function(p){ return p.amount; });
+  var min = Math.min.apply(null, values), max = Math.max.apply(null, values), pad = (max - min || Math.abs(max) || 1000) * .12;
+  var f = chartFrame(box, {lo:min >= 0 ? Math.max(0, min - pad) : min - pad, hi:max + pad, right:20, bottom:30, about:5});
+  var end = minDay(span.to, TODAY), begin = series.length && series[0].amount != null ? series[0].day : span.from, total = daysFrom(begin, end) || 1;
+  function x(day){ return f.left + 8 + (f.plot - 14) * Math.max(0, daysFrom(begin, day)) / total; }
+  var pts = series.map(function(p){ return p.amount == null ? null : {x:x(p.day), y:f.y(p.amount), dash:p.incomplete, p:p}; });
+  drawLine(f.svg, pts, 'ln bal' + (owed ? ' owed' : ''));
+  /* first, last, highest and lowest, each said where it stands */
+  var shown = pts.filter(Boolean), taken = [];
+  var want = [shown.filter(function(p){ return p.p.amount === max; }).pop(), shown.filter(function(p){ return p.p.amount === min; })[0], shown[shown.length - 1], shown[0]];
+  want.forEach(function(p, i){
+    if(!p || want.indexOf(p) < i) return;
+    var str = short(p.p.amount), w = str.length * 7.6 * f.k, at = p.x - w / 2 < f.left + 2 ? f.left + 2 : Math.min(p.x - w / 2, f.W - w - 2);
+    var above = p.y - 10, below = p.y + 18 * f.k;
+    var y = (i === 1 ? [below, above] : [above, below, above - 16 * f.k]).filter(function(y){
+      return y > 10 * f.k && y < f.base - 3 && !taken.some(function(t){ return Math.abs(t.y - y) < 15 * f.k && at < t.x + t.w + 4 && t.x < at + w + 4; });
+    })[0];
+    mark(f.svg, p, 'circle', 'mk bal' + (owed ? ' owed' : ''));
+    if(y == null) return;
+    taken.push({x:at, y:y, w:w});
+    f.svg.appendChild(f.text(at, y, str, 'vlabel', 'start', 13));
+  });
+  /* the days along the foot */
+  var daily = daysFrom(span.from, end) < 92, lastX = -1e9;
+  monthsOf(span).forEach(function(m){
+    var from = m.month + '-01' < span.from ? span.from : m.month + '-01';
+    if(from > end) return;
+    var mid = daily ? from : iso(new Date((dateOf(from).getTime() + dateOf(minDay(monthEnd(m.month), end)).getTime()) / 2));
+    var str = daily ? Number(from.slice(8)) + ' ' + monthName(m.month, true) : monthName(m.month, true), w = str.length * 7 * f.k;
+    var at = Math.max(f.left + w / 2, Math.min(x(mid), f.W - w / 2));
+    if(at - w / 2 < lastX + 6) return;
+    lastX = at + w / 2;
+    f.svg.appendChild(f.text(at, f.base + 20 * f.k, str, 'mlabel'));
+  });
+  return {frame:f, points:shown.map(function(p){
+    var d = p.p.day, head = dayText(d) + (p.p.incomplete ? ', incomplete' : ''), value = money(p.p.amount) + (owed ? ' owed' : '');
+    return {x:p.x, dots:[p], head:head, value:value, rows:[], said:head + ': ' + value, button:'Open Balances on ' + dayMid(d), open:function(){ openBalances(d); }};
+  })};
+}
+
+/* reading a chart: a mouse moving, the arrow keys, or a finger dragging sideways */
+function readable(box, made, under, live){
+  var f = made.frame, points = made.points, at = -1, pointer = 'mouse';
+  var guide = sv('g', {class:'guide'});
+  f.svg.appendChild(guide);
+  function clearGuide(){ while(guide.firstChild) guide.removeChild(guide.firstChild); }
+  function hide(){ clearGuide(); hideTip(); }
+  function read(i, say){
+    at = Math.max(0, Math.min(points.length - 1, i));
+    var p = points[at]; if(!p) return;
+    clearGuide();
+    guide.appendChild(sv('line', {x1:p.x, x2:p.x, y1:f.top - 6, y2:f.base, class:'vguide'}));
+    p.dots.forEach(function(d){ guide.appendChild(sv('circle', {cx:d.x, cy:d.y, r:6, class:'ring'})); });
+    var tip = $('ctip'); clear(tip);
+    add(tip, [h('div.tsub', {text:p.head}), h('b', {text:p.value})]); tipRows(tip, p.rows); tip.hidden = false;
+    var r = box.getBoundingClientRect(), edge = $('device').getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
+    var left = r.left + p.x + 14; if(left + w > edge.right - 8) left = r.left + p.x - w - 14;
+    /* above the chart under a finger, inside it otherwise */
+    var y = pointer === 'touch' ? r.top - hh - 6 : r.top + f.top;
+    tip.style.left = Math.max(edge.left + 8, left) + 'px'; tip.style.top = Math.max(edge.top + 8, y) + 'px';
+    if(say) live.textContent = p.said;
+    if(under) offer(p);
+  }
+  function offer(p){
+    clear(under);
+    if(p.button) add(under, h('button.btn', {text:p.button, 'data-f':'chart-open', onclick:function(){ hideTip(); p.open(); }}));
+    else add(under, h('span.sub', {text:p.head + ': no statements'}));
+  }
+  function nearest(e){
+    var x = e.clientX - box.getBoundingClientRect().left, best = 0;
+    points.forEach(function(p, i){ if(Math.abs(p.x - x) < Math.abs(points[best].x - x)) best = i; });
+    return best;
+  }
+  var before = -1, prompt = under && under.firstChild;
+  box.addEventListener('pointerdown', function(e){ pointer = e.pointerType; before = at; read(nearest(e)); });
+  box.addEventListener('pointermove', function(e){ pointer = e.pointerType; read(nearest(e)); });
+  box.addEventListener('pointerleave', function(e){ if(e.pointerType === 'mouse') hide(); });
+  /* the finger went on to scroll the page: nothing was read */
+  box.addEventListener('pointercancel', function(){
+    hide(); at = before;
+    if(under){ if(at >= 0) offer(points[at]); else { clear(under); add(under, prompt); } }
+  });
+  box.addEventListener('click', function(e){ var p = points[nearest(e)]; if(pointer === 'mouse' && p && p.open){ hideTip(); p.open(); } });
+  box.onkeydown = function(e){
+    var to = e.key === 'ArrowRight' ? (at < 0 ? 0 : at + 1) : e.key === 'ArrowLeft' ? (at < 0 ? points.length - 1 : at - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? points.length - 1 : null;
+    if(to != null){ e.preventDefault(); e.stopPropagation(); pointer = 'key'; read(to, true); }
+    else if(e.key === 'Enter' && points[at] && points[at].open){ e.preventDefault(); hideTip(); points[at].open(); }
+    else if(e.key === 'Escape'){ hide(); }
+  };
+  box.onblur = hide;
+}
+
+function chartSection(span){
+  var balance = S.anView === 'balance', list = monthsOf(span);
   var id = S.anAcct, all = units(), u = all.filter(function(x){ return x.id === id; })[0];
-  var points = pointsOf(span, id), known = points.filter(function(p){ return p.amount != null; });
-  var what = u ? u.name + (u.kind === 'bank' ? '' : ', owed') : 'Net balance';
-  var pick = h('button.fchip', {'data-f':'an-acct', 'aria-haspopup':'dialog', 'aria-label':'Balance of ' + what + '. Change', onclick:function(e){
+  var owed = !!u && u.kind !== 'bank';
+  function view(v){ S.anView = v; render(); focusKey('view-' + v); }
+  var sw = h('div.seg.kinds.views', {role:'radiogroup', 'aria-label':'What the chart shows'}, [['flow', 'In and out'], ['balance', 'Balance']].map(function(v){
+    var on = (v[0] === 'balance') === balance;
+    return h('button', {role:'radio', 'aria-checked':String(on), tabindex:on ? '0' : '-1', text:v[1], 'data-f':'view-' + v[0], onclick:function(){ view(v[0]); },
+      onkeydown:function(e){ if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ e.preventDefault(); e.stopPropagation(); view(v[0] === 'flow' ? 'balance' : 'flow'); } }});
+  }));
+  var pick = balance ? h('button.fchip', {'data-f':'an-acct', 'aria-haspopup':'dialog', 'aria-label':'Balance of ' + (u ? u.name : 'net') + '. Change', onclick:function(e){
     var rows = [{label:'Net balance', on:!id, run:function(){ S.anAcct = ''; render(); focusKey('an-acct'); }}].concat(all.map(function(x){
       return {label:x.name + (x.kind === 'loan' || x.kind === 'card' ? ', owed' : ''), on:x.id === id, run:function(){ S.anAcct = x.id; render(); focusKey('an-acct'); }};
     }));
     openChoices(e.currentTarget, 'Balance of', rows);
-  }}, h('span', {text:u ? u.name : 'Net balance'}), icon('down'));
-  var head = [];
-  if(known.length){
-    var last = known[known.length - 1], first = known[0], d = last.amount - first.amount;
-    var more = Math.abs(d) < 100 ? 'About the same as' : money(Math.abs(d)) + (d > 0 ? ' more than' : ' less than');
-    head.push(h('p.figure', {text:money(last.amount)}), h('p.why', {text:'On ' + dayText(last.day) + (last.incomplete ? ', from the last known amounts' : '') + '.' +
-      (known.length > 1 ? ' ' + more + ' on ' + dayText(first.day) + '.' : '')}));
-  } else head.push(h('p.why', {text:'Nothing is known in this period.'}));
-  var chart = colsBox('Balance at the end of each month', function(){
-    return {name:what + ' at the end of each month. Press a month to open Balances', h:phone() ? 190 : 210, items:points.map(function(p){
-      var none = p.amount == null;
-      return {m:p.month, key:'pt-' + p.month, part:p.incomplete, none:none, parts:none ? [] : [{v:p.amount, color:u && u.kind !== 'bank' ? 'var(--fl-loans)' : 'var(--fl-stayed)'}],
-        note:none ? '·' : short(p.amount),
-        said:monthFull(p.month) + (none ? ', not known' : ', ' + money(p.amount) + (p.incomplete ? ', incomplete' : '') + '. Open Balances on ' + dayText(p.day)),
-        run:none ? null : function(){ openBalances(p.day); },
-        tip:function(tip){ add(tip, [h('div.tsub', {text:dayText(p.day) + (p.incomplete ? ', incomplete' : '')}), h('b', {text:none ? 'Not known' : money(p.amount)})]); }};
-    })};
-  });
-  var keys = h('p.keyline', null, h('span', null, h('i.solid' + (u && u.kind !== 'bank' ? '.stone' : ''), {'aria-hidden':'true'}), 'All in'),
-    points.some(function(p){ return p.incomplete; }) ? h('span', null, h('i.hatched', {'aria-hidden':'true'}), 'Incomplete (*)') : null,
-    h('span.sub', {text:'Press a month for its balances'}));
-  return h('section.apart.overtime', {'aria-labelledby':'h-bal'},
-    h('header.ph', null, h('h2', {id:'h-bal', text:'Balance over time'}), pick),
-    head, chart, keys);
-}
+  }}, h('span', {text:u ? u.name + (owed ? ', owed' : '') : 'Net balance'}), icon('down')) : null;
 
-/* ---------- 3 and 4. categories and payees ---------- */
+  var say = null, keys = [], notes = [], series = null;
+  function key(cls, text){ return h('span', null, h('i.' + cls, {'aria-hidden':'true'}), text); }
+  if(balance){
+    series = seriesOf(span, id);
+    var known = series.filter(function(p){ return p.amount != null; });
+    if(known.length){
+      var last = known[known.length - 1], first = known[0], d = last.amount - first.amount;
+      say = h('p.csay', null, h('b', {text:money(last.amount) + (owed ? ' owed' : '')}), ' on ' + dayText(last.day) + (Math.abs(d) < 100 ? ', about the same as on ' : ', ' + money(Math.abs(d)) + (d > 0 ? ' more than on ' : ' less than on ')) + dayText(first.day) + '.');
+      keys = [key('kl' + (owed ? '.owed' : ''), u ? u.name : 'Net balance'), series.some(function(p){ return p.incomplete; }) ? key('kl.dash', 'Incomplete') : null];
+      if(Math.min.apply(null, known.map(function(p){ return p.amount; })) > 0) notes.push('The scale does not start at zero.');
+    } else say = h('p.csay', {text:'Nothing is known in this period.'});
+  } else {
+    var over = list.some(function(f){ return f.state !== 'none' && f.left < 0; });
+    keys = [key('kl', 'Money in'), key('kl.out', 'Money out: spent and loans'), key('kf', 'Left over'), over ? key('kf.over', 'More out than in') : null,
+      list.some(function(f){ return f.state === 'partly'; }) ? key('kl.dash', 'Part of a month') : null];
+    notes.push('Under each month: left over.');
+  }
+  var gone = list.filter(function(f){ return f.state === 'none'; });
+  if(gone.length) notes.push((gone.length > 1 ? monthName(gone[0].month) + ' to ' + monthName(gone[gone.length - 1].month) : monthFull(gone[0].month)) + ': no statements.');
+
+  var live = h('p.sr', {'aria-live':'polite'}), under = touchy() ? h('div.under-chart', null, h('span.sub', {text:'Touch the chart to read ' + (balance ? 'a day' : 'a month')})) : null;
+  var label = balance ? (u ? u.name : 'Net balance') + ' over time' : 'Money in and money out by month';
+  var box = h('div.plotbox', {tabindex:'0', role:'group', 'data-f':'an-chart', 'aria-label':label + '. Arrow keys read it, Enter opens.'});
+  var empty = balance && !series.some(function(p){ return p.amount != null; });
+  box.redraw = function(){
+    clear(box); box.onkeydown = null;
+    var fresh = box.cloneNode(false); fresh.redraw = box.redraw;
+    box.replaceWith(fresh); box = fresh;
+    var made = balance ? balanceChart(box, span, series, owed) : inOutChart(box, list);
+    box.appendChild(made.frame.svg);
+    readable(box, made, under, live);
+  };
+  if(!empty) later.push(function(){ if(box.clientWidth) box.redraw(); });
+  return h('section.apart.trend', {'aria-labelledby':'h-trend'},
+    h('h2.sr', {id:'h-trend', text:label}),
+    h('header.ph', null, sw, pick), say,
+    h('p.keyline', null, keys),
+    empty ? null : box, under, live,
+    notes.length ? h('p.sub.cnote', {text:notes.join(' ')}) : null);
+}
+function touchy(){ return mode !== 'desk'; }
+
+/* ---------- 4 and 5. categories and payees ---------- */
+/* a category's months, on its own scale from nothing */
+function spark(values, partly){
+  var W = phone() ? 60 : 96, H = 28, max = Math.max.apply(null, values.concat([1])), n = values.length;
+  var pts = values.map(function(v, i){ return {x:n > 1 ? 3 + (W - 6) * i / (n - 1) : W / 2, y:H - 4 - (H - 8) * Math.max(0, v) / max, dash:partly[i]}; });
+  var svg = sv('svg', {viewBox:'0 0 ' + W + ' ' + H, width:W, height:H, class:'chart spark', 'aria-hidden':'true'});
+  drawLine(svg, pts, 'ln');
+  svg.appendChild(sv('circle', {cx:pts[n - 1].x, cy:pts[n - 1].y, r:3}));
+  return svg;
+}
 function categorySection(span){
   var prior = spanBefore(span), now = flow(rowsIn(span.from, span.to)), then = prior && flow(rowsIn(prior.from, prior.to));
-  var rows = rowsIn(span.from, span.to);
+  var rows = rowsIn(span.from, span.to), list = monthsOf(span).filter(function(f){ return f.state !== 'none'; });
   var cats = Object.keys(now.by).concat(prior ? Object.keys(then.by).filter(function(c){ return !(c in now.by); }) : [])
     .map(function(c){ return {name:c, amt:now.by[c] || 0, change:prior ? (now.by[c] || 0) - (then.by[c] || 0) : null, n:rows.filter(function(t){ return hasCategory(t) && catOf(t) === c; }).length}; })
     .sort(function(a, b){ return b.amt - a.amt; });
-  var max = Math.max.apply(null, cats.map(function(c){ return c.amt; }).concat([1]));
-  var n = monthsOf(span).length;
+  function diffText(d){ return d == null ? '' : Math.abs(d) < 500 ? 'about the same' : money(Math.abs(d)) + (d > 0 ? ' more' : ' less'); }
   return h('section.apart.cats' + (prior ? '' : '.alone'), {'aria-labelledby':'h-cat'},
-    h('header.ph', null, h('h2', {id:'h-cat', text:'Categories'}), h('span.sub', {text:prior ? 'Against ' + spanText(prior) : 'Nothing to compare with'})),
-    prior ? null : h('p.sub.nocompare', {text:'Statements do not cover all of ' + (n > 1 ? 'these ' + n + ' months and the ' + n + ' before' : 'this and the one before') + ', in whole months.'}),
+    h('header.ph', null, h('h2', {id:'h-cat', text:'Categories'}), h('span.sub', {text:prior ? 'Change from before' : ''})),
     cats.map(function(r){
-      var diff = r.change == null ? '' : Math.abs(r.change) < 500 ? 'about the same' : money(Math.abs(r.change)) + (r.change > 0 ? ' more' : ' less');
-      var b = h('button.cat', {'data-f':'acat-' + slug(r.name), 'aria-label':r.name + ', ' + money(r.amt) + (diff ? ', ' + diff : '') + ', ' + plural(r.n, 'payment') + '. Show payments', onclick:function(){ showTx({cat:r.name, month:'', from:span.from, to:span.to}); }},
-        h('span.fill', {'aria-hidden':'true', style:'width:' + Math.max(0, r.amt / max * 100) + '%'}),
-        catTile(r.name), h('span.cn', null, h('b', {text:r.name})),
-        h('span.ca', {text:money(r.amt)}), h('span.cd', {text:diff}));
+      var values = list.map(function(f){ return f.by[r.name] || 0; }), diff = diffText(r.change);
+      var said = list.map(function(f, i){ return monthName(f.month) + ' ' + money(values[i]); }).join(', ');
+      var b = h('button.crow', {'data-f':'acat-' + slug(r.name), 'aria-label':r.name + ', ' + money(r.amt) + (diff ? ', ' + diff : '') + ', ' + plural(r.n, 'payment') + '. ' + said + '. Show payments', onclick:function(){ showTx({cat:r.name, month:'', from:span.from, to:span.to}); }},
+        catTile(r.name), h('b.cn', {text:r.name}), spark(values, list.map(function(f){ return f.state === 'partly'; })),
+        h('span.ca', {text:money(r.amt)}), prior ? h('span.cd', {text:diff}) : null);
       return tint(b, r.name);
     }),
-    cats.length ? h('div.total', null, h('span', {text:'Spent'}), h('b', {text:money(now.spent)}), h('span.cd', {text:prior ? (now.spent >= then.spent ? money(now.spent - then.spent) + ' more' : money(then.spent - now.spent) + ' less') : ''})) : h('p.sub', {text:'Nothing was spent.'}));
+    cats.length ? h('div.ctotal', null, h('span', {text:'Spent'}), h('b', {text:money(now.spent)})) : h('p.sub', {text:'Nothing was spent.'}));
 }
 function payeeSection(span){
   var list = paidMost(rowsIn(span.from, span.to));
@@ -225,7 +392,7 @@ function payeeSection(span){
 function analysis(col){
   var span = anSpan();
   add(col, h('div.an', null, periodBar(span),
-    h('div.surface.sheet', null, flowSection(span), balanceSection(span), h('div.pair', null, categorySection(span), payeeSection(span))),
+    h('div.surface.sheet', null, figureSection(span), chartSection(span), h('div.pair', null, categorySection(span), payeeSection(span))),
     everySection()));
 }
 function everySection(){

@@ -81,7 +81,7 @@ function ibtn(label, ic, run, attrs){ return h('button.ibtn', Object.assign({'ar
 /* ---------- state ---------- */
 var S = {state:'normal', theme:'light', device:'mac', month:'2026-11', tab:'overview', mini:false, q:'',
   fcat:'', facct:'', fdir:'', fpayee:'', from:'', to:'', tmonth:'2026-11', sel:null, psel:null, checked:{}, limit:150, place:'money', renaming:false, allEarlier:false,
-  bday:null, an:{kind:'6', span:null}, anAcct:''};
+  bday:null, an:{kind:'6', span:null}, anAcct:'', anView:'flow'};
 
 function readHash(){
   var q = new URLSearchParams(location.hash.slice(1));
@@ -131,6 +131,7 @@ function drawReview(){
     ['Nothing known', show(function(){ openBalances('2025-09-30'); })],
     ['Month partly in', show(function(){ S.an = {kind:'custom', span:{from:'2026-09-01', to:TODAY}}; goTab('analysis'); })],
     ['Out above in', show(function(){ S.an = {kind:'3', span:{from:'2026-07-01', to:'2026-09-30'}}; goTab('analysis'); })],
+    ['Long history', show(function(){ S.an = {kind:'custom', span:{from:'2025-10-01', to:TODAY}}; S.anView = 'balance'; goTab('analysis'); })],
     ['No comparison', show(function(){ S.an = {kind:'12', span:null}; goTab('analysis'); })]];
   add(bar, [seg('State', [['normal','Normal'],['empty','Empty']], S.state, function(v){ S.state = v; reset(); }),
     h('div.rg', {role:'group', 'aria-label':'Show'}, h('span.rl', {text:'Show'}), states.map(function(x){ return h('button.rb', {text:x[0], 'data-f':'r-show-' + slug(x[0]), onclick:x[1]}); })),
@@ -375,7 +376,7 @@ function reset(){
   closeAll(); clear($('toasts'));
   clearInterval(ticker); ticker = null;
   S.q = ''; S.month = S.tmonth = '2026-11'; S.fcat = S.facct = S.fdir = S.fpayee = S.from = S.to = ''; S.sel = S.psel = null; S.checked = {}; S.limit = 150; S.place = 'money'; S.renaming = false;
-  S.bday = null; S.an = {kind:'6', span:null}; S.anAcct = '';
+  S.bday = null; S.an = {kind:'6', span:null}; S.anAcct = ''; S.anView = 'flow';
   loadData();
   if(S.state === 'first') startArriving();
   render(); $('scroll').scrollTop = 0; onScroll();

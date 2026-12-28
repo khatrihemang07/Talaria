@@ -152,18 +152,6 @@ function spanText(span){
   if(am === bm) return monthFull(am);
   return monthName(am) + (a.slice(0, 4) === b.slice(0, 4) ? '' : ' ' + a.slice(0, 4)) + ' to ' + monthFull(bm);
 }
-/* net balance, or one account, at the end of each month of a span */
-function pointsOf(span, id){
-  return monthsOf(span).map(function(f){
-    var day = minDay(minDay(monthEnd(f.month), span.to), TODAY);
-    if(!id){
-      var s = snapshot(day);
-      return {month:f.month, day:day, amount:s.net, incomplete:s.behind.length + s.unknown.length > 0};
-    }
-    var b = balanceOf(units().filter(function(u){ return u.id === id; })[0], day);
-    return {month:f.month, day:day, amount:b ? b.amount : null, incomplete:!!(b && b.asOf)};
-  });
-}
 function paidMost(rows){
   return byPayee(rows.filter(function(t){ return hasCategory(t) && counts(catOf(t)); })).slice(0, 10);
 }
