@@ -633,6 +633,10 @@ fn act(
         Intent::NotApplying => end_job(db, memory, job, Ending::NotApplying, now)?,
         Intent::Stop => match steer::stop_in(db, memory, job.id, now)? {
             Some((job, clicked)) => did(steer::stopped_message(&job, clicked), "Stopped"),
+            // "Don't send it" of a form up for review is read as a stop: say what matters.
+            None if job.stop == Some(ApplyStop::Review) => {
+                say("I have not sent it. It still waits for your review.")
+            }
             None => say("It is not running."),
         },
         Intent::ReviewFirst | Intent::GeneralResume => options(db, job, meant.intent, now)?,
