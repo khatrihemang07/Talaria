@@ -10,6 +10,7 @@ mod types;
 
 pub use handle::Ai;
 pub(crate) use hub::Hub;
+pub use record::SampleUse;
 pub(crate) use record::{Record, asking, asking_from};
 pub(crate) use runner::NoAi;
 pub use runner::{

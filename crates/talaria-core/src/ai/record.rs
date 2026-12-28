@@ -116,6 +116,30 @@ pub(crate) struct Asked<'a> {
     pub(crate) local: &'a str,
 }
 
+/// An invented request, for the Sandbox.
+pub struct SampleUse {
+    /// None for Talaria's own connection tests.
+    pub module: Option<&'static str>,
+    /// What it was for.
+    pub purpose: &'static str,
+    /// The connection's id, name and service.
+    pub connection: (&'static str, &'static str, &'static str),
+    /// The model that answered.
+    pub model: &'static str,
+    /// The engine's local date and time, `2026-12-26T10:20`.
+    pub at: String,
+    /// How it ended.
+    pub outcome: &'static str,
+    /// Read at the full price, from a cache, into a cache; written; of that, thinking.
+    pub tokens: Option<[u64; 5]>,
+    /// Dollars.
+    pub usd: Option<f64>,
+    /// `usd` was worked out from the tokens.
+    pub worked_out: bool,
+    /// How long it ran.
+    pub seconds: u32,
+}
+
 /// How a request ended.
 pub(crate) struct Ended<'a> {
     /// `done`, `stopped` or a kind of failure.
@@ -303,6 +327,49 @@ impl Record {
                 ],
             )?;
             Ok(db.last_insert_rowid())
+        })
+        .map_err(unrecorded)
+    }
+
+    /// Puts invented requests in place of everything kept. For the Sandbox alone.
+    pub(crate) fn sample(&self, past: &[SampleUse]) -> Result<(), AppError> {
+        self.with(|db| {
+            let all = db.unchecked_transaction()?;
+            all.execute("DELETE FROM request", [])?;
+            for used in past {
+                let (connection_id, connection, service) = used.connection;
+                let tokens = used.tokens.map(|counts| counts.map(i64::try_from));
+                let count = |at: usize| tokens.and_then(|counts| counts[at].ok());
+                all.execute(
+                    "INSERT INTO request (module, purpose, attempt, trigger_by, connection_id,
+                         connection, service, model, access, prompt_version, asked_at,
+                         asked_local, started_at, ended_at, outcome, fresh_input, cache_read,
+                         cache_write, output, reasoning, usd, usd_reported)
+                     VALUES (?1, ?2, 1, 'module', ?3, ?4, ?5, ?6, 'answer', 0, ?7 || ':00.000Z',
+                         ?7, ?7 || ':00.000Z',
+                         strftime('%Y-%m-%dT%H:%M:%fZ', ?7, ?8), ?9, ?10, ?11, ?12, ?13, ?14,
+                         ?15, ?16)",
+                    params![
+                        used.module,
+                        used.purpose,
+                        connection_id,
+                        connection,
+                        service,
+                        used.model,
+                        used.at,
+                        format!("+{} seconds", used.seconds),
+                        used.outcome,
+                        count(0),
+                        count(1),
+                        count(2),
+                        count(3),
+                        count(4),
+                        used.usd,
+                        used.usd.is_some() && !used.worked_out,
+                    ],
+                )?;
+            }
+            all.commit()
         })
         .map_err(unrecorded)
     }
