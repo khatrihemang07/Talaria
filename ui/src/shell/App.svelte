@@ -5,8 +5,8 @@
   import type { Client } from '../lib/client/client';
   import type { UiModule } from '../lib/modules/types';
   import Settings from '../settings/Settings.svelte';
-  import { isHandheld, LaidOut } from './layout.svelte';
-import { provideApp } from './store.svelte';
+  import { isHandheld } from './layout';
+  import { App, provideApp } from './store.svelte';
   import AddDevice from './AddDevice.svelte';
   import Band from './Band.svelte';
   import CommandMenu from './CommandMenu.svelte';
@@ -35,7 +35,7 @@ import { provideApp } from './store.svelte';
   let { client, registry, host = false }: { client: Client; registry: UiModule[]; host?: boolean } =
     $props();
 
-  const app = untrack(() => new LaidOut(client, registry, { host }));
+  const app = untrack(() => new App(client, registry, { host }));
   provideApp(app);
   app.width = window.innerWidth;
   app.handheld = isHandheld(window);

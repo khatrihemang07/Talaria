@@ -410,7 +410,7 @@ body.is-phone .erow .nm + .ibtn {
 }
 
 /*
- * A phone on its side, as shell/layout.svelte.ts tells it: title, places and buttons make one low
+ * A phone on its side, as shell/layout.ts tells it: title, places and buttons make one low
  * line under the bar's Search and Back, the tabs are one low row, and sheets give their height to
  * what they say. It is a phone otherwise, so `body.is-phone` holds too.
  */

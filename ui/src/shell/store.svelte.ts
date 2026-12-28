@@ -23,6 +23,7 @@ import { localNow } from './dates';
 import { DevicesController } from './devices.svelte';
 import { type TextSize, textSizeOf } from './fit';
 import { type Light, lightAt } from './landscape';
+import { onItsSide } from './layout';
 import { ModalController } from './modal-controller.svelte';
 import { updateLine } from './outdated';
 import { ItemReads } from './reads.svelte';
@@ -179,8 +180,10 @@ export class App {
   views = $state.raw<Record<string, Record<string, unknown>>>({});
   /** The system's text zoom times the chosen text size. */
   zoom = $state(1);
-  /** The window's width; `mode` follows from it. */
+  /** The window's width; `mode` follows from it, unless the device is a phone. */
   width = $state(1440);
+  /** A phone, however it is held (`isHandheld`). */
+  handheld = $state(false);
   darkSystem = $state(false);
   filters = $state<Record<string, string>>({});
   layers = $state.raw<Layer[]>([]);
@@ -291,7 +294,11 @@ export class App {
   }
 
   get mode(): Mode {
-    return modeFor(this.width);
+    return this.handheld ? 'phone' : modeFor(this.width);
+  }
+  /** A phone on its side, where everything that stays is kept low. */
+  get sideways(): boolean {
+    return this.handheld && onItsSide(this.width);
   }
 
   /* ---------- reading the engine ---------- */

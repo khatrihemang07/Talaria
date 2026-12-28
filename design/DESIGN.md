@@ -240,7 +240,7 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 
 ### A phone on its side
 
-A phone is one however it is held: a finger is its pointer and the short side of its screen is under 600 (`shell/layout.svelte.ts`, the one place that decides; never the platform's name). A tablet, an iPad and a small window on a computer go by width. On its side, a phone as above, with what stays kept low:
+A phone is one however it is held: a finger is its pointer and the short side of its screen is under 600 (`shell/layout.ts`, the one place that decides; never the platform's name). A tablet, an iPad and a small window on a computer go by width. On its side, a phone as above, with what stays kept low:
 
 - Title, places and buttons make one line under Search and Back, which stay on top. The header is as tall as that line, also when nothing is waiting.
 - The tabs are one row, each icon beside its label.

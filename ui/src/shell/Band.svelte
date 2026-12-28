@@ -2,7 +2,6 @@
   import { untrack } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import Segmented from '../lib/design/Segmented.svelte';
-  import { sideways } from './layout.svelte';
   import { useApp } from './store.svelte';
   import { longDate } from './dates';
   import type { Box } from './landscape';
@@ -63,7 +62,7 @@
   const phone = $derived(app.mode === 'phone');
   const width = $derived(mainWidth || app.width);
   // A phone on its side keeps its header one low line, under the bar rather than below it.
-  const low1 = $derived(sideways(app));
+  const low1 = $derived(app.sideways);
   /** The least the header is; large text makes it taller. */
   let barHeight = $state(0);
   const base = $derived.by(() => {

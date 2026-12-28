@@ -2,7 +2,7 @@
 import { screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { dialog, mailInDialog, places, renderApp as renderReal, waitingList } from '../test/render';
-import { isHandheld } from './layout.svelte';
+import { isHandheld } from './layout';
 
 /** The screen itself, in CSS pixels, and whether a finger is its pointer. */
 function device(width: number, height: number, touch: boolean) {
