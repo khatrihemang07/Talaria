@@ -1102,7 +1102,9 @@ body.is-phone .modal.appdialog {
   height: auto;
   background: var(--paper);
 }
+/* Fitted to the width and at the top, so that it reads from its start. */
 .zoom img.made {
+  margin-block: 0 auto;
   background: var(--paper);
 }
 :root[data-theme="dark"] .screen.made img,

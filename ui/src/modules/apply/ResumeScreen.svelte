@@ -30,9 +30,8 @@
   });
 </script>
 
-<!-- The keyboard scrolls it too. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="screen made" role="group" aria-label="Resume" tabindex="0">
+<!-- One stop for the keyboard, the button: it enlarges, and its arrows scroll the box. -->
+<div class="screen made" role="group" aria-label="Resume">
   {#if src}
     <button type="button" bind:this={press} aria-label="Enlarge the picture of the resume" onclick={() => enlarge(src!)}>
       <img {src} alt="The resume made for this job" />

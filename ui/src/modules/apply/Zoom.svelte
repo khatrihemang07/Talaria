@@ -12,16 +12,13 @@
     src,
     title,
     host,
-    start = 1,
     made = false,
     back,
   }: {
     src: string;
     title: string;
     host: PanelHost;
-    /** How far in it opens: words that are to be read start larger than a phone is wide. */
-    start?: number;
-    /** It is a resume, on white paper. */
+    /** It is a resume, on white paper, read from the top. */
     made?: boolean;
     /** Where it is shown inside another dialog: back to that. */
     back?: () => void;
@@ -39,6 +36,6 @@
 </header>
 <!-- A finger moving sideways here moves the picture, and so do the keyboard's arrows. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="mbody zoom" data-pan use:pinch={start} tabindex="0" role="group" aria-label={title}>
+<div class="mbody zoom" data-pan use:pinch tabindex="0" role="group" aria-label={title}>
   <img {src} alt={title} class:made />
 </div>

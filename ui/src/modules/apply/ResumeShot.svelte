@@ -2,14 +2,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { BodyHost } from '../../lib/modules/types';
-  import { RESUME_TITLE, readingStart, resumePicture } from './resumePicture';
+  import { RESUME_TITLE, resumePicture } from './resumePicture';
   import Zoom from './Zoom.svelte';
 
   let { id, host }: { id: string; host: BodyHost } = $props();
 
   let src = $state<string | null | undefined>(undefined);
   function enlarge() {
-    const props = { src, title: RESUME_TITLE, made: true, start: readingStart(host.screen.phone) };
+    const props = { src, title: RESUME_TITLE, made: true };
     host.screen.panel({ label: RESUME_TITLE, kind: 'wide', component: Zoom, props });
   }
   onMount(() => {

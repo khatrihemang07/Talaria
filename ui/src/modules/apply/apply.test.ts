@@ -499,12 +499,17 @@ describe('watching', () => {
     expect(screen.getByRole('dialog', { name: 'Live view' })).toBeTruthy();
   });
 
-  it('lets the keyboard reach the resume, to scroll it', async () => {
+  it('stops the keyboard once on the resume, on what enlarges it', async () => {
     const app = await inApply({ apply: { live: { picture: 0, resumeDrawing: true } } });
     await watch(app);
-    const box = await pane().findByRole('group', { name: 'Resume' });
-    for (let n = 0; n < 8 && document.activeElement !== box; n++) await app.user.tab();
-    expect(document.activeElement).toBe(box);
+    const press = await pane().findByRole('button', { name: 'Enlarge the picture of the resume' });
+    const box = pane().getByRole('group', { name: 'Resume' });
+    const stops: Element[] = [];
+    for (let n = 0; n < 12; n++) {
+      await app.user.tab();
+      if (box.contains(document.activeElement)) stops.push(document.activeElement!);
+    }
+    expect(new Set(stops)).toEqual(new Set([press]));
   });
 
   it('shows what the attempt has cost so far as an estimate, between time and page', async () => {
@@ -633,7 +638,7 @@ describe('the full page', () => {
     expect(img.style.width).toBe('');
   });
 
-  it('opens the resume on a phone larger than the screen, to be read', async () => {
+  it('opens the resume on a phone fitted to the screen, so that it reads from the start', async () => {
     const jobs = applyJobs();
     jobs.find((j) => j.row.id === 'review')!.detail.resumeDrawing = true;
     const app = await inApply({ device: PHONE, apply: { jobs } }, 390);
@@ -642,7 +647,7 @@ describe('the full page', () => {
       await screen.findByRole('button', { name: 'Enlarge the picture of the resume' }),
     );
     const large = await screen.findByRole('dialog', { name: 'Resume for this job' });
-    expect(within(large).getByRole('img').style.width).toBe('250%');
+    expect(within(large).getByRole('img').style.width).toBe('');
   });
 
   it('asks for no picture of a resume where there is none', async () => {

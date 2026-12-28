@@ -8,7 +8,7 @@
   import Doing from './Doing.svelte';
   import { stopJob } from './live';
   import ResumeScreen from './ResumeScreen.svelte';
-  import { RESUME_TITLE, readingStart } from './resumePicture';
+  import { RESUME_TITLE } from './resumePicture';
   import Zoom from './Zoom.svelte';
   import type { ApplyLive } from './types';
   import { busyLine, clock, jobName, markOf, moneySoFar, underTitle } from './words';
@@ -139,7 +139,7 @@
 }} />
 
 {#if large}
-  <Zoom src={large} title={RESUME_TITLE} {host} made start={readingStart(host.phone)} back={shrink} />
+  <Zoom src={large} title={RESUME_TITLE} {host} made back={shrink} />
 {:else}
 <header class="mh">
   <b>Live view</b><span class="pos"></span>

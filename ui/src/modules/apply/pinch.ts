@@ -9,10 +9,8 @@ const NEAR = 32;
 
 type At = { x: number; y: number };
 
-export function pinch(box: HTMLElement, initial = 1) {
-  let scale = initial;
-  const first = box.querySelector('img');
-  if (first && initial > 1) first.style.width = `${initial * 100}%`;
+export function pinch(box: HTMLElement) {
+  let scale = 1;
   let apart = 0;
   let down: (At & { moved: boolean }) | null = null;
   let tapped: (At & { time: number }) | null = null;
