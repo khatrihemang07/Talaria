@@ -242,7 +242,7 @@ const NOT_YET: [&str; 9] = [
 ];
 
 /// Whole phrases that say it happened.
-const PHRASES: [&str; 20] = [
+const PHRASES: [&str; 22] = [
     "application submitted",
     "application successfully submitted",
     "application received",
@@ -260,6 +260,8 @@ const PHRASES: [&str; 20] = [
     "application sent",
     "application has been sent",
     "submission has been received",
+    "profile submission completed",
+    "thank you for submitting your profile",
     "you have successfully applied",
     "you've successfully applied",
     "you have applied",
@@ -582,6 +584,8 @@ mod tests {
             "Thank you for your job application",
             "You have successfully submitted your application.",
             "We have received your application.",
+            "Profile Submission Completed!",
+            "Thank you for submitting your profile to Engineer position",
         ] {
             assert!(confirmed(text), "{text}");
         }
@@ -601,6 +605,8 @@ mod tests {
             "You will see Thank you for applying",
             "Date Submitted",
             "Please complete the application",
+            "Once profile submission completed, you get a mail",
+            "Complete your profile",
         ] {
             assert!(!confirmed(text), "{text}");
         }
