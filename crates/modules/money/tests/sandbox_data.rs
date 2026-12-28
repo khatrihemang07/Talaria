@@ -6,7 +6,11 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use talaria_core::api::dispatch;
 use talaria_core::{Caller, Device, Engine, Now, Platform};
@@ -124,4 +128,48 @@ fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
         }
     }
     assert_eq!(on("2026-08-20")["loans"][0]["asOf"], "2026-07-31");
+}
+
+/// ICICI's date-range layout, which prints the payee last, can be tried in the Sandbox.
+#[test]
+fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
+    let (_dir, engine) = sandbox();
+    let part = json!({"module": "money", "name": "add_file", "input": {
+        "upload": "u1", "name": "harbour-bank-name-at-the-end.pdf", "part": 0, "parts": 1,
+        "data": STANDARD.encode("a file"),
+    }});
+    dispatch(&engine, &Caller::here(&engine), "module_act", part).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let reading = ask(&engine, "overview", json!({}))["reading"].clone();
+        if reading["now"].is_null() && reading["waiting"] == 0 {
+            break;
+        }
+        assert!(Instant::now() < end, "still reading");
+        thread::sleep(Duration::from_millis(5));
+    }
+    let list = ask(&engine, "transactions", json!({}));
+    let rows: Vec<&Value> = list["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|d| d["rows"].as_array().unwrap())
+        .collect();
+    // Each by its amount, which no other row here has.
+    for (rupees, name, category) in [
+        (1_111, "Orla Fenwick", "friends"),
+        (2_222, "Tarun Velk", "friends"),
+        (333, "Greenbasket Mart", "groceries"),
+        (444, "Quill Books", "unsorted"),
+        (555, "Corner Bakery", "eating_out"),
+        (666, "UPI payment", "friends"),
+    ] {
+        let row = rows
+            .iter()
+            .find(|r| r["amount"] == rupees * 100)
+            .unwrap_or_else(|| panic!("no row of {rupees}"));
+        assert_eq!(row["face"]["name"], name);
+        assert_eq!(row["category"], category, "{name}");
+        assert_eq!(row["account"], "Harbour Bank", "{name}");
+    }
 }

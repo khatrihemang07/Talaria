@@ -205,6 +205,39 @@ fn monthly(name: &str) -> Option<Value> {
     (!sections.is_empty()).then(|| read_answer(sections))
 }
 
+/// ICICI's date-range layout, which prints the payee after the payer's remark and gives no
+/// reference. The last row has the remark alone.
+fn at_the_end() -> Value {
+    let lines = [
+        (3, "orla", "Orla Fenwick", 1_111),
+        (6, "tarun", "Tarun Velk", 2_222),
+        (9, "green", "Greenbasket Mart", 333),
+        (14, "quill", "Quill Books", 444),
+        (18, "corner", "Corner Bakery", 555),
+        (22, "lumen", "", 666),
+    ];
+    let rows: Vec<Value> = lines
+        .iter()
+        .map(|&(day, id, name, rupees)| {
+            let txn = &hex(&Sha256::digest(id.as_bytes()))[..32];
+            json!({
+                "date": format!("2026-12-{day:02}"),
+                "description": format!(
+                    "UPI/XX{id}@okx/UPI/CEDAR BANK LTD/IBL{txn}/DELE-asha fenwi{name}"
+                ),
+                "amount_paise": rupees * 100,
+                "direction": "debit",
+            })
+        })
+        .collect();
+    read_answer(vec![section(
+        Acct::Harbour,
+        "2026-12-01",
+        "2026-12-24",
+        &rows,
+    )])
+}
+
 /// What a file of this name holds. Its content only makes one differ from another.
 fn file(name: &str, content: &[u8]) -> Value {
     let name = name.to_lowercase();
@@ -216,6 +249,9 @@ fn file(name: &str, content: &[u8]) -> Value {
     }
     if name.contains("does-not-add-up") {
         return does_not_add_up();
+    }
+    if name.contains("name-at-the-end") {
+        return at_the_end();
     }
     if name.contains("unreadable") {
         return json!({"version": 2, "outcome": "no_table"});
