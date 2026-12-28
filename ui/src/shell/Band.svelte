@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Icon from '../lib/design/Icon.svelte';
   import Segmented from '../lib/design/Segmented.svelte';
+  import { sideways } from './layout.svelte';
   import { useApp } from './store.svelte';
   import { longDate } from './dates';
   import type { Box } from './landscape';
@@ -61,9 +62,12 @@
 
   const phone = $derived(app.mode === 'phone');
   const width = $derived(mainWidth || app.width);
+  // A phone on its side keeps its header one low line, under the bar rather than below it.
+  const low1 = $derived(sideways(app));
   /** The least the header is; large text makes it taller. */
   let barHeight = $state(0);
   const base = $derived.by(() => {
+    if (low1) return 0;
     const tall = cleared ? Math.round((mainHeight || window.innerHeight) * 0.36) : 0;
     // The phone's bar lies over the top of the header, and its words set the rest.
     if (phone) return Math.max(0, tall - (barHeight || 56));
@@ -79,7 +83,10 @@
     const h1 = band?.querySelector('h1');
     if (!bar || !scroller || !h1) return;
     under = scroller.scrollTop > 0;
-    titleGone = under && h1.getBoundingClientRect().bottom <= bar.getBoundingClientRect().bottom;
+    // Where the title shares the bar's line it has to be mostly gone before the bar says it.
+    const edge = bar.getBoundingClientRect();
+    const gone = low1 ? edge.top + edge.height / 3 : edge.bottom;
+    titleGone = under && h1.getBoundingClientRect().bottom <= gone;
   }
   $effect(() => {
     void title;
@@ -171,7 +178,7 @@
   </div>
 {/if}
 
-<div class="band" class:module={!home} style="min-height:{base}px" style:padding-top={phone && barHeight ? `${barHeight}px` : null} bind:this={band} bind:clientHeight={grown} data-tauri-drag-region="deep">
+<div class="band" class:module={!home} style="min-height:{base}px" style:padding-top={phone && !low1 && barHeight ? `${barHeight}px` : null} bind:this={band} bind:clientHeight={grown} data-tauri-drag-region="deep">
   <Landscape {width} {height} {low} {high} {from} {phone} avoid={covered} />
   <div class="gutter">
   <div class="bin">

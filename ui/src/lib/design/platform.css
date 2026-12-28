@@ -408,3 +408,173 @@ body.is-phone .erow .nm {
 body.is-phone .erow .nm + .ibtn {
   margin-left: auto;
 }
+
+/*
+ * A phone on its side, as shell/layout.svelte.ts tells it: title, places and buttons make one low
+ * line under the bar's Search and Back, the tabs are one low row, and sheets give their height to
+ * what they say. It is a phone otherwise, so `body.is-phone` holds too.
+ */
+body.is-side .topbar {
+  min-height: calc(52px + var(--safe-top));
+  margin-bottom: calc(-52px - var(--safe-top));
+  /* The header's line lies under it: only what can be pressed takes the press. */
+  pointer-events: none;
+}
+body.is-side .topbar > .ibtn,
+body.is-side .topbar.on {
+  pointer-events: auto;
+}
+body.is-side .band {
+  padding: var(--safe-top) 0 0;
+}
+body.is-side #main .head {
+  min-height: 52px;
+  padding: 0 60px 0 8px;
+  column-gap: 8px;
+  align-content: center;
+  align-items: center;
+}
+body.is-side #main:has(.topbar .backbtn) .band .head {
+  padding-left: 60px;
+}
+body.is-side .head h1,
+body.is-side .head.tooled h1 {
+  flex: 0 1 auto;
+  min-width: min-content;
+  font-size: max(12px, calc(20px * var(--ts)));
+}
+body.is-side .head .count {
+  flex: 0 1 auto;
+}
+body.is-side .head .tools {
+  margin-left: auto;
+}
+body.is-side .head .tx-places.seg {
+  order: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 0 0 auto;
+}
+body.is-side .head .tx-tools .gear {
+  order: 1;
+  margin-left: 0;
+}
+body.is-side #scroll {
+  scroll-padding: calc(52px + var(--safe-top)) 0 64px;
+}
+body.is-side #tabs {
+  padding: 2px 4px max(2px, var(--safe-bottom));
+}
+body.is-side #tabs button {
+  flex-direction: row;
+  gap: 8px;
+  min-height: 44px;
+}
+body.is-side #tabs .pill {
+  width: 36px;
+  height: 28px;
+}
+body.is-side #tabs .badge {
+  top: -2px;
+  left: 20px;
+}
+body.is-side .fab {
+  min-height: 48px;
+  bottom: calc(8px + var(--bar, 0px));
+}
+body.is-side .modal {
+  max-height: calc(100dvh - var(--safe-top) - 8px - var(--keyboard));
+}
+body.is-side .grab {
+  height: 14px;
+}
+body.is-side .grab::after {
+  top: 5px;
+}
+body.is-side .mh {
+  padding-bottom: 0;
+}
+body.is-side .mh .ibtn,
+body.is-side .shead .ibtn,
+body.is-side .cin .ibtn {
+  min-width: 44px;
+  height: 44px;
+}
+body.is-side .mc {
+  padding-top: 2px;
+  padding-bottom: 12px;
+}
+body.is-side .mc h2 {
+  font-size: max(12px, calc(18px * var(--ts)));
+}
+body.is-side .mf {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+body.is-side .mf .btn {
+  min-height: 44px;
+}
+body.is-side .shead,
+body.is-side .cin {
+  min-height: 48px;
+}
+body.is-side .menu {
+  max-height: calc(100vh - var(--safe-top) - var(--keyboard) - 8px);
+}
+body.is-side .menu .nav {
+  min-height: 48px;
+}
+body.is-side .confirm {
+  left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2);
+}
+body.is-side .toasts:not(.inline) {
+  left: var(--safe-left);
+  right: var(--safe-right);
+}
+body.is-side .tx-chart {
+  flex-basis: 150px;
+}
+/* What waits keeps its button beside its words. */
+body.is-side .tx-stops .tx-note > .grow,
+body.is-side .tx-note .grow {
+  flex: 1 1 200px;
+}
+body.is-side .modulebars .nowbar {
+  padding-top: 0;
+  padding-bottom: 0;
+  min-height: 44px;
+}
+body.is-side .fmail.phone .f-topbar {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+body.is-side .fmail.phone .f-pill-search {
+  min-height: 44px;
+}
+body.is-side .fmail.phone .f-titlerow {
+  min-height: 40px;
+  padding-top: 0;
+}
+/* What a sheet or a mail says at its foot stands beside its buttons, not above them. */
+body.is-side .mf .info {
+  flex-basis: auto;
+  margin: 0 auto 0 0;
+}
+body.is-side .fmail.phone .f-foot {
+  padding-top: 4px;
+  padding-bottom: max(4px, var(--safe-bottom));
+}
+body.is-side .fmail.phone .f-foot .f-note {
+  flex: 1 1 8em;
+}
+body.is-side .fmail.phone .f-foot .btn {
+  flex: 0 1 auto;
+  min-width: 180px;
+  min-height: 44px;
+}
+body.is-side:has(.fmail .f-panel.reader .f-foot) .toasts:not(.inline) {
+  bottom: calc(57px + max(var(--bar, 0px), var(--keyboard), var(--safe-bottom)));
+}
+:root[data-keyboard] body.is-side .grab {
+  display: none;
+}
