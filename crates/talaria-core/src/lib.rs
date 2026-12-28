@@ -23,5 +23,5 @@ pub use error::{AppError, ErrorCode};
 pub use module::{
     Asker, Change, HomeContribution, Manifest, Module, ModuleContext, PrerequisiteDef, Timed,
 };
-pub use offers::{OfferWork, Offered, Offers, Take};
+pub use offers::{OfferWork, Offered, Offers, Progress, Take, Tell};
 pub use types::*;

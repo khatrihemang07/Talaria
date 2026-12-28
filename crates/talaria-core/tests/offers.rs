@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use talaria_core::{
     AppError, Caller, Change, Device, Engine, ErrorCode, Manifest, Module, ModuleContext, Now,
-    OfferWork, Offered, Platform, SettingControl, SettingDef, Take, api,
+    OfferWork, Offered, Platform, Progress, SettingControl, SettingDef, Take, Tell, api,
 };
 
 /// What the giver does when asked.
@@ -98,6 +98,9 @@ impl Module for Giver {
         let shared = self.0.clone();
         Ok(Box::new(move || {
             assert!(how != How::PanicsLater, "boom later");
+            let tell = Tell::here();
+            tell.say(Progress::Step("Looking".into()));
+            tell.say(Progress::Spent(0.25));
             if how == How::Slow {
                 thread::sleep(Duration::from_millis(600));
             }
@@ -295,6 +298,31 @@ fn an_asker_may_see_why_the_giver_could_not_give_allowed_or_not() {
     assert_eq!(why("giver"), Some("Giver is turned off.".into()));
     // Nothing declared, nothing to say.
     assert_eq!(why("other"), None);
+}
+
+#[test]
+fn an_asker_hears_how_the_work_goes_before_its_answer() {
+    let world = World::new();
+    world.allow(true);
+    let ctx = world.ctx.lock().unwrap().clone().unwrap();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let (sent, answered) = mpsc::channel();
+    let into = heard.clone();
+    ctx.offers()
+        .ask_heard(
+            "giver",
+            "things",
+            Value::Null,
+            SOON,
+            move |progress| into.lock().unwrap().push(progress),
+            move |result| sent.send(result).unwrap(),
+        )
+        .unwrap();
+    assert!(answered.recv_timeout(SOON).unwrap().is_ok());
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [Progress::Step("Looking".into()), Progress::Spent(0.25)]
+    );
 }
 
 #[test]
