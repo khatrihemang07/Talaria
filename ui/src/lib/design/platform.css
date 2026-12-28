@@ -204,8 +204,10 @@ body.is-phone .compactrow .txt > span,
 .surface.below .hit {
   flex: 1 0 calc(100% - 42px);
 }
+/* Under the words, not at the right edge: the New button floats there. */
 .surface.below .act {
-  margin-left: auto;
+  margin-left: calc(24px + 12px);
+  margin-right: auto;
   margin-bottom: 4px;
 }
 /* A figure is never cut: the cards wrap to a second line instead. */

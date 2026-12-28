@@ -22,7 +22,47 @@ const notes = [];
 // What each action of a `do` did, and to what.
 const done = [];
 
-const full = () => page.snapshot({ scope: "full_page" });
+const full = async () => asWritten(await page.snapshot({ scope: "full_page" }));
+// ego lite 0.6.6 writes `@12 role:button[name="Next"]`, `textbox @4 css:input[..] [empty]` and
+// bare quoted words. Everything here reads `button "Next" [ref=12]` and `text ".."`, which older
+// versions wrote and which passes through unchanged. A page's own words stand in quotes, so none
+// of them is taken for an element.
+function asWritten(snapshot) {
+  const ROLES = { anchor: "link", clickable: "generic" };
+  const role = (name) => ROLES[name] ?? name;
+  // The ref stands alone, with a frame's address; what else is said follows. A selector comes
+  // last, where it is cut off before the agent reads the line.
+  const marked = (name, label, ref, attrs, css) => {
+    const all = [...(attrs ?? "").matchAll(/\[([^\]]*)\]/g)].map((m) => m[1]);
+    const first = [`ref=${ref}`, ...all.filter((a) => a.startsWith("url="))];
+    const rest = all.filter((a) => !a.startsWith("url="));
+    const selector = css ? [`loc=css:${css}`] : [];
+    const marks = rest.length ? [first, [...rest, ...selector]] : [[...first, ...selector]];
+    const written = marks.map((m) => `[${m.join(", ")}]`).join(" ");
+    return `${role(name)}${label === undefined ? "" : ` "${label}"`} ${written}`;
+  };
+  const rewrite = (line) => {
+    if (line.startsWith('"')) return `text ${line}`;
+    if (line.startsWith('label "')) return `text ${line.slice("label ".length)}`;
+    let m = line.match(/^@(\d+) role:([\w-]+)(?:\[name="(.*?)"\])?((?: \[[^\]]*\])*)$/);
+    if (m) return marked(m[2], m[3], m[1], m[4]);
+    // An option of a list: `listboxoption @6 role:option[name="India"]`.
+    m = line.match(/^([\w-]+) @(\d+) role:[\w-]+(?:\[name="(.*?)"\])?((?: \[[^\]]*\])*)$/);
+    if (m) return marked(m[1], m[3], m[2], m[4]);
+    m = line.match(/^([\w-]+) @(\d+) css:(.*?)((?: \[[^\]]*\])*)$/);
+    if (m) return marked(m[1], m[3].match(/\[aria-label="(.*?)"\]/)?.[1], m[2], m[4], m[3]);
+    m = line.match(/^([\w-]+)(?: "(.*)")? @(\d+)(?: "(.*)")?((?: \[[^\]]*\])*)$/);
+    if (m) return marked(m[1], m[2] ?? m[4], m[3], m[5]);
+    return line;
+  };
+  return snapshot
+    .split("\n")
+    .map((line) => {
+      const body = line.trimStart();
+      return line.slice(0, line.length - body.length) + rewrite(body);
+    })
+    .join("\n");
+}
 
 // How much a reader would see: the words of a snapshot.
 const words = (snapshot) => (snapshot.match(/"[^"\n]*"/g) ?? []).join("").replace(/"/g, "");
