@@ -21,6 +21,7 @@ const engine = fakeEngine({
       ? ['mail', 'money']
       : ['money'],
   // ?mail=off|looking|none|some|many|trouble|fetching|noaccount: how statements from Mail stand.
+  // ?mail=some&arrived adds a sender found by itself since.
   ...(asked.get('mail') === 'noaccount'
     ? { noMail: 'Connect a Google account in Mail first.' }
     : {}),
@@ -56,6 +57,7 @@ const engine = fakeEngine({
       ? {
           mail: {
             allowed: true,
+            arrived: asked.has('arrived'),
             ...(asked.get('mail') === 'looking' ? { busy: 'finding' as const } : {}),
             ...(asked.get('mail') === 'none' ? { found: 'none' as const } : {}),
             ...(['some', 'trouble', 'fetching'].includes(asked.get('mail')!)

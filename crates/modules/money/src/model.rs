@@ -216,6 +216,9 @@ pub(crate) struct Sender {
     /// Files fetched in all, and those not yet said in Activity.
     pub fetched: u32,
     pub brought: u32,
+    /// Found by a later look for new senders, not by the search for all of them.
+    #[serde(default)]
+    pub arrived: bool,
 }
 record!(Sender, "sender", address);
 

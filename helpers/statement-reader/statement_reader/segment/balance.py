@@ -56,11 +56,14 @@ def balance_gaps(lines: list[Line], owners: list[int], texty: set[int], result: 
     gaps = [[i for i in range(u + 1, lo) if i in result] for u, lo in pairs]
     outside_above = sorted(i for i in result if i < owners[0])
     outside_below = sorted(i for i in result if i > owners[-1])
+    # A date line with no text of its own between two lines of text: the table centres its cells,
+    # so no row in it is top-aligned.
+    centred = any(a not in texty and a - 1 in result and a + 1 in result for a in owners)
 
     def row_cost(j: int, above: int, below: int) -> float:
         up = outside_above if above < 0 else gaps[j - 1][len(gaps[j - 1]) - above:]
         down = outside_below if below < 0 else gaps[j][:below]
-        if owners[j] in texty and not up:
+        if not centred and owners[j] in texty and not up:
             return 0.0  # text on the anchor line with a tail below: a top-aligned row
         members = [lines[i].y for i in (*up, *down)] + ([lines[owners[j]].y] if owners[j] in texty else [])
         if not members:

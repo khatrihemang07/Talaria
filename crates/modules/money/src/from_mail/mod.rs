@@ -48,6 +48,7 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
                 address: s.address.clone(),
                 name: s.name.clone(),
                 state: s.state,
+                arrived: s.arrived && s.state == MoneySenderState::New,
                 back: s.back,
                 mails: s.mails,
                 from: s.from.clone(),
@@ -63,14 +64,15 @@ pub(crate) fn mail(run: &Run) -> Result<MoneyMail, AppError> {
                     .fold(0, u32::saturating_add),
             })
             .collect();
-        let rank = |s: MoneySenderState| match s {
-            MoneySenderState::On => 0,
-            MoneySenderState::New => 1,
-            MoneySenderState::Off => 2,
+        let rank = |s: &MoneySender| match s.state {
+            _ if s.arrived => 0,
+            MoneySenderState::On => 1,
+            MoneySenderState::New => 2,
+            MoneySenderState::Off => 3,
         };
         senders.sort_by(|a, b| {
             let files = |s: &MoneySender| s.mails.saturating_sub(s.without_file);
-            (rank(a.state), files(b), &a.address).cmp(&(rank(b.state), files(a), &b.address))
+            (rank(a), files(b), &a.address).cmp(&(rank(b), files(a), &b.address))
         });
         let post = &inner.post;
         Ok(MoneyMail {
@@ -96,19 +98,23 @@ pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
         } else {
             MoneyMailBusy::Fetching
         });
-        inner.post.add(job);
+        if job == Job::All {
+            fetch::look_for_news(inner)?;
+        } else {
+            inner.post.add(job);
+        }
         Ok(())
     })?;
     run.post_wake();
     Ok(())
 }
 
-/// Mail says that a statement may have come: the senders that are on are looked at now, not only
-/// when the six hours are over. The first look after a start is made without it.
+/// Mail says that a statement may have come: new senders and the senders that are on are looked
+/// for now, not only when the six hours are over. The first look after a start is made without it.
 pub(crate) fn news(run: &Run) {
     let _ = run.with(|inner| {
         if inner.post.begun {
-            inner.post.add(Job::All);
+            fetch::look_for_news(inner)?;
         }
         Ok(())
     });

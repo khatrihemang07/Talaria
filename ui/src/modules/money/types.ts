@@ -429,6 +429,7 @@ export type MoneySender = {
 	address: string,
 	name: string,
 	state: MoneySenderState,
+	arrived: boolean,
 	back: MoneyBack,
 	mails: number,
 	from: string | null,
@@ -584,4 +585,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "b073ac01a1e6";
+export const CONTRACT = "cd1ff7ac0fdb";

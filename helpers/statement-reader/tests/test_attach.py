@@ -51,6 +51,17 @@ def test_a_centred_row_takes_the_lines_around_its_figures_not_the_tail_of_a_one_
     assert got == {1: 3, 2: 3, 4: 3, 5: 3}
 
 
+def test_in_a_centred_table_no_row_gives_up_its_upper_lines_to_the_row_above():
+    # Lines 9.6 apart inside a payment and 10.1 between payments. A one-line payment, one of five
+    # lines, one whose date line holds only figures (text 5.8 above and 3.8 below), one of three.
+    ys = [100.0,
+          110.1, 119.7, 129.3, 138.9, 148.5,
+          158.6, 164.4, 168.2,
+          178.3, 187.9, 197.5]
+    got = owners(ys, anchors=[0, 3, 7, 10], texty={0, 3, 10})
+    assert got == {1: 3, 2: 3, 4: 3, 5: 3, 6: 7, 8: 7, 9: 10, 11: 10}
+
+
 def test_a_top_aligned_row_keeps_its_wrapped_tail():
     got = owners([0, 9, 18, 40, 49], anchors=[0, 3], texty={0, 3})
     assert got == {1: 0, 2: 0, 4: 3}

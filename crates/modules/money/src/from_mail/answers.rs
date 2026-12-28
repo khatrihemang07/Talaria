@@ -17,6 +17,9 @@ pub(crate) const MOST_DATA: usize = 28_000_000;
 pub(crate) struct Senders {
     #[serde(default)]
     pub senders: Vec<Sender>,
+    /// Not every mail was looked at, for time or their number.
+    #[serde(default)]
+    pub partial: bool,
 }
 
 #[derive(Deserialize)]

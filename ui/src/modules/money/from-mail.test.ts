@@ -109,6 +109,22 @@ describe('the senders', () => {
     expect(text(settings())).toContain('Last looked at 09:00');
   });
 
+  it('lists one found by itself first and marks it New, until it is decided', async () => {
+    const app = await subpage(on('some', { arrived: true }));
+    const added = 'alerts@quayside.example';
+    await waitFor(() => expect(senderRow(added)).toBeTruthy());
+    const rows = () => [...settings().querySelectorAll('.tx-sender b')].map((b) => b.textContent);
+    expect(rows()[0]).toBe(added);
+    expect(within(senderRow(added)).getByText('New')).toBeTruthy();
+    // Those that were already waiting to be decided are not new.
+    expect(within(senderRow('statements@harbourbank.example')).queryByText('New')).toBeNull();
+    expect(acts(app, 'mail_sender')).toEqual([]);
+    await app.user.click(use(added));
+    await app.user.click(within(dialog('How far back?')).getByRole('button', { name: '3 months' }));
+    await waitFor(() => expect(use(added).getAttribute('aria-checked')).toBe('true'));
+    expect(within(senderRow(added)).queryByText('New')).toBeNull();
+  });
+
   it('asks how far back before one is turned on, 12 months first', async () => {
     const app = await subpage(on('some'));
     await app.user.click(await waitFor(() => use('statements@harbourbank.example')));

@@ -49,6 +49,8 @@ struct Given {
     broken_ask: Option<&'static str>,
     /// Mails that can never be offered: named as passed over.
     never: BTreeSet<&'static str>,
+    /// Not every sender could be looked for.
+    partial: bool,
 }
 
 #[derive(Clone, Default)]
@@ -108,7 +110,7 @@ impl Giver {
             .map(|a| a.iter().map(text).collect())
             .unwrap_or_default();
         Ok(match input["ask"].as_str() {
-            Some("senders") => json!({ "senders": given.senders }),
+            Some("senders") => json!({ "senders": given.senders, "partial": given.partial }),
             Some("mails") => {
                 let since = input["since"].as_i64().unwrap_or_default();
                 let skip: Vec<String> =
@@ -448,6 +450,160 @@ fn a_statement_mail_tells_of_is_fetched_before_the_six_hours_are_over() {
     w.until("another look", || giver.asked("mails").len() > looks);
     quiet(&w);
     assert_eq!((from_mail(&w), giver.asked("file").len()), (1, 1));
+}
+
+/// The senders as (address, state, mails, arrived), in the order shown.
+fn listed(w: &World) -> Vec<(String, String, u64, bool)> {
+    mail(w)["senders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let text = |key: &str| s[key].as_str().unwrap().to_string();
+            (
+                text("address"),
+                text("state"),
+                s["mails"].as_u64().unwrap(),
+                s["arrived"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn row(address: &str, state: &str, mails: u64, arrived: bool) -> (String, String, u64, bool) {
+    (address.into(), state.into(), mails, arrived)
+}
+
+const SECOND: &str = "cards@northway.example";
+const ADDED: &str = "alerts@quayside.example";
+
+#[test]
+fn news_adds_a_sender_not_known_and_changes_nothing_else() {
+    let (w, giver) = world();
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(SECOND, "Northway Cards", 2));
+    found(&w);
+    turn(&w, true, "new");
+    quiet(&w);
+    // What came since: one not known, the bank with one mail, and one with only a link.
+    let mut link = sender("notice@pay.example", "Pay", 1);
+    link["without_file"] = json!(1);
+    giver.given.lock().unwrap().senders = vec![
+        sender(ADDED, "Quayside", 1),
+        sender(BANK, "Northway Bank", 1),
+        link,
+    ];
+    giver
+        .ctx
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .offers()
+        .news("statements");
+    w.until("the new sender", || listed(&w).len() == 3);
+    quiet_senders(&w);
+    assert_eq!(
+        listed(&w),
+        [
+            row(ADDED, "new", 1, true),
+            row(BANK, "on", 3, false),
+            row(SECOND, "new", 2, false),
+        ]
+    );
+    let asked = giver.asked("senders");
+    assert!(asked[0]["since"].is_null(), "the first is of everything");
+    assert_eq!(asked[1]["since"], json!(NOW - DAY));
+    // Nothing of its is asked for before the user says so.
+    let of_it = |a: &Value| a["senders"] == json!([ADDED]);
+    assert!(!giver.asked("mails").iter().any(of_it));
+    assert!(!giver.asked("file").iter().any(of_it));
+}
+
+/// Until nothing is under way, wherever the sender that is on stands in the list.
+fn quiet_senders(w: &World) {
+    w.until("the look", || mail(w)["busy"].is_null());
+    w.settle();
+}
+
+#[test]
+fn the_six_hour_look_finds_new_senders_with_none_turned_on() {
+    let (w, giver) = world();
+    found(&w);
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(ADDED, "Quayside", 1));
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(listed(&w).len(), 1, "not before its time");
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    w.until("the new sender", || listed(&w).len() == 2);
+    assert_eq!(listed(&w)[0], row(ADDED, "new", 1, true));
+    assert_eq!(w.overview()["newSenders"], 2);
+    // Once decided it is new no longer.
+    w.act(
+        "mail_sender",
+        json!({"address": ADDED, "on": true, "back": "new"}),
+    );
+    let of_it = listed(&w).into_iter().find(|s| s.0 == ADDED).unwrap();
+    assert_eq!((of_it.1.as_str(), of_it.3), ("on", false));
+}
+
+/// The moment the nth search for senders asked from, once it has been made.
+fn asked_since(w: &World, giver: &Giver, nth: usize) -> Value {
+    w.until("the search", || giver.asked("senders").len() >= nth);
+    thread::sleep(Duration::from_millis(500));
+    w.until("the look", || mail(w)["busy"].is_null());
+    giver.asked("senders")[nth - 1]["since"].clone()
+}
+
+#[test]
+fn a_search_that_could_not_look_at_everything_is_made_again_from_the_same_moment() {
+    let (w, giver) = world();
+    found(&w);
+    {
+        let mut shared = giver.given.lock().unwrap();
+        shared.partial = true;
+        shared.senders.push(sender(ADDED, "Quayside", 1));
+    }
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 2), json!(NOW - DAY));
+    assert_eq!(listed(&w).len(), 2, "what was found is kept");
+    w.later.store(13 * 3600, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 3), json!(NOW - DAY));
+}
+
+/// Also what data from before new senders were looked for comes to: no moment is kept, so the
+/// look for them starts a month before the last look.
+#[test]
+fn after_a_first_search_that_was_partial_new_senders_are_looked_for_from_a_month_back() {
+    let (w, giver) = world();
+    giver.given.lock().unwrap().partial = true;
+    found(&w);
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 2), json!(NOW - 31 * DAY));
+}
+
+#[test]
+fn a_search_for_new_senders_that_fails_is_left_for_the_next_look() {
+    let (w, giver) = world();
+    found(&w);
+    giver.given.lock().unwrap().broken_ask = Some("senders");
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    giver.given.lock().unwrap().broken_ask = None;
+    // Past the pause: it is not tried again, and the looks go on.
+    w.later.store(6 * 3600 + 200, Ordering::SeqCst);
+    thread::sleep(Duration::from_secs(3));
+    assert_eq!(giver.asked("senders").len(), 2);
+    w.later.store(13 * 3600, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 3), json!(NOW - DAY));
 }
 
 #[test]

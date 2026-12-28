@@ -1800,6 +1800,11 @@ body.is-phone .tx-mailstate {
 .tx-sender .l small {
   display: block;
 }
+/* A sender found by itself: said in a word, under the address that still leads. */
+.tx-sender .l small.tx-new {
+  font-weight: 650;
+  color: var(--at);
+}
 .group > .tx-sender + .tx-far,
 details > .tx-sender + .tx-far {
   border-top: 0;

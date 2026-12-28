@@ -1200,4 +1200,19 @@ fn statements_come_from_mail_and_are_counted() {
         details.contains(&"Harbour Card, 3 statements"),
         "{details:?}"
     );
+    a_new_address_is_found_and_listed_first(&engine);
+}
+
+/// The bank's new address writes after the senders were found: a check lists it first, as new.
+fn a_new_address_is_found_and_listed_first(engine: &Engine) {
+    act(engine, "money", "mail_check", Value::Null);
+    let first = until(|| {
+        let first = query(engine, "money", "mail", Value::Null)["senders"][0].clone();
+        (first["arrived"] == true).then_some(first)
+    });
+    assert_eq!(first["address"], "alerts@harbourbank.example");
+    assert_eq!(
+        (&first["state"], &first["fetched"]),
+        (&json!("new"), &json!(0))
+    );
 }

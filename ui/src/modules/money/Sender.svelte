@@ -46,6 +46,7 @@
 <div class="set tx-sender" bind:this={row} onclick={pressSwitch}>
   <div class="l">
     <b class="tx-break">{#each sender.address.split(/(?<=[@.])/) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}</b>
+    {#if sender.arrived}<small class="tx-new">New</small>{/if}
     <small>{sender.name}</small>
     <small>{plural(sender.mails, 'mail')}{span ? `, ${span}` : ''}</small>
     <small class="tx-break">{sender.subject}</small>
