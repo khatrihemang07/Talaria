@@ -16,6 +16,9 @@
     to = '',
     max = undefined,
     ondates = undefined,
+    check = () => '',
+    compact = false,
+    onchoose = () => {},
   }: {
     kinds?: { value: string; label: string }[];
     kind?: string;
@@ -29,7 +32,13 @@
     max?: string;
     /** Either day may be left empty, for everything before or after the other. */
     ondates?: (from: string, to: string) => void;
+    /** What else is wrong with the days typed, or nothing. */
+    check?: (from: string, to: string) => string;
+    /** A phone: the kind is one button, and `onchoose` offers the others from it. */
+    compact?: boolean;
+    onchoose?: (anchor: HTMLElement) => void;
   } = $props();
+  const chosen = $derived(kinds?.find((k) => k.value === kind)?.label ?? '');
 
   // What is being typed, until it is asked for.
   let first = $state(untrack(() => from));
@@ -44,14 +53,23 @@
 
   function show(e: SubmitEvent) {
     e.preventDefault();
-    wrong = !first && !last ? 'Choose a From or a To date.' : first && last && first > last ? 'From is after To.' : '';
+    wrong =
+      !first && !last
+        ? 'Choose a From or a To date.'
+        : first && last && first > last
+          ? 'From is after To.'
+          : check(first, last);
     if (!wrong) return ondates?.(first, last);
     (first ? toField : fromField)?.focus();
   }
 </script>
 
 <div class="tx-period">
-  {#if kinds}
+  {#if kinds && compact}
+    <button type="button" class="tx-chip kind" aria-haspopup="dialog" aria-label="Period: {chosen}. Change" onclick={(e) => onchoose(e.currentTarget)}>
+      <span>{chosen}</span><Icon name="down" />
+    </button>
+  {:else if kinds}
     <Segmented label="Period" options={kinds} value={kind} onchange={onkind} />
   {/if}
   {#if label !== undefined}

@@ -9,6 +9,10 @@ export const SELECTED = 'money:selected';
 export const PAYEE = 'money:payee';
 /** Analysis is to be opened at Every month. */
 export const EVERY = 'money:every';
+/** How far down Analysis was, until there is that much of it to go back to. */
+export const RETURN = 'money:return';
+/** What was pressed there. */
+export const PRESSED = 'money:pressed';
 
 /** Where a press that changes the place leads from, so that Back returns there. */
 function leaving(host: ScreenHost, to: Place): Partial<View> {
@@ -78,6 +82,8 @@ export const showPayee = (host: ScreenHost, payee: string, name: string) =>
 export async function goBack(host: ScreenHost, place: Place) {
   host.setView({ place, from: undefined });
   const top = place === 'transactions' ? 0 : Number(host.draft(TOP) ?? 0);
+  // Analysis is read again, and goes back down once it is there.
+  if (place === 'analysis') return host.setDraft(RETURN, String(top));
   await tick();
   const page = document.getElementById('scroll');
   if (page) page.scrollTop = top;

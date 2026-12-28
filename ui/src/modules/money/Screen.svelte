@@ -126,7 +126,7 @@
     {:else if view.place === 'balances'}
       <Balances {host} {view} />
     {:else}
-      <Analysis {host} {wide} />
+      <Analysis {host} {view} {wide} />
     {/if}
   {/if}
 </div>

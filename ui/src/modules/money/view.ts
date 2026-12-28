@@ -1,5 +1,12 @@
 /** Where the user is in Transactions, which stays while they are elsewhere. */
-import type { MoneyDirection, MoneyListInput, MoneyOverviewInput } from './types';
+import type {
+  MoneyAnalysisInput,
+  MoneyDirection,
+  MoneyListInput,
+  MoneyOverviewInput,
+  MoneyPeriodKind,
+  MoneySpan,
+} from './types';
 
 export type Place = 'overview' | 'transactions' | 'balances' | 'analysis';
 
@@ -23,6 +30,12 @@ export type View = {
   tto?: string;
   /** The day of Balances: the last of the month on Overview when absent. */
   day?: string;
+  /** Analysis's kind of period: six months when absent. */
+  period?: MoneyPeriodKind;
+  /** Its days, where the arrows or From and To chose them. */
+  span?: MoneySpan;
+  /** The account its balance is of: Net balance when absent. */
+  of?: string;
   category?: string;
   account?: string;
   direction?: MoneyDirection;
@@ -68,6 +81,9 @@ export function listInput(v: View, shown: string | undefined): MoneyListInput {
   const { category, account, direction, payee, search } = v;
   return set({ month, from, to, category, account, direction, payee, search });
 }
+
+export const analysisInput = (v: View): MoneyAnalysisInput =>
+  set({ kind: v.period, span: v.span, account: v.of });
 
 /** What is filtered by, to be shown everything again. */
 export const EVERYTHING = {

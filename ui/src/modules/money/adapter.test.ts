@@ -89,7 +89,7 @@ describe('reading the other places', () => {
     const { query, names } = held();
     const answered = load(query, view({ place: 'monthly' }));
     answered.catch(() => {});
-    expect(names()).toEqual(['overview -']);
+    expect(names()).toEqual(['overview -', 'analysis -', 'monthly -']);
     expect(viewOf({ place: 'monthly' }).place).toBe('analysis');
     expect(viewOf({ place: 'transactions', from: 'monthly' }).from).toBe('analysis');
   });
@@ -110,5 +110,22 @@ describe('reading the other places', () => {
     const data = await load(query, view({ place: 'balances' }));
     expect(asked).toEqual([{ day: '2026-12-31' }, { day: '2026-12-26' }]);
     expect(data.balancesOf).toBe('2026-12-31');
+  });
+});
+
+describe('reading Analysis', () => {
+  it('shows Net balance where the account chosen for it has gone', async () => {
+    const { ApiError } = await import('../../lib/client/client');
+    const asked: unknown[] = [];
+    const query = async (name: string, input?: unknown) => {
+      if (name === 'overview') return { month: null };
+      if (name === 'monthly') return {};
+      asked.push(input);
+      if ((input as { account?: string }).account)
+        throw new ApiError('validation', 'That account is not here.');
+      return { choices: [] };
+    };
+    await load(query, view({ place: 'analysis', of: 'a9' }));
+    expect(asked).toEqual([{ account: 'a9' }, {}]);
   });
 });

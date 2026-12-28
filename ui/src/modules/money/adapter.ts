@@ -1,14 +1,17 @@
 /** The one place that knows Transactions' query and action names and the shape of their results. */
+
+import { ApiError } from '../../lib/client/client';
 import type { Query } from '../query';
 import type {
   MoneyActs,
+  MoneyAnalysis,
   MoneyBalances,
   MoneyList,
   MoneyMonthly,
   MoneyOverview,
   MoneyQueries,
 } from './types';
-import { listInput, monthEnd, overviewInput, type View, viewOf } from './view';
+import { analysisInput, listInput, monthEnd, overviewInput, type View, viewOf } from './view';
 
 export type MoneyData = {
   overview: MoneyOverview | null;
@@ -20,6 +23,9 @@ export type MoneyData = {
   balances: MoneyBalances | null;
   /** The day `balances` was wanted for. */
   balancesOf: string;
+  analysis: MoneyAnalysis | null;
+  /** What `analysis` was asked with. */
+  analysisOf: string;
 };
 
 export const ask = <K extends keyof MoneyQueries>(
@@ -53,6 +59,18 @@ async function balances(query: Query, view: View, shown: string | undefined) {
   return { balances: got, balancesOf: day };
 }
 
+/** Analysis and what goes out every month, neither of which waits for the overview. */
+async function analyse(query: Query, view: View) {
+  const input = analysisInput(view);
+  const read = ask(query, 'analysis', input).catch((error) => {
+    // The account chosen for the balance has since gone: Net balance takes its place.
+    if (!input.account || !(error instanceof ApiError) || error.code !== 'validation') throw error;
+    return ask(query, 'analysis', { ...input, account: undefined });
+  });
+  const [analysis, monthly] = await Promise.all([read, ask(query, 'monthly', null)]);
+  return { analysis, monthly, analysisOf: JSON.stringify(input) };
+}
+
 /** The month the overview showed last with none chosen: what it will most likely show again. */
 let newest: string | undefined;
 
@@ -70,9 +88,11 @@ export async function load(
     view.place === 'transactions' && told ? list(query, view, guess, given.pages) : null;
   const sooner =
     view.place === 'balances' && (view.day || guess) ? balances(query, view, guess) : null;
+  const analysing = view.place === 'analysis' ? analyse(query, view) : null;
   // Looked at below, unless the overview fails first.
   early?.catch(() => {});
   sooner?.catch(() => {});
+  analysing?.catch(() => {});
   const overview = await asking;
   const shown = overview.month?.month;
   if (!view.month) newest = shown;
@@ -83,6 +103,8 @@ export async function load(
     monthly: null,
     balances: null,
     balancesOf: '',
+    analysis: null,
+    analysisOf: '',
   };
   if (view.place === 'transactions') {
     // A guess that turned out another question is asked again, so that the two agree.
@@ -91,7 +113,7 @@ export async function load(
   } else if (view.place === 'balances') {
     const same = dayWanted(view, guess) === dayWanted(view, shown);
     Object.assign(data, await ((same && sooner) || balances(query, view, shown)));
-  } else if (view.place === 'analysis') data.monthly = await ask(query, 'monthly', null);
+  } else if (analysing) Object.assign(data, await analysing);
   return data;
 }
 
