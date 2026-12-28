@@ -5,7 +5,7 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import type { IconName } from '../../lib/design/icons';
-  import { type AccountCourse, courses, SPARK } from './account-courses';
+  import { type AccountCourse, courses, movedSaid, movedSince, SPARK } from './account-courses';
   import { dayBrief, dayLong } from './format';
   import type { MoneyAnalysis } from './types';
 
@@ -40,13 +40,12 @@
   };
   const asOf = (c: AccountCourse) => (c.asOf ? `as of ${dayBrief(c.asOf, today)}` : '');
   function said(c: AccountCourse) {
-    const than = c.change === 'about the same' ? 'as' : 'than';
     return [
       c.name,
-      c.ends.replace(/·· /g, 'ending '),
+      c.spoken,
       c.amount,
       asOf(c),
-      c.change ? `${c.change} ${than} on ${dayLong(c.since, today)}` : '',
+      c.moved === null ? '' : movedSince(c.moved, dayLong(c.since, today)),
     ]
       .filter(Boolean)
       .join(', ');
@@ -57,7 +56,7 @@
   <section class="tx-accounts" aria-label="Balance of each account">
     <header>
       <h2>Balance of each account</h2>
-      <span class="sub">Change since the start</span>
+      <span class="sub">On {dayLong(analysis.net.at(-1)!.day, today)}, and the change since the start</span>
     </header>
     <div class="rows">
       {#each groups as g (g.title)}
@@ -72,7 +71,7 @@
               {#if end}<path class="end" d="M{end.x} {end.y}h0" />{/if}
             </svg>
             <span class="ca"><b>{c.amount}</b>{#if c.asOf}<small>{asOf(c)}</small>{/if}</span>
-            <span class="cd">{c.change}</span>
+            <span class="cd">{c.moved === null ? '' : movedSaid(c.moved)}</span>
           </button>
         {/each}
       {/each}

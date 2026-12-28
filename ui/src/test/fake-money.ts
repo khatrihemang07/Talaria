@@ -899,16 +899,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     ].sort();
     const net = days.map((d) => point(d, null));
     const accounts = all.flatMap(({ id, name, kind, ids }) => {
-      const amounts = days.map((d) => point(d, ids).amount);
+      const apart = (d: string) =>
+        onDay(d).old.some((l) => l.accounts.some((a) => ids.includes(a.id)));
+      const amounts = days.map((d) => (apart(d) ? null : point(d, ids).amount));
       const last = amounts.reduce((at: number, a, i) => (a === null ? at : i), -1);
       if (last < 0) return [];
       const till = through(ids[0]!);
       const known = days[last]! < till ? days[last]! : till;
-      // Known only from before the period, it says nothing of it.
-      if (known < days[0]!) return [];
       const endings = ids.map((i) => state.accounts.find((a) => a.id === i)!.ending);
       const asOf = known < days.at(-1)! ? known : null;
-      const old = onDay(days.at(-1)!).old.some((l) => l.accounts.some((a) => ids.includes(a.id)));
+      const old = apart(days.at(-1)!);
       return [{ id, name, kind, endings, asOf, old, amounts }];
     });
     return { net, accounts };

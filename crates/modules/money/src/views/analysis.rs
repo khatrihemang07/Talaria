@@ -298,31 +298,45 @@ fn payees(book: &Book, items: &[&Item]) -> Vec<MoneyPaid> {
     paid
 }
 
-/// A choice and the accounts in it.
-type Choice = (MoneyChoice, Vec<u64>);
+/// A choice of what the balance is of.
+struct Choice {
+    said: MoneyChoice,
+    /// Every account in it: cards that ever shared a bill are one.
+    ids: Vec<u64>,
+    /// Those it is named after.
+    named: Vec<u64>,
+}
 
-/// What the balance can be of: each account, and cards that share a bill as one.
+/// What the balance can be of: each account, and cards that share a bill as one, which goes by
+/// the cards on the newest, as many may have come and gone.
 fn choices(book: &Book) -> Vec<Choice> {
+    let newest = book.balances.newest.unwrap_or_default();
+    let on = book.balances.on(newest, &book.accounts);
     let mut all: Vec<Choice> = Vec::new();
     for account in &book.accounts {
-        if all.iter().any(|c| c.1.contains(&account.id)) {
+        if all.iter().any(|c| c.ids.contains(&account.id)) {
             continue;
         }
         let ids = book.balances.billed_with(account.id);
-        let names: Vec<String> = ids.iter().map(|id| book.account_name(*id)).collect();
-        let choice = MoneyChoice {
+        let mut named = ids.clone();
+        if on.of(&ids).next().is_some() {
+            named.retain(|id| on.of(&ids).any(|line| line.accounts.contains(id)));
+        }
+        let name = |id: &u64| book.account_name(*id);
+        let said = MoneyChoice {
             id: Id::Account(account.id).to_string(),
-            name: names.join(" and "),
+            name: named.iter().map(name).collect::<Vec<_>>().join(" and "),
             kind: account.kind,
         };
-        all.push((choice, ids));
+        all.push(Choice { said, ids, named });
     }
     let order = |kind| match kind {
         MoneyAccountKind::Bank => 0,
         MoneyAccountKind::Card => 1,
         MoneyAccountKind::Loan => 2,
     };
-    all.sort_by(|a, b| (order(a.0.kind), &a.0.name).cmp(&(order(b.0.kind), &b.0.name)));
+    let place = |c: &Choice| (order(c.said.kind), c.said.name.clone());
+    all.sort_by_key(place);
     all
 }
 
@@ -400,7 +414,7 @@ fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
 /// What was held and owed on each day that Net balance or any account has a point for. Each
 /// day is worked out once, for all of them.
 fn shared_days(book: &Book, span: Days, choices: &[Choice]) -> BTreeMap<i64, OnDay> {
-    let each = choices.iter().map(|c| Some(c.1.as_slice()));
+    let each = choices.iter().map(|c| Some(c.ids.as_slice()));
     let days: BTreeSet<i64> = std::iter::once(None)
         .chain(each)
         .flat_map(|of| course_days(book, span, of))
@@ -424,40 +438,38 @@ fn course(
         .collect()
 }
 
-/// One choice over the shared days. None where its statements cover none of them.
+/// One choice over the shared days. None where no
+/// amount is known on any of them, or only of long before.
 fn account_course(
     book: &Book,
     shared: &BTreeMap<i64, OnDay>,
-    (choice, ids): &Choice,
+    Choice { said, ids, named }: &Choice,
 ) -> Option<MoneyCourse> {
     let mut known = None;
     let amounts: Vec<Option<i64>> = shared
         .iter()
         .map(|(&day, on)| {
-            let amount = point_on(book, on, day, Some(ids)).amount;
-            if amount.is_some() {
+            if on.apart(ids) {
+                return None;
+            }
+            if on.of(ids).next().is_some() {
                 // The oldest of what it is made of.
                 known = on.of(ids).filter_map(|l| l.as_of).min().or(Some(day));
             }
-            amount
+            point_on(book, on, day, Some(ids)).amount
         })
         .collect();
-    let (&first, (&last, on)) = (shared.keys().next()?, shared.last_key_value()?);
-    // Known only from before the period, it says nothing of it.
-    let known = known.filter(|known| *known >= first)?;
+    let (known, (&last, on)) = (known?, shared.last_key_value()?);
     Some(MoneyCourse {
-        id: choice.id.clone(),
-        name: choice.name.clone(),
-        kind: choice.kind,
-        endings: ids
+        id: said.id.clone(),
+        name: said.name.clone(),
+        kind: said.kind,
+        endings: named
             .iter()
             .map(|id| book.account(*id).and_then(|a| a.ending.clone()))
             .collect(),
         as_of: (known < last).then(|| date_of(known)),
-        old: on
-            .old
-            .iter()
-            .any(|a| a.accounts.iter().any(|id| ids.contains(id))),
+        old: on.apart(ids),
         amounts,
     })
 }
@@ -496,8 +508,8 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             .as_deref()
             .map(|id| {
                 Id::account(id)
-                    .and_then(|n| choices.iter().find(|c| c.1.contains(&n)))
-                    .map(|c| c.1.as_slice())
+                    .and_then(|n| choices.iter().find(|c| c.ids.contains(&n)))
+                    .map(|c| c.ids.as_slice())
                     .ok_or_else(|| AppError::validation("That account is not here."))
             })
             .transpose()?;
@@ -562,7 +574,7 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             accounts,
             categories: categories(&book, &mine, earlier_items.as_deref(), &by_month),
             payees: payees(&book, &mine),
-            choices: choices.into_iter().map(|c| c.0).collect(),
+            choices: choices.into_iter().map(|c| c.said).collect(),
             months,
         })
     })

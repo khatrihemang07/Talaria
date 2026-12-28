@@ -10,7 +10,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import AccountCourses from './AccountCourses.svelte';
-  import { movedSaid } from './account-courses';
+  import { movedSince, SPARK } from './account-courses';
   import type { MoneyData } from './adapter';
   import {
     categoryChange,
@@ -195,8 +195,7 @@
     const figure = owedSaid(amount);
     const change = last.amount! - first.amount!;
     const from = dayLong(first.day, today);
-    const than = Math.abs(change) < 100_00 ? 'as' : 'than';
-    const moved = known.length < 2 ? '' : `, ${movedSaid(change)} ${than} on ${from}`;
+    const moved = known.length < 2 ? '' : `, ${movedSince(change, from)}`;
     // An end not all known says so, and with it that the difference is no sure one.
     const on = ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
     const since = first.incomplete && !last.incomplete && known.length > 1 ? ', incomplete' : '';
@@ -234,7 +233,7 @@
   const valuesOf = (c: MoneyCompared) => drawn.map((i) => c.months[i] ?? 0);
   const spark = (c: MoneyCompared) => {
     const part = drawn.map((i) => !!months[i]!.part || months[i]!.state === 'partly');
-    return sparkSpots(valuesOf(c), part, 96, 28);
+    return sparkSpots(valuesOf(c), part, SPARK.width, SPARK.height);
   };
   function categorySaid(c: MoneyCompared) {
     const values = valuesOf(c);
@@ -395,7 +394,7 @@
               <button type="button" class="tx-crow" style:--c={look.colour} aria-label={categorySaid(c)} data-at="cat-{c.category}" onclick={() => category(c)}>
                 <Tile {categories} id={c.category} />
                 <b class="cn">{look.name}</b>
-                <svg class="spark" viewBox="0 0 96 28" preserveAspectRatio="none" aria-hidden="true">
+                <svg class="spark" viewBox="0 0 {SPARK.width} {SPARK.height}" preserveAspectRatio="none" aria-hidden="true">
                   {#each runs(spots) as r, i (i)}<path class:dash={r.dash} d={r.d} />{/each}
                   <!-- A line of no length with a round end, which stays a circle however the box is drawn. -->
                   {#if spots.length}<path class="end" d="M{spots.at(-1)!.x} {spots.at(-1)!.y}h0" />{/if}

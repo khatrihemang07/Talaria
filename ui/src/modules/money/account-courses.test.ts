@@ -1,6 +1,6 @@
 /** The rows of "Balance of each account", apart from any screen. */
 import { describe, expect, it } from 'vitest';
-import { courses, movedSaid } from './account-courses';
+import { courses, movedSaid, movedSince } from './account-courses';
 import type { MoneyAnalysis } from './types';
 
 const net = (day: string, amount: number | null, incomplete = false) => ({
@@ -51,17 +51,24 @@ describe('the course of each account', () => {
       ['c', 'Harbour Card and Travel Card', '₹5,900 owed'],
       ['l', 'Northway Loan', '₹2,000 owed'],
     ]);
-    expect([bank!.ends, card!.ends]).toEqual(['·· 4021', '·· 5310, one bill']);
+    expect([bank!.ends, card!.ends]).toEqual(['·· 4021', '·· 5310']);
+    expect(card!.spoken).toBe('ending 5310');
   });
 
   it('says the change since the first known amount, and nothing where there is one alone', () => {
-    expect([all!.change, bank!.change, card!.change, loan!.change]).toEqual([
+    expect([all!.moved, bank!.moved, card!.moved, loan!.moved]).toEqual([
+      4_000_00,
+      50_00,
+      -3_100_00,
+      null,
+    ]);
+    expect([4_000_00, 50_00, -3_100_00].map(movedSaid)).toEqual([
       '₹4,000 more',
       'about the same',
       '₹3,100 less',
-      '',
     ]);
-    expect(movedSaid(99_99)).toBe('about the same');
+    expect(movedSince(99_99, '31 May')).toBe('about the same as on 31 May');
+    expect(movedSince(-3_100_00, '31 May')).toBe('₹3,100 less than on 31 May');
   });
 
   it('draws no line where nothing is known, and dashes what is carried forward', () => {

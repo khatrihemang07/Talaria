@@ -35,7 +35,7 @@ Over 3, 6 or 12 months, a financial year from April to March, or days of the use
 - **Left over** is money in less what was spent and paid towards loans. What went into Investments was set aside; the rest stayed in the bank.
 - It is compared with the same length of time just before, a financial year with the same months a year earlier, and only where statements cover both in full.
 - The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end.
-- Every account is shown, whichever one the chart draws: each choice (cards on one bill are one) on the same days as Net balance. An amount older than the last day says of which day it is, and an account with nothing known in the period is left out.
+- Every account is shown, whichever one the chart draws: each choice (cards on one bill are one) on the same days as Net balance. An amount older than the last day says of which day it is, and an account with nothing known in the period, or silent since long before it, is left out. Cards that share a bill go by the names on the newest.
 - The bank rows add up to Net balance. An account whose statements stopped more than 60 days before is listed apart, as on Balances, with its last amount and date.
 - Every month is its last part, always of the last twelve months.
 

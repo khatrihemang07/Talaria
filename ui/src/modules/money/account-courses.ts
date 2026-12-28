@@ -10,12 +10,13 @@ export type AccountCourse = {
   of: string;
   name: string;
   kind: MoneyAccountKind | 'net';
-  /** The last digits, and "one bill" where cards share one. */
+  /** The last digits, shown and as they are read out. */
   ends: string;
+  spoken: string;
   /** At the end of the period. */
   amount: string;
-  /** How far from the first known amount, without the day it is measured from. */
-  change: string;
+  /** How far from the first known amount. None where only one is known. */
+  moved: number | null;
   /** The first day an amount is known for. */
   since: string;
   /** Long silent, and so listed apart. */
@@ -26,12 +27,16 @@ export type AccountCourse = {
   lines: ReturnType<typeof runs>;
 };
 
+const still = (change: number) => Math.abs(change) < 100_00;
 export const movedSaid = (change: number) =>
-  Math.abs(change) < 100_00
+  still(change)
     ? 'about the same'
     : `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'}`;
+/** The same with what it is measured from, such as "31 May". */
+export const movedSince = (change: number, from: string) =>
+  `${movedSaid(change)} ${still(change) ? 'as' : 'than'} on ${from}`;
 
-type Of = Pick<AccountCourse, 'of' | 'name' | 'kind' | 'ends' | 'asOf' | 'old'>;
+type Of = Pick<AccountCourse, 'of' | 'name' | 'kind' | 'ends' | 'spoken' | 'asOf' | 'old'>;
 
 /** None where no amount of it is known. */
 function course(
@@ -56,7 +61,7 @@ function course(
   return {
     ...what,
     amount: owed ? owedSaid({ amount: last, owed }) : rupees(last),
-    change: known.length < 2 ? '' : movedSaid(last - first),
+    moved: known.length < 2 ? null : last - first,
     since: days[known[0]!]!,
     spots,
     lines: runs(spots),
@@ -68,17 +73,18 @@ export function courses({ net, accounts }: Pick<MoneyAnalysis, 'net' | 'accounts
   const days = net.map((p) => p.day);
   return [
     course(
-      { of: '', name: 'Net balance', kind: 'net', ends: '', asOf: null, old: false },
+      { of: '', name: 'Net balance', kind: 'net', ends: '', spoken: '', asOf: null, old: false },
       days,
       net.map((p) => p.amount),
       net.map((p) => p.incomplete),
     ),
     ...accounts.map((a) => {
-      const endings = a.endings.flatMap((e) => (e ? [`·· ${e}`] : [])).join(' and ');
-      const ends = [endings, a.endings.length > 1 ? 'one bill' : ''].filter(Boolean).join(', ');
+      const digits = a.endings.filter((e) => e !== null);
+      const ends = digits.map((e) => `·· ${e}`).join(' and ');
+      const spoken = digits.length ? `ending ${digits.join(' and ')}` : '';
       // Past the day it is known for, an amount is only carried forward.
       const part = days.map((d) => !!a.asOf && d > a.asOf);
-      const what = { of: a.id, name: a.name, kind: a.kind, ends, asOf: a.asOf, old: a.old };
+      const what = { of: a.id, name: a.name, kind: a.kind, ends, spoken, asOf: a.asOf, old: a.old };
       return course(what, days, a.amounts, part);
     }),
   ].filter((c) => c !== null);
