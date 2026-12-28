@@ -17,18 +17,19 @@ Worked out from what counted statements print (ADR 0021); nothing is stored.
 
 - **Net balance** is bank accounts less card bills. Loans, investments and cash are never in it.
 - A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since, said to be worked out.
+- After a card's last bill, a payment from a bank account is taken off what is owed where it is matched to that card or names its number. One that only equals the bill counts only within 45 days of it, paid to nobody in particular (not a person or a shop), and where it fits one bill only and that bill fits one such payment only.
 - A day statements do not cover shows the last known amount with its date, and names the accounts behind.
-- An account whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart and not counted.
-- Before an account's first statement it is named as not counted, unless it opened with nothing.
+- A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart and not counted.
+- A day with no balance known for a bank account or card, as before its first statement or where its bills print no amount, names it as not counted, unless it opened with nothing.
 
 Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is a purchase on card instalments: the bill prints it whole, so all of it is owed at once, while Spent counts what is paid each month.
 
 ## Analysis
 
-Over three months or more: 3, 6 or 12 months, a financial year from April to March, or days of the user's own, up to ten years.
+Over 3, 6 or 12 months, a financial year from April to March, or days of the user's own, up to ten years, which may be shorter than three months.
 
 - **Left over** is money in less what was spent and paid towards loans. What went into Investments was set aside; the rest stayed in the bank.
-- It is compared with the same length of time just before, and only where statements cover both in full.
+- It is compared with the same length of time just before, a financial year with the same months a year earlier, and only where statements cover both in full.
 - The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end.
 - Every month is its last part, always of the last twelve months.
 

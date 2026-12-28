@@ -25,7 +25,7 @@ A companion the engine recognises, with the same powers as sitting at the engine
 _Avoid_: Trusted device, session, peer
 
 **Saved copy**:
-What a companion last saw, kept so it can be read when the engine does not answer. It is never changed on the companion.
+What a companion last saw, kept so it can be read when the engine does not answer, and shown while an answer is on its way where nothing is known to have changed since. It is never changed on the companion.
 _Avoid_: Cache, replica, offline data, sync
 
 **Prerequisite**:
