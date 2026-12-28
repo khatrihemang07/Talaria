@@ -39,6 +39,7 @@ export type MoneyAnalysis = {
 	compared: MoneySpan | null,
 	months: MoneyFlow[],
 	total: MoneyFlow,
+	before: MoneyFlow | null,
 	choices: MoneyChoice[],
 	balance: MoneyPoint[],
 	categories: MoneyCompared[],
@@ -140,6 +141,7 @@ export type MoneyCompared = {
 	amount: number,
 	payments: number,
 	change: number | null,
+	months: number[],
 };
 
 export type MoneyDay = {
@@ -582,4 +584,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "ff35b398a046";
+export const CONTRACT = "b073ac01a1e6";

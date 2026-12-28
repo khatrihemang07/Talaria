@@ -445,7 +445,9 @@ fn the_sandbox_has_the_designs_months_and_one_stop_of_each_kind() {
             "Northway Bank",
             "Harbour Bank",
             "Harbour Card",
-            "Northway Loan"
+            "Northway Loan",
+            "Harbour Travel Card",
+            "Cedar Card"
         ]
     );
     assert_eq!(o["month"]["month"], "2026-11");

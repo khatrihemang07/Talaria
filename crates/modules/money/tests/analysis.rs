@@ -100,13 +100,19 @@ fn flow(of: &Value) -> (i64, i64, i64, i64, i64, i64) {
     )
 }
 
-fn amounts(analysis: &Value) -> Vec<Value> {
+fn days(analysis: &Value) -> Vec<String> {
     analysis["balance"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["amount"].clone())
+        .map(|p| p["day"].as_str().unwrap().to_string())
         .collect()
+}
+
+/// The amount of the balance's point of a day.
+fn at(analysis: &Value, day: &str) -> Value {
+    let points = analysis["balance"].as_array().unwrap();
+    points.iter().find(|p| p["day"] == day).unwrap()["amount"].clone()
 }
 
 #[test]
@@ -142,9 +148,12 @@ fn three_months_against_the_three_before() {
     assert_eq!(
         a["categories"],
         json!([
-            {"category": "home", "amount": 6_000_000, "payments": 3, "change": 0},
-            {"category": "shopping", "amount": 1_500_000, "payments": 1, "change": 1_500_000},
-            {"category": "groceries", "amount": 600_000, "payments": 3, "change": 0},
+            {"category": "home", "amount": 6_000_000, "payments": 3, "change": 0,
+             "months": [2_000_000, 2_000_000, 2_000_000]},
+            {"category": "shopping", "amount": 1_500_000, "payments": 1, "change": 1_500_000,
+             "months": [0, 0, 1_500_000]},
+            {"category": "groceries", "amount": 600_000, "payments": 3, "change": 0,
+             "months": [200_000, 200_000, 200_000]},
         ])
     );
     let payees: Vec<(Value, Value)> = a["payees"]
@@ -166,12 +175,93 @@ fn three_months_against_the_three_before() {
         "payee": a["payees"][0]["face"]["id"], "from": "2026-09-01", "to": "2026-11-30",
     }));
     assert_eq!(list["out"], 6_000_000);
+    // Three months or less: every day, from the close of the day before.
+    assert_eq!(days(&a).len(), 92);
+    assert_eq!(days(&a)[0], "2026-08-31");
+    // So the last less the first is what the span itself did.
+    assert_eq!(at(&a, "2026-08-31"), 16_000_000);
+    assert_eq!(a["total"]["stayed"], 20_500_000 - 16_000_000);
+    assert_eq!(at(&a, "2026-09-30"), 18_000_000);
+    assert_eq!(at(&a, "2026-10-31"), 20_000_000);
+    assert_eq!(at(&a, "2026-11-30"), 20_500_000);
+    assert_eq!(a["balance"][91]["incomplete"], false);
+    // What came before, added up as the total is.
+    assert_eq!(a["before"]["month"], Value::Null);
+    assert_eq!(a["before"]["state"], "open");
     assert_eq!(
-        amounts(&a),
-        [json!(18_000_000), json!(20_000_000), json!(20_500_000)]
+        flow(&a["before"]),
+        (
+            15_000_000, 6_600_000, 900_000, 7_500_000, 1_500_000, 6_000_000
+        )
     );
-    assert_eq!(a["balance"][2]["day"], "2026-11-30");
-    assert_eq!(a["balance"][2]["incomplete"], false);
+}
+
+#[test]
+fn a_long_period_has_a_point_a_week_and_at_each_month_end() {
+    let w = half_a_year();
+    let asked = span("2026-08-25", "2026-11-30");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    assert_eq!(
+        days(&a),
+        [
+            "2026-08-24",
+            "2026-08-25",
+            "2026-08-31",
+            "2026-09-07",
+            "2026-09-14",
+            "2026-09-21",
+            "2026-09-28",
+            "2026-09-30",
+            "2026-10-05",
+            "2026-10-12",
+            "2026-10-19",
+            "2026-10-26",
+            "2026-10-31",
+            "2026-11-02",
+            "2026-11-09",
+            "2026-11-16",
+            "2026-11-23",
+            "2026-11-30",
+        ]
+    );
+}
+
+#[test]
+fn the_balance_stays_within_what_statements_cover() {
+    let w = half_a_year();
+    let of = |from: &str, to: &str, account: &Value| {
+        let mut input = json!({"kind": "custom", "span": span(from, to)});
+        if !account.is_null() {
+            input["account"] = account.clone();
+        }
+        analysis(&w, input)
+    };
+    let a = of("2026-05-25", "2026-06-03", &Value::Null);
+    assert_eq!(days(&a), ["2026-06-01", "2026-06-02", "2026-06-03"]);
+    let a = of("2026-11-29", "2026-12-10", &Value::Null);
+    assert_eq!(days(&a), ["2026-11-28", "2026-11-29", "2026-11-30"]);
+    assert_eq!(days(&of("2027-01-01", "2027-02-01", &Value::Null)).len(), 0);
+    // With nothing known the day before, it starts with the first day known.
+    let a = of("2026-06-01", "2026-06-02", &Value::Null);
+    assert_eq!(days(&a), ["2026-06-01", "2026-06-02"]);
+    // A card's statement goes further than the bank's: net does, the bank's own does not.
+    let card = section(
+        "Harbour Card",
+        "credit_card",
+        "XXXX5310",
+        "2026-11-01",
+        "2026-12-02",
+        &[],
+    );
+    w.first(
+        "card.pdf",
+        &common::answer(vec![printed(card, Some(0), Some(0), &[])]),
+    );
+    let a = of("2026-11-29", "2026-12-10", &Value::Null);
+    assert_eq!(days(&a).last().unwrap(), "2026-12-02");
+    let bank = a["choices"][0]["id"].clone();
+    let a = of("2026-11-29", "2026-12-10", &bank);
+    assert_eq!(days(&a).last().unwrap(), "2026-11-30");
 }
 
 #[test]
@@ -181,13 +271,14 @@ fn six_months_by_default_and_nothing_to_compare_with() {
     assert_eq!(a["kind"], "six");
     assert_eq!(a["span"], span("2026-06-01", "2026-11-30"));
     assert_eq!(a["compared"], Value::Null);
+    assert_eq!(a["before"], Value::Null);
     assert_eq!(a["categories"][0]["change"], Value::Null);
     assert_eq!(a["earlier"], Value::Null);
     let id = a["choices"][0]["id"].clone();
     assert_eq!(a["choices"][0]["name"], "Harbour Bank");
     assert_eq!(a["choices"][0]["kind"], "bank");
     let one = analysis(&w, json!({"account": id}));
-    assert_eq!(amounts(&one)[0], 12_000_000);
+    assert_eq!(at(&one, "2026-06-30"), 12_000_000);
 }
 
 #[test]
@@ -224,9 +315,10 @@ fn a_span_may_begin_and_end_within_a_month() {
     assert_eq!(a["compared"], span("2026-08-30", "2026-10-04"));
     assert_eq!(a["categories"][0]["category"], "home");
     assert_eq!(a["categories"][0]["change"], -2_000_000);
-    assert_eq!(a["balance"][0]["day"], "2026-10-31");
-    assert_eq!(a["balance"][1]["day"], "2026-11-09");
-    assert_eq!(amounts(&a), [json!(20_000_000), json!(23_000_000)]);
+    assert_eq!(days(&a).len(), 37);
+    assert_eq!(at(&a, "2026-10-04"), 21_000_000);
+    assert_eq!(at(&a, "2026-10-31"), 20_000_000);
+    assert_eq!(at(&a, "2026-11-09"), 23_000_000);
 }
 
 #[test]
@@ -238,12 +330,14 @@ fn an_empty_module_has_an_empty_analysis() {
     assert_eq!(a["later"], Value::Null);
     assert_eq!(a["compared"], Value::Null);
     assert_eq!(a["total"]["state"], "none");
-    assert_eq!(amounts(&a), vec![Value::Null; 6]);
+    assert_eq!(a["balance"], json!([]));
+    assert_eq!(a["before"], Value::Null);
     for empty in ["choices", "categories", "payees"] {
         assert_eq!(a[empty], json!([]), "{empty}");
     }
     w.first("nov.pdf", &harbour("2026-11-01", "2026-11-30", &[]));
-    assert_eq!(analysis(&w, json!({}))["balance"][5]["amount"], Value::Null);
+    // A statement with no balance printed: still nothing to draw.
+    assert_eq!(analysis(&w, json!({}))["balance"], json!([]));
 }
 
 #[test]

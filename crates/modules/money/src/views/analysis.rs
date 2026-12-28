@@ -1,7 +1,7 @@
 //! What changes over a period: money in, out and left over by month, the balance at each
 //! month's end, categories against the period before, and who was paid the most.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use talaria_core::AppError;
 
@@ -19,6 +19,8 @@ use crate::views::balances::day_input;
 /// Ten years and a few days.
 const LONGEST: i64 = 3660;
 const PAYEES: usize = 10;
+/// A span of no more days than this has a balance for each; a longer one, one a week.
+const DAILY: i64 = 92;
 const INVESTMENTS: &str = "investments";
 /// April, counting from January as none.
 const APRIL: i32 = 3;
@@ -160,8 +162,10 @@ fn within<'a>(items: &[&'a Item], span: Days) -> Vec<&'a Item> {
 }
 
 /// Net amount and number of payments by category.
-fn sums<'a>(items: &[&'a Item]) -> HashMap<&'a str, (i64, u32)> {
-    let mut all: HashMap<&str, (i64, u32)> = HashMap::new();
+type Sums<'a> = HashMap<&'a str, (i64, u32)>;
+
+fn sums<'a>(items: &[&'a Item]) -> Sums<'a> {
+    let mut all = Sums::new();
     for item in items {
         if let Some(category) = &item.line.category {
             let entry = all.entry(category).or_default();
@@ -203,7 +207,12 @@ fn flow(book: &Book, month: Option<i32>, state: MoneyMonthState, items: &[&Item]
     }
 }
 
-fn categories(book: &Book, now: &[&Item], then: Option<&[&Item]>) -> Vec<MoneyCompared> {
+fn categories(
+    book: &Book,
+    now: &[&Item],
+    then: Option<&[&Item]>,
+    months: &[Sums],
+) -> Vec<MoneyCompared> {
     let current = sums(now);
     let before = then.map(sums);
     let mut all: Vec<MoneyCompared> = book
@@ -220,6 +229,10 @@ fn categories(book: &Book, now: &[&Item], then: Option<&[&Item]>) -> Vec<MoneyCo
                 amount,
                 payments,
                 change: was.map(|w| amount.saturating_sub(w)),
+                months: months
+                    .iter()
+                    .map(|m| m.get(c.id.as_str()).map_or(0, |s| s.0))
+                    .collect(),
             })
         })
         .collect();
@@ -302,6 +315,47 @@ fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
     }
 }
 
+/// The days the balance's course has a point for: of the accounts `of`, or those net is of.
+fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
+    let covered = || {
+        book.accounts
+            .iter()
+            .filter(|a| match of {
+                Some(ids) => ids.contains(&a.id),
+                None => a.kind != MoneyAccountKind::Loan,
+            })
+            .map(|a| &a.covered)
+    };
+    let first = covered().filter_map(|c| c.first()).map(|s| s.0).min();
+    let newest = covered().filter_map(|c| c.last()).map(|s| s.1).max();
+    let (Some(first), Some(newest)) = (first, newest) else {
+        return Vec::new();
+    };
+    // From the close of the day before, so that the last less the first is what the span did.
+    let (from, to) = ((span.from - 1).max(first), span.to.min(newest));
+    if from > to {
+        return Vec::new();
+    }
+    if span.to - span.from < DAILY {
+        return (from..=to).collect();
+    }
+    let mut days = BTreeSet::from([from, to]);
+    days.extend((from..=to).contains(&span.from).then_some(span.from));
+    let weekly = (from..=span.to).rev().step_by(7);
+    days.extend(weekly.filter(|d| *d <= to));
+    let ends = span.slices().map(|(m, _)| month_days(m).1);
+    days.extend(ends.filter(|d| (from..=to).contains(d)));
+    days.into_iter().collect()
+}
+
+fn course(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<MoneyPoint> {
+    course_days(book, span, of)
+        .into_iter()
+        .map(|day| point(book, day, of))
+        .skip_while(|p| p.amount.is_none())
+        .collect()
+}
+
 fn asked(input: Option<&MoneySpan>) -> Result<Option<Days>, AppError> {
     let Some(span) = input else {
         return Ok(None);
@@ -354,13 +408,16 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
         };
         let then = (covered(&book, &items, span) && covered(&book, &items, then)).then_some(then);
         let mine = within(&items, span);
+        let mut by_month = Vec::new();
         let months: Vec<MoneyFlow> = span
             .slices()
             .map(|(m, slice)| {
                 let items = within(&mine, slice);
+                by_month.push(sums(&items));
                 flow(&book, Some(m), state(&book, slice, &items), &items)
             })
             .collect();
+        let earlier_items = then.map(|t| within(&items, t));
         let all = |wanted| months.iter().all(|m| m.state == wanted);
         let whole = if all(MoneyMonthState::Open) {
             MoneyMonthState::Open
@@ -383,11 +440,12 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
                 .then(|| later.span()),
             compared: then.map(Days::span),
             total: flow(&book, None, whole, &mine),
-            balance: span
-                .slices()
-                .map(|(_, slice)| point(&book, slice.to, of))
-                .collect(),
-            categories: categories(&book, &mine, then.map(|t| within(&items, t)).as_deref()),
+            // Compared only where statements cover every part of it.
+            before: earlier_items
+                .as_ref()
+                .map(|items| flow(&book, None, MoneyMonthState::Open, items)),
+            balance: course(&book, span, of),
+            categories: categories(&book, &mine, earlier_items.as_deref(), &by_month),
             payees: payees(&book, &mine),
             choices: choices.into_iter().map(|c| c.0).collect(),
             months,

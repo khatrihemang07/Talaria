@@ -28,6 +28,10 @@ pub(super) struct Bill {
     statement: u64,
     /// The rows of its sections.
     rows: Vec<Moved>,
+    /// The days its cards' statements cover.
+    covered: Spans,
+    /// The rows after its date while it can stand, by day, each with what it adds.
+    after: Vec<(i64, i64)>,
 }
 
 /// A payment from a bank account taken off the last bill of its cards.
@@ -100,6 +104,8 @@ impl Bills {
                     forced: statement.forced,
                     statement: statement.id,
                     rows: Vec::new(),
+                    covered: Spans::default(),
+                    after: Vec::new(),
                 };
                 (bill, None)
             });
@@ -123,6 +129,8 @@ impl Bills {
                     forced: bill.forced,
                     statement: bill.statement,
                     rows: Vec::new(),
+                    covered: Spans::default(),
+                    after: Vec::new(),
                 });
             }
             self.all.push(bill);
@@ -154,6 +162,24 @@ impl Bills {
             }
             first
         });
+        self.work_out();
+    }
+
+    /// What each day asked about needs of a bill, found once.
+    fn work_out(&mut self) {
+        for at in 0..self.all.len() {
+            let bill = &self.all[at];
+            // It stands until a later bill shares a card with it.
+            let until = self.all[at + 1..]
+                .iter()
+                .find(|b| !b.cards.is_disjoint(&bill.cards))
+                .map_or(i64::MAX, |b| b.date);
+            let after = self.since(bill, until);
+            let covered = self.covered_of(&bill.cards);
+            let bill = &mut self.all[at];
+            bill.after = after;
+            bill.covered = covered;
+        }
     }
 
     /// The bills that stand on `day`, by their place.
@@ -185,8 +211,8 @@ impl Bills {
         all
     }
 
-    /// The rows after a bill up to `day`. A row on two files counts once.
-    fn since(&self, bill: &Bill, day: i64) -> HashMap<Moved, usize> {
+    /// The rows after a bill and before `until`, by day. A row on two files counts once.
+    fn since(&self, bill: &Bill, until: i64) -> Vec<(i64, i64)> {
         let newer = self
             .all
             .iter()
@@ -197,7 +223,7 @@ impl Bills {
             let mut here: HashMap<Moved, usize> = HashMap::new();
             for row in rows
                 .iter()
-                .filter(|r| bill.cards.contains(&r.0) && r.1 > bill.date && r.1 <= day)
+                .filter(|r| bill.cards.contains(&r.0) && r.1 > bill.date && r.1 < until)
             {
                 *here.entry(*row).or_default() += 1;
             }
@@ -206,29 +232,32 @@ impl Bills {
                 *held = (*held).max(n);
             }
         }
-        all
+        let mut rows: Vec<(i64, i64)> = all
+            .into_iter()
+            .flat_map(|((_, day, moved), n)| std::iter::repeat_n((day, moved), n))
+            .collect();
+        rows.sort_unstable();
+        rows
     }
 
     fn owed(&self, at: usize, day: i64) -> Option<Owed> {
         let bill = &self.all[at];
-        let known = self.covered_of(&bill.cards).known(day)?;
-        let mut since = self.since(bill, known);
-        let mut amount =
-            total(since.iter().map(|((_, _, moved), n)| {
-                moved.saturating_mul(i64::try_from(*n).unwrap_or(i64::MAX))
-            }))
-            .saturating_add(bill.closing);
+        let known = bill.covered.known(day)?;
+        let since = &bill.after[..bill.after.partition_point(|r| r.0 <= known)];
+        let mut amount = total(since.iter().map(|r| r.1)).saturating_add(bill.closing);
         let mut as_of = known;
         let mut worked_out = bill.forced || bill.opening_only || known > bill.date;
+        // The rows that are the receipt of a payment already taken off.
+        let mut receipts: Vec<usize> = Vec::new();
         for paid in self.paid.iter().filter(|p| p.bill == at && p.day <= day) {
             // The card may show the receipt itself already.
-            let receipt = since.iter_mut().find(|((_, on, moved), n)| {
-                **n > 0
+            let receipt = since.iter().enumerate().find(|(n, (on, moved))| {
+                !receipts.contains(n)
                     && *moved == paid.amount.saturating_neg()
                     && (on - paid.day).abs() <= RECEIPT_WITHIN
             });
-            if let Some((_, n)) = receipt {
-                *n -= 1;
+            if let Some((n, _)) = receipt {
+                receipts.push(n);
                 continue;
             }
             amount = amount.saturating_sub(paid.amount);

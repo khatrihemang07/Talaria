@@ -1044,9 +1044,15 @@ pub(crate) struct MoneyAnalysis {
     /// Oldest first. The first and last may be part of a month.
     pub months: Vec<MoneyFlow>,
     pub total: MoneyFlow,
+    /// The total of `compared`. None where `compared` is None.
+    pub before: Option<MoneyFlow>,
     /// What `balance` can be of, Net balance aside.
     pub choices: Vec<MoneyChoice>,
-    /// The end of each of `months`.
+    /// The course of the balance, oldest first. The first point is the close of the day before
+    /// the span, so that the last less it is what the span did, or else of the first day known.
+    /// Then every day of a span of 92 days or less, else every seventh day back from the span's
+    /// last, each month's end and the first and last day. None before anything is known, and
+    /// none past the newest day statements cover.
     pub balance: Vec<MoneyPoint>,
     /// Those that count as spent, largest first.
     pub categories: Vec<MoneyCompared>,
@@ -1089,7 +1095,7 @@ pub(crate) struct MoneyChoice {
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyPoint {
-    /// What Balances opens on.
+    /// The amount is as at its end, and Balances can open on it.
     pub day: String,
     /// None where nothing is known.
     #[specta(type = Option<Number>)]
@@ -1108,6 +1114,9 @@ pub(crate) struct MoneyCompared {
     /// `amount` less that of the span compared with.
     #[specta(type = Option<Number>)]
     pub change: Option<i64>,
+    /// Its amount in each of the analysis's `months`, in the same order.
+    #[specta(type = Vec<Number>)]
+    pub months: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
