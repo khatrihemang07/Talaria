@@ -249,3 +249,48 @@ fn longer_names_that_are_beginnings_of_one_another_are_one_payee() {
     let derived = run(&[cut(1, "SUNRISEB"), cut(2, "SUNRISEBAKE")]);
     assert_eq!(key(&derived, 1), key(&derived, 2));
 }
+
+/// ICICI's monthly statement prints the payee first, its date-range one last.
+#[test]
+fn both_places_icici_prints_a_name_give_one_payee() {
+    let fields = "UPI/XXXshop@okx/UPI/CEDAR BANK LTD/IBL0123456789abcdef0123456789abcdef";
+    let derived = run(&[
+        paid(
+            1,
+            "2026-03-04",
+            500,
+            &format!("Quill Books {fields}/DELE-asha fenwi"),
+        ),
+        paid(
+            2,
+            "2026-03-05",
+            500,
+            &format!("{fields}/DELE-asha fenwiQuill Books"),
+        ),
+    ]);
+    assert_eq!(name(&derived, 1), "Quill Books");
+    assert_eq!(name(&derived, 2), "Quill Books");
+    assert_eq!(key(&derived, 1), key(&derived, 2));
+}
+
+/// A choice made while date-range rows had no name still holds once they part ways by name.
+#[test]
+fn a_choice_made_before_the_payee_after_the_remark_was_read_is_kept() {
+    let line = |payee: &str| {
+        format!("UPI/XXXshop@okx/UPI/CEDAR BANK LTD/IBL0123456789abcdef/DELE-asha fenwi{payee}")
+    };
+    let unread = run(&[paid(1, "2026-03-04", 500, &line(""))]);
+    assert_eq!(name(&unread, 1), "UPI payment");
+    let mut chosen = choices();
+    chosen
+        .payees
+        .insert(key(&unread, 1).to_owned(), "family".into());
+    let held = [
+        paid(1, "2026-03-04", 500, &line("Orla Fenwick")),
+        paid(2, "2026-03-05", 500, &line("Orla Fenwick")),
+        paid(3, "2026-03-06", 500, &line("Quill Books")),
+    ];
+    let derived = derive(&held, &own(), &chosen);
+    assert_eq!(name(&derived, 1), "Orla Fenwick");
+    assert_eq!(category(&derived, 1), "family");
+}

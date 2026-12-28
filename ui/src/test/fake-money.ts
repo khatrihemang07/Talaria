@@ -71,6 +71,8 @@ export type FakeMoneyOptions = {
   old?: boolean;
   /** No statement says what any account held or owed. */
   untold?: boolean;
+  /** Northway Bank's statements stop on the 17th of the month still running. */
+  late?: boolean;
 };
 
 type Payee = {
@@ -676,7 +678,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     return (out === card ? 1 : -1) * t.amount;
   };
   const through = (id: string) => {
-    const last = COVERED[id];
+    const last = options.late && id === 'anorth' ? `${NOW}-17` : COVERED[id];
     return last && last < TODAY ? last : TODAY;
   };
   /** What one account held or owed at the end of a day it is known for. */
@@ -713,6 +715,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       old: [] as MoneyBalance[],
       behind: [] as string[],
       unknown: [] as string[],
+      unknownCards: [] as string[],
     };
     const reference = asked < TODAY ? asked : TODAY;
     const done = new Set<string>();
@@ -725,7 +728,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       const amounts = ids.map((id) => closing(id, known));
       const stale = daysApart(through(account.id), reference) > STALE;
       if (amounts.some((a) => a === null)) {
-        if (account.kind !== 'loan' && !stale) all.unknown.push(...names);
+        if (account.kind !== 'loan' && !stale)
+          (account.kind === 'card' ? all.unknownCards : all.unknown).push(...names);
         continue;
       }
       const amount = amounts.reduce((n: number, a) => n + a!, 0);
@@ -742,16 +746,17 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       else if (stale) all.old.push(line);
       else {
         (account.kind === 'card' ? all.cards : all.bank).push(line);
-        if (line.asOf) all.behind.push(...names);
+        if (line.asOf && account.kind === 'bank') all.behind.push(...names);
       }
     }
     for (const list of [all.bank, all.cards, all.loans, all.old])
       list.sort((a, b) => a.accounts[0]!.name.localeCompare(b.accounts[0]!.name));
     all.behind.sort();
     all.unknown.sort();
+    all.unknownCards.sort();
     const held = all.bank.reduce((n, b) => n + b.balance.amount, 0);
     const owed = all.cards.reduce((n, b) => n + b.balance.amount, 0);
-    const net = all.bank.length || all.cards.length ? held - owed : null;
+    const net = all.bank.length ? held : null;
     return { ...all, held, owed, net };
   }
   const latestEnd = () => monthEnd(shift(NOW, -1));

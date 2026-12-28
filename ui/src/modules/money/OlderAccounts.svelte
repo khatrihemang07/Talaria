@@ -23,7 +23,7 @@
   <button type="button" class="ibtn" aria-label="Close" data-first onclick={() => host.close()}><Icon name="close" /></button>
 </header>
 <div class="tx-older">
-  <p class="sub">Their statements stopped more than 60 days before this day, so they are not in net.</p>
+  <p class="sub">Their statements stopped more than 60 days before this day. They are not in net.</p>
   <div class="tx-brows">
     {#each balances?.old ?? [] as line (line.accounts[0]!.id)}
       <BalanceRow {line} today={balances!.today} {open} />

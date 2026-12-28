@@ -330,7 +330,9 @@ fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
         Some(ids) => {
             // Cards chosen together may stand on a bill each by now.
             let lines: Vec<_> = on.of(ids).collect();
-            let unknown = ids.iter().any(|id| on.unknown.contains(id));
+            let unknown = ids
+                .iter()
+                .any(|id| on.unknown.contains(id) || on.unknown_cards.contains(id));
             if !lines.is_empty() {
                 let amount = total(lines.iter().map(|l| l.balance.amount));
                 let behind = lines.iter().any(|l| l.as_of.is_some());
@@ -356,7 +358,7 @@ fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
             .iter()
             .filter(|a| match of {
                 Some(ids) => ids.contains(&a.id),
-                None => a.kind != MoneyAccountKind::Loan,
+                None => a.kind == MoneyAccountKind::Bank,
             })
             .map(|a| &a.covered)
     };
