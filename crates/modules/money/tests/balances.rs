@@ -284,3 +284,39 @@ fn a_day_that_is_no_day_is_refused() {
         assert_eq!(refused.message, "That is not a date.", "{day}");
     }
 }
+
+#[test]
+fn the_overview_has_net_at_the_end_of_the_month_shown() {
+    let w = World::new();
+    assert_eq!(w.overview()["month"], Value::Null);
+    let row: &[Line] = &[("2026-11-10", "POS 412345/ZORBA TRADERS", -100, "1")];
+    let older = harbour("2026-09-01", "2026-11-30", row);
+    let newer = northway("2026-11-01", "2026-11-30", &[]);
+    w.first(
+        "harbour.pdf",
+        &answer(vec![printed(older, Some(5000), Some(4900), &[])]),
+    );
+    assert_eq!(w.month("2026-10")["net"]["incomplete"], false);
+    w.first(
+        "northway.pdf",
+        &answer(vec![printed(newer, Some(800), Some(800), &[])]),
+    );
+    let net = w.month("2026-11")["net"].clone();
+    assert_eq!(net["day"], "2026-11-30");
+    assert_eq!(net["amount"], 570_000);
+    assert_eq!(net["incomplete"], false);
+    let columns = net["columns"].as_array().unwrap();
+    assert_eq!(columns.len(), 12);
+    let column = |n: usize| {
+        (
+            columns[n]["month"].as_str().unwrap().to_string(),
+            columns[n]["amount"].as_i64().unwrap(),
+            columns[n]["state"].as_str().unwrap().to_string(),
+        )
+    };
+    assert_eq!(column(0), ("2026-01".into(), 0, "none".into()));
+    assert_eq!(column(9), ("2026-10".into(), 500_000, "partly".into()));
+    assert_eq!(column(10), ("2026-11".into(), 570_000, "open".into()));
+    assert_eq!(column(11), ("2026-12".into(), 570_000, "partly".into()));
+    assert_eq!(w.month("2026-07")["net"], Value::Null, "nothing that far back");
+}
