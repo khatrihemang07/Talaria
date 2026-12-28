@@ -33,6 +33,8 @@ struct State {
     changed: Vec<(u64, String)>,
     sent: u32,
     drafts: Vec<Draft>,
+    /// Who sends statements has been searched for, so the next invented one has come.
+    sought: bool,
 }
 
 struct Draft {
@@ -65,6 +67,7 @@ impl Invented {
                 changed: Vec::new(),
                 sent: 0,
                 drafts: Vec::new(),
+                sought: false,
             }),
         }
     }
@@ -382,6 +385,7 @@ impl Service for Invented {
         state.letters = samples::letters(self.now);
         state.changed.clear();
         state.drafts.clear();
+        state.sought = false;
     }
 
     /// The mails with statements are kept apart from the mailbox shown.
@@ -390,11 +394,14 @@ impl Service for Invented {
         wanted: &Wanted,
         _page: Option<&str>,
     ) -> Result<(Vec<String>, Option<String>), Fault> {
-        let ids = if self.state().connected {
-            statements::search(self.now, wanted)
+        let mut state = self.state();
+        let ids = if state.connected {
+            statements::search(self.now, wanted, state.sought)
         } else {
             Vec::new()
         };
+        // The search for every sender ends with the mails with no file: what comes after is new.
+        state.sought |= wanted.senders.is_empty() && !wanted.files;
         Ok((ids, None))
     }
 

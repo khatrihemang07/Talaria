@@ -107,32 +107,52 @@ pub(super) fn keep_senders(store: &mut Store, found: Vec<answers::Sender>) -> Re
         store.remove_sender(&address)?;
     }
     for f in found {
-        let mut sender = store
-            .data
-            .senders
-            .get(&f.address)
-            .cloned()
-            .unwrap_or_else(|| Sender {
-                address: f.address.clone(),
-                name: String::new(),
-                mails: 0,
-                without_file: 0,
-                from: None,
-                to: None,
-                subject: String::new(),
-                state: MoneySenderState::New,
-                back: MoneyBack::Twelve,
-                on_at: 0,
-                fetched: 0,
-                brought: 0,
-            });
-        sender.name = f.name;
-        sender.mails = f.mails;
-        sender.without_file = f.without_file;
-        sender.from = f.from;
-        sender.to = f.to;
-        sender.subject = f.subject;
+        let before = store.data.senders.get(&f.address).cloned();
+        store.put_sender(as_found(before, f))?;
+    }
+    Ok(())
+}
+
+/// What a look at the latest mails found: only addresses not known are added, and nothing known
+/// is changed or removed. One that has sent no file is left until it does, or until all senders
+/// are searched for.
+pub(super) fn keep_newcomers(
+    store: &mut Store,
+    found: Vec<answers::Sender>,
+) -> Result<(), AppError> {
+    for f in found {
+        if store.data.senders.contains_key(&f.address) || f.without_file >= f.mails {
+            continue;
+        }
+        let mut sender = as_found(None, f);
+        sender.arrived = true;
         store.put_sender(sender)?;
     }
     Ok(())
+}
+
+/// A sender as a search found it, with what was decided before.
+fn as_found(before: Option<Sender>, f: answers::Sender) -> Sender {
+    let mut sender = before.unwrap_or_else(|| Sender {
+        address: f.address,
+        name: String::new(),
+        mails: 0,
+        without_file: 0,
+        from: None,
+        to: None,
+        subject: String::new(),
+        state: MoneySenderState::New,
+        back: MoneyBack::Twelve,
+        on_at: 0,
+        fetched: 0,
+        brought: 0,
+        arrived: false,
+    });
+    sender.name = f.name;
+    sender.mails = f.mails;
+    sender.without_file = f.without_file;
+    sender.from = f.from;
+    sender.to = f.to;
+    sender.subject = f.subject;
+    sender
 }

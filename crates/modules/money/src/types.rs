@@ -752,7 +752,8 @@ pub(crate) struct MoneyMail {
     pub busy: Option<MoneyMailBusy>,
     /// When it last looked, `2026-12-27T21:00`.
     pub checked: Option<String>,
-    /// On first, then those to decide about, then those turned off; the most mails first.
+    /// Those that arrived first, then on, then those to decide about, then those turned off; the
+    /// most mails first.
     pub senders: Vec<MoneySender>,
 }
 
@@ -790,6 +791,8 @@ pub(crate) struct MoneySender {
     /// The name it writes from.
     pub name: String,
     pub state: MoneySenderState,
+    /// Found by itself since the senders were looked for, and not yet decided.
+    pub arrived: bool,
     pub back: MoneyBack,
     /// Statement mails found, and the oldest and newest of them, `2026-12-02`.
     pub mails: u32,

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, Note};
 
 use super::answers::{self, Handed, Mails, Senders};
-use super::kept::{had, keep_mails, keep_senders, since};
+use super::kept::{had, keep_mails, keep_newcomers, keep_senders, since};
 use super::queue::{Job, Look, Post};
 use super::{FROM, OFFER};
 use crate::intake;
@@ -23,6 +23,10 @@ use crate::store::Store;
 use crate::types::{MoneyMailBusy, MoneyReaderState, MoneySenderState};
 
 const EVERY: i64 = 6 * 60 * 60;
+/// A look for new senders starts this long before the last one.
+const MARGIN: i64 = 24 * 60 * 60;
+/// When senders were last looked for, in seconds.
+const SOUGHT: &str = "mail_searched_at";
 /// Files from Mail wait for the reader only while fewer than this do.
 const FEW: usize = 3;
 /// No sender has more statement mails than are fetched in one look.
@@ -77,6 +81,23 @@ fn checked(store: &mut Store, run: &Run) -> Result<(), AppError> {
     store.set_meta("mail_checked_at", &(run.setup.clock.now)().to_string())
 }
 
+/// Asks for new senders, where all have been searched for once, and then looks at those that
+/// are on.
+pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
+    if !inner.post.finding() && inner.store.meta("mail_found")?.is_some() {
+        // Data from before new senders were looked for: they were last searched for no later
+        // than the last look.
+        if inner.store.meta(SOUGHT)?.is_none()
+            && let Some(at) = inner.store.meta("mail_checked_at")?
+        {
+            inner.store.set_meta(SOUGHT, &at)?;
+        }
+        inner.post.add(Job::Newcomers);
+    }
+    inner.post.add(Job::All);
+    Ok(())
+}
+
 /// What to do next, having seen whether the link is allowed.
 fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppError> {
     let on = inner.store.meta("mail_on")?.as_deref() == Some("1");
@@ -96,7 +117,7 @@ fn next(run: &Run, inner: &mut Inner, allowed: bool) -> Result<Option<Job>, AppE
         inner.store.set_meta("mail_on", "1")?;
         inner.post.add(Job::Find { then_fetch: true });
     } else if !inner.post.begun || (inner.post.jobs.is_empty() && now >= at + EVERY) {
-        inner.post.add(Job::All);
+        look_for_news(inner)?;
     }
     inner.post.begun = true;
     if now < inner.post.paused_until {
@@ -180,6 +201,7 @@ impl Run {
         match job {
             None => false,
             Some(job @ Job::Find { .. }) => self.find(&job),
+            Some(Job::Newcomers) => self.newcomers(),
             Some(Job::All) => self.all(),
             Some(Job::Look(look)) => self.look(look),
         }
@@ -337,9 +359,11 @@ impl Run {
             return false;
         };
         let found = answers::senders(found);
+        let now = (self.setup.clock.now)();
         let _ = self.with(|inner| {
             inner.store.atomic(|store| {
                 keep_senders(store, found)?;
+                store.set_meta(SOUGHT, &now.to_string())?;
                 store.set_meta("mail_found", "1")
             })?;
             let then_fetch = inner.post.jobs.contains(&Job::Find { then_fetch: true });
@@ -350,6 +374,42 @@ impl Run {
         });
         self.ctx.changed();
         true
+    }
+
+    /// Looks for senders among the latest mails only, and quietly: nothing is under way that
+    /// the user asked for.
+    fn newcomers(&self) -> bool {
+        let job = Job::Newcomers;
+        let now = (self.setup.clock.now)();
+        let since = self.with(|inner| {
+            let at: Option<i64> = inner.store.meta(SOUGHT)?.and_then(|a| a.parse().ok());
+            Ok(at.map_or(0, |at| (at - MARGIN).max(0)))
+        });
+        let Ok(since) = since else {
+            return false;
+        };
+        let wanted = |inner: &Inner| inner.post.jobs.contains(&Job::Newcomers);
+        let input = json!({"ask": "senders", "since": since});
+        let Some(answer) = self.ask(input, SEARCH_LIMIT, wanted) else {
+            return true;
+        };
+        let Some(found) = self.understood::<Senders>(answer, &job, None) else {
+            return false;
+        };
+        let found = answers::senders(found);
+        let kept = self.with(|inner| {
+            inner.store.atomic(|store| {
+                keep_newcomers(store, found)?;
+                store.set_meta(SOUGHT, &now.to_string())
+            })?;
+            inner.post.done(&job);
+            if inner.post.jobs.is_empty() {
+                inner.post.busy = None;
+            }
+            Ok(())
+        });
+        self.ctx.changed();
+        kept.is_ok()
     }
 
     fn look(&self, look: Look) -> bool {

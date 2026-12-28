@@ -618,7 +618,10 @@ impl<'a> Look<'a> {
 #[derive(Deserialize)]
 #[serde(tag = "ask", rename_all = "lowercase")]
 enum Asked {
-    Senders,
+    Senders {
+        #[serde(default)]
+        since: i64,
+    },
     Mails {
         senders: Vec<String>,
         #[serde(default)]
@@ -659,8 +662,9 @@ struct Correspondent {
     newest: i64,
 }
 
-fn senders(look: &Look) -> Result<Value, AppError> {
+fn senders(look: &Look, since: i64) -> Result<Value, AppError> {
     let mut wanted = Wanted {
+        since,
         files: true,
         ..Wanted::default()
     };
@@ -675,6 +679,7 @@ fn senders(look: &Look) -> Result<Value, AppError> {
     let sorted: Vec<String> = look
         .sorted()?
         .into_iter()
+        .filter(|s| s.at >= since)
         .map(|s| s.mail)
         .filter(|id| !known.contains(id.as_str()))
         .take(SORTED)
@@ -923,7 +928,7 @@ pub(crate) fn offer(run: &Arc<Run>, to: &str, input: Value) -> Result<OfferWork,
     let asked: Asked = talaria_core::api::read(input)?;
     let (run, to) = (run.clone(), to.to_owned());
     Ok(Box::new(move || match asked {
-        Asked::Senders => senders(&Look::new(&run, FIRST)).map(answer),
+        Asked::Senders { since } => senders(&Look::new(&run, FIRST), since).map(answer),
         Asked::Mails {
             senders,
             since,

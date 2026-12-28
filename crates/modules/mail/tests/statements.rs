@@ -470,6 +470,15 @@ fn senders_are_counted_from_headers_over_the_whole_mailbox() {
 }
 
 #[test]
+fn senders_asked_for_since_a_moment_are_only_those_who_wrote_after_it() {
+    let rig = Rig::connected(vec![statement("old", BANK, 10), statement("new", CARD, 1)]);
+    let answer = rig
+        .ask(json!({"ask": "senders", "since": NOW - 2 * 86_400}))
+        .unwrap();
+    assert_eq!(addresses(answer["senders"].as_array().unwrap()), [CARD]);
+}
+
+#[test]
 fn no_more_than_600_mails_are_looked_at_newest_first() {
     let mails = (0..605_i64)
         .map(|n| {

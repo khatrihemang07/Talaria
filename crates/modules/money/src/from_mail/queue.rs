@@ -10,6 +10,8 @@ pub(crate) enum Job {
     Find {
         then_fetch: bool,
     },
+    /// Look for senders not yet known among the mails since they were last looked for.
+    Newcomers,
     /// Look at every sender that is on.
     All,
     Look(Look),
@@ -30,7 +32,9 @@ pub(crate) struct Look {
 impl Job {
     fn about_the_same(&self, other: &Job) -> bool {
         match (self, other) {
-            (Job::Find { .. }, Job::Find { .. }) | (Job::All, Job::All) => true,
+            (Job::Find { .. }, Job::Find { .. })
+            | (Job::Newcomers, Job::Newcomers)
+            | (Job::All, Job::All) => true,
             (Job::Look(a), Job::Look(b)) => a.address == b.address,
             _ => false,
         }

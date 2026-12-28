@@ -43,7 +43,8 @@ const fn card(subject: &'static str, ago: i64, file: &'static str) -> Sent {
     sent("Harbour Card", address, subject, ago, Some(file))
 }
 
-const SENT: [Sent; 12] = [
+/// The last of these comes only once the senders have been looked for.
+const SENT: [Sent; 13] = [
     bank(
         "Your account statement for November 2026",
         24,
@@ -116,6 +117,14 @@ const SENT: [Sent; 12] = [
             Some("harbour-bank-2026-12.pdf"),
         )
     },
+    // The bank writes from an address it has not used before.
+    sent(
+        "Harbour Bank",
+        "alerts@harbourbank.example",
+        "Your account statement for December 2026",
+        0,
+        Some("harbour-bank-2026-12.pdf"),
+    ),
 ];
 
 /// The content of a file, each one its own.
@@ -151,10 +160,11 @@ pub(super) fn mails(now: i64) -> Vec<Found> {
         .collect()
 }
 
-/// What a search finds, newest first.
-pub(super) fn search(now: i64, wanted: &Wanted) -> Vec<String> {
+/// What a search finds, newest first. `arrived`: the last mail has come.
+pub(super) fn search(now: i64, wanted: &Wanted, arrived: bool) -> Vec<String> {
     let mut found: Vec<Found> = mails(now)
         .into_iter()
+        .take(SENT.len() - usize::from(!arrived))
         .filter(|m| {
             let from = |a: &String| m.from.iter().any(|f| f.contains(&format!("<{a}>")));
             says(&m.subject)

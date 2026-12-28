@@ -16,4 +16,4 @@ A mail is written by strangers and anyone can claim to be a bank. So a file is h
 - A bill that comes as a link and no file cannot be fetched. The sender's line says so.
 - The first look goes through many mails, so it keeps to Mail's pace and may take a few minutes.
 - Mail says when a statement may have come (ADR 0014), so it is counted within minutes. Every six hours Transactions still looks by itself, for what only sorting put with the statements or what was missed.
-- A sender a bank changes has to be approved again.
+- A sender a bank changes has to be approved again. Transactions finds the new address by itself, in the latest mail, and lists it as New (0.14.2).

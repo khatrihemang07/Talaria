@@ -53,6 +53,8 @@ export type FakeMoneyOptions = {
     found?: 'none' | 'some' | 'many';
     trouble?: string;
     busy?: 'finding' | 'fetching';
+    /** One more sender, found by itself since. */
+    arrived?: boolean;
   };
   /** What a change sets off stays undone until `settle` is called. */
   slow?: boolean;
@@ -207,6 +209,7 @@ const sender = (
   address,
   name,
   state: 'new',
+  arrived: false,
   back: 'twelve',
   mails,
   from: '2024-01-05',
@@ -217,6 +220,13 @@ const sender = (
   left: 0,
   ...more,
 });
+/** One found by itself after the senders were looked for. */
+const arrival = (): MoneySender =>
+  sender('alerts@quayside.example', 'Quayside', 1, 'Your account statement', {
+    arrived: true,
+    from: '2026-12-24',
+    to: '2026-12-24',
+  });
 function senders(found: 'none' | 'some' | 'many'): MoneySender[] {
   if (found === 'none') return [];
   const some = [
@@ -575,11 +585,14 @@ function seed(options: FakeMoneyOptions): State {
       trouble: options.mail?.trouble ?? null,
       busy: options.mail?.busy ?? null,
       checked: options.mail?.found ? '2026-12-26T09:00' : null,
-      senders: senders(options.mail?.found ?? 'none').map((s, i) =>
-        options.mail?.busy === 'fetching' && i === 0
-          ? { ...s, state: 'on' as const, fetched: 2, left: 10 }
-          : s,
-      ),
+      senders: [
+        ...senders(options.mail?.found ?? 'none').map((s, i) =>
+          options.mail?.busy === 'fetching' && i === 0
+            ? { ...s, state: 'on' as const, fetched: 2, left: 10 }
+            : s,
+        ),
+        ...(options.mail?.arrived ? [arrival()] : []),
+      ],
     },
   };
 }
@@ -1483,12 +1496,16 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       }
     });
   }
-  /** On first, then those to decide about, then those off; the most mails first. */
+  /**
+   * Those found by themselves first, then on, then those to decide about, then those off; the
+   * most mails first.
+   */
   const ordered = () => {
-    const rank = { on: 0, new: 1, off: 2 };
-    return [...state.mail.senders].sort(
-      (a, b) => rank[a.state] - rank[b.state] || b.mails - a.mails,
-    );
+    const rank = (s: MoneySender) =>
+      s.state === 'new' ? (s.arrived ? 0 : 2) : s.state === 'on' ? 1 : 3;
+    return state.mail.senders
+      .map((s) => ({ ...s, arrived: s.arrived && s.state === 'new' }))
+      .sort((a, b) => rank(a) - rank(b) || b.mails - a.mails);
   };
 
   return {
@@ -1509,7 +1526,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     },
     /** Another sender has been found. */
     found(address: string) {
-      state.mail.senders.push(sender(address, address.split('@')[0]!, 3, 'Statement'));
+      const name = address.split('@')[0]!;
+      state.mail.senders.push(sender(address, name, 3, 'Statement', { arrived: true }));
       changed();
     },
     /** Told when something has changed by itself. */

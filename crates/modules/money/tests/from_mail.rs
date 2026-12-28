@@ -450,6 +450,109 @@ fn a_statement_mail_tells_of_is_fetched_before_the_six_hours_are_over() {
     assert_eq!((from_mail(&w), giver.asked("file").len()), (1, 1));
 }
 
+/// The senders as (address, state, mails, arrived), in the order shown.
+fn listed(w: &World) -> Vec<(String, String, u64, bool)> {
+    mail(w)["senders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let text = |key: &str| s[key].as_str().unwrap().to_string();
+            (
+                text("address"),
+                text("state"),
+                s["mails"].as_u64().unwrap(),
+                s["arrived"].as_bool().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn row(address: &str, state: &str, mails: u64, arrived: bool) -> (String, String, u64, bool) {
+    (address.into(), state.into(), mails, arrived)
+}
+
+const CARDS: &str = "cards@northway.example";
+const ADDED: &str = "alerts@quayside.example";
+
+#[test]
+fn news_adds_a_sender_not_known_and_changes_nothing_else() {
+    let (w, giver) = world();
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(CARDS, "Northway Cards", 2));
+    found(&w);
+    turn(&w, true, "new");
+    quiet(&w);
+    // What came since: one not known, the bank with one mail, and one with only a link.
+    let mut link = sender("notice@pay.example", "Pay", 1);
+    link["without_file"] = json!(1);
+    giver.given.lock().unwrap().senders = vec![
+        sender(ADDED, "Quayside", 1),
+        sender(BANK, "Northway Bank", 1),
+        link,
+    ];
+    giver
+        .ctx
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .offers()
+        .news("statements");
+    w.until("the new sender", || listed(&w).len() == 3);
+    quiet_senders(&w);
+    assert_eq!(
+        listed(&w),
+        [
+            row(ADDED, "new", 1, true),
+            row(BANK, "on", 3, false),
+            row(CARDS, "new", 2, false),
+        ]
+    );
+    let asked = giver.asked("senders");
+    assert!(asked[0]["since"].is_null(), "the first is of everything");
+    assert_eq!(asked[1]["since"], json!(NOW - DAY));
+    // Nothing of its is asked for before the user says so.
+    let of_it = |a: &Value| a["senders"] == json!([ADDED]);
+    assert!(!giver.asked("mails").iter().any(of_it));
+    assert!(!giver.asked("file").iter().any(of_it));
+}
+
+/// Until nothing is under way, wherever the sender that is on stands in the list.
+fn quiet_senders(w: &World) {
+    w.until("the look", || mail(w)["busy"].is_null());
+    w.settle();
+}
+
+#[test]
+fn the_six_hour_look_finds_new_senders_with_none_turned_on() {
+    let (w, giver) = world();
+    found(&w);
+    giver
+        .given
+        .lock()
+        .unwrap()
+        .senders
+        .push(sender(ADDED, "Quayside", 1));
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(listed(&w).len(), 1, "not before its time");
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    w.until("the new sender", || listed(&w).len() == 2);
+    assert_eq!(listed(&w)[0], row(ADDED, "new", 1, true));
+    assert_eq!(w.overview()["newSenders"], 2);
+    // Once decided it is new no longer.
+    w.act(
+        "mail_sender",
+        json!({"address": ADDED, "on": true, "back": "new"}),
+    );
+    let of_it = listed(&w).into_iter().find(|s| s.0 == ADDED).unwrap();
+    assert_eq!((of_it.1.as_str(), of_it.3), ("on", false));
+}
+
 #[test]
 fn a_longer_time_fetches_the_older_ones_too() {
     let (w, giver) = world();

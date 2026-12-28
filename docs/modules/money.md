@@ -73,7 +73,8 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 "Get statements from Mail" is off at first. Turned on, Transactions asks Mail for senders that look like they send statements and lists them; nothing is fetched yet. One whose mails never have a file is only named, as there is nothing to fetch. The user turns a sender on and says how far back: only new ones, 3, 6 or 12 months, or everything there is. Then:
 
 - Files of that sender's statement mails are fetched, oldest first, a few at a time, and go the same way as files added by hand: read, counted, or stopped for a password, an account or figures.
-- It looks when a sender is turned on, at each start, every six hours, when asked, and as soon as Mail says that a statement came: a few minutes after it is in the mailbox. A sender not yet approved is still only found with "Look again".
+- It looks when a sender is turned on, at each start, every six hours, when asked, and as soon as Mail says that a statement came: a few minutes after it is in the mailbox.
+- Each of those looks but the first, and "Check now", also searches for new senders, as a bank may write from a new address: only in the mail since the last search, less a day. It adds addresses not known that have sent a file and changes no other. They are listed first, marked New, and nothing is fetched from them until turned on. "Look again" searches all of the mail.
 - A file already here, by its content, is passed over in silence. A mail is looked at once; one whose file could not be fetched after three tries is left for the next look, and holds up neither its sender's other mails nor other senders. One that Mail says can never be offered is not asked for again.
 - A shorter time, also by undo, drops the older mails not yet fetched. Turned off and on again, Transactions looks for senders and then fetches from those already on.
 - Turning a sender off, or the link, stops fetching. What was counted stays.

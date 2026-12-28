@@ -429,6 +429,7 @@ export type MoneySender = {
 	address: string,
 	name: string,
 	state: MoneySenderState,
+	arrived: boolean,
 	back: MoneyBack,
 	mails: number,
 	from: string | null,
