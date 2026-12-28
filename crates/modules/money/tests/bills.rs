@@ -60,7 +60,7 @@ fn a_shared_bill_is_owed_once() {
     let b = on(&w, "2026-11-30");
     assert_eq!(b["owed"], 70_000);
     assert_eq!(b["held"], 0);
-    assert_eq!(b["net"], -70_000);
+    assert_eq!(b["net"], Value::Null);
     assert_eq!(b["cards"][0]["endings"], json!(["5310", "6628"]));
     // Between bills: the last one and the rows since, of every card on it.
     assert_eq!(cards(&w, "2026-11-05"), [line(both, 350_000, None, true)]);
@@ -70,7 +70,7 @@ fn a_shared_bill_is_owed_once() {
     assert_eq!(cards(&w, "2026-10-07"), [line(both, 200_000, None, true)]);
     let before = on(&w, "2026-09-30");
     assert_eq!(before["cards"], json!([]));
-    assert_eq!(before["unknown"], json!([]), "they opened empty");
+    assert_eq!(before["unknownCards"], json!([]), "they opened empty");
     // After the last statement: the last known, with its date.
     assert_eq!(
         cards(&w, "2026-12-15"),
@@ -78,7 +78,8 @@ fn a_shared_bill_is_owed_once() {
     );
     assert_eq!(
         on(&w, "2026-12-15")["behind"],
-        json!(["Harbour Card 5310", "Harbour Card 6628"])
+        json!([]),
+        "bank accounts only"
     );
 }
 
@@ -97,7 +98,7 @@ fn a_newer_bill_that_shares_a_card_replaces_the_older() {
         ]
     );
     let b = on(&w, "2026-12-20");
-    assert_eq!(b["unknown"], json!([]));
+    assert_eq!(b["unknownCards"], json!([]));
 }
 
 #[test]
@@ -108,7 +109,7 @@ fn a_card_overpaid_is_below_zero() {
         cards(&w, "2026-11-30"),
         [line("Harbour Card", -25_000, None, false)]
     );
-    assert_eq!(on(&w, "2026-11-30")["net"], 25_000);
+    assert_eq!(on(&w, "2026-11-30")["owed"], -25_000);
 }
 
 #[test]
@@ -116,7 +117,7 @@ fn before_a_first_bill_that_opened_owing_the_card_is_unknown() {
     let w = World::new();
     w.first("nov.pdf", &answer(vec![billed(MAIN, NOV, (900, 900), &[])]));
     let b = on(&w, "2026-10-31");
-    assert_eq!(b["unknown"], json!(["Harbour Card"]));
+    assert_eq!(b["unknownCards"], json!(["Harbour Card"]));
     assert_eq!(b["net"], Value::Null);
 }
 
@@ -305,8 +306,10 @@ fn a_card_not_listed_for_two_months_is_within_the_shared_bill() {
     );
     for day in ["2026-12-20", "2027-01-20", "2027-02-05"] {
         let b = on(&w, day);
-        assert_eq!(b["unknown"], json!([]), "{day}");
-        assert_eq!(b["behind"], json!([]), "{day}");
+        assert_eq!(b["unknownCards"], json!([]), "{day}");
+        for line in b["cards"].as_array().unwrap() {
+            assert_eq!(line["asOf"], Value::Null, "{day}");
+        }
     }
 }
 
@@ -314,7 +317,7 @@ fn a_card_not_listed_for_two_months_is_within_the_shared_bill() {
 fn a_card_never_listed_again_is_within_the_shared_bill() {
     let w = shared();
     without_the_second(&w, (700, 450), &[]);
-    assert_eq!(on(&w, "2026-12-20")["unknown"], json!([]));
+    assert_eq!(on(&w, "2026-12-20")["unknownCards"], json!([]));
     assert_eq!(on(&w, "2026-12-20")["owed"], 45_000);
 }
 
@@ -324,11 +327,11 @@ fn a_card_that_really_left_is_unknown_until_its_own_bill() {
     without_the_second(&w, (700, 450), &[]);
     the_second_alone(&w);
     let b = on(&w, "2026-12-20");
-    assert_eq!(b["unknown"], json!(["Harbour Card 6628"]));
+    assert_eq!(b["unknownCards"], json!(["Harbour Card 6628"]));
     assert_eq!(b["owed"], 45_000);
-    assert_eq!(on(&w, "2026-11-30")["unknown"], json!([]));
+    assert_eq!(on(&w, "2026-11-30")["unknownCards"], json!([]));
     let b = on(&w, "2026-12-24");
-    assert_eq!(b["unknown"], json!([]));
+    assert_eq!(b["unknownCards"], json!([]));
     assert_eq!(b["owed"], 53_000);
 }
 
@@ -341,5 +344,79 @@ fn a_card_that_leaves_a_bill_paid_in_full_owes_nothing() {
         &[("2026-12-10", "PAYMENT RECEIVED - THANK YOU", 700, "9")],
     );
     the_second_alone(&w);
-    assert_eq!(on(&w, "2026-12-20")["unknown"], json!([]));
+    assert_eq!(on(&w, "2026-12-20")["unknownCards"], json!([]));
+}
+
+/// A savings section from a day to the end of November, with 5,000 before its one payment.
+fn bank(from: &str) -> Value {
+    let section = section(
+        "Harbour Bank",
+        "savings",
+        "XXXXXXXX7788",
+        from,
+        "2026-11-30",
+        &[("2026-11-10", "POS 412345/ZORBA TRADERS", -100, "1")],
+    );
+    printed(section, Some(5000), Some(4900), &[])
+}
+
+#[test]
+fn a_card_bill_does_not_change_net() {
+    let w = World::new();
+    let nov = bank("2026-11-01");
+    w.first("bank.pdf", &answer(vec![nov]));
+    assert_eq!(on(&w, "2026-11-30")["net"], 490_000);
+    w.first("card.pdf", &answer(vec![billed(MAIN, NOV, (0, 700), &[])]));
+    let b = on(&w, "2026-11-30");
+    assert_eq!(b["owed"], 70_000);
+    assert_eq!(b["net"], 490_000);
+    assert_eq!(w.month("2026-11")["net"]["amount"], 490_000);
+}
+
+#[test]
+fn a_card_behind_or_unknown_does_not_leave_net_incomplete() {
+    let w = World::new();
+    let since = bank("2026-09-01");
+    w.first("bank.pdf", &answer(vec![since]));
+    w.first("oct.pdf", &answer(vec![billed(MAIN, OCT, (900, 640), &[])]));
+    // Before its first bill nothing is known of the card; after its last it is behind.
+    for (day, unknown) in [
+        ("2026-09-30", json!(["Harbour Card"])),
+        ("2026-11-30", json!([])),
+    ] {
+        let b = on(&w, day);
+        assert_eq!(b["unknownCards"], unknown, "{day}");
+        assert_eq!(b["unknown"], json!([]), "{day}");
+        assert_eq!(b["behind"], json!([]), "{day}");
+    }
+    for month in ["2026-09", "2026-11"] {
+        assert_eq!(w.month(month)["net"]["incomplete"], false, "{month}");
+    }
+    let course = w.query("analysis", json!({}))["balance"].clone();
+    for point in course.as_array().unwrap() {
+        assert_eq!(point["incomplete"], false, "{point}");
+    }
+}
+
+#[test]
+fn cards_alone_give_no_net() {
+    let w = World::new();
+    let rows: &[common::Line] = &[("2026-11-04", "ZORBA TRADERS", -700, "3")];
+    w.first("card.pdf", &answer(vec![billed(MAIN, NOV, (0, 700), rows)]));
+    let b = on(&w, "2026-11-30");
+    assert_eq!(b["owed"], 70_000);
+    assert_eq!(b["net"], Value::Null);
+    assert_eq!(w.month("2026-11")["net"], Value::Null);
+    assert_eq!(w.query("analysis", json!({}))["balance"], json!([]));
+}
+
+#[test]
+fn the_course_of_net_starts_with_the_first_bank_statement() {
+    let w = World::new();
+    w.first("card.pdf", &answer(vec![billed(MAIN, OCT, (0, 640), &[])]));
+    let nov = bank("2026-11-01");
+    w.first("bank.pdf", &answer(vec![nov]));
+    let course = w.query("analysis", json!({}))["balance"].clone();
+    assert_eq!(course[0]["day"], "2026-11-01");
+    assert_eq!(course[0]["amount"], 500_000);
 }

@@ -71,6 +71,7 @@ export type MoneyBalances = {
 	owed: number,
 	behind: string[],
 	unknown: string[],
+	unknownCards: string[],
 	bank: MoneyBalance[],
 	cards: MoneyBalance[],
 	loans: MoneyBalance[],
@@ -585,4 +586,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "cd1ff7ac0fdb";
+export const CONTRACT = "46725545b362";

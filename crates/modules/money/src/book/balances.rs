@@ -12,7 +12,7 @@ use crate::text::total;
 use crate::types::{MoneyAccountKind, MoneyDayBalance};
 
 /// An account whose statements ended this long before the newest holds no month up, and is
-/// not in net.
+/// listed apart, out of net.
 pub(super) const STALE_DAYS: i64 = 60;
 
 /// One amount: of one account, or of a card bill and so of its cards.
@@ -31,8 +31,10 @@ pub(crate) struct OnDay {
     pub loans: Vec<Amount>,
     /// Bank accounts and cards long silent.
     pub old: Vec<Amount>,
-    /// Accounts that existed, with nothing known this far back.
+    /// Bank accounts that existed, with nothing known this far back.
     pub unknown: Vec<u64>,
+    /// The same of cards, which net does not wait for.
+    pub unknown_cards: Vec<u64>,
 }
 
 impl OnDay {
@@ -44,16 +46,16 @@ impl OnDay {
         total(self.cards.iter().map(|a| a.balance.amount))
     }
 
+    /// What the bank accounts held. Cards are not in it: what one owed on a day is mostly not
+    /// known.
     pub fn net(&self) -> Option<i64> {
-        (!self.bank.is_empty() || !self.cards.is_empty())
-            .then(|| self.held().saturating_sub(self.owed()))
+        (!self.bank.is_empty()).then(|| self.held())
     }
 
     /// The accounts in net by an amount older than the day.
     pub fn behind(&self) -> impl Iterator<Item = u64> + '_ {
         self.bank
             .iter()
-            .chain(&self.cards)
             .filter(|a| a.as_of.is_some())
             .flat_map(|a| a.accounts.iter().copied())
     }
@@ -191,7 +193,7 @@ impl Balances {
                 None => !self.cards.with_any(id, &held) && !self.cards.opened_empty(id),
             };
             if unknown {
-                all.unknown.push(id);
+                all.unknown_cards.push(id);
             }
         }
         for account in accounts.iter().filter(|a| a.kind != MoneyAccountKind::Card) {

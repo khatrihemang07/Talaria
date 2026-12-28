@@ -47,7 +47,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('the balance headline', () => {
   it('says incomplete where its last point is', async () => {
-    const app = await analysis();
+    const app = await analysis({ money: { late: true } });
     await balance(app);
     expect(headline()).not.toContain('incomplete');
     await app.user.click(button('Period after'));

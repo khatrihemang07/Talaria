@@ -223,7 +223,7 @@ describe('smaller things', () => {
   });
 
   it('says one word for a net balance not all known, under the tile’s figure', async () => {
-    const app = await open('Overview');
+    const app = await open('Overview', { money: { late: true } });
     const chart = screen.getByRole('group', { name: 'Spent in each month, by category' });
     await app.user.click(within(chart).getByRole('button', { name: /^December 2026/ }));
     await waitFor(() => expect(region('Spent in December')).toBeTruthy());
