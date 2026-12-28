@@ -172,6 +172,119 @@ describe('Analysis', () => {
     expect((screen.getByLabelText('Day') as HTMLInputElement).value).toBe('2026-11-30');
   });
 
+  it('lists the balance of each account under the chart, on both sides of it', async () => {
+    const app = await open();
+    await said('June to November 2026');
+    const a = says(app);
+    const each = () => region('Balance of each account');
+    const rows = () => [...each().querySelectorAll('button')];
+    for (const name of ['In and out', 'Balance']) {
+      await side(app, name);
+      expect(rows().map((r) => r.querySelector('.cn b')!.textContent)).toEqual([
+        'Net balance',
+        ...a.accounts.filter((c) => !c.old).map((c) => c.name),
+        ...a.accounts.filter((c) => c.old).map((c) => c.name),
+      ]);
+    }
+    expect(text(rows()[0]!)).toContain(rupees(a.net.at(-1)!.amount!));
+    expect(text(rows()[1]!)).toContain('·· 4021');
+    expect(text(each())).toContain('Cards, not in net');
+    expect(text(each())).toContain('Loans, not in net');
+    expect(rows()[1]!.getAttribute('aria-label')).toMatch(
+      /^Harbour Bank, ending 4021, ₹[\d,.]+, ₹[\d,]+ (more|less) than on 31 May\. Show in the chart$/,
+    );
+  });
+
+  it('lists an account long silent apart from those in net', async () => {
+    const app = await open({ money: { old: true } });
+    await said('June to November 2026');
+    const each = () => text(region('Balance of each account'));
+    // It stopped before this period, which so says nothing of it.
+    expect(each()).not.toContain('Quayside Savings');
+    await app.user.click(period().getByRole('radio', { name: 'Financial year' }));
+    await said('2026–27, April to November');
+    await app.user.click(button('Period before'));
+    await waitFor(() => expect(each()).toContain('Quayside Savings'));
+    expect(each()).toContain('as of 30 Sep');
+    expect(each().indexOf('Quayside Savings')).toBeGreaterThan(
+      each().indexOf('Older accounts, not in net'),
+    );
+  });
+
+  it('draws the account of a row that is pressed, and marks it, as the menu does', async () => {
+    const app = await open();
+    await said('June to November 2026');
+    const row = (name: RegExp) =>
+      within(region('Balance of each account')).getByRole('button', { name });
+    const pressed = () =>
+      [...region('Balance of each account').querySelectorAll('[aria-current]')].map(
+        (r) => r.querySelector('.cn b')!.textContent,
+      );
+    expect(pressed()).toEqual([]);
+    await app.user.click(row(/^Harbour Card, /));
+    await waitFor(() => expect(region('Harbour Card over time')).toBeTruthy());
+    expect(button('Balance of Harbour Card, owed. Change')).toBeTruthy();
+    expect(pressed()).toEqual(['Harbour Card']);
+    expect(document.activeElement).toBe(row(/^Harbour Card, /));
+    await app.user.click(row(/^Net balance, /));
+    await waitFor(() => expect(region('Net balance over time')).toBeTruthy());
+    expect(pressed()).toEqual(['Net balance']);
+    await app.user.click(button('Balance of Net balance. Change'));
+    await app.user.click(
+      within(dialog('Balance of')).getByRole('button', { name: 'Northway Bank' }),
+    );
+    await waitFor(() => expect(pressed()).toEqual(['Northway Bank']));
+  });
+
+  it('brings the chart back into view when a row is pressed below it', async () => {
+    const app = await open();
+    await said('June to November 2026');
+    const trend = document.querySelector<HTMLElement>('.tx-trend')!;
+    const scrolled = vi.fn();
+    trend.scrollIntoView = scrolled;
+    const top = vi.spyOn(trend, 'getBoundingClientRect');
+    const press = (name: RegExp) =>
+      app.user.click(within(region('Balance of each account')).getByRole('button', { name }));
+    top.mockReturnValue({ top: 40 } as DOMRect);
+    await press(/^Harbour Bank, /);
+    await waitFor(() => expect(region('Harbour Bank over time')).toBeTruthy());
+    expect(scrolled).not.toHaveBeenCalled();
+    top.mockReturnValue({ top: -300 } as DOMRect);
+    await press(/^Net balance, /);
+    await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+  });
+
+  it('lists each bank’s balance of the day beside a point of Net balance alone', async () => {
+    const app = await open();
+    await said('June to November 2026');
+    await side(app, 'Balance');
+    slider().focus();
+    await app.user.keyboard('{End}');
+    const tip = () => text(screen.getByRole('tooltip'));
+    expect(tip()).toContain('Harbour Bank₹');
+    expect(tip()).toContain('Northway Bank₹');
+    expect(tip()).not.toContain('Harbour Card');
+    expect(slider().getAttribute('aria-valuetext')).toMatch(/Harbour Bank ₹.*Northway Bank ₹/);
+    await app.user.click(
+      within(region('Balance of each account')).getByRole('button', { name: /^Harbour Bank, / }),
+    );
+    await waitFor(() => expect(region('Harbour Bank over time')).toBeTruthy());
+    slider().focus();
+    await app.user.keyboard('{End}');
+    expect(slider().getAttribute('aria-valuetext')).not.toContain('Northway Bank');
+  });
+
+  it('says as of which day an amount older than the period’s end is', async () => {
+    const app = await open({ money: { late: true } });
+    await app.user.click(button('Period after'));
+    await said('July to December 2026');
+    const bank = within(region('Balance of each account')).getByRole('button', {
+      name: /^Northway Bank, /,
+    });
+    expect(text(bank)).toContain('as of 17 Dec');
+    expect(bank.getAttribute('aria-label')).toContain('as of 17 Dec');
+  });
+
   it('keeps the period, side and account while away', async () => {
     const app = await open();
     await app.user.click(period().getByRole('radio', { name: '3 months' }));

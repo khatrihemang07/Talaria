@@ -132,6 +132,28 @@ describe('the chart of a balance', () => {
     expect(drawn.grid.some((g) => g.zero)).toBe(true);
   });
 
+  it('lists each bank’s balance of the day beside Net balance, where it has one', () => {
+    const banks = [
+      { name: 'Harbour Bank', at: new Map([['2026-07-31', 30_000_00]]) },
+      {
+        name: 'Northway Bank',
+        at: new Map([
+          ['2026-06-30', 1_000_00],
+          ['2026-07-31', 20_000_00],
+        ]),
+      },
+    ];
+    const course = [point('2026-06-30', 1_000_00), point('2026-07-31', 50_000_00)];
+    const [first, last] = balanceDrawn(course, { ...of, banks }, size).points;
+    expect(first!.rows.map((r) => r.name)).toEqual(['Northway Bank']);
+    expect(last!.rows.map((r) => `${r.name} ${r.value}`)).toEqual([
+      'Harbour Bank ₹30,000',
+      'Northway Bank ₹20,000',
+    ]);
+    expect(last!.said).toBe('31 July: ₹50,000, Harbour Bank ₹30,000, Northway Bank ₹20,000');
+    expect(balanceDrawn(course, of, size).points[1]!.rows).toEqual([]);
+  });
+
   it('shows one point as a mark, and none as nothing', () => {
     expect(balanceDrawn([point('2026-06-30', 100)], of, size).marks.length).toBeGreaterThan(0);
     const none = balanceDrawn([], of, size);

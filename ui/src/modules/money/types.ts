@@ -42,6 +42,8 @@ export type MoneyAnalysis = {
 	before: MoneyFlow | null,
 	choices: MoneyChoice[],
 	balance: MoneyPoint[],
+	net: MoneyPoint[],
+	accounts: MoneyCourse[],
 	categories: MoneyCompared[],
 	payees: MoneyPaid[],
 };
@@ -145,11 +147,22 @@ export type MoneyCompared = {
 	months: number[],
 };
 
+export type MoneyCourse = {
+	id: string,
+	name: string,
+	kind: MoneyAccountKind,
+	endings: (string | null)[],
+	asOf: string | null,
+	old: boolean,
+	amounts: (number | null)[],
+};
+
 export type MoneyDay = {
 	date: string,
 	out: number,
 	moneyIn: number,
 	balance: MoneyDayBalance | null,
+	net: MoneyPoint | null,
 	rows: MoneyRow[],
 };
 
@@ -510,9 +523,11 @@ export type MoneyStopRow = {
 export type MoneyTransaction = {
 	row: MoneyRow,
 	account: string,
+	accountName: string,
 	time: string | null,
 	note: string,
 	after: MoneyDayBalance | null,
+	net: MoneyPoint | null,
 	printed: MoneyPrinted[],
 	transfer: string | null,
 	canUnlink: boolean,
@@ -586,4 +601,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "46725545b362";
+export const CONTRACT = "7eb6a3e36b17";

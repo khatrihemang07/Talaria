@@ -318,7 +318,14 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
 
 export function balanceDrawn(
   course: MoneyPoint[],
-  of: { from: string; to: string; owed: boolean; today: string },
+  of: {
+    from: string;
+    to: string;
+    owed: boolean;
+    today: string;
+    /** What a reading lists under its amount: each bank's of that day, where it has one. */
+    banks?: { name: string; at: Map<string, number> }[];
+  },
   size: Size,
 ): Drawn {
   const { width, zoom } = size;
@@ -431,13 +438,17 @@ export function balanceDrawn(
     const title = `${said}${p.incomplete ? ', incomplete' : ''}`;
     const amount = { amount: p.amount!, owed: of.owed };
     const value = owedSaid(amount);
+    const rows = (of.banks ?? []).flatMap(({ name, at }) => {
+      const held = at.get(p.day);
+      return held === undefined ? [] : [{ name, value: rupees(held), colour: 'transparent' }];
+    });
     return {
       x: spot.x,
       dots: [{ x: spot.x, y: spot.y }],
       title,
       value,
-      rows: [],
-      said: `${title}: ${value}`,
+      rows,
+      said: [`${title}: ${value}`, ...rows.map((r) => `${r.name} ${r.value}`)].join(', '),
       button: `Open Balances on ${said}`,
       opens: p.day,
     };
