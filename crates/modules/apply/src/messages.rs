@@ -614,6 +614,9 @@ fn act(
                 apply_again(db, memory, job, text, now)?
             }
             Some(twice) => twice.ask(),
+            None if stopped_second(db, job)? && twice::asked_again(text, &meant.quote) => {
+                go_on_second(db, memory, job, text, now)?
+            }
             None => go_on(db, memory, job, &words, now)?,
         },
         Intent::MarkSent if job.state == ApplyState::Applied => {
@@ -935,9 +938,38 @@ fn yes(
     }
     if before(db, job)?.is_some() {
         apply_again(db, memory, job, text, now)
+    } else if stopped_second(db, job)? {
+        go_on_second(db, memory, job, text, now)
     } else {
         go_on(db, memory, job, &[text.to_owned()], now)
     }
+}
+
+/// A second application that stopped before its click, and keeps its word: [`go_on`] asks before
+/// it starts it again, and a yes or plain words for it start it.
+fn stopped_second(db: &Connection, job: &Job) -> rusqlite::Result<bool> {
+    Ok(job.twice
+        && job.state == ApplyState::Stopped
+        && before(db, job)?.is_none()
+        && sent_before(db, job)?.is_some())
+}
+
+/// Starts it again. It is the second application already asked for, so how the job stood before
+/// that stays as it was written.
+fn go_on_second(
+    db: &Connection,
+    memory: &mut Memory,
+    job: &mut Job,
+    text: &str,
+    now: i64,
+) -> rusqlite::Result<Outcome> {
+    job.told.push(text.into());
+    actions::start_over(db, job, now)?;
+    let place = queue_first(db, memory, job, now)?.replace(", with that", "");
+    Ok(did(
+        format!("Applying a second time, as you asked. {place}"),
+        "Applying again",
+    ))
 }
 
 /// Acts on a message under the lock. `false` when it is a question about the job.

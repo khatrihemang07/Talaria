@@ -1118,6 +1118,25 @@ fn a_bare_no_that_was_asked_for_by_no_one_keeps_the_second_application() {
 }
 
 #[test]
+fn a_yes_starts_a_stopped_second_application_again() {
+    for reply in ["yes", "Please apply again"] {
+        let world = World::ready();
+        let id = applied(&world);
+        world.attempt(captcha);
+        world.means(Intent::ApplyAgain, "apply again");
+        world.say(&id, "Please apply again");
+        assert_eq!(world.stop_of(&id), "captcha");
+        world.means(Intent::GoOn, "");
+        let job = world.say(&id, "Use the other resume");
+        assert!(asks(&job), "{reply}: {job}");
+        assert_eq!(world.runs(), 2, "{reply}");
+        world.means(Intent::ApplyAgain, "apply again");
+        world.say(&id, reply);
+        until(|| (world.runs() == 3).then_some(()));
+    }
+}
+
+#[test]
 fn a_message_of_a_removed_job_is_read_when_undo_brings_it_back() {
     let world = World::ready();
     let id = world.add("globex", "backend");
