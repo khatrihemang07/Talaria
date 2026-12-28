@@ -54,8 +54,13 @@ export type MenuRow = { label: string; icon: IconName; run: () => void };
 
 /** Where the drafts a module keeps are put away on this device. */
 export const DRAFTS = 'talaria.drafts';
-/** Where the time each module last changed is kept on this device. */
+/** Where the time each module was last changed from this device is kept. */
 const CHANGED = 'talaria.changed';
+/**
+ * Modules whose saved copy records the past, so that it cannot be taken for what is going on
+ * now: it may be shown although something may have changed that this device has not heard of.
+ */
+const PAST_ONLY = new Set(['money']);
 export const OFFLINE_REASON = 'Changes are off until the engine answers.';
 /** How often a visible page asks again, only while a read has failed. */
 const RECHECK = 5000;
@@ -211,8 +216,13 @@ export class App {
   #shown = 0;
   #missed = 0;
   #reached = 0;
-  /** When each module was last known to have changed; `*` stands for all of them. */
+  /** When each module was last changed from this device. */
   #changed: Record<string, number> = {};
+  /**
+   * The last time anything may have changed unheard: the app opening, or the engine's signal,
+   * which a phone also gives each time it listens again after being away.
+   */
+  #unsure = Date.now();
   /** A layer that has just closed, whose focus has not yet gone back. */
   #closing: Layer | null = null;
   #refreshing = 0;
@@ -243,7 +253,7 @@ export class App {
     }
   }
 
-  #noteChange(module = '*') {
+  #noteChange(module: string) {
     this.#changed[module] = Date.now();
     try {
       localStorage.setItem(CHANGED, JSON.stringify(this.#changed));
@@ -251,8 +261,10 @@ export class App {
       // No room: it is still known while the app is open.
     }
   }
-  #changedAt(module: string): number {
-    return Math.max(this.#changed['*'] ?? 0, this.#changed[module] ?? 0);
+  /** A saved copy of this module read before then is not shown while the Mac is asked. */
+  #staleBefore(module: string): number {
+    const unsure = PAST_ONLY.has(module) ? 0 : this.#unsure;
+    return Math.max(this.#changed[module] ?? 0, unsure);
   }
 
   #keeps(key: string): boolean {
@@ -311,7 +323,7 @@ export class App {
     void this.refresh().finally(() => clearTimeout(timer));
     const stops = [
       this.client.subscribe(() => {
-        this.#noteChange();
+        this.#unsure = Date.now();
         void this.refresh();
       }),
       this.client.onChecking(() => {
@@ -706,18 +718,18 @@ export class App {
   }
 
   /**
-   * A phone shows what it last saw of this very question while the Mac is asked, unless the
-   * module has changed since.
+   * A phone shows what it last saw of this very question while the Mac is asked, unless that
+   * may no longer be so.
    */
   #meanwhile(ui: UiModule, wanted: () => boolean) {
-    const since = this.#changedAt(ui.id);
+    const since = this.#staleBefore(ui.id);
     let oldest = Date.now();
     const read = this.#savedReader((at) => {
       oldest = Math.min(oldest, at);
     }, since);
     this.#load(ui, read).then(
       (data) => {
-        if (!wanted() || this.#changedAt(ui.id) !== since) return;
+        if (!wanted() || this.#staleBefore(ui.id) !== since) return;
         // What counts on from when it was read counts from when the copy was.
         const timed = typeof (data as { readAt?: unknown }).readAt === 'number';
         this.data = put(this.data, ui.id, timed ? { ...(data as object), readAt: oldest } : data);

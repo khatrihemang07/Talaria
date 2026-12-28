@@ -266,13 +266,15 @@ describe('a saved copy from before the last change', () => {
     expect(await meanwhile(at)).toBe('2026-11');
   });
 
-  it('is not shown after the engine says something changed', async () => {
+  // The phone says this for a change on the Mac, and also each time it has been away and
+  // listens again, so it cannot tell that anything did change.
+  it('still shows past payments after the phone says something may have changed', async () => {
     const at = await visited();
     const stop = at.app.start();
     await rest();
     at.engine.changed();
     await rest();
-    expect(await meanwhile(at)).toBe('2026-11');
+    expect(await meanwhile(at)).toBe('2026-10');
     stop();
   });
 
@@ -313,7 +315,8 @@ describe('a saved copy from before the last change', () => {
       await vi.waitFor(() => expect(jobs().input.search ?? '').toBe(text));
     };
     vi.useFakeTimers({ toFake: ['Date'] });
-    const first = Date.now();
+    const first = Date.now() + 1000;
+    vi.setSystemTime(first);
     await search('a');
     await search('');
     vi.setSystemTime(first + 60_000);
@@ -324,6 +327,59 @@ describe('a saved copy from before the last change', () => {
     release();
     await vi.waitFor(() => expect(jobs().readAt).toBeGreaterThanOrEqual(first + 60_000));
     vi.useRealTimers();
+  });
+});
+
+describe('a saved copy of what goes on by itself, such as a job being applied to', () => {
+  async function jobs(before?: ReturnType<typeof fakeEngine>) {
+    const engine = before ?? fakeEngine({ modules: ['apply'], device: PHONE });
+    const app = new App(createClient(engine.transport), registry);
+    await app.refresh();
+    const asked = () => (app.data.apply as ApplyData).input.search ?? '';
+    const search = async (text: string) => {
+      app.setView('apply', { search: text });
+      await vi.waitFor(() => expect(asked()).toBe(text));
+    };
+    /** Searches for `a` again with the live answer held, and says what shows meanwhile. */
+    const meanwhile = async () => {
+      const release = engine.hold('module_query');
+      app.setView('apply', { search: 'a' });
+      await rest();
+      const shown = asked();
+      release();
+      await vi.waitFor(() => expect(asked()).toBe('a'));
+      return shown;
+    };
+    return { engine, app, search, meanwhile };
+  }
+  async function visited() {
+    const at = await jobs();
+    await rest();
+    await at.search('a');
+    await at.search('');
+    await rest();
+    return at;
+  }
+
+  it('is shown while nothing can have changed', async () => {
+    const { meanwhile } = await visited();
+    expect(await meanwhile()).toBe('a');
+  });
+
+  it('is not shown after the phone says something may have changed', async () => {
+    const { engine, app, meanwhile } = await visited();
+    const stop = app.start();
+    await rest();
+    engine.changed();
+    await rest();
+    expect(await meanwhile()).toBe('');
+    stop();
+  });
+
+  it('is not shown when it was read before the app was opened', async () => {
+    const { engine } = await visited();
+    const again = await jobs(engine);
+    expect(await again.meanwhile()).toBe('');
   });
 });
 
