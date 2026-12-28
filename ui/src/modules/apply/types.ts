@@ -100,7 +100,7 @@ export type ApplyCost = {
 	again: number | null,
 };
 
-export type ApplyCostOn = "reading" | "resume" | "filling" | "messages" | "unsplit";
+export type ApplyCostOn = "reading" | "resume" | "filling" | "unsplit";
 
 export type ApplyCosts = {
 	sent: number,
@@ -584,4 +584,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "e537481af39f";
+export const CONTRACT = "1efcc9b6aacf";

@@ -1438,6 +1438,20 @@ fn a_worked_out_cost_is_counted_and_marked() {
     );
 }
 
+/// The interface divides the cost by those that have one, so a running request is not among them.
+#[test]
+fn only_requests_with_a_cost_are_counted_as_priced() {
+    let (w, _) = World::writing();
+    w.recorded(asking(), answered("large-2", Some(1.0), false));
+    w.ask("A reply.");
+    w.started();
+    let total = w.usage("all")["total"].clone();
+    assert_eq!(
+        (&total["requests"], &total["priced"], &total["noCost"]),
+        (&json!(2), &json!(1), &json!(0))
+    );
+}
+
 /// One answer of this model, with this cost, and whether Talaria worked it out.
 fn answered(model: &str, usd: Option<f64>, estimated: bool) -> Reply {
     let mut said = report();
@@ -1475,7 +1489,7 @@ fn usage_is_grouped_by_model_connection_and_day_and_each_adds_up() {
     let total = json!({
         "requests": 5, "failed": 1, "tokensIn": 460.0, "tokensOut": 12.0, "fresh": 40.0,
         "cacheRead": 400.0, "cacheWritten": 20.0, "thinking": 2.0, "usd": 1.25,
-        "usdWorkedOut": 0.75, "noCost": 2,
+        "usdWorkedOut": 0.75, "noCost": 2, "priced": 3,
     });
     assert_eq!(usage["total"], total);
     let of = |list: &str, what: &str| -> Vec<Value> {
@@ -1706,14 +1720,14 @@ fn usage_is_totalled_by_module_and_purpose_for_the_month_or_all_time() {
         month["total"],
         json!({"requests": 3, "failed": 1, "tokensIn": 115.0, "tokensOut": 3.0, "fresh": 10.0,
                "cacheRead": 100.0, "cacheWritten": 5.0, "thinking": null,
-               "usd": 0.25, "usdWorkedOut": 0.0, "noCost": 2})
+               "usd": 0.25, "usdWorkedOut": 0.0, "noCost": 2, "priced": 1})
     );
     let all = w.usage("all");
     assert_eq!(
         all["total"],
         json!({"requests": 4, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0, "fresh": 20.0,
                "cacheRead": 200.0, "cacheWritten": 10.0, "thinking": null,
-               "usd": 0.5, "usdWorkedOut": 0.0, "noCost": 2})
+               "usd": 0.5, "usdWorkedOut": 0.0, "noCost": 2, "priced": 2})
     );
     assert_eq!(
         all["rows"],
@@ -1721,13 +1735,13 @@ fn usage_is_totalled_by_module_and_purpose_for_the_month_or_all_time() {
             {"module": "writer", "name": "Writer", "purpose": "test", "label": "Tests",
              "total": {"requests": 3, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0,
                        "fresh": 20.0, "cacheRead": 200.0, "cacheWritten": 10.0, "thinking": null,
-                       "usd": 0.5, "usdWorkedOut": 0.0, "noCost": 1},
+                       "usd": 0.5, "usdWorkedOut": 0.0, "noCost": 1, "priced": 2},
              "medianSeconds": 3.0},
             {"module": null, "name": "Talaria", "purpose": "connection_test",
              "label": "Connection tests",
              "total": {"requests": 1, "failed": 0, "tokensIn": null, "tokensOut": null,
                        "fresh": null, "cacheRead": null, "cacheWritten": null, "thinking": null,
-                       "usd": null, "usdWorkedOut": 0.0, "noCost": 1},
+                       "usd": null, "usdWorkedOut": 0.0, "noCost": 1, "priced": 0},
              "medianSeconds": 2.0},
         ])
     );

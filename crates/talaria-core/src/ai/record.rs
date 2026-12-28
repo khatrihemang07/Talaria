@@ -567,6 +567,7 @@ impl One {
             thinking: self.thinking,
             usd: self.usd,
             usd_worked_out: self.usd.filter(|_| self.worked_out).unwrap_or(0.0),
+            priced: u32::from(self.usd.is_some()),
             no_cost: u32::from(outcome.is_some() && self.usd.is_none()),
         }
     }
@@ -682,6 +683,7 @@ fn add(total: &mut AiTotals, more: &AiTotals) {
     total.thinking = sum(total.thinking, more.thinking);
     total.usd = sum(total.usd, more.usd);
     total.usd_worked_out += more.usd_worked_out;
+    total.priced += more.priced;
     total.no_cost += more.no_cost;
 }
 

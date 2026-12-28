@@ -92,6 +92,7 @@ export type AiTotals = {
 	thinking: number | null,
 	usd: number | null,
 	usdWorkedOut: number | null,
+	priced: number,
 	noCost: number,
 };
 
@@ -345,4 +346,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "953b82a8749a";
+export const CONTRACT = "2d632376458a";

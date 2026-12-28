@@ -1038,8 +1038,6 @@ pub(crate) enum ApplyCostOn {
     Resume,
     /// Filling the form.
     Filling,
-    /// Reading what the user wrote to it.
-    Messages,
     /// Spent before Talaria wrote down what on.
     Unsplit,
 }
