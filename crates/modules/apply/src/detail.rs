@@ -18,10 +18,10 @@ use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
 use crate::twice;
 use crate::types::{
-    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave,
-    ApplyHop, ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted,
-    ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyResumeDrawing,
-    ApplyState, ApplyStop,
+    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyCosts, ApplyCostsInput, ApplyDoing,
+    ApplyDoingKind, ApplyGave, ApplyHop, ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage,
+    ApplyMoment, ApplyNoted, ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting,
+    ApplyResumeDrawing, ApplyState, ApplyStop,
 };
 use crate::views;
 
@@ -499,6 +499,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let after = store::pages_after(db, job.id)?;
         Ok(ApplyJob {
             row: list::row(run, &job, &lines),
+            costs: Vec::new(),
             link: job.link.clone(),
             added_at: run.local(job.added),
             applied_at: job.applied.map(|at| run.local(at)),
@@ -666,5 +667,14 @@ pub(crate) fn picture(run: &Run, input: &ApplyPictureInput) -> Result<ApplyPictu
         picture.ok_or_else(|| AppError::not_found("There is no picture of that page."))?;
     Ok(ApplyPicture {
         data: STANDARD.encode(picture),
+    })
+}
+
+pub(crate) fn costs(_run: &Run, _input: &ApplyCostsInput) -> Result<ApplyCosts, AppError> {
+    Ok(ApplyCosts {
+        sent: 0,
+        sent_usd: 0.0,
+        unsent: 0,
+        unsent_usd: 0.0,
     })
 }

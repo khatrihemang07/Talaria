@@ -431,6 +431,10 @@ impl Record {
         Ok(AiUsageView {
             total,
             rows: rows.into_iter().map(|(_, row)| row).collect(),
+            models: Vec::new(),
+            connections: Vec::new(),
+            days: Vec::new(),
+            unpriced: Vec::new(),
         })
     }
 
@@ -463,6 +467,7 @@ impl Record {
                         tokens_in: row.get(7)?,
                         tokens_out: row.get(8)?,
                         usd: row.get(9)?,
+                        worked_out: false,
                         seconds: row.get(10)?,
                         fate: row.get(11)?,
                         edited: row.get(12)?,
@@ -507,6 +512,7 @@ impl Group {
                 tokens_out: one.tokens_out,
                 usd: one.usd,
                 no_cost: u32::from(ended && one.usd.is_none()),
+                ..AiTotals::default()
             },
         );
         if outcome == Some("done") {

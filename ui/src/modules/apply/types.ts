@@ -94,6 +94,27 @@ export type ApplyConflict = {
 	values: string[],
 };
 
+export type ApplyCost = {
+	on: ApplyCostOn,
+	usd: number | null,
+	again: number | null,
+};
+
+export type ApplyCostOn = "reading" | "resume" | "filling" | "messages" | "unsplit";
+
+export type ApplyCosts = {
+	sent: number,
+	sentUsd: number | null,
+	unsent: number,
+	unsentUsd: number | null,
+};
+
+export type ApplyCostsInput = {
+	period: ApplyCostsPeriod,
+};
+
+export type ApplyCostsPeriod = "month" | "all";
+
 export type ApplyDay = {
 	date: string,
 	count: number,
@@ -166,6 +187,7 @@ export type ApplyImportInput = {
 
 export type ApplyJob = {
 	row: ApplyRow,
+	costs: ApplyCost[],
 	link: string,
 	addedAt: string,
 	appliedAt: string | null,
@@ -518,6 +540,7 @@ export type ApplyQueries = {
 	check: { input: ApplyCheckInput; result: ApplyChecked };
 	job: { input: ApplyIdInput; result: ApplyJob };
 	live: { input: null; result: ApplyLive };
+	costs: { input: ApplyCostsInput; result: ApplyCosts };
 	live_picture: { input: null; result: ApplyLivePicture };
 	resume_drawing: { input: ApplyIdInput; result: ApplyResumeDrawing };
 	questions: { input: null; result: ApplyQuestions };
@@ -561,4 +584,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "9b1d15e140e7";
+export const CONTRACT = "e537481af39f";

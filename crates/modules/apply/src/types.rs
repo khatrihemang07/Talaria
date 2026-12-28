@@ -11,6 +11,7 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
     ("check", "ApplyCheckInput", "ApplyChecked"),
     ("job", "ApplyIdInput", "ApplyJob"),
     ("live", "null", "ApplyLive"),
+    ("costs", "ApplyCostsInput", "ApplyCosts"),
     ("live_picture", "null", "ApplyLivePicture"),
     ("resume_drawing", "ApplyIdInput", "ApplyResumeDrawing"),
     ("questions", "null", "ApplyQuestions"),
@@ -74,6 +75,8 @@ pub fn types(types: Types) -> Types {
         .register::<ApplyCompanyInput>()
         .register::<ApplyIdInput>()
         .register::<ApplyJob>()
+        .register::<ApplyCostsInput>()
+        .register::<ApplyCosts>()
         .register::<ApplyQuestions>()
         .register::<ApplyPictureInput>()
         .register::<ApplyPicture>()
@@ -629,6 +632,8 @@ pub(crate) struct ApplyGave {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ApplyJob {
     pub row: ApplyRow,
+    /// What AI cost for it, by what it was for. Adds up to the row's `usd`.
+    pub costs: Vec<ApplyCost>,
     pub link: String,
     pub added_at: String,
     pub applied_at: Option<String>,
@@ -1021,4 +1026,56 @@ pub(crate) struct ApplyWaiting {
 pub(crate) struct ApplyImportInput {
     /// The text of an import file; its shape is in `docs/modules/apply.md`.
     pub text: String,
+}
+
+/// What AI money went on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApplyCostOn {
+    /// Reading the posting.
+    Reading,
+    /// The resume made for it.
+    Resume,
+    /// Filling the form.
+    Filling,
+    /// Reading what the user wrote to it.
+    Messages,
+    /// Spent before Talaria wrote down what on.
+    Unsplit,
+}
+
+/// What one application spent on one thing.
+#[derive(Debug, Clone, Serialize, Type)]
+pub(crate) struct ApplyCost {
+    pub on: ApplyCostOn,
+    pub usd: f64,
+    /// How much of it went on second and later attempts.
+    pub again: f64,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ApplyCostsPeriod {
+    Month,
+    All,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ApplyCostsInput {
+    /// This month by the engine's clock, or all time.
+    pub period: ApplyCostsPeriod,
+}
+
+/// What applications cost in AI, resumes made for them included. One belongs to the month it was
+/// sent, or else last changed, with all it ever cost.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ApplyCosts {
+    /// How many were sent and have a known cost, and what those came to.
+    pub sent: u32,
+    pub sent_usd: f64,
+    /// The same of those that were not sent.
+    pub unsent: u32,
+    pub unsent_usd: f64,
 }

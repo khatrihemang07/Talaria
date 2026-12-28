@@ -153,9 +153,19 @@ pub struct AiTotals {
     pub tokens_in: Option<f64>,
     /// Tokens written; absent when none of them said.
     pub tokens_out: Option<f64>,
-    /// Dollars, of those that said; absent when none did.
+    /// Of the tokens read, those at the full price; absent when none of them said, as below.
+    pub fresh: Option<f64>,
+    /// Of the tokens read, those from a cache.
+    pub cache_read: Option<f64>,
+    /// Of the tokens read, those written to a cache.
+    pub cache_written: Option<f64>,
+    /// Of the tokens written, those of thinking.
+    pub thinking: Option<f64>,
+    /// Dollars, reported or worked out by Talaria; absent when none is known.
     pub usd: Option<f64>,
-    /// How many that ended reported no cost.
+    /// How much of `usd` Talaria worked out.
+    pub usd_worked_out: f64,
+    /// How many that ended have no cost, neither reported nor worked out.
     pub no_cost: u32,
 }
 
@@ -184,6 +194,36 @@ pub struct AiUsageView {
     pub total: AiTotals,
     /// One per module and purpose: modules in the order shown, Talaria's own last.
     pub rows: Vec<AiUsageRow>,
+    /// One per model that answered, or else was asked for, dearest first.
+    pub models: Vec<AiUsageGroup>,
+    /// One per connection, by its latest name, dearest first.
+    pub connections: Vec<AiUsageGroup>,
+    /// One per day and module that has any, oldest first, then modules in the order shown.
+    pub days: Vec<AiUsageDay>,
+    /// Models that used tokens and have no known price, by name.
+    pub unpriced: Vec<String>,
+}
+
+/// What one model or connection was used for.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AiUsageGroup {
+    /// Its name; absent for a model nobody named.
+    pub name: Option<String>,
+    /// What it came to.
+    pub total: AiTotals,
+}
+
+/// What one module used AI for on one day.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct AiUsageDay {
+    /// The engine's local date, `2026-12-26`.
+    pub date: String,
+    /// The module's id; absent for Talaria's own connection tests.
+    pub module: Option<String>,
+    /// Its name.
+    pub name: String,
+    /// What it came to.
+    pub total: AiTotals,
 }
 
 /// One request, as listed.
@@ -210,6 +250,8 @@ pub struct AiRequestRow {
     pub tokens_out: Option<f64>,
     /// Dollars.
     pub usd: Option<f64>,
+    /// `usd` was worked out by Talaria from the tokens: the service did not say it.
+    pub worked_out: bool,
     /// How long it ran.
     pub seconds: Option<f64>,
     /// What became of the answer: `used`, `edited` or `dropped`, when the module said.

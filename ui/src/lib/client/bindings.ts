@@ -69,6 +69,7 @@ export type AiRequestRow = {
 	tokensIn: number | null,
 	tokensOut: number | null,
 	usd: number | null,
+	workedOut: boolean,
 	seconds: number | null,
 	fate: string | null,
 	edited: number | null,
@@ -85,8 +86,25 @@ export type AiTotals = {
 	failed: number,
 	tokensIn: number | null,
 	tokensOut: number | null,
+	fresh: number | null,
+	cacheRead: number | null,
+	cacheWritten: number | null,
+	thinking: number | null,
 	usd: number | null,
+	usdWorkedOut: number | null,
 	noCost: number,
+};
+
+export type AiUsageDay = {
+	date: string,
+	module: string | null,
+	name: string,
+	total: AiTotals,
+};
+
+export type AiUsageGroup = {
+	name: string | null,
+	total: AiTotals,
 };
 
 export type AiUsageRow = {
@@ -101,6 +119,10 @@ export type AiUsageRow = {
 export type AiUsageView = {
 	total: AiTotals,
 	rows: AiUsageRow[],
+	models: AiUsageGroup[],
+	connections: AiUsageGroup[],
+	days: AiUsageDay[],
+	unpriced: string[],
 };
 
 export type AiView = {
@@ -323,4 +345,4 @@ export type Api = {
 	ai_module_set: { params: { module: string; choice: AiChoice }; result: AiView };
 };
 
-export const CONTRACT = "4c3e449785a1";
+export const CONTRACT = "953b82a8749a";
