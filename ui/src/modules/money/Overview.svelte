@@ -6,8 +6,17 @@
   import type { MoneyData } from './adapter';
   import Chart from './Chart.svelte';
   import Face from './Face.svelte';
-  import { aboutRupees, dayShort, monthFull, monthName, plural, rupees, shortMonth } from './format';
-  import { goTo, PAYEE, SELECTED, showList } from './go';
+  import {
+    aboutRupees,
+    dayBrief,
+    dayShort,
+    monthFull,
+    monthName,
+    plural,
+    rupees,
+    shortMonth,
+  } from './format';
+  import { focusPlace, goTo, PAYEE, SELECTED, showEvery, showList } from './go';
   import { lookOf } from './looks';
   import Minis from './Minis.svelte';
   import Tile from './Tile.svelte';
@@ -43,6 +52,20 @@
   const who = () =>
     host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
 
+  /** Another month to look at, which Balances then follows. */
+  const pickMonth = (m: string) => host.setView({ month: m, day: undefined });
+
+  // A month still running ends ahead of today, which is then the day meant.
+  const net = $derived(month.net);
+  const netDay = $derived(net && net.day > host.now.date ? host.now.date : (net?.day ?? ''));
+  const netSaid = $derived(
+    `Net balance, ${dayBrief(netDay || month.month, host.now.date)}${net?.incomplete ? ', incomplete' : ''}`,
+  );
+  function openBalances() {
+    goTo(host, 'balances', { day: netDay });
+    focusPlace();
+  }
+
   function largest(id: string) {
     host.setDraft(SELECTED, id);
     list();
@@ -59,7 +82,7 @@
         <b class:in={!share}><span {@attach shrinkToFit}>{!share && value ? '+' : ''}{rupees(value)}</span></b>
       </span>
     </button>
-    <Minis name="{label} by month" columns={share ? share.columns : month.moneyInColumns} on={month.month} {colour} pick={(m) => host.setView({ month: m })} />
+    <Minis name="{label} by month" columns={share ? share.columns : month.moneyInColumns} on={month.month} {colour} pick={pickMonth} />
   </section>
 {/snippet}
 
@@ -85,7 +108,7 @@
       </div>
       <p class="why">{month.sentence}</p>
       {#if month.cover}<p class="sub cover">{month.cover}</p>{/if}
-      <Chart columns={overview.columns} {categories} selected={month.month} pick={(m) => host.setView({ month: m })} phone={host.phone} />
+      <Chart columns={overview.columns} {categories} selected={month.month} pick={pickMonth} phone={host.phone} />
       <div class="under">
         <div class="tx-keys">
           {#each legend as c (c.id)}
@@ -105,6 +128,18 @@
     </section>
     <div class="beside">
       {@render tile('Money in', month.moneyIn, 'var(--money-in)', 'incoming', null)}
+      {#if net}
+        <section class="tx-card tx-tile3 surface" style:--c="var(--accent)" aria-label="Net balance">
+          <button type="button" class="tl" aria-label="{netSaid}, {rupees(net.amount)}. Open Balances" onclick={openBalances}>
+            <span class="tx-tile" aria-hidden="true"><Icon name="bank" /></span>
+            <span>
+              <small>{netSaid}</small>
+              <b><span {@attach shrinkToFit}>{rupees(net.amount)}</span></b>
+            </span>
+          </button>
+          <Minis name="Net balance by month" columns={net.columns} on={month.month} colour="var(--accent)" part="incomplete" none="not known" pick={pickMonth} />
+        </section>
+      {/if}
       {#each month.beside as share (share.category)}
         {@const look = lookOf(categories, share.category)}
         {@render tile(look.name, share.amount, look.colour, look.icon, share)}
@@ -138,11 +173,11 @@
         <section class="tx-card tx-soon surface" aria-label="Every month">
           <header class="tx-ch">
             <h2>Every month</h2>
-            <button type="button" class="link" onclick={() => goTo(host, 'monthly')}>All {month.monthlyOf}</button>
+            <button type="button" class="link" onclick={() => { showEvery(host); }}>All {month.monthlyOf}</button>
           </header>
           <p class="sub seen">{month.monthlySeen} of {month.monthlyOf} seen in {monthName(month.month)}</p>
           {#each month.monthly as m (m.face.id)}
-            <button type="button" class="tx-line" onclick={() => { host.setDraft(PAYEE, m.face.id!); goTo(host, 'monthly'); }}>
+            <button type="button" class="tx-line" onclick={() => { host.setDraft(PAYEE, m.face.id!); showEvery(host); }}>
               <Face face={m.face} {categories} category={m.category} size="s" />
               <span class="grow tx-cut">{m.face.name}</span>
               <span class="tx-amt">{rupees(m.amount)}</span>

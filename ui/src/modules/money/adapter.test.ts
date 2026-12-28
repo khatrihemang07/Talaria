@@ -1,5 +1,6 @@
 /** The list is asked for beside the overview wherever its month can be told beforehand. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { viewOf } from './view';
 
 let load: typeof import('./adapter').load;
 // What an earlier test has seen is not this one's.
@@ -80,5 +81,34 @@ describe('reading Transactions’ list', () => {
     const { query, names } = held();
     void load(query, view({ month: '2026-08' }));
     expect(names()).toEqual(['overview 2026-08', 'transactions 2026-08']);
+  });
+});
+
+describe('reading the other places', () => {
+  it('takes a remembered Every month to Analysis, which has it', () => {
+    const { query, names } = held();
+    const answered = load(query, view({ place: 'monthly' }));
+    answered.catch(() => {});
+    expect(names()).toEqual(['overview -']);
+    expect(viewOf({ place: 'monthly' }).place).toBe('analysis');
+    expect(viewOf({ place: 'transactions', from: 'monthly' }).from).toBe('analysis');
+  });
+
+  it('asks for a chosen day’s balances beside the overview', () => {
+    const { query, names } = held();
+    void load(query, view({ place: 'balances', day: '2026-08-31' }));
+    expect(names()).toEqual(['overview -', 'balances -']);
+  });
+
+  it('asks as of today where the month on Overview has not ended', async () => {
+    const asked: unknown[] = [];
+    const query = async (name: string, input?: unknown) => {
+      if (name === 'overview') return { month: { month: '2026-12' } };
+      asked.push(input);
+      return { day: (input as { day: string }).day, today: '2026-12-26' };
+    };
+    const data = await load(query, view({ place: 'balances' }));
+    expect(asked).toEqual([{ day: '2026-12-31' }, { day: '2026-12-26' }]);
+    expect(data.balancesOf).toBe('2026-12-31');
   });
 });

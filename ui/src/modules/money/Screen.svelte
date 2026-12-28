@@ -1,14 +1,15 @@
-<!-- Transactions: what waits, then Overview, Transactions or Every month. -->
+<!-- Transactions: what waits, then Overview, Transactions, Balances or Analysis. -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
   import { type MoneyData, NEW } from './adapter';
+  import Analysis from './Analysis.svelte';
+  import Balances from './Balances.svelte';
   import { goBack } from './go';
   import List from './List.svelte';
   import { hasMail, openMail, unavailable } from './mail-link';
-  import Monthly from './Monthly.svelte';
   import Overview from './Overview.svelte';
   import { whileBusy } from './polling.svelte';
   import { lower } from './seen.svelte';
@@ -92,7 +93,7 @@
 
 <svelte:window ondragover={dragover} ondrop={drop} ondragleave={(e) => !e.relatedTarget && (over = false)} onkeydowncapture={keys} />
 
-<div class="tx" class:filled={wide && view.place !== 'overview' && !overview?.empty} bind:clientWidth={width}>
+<div class="tx" class:filled={wide && view.place === 'transactions' && !overview?.empty} bind:clientWidth={width}>
   {#if !overview}
     <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
   {:else}
@@ -122,8 +123,10 @@
       {#if overview.month}<Overview {host} />{/if}
     {:else if view.place === 'transactions'}
       <List {host} {view} {wide} />
+    {:else if view.place === 'balances'}
+      <Balances {host} {view} />
     {:else}
-      <Monthly {host} {wide} />
+      <Analysis {host} {wide} />
     {/if}
   {/if}
 </div>

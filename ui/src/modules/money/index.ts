@@ -9,6 +9,7 @@ import { SETTING } from '../../shell/setting-names';
 import AddBody from './AddBody.svelte';
 import { ask, load, type MoneyData, NEW, payeeId, stopId } from './adapter';
 import { dayShort, rupees } from './format';
+import { showEvery } from './go';
 import MoneySettings from './MoneySettings.svelte';
 import PayeeBody from './PayeeBody.svelte';
 import Picker from './Picker.svelte';
@@ -92,7 +93,14 @@ export const money = defineModule<MoneyData>({
     ['Choose a category', 'C'],
   ],
   shortAction: (label) => (label === 'Enter password' ? 'Enter' : label),
-  emptyData: { overview: null, list: null, asked: '', monthly: null },
+  emptyData: {
+    overview: null,
+    list: null,
+    asked: '',
+    monthly: null,
+    balances: null,
+    balancesOf: '',
+  },
   queried: true,
   load,
   open: (query, id) => {
@@ -161,7 +169,9 @@ export const money = defineModule<MoneyData>({
   },
   places: (data) => [
     { label: 'Overview', go: (host) => host.setView({ place: 'overview' }) },
-    { label: 'Every month', go: (host) => host.setView({ place: 'monthly' }) },
+    { label: 'Balances', go: (host) => host.setView({ place: 'balances' }) },
+    { label: 'Analysis', go: (host) => host.setView({ place: 'analysis' }) },
+    { label: 'Every month', go: showEvery },
     ...(data.overview?.who.count
       ? [
           {

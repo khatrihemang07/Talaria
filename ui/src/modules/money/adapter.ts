@@ -1,7 +1,14 @@
 /** The one place that knows Transactions' query and action names and the shape of their results. */
 import type { Query } from '../query';
-import type { MoneyActs, MoneyList, MoneyMonthly, MoneyOverview, MoneyQueries } from './types';
-import { listInput, overviewInput, type View, viewOf } from './view';
+import type {
+  MoneyActs,
+  MoneyBalances,
+  MoneyList,
+  MoneyMonthly,
+  MoneyOverview,
+  MoneyQueries,
+} from './types';
+import { listInput, monthEnd, overviewInput, type View, viewOf } from './view';
 
 export type MoneyData = {
   overview: MoneyOverview | null;
@@ -10,6 +17,9 @@ export type MoneyData = {
   /** What `list` was asked with. */
   asked: string;
   monthly: MoneyMonthly | null;
+  balances: MoneyBalances | null;
+  /** The day `balances` was wanted for. */
+  balancesOf: string;
 };
 
 export const ask = <K extends keyof MoneyQueries>(
@@ -31,6 +41,18 @@ async function list(query: Query, view: View, shown: string | undefined, pages: 
   return { list: { ...first, days, next }, asked: JSON.stringify(input) };
 }
 
+/** The day Balances shows: the one chosen, else the last of the month on Overview. */
+export const dayWanted = (view: View, shown: string | undefined) =>
+  view.day ?? (shown ? monthEnd(shown) : '');
+
+async function balances(query: Query, view: View, shown: string | undefined) {
+  const day = dayWanted(view, shown);
+  let got = await ask(query, 'balances', day ? { day } : {});
+  // The month still running ends ahead of today.
+  if (!view.day && got.day > got.today) got = await ask(query, 'balances', { day: got.today });
+  return { balances: got, balancesOf: day };
+}
+
 /** The month the overview showed last with none chosen: what it will most likely show again. */
 let newest: string | undefined;
 
@@ -40,22 +62,36 @@ export async function load(
 ): Promise<MoneyData> {
   const view = viewOf(given.state);
   const asking = ask(query, 'overview', overviewInput(view));
-  // The list is asked for beside the overview where its month can be told beforehand.
+  // The list and the balances are asked for beside the overview where their month or day can
+  // be told beforehand.
   const guess = view.month ?? newest;
   const told = !!view.search || view.tmonth !== undefined || !!guess;
   const early =
     view.place === 'transactions' && told ? list(query, view, guess, given.pages) : null;
+  const sooner =
+    view.place === 'balances' && (view.day || guess) ? balances(query, view, guess) : null;
   // Looked at below, unless the overview fails first.
   early?.catch(() => {});
+  sooner?.catch(() => {});
   const overview = await asking;
   const shown = overview.month?.month;
   if (!view.month) newest = shown;
-  const data: MoneyData = { overview, list: null, asked: '', monthly: null };
+  const data: MoneyData = {
+    overview,
+    list: null,
+    asked: '',
+    monthly: null,
+    balances: null,
+    balancesOf: '',
+  };
   if (view.place === 'transactions') {
     // A guess that turned out another question is asked again, so that the two agree.
     const same = JSON.stringify(listInput(view, guess)) === JSON.stringify(listInput(view, shown));
     Object.assign(data, await ((same && early) || list(query, view, shown, given.pages)));
-  } else if (view.place === 'monthly') data.monthly = await ask(query, 'monthly', null);
+  } else if (view.place === 'balances') {
+    const same = dayWanted(view, guess) === dayWanted(view, shown);
+    Object.assign(data, await ((same && sooner) || balances(query, view, shown)));
+  } else if (view.place === 'analysis') data.monthly = await ask(query, 'monthly', null);
   return data;
 }
 
