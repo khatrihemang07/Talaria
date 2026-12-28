@@ -71,12 +71,16 @@
 
   const label = $derived.by(() => {
     if (!shown || shown.net === null) return 'Net balance';
-    // One word with the Overview's tile; the lines below say what is missing or old.
-    return shown.behind.length || shown.unknown.length ? 'Net balance, incomplete' : 'Net balance';
+    // Missing from the figure, not merely old, which the sentence under it says.
+    return shown.unknown.length ? 'Net balance, incomplete' : 'Net balance';
   });
   const sentence = $derived.by(() => {
     if (!shown) return '';
-    if (shown.net !== null) return 'Held in your bank accounts. Cards and loans are not in it.';
+    if (shown.net !== null) {
+      const old = shown.bank.flatMap((l) => (l.asOf ? [l.asOf] : [])).sort()[0];
+      const from = old ? ` From statements up to ${dayLong(old, today)}.` : '';
+      return `Held in your bank accounts. Cards and loans are not in it.${from}`;
+    }
     const silent = shown.old.some((l) => l.accounts.some((a) => a.kind === 'bank'));
     return silent && !shown.unknown.length
       ? 'No bank account has a recent enough statement.'
@@ -137,11 +141,8 @@
           <span {@attach shrinkToFit}>{shown.net === null ? 'Not known' : rupees(shown.net)}</span>
         </p>
         <p class="say" aria-live="polite">{sentence}</p>
-        {#if shown.behind.length}
-          <p class="warn"><Icon name="warn" /><span>Behind: {names(shown.behind)}. Each shows its last known amount and date.</span></p>
-        {/if}
         {#if shown.unknown.length}
-          <p class="warn"><Icon name="warn" /><span>No balance is known for {names(shown.unknown)} on this day. Not in net.</span></p>
+          <p class="sub">No balance is known for {names(shown.unknown)} on this day. Not in net.</p>
         {/if}
       </section>
     {:else}

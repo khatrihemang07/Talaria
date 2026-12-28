@@ -1,0 +1,73 @@
+/** The rows of "Balance of each account", apart from any screen. */
+import { describe, expect, it } from 'vitest';
+import { courses, movedSaid } from './account-courses';
+import type { MoneyAnalysis } from './types';
+
+const net = (day: string, amount: number | null, incomplete = false) => ({
+  day,
+  amount,
+  incomplete,
+});
+const data: Pick<MoneyAnalysis, 'net' | 'accounts'> = {
+  net: [net('2026-10-31', null), net('2026-11-15', 1_000_00), net('2026-11-30', 5_000_00, true)],
+  accounts: [
+    {
+      id: 'b',
+      name: 'Harbour Bank',
+      kind: 'bank',
+      endings: ['4021'],
+      asOf: '2026-11-15',
+      amounts: [null, 1_000_00, 1_050_00],
+    },
+    {
+      id: 'c',
+      name: 'Harbour Card and Travel Card',
+      kind: 'card',
+      endings: ['5310', null],
+      asOf: null,
+      amounts: [9_000_00, 7_000_00, 5_900_00],
+    },
+    {
+      id: 'l',
+      name: 'Northway Loan',
+      kind: 'loan',
+      endings: ['2290'],
+      asOf: null,
+      amounts: [null, null, 2_000_00],
+    },
+  ],
+};
+
+describe('the course of each account', () => {
+  const [all, bank, card, loan] = courses(data);
+
+  it('has Net balance first, then each account with its amount at the end', () => {
+    expect([all, bank, card, loan].map((c) => [c!.of, c!.name, c!.amount])).toEqual([
+      ['', 'Net balance', '₹5,000'],
+      ['b', 'Harbour Bank', '₹1,050'],
+      ['c', 'Harbour Card and Travel Card', '₹5,900 owed'],
+      ['l', 'Northway Loan', '₹2,000 owed'],
+    ]);
+    expect([bank!.ends, card!.ends]).toEqual(['·· 4021', '·· 5310, one bill']);
+  });
+
+  it('says the change since the first known amount, and nothing where there is one alone', () => {
+    expect([all!.change, bank!.change, card!.change, loan!.change]).toEqual([
+      '₹4,000 more',
+      'about the same',
+      '₹3,100 less',
+      '',
+    ]);
+    expect(movedSaid(99_99)).toBe('about the same');
+  });
+
+  it('draws no line where nothing is known, and dashes what is carried forward', () => {
+    expect(all!.spots[0]).toBeNull();
+    expect(bank!.spots.map((s) => s?.dash)).toEqual([undefined, false, true]);
+    expect(all!.spots[2]!.dash).toBe(true);
+  });
+
+  it('leaves Net balance out where no amount of it is known', () => {
+    expect(courses({ net: [net('2026-11-30', null)], accounts: [] })).toEqual([]);
+  });
+});

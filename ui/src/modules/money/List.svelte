@@ -261,6 +261,13 @@
       done();
     }
   }
+
+  /** The chip of a day: what the one account listed closed with, or for all of them Net balance. */
+  function closed({ balance, net }: MoneyDay) {
+    if (balance) return { word: balance.owed ? 'Owed' : 'Balance', figure: balanceSaid(balance) };
+    const amount = net?.amount;
+    return amount == null ? null : { word: 'Net balance', figure: rupees(amount) };
+  }
 </script>
 
 {#snippet rows(list: MoneyRow[])}
@@ -318,14 +325,15 @@
           </div>
         {/if}
         {#each list.days as day (day.date)}
-          {#if day.balance}
+          {@const chip = closed(day)}
+          {#if chip}
             <!-- What the day closed with, apart from what moved in it. -->
             <h3 class="tx-day tx-withbal">
               <span class="tx-dleft">
                 <span>{dayName(day.date, years)}</span>
                 {#if day.out > 0}<small>{rupees(day.out)} out</small>{:else if day.out < 0}<small class="in">+{rupees(-day.out)} in</small>{:else if day.moneyIn}<small class="in">+{rupees(day.moneyIn)} in</small>{/if}
               </span>
-              <span class="tx-dbal"><small>{day.balance.owed ? 'Owed' : 'Balance'}</small> <b>{balanceSaid(day.balance)}</b></span>
+              <span class="tx-dbal"><small>{chip.word}</small> <b>{chip.figure}</b></span>
             </h3>
           {:else}
             <h3 class="tx-day">

@@ -22,22 +22,23 @@
   const endings = $derived(line.endings.flatMap((e) => (e ? [`·· ${e}`] : [])).join(' and '));
   const spoken = $derived(line.endings.filter(Boolean).join(' and '));
   const workedOut = $derived(!line.asOf && line.balance.workedOut);
+  const asOf = $derived(line.asOf ? `as of ${dayBrief(line.asOf, today)}` : '');
   const notes = $derived(
     [
       shared ? [endings, 'one bill'].filter(Boolean).join(', ') : endings,
       workedOut ? 'worked out from payments' : '',
+      asOf,
     ]
       .filter(Boolean)
       .join(' · '),
   );
-  const last = $derived(line.asOf ? `Last known ${dayBrief(line.asOf, today)}` : '');
   const said = $derived(
     [
       title,
       spoken ? `ending ${spoken}` : '',
       shared ? 'one bill' : '',
       owedSaid(line.balance),
-      last.replace('Last', 'last'),
+      asOf,
       workedOut ? 'worked out from payments' : '',
     ]
       .filter(Boolean)
@@ -50,7 +51,6 @@
   <span class="who">
     <b>{title}</b>
     <small>{notes}</small>
-    {#if last}<small class="late">{last}</small>{/if}
   </span>
   <span class="amt">{balanceSaid(line.balance)}</span>
   <span class="chev" aria-hidden="true"><Icon name="chevron" /></span>

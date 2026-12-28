@@ -9,6 +9,8 @@
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
+  import AccountCourses from './AccountCourses.svelte';
+  import { movedSaid } from './account-courses';
   import type { MoneyData } from './adapter';
   import {
     categoryChange,
@@ -30,7 +32,7 @@
   } from './chart-line';
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
-  import { owedSaid, dayLong, monthFull, monthName, names, plural, rupees, aboutRupees } from './format';
+  import { owedSaid, dayLong, monthFull, monthName, names, plural, rupees } from './format';
   import { comeBack, EVERY, focusPlace, goTo, PRESSED, RETURN, showList } from './go';
   import LineChart from './LineChart.svelte';
   import { lookOf } from './looks';
@@ -127,7 +129,10 @@
       : [],
   );
   const nothing = $derived(
-    !!shown && shown.total.state === 'none' && !shown.balance.some((p) => p.amount !== null),
+    !!shown &&
+      shown.total.state === 'none' &&
+      !shown.accounts.length &&
+      !shown.balance.some((p) => p.amount !== null),
   );
 
   /* ---------- the chart ---------- */
@@ -160,6 +165,15 @@
     host.panel({ kind: 'menu', label: 'Balance of', component: Choices, props }, anchor);
   }
 
+  /** A row of "Balance of each account", pressed: the chart draws it. */
+  function draw(of: string) {
+    host.setDraft(SIDE, 'balance');
+    host.setView({ of: of || undefined });
+  }
+  const drawnOf = $derived(
+    side === 'balance' ? (shown?.choices.find((c) => c.id === view.of)?.id ?? '') : null,
+  );
+
   const months = $derived(
     (shown?.months ?? []).map((m) => ({ ...m, part: partSaid(m.month!, shown!.span) })),
   );
@@ -176,12 +190,8 @@
     const figure = owedSaid(amount);
     const change = last.amount! - first.amount!;
     const from = dayLong(first.day, today);
-    const moved =
-      known.length < 2
-        ? ''
-        : Math.abs(change) < 100_00
-          ? `, about the same as on ${from}`
-          : `, ${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than on ${from}`;
+    const than = Math.abs(change) < 100_00 ? 'as' : 'than';
+    const moved = known.length < 2 ? '' : `, ${movedSaid(change)} ${than} on ${from}`;
     // An end not all known says so, and with it that the difference is no sure one.
     const on = ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
     const since = first.incomplete && !last.incomplete && known.length > 1 ? ', incomplete' : '';
@@ -195,7 +205,21 @@
   });
   const balance = $derived.by(() => {
     const points = shown?.balance ?? [];
-    const of = { from: shown?.span.from ?? today, to: shown?.span.to ?? today, owed, today };
+    // Beside Net balance, what each bank of it held on the day read.
+    const banks = account
+      ? []
+      : (shown?.accounts ?? [])
+          .filter((a) => a.kind === 'bank')
+          .map((a) => ({
+            name: a.name,
+            at: new Map(
+              shown!.net.flatMap((p, i): [string, number][] => {
+                const amount = a.amounts[i];
+                return amount == null ? [] : [[p.day, amount]];
+              }),
+            ),
+          }));
+    const of = { from: shown?.span.from ?? today, to: shown?.span.to ?? today, owed, today, banks };
     return (size: Size) => balanceDrawn(points, of, size);
   });
 
@@ -350,6 +374,8 @@
         {/if}
         {#if gone.length}<p class="sub">No statements: {names(gone.map((m) => monthFull(m.month!)))}.</p>{/if}
       </section>
+
+      <AccountCourses analysis={shown} {today} shown={drawnOf} {draw} />
 
       <div class="tx-pair">
         <section class="tx-cats-over" class:alone={!shown.compared} aria-label="Categories">

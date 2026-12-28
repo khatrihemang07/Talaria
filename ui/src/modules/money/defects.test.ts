@@ -234,7 +234,7 @@ describe('smaller things', () => {
       within(tile).getByRole('button', { name: /, incomplete, .*Open Balances$/ }),
     );
     await waitFor(() =>
-      expect(text(region(/^Net balance on /))).toContain('Net balance, incomplete on 26 December'),
+      expect(text(region(/^Net balance on /))).toContain('From statements up to 17 December.'),
     );
   });
 
