@@ -580,7 +580,7 @@ pub(crate) fn conversation(run: &Run, asked: &str) -> Result<MailConversation, A
 }
 
 /// How Home says when: a time today, `Yesterday`, or the day.
-fn when(run: &Run, at: i64) -> String {
+pub(crate) fn when(run: &Run, at: i64) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];

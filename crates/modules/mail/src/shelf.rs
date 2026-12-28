@@ -832,11 +832,12 @@ pub(crate) fn home(run: &Run) -> Result<Option<HomeContribution>, AppError> {
             "Needs you".into(),
             newest
                 .iter()
-                .map(|i| FreshRow {
+                .zip(&needs)
+                .map(|(i, unit)| FreshRow {
                     item: ItemRef::new("mail", i.id.as_str()),
                     title: i.who.clone(),
                     subtitle: i.headline.clone(),
-                    when: i.at.clone(),
+                    when: views::when(run, unit.at),
                 })
                 .collect(),
         )),

@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::sync::atomic::Ordering;
+
 use std::os::unix::fs::PermissionsExt;
 
 use common::{Line, World, answer, harbour, payments_app, section};
@@ -633,4 +635,39 @@ fn a_file_that_names_no_bank_and_no_number_is_asked_about_each_time() {
     w.add("export.csv", &answer(vec![bare]));
     assert_eq!(w.stops()[0]["kind"], "account", "it could be any account");
     assert_eq!(w.list(json!({}))["count"], 3);
+}
+
+#[test]
+fn a_better_reader_reads_what_did_not_add_up_again_once() {
+    let mut w = World::new();
+    w.first("nov.pdf", &november());
+    let mut bad = section(
+        "Harbour Bank",
+        "savings",
+        "7788",
+        "2026-12-01",
+        "2026-12-10",
+        &[(
+            "2026-12-02",
+            "POS 412345/ZORBA TRADERS",
+            -500,
+            "800000000001",
+        )],
+    );
+    bad["checks"] = json!([{"name": "summary_totals", "outcome": "failed"}]);
+    w.add("bad.pdf", &answer(vec![bad]));
+    assert_eq!(w.stops()[0]["kind"], "figures");
+    let before = w.list(json!({}))["count"].clone();
+
+    w.reader.mended.store(true, Ordering::SeqCst);
+    *w.reader.made_of.lock().unwrap() = "a better one".into();
+    w.restart();
+    w.settle();
+    assert_eq!(w.stops(), Vec::<serde_json::Value>::new());
+    assert_eq!(w.list(json!({}))["count"], before.as_u64().unwrap() + 1);
+
+    let reads = w.reader.reads.load(Ordering::SeqCst);
+    w.restart();
+    w.settle();
+    assert_eq!(w.reader.reads.load(Ordering::SeqCst), reads);
 }

@@ -65,8 +65,12 @@ def summary_totals(tally: Tally, summary: Summary, kind: str | None, charges: in
         results.append(summary.total_credit_paise in (tally.payments, tally.credits))
     if summary.opening_paise is not None and summary.closing_paise is not None:
         owed_charges = tally.charges if tally.charges is not None else charges
-        results.append(_identity_holds(summary.opening_paise, summary.closing_paise, tally, owed_charges,
-                                       kind))
+        # A card paid beyond what it owed is billed nothing, not less than nothing. Believed only
+        # where both totals were printed and agree.
+        ahead = (kind == "credit_card" and summary.closing_paise == 0 and results == [True, True]
+                 and summary.opening_paise - tally.credits + tally.purchases + owed_charges < 0)
+        results.append(ahead or _identity_holds(summary.opening_paise, summary.closing_paise, tally,
+                                                owed_charges, kind))
     if not results:
         return Check("summary_totals", "skipped", _detail(0, 0, scope))
     bad = results.count(False)
