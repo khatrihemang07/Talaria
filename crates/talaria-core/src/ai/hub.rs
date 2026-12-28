@@ -6,7 +6,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use std::{fs, thread};
@@ -482,10 +481,5 @@ impl Hub {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-    }
-
-    /// The folder a test works in.
-    pub(crate) fn test_folder(data_dir: &std::path::Path) -> PathBuf {
-        data_dir.join("ai").join("work")
     }
 }

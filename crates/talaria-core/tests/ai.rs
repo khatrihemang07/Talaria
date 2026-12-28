@@ -1214,12 +1214,9 @@ fn a_request_to_only_answer_cannot_name_a_folder() {
 }
 
 #[test]
-fn a_test_only_answers_where_the_tool_can() {
+fn a_test_only_answers_whatever_the_tool() {
     let w = world();
-    for (name, asked, access) in [
-        ("Codex", "codex", talaria_core::AiAccess::Answer),
-        ("Command", "command_code", talaria_core::AiAccess::Full),
-    ] {
+    for (name, asked) in [("Codex", "codex"), ("Command", "command_code")] {
         let view = w.save(tool(name, asked, None));
         let id = view["connections"]
             .as_array()
@@ -1230,11 +1227,8 @@ fn a_test_only_answers_where_the_tool_can() {
             .clone();
         w.call("ai_connection_test", json!({ "id": id }));
         let run = w.started();
-        assert_eq!(run.request.access, access, "{name}");
-        assert_eq!(
-            run.request.folder.is_some(),
-            access == talaria_core::AiAccess::Full
-        );
+        assert_eq!(run.request.access, AiAccess::Answer, "{name}");
+        assert_eq!(run.request.folder, None, "{name}");
         reply(&run, Reply::Answer("ready"));
         w.until(run.connection.as_str(), "working");
     }
@@ -1415,7 +1409,7 @@ fn a_request_is_recorded_when_asked_and_completed_at_the_end() {
 }
 
 #[test]
-fn an_estimate_is_kept_but_never_counted_as_a_reported_cost() {
+fn a_worked_out_cost_is_counted_and_marked() {
     let (w, _) = World::writing();
     let mut estimated = report();
     estimated.failure = Some("timed_out");
@@ -1430,11 +1424,99 @@ fn an_estimate_is_kept_but_never_counted_as_a_reported_cost() {
         w.row(record, "usd, usd_reported, fresh_input"),
         texts(&["0.25", "0", "10"])
     );
-    let total = w.call("ai_usage", json!({"period": "all"}))["total"].clone();
-    assert_eq!((&total["usd"], &total["noCost"]), (&json!(null), &json!(1)));
-    assert_eq!(total["tokensIn"], 115.0);
-    let listed = w.call("ai_requests", Value::Null)["requests"][0].clone();
-    assert_eq!(listed["usd"], json!(null));
+    let usage = w.usage("all");
+    let total = &usage["total"];
+    assert_eq!(
+        (&total["usd"], &total["usdWorkedOut"], &total["noCost"]),
+        (&json!(0.25), &json!(0.25), &json!(0))
+    );
+    assert_eq!(usage["unpriced"], json!([]));
+    let listed = w.requests(None)["requests"][0].clone();
+    assert_eq!(
+        (&listed["usd"], &listed["workedOut"]),
+        (&json!(0.25), &json!(true))
+    );
+}
+
+/// One answer of this model, with this cost, and whether Talaria worked it out.
+fn answered(model: &str, usd: Option<f64>, estimated: bool) -> Reply {
+    let mut said = report();
+    said.model = Some(model.into());
+    if let Some(usage) = &mut said.usage {
+        usage.usd = usd;
+        usage.estimated = estimated;
+        usage.reasoning_tokens = estimated.then_some(2);
+    }
+    Reply::Said(Box::new(said), None)
+}
+
+#[test]
+fn usage_is_grouped_by_model_connection_and_day_and_each_adds_up() {
+    let (w, _) = World::writing();
+    w.recorded(asking(), answered("large-2", Some(0.25), false));
+    w.recorded(asking(), answered("medium-1", Some(0.75), true));
+    w.recorded(asking(), answered("mystery-9", None, false));
+    w.recorded(asking(), Reply::Fail("No."));
+    let other = w.save(tool("Codex", "codex", None));
+    let other = other["connections"][1]["id"].clone();
+    w.call("ai_connection_test", json!({ "id": other }));
+    reply(&w.started(), answered("large-2", Some(0.25), false));
+    w.until(other.as_str().unwrap(), "working");
+    // An earlier day, when the connection had another name.
+    w.db()
+        .execute(
+            "UPDATE request SET asked_local = '2026-12-20T09:00', connection = 'Old name'
+             WHERE id = 1",
+            [],
+        )
+        .unwrap();
+
+    let usage = w.usage("month");
+    let total = json!({
+        "requests": 5, "failed": 1, "tokensIn": 460.0, "tokensOut": 12.0, "fresh": 40.0,
+        "cacheRead": 400.0, "cacheWritten": 20.0, "thinking": 2.0, "usd": 1.25,
+        "usdWorkedOut": 0.75, "noCost": 2,
+    });
+    assert_eq!(usage["total"], total);
+    let of = |list: &str, what: &str| -> Vec<Value> {
+        let all = usage[list].as_array().unwrap();
+        all.iter().map(|one| one[what].clone()).collect()
+    };
+    let figures = |list: &str, figure: &str| -> Vec<Value> {
+        let all = usage[list].as_array().unwrap();
+        all.iter().map(|one| one["total"][figure].clone()).collect()
+    };
+    // Dearest first, and those of no known cost last, by name.
+    assert_eq!(
+        of("models", "name"),
+        ["medium-1", "large-2", "mystery-9", "small"].map(Value::from)
+    );
+    assert_eq!(
+        figures("models", "usd"),
+        [json!(0.75), json!(0.5), json!(null), json!(null)]
+    );
+    assert_eq!(figures("models", "requests"), [1, 2, 1, 1].map(Value::from));
+    assert_eq!(
+        of("connections", "name"),
+        ["Home server", "Codex"].map(Value::from)
+    );
+    assert_eq!(figures("connections", "usd"), [1.0, 0.25].map(Value::from));
+    assert_eq!(figures("connections", "requests"), [4, 1].map(Value::from));
+    assert_eq!(
+        of("days", "date"),
+        ["2026-12-20", "2026-12-26", "2026-12-26"].map(Value::from)
+    );
+    assert_eq!(
+        of("days", "module"),
+        [json!("writer"), json!("writer"), json!(null)]
+    );
+    assert_eq!(
+        of("days", "name"),
+        ["Writer", "Writer", "Talaria"].map(Value::from)
+    );
+    assert_eq!(figures("days", "usd"), [0.25, 0.75, 0.25].map(Value::from));
+    assert_eq!(figures("days", "requests"), [1, 3, 1].map(Value::from));
+    assert_eq!(usage["unpriced"], json!(["mystery-9"]));
 }
 
 #[test]
@@ -1622,26 +1704,30 @@ fn usage_is_totalled_by_module_and_purpose_for_the_month_or_all_time() {
     let month = w.usage("month");
     assert_eq!(
         month["total"],
-        json!({"requests": 3, "failed": 1, "tokensIn": 115.0, "tokensOut": 3.0,
-               "usd": 0.25, "noCost": 2})
+        json!({"requests": 3, "failed": 1, "tokensIn": 115.0, "tokensOut": 3.0, "fresh": 10.0,
+               "cacheRead": 100.0, "cacheWritten": 5.0, "thinking": null,
+               "usd": 0.25, "usdWorkedOut": 0.0, "noCost": 2})
     );
     let all = w.usage("all");
     assert_eq!(
         all["total"],
-        json!({"requests": 4, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0,
-               "usd": 0.5, "noCost": 2})
+        json!({"requests": 4, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0, "fresh": 20.0,
+               "cacheRead": 200.0, "cacheWritten": 10.0, "thinking": null,
+               "usd": 0.5, "usdWorkedOut": 0.0, "noCost": 2})
     );
     assert_eq!(
         all["rows"],
         json!([
             {"module": "writer", "name": "Writer", "purpose": "test", "label": "Tests",
              "total": {"requests": 3, "failed": 1, "tokensIn": 230.0, "tokensOut": 6.0,
-                       "usd": 0.5, "noCost": 1},
+                       "fresh": 20.0, "cacheRead": 200.0, "cacheWritten": 10.0, "thinking": null,
+                       "usd": 0.5, "usdWorkedOut": 0.0, "noCost": 1},
              "medianSeconds": 3.0},
             {"module": null, "name": "Talaria", "purpose": "connection_test",
              "label": "Connection tests",
              "total": {"requests": 1, "failed": 0, "tokensIn": null, "tokensOut": null,
-                       "usd": null, "noCost": 1},
+                       "fresh": null, "cacheRead": null, "cacheWritten": null, "thinking": null,
+                       "usd": null, "usdWorkedOut": 0.0, "noCost": 1},
              "medianSeconds": 2.0},
         ])
     );
@@ -1678,7 +1764,8 @@ fn requests_are_listed_newest_first_a_page_at_a_time() {
         row,
         json!({"id": 1, "at": "2026-12-26T10:20", "name": "Writer", "label": "Tests",
                "connection": "Home server", "model": "large-2", "outcome": "done",
-               "tokensIn": 115.0, "tokensOut": 3.0, "usd": 0.25, "seconds": null,
+               "tokensIn": 115.0, "tokensOut": 3.0, "usd": 0.25, "workedOut": false,
+               "seconds": null,
                "fate": null, "edited": null})
     );
     assert_eq!(w.activity().len(), 2, "reading records nothing");

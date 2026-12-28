@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use toml::Table;
 
-use super::hub::{Hub, Job};
+use super::hub::Job;
 use super::record::{Period, TEST};
 use super::runner::{AiAccess, AiRequest, AiStop};
 use super::store::{self, Book};
@@ -376,24 +376,13 @@ impl Engine {
             return Ok(false);
         }
         let generation = runs.generation(id);
-        // Only to answer, as modules ask of text from others. Command Code cannot be held to that,
-        // and here it is asked nothing but Talaria's own words, in an empty folder of Talaria's.
-        let access = match target {
-            AiTarget::Tool {
-                tool: AiTool::CommandCode,
-                ..
-            } => AiAccess::Full,
-            _ => AiAccess::Answer,
-        };
+        // Only to answer, as modules ask of text from others.
         let mut request = AiRequest::new(
-            access,
+            AiAccess::Answer,
             TEST,
             "You are checking that a connection works.",
             "Reply with the single word: ready",
         );
-        if access == AiAccess::Full {
-            request.folder = Some(Hub::test_folder(self.data_dir()));
-        }
         request.time_limit = TEST_LIMIT;
         let job = Job {
             module: None,
