@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { AiTotals, AiUsageDay } from '../lib/client/bindings';
 import { chartColumns } from './ai-usage';
 
-const day = (date: string, module: string | null = 'mail', usd: number | null = 0.5): AiUsageDay => ({
+const day = (
+  date: string,
+  module: string | null = 'mail',
+  usd: number | null = 0.5,
+): AiUsageDay => ({
   date,
   module,
   name: module === null ? 'Talaria' : 'Mail',

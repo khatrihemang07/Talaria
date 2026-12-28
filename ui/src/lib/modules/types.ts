@@ -390,7 +390,12 @@ export type UiModule<Data = unknown> = {
    * group, or nothing where it has nothing to say. `read` changes whenever the page is read again;
    * `open` leaves Settings for the module.
    */
-  aiUsage?: Component<{ host: ScreenHost; period: 'month' | 'all'; read: unknown; open: () => void }>;
+  aiUsage?: Component<{
+    host: ScreenHost;
+    period: 'month' | 'all';
+    read: unknown;
+    open: () => void;
+  }>;
   /** The names of its subpages by id. */
   subpages?: Record<string, string>;
   /** The rows `settings` draws, and the subpage of each, so that settings search finds them. */

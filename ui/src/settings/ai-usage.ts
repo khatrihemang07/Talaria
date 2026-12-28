@@ -23,7 +23,8 @@ export type Column = { key: string; parts: Part[] };
 const DAILY = 31;
 const DAY_MS = 86_400_000;
 const stamp = (date: string) => Date.parse(`${date}T00:00:00Z`);
-const added = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+const added = (a: number | null, b: number | null) =>
+  a === null && b === null ? null : (a ?? 0) + (b ?? 0);
 
 /** A column a day, or a month, up to today, those with nothing among them. */
 export function chartColumns(

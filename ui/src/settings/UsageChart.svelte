@@ -91,7 +91,7 @@
   const current = $derived(
     chart.columns.some((c) => c.key === focused)
       ? focused
-      : (chart.columns.findLast((c) => c.parts.length) ?? chart.columns.at(-1))?.key,
+      : ([...chart.columns].reverse().find((c) => c.parts.length) ?? chart.columns.at(-1))?.key,
   );
   function walk(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const at = event.currentTarget;

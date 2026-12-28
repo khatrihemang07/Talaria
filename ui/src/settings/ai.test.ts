@@ -785,7 +785,10 @@ describe('what AI has been used for', () => {
     inUsage(
       {
         ai: {
-          usage: { month: usage(), all: usage({ requests: 9, usd: null, usdWorkedOut: 0, noCost: 9 }) },
+          usage: {
+            month: usage(),
+            all: usage({ requests: 9, usd: null, usdWorkedOut: 0, noCost: 9 }),
+          },
           requests: [
             request(3, { outcome: 'usage_limit', usd: null, tokensIn: null, tokensOut: null }),
             request(2, { at: '2026-12-22T18:00' }),
@@ -855,7 +858,13 @@ describe('what AI has been used for', () => {
     date,
     module,
     name: module === 'mail' ? 'Mail' : 'Auto Apply',
-    total: totals({ requests: 1, usd, noCost: usd === null ? 1 : 0, tokensIn: tokens, tokensOut: 0 }),
+    total: totals({
+      requests: 1,
+      usd,
+      noCost: usd === null ? 1 : 0,
+      tokensIn: tokens,
+      tokensOut: 0,
+    }),
   });
   const DAYS = [
     day('2026-12-03', 'mail', 0.3, 2000),
@@ -876,9 +885,7 @@ describe('what AI has been used for', () => {
         name: 'Thursday 3 December, $0.50: Mail $0.30, Auto Apply $0.20',
       }),
     ).toBeTruthy();
-    expect(
-      chart.getByRole('button', { name: 'Saturday 5 December, cost not known' }),
-    ).toBeTruthy();
+    expect(chart.getByRole('button', { name: 'Saturday 5 December, cost not known' })).toBeTruthy();
     expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
     expect(text()).toContain('Most in a day: $0.50');
   });
@@ -942,9 +949,9 @@ describe('what AI has been used for', () => {
     });
   const rows = (app: Page) =>
     [
-      ...app.pane.getByRole('heading', { name: 'Breakdown' }).parentElement!.querySelectorAll(
-        'summary',
-      ),
+      ...app.pane
+        .getByRole('heading', { name: 'Breakdown' })
+        .parentElement!.querySelectorAll('summary'),
     ].map(spoken);
 
   it('breaks the total down, dearest first and those of unknown cost by tokens after', async () => {
@@ -1029,14 +1036,18 @@ describe('what AI has been used for', () => {
     await app.user.click(app.pane.getByRole('button', { name: 'Show them, dearest first' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
     await waitFor(() =>
-      expect(sent(app, 'module_query').map((p) => p as { name: string; input: object })).toContainEqual(
+      expect(
+        sent(app, 'module_query').map((p) => p as { name: string; input: object }),
+      ).toContainEqual(
         expect.objectContaining({
           name: 'list',
           input: { group: 'none', sort: { by: 'cost', down: true } },
         }),
       ),
     );
-    expect(await screen.findByRole('button', { name: 'AI cost, sorted Highest first' })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'AI cost, sorted Highest first' }),
+    ).toBeTruthy();
   });
 
   it.each([
