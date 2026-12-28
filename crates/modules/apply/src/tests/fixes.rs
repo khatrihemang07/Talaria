@@ -241,12 +241,30 @@ fn not_sent_needs_an_error_or_a_form_still_there() {
         })
         .unwrap();
         said.push(go(&desk.not_sent("your details").unwrap()));
+        // A click that only led to the last look at the form, where no box is left. Other jobs
+        // beside a page that is no step of a form say nothing.
+        for buttons in [
+            ["Back to jobs", "Apply now", "Share"],
+            ["Edit details", "Back", "Apply now"],
+        ] {
+            let _ = desk.click(form, "Submit", true).unwrap();
+            desk.seen(Seen {
+                text: format!("{}. One last look, then submit", buttons[0]),
+                buttons: buttons.map(Into::into).to_vec(),
+                ..Seen::default()
+            })
+            .unwrap();
+            said.push(go(&desk.not_sent("One last look, then submit").unwrap()));
+        }
         desk.end(stop(ApplyStop::Code)).unwrap();
     });
     let id = world.add("globex", "a");
     world.run();
     world.over(&id);
-    assert_eq!(*seen.lock().unwrap(), [false, true, true, false, true]);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [false, true, true, false, true, false, true]
+    );
 }
 
 #[test]

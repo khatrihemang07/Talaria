@@ -497,6 +497,16 @@ fn a_plain_form_of_two_pages() {
     assert!(hand.work.over && hand.work.sent);
 }
 
+/// ego lite then writes its name, its address and its words, in that order.
+#[test]
+#[ignore = "drives ego-browser"]
+fn an_apply_link_whose_name_stands_twice_is_clicked() {
+    let mut hand = Hand::open("twonames", "twonames.html");
+    let apply = hand.named("Apply on the company's site");
+    let next = hand.must(&["next", &apply], "");
+    assert!(next.contains("textbox"), "{next}");
+}
+
 /// ego lite then writes a link's address before its words.
 #[test]
 #[ignore = "drives ego-browser"]

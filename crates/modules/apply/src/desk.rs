@@ -1178,7 +1178,8 @@ impl Desk for SessionDesk {
                     && squash(&p.text).contains(&said)
                     // Something must say that nothing was sent, or be left to send.
                     && (guard::error_near(&p.text, words)
-                        || p.fields > 0 && p.buttons.iter().any(|b| guard::goes_on(b)))
+                        || p.fields > 0 && p.buttons.iter().any(|b| guard::goes_on(b))
+                        || guard::last_look(&p.buttons))
             };
             if proof::after_the_click(job, &record).is_some()
                 || !record.new_confirmations().is_empty()

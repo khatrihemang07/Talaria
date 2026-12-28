@@ -8,8 +8,12 @@
 //!    keeps its best line. Where no such entry has a choice, there is no main section.
 //! 3. The two projects with the best ranked lines then get their best one each, and after that a
 //!    second each, while there is room.
-//! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
-//!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
+//! 4. Then as many lines as fit, of any entry but the projects, by rank. Work and research then
+//!    take their longer wordings, then the projects theirs, which begin with their shortest, and
+//!    only the room left after that goes to more lines of the
+//!    projects, at most three each, and to lines that were put last. Lines of a block stand in
+//!    rank order. An entry left with no line at all, fixed or chosen, loses its head, unless it
+//!    stays.
 //! 5. A bullet is used in a wording that fills three quarters of its last row, a row of one too.
 //!    Where none does, or none that does has room, the fullest come next. A wording of several
 //!    rows that ends on a few words is used only where a line has no other, or where the page
@@ -44,10 +48,12 @@ const STRETCH_FROM: f64 = 0.88;
 /// So many projects show whatever the ranks of other lines, each with so many of its own.
 const PROJECTS: usize = 2;
 const PROJECT_LINES: usize = 2;
+/// The most lines a project shows, however much room there is.
+const PROJECT_MOST: usize = 3;
 /// From this rank on a line was put last: it is only added when nothing else fills the room.
 pub(crate) const BEHIND: u32 = 1000;
 /// No more drawings than this are spent on adding lines.
-const MOST_DRAWINGS: usize = 40;
+const MOST_DRAWINGS: usize = 90;
 /// No more drawings than this are spent on longer wordings.
 const MOST_LENGTHENINGS: usize = 24;
 /// How many times shortening weaker lines is tried.
@@ -349,22 +355,32 @@ impl Fitter<'_> {
         Ok(())
     }
 
-    /// The lines that must be on the page, and the others in the order they are to be added.
-    fn order(&self) -> (Vec<usize>, Vec<usize>) {
+    /// It is a line of a project.
+    fn project(&self, i: usize) -> bool {
+        let (s, b) = self.choices[i].place;
+        self.sheet.sections[s].blocks[b].project
+    }
+
+    /// It is a line of paid work or research.
+    fn leads(&self, i: usize) -> bool {
+        let (s, b) = self.choices[i].place;
+        self.sheet.sections[s].blocks[b].leads
+    }
+
+    /// The lines that must be on the page, the others in the order they are to be added, and those
+    /// that only take the room left once the work is told in full: more of a project, and what was
+    /// put last.
+    fn order(&self) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
         let headed = |i: usize| {
             let (s, b) = self.choices[i].place;
             self.sheet.sections[s].blocks[b].head.is_some()
         };
         let project = |(s, b): (usize, usize)| self.sheet.sections[s].blocks[b].project;
         // Only paid work and research can be main: a main section holds all its entries on the page.
-        let leads = |i: usize| {
-            let (s, b) = self.choices[i].place;
-            self.sheet.sections[s].blocks[b].leads
-        };
         let main = self
             .by_rank
             .iter()
-            .find(|&&i| headed(i) && leads(i))
+            .find(|&&i| headed(i) && self.leads(i))
             .map(|&i| self.choices[i].place.0);
         let mut served: HashSet<(usize, usize)> = self
             .choices
@@ -413,12 +429,28 @@ impl Fitter<'_> {
                 !take
             });
         }
-        first.append(&mut others);
-        (must, first)
+        let mut extra = Vec::new();
+        for i in others {
+            let place = self.choices[i].place;
+            if project(place) {
+                let count = shown.entry(place).or_default();
+                if *count < PROJECT_MOST {
+                    *count += 1;
+                    extra.push(i);
+                }
+            } else if self.choices[i].rank < BEHIND {
+                first.push(i);
+            } else {
+                extra.push(i);
+            }
+        }
+        // What was put last comes last, whatever it is about.
+        extra.sort_by_key(|&i| self.choices[i].rank);
+        (must, first, extra)
     }
 
     fn choose(&mut self) -> Result<Chosen, PaperError> {
-        let (must, queue) = self.order();
+        let (must, queue, extra) = self.order();
         let mut chosen: Chosen = vec![None; self.choices.len()];
         for &i in &must {
             chosen[i] = self.wordings[i].first().map(|s| s.index);
@@ -445,7 +477,14 @@ impl Fitter<'_> {
         let with = |fitter: &Self, base: &Chosen, n: usize| {
             let mut next = base.clone();
             for &i in &queue[..n] {
-                next[i] = fitter.wordings[i].first().map(|s| s.index);
+                // A project begins with its shortest, and says more once the work is told.
+                let all = fitter.wordings[i].iter();
+                let first = if fitter.project(i) {
+                    all.min_by(|a, b| a.height.total_cmp(&b.height))
+                } else {
+                    fitter.wordings[i].first()
+                };
+                next[i] = first.map(|s| s.index);
             }
             next
         };
@@ -472,15 +511,33 @@ impl Fitter<'_> {
                 self.shorten_for(&mut chosen, &mut drawn, i)?;
             }
         }
-        self.lengthen(&mut chosen, &mut drawn)?;
+        // Work and research are told in full before a project says more.
+        let work: Vec<usize> = self
+            .by_rank
+            .iter()
+            .copied()
+            .filter(|&i| self.leads(i))
+            .collect();
+        self.lengthen(&mut chosen, &mut drawn, &work)?;
+        let all = self.by_rank.clone();
+        self.lengthen(&mut chosen, &mut drawn, &all)?;
+        for i in extra {
+            self.add(&mut chosen, &mut drawn, i)?;
+        }
+        self.lengthen(&mut chosen, &mut drawn, &all)?;
         Ok(chosen)
     }
 
-    /// While the page has room, lines take longer wordings, best rank first, however their last
+    /// While the page has room, `lines` take longer wordings in their order, however their last
     /// rows end: a full page matters more than a full row.
-    fn lengthen(&mut self, chosen: &mut Chosen, drawn: &mut Drawn) -> Result<(), PaperError> {
+    fn lengthen(
+        &mut self,
+        chosen: &mut Chosen,
+        drawn: &mut Drawn,
+        lines: &[usize],
+    ) -> Result<(), PaperError> {
         let last = self.drawings + MOST_LENGTHENINGS;
-        for i in self.by_rank.clone() {
+        for &i in lines {
             let mut longer = [self.wordings[i].as_slice(), &self.widows[i]].concat();
             let Some(now) = chosen[i].and_then(|w| longer.iter().find(|s| s.index == w).copied())
             else {

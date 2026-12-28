@@ -290,6 +290,39 @@ fn a_general_one_is_named_and_says_why_only_when_tailoring_was_wanted() {
     assert_eq!(world.asked()[1]["tailor"], false);
 }
 
+/// Resume could only give the general one, and the job was tried with it. Gives the job.
+fn sent_general(world: &World) -> String {
+    *world.giver().general.lock().unwrap() = Some("Claude took too long.".into());
+    let link = "https://jobs.globex.example/roles/backend";
+    let id = world.add_with(link, true, true, None);
+    world.run();
+    assert_eq!(world.stop_of(&id), "review");
+    assert_eq!(world.job(&id)["resume"], "Backend Engineer");
+    *world.giver().general.lock().unwrap() = None;
+    id
+}
+
+#[test]
+fn trying_again_tailors_where_tailoring_failed() {
+    let world = World::ready().linked();
+    let _sessions = watching(&world);
+    let id = sent_general(&world);
+    world.act("try_again", json!({"id": id}));
+    until(|| (world.asked().len() == 2).then_some(()));
+    until(|| (world.job(&id)["resume"] == "Tailored for this job").then_some(()));
+}
+
+#[test]
+fn a_form_that_was_approved_goes_with_the_general_one_it_was_seen_with() {
+    let world = World::ready().linked();
+    let _sessions = watching(&world);
+    let id = sent_general(&world);
+    world.act("send", json!({"id": id}));
+    until(|| (world.job(&id)["row"]["state"] == "applied").then_some(()));
+    assert_eq!(world.asked().len(), 1);
+    assert_eq!(world.job(&id)["resume"], "Backend Engineer");
+}
+
 #[test]
 fn a_resume_the_user_chose_is_used_and_resume_is_not_asked() {
     let world = World::ready().linked();

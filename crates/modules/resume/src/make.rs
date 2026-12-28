@@ -28,7 +28,10 @@ so before, what they did, what they did it with and what came of it; its estimat
 person confirmed, as true as the rest.
 - flags: each line with a highlight that you would pass over, and why, in under 25 words: it is \
 weak, it cannot be understood by someone who does not know the work or the project, it repeats \
-another line of the page, or it is beside these wants. Flag nothing that is good enough.
+another line of the page, or it is beside these wants. Go through every line of a project phrase \
+by phrase: one that names a part, method or measure of the project that you were never told of, \
+such as \"with the pre-pass index\", is not understood, however good its figure; quote the \
+phrase. Flag nothing else that is good enough.
 - remarks: what you would miss or not believe on the page, at most three, each under 25 words. \
 Tell the person what to do, as in \"Say how many people used it\"; never write I. Quote a few \
 words of a line, never its id. Nothing about years, degrees or places. A listed skill needs no \
@@ -422,12 +425,13 @@ impl Making<'_> {
             AppError::new(ErrorCode::Ai, why)
         })?;
         self.leave_out(&mut content, &verdict.unsupported)?;
-        let remarks = verdict.remarks;
         let flags: HashMap<String, String> = verdict
             .flags
             .into_iter()
             .map(|f| (f.id, f.why.chars().take(300).collect()))
             .collect();
+        let mut remarks = self.own_words(&content, &flags);
+        remarks.extend(verdict.remarks);
 
         let unsaid = draft::match_page(&mut content.clone(), &self.material, &self.wants);
         let numbers = draft::numbers_left_out(&content, &self.material);
@@ -453,6 +457,26 @@ impl Making<'_> {
             }
         }
         Ok(Some(self.settled(content, &remarks)))
+    }
+
+    /// What to tell the user of lines on the page that the reviewer flagged and that stand in words
+    /// of their own: those are never rewritten, so only they can better them.
+    fn own_words(&self, content: &Content, flags: &HashMap<String, String>) -> Vec<String> {
+        let shown = content.shown.iter().filter_map(|(id, _)| {
+            let why = flags.get(id)?;
+            let said = sheet::wording(content, id)?;
+            let own = self
+                .material
+                .preferred
+                .get(&self.highlight(content, id)?.id)?;
+            (own == said).then(|| {
+                let said = check::plain(said);
+                let short: String = said.chars().take(60).collect();
+                let more = if short == said { "" } else { "…" };
+                format!("Your own line \"{short}{more}\": {why}")
+            })
+        });
+        shown.collect()
     }
 
     /// Asks again when a request fails, unless the try was given up or its page removed.

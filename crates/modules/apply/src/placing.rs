@@ -14,7 +14,12 @@ pub(crate) const SLACK: i64 = 120;
 const TWICE: &str = "You applied there twice";
 
 /// What a company's name may end in that says nothing of which company it is.
-const FORMS: [&str; 17] = [
+const FORMS: [&str; 22] = [
+    "company",
+    "co",
+    "corp",
+    "corporation",
+    "and",
     "inc",
     "incorporated",
     "ltd",
@@ -243,7 +248,9 @@ fn choose(mail: &Mail, thread: Thread, sent: &[Sent]) -> Verdict {
         && may(job, *same)
         && job.clicked
         && mail.at - job.at <= CONFIRMS
-        && !differs(mail, job)
+        // A job's number is often its page's own: with the title and the minute right, another in
+        // the mail is the company's name for the same one.
+        && (!differs(mail, job) || !title.is_empty() && words(&job.title) == title)
     {
         return Verdict::Alone(job.job);
     }
@@ -408,6 +415,29 @@ mod tests {
         assert_eq!(suggested(&decide(&titled, Thread::New, &longer)).0, 2);
     }
 
+    /// A career site's address often holds a number of its own, not the one the company uses.
+    #[test]
+    fn a_confirmation_in_minutes_with_the_title_is_placed_whatever_number_it_gives() {
+        let one = Sent {
+            number: "1448438800".into(),
+            ..job(1, "Oakline", "Data Analyst")
+        };
+        let named = |title: &str, after: i64| Mail {
+            title: title.into(),
+            number: "114922".into(),
+            ..mail("Oakline", ApplyHeard::Received, after)
+        };
+        let alone =
+            |mail: &Mail, sent: &[Sent]| decide(mail, Thread::New, sent) == Verdict::Alone(1);
+        let sent = [one.clone()];
+        assert!(alone(&named("Data Analyst", 3), &sent));
+        // Another title, much later, or with a second application there, it is asked about.
+        assert!(!alone(&named("Data Engineer", 3), &sent));
+        assert!(!alone(&named("Data Analyst", DAY), &sent));
+        let two = [one, job(2, "Oakline", "Data Analyst")];
+        assert!(!alone(&named("Data Analyst", 3), &two));
+    }
+
     #[test]
     fn its_number_at_that_company_places_it_and_another_company_never() {
         let mut jobs = three();
@@ -483,6 +513,21 @@ mod tests {
         let legal = [job(1, "Oakline Private Limited", "Backend Engineer")];
         let received = mail("Oakline", ApplyHeard::Received, 60);
         assert_eq!(decide(&received, Thread::New, &legal), Verdict::Alone(1));
+        // The mail's name may carry the form, and it may be written several ways.
+        let plain = [job(1, "Oakline", "Backend Engineer")];
+        for name in [
+            "Oakline & Company",
+            "Oakline & Co.",
+            "Oakline and Co",
+            "Oakline Corp.",
+        ] {
+            let received = mail(name, ApplyHeard::Received, 60);
+            assert_eq!(
+                decide(&received, Thread::New, &plain),
+                Verdict::Alone(1),
+                "{name}"
+            );
+        }
         let longer = [job(1, "Oakline Software Labs", "Backend Engineer")];
         let verdict = decide(&received, Thread::New, &longer);
         assert_eq!(

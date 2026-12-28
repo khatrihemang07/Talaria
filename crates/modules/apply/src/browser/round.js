@@ -42,8 +42,9 @@ function asWritten(snapshot) {
     return `${role(name)}${label === undefined ? "" : ` "${label}"`} ${written}`;
   };
   const rewrite = (whole) => {
-    // A link's words may stand after its address: `anchor @16 [url=/apply] "Apply now"`.
-    const after = whole.match(/^([\w-]+ @\d+ .*?\]) "(.*)"$/);
+    // A link's words may stand after its address, `anchor @16 [url=/apply] "Apply now"`, also when
+    // it has a name before: `anchor "Apply on our site" @16 [url=/apply] "Apply"`.
+    const after = whole.match(/^([\w-]+(?: "[^"]*")? @\d+ .*?\]) "(.*)"$/);
     const line = after ? after[1] : whole;
     const said = after?.[2];
     if (line.startsWith('"')) return `text ${line}`;
@@ -57,6 +58,9 @@ function asWritten(snapshot) {
     if (m) return marked(m[1], m[3].match(/\[aria-label="(.*?)"\]/)?.[1] ?? said, m[2], m[4], m[3]);
     m = line.match(/^([\w-]+)(?: "(.*)")? @(\d+)(?: "(.*)")?((?: \[[^\]]*\])*)$/);
     if (m) return marked(m[1], m[2] ?? m[4] ?? said, m[3], m[5]);
+    // Whatever else is said of it, what has a ref can be clicked.
+    m = line.match(/^([\w-]+)(?: "([^"]*)")? @(\d+) (?:role:|css:|\[)/);
+    if (m) return marked(m[1], m[2] ?? line.match(/\[(?:aria-label|name)="(.*?)"\]/)?.[1] ?? said, m[3]);
     return whole;
   };
   return snapshot

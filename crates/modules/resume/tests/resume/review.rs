@@ -311,3 +311,31 @@ fn a_highlight_whose_wordings_say_too_much_stands_in_its_own_words() {
     assert!(!text.contains("73%"), "{text}");
     assert!(text.contains(SEARCH), "{text}");
 }
+
+#[test]
+fn a_weak_line_in_the_users_own_words_stays_and_is_told_of() {
+    const OWN: &str = "Built search over 2,000 recipes with the pre-pass index";
+    let world = World::filled();
+    let (id, page) = world.general();
+    let line = page["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["lines"].as_array().unwrap())
+        .find(|l| l["text"] == SEARCH)
+        .unwrap()["id"]
+        .clone();
+    world.act("line_save", json!({"id": id, "line": line, "text": OWN}));
+    reviewer(&world, "Built search", None);
+    fixer(&world, "Built search", BETTER);
+    world.id_act("make_again", &id);
+    let page = world.made(&id);
+    let text = lines(&page).join("\n");
+    assert!(text.contains(OWN), "{text}");
+    let remarks = page["remarks"].to_string();
+    assert!(
+        remarks.contains("Your own line \\\"Built search over 2,000 recipes")
+            && remarks.contains("Says little"),
+        "{remarks}"
+    );
+}
