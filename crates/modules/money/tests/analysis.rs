@@ -426,17 +426,23 @@ fn cards_chosen_together_add_up_each_bill_once() {
     );
     let dec = ("2026-12-01", "2026-12-20");
     w.add("dec.pdf", &common::answer(vec![card("XXXX5310", dec, 450)]));
-    let asked = span("2026-11-30", "2026-12-20");
+    let asked = span("2026-11-30", "2026-12-24");
     let choice = analysis(&w, json!({}))["choices"][0]["id"].clone();
     let input = json!({"kind": "custom", "span": asked, "account": choice});
+    let point = |a: &Value, day: &str| {
+        let points = a["balance"].as_array().unwrap();
+        points.iter().find(|p| p["day"] == day).unwrap()["incomplete"].clone()
+    };
     let a = analysis(&w, input.clone());
     assert_eq!(at(&a, "2026-11-30"), 70_000);
-    // The second card has left, and what it owes is not known.
+    // Not listed is not gone: the bill still covers it.
     assert_eq!(at(&a, "2026-12-20"), 45_000);
-    assert_eq!(
-        a["balance"].as_array().unwrap().last().unwrap()["incomplete"],
-        true
-    );
-    w.add("own.pdf", &common::answer(vec![card("XXXX6628", dec, 80)]));
-    assert_eq!(at(&analysis(&w, input), "2026-12-20"), 53_000);
+    assert_eq!(point(&a, "2026-12-20"), false);
+    // A bill of its own beside that one says it has left, and what it owes is not known.
+    let own = ("2026-12-05", "2026-12-24");
+    w.add("own.pdf", &common::answer(vec![card("XXXX6628", own, 80)]));
+    let a = analysis(&w, input);
+    assert_eq!(at(&a, "2026-12-20"), 45_000);
+    assert_eq!(point(&a, "2026-12-20"), true);
+    assert_eq!(at(&a, "2026-12-24"), 53_000);
 }

@@ -277,40 +277,69 @@ fn two_bills_of_one_file_that_close_alike_over_other_days_stay_two() {
     assert_eq!(cards(&w, "2026-11-30").len(), 2);
 }
 
+/// A bill of the first card alone, closing on 20 December.
+fn without_the_second(w: &World, owed: (i64, i64), lines: &[common::Line]) {
+    let days = ("2026-12-01", "2026-12-20");
+    w.add("dec.pdf", &answer(vec![billed(MAIN, days, owed, lines)]));
+}
+
+/// The second card's own bill, over days that bill covers too.
+fn the_second_alone(w: &World) {
+    let days = ("2026-12-05", "2026-12-24");
+    w.add("own.pdf", &answer(vec![billed(SECOND, days, (0, 80), &[])]));
+}
+
 #[test]
-fn a_card_that_leaves_a_shared_bill_is_unknown_until_its_own_comes() {
+fn a_card_not_listed_for_two_months_is_within_the_shared_bill() {
     let w = shared();
-    let dec = ("2026-12-01", "2026-12-20");
-    w.add("dec.pdf", &answer(vec![billed(MAIN, dec, (700, 450), &[])]));
+    without_the_second(&w, (700, 450), &[]);
+    let jan = ("2027-01-01", "2027-01-20");
+    w.add("jan.pdf", &answer(vec![billed(MAIN, jan, (450, 300), &[])]));
+    let again = ("2027-02-01", "2027-02-05");
+    w.add(
+        "feb.pdf",
+        &answer(vec![
+            billed(MAIN, again, (300, 200), &[]),
+            billed(SECOND, again, (300, 200), &[]),
+        ]),
+    );
+    for day in ["2026-12-20", "2027-01-20", "2027-02-05"] {
+        let b = on(&w, day);
+        assert_eq!(b["unknown"], json!([]), "{day}");
+        assert_eq!(b["behind"], json!([]), "{day}");
+    }
+}
+
+#[test]
+fn a_card_never_listed_again_is_within_the_shared_bill() {
+    let w = shared();
+    without_the_second(&w, (700, 450), &[]);
+    assert_eq!(on(&w, "2026-12-20")["unknown"], json!([]));
+    assert_eq!(on(&w, "2026-12-20")["owed"], 45_000);
+}
+
+#[test]
+fn a_card_that_really_left_is_unknown_until_its_own_bill() {
+    let w = shared();
+    without_the_second(&w, (700, 450), &[]);
+    the_second_alone(&w);
     let b = on(&w, "2026-12-20");
     assert_eq!(b["unknown"], json!(["Harbour Card 6628"]));
     assert_eq!(b["owed"], 45_000);
     assert_eq!(on(&w, "2026-11-30")["unknown"], json!([]));
-    // Long after its statements stopped, it is no longer asked about.
-    w.add(
-        "feb.pdf",
-        &answer(vec![billed(
-            MAIN,
-            ("2027-02-01", "2027-02-05"),
-            (450, 450),
-            &[],
-        )]),
-    );
-    assert_eq!(on(&w, "2027-02-05")["unknown"], json!([]));
+    let b = on(&w, "2026-12-24");
+    assert_eq!(b["unknown"], json!([]));
+    assert_eq!(b["owed"], 53_000);
 }
 
 #[test]
 fn a_card_that_leaves_a_bill_paid_in_full_owes_nothing() {
     let w = shared();
-    let dec = ("2026-12-01", "2026-12-20");
-    w.add(
-        "dec.pdf",
-        &answer(vec![billed(
-            MAIN,
-            dec,
-            (700, 0),
-            &[("2026-12-10", "PAYMENT RECEIVED - THANK YOU", 700, "9")],
-        )]),
+    without_the_second(
+        &w,
+        (700, 0),
+        &[("2026-12-10", "PAYMENT RECEIVED - THANK YOU", 700, "9")],
     );
+    the_second_alone(&w);
     assert_eq!(on(&w, "2026-12-20")["unknown"], json!([]));
 }

@@ -16,5 +16,6 @@ Net balance is savings accounts less card bills. A balance is of a day, never of
 ## Consequences
 
 - One card's own balance cannot be shown where it shares a bill.
+- A card that shared a bill and is missing from a newer one is taken to be within it, as a card not used in a month is not listed; only its own bill beside the others' shows that it left, and until that bill what it owes is unknown.
 - Net balance falls or rises where an account's first statement begins, so those months are marked incomplete.
 - An account whose statements stopped more than 60 days before is left out of Net balance and listed apart, as it no longer holds a month open either.

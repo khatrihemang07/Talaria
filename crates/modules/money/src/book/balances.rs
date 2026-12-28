@@ -184,9 +184,9 @@ impl Balances {
                 continue;
             }
             let unknown = match self.cards.latest_with(id, day) {
-                // It was on a bill that another has replaced: it left, and what it owes is
-                // not known until its own comes.
-                Some(left) => !self.cards.owed_nothing(left, id, day),
+                // It was on a bill that another has replaced. Where it really left, what it
+                // owes is not known until its own bill comes.
+                Some(at) => self.cards.left(at, id) && !self.cards.owed_nothing(at, id, day),
                 // No bill of its own yet: within one it shares later, or else unknown.
                 None => !self.cards.with_any(id, &held) && !self.cards.opened_empty(id),
             };

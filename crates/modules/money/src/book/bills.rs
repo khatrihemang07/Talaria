@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::series::Spans;
 use crate::model::Statement;
 use crate::reader::{Direction, Section};
-use crate::text::{days, total};
+use crate::text::{date_of, days, month_number, total};
 
 /// How far apart a payment and its receipt on the card may be dated.
 pub(super) const RECEIPT_WITHIN: i64 = 3;
@@ -19,6 +19,8 @@ type InFile = BTreeMap<(Option<i64>, Option<i64>, i64), (Bill, Option<i64>)>;
 
 pub(super) struct Bill {
     pub date: i64,
+    /// The first day of the period it prints, or else its date.
+    start: i64,
     pub cards: BTreeSet<u64>,
     pub closing: i64,
     /// The opening of a first bill, standing for the day before its period: nothing printed it
@@ -108,6 +110,7 @@ impl Bills {
             let (bill, opening) = groups.entry((start, end, closing)).or_insert_with(|| {
                 let bill = Bill {
                     date: i64::MIN,
+                    start: i64::MIN,
                     cards: BTreeSet::new(),
                     closing,
                     opening_only: false,
@@ -134,12 +137,15 @@ impl Bills {
             if date == i64::MIN {
                 continue;
             }
+            let mut bill = bill;
+            bill.start = start.unwrap_or(date);
             // Kept for now as the opening of this bill; `finish` keeps only the first ones.
             if let (Some(start), Some(opening)) = (start, opening)
                 && start <= date
             {
                 self.all.push(Bill {
                     date: start - 1,
+                    start: start - 1,
                     cards: bill.cards.clone(),
                     closing: opening,
                     opening_only: true,
@@ -213,7 +219,29 @@ impl Bills {
     pub fn latest_with(&self, card: u64, day: i64) -> Option<usize> {
         self.all
             .iter()
-            .rposition(|b| b.date <= day && b.cards.contains(&card))
+            .rposition(|b| !b.opening_only && b.date <= day && b.cards.contains(&card))
+    }
+
+    /// Whether a card missing since the bill at `at` really left it: it has a later bill of
+    /// its own over the same days, or of the same month, as one of the others without it. A
+    /// card merely not listed, as one not used in a month, is within their bill.
+    pub fn left(&self, at: usize, card: u64) -> bool {
+        let group = BTreeSet::from_iter(self.group(card));
+        let month = |b: &Bill| month_number(&date_of(b.date));
+        let later = || {
+            self.all
+                .iter()
+                .filter(|b| !b.opening_only && b.date > self.all[at].date)
+        };
+        later().filter(|own| own.cards.contains(&card)).any(|own| {
+            later()
+                .filter(|other| other.cards.is_disjoint(&own.cards))
+                .filter(|other| !other.cards.is_disjoint(&group))
+                .any(|other| {
+                    let overlap = own.start <= other.date && other.start <= own.date;
+                    overlap || month(own) == month(other)
+                })
+        })
     }
 
     /// Whether a card owed nothing when it left a bill, as far as can be told.
