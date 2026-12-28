@@ -2,10 +2,12 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
+  import Segmented from '../../lib/design/Segmented.svelte';
   import type { PanelHost } from '../../lib/modules/types';
   import { queries } from './adapter';
   import Doing from './Doing.svelte';
   import { stopJob } from './live';
+  import ResumeScreen from './ResumeScreen.svelte';
   import type { ApplyLive } from './types';
   import { busyLine, clock, jobName, markOf, moneySoFar, underTitle } from './words';
 
@@ -34,6 +36,7 @@
         following = true;
         picture = null;
         shown = 0;
+        chosen = null;
       }
       if (id && !watched.includes(id)) watched = [...watched, id];
       live = got;
@@ -57,6 +60,13 @@
   });
 
   const job = $derived(live?.job ?? null);
+  const SHOWN = [
+    { value: 'page', label: 'Page' },
+    { value: 'resume', label: 'Resume' },
+  ];
+  /** What the user chose to see; until then the resume is shown while there is no page. */
+  let chosen = $state<string | null>(null);
+  const paper = $derived(!!live?.resumeDrawing && (chosen ? chosen === 'resume' : !picture));
   const ended = $derived(
     live?.ended && live.ended.id !== job?.id && watched.includes(live.ended.id) ? live.ended : null,
   );
@@ -132,13 +142,20 @@
             <h2>{job.title || job.site}</h2>
             <p class="sub">{[underTitle(job), live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
           </div>
-          <div class="screen">
-            {#if picture}
-              <img src="data:image/webp;base64,{picture}" alt="The page now{live.page ? `: ${live.page.title || live.page.site}` : ''}" />
-            {:else}
-              <p class="sub" role="status">Opening the page</p>
-            {/if}
-          </div>
+          {#if paper}
+            {#key job.id}<ResumeScreen id={job.id} {query} />{/key}
+          {:else}
+            <div class="screen">
+              {#if picture}
+                <img src="data:image/webp;base64,{picture}" alt="The page now{live.page ? `: ${live.page.title || live.page.site}` : ''}" />
+              {:else}
+                <p class="sub" role="status">{live.busy?.what === 'resume' ? 'Making the resume' : 'Opening the page'}</p>
+              {/if}
+            </div>
+          {/if}
+          {#if live.resumeDrawing && live.picture}
+            <Segmented label="Screen" options={SHOWN} value={paper ? 'resume' : 'page'} onchange={(v) => (chosen = v)} />
+          {/if}
           <div class="meters">
             <span><small>Time</small><b class="num">{clock(live.seconds)}</b></span>
             <span><small>AI cost</small><b class="num">{#if live.usd === null}Not known yet{:else}{moneySoFar(live.usd)}{/if}</b></span>

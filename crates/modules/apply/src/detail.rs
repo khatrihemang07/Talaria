@@ -13,14 +13,15 @@ use crate::messages;
 use crate::posting;
 use crate::profile::{self, Sensitive};
 use crate::reading::{self, Reading};
-use crate::resumes::Made;
+use crate::resumes::{self, Made};
 use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
 use crate::twice;
 use crate::types::{
     ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave,
     ApplyHop, ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted,
-    ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyState, ApplyStop,
+    ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyResumeDrawing,
+    ApplyState, ApplyStop,
 };
 use crate::views;
 
@@ -470,6 +471,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         };
         let resume_file = resume.is_some() && going.as_ref().is_some_and(|g| g.file(run).exists());
         let resume_why = resume_why(&job, going.as_ref());
+        let resume_drawing = drawn(run, going.as_ref()).is_some();
         let description = store::description(db, job.id)?;
         let reading = reading::kept(db, job.id)?.and_then(|k| k.reading);
         let events = store::events(db, job.id)?;
@@ -504,6 +506,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
             resume,
             resume_why,
             resume_file,
+            resume_drawing,
             rule: job.rule.clone(),
             confirmation: job.confirmation.clone(),
             reference: job.confirmation.as_deref().and_then(reference),
@@ -572,10 +575,13 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
             ended,
             usd: None,
             busy: None,
+            resume_drawing: false,
         };
         let Some(job) = running else {
             return Ok(live);
         };
+        let profile = store::profile(db)?;
+        live.resume_drawing = drawn(run, going(&profile, job).as_ref()).is_some();
         live.seconds = list::running_for(job, &lines);
         live.words.clone_from(&memory.live.words);
         live.picture = memory.live.picture().0;
@@ -618,6 +624,23 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
         }
         Ok(live)
     })
+}
+
+/// The drawing of the resume a job goes with, when Resume made it and drew it.
+fn drawn(run: &Run, going: Option<&Going>) -> Option<std::path::PathBuf> {
+    let Some(Going::Made(made)) = going else {
+        return None;
+    };
+    Some(resumes::drawing(&run.ctx, made)).filter(|path| path.exists())
+}
+
+pub(crate) fn resume_drawing(run: &Run, id: &str) -> Result<ApplyResumeDrawing, AppError> {
+    let job = views::one(run, id)?;
+    let profile = run.db(store::profile)?;
+    let svg = drawn(run, going(&profile, &job).as_ref())
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .ok_or_else(|| AppError::not_found("There is no picture of that resume."))?;
+    Ok(ApplyResumeDrawing { svg })
 }
 
 pub(crate) fn live_picture(run: &Run) -> Result<ApplyLivePicture, AppError> {

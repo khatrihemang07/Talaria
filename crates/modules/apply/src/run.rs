@@ -967,7 +967,7 @@ impl Run {
 
     /// Has Resume make the job's resume, when it is to and the job has none. `false` when the
     /// attempt goes no further.
-    fn resume_from_resume(&self, id: i64, session: u32, halt: &Halt) -> bool {
+    fn resume_from_resume(self: &Arc<Self>, id: i64, session: u32, halt: &Halt) -> bool {
         if !resumes::allowed(&self.ctx) {
             return true;
         }

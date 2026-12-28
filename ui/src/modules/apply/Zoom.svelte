@@ -7,7 +7,7 @@
   import type { PanelHost } from '../../lib/modules/types';
   import { pinch } from './pinch';
 
-  let { data, title, host }: { data: string; title: string; host: PanelHost } = $props();
+  let { src, title, host }: { src: string; title: string; host: PanelHost } = $props();
 </script>
 
 <header class="mh">
@@ -16,5 +16,5 @@
 </header>
 <!-- A finger moving sideways here moves the picture. -->
 <div class="mbody zoom" data-pan use:pinch>
-  <img src="data:image/webp;base64,{data}" alt={title} />
+  <img {src} alt={title} />
 </div>

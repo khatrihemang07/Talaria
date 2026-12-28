@@ -36,6 +36,9 @@ export const PICTURE = [
   'ZdFo30WAdcRPSoDRCiQNJAgAAAA=',
 ].join('');
 
+/** An invented resume's page, as Resume draws it. */
+export const DRAWING = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297"></svg>';
+
 type Detail = Partial<Omit<ApplyJob, 'row' | 'open' | 'rivals'>>;
 type Job = { row: ApplyRow; detail: Detail };
 
@@ -195,6 +198,7 @@ const detail = (extra: Detail = {}): Detail => ({
   resume: 'General',
   resumeWhy: null,
   resumeFile: true,
+  resumeDrawing: false,
   rule: null,
   confirmation: null,
   reference: null,
@@ -978,6 +982,7 @@ export function fakeApply(options: FakeApply = {}) {
       ended: null,
       usd: running ? 0.12 : null,
       busy: null,
+      resumeDrawing: false,
       ...options.live,
     };
   }
@@ -1008,6 +1013,7 @@ export function fakeApply(options: FakeApply = {}) {
     if (name === 'questions')
       return { questions: asked.map((x) => ({ ...x, jobs: rowsOf(x.jobs) })) };
     if (name === 'picture') return { data: PICTURE };
+    if (name === 'resume_drawing') return { svg: DRAWING };
     const job = find(q.id);
     const rivals =
       job.row.stop === 'pick'

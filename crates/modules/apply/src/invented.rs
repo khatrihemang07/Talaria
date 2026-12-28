@@ -1102,6 +1102,18 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
     w.reading(from)?;
     let dollars = 0.08 + f64::from(u8::try_from(job.id % 9).unwrap_or_default()) * 0.03;
     w.add(from + 10, &Event::Spent(dollars))?;
+    if job.made.is_some() {
+        let steps = [
+            "Making the resume",
+            "Writing the resume",
+            "21 lines written",
+            "2 lines fixed",
+        ];
+        for (after, step) in (11..).zip(steps) {
+            w.did(from + after, ApplyDoingKind::Read, step, &[])?;
+        }
+        w.add(from + 15, &Event::Spent(0.14))?;
+    }
     let over = job.state == ApplyState::Stopped && !job.waits() || job.stop == Some(S::Trouble);
     if !over {
         w.filling(from)?;
@@ -1177,6 +1189,22 @@ fn sample_why(stop: Option<ApplyStop>) -> &'static str {
     }
 }
 
+/// The drawing of an invented resume's page.
+const SHEET: &str = concat!(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" width="210" height="297" "#,
+    r#"font-family="sans-serif" font-size="6"><rect width="210" height="297" fill="white"/>"#,
+    r#"<text x="18" y="24" font-size="14" font-weight="700">Sam Rivers</text>"#,
+    r#"<text x="18" y="34">sam@example.com · Pune</text>"#,
+    r#"<text x="18" y="54" font-size="8" font-weight="700">Experience</text>"#,
+    r#"<text x="18" y="66">Software Engineer, Lanternfish</text>"#,
+    r#"<text x="18" y="78">• Built web interfaces with TypeScript and React.</text>"#,
+    r#"<text x="18" y="88">• Cut the time the first page takes to load by half.</text>"#,
+    r#"<text x="18" y="108" font-size="8" font-weight="700">Projects</text>"#,
+    r#"<text x="18" y="120">• Tidepool: a shared reading list for a study group.</text>"#,
+    r#"<text x="18" y="140" font-size="8" font-weight="700">Skills</text>"#,
+    r#"<text x="18" y="152">TypeScript, React, Go, PostgreSQL</text></svg>"#,
+);
+
 /// Gives the job a tailored resume, as if Resume had handed it over.
 fn tailored(db: &Connection, folder: &Path, job: &mut Job) -> rusqlite::Result<()> {
     let text = "Sam Rivers. Built web interfaces at Lanternfish with TypeScript and React.";
@@ -1189,6 +1217,11 @@ fn tailored(db: &Connection, folder: &Path, job: &mut Job) -> rusqlite::Result<(
     write_private(
         &folder.join(&made.file),
         format!("%PDF-1.4\n{text}").as_bytes(),
+    )
+    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    write_private(
+        &folder.join(&made.file).with_extension("svg"),
+        SHEET.as_bytes(),
     )
     .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     job.tailor = true;

@@ -173,6 +173,7 @@ export type ApplyJob = {
 	resume: string | null,
 	resumeWhy: string | null,
 	resumeFile: boolean,
+	resumeDrawing: boolean,
 	rule: string | null,
 	confirmation: string | null,
 	reference: string | null,
@@ -254,6 +255,7 @@ export type ApplyLive = {
 	ended: ApplyRow | null,
 	usd: number | null,
 	busy: ApplyBusy | null,
+	resumeDrawing: boolean,
 };
 
 export type ApplyLivePicture = {
@@ -420,6 +422,10 @@ export type ApplyResumeAddInput = {
 	data: string,
 };
 
+export type ApplyResumeDrawing = {
+	svg: string,
+};
+
 export type ApplyResumeInput = {
 	id: string,
 	name: string,
@@ -513,6 +519,7 @@ export type ApplyQueries = {
 	job: { input: ApplyIdInput; result: ApplyJob };
 	live: { input: null; result: ApplyLive };
 	live_picture: { input: null; result: ApplyLivePicture };
+	resume_drawing: { input: ApplyIdInput; result: ApplyResumeDrawing };
 	questions: { input: null; result: ApplyQuestions };
 	picture: { input: ApplyPictureInput; result: ApplyPicture };
 	profile: { input: null; result: ApplyProfile };
@@ -554,4 +561,4 @@ export type ApplyActs = {
 	import_drop: { input: null };
 };
 
-export const CONTRACT = "b97c40357719";
+export const CONTRACT = "9b1d15e140e7";

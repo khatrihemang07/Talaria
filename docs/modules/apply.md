@@ -72,9 +72,9 @@ A row says the specific thing: the question itself (with more than one, their nu
 
 What a list needs is kept on each job and worked out again in the same transaction as every event written, so listing reads no events. A job's page is read from them: each attempt, how it ended, and its pages with what was done and answered on each.
 
-While a job runs, `live` gives the agent's latest sentence, what it has done, its page and a picture. What is told of an action never holds a saved password, and a picture that shows a secret is dropped.
+While a job runs, `live` gives the agent's latest sentence, what it has done, its page and a picture, and says whether there is a picture of the resume made for it. What is told of an action never holds a saved password, and a picture that shows a secret is dropped.
 
-It also gives what the attempt has cost so far: what is written down, and the session's running estimate (`docs/architecture.md`, AI). A session writes one cost, when its work is over and however it ended: Claude's bill, else the last estimate, else none.
+It also gives what the attempt has cost so far: what is written down, and the session's running estimate (`docs/architecture.md`, AI). A session writes one cost, when its work is over and however it ended: Claude's bill, else the last estimate, else none. Resume writes what each of its requests cost as it goes, so the attempt's cost and the job's "AI cost" hold the resume too.
 
 And it says what is waited for and for how long since the last thing shown (a doing, words or a new page): `page` while a browser command runs, `mail` while `mail` waits, `reading` while the posting is read, `resume` while Resume makes one, else `thinking`. None of this is written down.
 
@@ -172,7 +172,9 @@ With "Use resumes from Resume" on (off at first), Auto Apply asks Resume for eac
 - A resume the user chose for the job is sent as it is, and Resume is not asked.
 - It is asked once the posting is read and passes the limits, before the form. The job shows "Making the resume" and waits up to ten minutes. Removing the job, turning the module or the link off, or pausing ends the wait at once; a pause puts the job back in the queue.
 - The PDF is kept in the module's folder (`made/`, owner-only) with the job for good, and its text is what the session gets. Every later attempt, and an approved one, sends the same file. After a crash before it was kept, Resume is asked again for the same job and hands over the same page.
+- While it is made, each step Resume tells ("21 lines written") is written as something the job did, so it shows in the live view and on the job's attempt as it happens. A step of an attempt that is over is let go. What Resume spends is written on the job however the wait ended: stopped, paused, or failed after spending (ADR 0020).
 - The job view says "Tailored for this job" or the general one's name, and why it is not tailored when that was wanted. "Open the resume" opens the file on the Mac.
+- Resume also hands over the finished page as SVG, kept beside the PDF (`resume_drawing`). The live view shows it until the form's page has a picture, and then on a press of "Resume"; the job's page shows it under "Resume", enlarged by pressing. It is shown as an image, never put into the page as markup. One over 2 MiB, or that is no SVG, is not kept.
 - When Resume cannot answer (off, not ready, an error, too long), an added resume goes instead and the job says why. With none added, the job stops as `trouble` and says so. An added resume is not asked for while Resume could give one.
 - What was approved with an added resume is sent with that one; Resume is not asked then.
 

@@ -12,6 +12,7 @@
   import Posting from './Posting.svelte';
   import Standing from './Standing.svelte';
   import OpenResume from './OpenResume.svelte';
+  import ResumeShot from './ResumeShot.svelte';
   import type { ApplyJob } from './types';
   import { notedName, notedValue, quoted, when } from './words';
 
@@ -101,6 +102,7 @@
               {#if job.resume}<span>{job.resume}</span>{/if}
               {#if job.resumeWhy}<span class="sub">{job.resumeWhy}</span>{/if}
               <OpenResume {job} {canOpen} {host} />
+              {#if job.resumeDrawing}{#key row.id}<ResumeShot id={row.id} {host} />{/key}{/if}
             </dd>
           {/if}
           {#if confirmed}<dt>Confirmation</dt><dd class="sel">“{confirmed}”</dd>{/if}
