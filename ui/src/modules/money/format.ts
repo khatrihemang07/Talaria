@@ -66,7 +66,8 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 /**
  * A month's list adds up to more than was spent, having its loans and investments too. This tells
  * the sum apart, naming only what is there, from the engine's figures for that month. Nothing where
- * all of it was spent, or where those figures do not come to the list's sum.
+ * all of it was spent, where more came back than was spent, or where those figures do not come to
+ * the list's sum.
  */
 export function besideSaid(
   out: number,
@@ -75,7 +76,7 @@ export function besideSaid(
 ): string {
   const there = month.beside.filter((s) => s.amount > 0);
   const beside = there.reduce((sum, s) => sum + s.amount, 0);
-  if (!there.length || month.spent + beside !== out) return '';
+  if (!there.length || month.spent < 0 || month.spent + beside !== out) return '';
   // The two that come with Talaria read as words of the sentence; a name of the user's stays.
   const called = there.map((s) => {
     const name = categories.find((c) => c.id === s.category)?.name ?? s.category;
