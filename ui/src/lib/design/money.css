@@ -3324,13 +3324,14 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
   --c: var(--text2);
 }
 /* The one the chart draws: ringed, so that it is not told by colour alone. */
-.tx-account[aria-pressed="true"] {
+.tx-account[aria-current] {
   background: var(--sel);
   box-shadow: inset 0 0 0 2px var(--text);
 }
 .tx-account .cn {
   line-height: 1.3;
-  overflow-wrap: anywhere;
+  /* Not `anywhere`, which lets a column be so narrow that every word breaks. */
+  overflow-wrap: break-word;
 }
 .tx-account .cn b {
   font-weight: 600;
@@ -3382,7 +3383,7 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 /* Narrow: name and amount, then the line and the change. */
 @container (max-width: 520px) {
   .tx-accounts .rows {
-    grid-template-columns: 36px minmax(0, 1fr) auto;
+    grid-template-columns: 36px minmax(min-content, 1fr) auto;
   }
   .tx-account {
     row-gap: 4px;
@@ -3410,7 +3411,7 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
   }
 }
 @media (hover: hover) and (pointer: fine) {
-  .tx-account:not([aria-pressed="true"]):hover {
+  .tx-account:not([aria-current]):hover {
     background: var(--hover);
   }
 }
@@ -3424,6 +3425,10 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 }
 :root[data-large] .tx-account .ca {
   white-space: normal;
+}
+/* Stacked, a row is told from the next by the room between them. */
+:root[data-large] .tx-account {
+  padding-block: 14px;
 }
 :root[data-large] .tx-account .spark {
   max-width: 160px;

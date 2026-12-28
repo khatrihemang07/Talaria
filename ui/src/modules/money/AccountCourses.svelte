@@ -1,6 +1,7 @@
 <!--
   What every account held or owed over the period, under the chart: a line each, and Net balance
-  first. Pressing one draws it in the chart.
+  first. Pressing one draws it in the chart. The one drawn is current, not pressed: Android gives a
+  pressed button no name.
 -->
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
@@ -63,7 +64,7 @@
         {#if g.title}<h3>{g.title}</h3>{/if}
         {#each g.rows as c (c.of)}
           {@const end = [...c.spots].reverse().find((s) => s !== null)}
-          <button type="button" class="tx-account {c.kind}" aria-pressed={shown === c.of} aria-label="{said(c)}. Show in the chart" onclick={() => draw(c.of)}>
+          <button type="button" class="tx-account {c.kind}" aria-current={shown === c.of ? 'true' : undefined} aria-label="{said(c)}. Show in the chart" onclick={() => draw(c.of)}>
             <span class="tx-btile" class:stone={c.kind === 'card' || c.kind === 'loan'} aria-hidden="true"><Icon name={ICONS[c.kind]} /></span>
             <span class="cn"><b>{c.name}</b>{#if c.ends}{' '}<small>{c.ends}</small>{/if}</span>
             <svg class="spark" viewBox="0 0 {SPARK.width} {SPARK.height}" preserveAspectRatio="none" aria-hidden="true">

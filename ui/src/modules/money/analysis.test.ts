@@ -217,7 +217,7 @@ describe('Analysis', () => {
     const row = (name: RegExp) =>
       within(region('Balance of each account')).getByRole('button', { name });
     const pressed = () =>
-      [...region('Balance of each account').querySelectorAll('[aria-pressed="true"]')].map(
+      [...region('Balance of each account').querySelectorAll('[aria-current]')].map(
         (r) => r.querySelector('.cn b')!.textContent,
       );
     expect(pressed()).toEqual([]);
