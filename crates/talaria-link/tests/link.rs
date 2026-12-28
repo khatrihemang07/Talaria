@@ -614,3 +614,79 @@ fn a_removal_the_phone_asked_for_is_not_announced_to_it() {
     let status = phone.companion.pair_link(&link).unwrap();
     assert!(status.paired && !status.removed);
 }
+
+/// Whether the copy of the notes' list is known to be what the Mac has.
+fn current(phone: &Phone) -> Option<bool> {
+    phone
+        .companion
+        .saved("module_query", list())
+        .and_then(|copy| copy.current)
+}
+
+fn wait_current(phone: &Phone, what: &str, wanted: bool) {
+    phone.wait(what, |c| {
+        c.saved("module_query", list())
+            .is_some_and(|copy| copy.current == Some(wanted))
+    });
+}
+
+#[test]
+fn a_saved_copy_is_current_until_something_changes_on_the_mac() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    phone.list().unwrap();
+    wait_current(&phone, "its copy as current", true);
+
+    mac.call("module_act", act("add", "eggs")).unwrap();
+    wait_current(&phone, "its copy as old", false);
+
+    phone.list().unwrap();
+    wait_current(&phone, "the new copy as current", true);
+}
+
+#[test]
+fn a_phone_that_was_away_takes_no_copy_for_current_until_it_hears_the_mac() {
+    let mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    phone.list().unwrap();
+    wait_current(&phone, "its copy as current", true);
+
+    phone.companion.foreground(false);
+    assert_eq!(current(&phone), Some(false), "nothing is heard while away");
+    phone.companion.foreground(true);
+    wait_current(&phone, "nothing changed while it was away", true);
+
+    phone.companion.foreground(false);
+    mac.call("module_act", act("add", "eggs")).unwrap();
+    phone.drain();
+    phone.companion.foreground(true);
+    assert!(phone.heard(), "the phone never listened again");
+    assert_eq!(current(&phone), Some(false));
+}
+
+#[test]
+fn a_restarted_mac_leaves_every_copy_unsure_until_it_is_read_again() {
+    let mut mac = Mac::new();
+    let phone = Phone::paired(&mac);
+    phone.list().unwrap();
+    wait_current(&phone, "its copy as current", true);
+
+    mac.link.stop();
+    phone.wait("the Mac going", |c| !c.status().reachable);
+    assert_eq!(current(&phone), Some(false));
+    mac.restart();
+    phone.wait_reachable();
+    assert_eq!(current(&phone), Some(false), "another start of the engine");
+    phone.list().unwrap();
+    wait_current(&phone, "the new copy as current", true);
+}
+
+#[test]
+fn a_phone_started_again_learns_that_its_copies_are_still_current() {
+    let mac = Mac::new();
+    let mut phone = Phone::paired(&mac);
+    phone.list().unwrap();
+    wait_current(&phone, "its copy as current", true);
+    phone.reopen(7);
+    wait_current(&phone, "the copy of before as current", true);
+}

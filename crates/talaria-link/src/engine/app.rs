@@ -18,7 +18,7 @@ use super::serve::asked;
 use super::showing::Try;
 use super::{Inner, store};
 use crate::net::identity::PublicKey;
-use crate::net::wire::{CONTRACT_HEADER, Call, MOST_IN};
+use crate::net::wire::{CONTRACT_HEADER, Call, MOST_IN, STATE_HEADER};
 use crate::net::{hex, random, unhex};
 use crate::pair::exchange::{Exchange, Side};
 
@@ -386,6 +386,8 @@ pub(crate) async fn call(
         _ => Some(&inner.contract),
     }
     .cloned();
+    // Read before the answer is made: what it holds is at least this new.
+    let state = inner.data_state();
     let run = inner.clone();
     // On a thread of its own, so it finishes even if the connection is lost.
     let result = tokio::task::spawn_blocking(move || {
@@ -402,13 +404,24 @@ pub(crate) async fn call(
             if let Some(contract) = contract.and_then(|c| HeaderValue::from_str(&c).ok()) {
                 response.headers_mut().insert(CONTRACT_HEADER, contract);
             }
+            name_state(&mut response, &state);
             response
         }
         Err(e) => reply::error(&e),
     }
 }
 
-const CHANGED: &[u8] = b"event: changed\ndata: {}\n\n";
+fn name_state(response: &mut Response<Reply>, state: &str) {
+    if let Ok(state) = HeaderValue::from_str(state) {
+        response.headers_mut().insert(STATE_HEADER, state);
+    }
+}
+
+fn changed(state: &str) -> Bytes {
+    let data = json!({ "state": state });
+    format!("event: changed\ndata: {data}\n\n").into()
+}
+
 const REMOVED: &[u8] = b"event: removed\ndata: {}\n\n";
 const ALIVE: &[u8] = b": alive\n\n";
 
@@ -449,25 +462,28 @@ pub(crate) fn changes(
     let mut signal = inner.signal.subscribe();
     let mut revoked = inner.revoked.subscribe();
     let mut stopping = inner.stopping.subscribe();
+    // Read once subscribed, so that no change falls between.
+    let state = inner.data_state();
     let (out, events) = mpsc::channel::<Bytes>(8);
     tokio::spawn(async move {
         let _open = open;
-        let mut event = ALIVE;
+        let mut event = Bytes::from_static(ALIVE);
         loop {
             if inner.state().store.get(&id).is_none() {
-                event = REMOVED;
+                event = Bytes::from_static(REMOVED);
             }
+            let last = event == REMOVED;
             // A reader that has stopped reading is let go.
-            let sent = out.send_timeout(Bytes::from_static(event), inner.config.pace.silence);
-            if sent.await.is_err() || event == REMOVED {
+            let sent = out.send_timeout(event, inner.config.pace.silence);
+            if sent.await.is_err() || last {
                 return;
             }
             event = tokio::select! {
-                Ok(()) = signal.changed() => CHANGED,
-                Ok(()) = revoked.changed() => ALIVE,
+                Ok(()) = signal.changed() => changed(&inner.data_state()),
+                Ok(()) = revoked.changed() => Bytes::from_static(ALIVE),
                 () = tokio::time::sleep(inner.config.pace.heartbeat) => {
                     inner.seen(&id);
-                    ALIVE
+                    Bytes::from_static(ALIVE)
                 }
                 () = out.closed() => return,
                 () = asked(&mut end) => return,
@@ -475,5 +491,7 @@ pub(crate) fn changes(
             };
         }
     });
-    reply::stream(events)
+    let mut response = reply::stream(events);
+    name_state(&mut response, &state);
+    response
 }

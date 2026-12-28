@@ -76,7 +76,7 @@ companion.status() -> CompanionStatus      // { paired, engineName, reachable, r
 companion.pair_link(&str) / pair_code(address, code) -> Result<CompanionStatus, AppError>
 companion.unpair()
 companion.call(method, params) -> Result<Value, AppError>  // Unreachable when it cannot be reached
-companion.saved(method, params) -> Option<Saved { value, at, contract }>
+companion.saved(method, params) -> Option<Saved { value, at, contract, current: Option<bool> }>
 companion.foreground(bool); companion.network_changed(); companion.on_change(f)
 companion.on_checking(f)   // a change's answer was lost and is being asked for again; once per change
 ```
@@ -92,6 +92,8 @@ HTTP/1.1 through `hyper`. TLS 1.3 only (`rustls`, `ring`). Both sides show a sel
 - `GET /hello` -> `{ product: "talaria", protocol: 1, sandbox, version, contract, name, boot, addresses }`. This shape never changes. `boot` is new at each launch.
 - `POST /call` `{ request?, method, params }` -> 200 result, or 4xx/5xx `AppError`. 401 `not_paired` for a removed device. 202 `{}` when the change with this request number is still running: the companion asks again shortly, for as long as it is told so.
 - `GET /changes`: `text/event-stream`. `event: changed`, `event: removed`, and a comment every 10 s. The companion gives up after 25 s of silence.
+
+The engine's side of the link counts the changes to what the engine holds (not those to devices or connections). `<boot>.<count>` names what it holds: compared, never ordered. It is sent as the header `talaria-state` of a `/call` answer, read before the answer was made so that the answer is at least that new, and of the `/changes` response, and as `{"state": …}` in the data of each `changed` event. An older engine sends none and an older companion ignores it. `/hello` does not carry it.
 
 The companion alone connects. It tries every known address at once and keeps the first that completes TLS with the pinned key, retries with backoff while in the foreground, drops pooled connections on resume and on a network change, and replaces its address list from `/hello` on each connect. Addresses given out: private IPv4, Tailscale's, and `<LocalHostName>.local`; never VM, container or other VPN interfaces.
 
@@ -121,7 +123,7 @@ Tailscale is run through its command-line tool, looked for in fixed places, neve
 
 ### Saved copy
 
-Successful `engine_info`, `modules_list`, `settings_get`, `home` and `module_query`, by method and parameters, with the time read. The newest 200 `module_query` answers beyond each module's `list`. One AES-256-GCM file per entry, names hashed; the key comes from the `Vault` (Android Keystore on a phone). Each entry keeps the contract it was read under: the module's for `module_query`, the engine's for the rest, taken from the `talaria-contract` header of the `/call` answer. Nothing is dropped when the Mac's contracts change: an old module shows its last copy, read only, and the interface shows only what it can read. A newer answer takes an entry's place only when the interface asked for it, which it does not for a module it has set aside. It is read when the engine does not answer, and also while a module's answer to a new view is on its way: the copy of that very question is shown meanwhile, unless the module is known to have changed since the copy was read, and the answer then takes its place. Erased on removal and on unpairing, never otherwise.
+Successful `engine_info`, `modules_list`, `settings_get`, `home` and `module_query`, by method and parameters, with the time read. The newest 200 `module_query` answers beyond each module's `list`. One AES-256-GCM file per entry, names hashed; the key comes from the `Vault` (Android Keystore on a phone). Each entry keeps the contract it was read under: the module's for `module_query`, the engine's for the rest, taken from the `talaria-contract` header of the `/call` answer. Nothing is dropped when the Mac's contracts change: an old module shows its last copy, read only, and the interface shows only what it can read. A newer answer takes an entry's place only when the interface asked for it, which it does not for a module it has set aside. Each entry also keeps the `talaria-state` of its answer. It is `current` when that is what the open change stream last said the engine holds; while there is no stream, no numbered copy is current; an entry without a number is not judged. It is read when the engine does not answer, and also while a module's answer to a new view is on its way: the copy of that very question is shown meanwhile, and the answer then takes its place. A copy that is not current is not shown then, and neither is one read before this device last changed the module. An unjudged copy is not shown if anything may have changed since it was read, except Transactions', which records the past. Erased on removal and on unpairing, never otherwise.
 
 ## Interface: this device and the engine
 
@@ -132,7 +134,7 @@ type DeviceInfo = { platform: 'macos' | 'android' | 'web'; name: string;
   role: 'engine' | 'companion' | 'samples' | 'none' /* none: not connected to anything */;
   engineName: string | null; removed: boolean; canPair: boolean }
 transport.device(): Promise<DeviceInfo>
-transport.saved?(method, params): Promise<{ value: unknown; at: number; contract: string } | null>
+transport.saved?(method, params): Promise<{ value: unknown; at: number; contract: string; current?: boolean } | null>
 transport.pair?: { scan(): Promise<DeviceInfo>; code(address: string | null, code: string): Promise<DeviceInfo>; leave(): Promise<DeviceInfo> }
 ```
 

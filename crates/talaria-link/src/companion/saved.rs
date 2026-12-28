@@ -23,6 +23,9 @@ struct Entry {
     /// The contract the answer was read under.
     #[serde(default)]
     contract: String,
+    /// What the engine held when it was read, where it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    state: Option<String>,
 }
 
 pub(crate) struct Copies {
@@ -101,12 +104,13 @@ impl Copies {
     }
 
     /// Keeps an answer. A copy that cannot be written is simply not there later.
-    pub(crate) fn put(&self, method: &str, params: &Value, read: &Saved) {
+    pub(crate) fn put(&self, method: &str, params: &Value, read: &Saved, state: Option<String>) {
         let file = name(method, params);
         let entry = Entry {
             value: read.value.clone(),
             at: read.at,
             contract: read.contract.clone(),
+            state,
         };
         let sealed = || {
             let mut data = serde_json::to_vec(&entry).ok()?;
@@ -129,7 +133,8 @@ impl Copies {
         }
     }
 
-    pub(crate) fn get(&self, method: &str, params: &Value) -> Option<Saved> {
+    /// The copy, and what the engine held when it was read.
+    pub(crate) fn get(&self, method: &str, params: &Value) -> Option<(Saved, Option<String>)> {
         let file = name(method, params);
         let mut bytes = std::fs::read(self.dir.join(&file)).ok()?;
         if bytes.len() < NONCE_LEN {
@@ -142,11 +147,13 @@ impl Copies {
             .open_in_place(nonce, Aad::from(file.as_bytes()), &mut data)
             .ok()?;
         let entry: Entry = serde_json::from_slice(plain).ok()?;
-        Some(Saved {
+        let saved = Saved {
             value: entry.value,
             at: entry.at,
             contract: entry.contract,
-        })
+            current: None,
+        };
+        Some((saved, entry.state))
     }
 
     fn files(&self) -> impl Iterator<Item = (String, PathBuf, SystemTime)> {

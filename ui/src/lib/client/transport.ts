@@ -12,8 +12,11 @@ export type DeviceInfo = {
   canPair: boolean;
 };
 
-/** `contract`: the module's for `module_query`, the engine's for everything else. */
-export type Saved<T = unknown> = { value: T; at: number; contract: string };
+/**
+ * `contract`: the module's for `module_query`, the engine's for everything else. `current`:
+ * whether the engine still holds what it held when this was read, absent where it does not say.
+ */
+export type Saved<T = unknown> = { value: T; at: number; contract: string; current?: boolean };
 
 export type PairControls = {
   scan(): Promise<DeviceInfo>;

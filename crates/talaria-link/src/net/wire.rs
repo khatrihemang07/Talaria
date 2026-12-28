@@ -6,6 +6,10 @@ use serde_json::Value;
 /// The header of a `/call` answer naming the contract it was made under: the module's for
 /// `module_query`, the engine's for anything else.
 pub const CONTRACT_HEADER: &str = "talaria-contract";
+/// The header naming what the engine held: of a `/call` answer, as it was before the answer was
+/// made, and of `/changes`, as it was when the stream opened. `<boot>.<count>`: it is compared,
+/// never ordered. A `changed` event says the newer one as its data's `state`.
+pub const STATE_HEADER: &str = "talaria-state";
 /// The largest request body.
 pub const MOST_IN: usize = 1024 * 1024;
 /// The largest answer body.

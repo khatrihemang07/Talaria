@@ -20,7 +20,7 @@ use tokio_rustls::TlsConnector;
 use crate::net::address::Address;
 use crate::net::identity::PublicKey;
 use crate::net::tls::{SERVER_NAME, public_key_of};
-use crate::net::wire::{CONTRACT_HEADER, MOST_OUT};
+use crate::net::wire::{CONTRACT_HEADER, MOST_OUT, STATE_HEADER};
 
 /// An open connection to the engine.
 pub(crate) struct Conn {
@@ -43,7 +43,15 @@ pub(crate) struct Answer {
     pub status: StatusCode,
     /// The contract it was made under, where the engine says.
     pub contract: String,
+    /// What the engine held, where it says.
+    pub state: Option<String>,
     pub body: Bytes,
+}
+
+/// What the answer's head says the engine held.
+pub(crate) fn state_of(response: &Response<Incoming>) -> Option<String> {
+    let state = response.headers().get(STATE_HEADER)?;
+    state.to_str().ok().map(str::to_owned)
 }
 
 /// Where to try: each entry with its own port or the engine's, and the usual port too, in case
@@ -147,10 +155,12 @@ impl Conn {
         let status = response.status();
         let contract = response.headers().get(CONTRACT_HEADER);
         let contract = contract.and_then(|c| c.to_str().ok()).map(str::to_owned);
+        let state = state_of(&response);
         let body = Limited::new(response.into_body(), MOST_OUT).collect().await;
         Ok(Answer {
             status,
             contract: contract.unwrap_or_default(),
+            state,
             body: body.map_err(|_| Failed::Lost)?.to_bytes(),
         })
     }

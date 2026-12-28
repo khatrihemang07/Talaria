@@ -16,7 +16,7 @@ use http_body_util::BodyExt;
 use hyper::body::Bytes;
 use hyper::{Method, StatusCode};
 use rustls::ClientConfig;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use talaria_core::{AppError, BrowserAccess, BrowserState, DevicesView, ErrorCode};
 use tokio::runtime::Runtime;
@@ -77,6 +77,23 @@ pub struct Saved {
     /// The contract it was read under: the module's for `module_query`, the engine's for the
     /// rest. A copy is kept when the engine's changes, so show only what can be read.
     pub contract: String,
+    /// Whether the engine still holds what it held when this was read. False too while this
+    /// device cannot hear of changes. Absent where the engine did not number what it held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<bool>,
+}
+
+/// Whether a copy read at `read` is what the engine holds, `heard` being what it says it holds.
+fn current(read: Option<&str>, heard: Option<&str>) -> Option<bool> {
+    read.map(|read| heard == Some(read))
+}
+
+/// The data of a `changed` event.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Changed {
+    /// What the engine holds now; an older one does not say.
+    state: Option<String>,
 }
 
 /// How a change stream ended.
@@ -101,6 +118,8 @@ struct State {
     /// TLS for this pairing.
     tls: Option<Arc<ClientConfig>>,
     reachable: bool,
+    /// What the engine holds, as the open change stream last said; nothing while there is none.
+    heard: Option<String>,
     /// Moves on each pairing, unpairing and removal, so that late answers are dropped.
     pairing: u64,
 }
@@ -213,6 +232,8 @@ impl Inner {
             w.epoch += 1;
         });
         self.idle().clear();
+        // Nothing is heard until a new stream is open.
+        self.state().heard = None;
     }
 
     fn status(&self) -> CompanionStatus {
@@ -292,6 +313,7 @@ impl Inner {
         state.kept = kept;
         state.tls = None;
         state.reachable = false;
+        state.heard = None;
         self.copies.erase();
         let _ = std::fs::remove_file(self.dir.join(KEY_FILE));
         if state.kept.save(&self.dir).is_err() {
@@ -334,14 +356,14 @@ impl Inner {
     }
 
     /// Keeps an answer the interface asked for, in place of any read before.
-    fn keep(&self, pairing: u64, method: &str, params: &Value, read: &Saved) {
+    fn keep(&self, pairing: u64, method: &str, params: &Value, read: &Saved, held: Option<String>) {
         if !saved::kept(method, params) {
             return;
         }
         // Under the lock, so nothing is written after a removal has erased the copies.
         let state = self.state();
         if state.pairing == pairing {
-            self.copies.put(method, params, read);
+            self.copies.put(method, params, read, held);
         }
     }
 
@@ -471,6 +493,7 @@ impl Inner {
         let Answer {
             status,
             contract,
+            state: held,
             body,
         } = answer;
         if status == StatusCode::OK {
@@ -481,8 +504,9 @@ impl Inner {
                 value: value.clone(),
                 at: now_millis(),
                 contract,
+                current: None,
             };
-            self.keep(pairing, method, params, &read);
+            self.keep(pairing, method, params, &read, held);
             return Ok(value);
         }
         // Turned away without a word: an engine that does not know this device.
@@ -514,8 +538,13 @@ impl Inner {
                 continue;
             };
             let ended = tokio::select! {
-                ended = self.stream(&reach) => ended,
-                _ = wake.wait_for(|w| w.epoch != seen) => continue,
+                ended = self.stream(&reach) => Some(ended),
+                _ = wake.wait_for(|w| w.epoch != seen) => None,
+            };
+            // Without a stream, changes go unheard.
+            self.state().heard = None;
+            let Some(ended) = ended else {
+                continue;
             };
             // Whatever was kept is as dead as the stream.
             self.idle().clear();
@@ -560,11 +589,13 @@ impl Inner {
         if response.status() != StatusCode::OK {
             return Ended::NeverOpened;
         }
+        self.hear(reach.pairing, conn::state_of(&response));
         self.reached(reach.pairing, true);
         // Anything may have changed while nothing was followed.
         self.tell();
         let mut body = response.into_body();
         let mut text = Vec::new();
+        let mut changed = false;
         while let Ok(Some(Ok(frame))) = tokio::time::timeout(self.pace.silence, body.frame()).await
         {
             let Ok(data) = frame.into_data() else {
@@ -573,11 +604,19 @@ impl Inner {
             text.extend_from_slice(&data);
             while let Some(end) = text.iter().position(|&b| b == b'\n') {
                 match text.drain(..=end).as_slice() {
-                    b"event: changed\n" => self.tell(),
+                    b"event: changed\n" => changed = true,
                     // Not acted on until the engine has said it to a request of ours,
                     // which is how it knows this device heard.
                     b"event: removed\n" => return Ended::Removed,
-                    _ => {}
+                    line => {
+                        if let Some(data) = line.strip_prefix(b"data: ")
+                            && std::mem::take(&mut changed)
+                        {
+                            let data: Changed = serde_json::from_slice(data).unwrap_or_default();
+                            self.hear(reach.pairing, data.state);
+                            self.tell();
+                        }
+                    }
                 }
             }
             // The engine sends short lines only.
@@ -586,6 +625,14 @@ impl Inner {
             }
         }
         Ended::Lost
+    }
+
+    /// Notes what the engine says it holds.
+    fn hear(&self, pairing: u64, held: Option<String>) {
+        let mut state = self.state();
+        if state.pairing == pairing {
+            state.heard = held;
+        }
     }
 
     /// On each connect: the engine's name and addresses. Nothing asked here is kept, since the
@@ -676,6 +723,7 @@ impl Companion {
                 kept,
                 tls,
                 reachable: false,
+                heard: None,
                 pairing: 0,
             }),
             wake: watch::channel(Wake {
@@ -798,10 +846,12 @@ impl Companion {
 
     /// The last answer to the same call, if one was kept.
     pub fn saved(&self, method: &str, params: Value) -> Option<Saved> {
-        self.status()
-            .paired
-            .then(|| self.inner.copies.get(method, &params))
-            .flatten()
+        if !self.status().paired {
+            return None;
+        }
+        let (mut saved, read) = self.inner.copies.get(method, &params)?;
+        saved.current = current(read.as_deref(), self.inner.state().heard.as_deref());
+        Some(saved)
     }
 
     /// The app came to the front or left it.
@@ -865,6 +915,22 @@ mod tests {
         "ai_default_set",
         "ai_module_set",
     ];
+
+    #[test]
+    fn a_copy_is_judged_only_where_the_engine_numbered_it() {
+        assert_eq!(current(Some("a.1"), Some("a.1")), Some(true));
+        assert_eq!(current(Some("a.1"), Some("a.2")), Some(false));
+        assert_eq!(current(Some("a.1"), Some("b.1")), Some(false));
+        assert_eq!(current(Some("a.1"), None), Some(false));
+        // An older engine says nothing of what it holds.
+        assert_eq!(current(None, None), None);
+    }
+
+    #[test]
+    fn an_older_engines_events_are_still_changes() {
+        let said: Changed = serde_json::from_slice(b"{}\n").unwrap_or_default();
+        assert_eq!(said.state, None);
+    }
 
     #[test]
     fn every_method_of_the_api_is_known_to_read_or_to_change() {
