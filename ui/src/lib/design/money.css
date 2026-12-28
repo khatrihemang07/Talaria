@@ -667,9 +667,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   color: var(--text);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 0 3px var(--card),
-    0 0 3px var(--card);
+  /* Solid, as the chosen column is tinted, so the dashed line of usual passes behind it. */
+  padding: 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text) 5%, var(--card));
   z-index: 2;
 }
 /* The words under a column, in em so that they grow without being cut. */
