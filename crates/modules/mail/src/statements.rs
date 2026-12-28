@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use talaria_core::{AppError, ErrorCode, Note, OfferWork, Offered, registered_domain};
 
 use crate::run::Run;
-use crate::service::{Fault, Part};
+use crate::service::{Fault, Letter, Part};
 use crate::{codes, compose, files, handover, parse, quota};
 
 /// The offer's name in the manifest.
@@ -87,6 +87,8 @@ const FIRST: u32 = 8;
 const NEXT: u32 = 2;
 /// How often a lost or busy answer is asked for again.
 const TRIES: u32 = 3;
+/// Mails with one of these labels are not received ones to hand over.
+const OUT: [&str; 4] = ["TRASH", "SPAM", "DRAFT", "SENT"];
 /// What Sorting calls the place of statements.
 const PLACE: &str = "banking/statements";
 
@@ -226,6 +228,33 @@ fn spaced(text: &str) -> String {
 pub(crate) fn says(subject: &str) -> bool {
     let subject = spaced(subject);
     SUBJECTS.iter().any(|s| subject.contains(&spaced(s)))
+}
+
+/// Seconds before a mail that came is told of: Gmail's search, where Transactions' question ends
+/// up, may not find it at once.
+const SETTLED: i64 = 60;
+
+/// Whether a mail looks like it brings a statement's file. Whose it is, is only looked at once it
+/// is asked for.
+pub(crate) fn brings(letter: &Letter) -> bool {
+    !OUT.iter().any(|l| letter.has(l))
+        && says(&letter.head.subject)
+        && letter.head.files.iter().any(offered)
+}
+
+/// A statement came: that is said once Gmail finds it.
+pub(crate) fn came(run: &Run) {
+    let due = run.now() + SETTLED;
+    let _ = run.memory(|m| m.statement_due = Some(due));
+}
+
+/// Says that there may be a new statement, when it is time.
+pub(crate) fn news(run: &Run) {
+    let now = run.now();
+    let due = run.memory(|m| m.statement_due.take_if(|at| *at <= now));
+    if due.is_ok_and(|due| due.is_some()) {
+        run.ctx.offers().news(OFFER);
+    }
 }
 
 /// An address that can be compared and searched for: plain letters, so that none passes for
@@ -386,8 +415,7 @@ fn genuine(checks: &str, domain: &str) -> bool {
 /// Who a mail is from, if it is one that may be offered: received, not the user's own, and really
 /// from where it says.
 fn believed(mail: &Found, own: &str) -> Option<Sender> {
-    let out = ["TRASH", "SPAM", "DRAFT", "SENT"];
-    if mail.labels.iter().any(|l| out.contains(&l.as_str())) {
+    if mail.labels.iter().any(|l| OUT.contains(&l.as_str())) {
         return None;
     }
     let sender = sender(&mail.from)?;

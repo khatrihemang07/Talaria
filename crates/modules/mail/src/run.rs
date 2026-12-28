@@ -75,6 +75,8 @@ pub(crate) struct Memory {
     /// By conversation.
     pub asking: HashMap<String, Asking>,
     pub preview: Option<Preview>,
+    /// When to say that a statement came, in seconds since 1970.
+    pub statement_due: Option<i64>,
 }
 
 struct State {
