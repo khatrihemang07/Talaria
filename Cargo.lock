@@ -4913,7 +4913,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-ai"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "nix",
  "rcgen",
@@ -4926,7 +4926,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-app"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "chrono",
  "jni",
@@ -4954,7 +4954,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-apply"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "base64 0.23.1",
  "ring",
@@ -4970,7 +4970,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-core"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "rusqlite",
  "serde",
@@ -4985,7 +4985,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-link"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "base64 0.23.1",
  "http-body-util",
@@ -5008,7 +5008,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-mail"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "base64 0.23.1",
  "ring",
@@ -5025,7 +5025,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-money"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-resume"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "base64 0.23.1",
  "comemo",
@@ -5062,7 +5062,7 @@ dependencies = [
 
 [[package]]
 name = "talaria-sandbox"
-version = "0.13.5"
+version = "0.13.6"
 dependencies = [
  "serde",
  "serde_json",
