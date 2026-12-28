@@ -123,7 +123,11 @@ fn a_payment_does_not_make_a_card_up_to_date() {
         cards(&w, "2026-11-10"),
         [line("Harbour Card", 250_000, Some("2026-10-31"), true)]
     );
-    assert_eq!(on(&w, "2026-11-10")["behind"], json!(["Harbour Card"]));
+    assert_eq!(
+        on(&w, "2026-11-10")["behind"],
+        json!([]),
+        "bank accounts only"
+    );
 }
 
 #[test]

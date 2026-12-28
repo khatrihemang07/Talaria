@@ -244,7 +244,7 @@ fn the_balance_stays_within_what_statements_cover() {
     // With nothing known the day before, it starts with the first day known.
     let a = of("2026-06-01", "2026-06-02", &Value::Null);
     assert_eq!(days(&a), ["2026-06-01", "2026-06-02"]);
-    // A card's statement goes further than the bank's: net does, the bank's own does not.
+    // A card's statement goes further than the bank's.
     let card = section(
         "Harbour Card",
         "credit_card",
@@ -257,8 +257,9 @@ fn the_balance_stays_within_what_statements_cover() {
         "card.pdf",
         &common::answer(vec![printed(card, Some(0), Some(0), &[])]),
     );
+    // Net is of bank accounts alone, so a card's later bill does not take it further.
     let a = of("2026-11-29", "2026-12-10", &Value::Null);
-    assert_eq!(days(&a).last().unwrap(), "2026-12-02");
+    assert_eq!(days(&a).last().unwrap(), "2026-11-30");
     let bank = a["choices"][0]["id"].clone();
     let a = of("2026-11-29", "2026-12-10", &bank);
     assert_eq!(days(&a).last().unwrap(), "2026-11-30");

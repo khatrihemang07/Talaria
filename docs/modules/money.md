@@ -15,14 +15,14 @@ Shows where the user's money goes and keeps every transaction, from statement fi
 
 Worked out from what counted statements print (ADR 0021); nothing is stored.
 
-- **Net balance** is bank accounts less card bills. Loans, investments and cash are never in it.
+- **Net balance** is what the bank accounts held. Cards, loans, investments and cash are never in it. Cards are listed beside it with what they owed.
 - A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since, said to be worked out.
 - After a card's last bill, a payment from a bank account is taken off what is owed where it is matched to that card or names its number. One that only equals the bill counts only within 45 days of it, paid to nobody in particular (not a person or a shop), and where it fits one bill only and that bill fits one such payment only.
-- A day statements do not cover shows the last known amount with its date, and names the accounts behind.
-- A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart and not counted.
-- A day with no balance known for a bank account or card, as before its first statement or where its bills print no amount, names it as not counted, unless it opened with nothing.
+- A day statements do not cover shows the last known amount with its date, and names the bank accounts behind.
+- A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart.
+- A day with no balance known for a bank account, as before its first statement, names it as not counted, and one with no amount known for a card, as where its bills print none, names it under the cards, unless it opened with nothing. Only a bank account makes Net balance incomplete.
 
-Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is a purchase on card instalments: the bill prints it whole, so all of it is owed at once, while Spent counts what is paid each month.
+Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is cards: Spent counts a card purchase when it is made, and the money leaves the bank only when the bill is paid.
 
 A month's list adds up to everything that went out, which is more than Spent where the month had loans, investments or another category that does not count. The list of one whole month, with nothing else filtered or searched, says both: "₹1,10,466 spent, ₹89,150 loans and investments". The figures are Overview's for that month, and are said only where they come to the list's sum.
 

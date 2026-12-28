@@ -76,15 +76,17 @@
   });
   const sentence = $derived.by(() => {
     if (!shown) return '';
-    if (shown.net === null)
-      return shown.old.length && !shown.unknown.length
-        ? 'No account has a recent enough statement.'
-        : 'No balance is known for this day.';
-    const held = `Held ${rupees(shown.held)}`;
-    if (shown.owed > 0) return `${held}, less ${rupees(shown.owed)} owed on cards.`;
-    if (shown.owed < 0) return `${held}, and ${rupees(-shown.owed)} in credit on cards.`;
-    return `${held}. Nothing was owed on cards.`;
+    if (shown.net !== null) return 'Held in your bank accounts. Cards and loans are not in it.';
+    const silent = shown.old.some((l) => l.accounts.some((a) => a.kind === 'bank'));
+    return silent && !shown.unknown.length
+      ? 'No bank account has a recent enough statement.'
+      : 'No bank balance is known for this day.';
   });
+  const noCardAmount = $derived(
+    shown?.unknownCards.length
+      ? `No amount is known for ${names(shown.unknownCards)} on this day.`
+      : '',
+  );
   const sum = (lines: MoneyBalance[]) => lines.reduce((n, l) => n + l.balance.amount, 0);
   const onCards = (amount: number) => owedSaid({ amount, owed: true });
 
@@ -99,18 +101,21 @@
     host.panel({ kind: 'modal', label: 'Older accounts', component: OlderAccounts });
 </script>
 
-{#snippet group(title: string, total: string, lines: MoneyBalance[])}
-  {#if lines.length}
+{#snippet group(title: string, total: string, lines: MoneyBalance[], note = '')}
+  {#if lines.length || note}
     <section class="tx-bgroup" aria-label={title}>
       <header>
         <h2>{title}</h2>
-        <span>{total}</span>
+        {#if lines.length}<span>{total}</span>{/if}
       </header>
-      <div class="surface tx-brows">
-        {#each lines as line (line.accounts[0]!.id)}
-          <BalanceRow {line} {today} {open} />
-        {/each}
-      </div>
+      {#if lines.length}
+        <div class="surface tx-brows">
+          {#each lines as line (line.accounts[0]!.id)}
+            <BalanceRow {line} {today} {open} />
+          {/each}
+        </div>
+      {/if}
+      {#if note}<p class="quiet">{note}</p>{/if}
     </section>
   {/if}
 {/snippet}
@@ -146,7 +151,7 @@
   {#if shown}
     <div class="tx-groups">
       {@render group('Bank accounts', rupees(shown.held), shown.bank)}
-      {@render group('Cards', onCards(shown.owed), shown.cards)}
+      {@render group('Cards, not in net', onCards(shown.owed), shown.cards, noCardAmount)}
       {@render group('Loans, not in net', onCards(sum(shown.loans)), shown.loans)}
       {#if shown.old.length}
         <button type="button" class="surface tx-older-row" data-at="older" aria-haspopup="dialog" onclick={older}>

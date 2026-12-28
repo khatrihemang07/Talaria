@@ -229,7 +229,7 @@ What a bank account held, or on a card or loan what was owed, at the end of a da
 _Avoid_: Current balance, live balance, funds
 
 **Net balance**:
-What the savings accounts held less what was owed on cards, at the end of a day. Loans, investments and cash are outside it.
+What the savings accounts held at the end of a day. Cards, loans, investments and cash are outside it.
 _Avoid_: Net worth, total balance, wealth
 
 **Card bill**:
