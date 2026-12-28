@@ -1,6 +1,25 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget, does not pay or move money, and knows no live balance. The approved design is `design/prototypes/transactions/`.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. A balance is of a day, never of now. The approved designs are `design/prototypes/transactions/` and `design/prototypes/balances/`.
+
+## Places
+
+| Place | Question | Covers |
+|---|---|---|
+| Overview | How did this month go? | One month, with its Net balance |
+| Transactions | What exactly was paid? | Any dates: a month, or From and To. A search looks through everything |
+| Balances | What did I have and owe on this day? | One day, no charts |
+| Analysis | What is changing over time? | 3 months or more. Every month is its last part |
+
+## Balances
+
+Worked out from what counted statements print (ADR 0021); nothing is stored.
+
+- **Net balance** is bank accounts less card bills. Loans, investments and cash are never in it.
+- A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since, said to be worked out.
+- A day statements do not cover shows the last known amount with its date, and names the accounts behind.
+- An account whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart and not counted.
+- Before an account's first statement it is named as not counted, unless it opened with nothing.
 
 ## Decisions
 
