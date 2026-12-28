@@ -31,15 +31,30 @@ async function list(query: Query, view: View, shown: string | undefined, pages: 
   return { list: { ...first, days, next }, asked: JSON.stringify(input) };
 }
 
+/** The month the overview showed last with none chosen: what it will most likely show again. */
+let newest: string | undefined;
+
 export async function load(
   query: Query,
   given: { filter: string; pages: number; state?: unknown } = { filter: '', pages: 1 },
 ): Promise<MoneyData> {
   const view = viewOf(given.state);
-  const overview = await ask(query, 'overview', overviewInput(view));
+  const asking = ask(query, 'overview', overviewInput(view));
+  // The list is asked for beside the overview where its month can be told beforehand.
+  const guess = view.month ?? newest;
+  const told = !!view.search || view.tmonth !== undefined || !!guess;
+  const early =
+    view.place === 'transactions' && told ? list(query, view, guess, given.pages) : null;
+  // Looked at below, unless the overview fails first.
+  early?.catch(() => {});
+  const overview = await asking;
+  const shown = overview.month?.month;
+  if (!view.month) newest = shown;
   const data: MoneyData = { overview, list: null, asked: '', monthly: null };
   if (view.place === 'transactions') {
-    Object.assign(data, await list(query, view, overview.month?.month, given.pages));
+    // A guess that turned out another question is asked again, so that the two agree.
+    const same = JSON.stringify(listInput(view, guess)) === JSON.stringify(listInput(view, shown));
+    Object.assign(data, await ((same && early) || list(query, view, shown, given.pages)));
   } else if (view.place === 'monthly') data.monthly = await ask(query, 'monthly', null);
   return data;
 }
