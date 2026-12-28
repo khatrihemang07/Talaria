@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import zip_longest
+
 from ..contract import Check, Scope, Summary, Transaction
 from .tally import Tally
 
@@ -17,15 +19,30 @@ def chain_breaks(transactions: list[Transaction], opening: int | None,
                  inverted: bool) -> tuple[int, int]:
     """(comparisons made, breaks) walking the running balance in printed order."""
     previous, compared, breaks = opening, 0, 0
-    for transaction in transactions:
+    turned = False
+    for transaction, following in zip_longest(transactions, transactions[1:]):
+        if turned:  # already walked, with the row before it
+            turned = False
+            continue
         if transaction.balance_paise is None:
             previous = None
             continue
         if previous is not None:
             compared += 1
-            breaks += previous + _step(transaction, inverted) != transaction.balance_paise
+            if previous + _step(transaction, inverted) != transaction.balance_paise:
+                turned = _turned(previous, transaction, following, inverted)
+                compared += turned
+                breaks += not turned
         previous = transaction.balance_paise
     return compared, breaks
+
+
+def _turned(previous: int, first: Transaction, second: Transaction | None, inverted: bool) -> bool:
+    """Whether two rows of one day follow from `previous` the other way round, as some banks print
+    them. The balance then stands where the first printed of the two left it."""
+    return (second is not None and second.date == first.date and second.balance_paise is not None
+            and previous + _step(second, inverted) == second.balance_paise
+            and second.balance_paise + _step(first, inverted) == first.balance_paise)
 
 
 def balance_chain(transactions: list[Transaction], opening: int | None) -> Check:

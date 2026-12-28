@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import re
+
 from ..read.lines import Line
 from ..vocabulary import Vocabulary
 
 END = "end"  # the table is over (summary, legend, terms)
 PAGE_TOTAL = "page_total"  # only this page's rows end here; the table may go on next page
+# "TOTAL" and nothing but figures: the sum of the columns, printed under them.
+SUMS = re.compile(r"(grand )?total(\s+[\d,]+\.\d\d)+")
 
 
 def stop_kind(line: Line, vocab: Vocabulary) -> str | None:
     text = line.text.strip().lower()
-    if text.startswith(vocab.rows["page_total_markers"]):
+    if text.startswith(vocab.rows["page_total_markers"]) or SUMS.fullmatch(text):
         return PAGE_TOTAL
     return END if vocab.is_stop_line(line.text) else None
 
