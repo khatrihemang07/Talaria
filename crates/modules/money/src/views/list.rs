@@ -15,6 +15,7 @@ use crate::types::{
     MoneyAccountKind, MoneyDay, MoneyDayBalance, MoneyDirection, MoneyList, MoneyListInput,
     MoneyPayee, MoneyPrinted, MoneyTransaction,
 };
+use crate::views::analysis::net;
 use crate::views::balances::day_input;
 use crate::views::overview::columns;
 
@@ -134,6 +135,22 @@ fn after(book: &Book, data: &Data, item: &Item) -> Option<MoneyDayBalance> {
     })
 }
 
+/// A day before its rows, with what it closes with: the balance of `account`, or Net balance
+/// where `of_all` accounts are listed.
+fn empty_day(book: &Book, date: &str, account: Option<u64>, of_all: bool) -> MoneyDay {
+    let day = days(date);
+    MoneyDay {
+        date: date.into(),
+        out: 0,
+        money_in: 0,
+        balance: account
+            .zip(day)
+            .and_then(|(id, day)| book.balances.of_day(id, day, &book.accounts)),
+        net: day.filter(|_| of_all).and_then(|day| net(book, day)),
+        rows: Vec::new(),
+    }
+}
+
 pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppError> {
     let (from, to) = days_asked(&input)?;
     run.with(|inner| {
@@ -177,13 +194,14 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                 })
                 && (words.is_empty() || found(&book, data, &received, i, &words))
         });
-        // A day closes with a balance only where every row of the account's day is here.
-        let closing = account.flatten().filter(|_| {
-            input.category.is_none()
-                && input.direction.is_none()
-                && input.payee.is_none()
-                && words.is_empty()
-        });
+        // A day closes with a balance only where every row of the day is here: with the
+        // account's, or of all accounts with Net balance.
+        let whole = input.category.is_none()
+            && input.direction.is_none()
+            && input.payee.is_none()
+            && words.is_empty();
+        let closing = account.flatten().filter(|_| whole);
+        let of_all = whole && account.is_none();
         let mut list = MoneyList {
             count: 0,
             out: 0,
@@ -216,17 +234,8 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                     }
                     continue;
                 }
-                list.days.push(MoneyDay {
-                    date: item.date.clone(),
-                    out: 0,
-                    money_in: 0,
-                    balance: closing.and_then(|id| {
-                        let day = days(&item.date)?;
-                        book.balances.of_day(id, day, &book.accounts)
-                    }),
-                    net: None,
-                    rows: Vec::new(),
-                });
+                let day = empty_day(&book, &item.date, closing, of_all);
+                list.days.push(day);
             }
             if let Some(day) = list.days.last_mut().filter(|d| d.date == item.date) {
                 day.out = day.out.saturating_add(item.net());
@@ -372,12 +381,12 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
         Ok(MoneyTransaction {
             row: book.row(item, &noted),
             account,
-            account_name: String::new(),
+            account_name: book.account_name(item.account),
             time: item.time.clone(),
             note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
             after: after(&book, data, item),
-            net: None,
+            net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,
             can_unlink: item.line.way == Way::Transfer,
             only_this: item.line.only_this,

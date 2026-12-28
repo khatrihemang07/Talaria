@@ -1116,7 +1116,6 @@ pub(crate) struct MoneyChoice {
 }
 
 /// What one of the choices held or owed over the period.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MoneyCourse {

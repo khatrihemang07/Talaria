@@ -1,18 +1,19 @@
 //! What changes over a period: money in, out and left over by month, the balance at each
 //! month's end, categories against the period before, and who was paid the most.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use talaria_core::AppError;
 
+use crate::book::balances::OnDay;
 use crate::book::{Book, Item};
 use crate::derive::Way;
 use crate::ids::Id;
 use crate::run::Run;
 use crate::text::{date_of, day_of, days, month_days, month_number, month_of, total};
 use crate::types::{
-    MoneyAccountKind, MoneyAnalysis, MoneyAnalysisInput, MoneyChoice, MoneyCompared, MoneyFlow,
-    MoneyMonthState, MoneyPaid, MoneyPeriodKind, MoneyPoint, MoneySpan,
+    MoneyAccountKind, MoneyAnalysis, MoneyAnalysisInput, MoneyChoice, MoneyCompared, MoneyCourse,
+    MoneyFlow, MoneyMonthState, MoneyPaid, MoneyPeriodKind, MoneyPoint, MoneySpan,
 };
 use crate::views::balances::day_input;
 
@@ -297,9 +298,12 @@ fn payees(book: &Book, items: &[&Item]) -> Vec<MoneyPaid> {
     paid
 }
 
+/// A choice and the accounts in it.
+type Choice = (MoneyChoice, Vec<u64>);
+
 /// What the balance can be of: each account, and cards that share a bill as one.
-fn choices(book: &Book) -> Vec<(MoneyChoice, Vec<u64>)> {
-    let mut all: Vec<(MoneyChoice, Vec<u64>)> = Vec::new();
+fn choices(book: &Book) -> Vec<Choice> {
+    let mut all: Vec<Choice> = Vec::new();
     for account in &book.accounts {
         if all.iter().any(|c| c.1.contains(&account.id)) {
             continue;
@@ -324,7 +328,11 @@ fn choices(book: &Book) -> Vec<(MoneyChoice, Vec<u64>)> {
 
 /// The balance at the end of `day`, of the accounts `of` or net.
 fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
-    let on = book.balances.on(day, &book.accounts);
+    point_on(book, &book.balances.on(day, &book.accounts), day, of)
+}
+
+/// The same, where what was held and owed on the day is already worked out.
+fn point_on(book: &Book, on: &OnDay, day: i64, of: Option<&[u64]>) -> MoneyPoint {
     let (amount, incomplete) = match of {
         None => (on.net(), on.incomplete()),
         Some(ids) => {
@@ -349,6 +357,11 @@ fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
         amount,
         incomplete,
     }
+}
+
+/// Net balance at the end of `day`, where it is known.
+pub(crate) fn net(book: &Book, day: i64) -> Option<MoneyPoint> {
+    Some(point(book, day, None)).filter(|p| p.amount.is_some())
 }
 
 /// The days the balance's course has a point for: of the accounts `of`, or those net is of.
@@ -384,12 +397,63 @@ fn course_days(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<i64> {
     days.into_iter().collect()
 }
 
-fn course(book: &Book, span: Days, of: Option<&[u64]>) -> Vec<MoneyPoint> {
+/// What was held and owed on each day that Net balance or any account has a point for. Each
+/// day is worked out once, for all of them.
+fn shared_days(book: &Book, span: Days, choices: &[Choice]) -> BTreeMap<i64, OnDay> {
+    let each = choices.iter().map(|c| Some(c.1.as_slice()));
+    let days: BTreeSet<i64> = std::iter::once(None)
+        .chain(each)
+        .flat_map(|of| course_days(book, span, of))
+        .collect();
+    days.into_iter()
+        .map(|day| (day, book.balances.on(day, &book.accounts)))
+        .collect()
+}
+
+/// The course of `of` or of net, over its own days, which are all among the shared ones.
+fn course(
+    book: &Book,
+    shared: &BTreeMap<i64, OnDay>,
+    span: Days,
+    of: Option<&[u64]>,
+) -> Vec<MoneyPoint> {
     course_days(book, span, of)
         .into_iter()
-        .map(|day| point(book, day, of))
+        .filter_map(|day| Some(point_on(book, shared.get(&day)?, day, of)))
         .skip_while(|p| p.amount.is_none())
         .collect()
+}
+
+/// One choice over the shared days. None where nothing is known on any of them.
+fn account_course(
+    book: &Book,
+    shared: &BTreeMap<i64, OnDay>,
+    (choice, ids): &Choice,
+) -> Option<MoneyCourse> {
+    let mut known = None;
+    let amounts: Vec<Option<i64>> = shared
+        .iter()
+        .map(|(&day, on)| {
+            let amount = point_on(book, on, day, Some(ids)).amount;
+            if amount.is_some() {
+                // The oldest of what it is made of.
+                known = on.of(ids).filter_map(|l| l.as_of).min().or(Some(day));
+            }
+            amount
+        })
+        .collect();
+    let (known, &last) = (known?, shared.keys().next_back()?);
+    Some(MoneyCourse {
+        id: choice.id.clone(),
+        name: choice.name.clone(),
+        kind: choice.kind,
+        endings: ids
+            .iter()
+            .map(|id| book.account(*id).and_then(|a| a.ending.clone()))
+            .collect(),
+        as_of: (known < last).then(|| date_of(known)),
+        amounts,
+    })
 }
 
 fn asked(input: Option<&MoneySpan>) -> Result<Option<Days>, AppError> {
@@ -464,6 +528,15 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             MoneyMonthState::Partly
         };
         let held = &book.balances;
+        let shared = shared_days(&book, span, &choices);
+        let net = shared
+            .iter()
+            .map(|(&day, on)| point_on(&book, on, day, None))
+            .collect();
+        let accounts = choices
+            .iter()
+            .filter_map(|c| account_course(&book, &shared, c))
+            .collect();
         Ok(MoneyAnalysis {
             kind,
             span: span.span(),
@@ -478,9 +551,9 @@ pub(crate) fn analysis(run: &Run, input: MoneyAnalysisInput) -> Result<MoneyAnal
             before: earlier_items
                 .as_ref()
                 .map(|items| flow(&book, None, MoneyMonthState::Open, items)),
-            balance: course(&book, span, of),
-            net: Vec::new(),
-            accounts: Vec::new(),
+            balance: course(&book, &shared, span, of),
+            net,
+            accounts,
             categories: categories(&book, &mine, earlier_items.as_deref(), &by_month),
             payees: payees(&book, &mine),
             choices: choices.into_iter().map(|c| c.0).collect(),

@@ -22,6 +22,8 @@ Worked out from what counted statements print (ADR 0021); nothing is stored.
 - A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart.
 - A day with no balance known for a bank account, as before its first statement, names it as not counted, and one with no amount known for a card, as where its bills print none, names it under the cards, unless it opened with nothing. Only a bank account makes Net balance incomplete.
 
+A transaction says both its account's balance after it, where one was printed, and Net balance at the end of its day. A day in the list closes with the chosen account's balance, or, with no account chosen, with Net balance. Neither is said where a search, a category, a payee or In and out narrows the list. Banks print no time, so there is no Net balance in the middle of a day.
+
 Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is cards: Spent counts a card purchase when it is made, and the money leaves the bank only when the bill is paid.
 
 A month's list adds up to everything that went out, which is more than Spent where the month had loans, investments or another category that does not count. The list of one whole month, with nothing else filtered or searched, says both: "₹1,10,466 spent, ₹89,150 loans and investments". The figures are Overview's for that month, and are said only where they come to the list's sum.
@@ -33,6 +35,8 @@ Over 3, 6 or 12 months, a financial year from April to March, or days of the use
 - **Left over** is money in less what was spent and paid towards loans. What went into Investments was set aside; the rest stayed in the bank.
 - It is compared with the same length of time just before, a financial year with the same months a year earlier, and only where statements cover both in full.
 - The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end.
+- Every account is shown, whichever one the chart draws: each choice (cards on one bill are one) on the same days as Net balance. An amount older than the last day says of which day it is, and an account with nothing known in the period is left out.
+- The bank rows add up to Net balance, except for a bank account listed apart on Balances: it keeps its last amount here, with its date, and is not in Net balance.
 - Every month is its last part, always of the last twelve months.
 
 ## Decisions
