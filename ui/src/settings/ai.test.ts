@@ -721,16 +721,24 @@ describe('offline', () => {
   });
 });
 
-const totals = (patch: Partial<AiUsageView['total']> = {}) => ({
+const totals = (patch: Partial<AiUsageView['total']> = {}): AiUsageView['total'] => ({
   requests: 3,
   failed: 1,
   tokensIn: 12_400,
   tokensOut: 800,
-  usd: 0.25,
+  fresh: 2_400,
+  cacheRead: 9_000,
+  cacheWritten: 1_000,
+  thinking: 300,
+  usd: 4.2,
+  usdWorkedOut: 1.44,
   noCost: 2,
   ...patch,
 });
-const usage = (patch: Partial<AiUsageView['total']> = {}): AiUsageView => ({
+const usage = (
+  patch: Partial<AiUsageView['total']> = {},
+  more: Partial<AiUsageView> = {},
+): AiUsageView => ({
   total: totals(patch),
   rows: [
     {
@@ -742,6 +750,11 @@ const usage = (patch: Partial<AiUsageView['total']> = {}): AiUsageView => ({
       medianSeconds: 4.2,
     },
   ],
+  models: [],
+  connections: [],
+  days: [],
+  unpriced: [],
+  ...more,
 });
 const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow => ({
   id,
@@ -754,6 +767,7 @@ const request = (id: number, patch: Partial<AiRequestRow> = {}): AiRequestRow =>
   tokensIn: 115,
   tokensOut: 3,
   usd: 0.004,
+  workedOut: false,
   seconds: 2,
   fate: null,
   edited: null,
@@ -771,7 +785,7 @@ describe('what AI has been used for', () => {
     inUsage(
       {
         ai: {
-          usage: { month: usage(), all: usage({ requests: 9, usd: null, noCost: 9 }) },
+          usage: { month: usage(), all: usage({ requests: 9, usd: null, usdWorkedOut: 0, noCost: 9 }) },
           requests: [
             request(3, { outcome: 'usage_limit', usd: null, tokensIn: null, tokensOut: null }),
             request(2, { at: '2026-12-22T18:00' }),
@@ -785,27 +799,56 @@ describe('what AI has been used for', () => {
   const group = (app: Page, name: string) =>
     spoken(app.pane.getByRole('heading', { level: 3, name }).parentElement);
 
-  it('shows this month by module and purpose, and says which costs were not reported', async () => {
+  const total = (app: Page) => spoken(app.pane.getByRole('group', { name: 'Total' }));
+
+  it('leads with the total, and says what of it is Talaria’s working, unknown or failed', async () => {
     const app = await used();
-    await waitFor(() => expect(group(app, 'Usage')).toContain('Mail: Replies'));
-    expect(group(app, 'Usage')).toContain('3 requests, 1 failed');
-    expect(group(app, 'Usage')).toContain('12.4K tokens in, 800 out');
-    expect(group(app, 'Usage')).toContain('$0.25, with no cost reported for 2');
-    expect(group(app, 'Usage')).toContain('typically 4 s');
+    await waitFor(() => expect(total(app)).toContain('$4.20'));
+    expect(total(app)).toContain('12.4K tokens in, 800 out, in 3 requests');
+    expect(total(app)).toContain(
+      '$1.44 worked out by Talaria · 2 requests with no known cost · 1 failed',
+    );
+    expect(group(app, 'Usage')).toContain(
+      'Costs are at the services’ prices per token, also where a plan covers them.',
+    );
+    expect(group(app, 'Usage')).not.toContain('No price known');
   });
 
-  it('changes to all time by keyboard, and never shows an unreported cost as zero', async () => {
+  it('leaves out of the quiet line what does not apply, and names models with no price', async () => {
+    const app = await used({
+      usage: {
+        month: usage(
+          { usdWorkedOut: 0, noCost: 0, failed: 0, requests: 1 },
+          { unpriced: ['tiny-model'] },
+        ),
+      },
+    });
+    await waitFor(() => expect(total(app)).toContain('in 1 request'));
+    expect(total(app)).not.toMatch(/worked out|no known cost|failed/);
+    expect(group(app, 'Usage')).toContain(
+      'No price known for tiny-model: its tokens are counted, its cost is not.',
+    );
+  });
+
+  it('changes to all time by keyboard, and never shows an unknown cost as zero', async () => {
     const app = await used();
     const month = app.pane.getByRole('radio', { name: 'This month' });
-    await waitFor(() => expect(group(app, 'Usage')).toContain('Mail: Replies'));
+    await waitFor(() => expect(total(app)).toContain('$4.20'));
     month.focus();
     await app.user.keyboard('{ArrowRight}');
-    await waitFor(() => expect(group(app, 'Usage')).toContain('9 requests'));
+    await waitFor(() => expect(total(app)).toContain('in 9 requests'));
     expect(app.pane.getByRole('radio', { name: 'All time' }).getAttribute('aria-checked')).toBe(
       'true',
     );
-    expect(group(app, 'Usage')).toContain('no cost reported');
-    expect(group(app, 'Usage')).not.toContain('$');
+    expect(total(app)).toContain('Cost not known');
+    expect(total(app)).not.toContain('$');
+  });
+
+  it('says after a request’s cost when Talaria worked it out', async () => {
+    const app = await used({ requests: [request(1, { usd: 0.12, workedOut: true })] });
+    await waitFor(() =>
+      expect(group(app, 'Recent requests')).toContain('3 out, $0.12 worked out, 2 s.'),
+    );
   });
 
   it('lists the latest requests, with more on asking', async () => {

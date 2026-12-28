@@ -125,8 +125,24 @@ export type FakeAi = {
 };
 
 const NO_USAGE: AiUsageView = {
-  total: { requests: 0, failed: 0, tokensIn: null, tokensOut: null, usd: null, noCost: 0 },
+  total: {
+    requests: 0,
+    failed: 0,
+    tokensIn: null,
+    tokensOut: null,
+    fresh: null,
+    cacheRead: null,
+    cacheWritten: null,
+    thinking: null,
+    usd: null,
+    usdWorkedOut: 0,
+    noCost: 0,
+  },
   rows: [],
+  models: [],
+  connections: [],
+  days: [],
+  unpriced: [],
 };
 
 export const MAC = 'Sam’s MacBook';

@@ -1,5 +1,4 @@
 /** How what AI used is said. What a service did not report is said so, never shown as nothing. */
-import type { AiTotals } from '../lib/client/bindings';
 import { shortDate } from '../shell/dates';
 import { dollars as money } from '../shell/words';
 
@@ -14,14 +13,6 @@ export function tokens(into: number | null, out: number | null): string {
   if (into === null && out === null) return 'tokens not reported';
   const read = into === null ? 'tokens in not reported' : `${count(into)} tokens in`;
   return `${read}, ${out === null ? 'out not reported' : `${count(out)} out`}`;
-}
-
-export const requestCounts = ({ requests, failed }: AiTotals) =>
-  `${requests} ${requests === 1 ? 'request' : 'requests'}${failed ? `, ${failed} failed` : ''}`;
-
-export function spent({ usd, noCost }: AiTotals): string {
-  if (usd === null) return 'no cost reported';
-  return noCost ? `${money(usd)}, with no cost reported for ${noCost}` : money(usd);
 }
 
 export function duration(seconds: number): string {

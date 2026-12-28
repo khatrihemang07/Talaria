@@ -134,3 +134,19 @@ body.is-phone .pm .set:not(.col) .l {
 body.is-phone .pm .set > select.field {
   flex: 1 1 100%;
 }
+/* Settings, AI, Usage: the total, large, with what it is made of under it. */
+.spent {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 4px;
+  overflow-wrap: anywhere;
+}
+.spent .big {
+  font-size: max(12px, calc(32px * var(--ts)));
+  font-weight: 700;
+  line-height: 1.2;
+}
+.spent small {
+  font-size: max(12px, calc(13px * var(--ts)));
+  color: var(--text2);
+}
