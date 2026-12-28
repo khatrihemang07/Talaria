@@ -21,7 +21,7 @@ use crate::reach::{
 use crate::run::{self, Memory, Run, squash};
 use crate::store::{self, Answer, Asked, Event, Job, Page, Record};
 use crate::theirs;
-use crate::types::{ApplyBasis, ApplyBusyWith, ApplyDoingKind, ApplyGave, ApplyStop};
+use crate::types::{ApplyBasis, ApplyBusyWith, ApplyCostOn, ApplyDoingKind, ApplyGave, ApplyStop};
 
 /// The longest step or reason kept.
 const LINE: usize = 300;
@@ -1372,7 +1372,8 @@ impl Desk for SessionDesk {
         let _ = self.run.with(|db, memory| {
             let job = store::job(db, self.job)?;
             if job.is_some_and(|j| j.attempt == self.session) {
-                store::add(db, self.job, now, &Event::Spent(usd))?;
+                let on = ApplyCostOn::Filling;
+                store::add(db, self.job, now, &Event::Cost { on, usd })?;
                 // Written and no longer running: the live view must not count it twice.
                 if memory.live.is_of(self.job, self.session) {
                     memory.live.usd = None;

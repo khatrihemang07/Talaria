@@ -18,7 +18,7 @@ use crate::logins::write_private;
 use crate::reach::Halt;
 use crate::run::Run;
 use crate::store::{self, Event, Job};
-use crate::types::ApplyDoingKind;
+use crate::types::{ApplyCostOn, ApplyDoingKind};
 
 /// What Resume calls itself and its offer.
 pub(crate) const FROM: &str = "resume";
@@ -143,7 +143,10 @@ fn heard(run: &Run, id: i64, session: u32, progress: Progress) {
     let now = run.moment(id);
     let written = match progress {
         Progress::Spent(usd) if usd.is_finite() && usd > 0.0 => run
-            .db(|db| store::add(db, id, now, &Event::Spent(usd)))
+            .db(|db| {
+                let on = ApplyCostOn::Resume;
+                store::add(db, id, now, &Event::Cost { on, usd })
+            })
             .is_ok(),
         Progress::Spent(_) => false,
         Progress::Step(text) => {

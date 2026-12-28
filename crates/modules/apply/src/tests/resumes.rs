@@ -548,6 +548,10 @@ fn what_resume_does_and_spends_shows_as_it_happens_and_stays_on_the_job() {
     let job = world.over(&id);
     about(&job["row"]["usd"], 0.75);
     about(&job["attempts"][0]["usd"], 0.75);
+    assert_eq!(
+        job["costs"],
+        json!([{"on": "resume", "usd": 0.75, "again": 0.0}])
+    );
     assert!(did(&job).contains("21 lines written"), "{}", did(&job));
 }
 

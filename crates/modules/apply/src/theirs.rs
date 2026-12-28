@@ -9,7 +9,7 @@ use crate::reach::Posting;
 use crate::reading;
 use crate::run::{self, Memory, squash};
 use crate::store::{self, Event, Job};
-use crate::types::{ApplyDoingKind, ApplyState, ApplyStop};
+use crate::types::{ApplyCostOn, ApplyDoingKind, ApplyState, ApplyStop};
 
 /// Whether an address is the employer's own, away from where the link led.
 pub(crate) fn away(job: &Job, address: &str) -> bool {
@@ -152,7 +152,8 @@ pub(crate) fn keep(
     now: i64,
 ) -> rusqlite::Result<()> {
     if let Some(usd) = posting.usd {
-        store::add(db, job.id, now, &Event::Spent(usd))?;
+        let on = ApplyCostOn::Reading;
+        store::add(db, job.id, now, &Event::Cost { on, usd })?;
     }
     asked(db, job.id)?;
     let mut kept = reading::kept(db, job.id)?.unwrap_or_default();
