@@ -53,6 +53,7 @@ pub(crate) fn start(run: &Run, input: &ApplyStartInput) -> Result<Change, AppErr
             if job.again {
                 store::add(db, job.id, now, &Event::Cleared)?;
             }
+            job.tailor_anew();
             job.state = ApplyState::Queued;
             job.again = false;
             job.stop = None;

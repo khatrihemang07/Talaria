@@ -14,7 +14,12 @@ pub(crate) const SLACK: i64 = 120;
 const TWICE: &str = "You applied there twice";
 
 /// What a company's name may end in that says nothing of which company it is.
-const FORMS: [&str; 17] = [
+const FORMS: [&str; 22] = [
+    "company",
+    "co",
+    "corp",
+    "corporation",
+    "and",
     "inc",
     "incorporated",
     "ltd",
@@ -483,6 +488,21 @@ mod tests {
         let legal = [job(1, "Oakline Private Limited", "Backend Engineer")];
         let received = mail("Oakline", ApplyHeard::Received, 60);
         assert_eq!(decide(&received, Thread::New, &legal), Verdict::Alone(1));
+        // The mail's name may carry the form, and it may be written several ways.
+        let plain = [job(1, "Oakline", "Backend Engineer")];
+        for name in [
+            "Oakline & Company",
+            "Oakline & Co.",
+            "Oakline and Co",
+            "Oakline Corp.",
+        ] {
+            let received = mail(name, ApplyHeard::Received, 60);
+            assert_eq!(
+                decide(&received, Thread::New, &plain),
+                Verdict::Alone(1),
+                "{name}"
+            );
+        }
         let longer = [job(1, "Oakline Software Labs", "Backend Engineer")];
         let verdict = decide(&received, Thread::New, &longer);
         assert_eq!(

@@ -605,6 +605,52 @@ fn a_line_put_last_is_no_projects_second_line_but_may_be_its_only_one() {
 }
 
 #[test]
+fn job_lines_are_told_in_full_before_a_project_gets_a_third_line_and_never_a_fourth() {
+    let short = "Built the thing that the whole team had asked for in one quarter with care and with a fair amount of time to spare";
+    let choice = |id: String, place, rank, wordings| Choice {
+        id,
+        place,
+        wordings,
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    let both = || vec![format!("{LONG}."), short.to_string()];
+    // From much room to none: more and more jobs lines.
+    let mut thirds = 0;
+    for jobs in 6..20 {
+        let mut all: Vec<Choice> = (0..jobs)
+            .map(|i| choice(format!("job{i}"), (1, 0), 10 + i, both()))
+            .collect();
+        // The projects rank above every line of the job.
+        for i in 0..5 {
+            all.push(choice(format!("lantern{i}"), (2, 0), i, both()));
+        }
+        let fitted = fit(&sheet(), &all).unwrap();
+        assert_eq!(fitted.drawn.pages(), 1);
+        let used = |id: &str| fitted.used.iter().find(|u| u.0 == id).map(|u| u.1);
+        let projects = (0..5)
+            .filter(|i| used(&format!("lantern{i}")).is_some())
+            .count();
+        assert!(
+            (2..=3).contains(&projects),
+            "{jobs}: {projects} project lines"
+        );
+        if projects == 3 {
+            thirds += 1;
+            for i in 0..jobs {
+                assert_eq!(
+                    used(&format!("job{i}")),
+                    Some(0),
+                    "{jobs}: job{i} is cut short"
+                );
+            }
+        }
+    }
+    assert!(thirds > 0, "a third line never showed");
+}
+
+#[test]
 fn positions_and_the_like_make_no_main_section() {
     // As a section of positions would be: none of its entries is owed a line.
     let mut sheet = sheet();

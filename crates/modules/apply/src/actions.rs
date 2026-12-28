@@ -495,6 +495,7 @@ pub(crate) fn start_over(db: &Connection, job: &mut Job, now: i64) -> rusqlite::
     }
     job.fresh = false;
     job.approved = false;
+    job.tailor_anew();
     store::add(db, job.id, now, &Event::Cleared).map(drop)
 }
 

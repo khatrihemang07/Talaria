@@ -28,7 +28,10 @@ so before, what they did, what they did it with and what came of it; its estimat
 person confirmed, as true as the rest.
 - flags: each line with a highlight that you would pass over, and why, in under 25 words: it is \
 weak, it cannot be understood by someone who does not know the work or the project, it repeats \
-another line of the page, or it is beside these wants. Flag nothing that is good enough.
+another line of the page, or it is beside these wants. Go through every line of a project phrase \
+by phrase: one that names a part, method or measure of the project that you were never told of, \
+such as \"with the pre-pass index\", is not understood, however good its figure; quote the \
+phrase. Flag nothing else that is good enough.
 - remarks: what you would miss or not believe on the page, at most three, each under 25 words. \
 Tell the person what to do, as in \"Say how many people used it\"; never write I. Quote a few \
 words of a line, never its id. Nothing about years, degrees or places. A listed skill needs no \

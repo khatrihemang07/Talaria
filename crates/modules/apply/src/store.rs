@@ -496,6 +496,15 @@ impl Job {
     }
 
     /// The company as it is compared: what the posting said, or else what the link says.
+    /// The user starts it anew: a general resume that only went because tailoring failed is let go,
+    /// so that tailoring is tried again. Not one that was approved, or that a company has.
+    pub fn tailor_anew(&mut self) {
+        let failed = self.made.as_ref().is_some_and(|m| m.general);
+        if self.tailor && failed && !self.approved && self.applied.is_none() {
+            self.made = None;
+        }
+    }
+
     pub fn company_key(&self) -> String {
         let said = crate::posting::company_key(&self.company);
         if said.is_empty() {

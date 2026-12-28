@@ -50,7 +50,9 @@ the short of that highlight's line.
 page once. Write a line for every highlight that helps this job, more than fit: they are chosen \
 by rank, 0 being best.
 - A line of a project is understood by someone who has never heard of the project: say what was \
-built and for what use before how, and drop or explain words only its maker knows. Choose the \
+built and for what use before how. Read each phrase as an outsider: where they would ask what \
+that is, say the plain thing instead, so not \"sped up search with the pre-pass index\" but \
+\"sped up search by listing every word once, ahead of time\". Choose the \
 project highlights that this job cares about, and give the two projects that serve it best two \
 lines each, from two highlights, where they have them.
 - long is about two full rows and tells the whole of it; short says the same in about one row. Do \
