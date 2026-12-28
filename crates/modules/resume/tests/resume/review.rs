@@ -254,3 +254,60 @@ fn a_flagged_line_that_cannot_be_bettered_is_ranked_last() {
     // Nothing changed, so there was nothing to check.
     assert_eq!(world.ai.requests("judge").len(), 1);
 }
+
+/// Writes the summary, and has the reviewer not bear out some of its words.
+fn summary_after_review(summary: &'static str, refused: &'static str) -> String {
+    let world = World::filled();
+    world.ai.on("write", move |request| {
+        let mut value = draft(request);
+        value["summary"] = json!({"text": summary, "names": []});
+        Ok(value)
+    });
+    world.ai.on("judge", move |_| {
+        Ok(json!({"remarks": [], "flags": [],
+            "unsupported": [{"id": "summary", "words": refused}]}))
+    });
+    world.general().1.to_string()
+}
+
+#[test]
+fn a_summary_loses_only_the_sentence_that_claims_too_much() {
+    let page = summary_after_review(
+        "Builds services that hold up. Ran a team of forty. Keeps imports quick.",
+        "Ran a team of forty",
+    );
+    assert!(
+        page.contains("Builds services that hold up. Keeps imports quick."),
+        "{page}"
+    );
+    assert!(!page.contains("team of forty"), "{page}");
+}
+
+#[test]
+fn a_summary_claimed_across_sentences_goes() {
+    let page = summary_after_review(
+        "Ran a team. Of forty people.",
+        "Ran a team. Of forty people",
+    );
+    assert!(!page.contains("Ran a team"), "{page}");
+    assert!(page.contains("There is no summary"), "{page}");
+}
+
+#[test]
+fn a_highlight_whose_wordings_say_too_much_stands_in_its_own_words() {
+    let world = World::filled();
+    world.ai.on("write", |request| {
+        let mut value = draft(request);
+        let lines = value["lines"].as_array_mut().unwrap();
+        let search = lines.iter_mut().find(|l| l["long"] == json!(SEARCH));
+        // The figure is worked out, not told.
+        let search = search.unwrap();
+        search["long"] = json!("Built search over recipes with C++, 73% faster than by hand");
+        search["short"] = json!("Built recipe search, 73% faster");
+        Ok(value)
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(!text.contains("73%"), "{text}");
+    assert!(text.contains(SEARCH), "{text}");
+}
