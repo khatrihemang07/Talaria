@@ -9,7 +9,8 @@
 //! 3. The two projects with the best ranked lines then get their best one each, and after that a
 //!    second each, while there is room.
 //! 4. Then as many lines as fit, of any entry but the projects, by rank. Work and research then
-//!    take their longer wordings, and only the room left after that goes to more lines of the
+//!    take their longer wordings, then the projects theirs, which begin with their shortest, and
+//!    only the room left after that goes to more lines of the
 //!    projects, at most three each, and to lines that were put last. Lines of a block stand in
 //!    rank order. An entry left with no line at all, fixed or chosen, loses its head, unless it
 //!    stays.
@@ -52,7 +53,7 @@ const PROJECT_MOST: usize = 3;
 /// From this rank on a line was put last: it is only added when nothing else fills the room.
 pub(crate) const BEHIND: u32 = 1000;
 /// No more drawings than this are spent on adding lines.
-const MOST_DRAWINGS: usize = 40;
+const MOST_DRAWINGS: usize = 90;
 /// No more drawings than this are spent on longer wordings.
 const MOST_LENGTHENINGS: usize = 24;
 /// How many times shortening weaker lines is tried.
@@ -354,6 +355,12 @@ impl Fitter<'_> {
         Ok(())
     }
 
+    /// It is a line of a project.
+    fn project(&self, i: usize) -> bool {
+        let (s, b) = self.choices[i].place;
+        self.sheet.sections[s].blocks[b].project
+    }
+
     /// It is a line of paid work or research.
     fn leads(&self, i: usize) -> bool {
         let (s, b) = self.choices[i].place;
@@ -470,7 +477,14 @@ impl Fitter<'_> {
         let with = |fitter: &Self, base: &Chosen, n: usize| {
             let mut next = base.clone();
             for &i in &queue[..n] {
-                next[i] = fitter.wordings[i].first().map(|s| s.index);
+                // A project begins with its shortest, and says more once the work is told.
+                let all = fitter.wordings[i].iter();
+                let first = if fitter.project(i) {
+                    all.min_by(|a, b| a.height.total_cmp(&b.height))
+                } else {
+                    fitter.wordings[i].first()
+                };
+                next[i] = first.map(|s| s.index);
             }
             next
         };
@@ -505,10 +519,11 @@ impl Fitter<'_> {
             .filter(|&i| self.leads(i))
             .collect();
         self.lengthen(&mut chosen, &mut drawn, &work)?;
+        let all = self.by_rank.clone();
+        self.lengthen(&mut chosen, &mut drawn, &all)?;
         for i in extra {
             self.add(&mut chosen, &mut drawn, i)?;
         }
-        let all = self.by_rank.clone();
         self.lengthen(&mut chosen, &mut drawn, &all)?;
         Ok(chosen)
     }

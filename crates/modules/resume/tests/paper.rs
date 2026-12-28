@@ -689,6 +689,52 @@ fn the_best_job_line_is_told_in_full_though_its_last_row_holds_a_few_words() {
 }
 
 #[test]
+fn a_project_line_is_long_only_once_the_work_is_told_in_full() {
+    let short = "Built the thing that the whole team had asked for in one quarter with care and with a fair amount of time to spare";
+    let over = format!("{short} {short} and more");
+    let choice = |id: String, place, rank, wordings| Choice {
+        id,
+        place,
+        wordings,
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    let mut long = 0;
+    for jobs in 4..20 {
+        let mut all = vec![choice(
+            "job".into(),
+            (1, 0),
+            0,
+            vec![over.clone(), short.to_string()],
+        )];
+        all.extend((0..jobs).map(|i| {
+            let both = vec![format!("{LONG}."), short.to_string()];
+            choice(format!("job{i}"), (1, 0), 10 + i, both)
+        }));
+        for i in 0..2 {
+            // Three full rows, or one.
+            let both = vec![format!("{short} {short} {short}"), short.to_string()];
+            all.push(choice(format!("lantern{i}"), (2, 0), 1 + i, both));
+        }
+        let fitted = fit(&sheet(), &all).unwrap();
+        assert_eq!(fitted.drawn.pages(), 1);
+        let used = |id: &str| fitted.used.iter().find(|u| u.0 == id).map(|u| u.1);
+        assert!(used("lantern0").is_some() && used("lantern1").is_some());
+        if used("lantern0") == Some(0) || used("lantern1") == Some(0) {
+            long += 1;
+            let cut: Vec<_> = fitted
+                .used
+                .iter()
+                .filter(|u| u.0.starts_with("job") && u.1 != 0)
+                .collect();
+            assert!(cut.is_empty(), "{jobs}: {cut:?} cut short");
+        }
+    }
+    assert!(long > 0, "no project line was ever long");
+}
+
+#[test]
 fn positions_and_the_like_make_no_main_section() {
     // As a section of positions would be: none of its entries is owed a line.
     let mut sheet = sheet();
