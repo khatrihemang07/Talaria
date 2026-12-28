@@ -7,6 +7,7 @@
   import { acts, type ApplyData } from './adapter';
   import JobButtons from './JobButtons.svelte';
   import Company from './Company.svelte';
+  import Costs from './Costs.svelte';
   import Mails from './Mails.svelte';
   import Probable from './Probable.svelte';
   import Posting from './Posting.svelte';
@@ -138,6 +139,7 @@
       {#if row.number}<dt>Job number</dt><dd class="sel">{row.number}</dd>{/if}
       <dt>Added</dt><dd>{when(job.addedAt, host.screen.now.date)}</dd>
       {#if job.appliedAt}<dt>Applied</dt><dd>{when(job.appliedAt, host.screen.now.date)}</dd>{/if}
+      {#if job.costs.length}<dt>AI cost</dt><dd><Costs costs={job.costs} total={row.usd} /></dd>{/if}
     </dl>
   </aside>
 </div>
