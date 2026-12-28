@@ -128,6 +128,12 @@ describe('the style sheets on a phone', () => {
   });
 
   it('keep every sheet between the buttons at a phone’s side', () => {
+    expect(mail).toMatch(
+      /\.dialog\.drawer \{[^}]*width: calc\(min\(312px, 84%\) \+ var\(--safe-left\)\);[^}]*var\(--safe-bottom\)\s+var\(--safe-left\);/,
+    );
+    expect(sheet('money')).toMatch(
+      /body\.is-phone \.dialog\.menu:has\(\.tx-picker, \.tx-choices\) \{[^}]*padding-left: calc\(10px \+ var\(--safe-left\)\);\s*padding-right: calc\(10px \+ var\(--safe-right\)\)/,
+    );
     expect(apply).toMatch(
       /\.dialog\.modal\.wide \{\s*width: min\([^;]*var\(--safe-left\) - var\(--safe-right\)/,
     );

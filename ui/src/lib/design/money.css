@@ -2229,6 +2229,8 @@ body.is-phone .tx-mrow {
 body.is-phone .dialog.menu:has(.tx-picker, .tx-choices) {
   left: 0;
   right: 0;
+  padding-left: calc(10px + var(--safe-left));
+  padding-right: calc(10px + var(--safe-right));
   width: auto;
   max-width: none;
   margin: 0;

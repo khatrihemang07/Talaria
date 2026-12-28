@@ -2361,14 +2361,14 @@ body.is-phone:has(.modulebars) .fmail.phone .f-foot {
   top: 0;
   bottom: 0;
   left: 0;
-  width: min(312px, 84%);
+  width: calc(min(312px, 84%) + var(--safe-left));
   display: flex;
   flex-direction: column;
   background: var(--modal);
   border-radius: 0 18px 18px 0;
   box-shadow: var(--shadow);
   overflow-y: auto;
-  padding: var(--safe-top) 0 var(--safe-bottom);
+  padding: var(--safe-top) 0 var(--safe-bottom) var(--safe-left);
   animation: f-drawer 0.22s var(--ease);
 }
 @keyframes f-drawer {
