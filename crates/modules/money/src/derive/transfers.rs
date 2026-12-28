@@ -9,6 +9,9 @@ use super::{MoneyAccountKind, Own};
 
 /// A card bill may arrive as receipts adding up to this much more (cashback).
 const EXTRA_PAISE: i64 = 5_000;
+/// Or short of it by one part in this many: the rest was paid with coins or rewards. Counted as
+/// spent, the whole bill would count a second time what the cards already show.
+const SHORT: i64 = 100;
 /// The most cards one payment is split over, and the most receipts weighed at once.
 const MAX_SPLIT: usize = 4;
 const MAX_POOL: usize = 24;
@@ -124,7 +127,7 @@ pub(super) fn mentions(row: &Row<'_>, reference: &str) -> bool {
         })
 }
 
-/// The receipts of one to four cards that could settle `amount`, with the extra they carry.
+/// The receipts of one to four cards that could settle `amount`, with how far off each set is.
 fn sets(amounts: &[i64], amount: i64) -> Vec<(i64, Vec<usize>)> {
     fn grow(
         amounts: &[i64],
@@ -133,8 +136,8 @@ fn sets(amounts: &[i64], amount: i64) -> Vec<(i64, Vec<usize>)> {
         sum: i64,
         found: &mut Vec<(i64, Vec<usize>)>,
     ) {
-        if !chosen.is_empty() && (amount..=amount + EXTRA_PAISE).contains(&sum) {
-            found.push((sum - amount, chosen.clone()));
+        if !chosen.is_empty() && (amount - amount / SHORT..=amount + EXTRA_PAISE).contains(&sum) {
+            found.push(((sum - amount).abs(), chosen.clone()));
         }
         if chosen.len() == MAX_SPLIT {
             return;
