@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
+  import { putBack, setDay } from './put-back';
   import { dayRefused } from './view';
 
   let {
@@ -70,6 +71,21 @@
   let toField = $state<HTMLInputElement>();
   let fromField = $state<HTMLInputElement>();
 
+  /** Changing a field is answering the message, which goes at once. */
+  function typed(e: KeyboardEvent) {
+    if (!['Tab', 'Enter', 'Shift', 'Escape'].includes(e.key)) unmarked();
+  }
+  const undoFrom = (field: HTMLInputElement) => {
+    unmarked();
+    first = from;
+    setDay(field, from);
+  };
+  const undoTo = (field: HTMLInputElement) => {
+    unmarked();
+    last = to;
+    setDay(field, to);
+  };
+
   /** Why one field's day cannot be asked for. A day that is not real reads as nothing typed. */
   const fault = (field: HTMLInputElement | undefined, day: string) =>
     field?.validity.badInput ? 'That is not a whole, real date.' : day ? dayRefused(day) : '';
@@ -114,8 +130,8 @@
   {/if}
   {#if ondates}
     <form class="dates" novalidate onsubmit={show}>
-      <label><span class="label">From</span><input class="field" type="date" {max} aria-invalid={marked.from || undefined} bind:value={first} bind:this={fromField} /></label>
-      <label><span class="label">To</span><input class="field" type="date" {max} aria-invalid={marked.to || undefined} bind:value={last} bind:this={toField} /></label>
+      <label><span class="label">From</span><input class="field" type="date" {max} aria-invalid={marked.from || undefined} bind:value={first} bind:this={fromField} oninput={unmarked} onkeydown={typed} {@attach putBack(undoFrom)} /></label>
+      <label><span class="label">To</span><input class="field" type="date" {max} aria-invalid={marked.to || undefined} bind:value={last} bind:this={toField} oninput={unmarked} onkeydown={typed} {@attach putBack(undoTo)} /></label>
       <button type="submit" class="btn primary">Show</button>
       <p class="err" role="alert">{wrong}</p>
     </form>

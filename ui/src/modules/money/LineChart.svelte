@@ -16,6 +16,7 @@
     touch,
     noun,
     open,
+    again = undefined,
   }: {
     label: string;
     /** What is drawn: another question forgets what was being read. */
@@ -25,7 +26,9 @@
     /** A finger: what opens is a button under the chart. */
     touch: boolean;
     noun: string;
-    open: (key: string) => void;
+    open: (key: string, byButton: boolean) => void;
+    /** What was open from here, come back to: it is being read again. */
+    again?: string;
   } = $props();
 
   const app = useApp();
@@ -39,10 +42,12 @@
   let at = $state(-1);
   // Derived, so that the same question read again is no change.
   const question = $derived(about);
+  let come = untrack(() => again);
   $effect(() => {
     void question;
     untrack(() => {
-      at = -1;
+      at = come ? points.findIndex((p) => p.opens === come) : -1;
+      come = undefined;
       hideTip();
     });
   });
@@ -65,11 +70,11 @@
       { x: rect.left + point.x, y: rect.top + drawn.top, within: rect },
     );
   }
-  function go(i = at) {
+  function go(i = at, byButton = false) {
     const key = points[i]?.opens;
     if (!key) return;
     hideTip();
-    open(key);
+    open(key, byButton);
   }
   const under = (e: MouseEvent) =>
     nearest(
@@ -165,7 +170,7 @@
     {#if !read}
       <span class="sub">Touch the chart to read {noun}</span>
     {:else if read.button}
-      <button type="button" class="btn" data-at="chart" onclick={() => go()}>{read.button}</button>
+      <button type="button" class="btn" data-at="chart-open" onclick={() => go(at, true)}>{read.button}</button>
     {:else}
       <span class="sub">{read.title}: no statements</span>
     {/if}

@@ -821,8 +821,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-over .beside .tx-tile3 {
   flex: 1;
 }
+/* A width of their own at the tile's end, so that a month is in the same place in every tile. */
 .tx-tile3 .tx-minis {
-  flex: 1 1 124px;
+  flex: 0 1 132px;
+  margin-left: auto;
 }
 .tx-tile3 .tl > span:last-child {
   flex: 1;

@@ -8,6 +8,7 @@
   import { dayLong, names, owedSaid, rupees } from './format';
   import { comeBack, openAccount, pressed, RETURN } from './go';
   import OlderAccounts from './OlderAccounts.svelte';
+  import { putBack, setDay } from './put-back';
   import type { MoneyBalance } from './types';
   import { dayRefused, type View } from './view';
 
@@ -60,9 +61,12 @@
       : dayRefused(value) || (value > today ? 'Balances go up to today.' : '');
     if (!why) return goDay(value);
     wrong = why;
-    // Set twice, so that parts typed into an unfinished date are cleared too.
-    field.value = '';
-    field.value = day;
+    setDay(field, day);
+  }
+  function undo(field: HTMLInputElement) {
+    typing = false;
+    wrong = '';
+    setDay(field, day);
   }
 
   const label = $derived.by(() => {
@@ -115,7 +119,7 @@
   <div class="tx-net">
     <div class="tx-when" role="group" aria-label="Day shown">
       <button type="button" class="ibtn boxed" aria-label="Month end before" title="Month end before" aria-disabled={!before} onclick={() => before && goDay(before)}><Icon name="back" /></button>
-      <input class="field" type="date" aria-label="Day" min={FIRST} max={today} value={day} aria-invalid={wrong ? true : undefined} onkeydown={key} onpointerdown={() => (typing = false)} onchange={(e) => !typing && commit(e.currentTarget)} onblur={(e) => commit(e.currentTarget)} />
+      <input class="field" type="date" aria-label="Day" min={FIRST} max={today} value={day} aria-invalid={wrong ? true : undefined} onkeydown={key} onpointerdown={() => (typing = false)} onchange={(e) => !typing && commit(e.currentTarget)} onblur={(e) => commit(e.currentTarget)} {@attach putBack(undo)} />
       <button type="button" class="ibtn boxed" aria-label="Month end after" title="Month end after" aria-disabled={!after} onclick={() => after && goDay(after)}><Icon name="chevron" /></button>
       <button type="button" class="btn today" aria-pressed={day === today} onclick={() => goDay(today)}>Today</button>
       <p class="err" role="alert">{wrong}</p>

@@ -182,8 +182,13 @@
         : Math.abs(change) < 100_00
           ? `, about the same as on ${from}`
           : `, ${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than on ${from}`;
-    return { figure, rest: ` on ${dayLong(last.day, today)}${moved}.` };
+    // An end not all known says so, and with it that the difference is no sure one.
+    const on = ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
+    const since = first.incomplete && !last.incomplete && known.length > 1 ? ', incomplete' : '';
+    return { figure, rest: `${on}${moved}${since}.` };
   });
+  /** How high the last balance drawn stood, which an account with nothing known keeps. */
+  let charted = $state(0);
   const flow = $derived.by(() => {
     const list = months;
     return (size: Size) => flowDrawn(list, size);
@@ -222,13 +227,25 @@
   const category = (c: MoneyCompared) => list(`cat-${c.category}`, { category: c.category });
   const payee = (p: MoneyPaid) =>
     list(`payee-${p.face.id}`, { payee: p.face.id!, payeeName: p.face.name });
-  function month(month: string) {
-    host.setDraft(PRESSED, 'chart');
+  /** By the button under the chart, Back returns to the reading and that button. */
+  const READ = 'money:read';
+  function leave(key: string, byButton: boolean) {
+    host.setDraft(PRESSED, byButton ? 'chart-open' : 'chart');
+    host.setDraft(READ, byButton ? key : undefined);
+  }
+  /** Read once, as the page comes back. */
+  const returned = untrack(() =>
+    host.draft(RETURN) !== undefined && host.draft(PRESSED) === 'chart-open'
+      ? host.draft(READ)
+      : undefined,
+  );
+  function month(month: string, byButton: boolean) {
+    leave(month, byButton);
     goTo(host, 'overview', { month, day: undefined });
     focusPlace();
   }
-  function day(day: string) {
-    host.setDraft(PRESSED, 'chart');
+  function day(day: string, byButton: boolean) {
+    leave(day, byButton);
     goTo(host, 'balances', { day });
     focusPlace();
   }
@@ -306,15 +323,17 @@
         </header>
         {#if side === 'balance'}
           {#if course}
+            <div class="tx-course" bind:clientHeight={charted}>
             <p class="said"><b>{course.figure}</b>{course.rest}</p>
             <p class="tx-keyline">
               <span><i class="line" class:owed aria-hidden="true"></i>{subject}</span>
               {#if known.some((p) => p.incomplete)}<span><i class="line dash" aria-hidden="true"></i>Incomplete</span>{/if}
             </p>
-            <LineChart label="{subject} over time" about={data.analysisOf} make={balance} phone={host.phone} {touch} noun="a day" open={day} />
+            <LineChart label="{subject} over time" about={data.analysisOf} make={balance} phone={host.phone} {touch} noun="a day" open={day} again={returned} />
+            </div>
           {:else}
             <!-- As high as a chart, so that choosing an account does not move what is under it. -->
-            <div class="tx-noplot" style:min-height="{plotHeight({ zoom: app.zoom, phone: host.phone }) + (touch ? 96 : 40)}px">
+            <div class="tx-noplot" style:min-height="{charted || plotHeight({ zoom: app.zoom, phone: host.phone }) + (touch ? 150 : 90)}px">
               <p class="said">Nothing is known in this period.</p>
             </div>
           {/if}
@@ -326,7 +345,7 @@
             {#if over}<span><i class="area over" aria-hidden="true"></i>More out than in</span>{/if}
             {#if parts.length}<span><i class="line dash" aria-hidden="true"></i>Part of a month</span>{/if}
           </p>
-          <LineChart label="Money in and money out by month" about={data.analysisOf} make={flow} phone={host.phone} {touch} noun="a month" open={month} />
+          <LineChart label="Money in and money out by month" about={data.analysisOf} make={flow} phone={host.phone} {touch} noun="a month" open={month} again={returned} />
           {#if parts.length}<p class="sub">Part of a month: {names(parts.map((m) => m.part ?? monthFull(m.month!)))}.</p>{/if}
         {/if}
         {#if gone.length}<p class="sub">No statements: {names(gone.map((m) => monthFull(m.month!)))}.</p>{/if}
