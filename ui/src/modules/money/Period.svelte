@@ -1,0 +1,72 @@
+<!-- Which days are looked at: kinds of period, a label between arrows, and From and To. Each part
+     shows where it is given. -->
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Icon from '../../lib/design/Icon.svelte';
+  import Segmented from '../../lib/design/Segmented.svelte';
+
+  let {
+    kinds = undefined,
+    kind = '',
+    onkind = () => {},
+    label = undefined,
+    onearlier = null,
+    onlater = null,
+    from = '',
+    to = '',
+    max = undefined,
+    ondates = undefined,
+  }: {
+    kinds?: { value: string; label: string }[];
+    kind?: string;
+    onkind?: (kind: string) => void;
+    label?: string;
+    /** None where there is nothing that way. */
+    onearlier?: (() => void) | null;
+    onlater?: (() => void) | null;
+    from?: string;
+    to?: string;
+    max?: string;
+    /** Either day may be left empty, for everything before or after the other. */
+    ondates?: (from: string, to: string) => void;
+  } = $props();
+
+  // What is being typed, until it is asked for.
+  let first = $state(untrack(() => from));
+  let last = $state(untrack(() => to));
+  $effect(() => {
+    first = from;
+    last = to;
+  });
+  let wrong = $state('');
+  let toField = $state<HTMLInputElement>();
+  let fromField = $state<HTMLInputElement>();
+
+  function show(e: SubmitEvent) {
+    e.preventDefault();
+    wrong = !first && !last ? 'Choose a From or a To date.' : first && last && first > last ? 'From is after To.' : '';
+    if (!wrong) return ondates?.(first, last);
+    (first ? toField : fromField)?.focus();
+  }
+</script>
+
+<div class="tx-period">
+  {#if kinds}
+    <Segmented label="Period" options={kinds} value={kind} onchange={onkind} />
+  {/if}
+  {#if label !== undefined}
+    <div class="step">
+      <button type="button" class="ibtn boxed" aria-label="Period before" title="Period before" aria-disabled={!onearlier} onclick={() => onearlier?.()}><Icon name="back" /></button>
+      <b aria-live="polite">{label}</b>
+      <button type="button" class="ibtn boxed" aria-label="Period after" title="Period after" aria-disabled={!onlater} onclick={() => onlater?.()}><Icon name="chevron" /></button>
+    </div>
+  {/if}
+  {#if ondates}
+    <form class="dates" novalidate onsubmit={show}>
+      <label><span class="label">From</span><input class="field" type="date" {max} bind:value={first} bind:this={fromField} /></label>
+      <label><span class="label">To</span><input class="field" type="date" {max} aria-invalid={wrong === 'From is after To.' || undefined} bind:value={last} bind:this={toField} /></label>
+      <button type="submit" class="btn primary">Show</button>
+      <p class="err" role="alert">{wrong}</p>
+    </form>
+  {/if}
+</div>

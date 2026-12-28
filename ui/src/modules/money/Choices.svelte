@@ -23,7 +23,7 @@
   const categories = $derived(host.data<MoneyData>().overview?.categories ?? []);
 </script>
 
-<h2 class="tx-choices-title">{title}</h2>
+{#if title}<h2 class="tx-choices-title">{title}</h2>{/if}
 <div class="tx-choices">
   {#each options as o, i (o.value)}
     <button

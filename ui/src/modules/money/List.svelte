@@ -8,13 +8,13 @@
   import Detail from './Detail.svelte';
   import Face from './Face.svelte';
   import Filters from './Filters.svelte';
-  import { dayName, plural, rupees } from './format';
+  import { balanceSaid, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
   import { SELECTED, showPayee } from './go';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
   import Row from './Row.svelte';
-  import type { MoneyDay, MoneyRow, MoneyTransaction } from './types';
+  import type { MoneyBalances, MoneyDay, MoneyRow, MoneyTransaction } from './types';
   import { EVERYTHING, listInput, type View } from './view';
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
@@ -29,6 +29,29 @@
   const list = $derived(data.list);
   const stale = $derived(
     data.asked !== JSON.stringify(listInput(view, data.overview?.month?.month)),
+  );
+
+  /** The year is said wherever days of more than one month may be listed. */
+  const years = $derived(!!view.search || view.tmonth === '');
+
+  // A card that shares its bill has no balance of its own, which is said rather than left out.
+  const lone = $derived.by(() => {
+    if (!view.account || view.search || view.category || view.direction || view.payee) return null;
+    const account = data.overview?.accounts.find((a) => a.id === view.account);
+    const day = list?.days[0]?.date;
+    if (account?.kind !== 'card' || !day || list!.days.some((d) => d.balance)) return null;
+    return JSON.stringify({ account: account.id, day });
+  });
+  const billed = reading<MoneyBalances>(
+    () => lone,
+    () => host.data(),
+    (key) => host.query('balances', { day: JSON.parse(key).day }),
+  );
+  const shared = $derived(
+    !!billed.value &&
+      [...billed.value.cards, ...billed.value.old].some(
+        (l) => l.accounts.length > 1 && l.accounts.some((a) => a.id === view.account),
+      ),
   );
 
   const unfolded = (date: string) => !!host.draft(`money:unfold:${date}`);
@@ -216,7 +239,7 @@
       {:else}
         <div class="countline">
           <p class="count" aria-live="polite">
-            {plural(list.count, 'payment')}{list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}
+            {plural(list.count, 'payment')}{list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}{shared ? ' · no daily balance, as cards share this bill' : ''}
           </p>
           {#if touch && !selecting && list.days.length}
             <button type="button" class="link" onclick={() => (selecting = true)}>Select</button>
@@ -230,10 +253,21 @@
           </div>
         {/if}
         {#each list.days as day (day.date)}
-          <h3 class="tx-day">
-            <span>{dayName(day.date, !!view.search || view.tmonth === '')}</span>
-            {#if day.out > 0}<span>{rupees(day.out)}</span>{:else if day.out < 0}<span class="in">+{rupees(-day.out)}</span>{:else if day.moneyIn}<span class="in">+{rupees(day.moneyIn)}</span>{/if}
-          </h3>
+          {#if day.balance}
+            <!-- What the day closed with, apart from what moved in it. -->
+            <h3 class="tx-day tx-withbal">
+              <span class="tx-dleft">
+                <span>{dayName(day.date, years)}</span>
+                {#if day.out > 0}<small>{rupees(day.out)} out</small>{:else if day.out < 0}<small class="in">+{rupees(-day.out)} in</small>{:else if day.moneyIn}<small class="in">+{rupees(day.moneyIn)} in</small>{/if}
+              </span>
+              <span class="tx-dbal"><small>{day.balance.owed ? 'Owed' : 'Balance'}</small> <b>{balanceSaid(day.balance)}</b></span>
+            </h3>
+          {:else}
+            <h3 class="tx-day">
+              <span>{dayName(day.date, years)}</span>
+              {#if day.out > 0}<span>{rupees(day.out)}</span>{:else if day.out < 0}<span class="in">+{rupees(-day.out)}</span>{:else if day.moneyIn}<span class="in">+{rupees(day.moneyIn)}</span>{/if}
+            </h3>
+          {/if}
           <div class="list">
             {#each entries(day) as entry ('row' in entry ? entry.row.id : 'fold')}
               {#if 'row' in entry}
