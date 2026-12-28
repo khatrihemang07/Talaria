@@ -5,7 +5,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { useApp } from '../../shell/store.svelte';
-  import { chartPlace } from './chart-place';
+  import { chartPlace, labelShift } from './chart-place';
   import { aboutRupees, monthFull, plural, rupees, shortMonth } from './format';
   import { lookOf } from './looks';
   import { tip, type Tip } from './tip';
@@ -78,6 +78,24 @@
       element.scrollLeft = chartPlace({ ...place, scrolled: element.scrollLeft, fresh });
     });
   });
+  /** The label over the chosen column stays whole at both edges, however the chart stands. */
+  function keepWhole() {
+    const label = scroller?.querySelector<HTMLElement>('.value');
+    const column = label?.closest<HTMLElement>('.col');
+    if (!scroller || !label || !column) return;
+    const shift = labelShift({
+      centre: column.offsetLeft + column.offsetWidth / 2,
+      width: label.offsetWidth,
+      from: scroller.scrollLeft,
+      to: scroller.scrollLeft + scroller.clientWidth,
+    });
+    label.style.setProperty('--shift', `${shift}px`);
+  }
+  $effect(() => {
+    // What moves it or changes its size; a scroll says so itself.
+    void [columns, selected, wide, room, app.zoom, app.textSize];
+    void tick().then(keepWhole);
+  });
   const partly = $derived(columns.some((c) => c.state === 'partly'));
   const current = $derived(
     columns.find((c) => c.month === selected)?.month ?? [...columns].reverse().find((c) => c.state !== 'none')?.month,
@@ -85,7 +103,7 @@
 </script>
 
 <div class="tx-chart" class:large>
-  <div class="scroll" class:slides bind:this={scroller} bind:clientWidth={room}>
+  <div class="scroll" class:slides bind:this={scroller} bind:clientWidth={room} onscroll={keepWhole}>
     <div class="cols" role="group" aria-label="Spent in each month, by category" style:grid-template-columns={slides ? `repeat(12, ${wide}px)` : null}>
       {#each columns as c (c.month)}
         {@const on = c.month === selected}

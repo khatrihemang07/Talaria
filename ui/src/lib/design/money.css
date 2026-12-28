@@ -668,7 +668,7 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-chart .value {
   position: absolute;
   left: 50%;
-  transform: translate(-50%, -3px);
+  transform: translate(calc(-50% + var(--shift, 0px)), -3px);
   font-size: max(12px, calc(14px * var(--ts)));
   font-weight: 700;
   color: var(--text);

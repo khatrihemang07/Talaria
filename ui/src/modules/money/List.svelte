@@ -8,13 +8,20 @@
   import Detail from './Detail.svelte';
   import Face from './Face.svelte';
   import Filters from './Filters.svelte';
-  import { balanceSaid, dayName, plural, rupees } from './format';
+  import { balanceSaid, besideSaid, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
   import { INTO_LIST, SELECTED, showPayee } from './go';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
   import Row from './Row.svelte';
-  import type { MoneyBalances, MoneyDay, MoneyList, MoneyRow, MoneyTransaction } from './types';
+  import type {
+    MoneyBalances,
+    MoneyDay,
+    MoneyList,
+    MoneyOverview,
+    MoneyRow,
+    MoneyTransaction,
+  } from './types';
   import { EVERYTHING, listInput, type View } from './view';
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
@@ -36,6 +43,23 @@
   const years = $derived.by(() => {
     const asked = JSON.parse(data.asked || '{}') as { month?: string };
     return !asked.month;
+  });
+
+  // The list of one whole month, with nothing else filtered or searched, has that month's sum,
+  // which the engine tells apart from what was spent.
+  const whole = $derived.by(() => {
+    const asked = JSON.parse(data.asked || '{}') as { month?: string };
+    return Object.keys(asked).join() === 'month' ? (asked.month ?? null) : null;
+  });
+  const onOverview = $derived(whole === data.overview?.month?.month ? data.overview?.month : null);
+  const another = reading<MoneyOverview>(
+    () => (whole && !onOverview ? whole : null),
+    () => host.data(),
+    (month) => host.query('overview', { month }),
+  );
+  const apart = $derived.by(() => {
+    const month = onOverview ?? another.value?.month;
+    return list && month && month.month === whole ? besideSaid(list.out, month, categories) : '';
   });
 
   // A card that shares its bill has no balance of its own, which is said rather than left out.
@@ -275,7 +299,7 @@
       {:else}
         <div class="countline">
           <p class="count" aria-live="polite">
-            {plural(list.count, 'payment')}{list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}{shared ? ' · no daily balance, as cards share this bill' : ''}
+            {plural(list.count, 'payment')}{apart ? ` · ${apart}` : list.out ? ` · ${rupees(list.out)} out` : ''}{list.moneyIn ? ` · ${rupees(list.moneyIn)} in` : ''}{shared ? ' · no daily balance, as cards share this bill' : ''}
           </p>
           {#if touch && !selecting && list.days.length}
             <button type="button" class="link" onclick={() => (selecting = true)}>Select</button>
