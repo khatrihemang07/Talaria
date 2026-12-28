@@ -1,53 +1,72 @@
-//! Making a page: wants, write, check, fit, judge, keep. Each try runs on its own thread and is
-//! dropped if the page was removed or asked for again meanwhile.
+//! Making a page: wants, write, check, fit, review, fix, keep. Each try runs on its own thread and
+//! is dropped if the page was removed or asked for again meanwhile.
 
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use talaria_core::{AppError, ErrorCode, ItemRef, Note};
+use talaria_core::{AppError, ErrorCode, ItemRef, Note, Progress, Tell};
 
-use crate::ask::{self, data, flag, list, object, text};
+use crate::ask::{self, data, list, object, text};
 use crate::check;
 use crate::draft::{self, Draft};
 use crate::fill;
 use crate::material::Material;
-use crate::model::{Content, HEADLINE, Kind, Page, SUMMARY};
+use crate::model::{Content, HEADLINE, Highlight, Kind, Page, SUMMARY};
 use crate::run::Run;
 use crate::sheet;
-use crate::types::{ResumeMet, ResumePageState};
+use crate::types::ResumePageState;
 use crate::wants::{self, Want, Wanted};
 
-const JUDGE: &str =
-    "Read this resume as a recruiter filling these wants. record is what the person \
-did. A line with a highlight must stand on that highlight alone; the headline and summary on the \
-whole record. Skills listed in stretched are close to ones they have: that is allowed there.
-- remarks: what you would miss or not believe, or what reads as weak or generic, at most three, \
-each under 25 words. Tell the person what to do, as in \"Say how many people used it\"; never \
-write I. Quote a few words of a line, never its id. Nothing about years, degrees or places. \
-A listed skill needs no line behind it: never remark on that.
+const REVIEW: &str =
+    "Read this resume as the recruiter hiring for these wants. record is what the \
+person did. A line with a highlight must stand on that highlight alone; the headline and summary \
+on the whole record. Skills listed in stretched are close to ones they have: that is allowed \
+there. A line whose on_page is false is a spare: judge it by itself.
+- flags: each line with a highlight that you would pass over, and why, in under 25 words: it is \
+weak, it cannot be understood by someone who does not know the work or the project, it repeats \
+another line of the page, or it is beside these wants. Flag nothing that is good enough.
+- remarks: what you would miss or not believe on the page, at most three, each under 25 words. \
+Tell the person what to do, as in \"Say how many people used it\"; never write I. Quote a few \
+words of a line, never its id. Nothing about years, degrees or places. A listed skill needs no \
+line behind it: never remark on that.
 - unsupported: the ids of lines that say something happened which their highlight, or for the \
 summary the record, does not say. Strong wording of a true thing is not a fault, and nor is \
-calling a thing by its ordinary kind, such as calling a random forest a classifier.
-- repeats: the ids of lines that tell what a stronger line of the page already tells.
-- rewrite: true only when the faults matter enough to write the page again.";
+calling a thing by its ordinary kind, such as calling a random forest a classifier.";
+
+const CHECK: &str = "These lines of a resume were just reworded. Each must stand on its highlight \
+alone.
+- unsupported: the ids of lines that say something happened which their highlight does not say, \
+or whose verb claims more than was done, such as optimised for designed. Strong wording of a true \
+thing is not a fault, and nor is calling a thing by its ordinary kind.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Verdict {
     remarks: Vec<String>,
+    flags: Vec<Flag>,
     unsupported: Vec<String>,
-    repeats: Vec<String>,
-    rewrite: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Flag {
+    id: String,
+    why: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Checked {
+    unsupported: Vec<String>,
 }
 
 fn verdict_schema() -> Value {
+    let flag = object(&[("id", text()), ("why", text())]);
     object(&[
         ("remarks", list(text())),
+        ("flags", list(flag)),
         ("unsupported", list(text())),
-        ("repeats", list(text())),
-        ("rewrite", flag()),
     ])
 }
 
@@ -60,8 +79,8 @@ fn current(run: &Run, id: &str, attempt: u32) -> Result<Option<Page>, AppError> 
     })
 }
 
-/// Says what is being done, if the try is still wanted.
-fn note(run: &Run, id: &str, attempt: u32, step: &str) -> Result<bool, AppError> {
+/// Says what is being done, to the page and to whoever asked, if the try is still wanted.
+fn note(run: &Run, id: &str, attempt: u32, tell: &Tell, step: &str) -> Result<bool, AppError> {
     let kept = run.db(|db| {
         let Some(mut page) = db.find::<Page>(id)? else {
             return Ok(false);
@@ -75,8 +94,14 @@ fn note(run: &Run, id: &str, attempt: u32, step: &str) -> Result<bool, AppError>
     })?;
     if kept {
         run.changed();
+        tell.say(Progress::Step(step.into()));
     }
     Ok(kept)
+}
+
+/// "1 line", "3 lines".
+fn counted(n: usize, thing: &str) -> String {
+    format!("{n} {thing}{}", if n == 1 { "" } else { "s" })
 }
 
 /// A new page, asked for and not made yet.
@@ -94,14 +119,15 @@ pub(crate) fn queue(page: &mut Page) {
 }
 
 /// Starts making a page that was just stored as being made. `undo` is the token whose changes are
-/// completed with what comes out.
+/// completed with what comes out, and `tell` hears how it goes.
 pub(crate) fn start(
     run: &Arc<Run>,
     id: String,
     attempt: u32,
     undo: Option<String>,
+    tell: Tell,
 ) -> Result<(), AppError> {
-    run.spawn(move |run| work(run, &id, attempt, undo.as_deref()))
+    run.spawn(move |run| work(run, &id, attempt, undo.as_deref(), &tell))
 }
 
 pub(crate) fn about(page: &Page) -> String {
@@ -143,13 +169,13 @@ fn outcome(run: &Run, page: &mut Page, made: &Result<Content, AppError>) -> Opti
     }
 }
 
-fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>) {
+fn work(run: &Arc<Run>, id: &str, attempt: u32, undo: Option<&str>, tell: &Tell) {
     // What the Activity entry says of it already.
     let said = current(run, id, attempt)
         .ok()
         .flatten()
         .map_or_else(String::new, |p| about(&p));
-    let made = match steps(run, id, attempt) {
+    let made = match steps(run, id, attempt, tell) {
         Ok(None) => return,
         Ok(Some(content)) => Ok(content),
         Err(e) => Err(e),
@@ -236,44 +262,24 @@ fn finish(run: &Run, page: &Page, undo: Option<&str>, said: &str, made: bool) {
 
 const NO_SUMMARY: &str = "There is no summary: what was written said more than your highlights do.";
 
-/// One writing of the page, checked, fitted and read over.
-struct Tried {
-    content: Content,
-    unsupported: usize,
-    /// What code asks for and the page does not have.
-    missing: usize,
-    rewrite: bool,
-    /// All there is to say to a second writing, which is more than the page keeps.
-    told: Vec<String>,
-}
-
-/// The most remarks a page keeps, and the most a second writing is told.
+/// The most remarks a page keeps.
 const KEPT: usize = 3;
-const TOLD: usize = 10;
 
-impl Tried {
-    /// Better is fewer false lines, then less missing, then one a recruiter would leave as it is,
-    /// then more wants shown.
-    fn score(&self) -> (usize, usize, bool, std::cmp::Reverse<usize>, usize) {
-        let shown = self
-            .content
-            .wants
-            .iter()
-            .filter(|w| w.met != ResumeMet::Gap)
-            .count();
-        (
-            self.unsupported,
-            self.missing,
-            self.rewrite,
-            std::cmp::Reverse(shown),
-            self.content.remarks.len(),
-        )
-    }
+/// What every step of one try works from.
+struct Making<'a> {
+    run: &'a Run,
+    id: &'a str,
+    attempt: u32,
+    tell: &'a Tell,
+    material: Material,
+    wants: Vec<Want>,
+    months: u32,
+    /// Whether it is for a posting.
+    tailored: bool,
 }
 
 /// `None` when the try is no longer wanted.
-fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppError> {
-    let started = Instant::now();
+fn steps(run: &Arc<Run>, id: &str, attempt: u32, tell: &Tell) -> Result<Option<Content>, AppError> {
     let Some(page) = current(run, id, attempt)? else {
         return Ok(None);
     };
@@ -291,7 +297,7 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
     } else {
         "Thinking about the role"
     };
-    if !note(run, id, attempt, step)? {
+    if !note(run, id, attempt, tell, step)? {
         return Ok(None);
     }
     let Wanted {
@@ -304,7 +310,12 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
         page.posting.as_deref(),
         role.as_ref().map(|r| (r.name.as_str(), r.about.as_str())),
         &page.name,
+        tell,
     )?;
+    tell.say(Progress::Step(format!(
+        "Read what the job wants: {}",
+        counted(wants.len(), "thing")
+    )));
     // A tailored page is named from the posting where the user did not.
     run.db(|db| {
         let Some(mut page) = db.find::<Page>(id)? else {
@@ -326,194 +337,255 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32) -> Result<Option<Content>, AppE
         Ok(())
     })?;
 
-    if !note(run, id, attempt, "Writing")? {
-        return Ok(None);
-    }
-    let Some(first) = write(run, id, attempt, &wants, &[])? else {
-        return Ok(None);
-    };
-    let mut best = first;
-    // Late in a tailoring's time, 150 seconds of it, a second writing would not be done.
-    if best.rewrite && started.elapsed() < run.setup.tailor_time / 11 * 5 {
-        if !note(run, id, attempt, "Writing it once more")? {
-            return Ok(None);
-        }
-        // Should the time run out meanwhile, this one goes.
-        run.hold(id, attempt, best.content.clone());
-        // A second try that fails leaves the first.
-        let second = write(run, id, attempt, &wants, &best.told);
-        run.held(id);
-        if let Ok(Some(second)) = second
-            && second.score() < best.score()
-        {
-            best = second;
-        }
-    }
-    let mut content = best.content;
-    if page.posting.is_none() {
-        content.gaps.clear();
-    }
-    Ok(Some(content))
-}
-
-fn write(
-    run: &Run,
-    id: &str,
-    attempt: u32,
-    wants: &[Want],
-    remarks: &[String],
-) -> Result<Option<Tried>, AppError> {
     let material = run.db(Material::read)?;
     let today = run.local(run.now());
     let months = material.months(today.get(..7).unwrap_or_default());
-    let (written, _): (Draft, _) =
-        run.ask(id, draft::request(&material, wants, months, remarks))?;
-    let mut content = draft::assemble(&material, wants, written, months);
-    if !content.lines.iter().any(|l| l.highlight.is_some()) {
-        return Err(AppError::new(
-            ErrorCode::Ai,
-            "AI wrote no line that your highlights bear out. Try again.",
-        ));
-    }
-    draft::every_job(&mut content, &material);
-    sheet::one_page(&mut content)?;
-    let loose = fill::to_ask(&material, &content)?;
-    let mut filled = fill::Added::new();
-    if !loose.is_empty() {
-        if !note(run, id, attempt, "Filling out lines")? {
-            return Ok(None);
-        }
-        filled = fill::lines(run, id, &material, wants, &mut content, loose);
-    }
-    if !note(run, id, attempt, "Reading it over")? {
-        return Ok(None);
-    }
-    // Nothing unread is sent: a reading that fails is asked for once more.
-    let verdict = judge(run, id, &material, wants, &content, months)
-        .or_else(|_| judge(run, id, &material, wants, &content, months))
-        .map_err(|e| {
-            let why = format!("The resume could not be read over. {}", e.message);
-            AppError::new(ErrorCode::Ai, why)
-        })?;
-    // A repeat is no false claim, but the room is better used. The last line of an entry stays.
-    for id in &verdict.repeats {
-        let of = |l: &crate::model::Written| l.entry.clone().filter(|_| !l.out);
-        let entry = content.lines.iter().find(|l| &l.id == id).and_then(of);
-        if entry.is_some() && content.lines.iter().filter(|l| of(l) == entry).count() > 1 {
-            content.lines.retain(|l| &l.id != id);
-        }
-    }
-    // Where only the filling out claims too much, that wording goes and the line stays.
-    let mut unsupported = verdict.unsupported.clone();
-    unsupported.retain(|id| {
-        let Some(added) = filled.get(id) else {
-            return true;
-        };
-        let said = sheet::wording(&content, id);
-        if !added.iter().any(|w| Some(w.as_str()) == said) {
-            return true;
-        }
-        for line in content.lines.iter_mut().filter(|l| &l.id == id) {
-            line.wordings.retain(|w| !added.contains(w));
-        }
-        false
-    });
-    let before = content.lines.len();
-    // Rows of skills hold only what code allowed.
-    content.lines.retain(|l| {
-        let judged = l.highlight.is_some() || l.id == SUMMARY;
-        !judged || !unsupported.contains(&l.id)
-    });
-    // Counted apart from the rewordings that only gave way.
-    let unsupported = before - content.lines.len();
-    let mut rewrite = verdict.rewrite;
-    if verdict.unsupported.iter().any(|id| id == HEADLINE) {
-        let fallback = content.fallback.clone();
-        for line in content.lines.iter_mut().filter(|l| l.id == HEADLINE) {
-            line.wordings = vec![fallback.clone()];
-        }
-    }
-    draft::every_job(&mut content, &material);
-    sheet::one_page(&mut content)?;
-    let unsaid = draft::match_page(&mut content, &material, wants);
-    let numbers = draft::numbers_left_out(&content, &material);
-    let missing = numbers.len() + unsaid.len();
-    // What code left out, or the reading did, is asked for again.
-    let summary = content.lines.iter().any(|l| l.id == SUMMARY);
-    rewrite |= missing > 0 || !summary;
-    let read: Vec<String> = (!summary)
-        .then(|| NO_SUMMARY.to_string())
-        .into_iter()
-        .chain(verdict.remarks.iter().map(|r| r.trim().to_string()))
-        .filter(|r| !r.is_empty())
-        .map(|r| r.chars().take(300).collect())
-        .collect();
-    // Numbers first, as the user can act on them. A missing term is not said to the user: the
-    // gap asks for it.
-    content.remarks = numbers.iter().chain(&read).take(KEPT).cloned().collect();
-    let told = numbers
-        .into_iter()
-        .chain(unsaid)
-        .chain(read)
-        .take(TOLD)
-        .collect();
-    Ok(Some(Tried {
-        content,
-        unsupported,
-        missing,
-        rewrite,
-        told,
-    }))
+    let making = Making {
+        run,
+        id,
+        attempt,
+        tell,
+        material,
+        wants,
+        months,
+        tailored: page.posting.is_some(),
+    };
+    making.page()
 }
 
-fn judge(
-    run: &Run,
-    id: &str,
-    material: &Material,
-    wants: &[Want],
-    content: &Content,
-    months: u32,
-) -> Result<Verdict, AppError> {
-    let headline = HEADLINE.to_string();
-    let lines: Vec<Value> = std::iter::once(&headline)
-        .chain(content.shown.iter().map(|(line, _)| line))
-        .filter_map(|line| {
-            let written = content.lines.iter().find(|l| &l.id == line)?;
-            let highlight = written
-                .highlight
-                .as_ref()
-                .and_then(|h| material.highlights.iter().find(|x| &x.id == h));
-            Some(
-                json!({"id": line, "text": sheet::wording(content, line).map(check::plain),
-                "highlight": highlight.map(crate::model::Highlight::facts)}),
-            )
-        })
-        .collect();
-    let mut prompt = String::new();
-    let record: Vec<String> = material
-        .entries
-        .iter()
-        .map(|e| {
-            let held = material.highlights.iter().filter(|h| h.entry == e.id);
-            let facts: Vec<String> = held.map(crate::model::Highlight::facts).collect();
-            let dates = crate::views::dates(e);
-            format!(
-                "{}, {}, {}, {dates}\n{}",
-                e.name,
-                e.role,
-                e.place,
-                facts.join("\n")
-            )
-        })
-        .collect();
-    let stretched: Vec<&String> = content.stretched.iter().map(|s| &s.name).collect();
-    data(&mut prompt, "record", &record);
-    data(&mut prompt, "years_of_work", &draft::years_said(months));
-    data(&mut prompt, "their_skills", &material.skills);
-    data(&mut prompt, "stretched", &stretched);
-    data(&mut prompt, "lines", &lines);
-    data(&mut prompt, "wants", &wants);
-    let mut request = ask::request("judge", JUDGE, prompt, verdict_schema());
-    request.time_limit = ask::PAGE;
-    run.ask(id, request).map(|r: (Verdict, _)| r.0)
+impl Making<'_> {
+    fn note(&self, step: &str) -> Result<bool, AppError> {
+        note(self.run, self.id, self.attempt, self.tell, step)
+    }
+
+    fn say(&self, step: String) {
+        self.tell.say(Progress::Step(step));
+    }
+
+    /// Writes the page, has it reviewed, and mends what the review and the fit found. `None` when
+    /// the try is no longer wanted.
+    fn page(&self) -> Result<Option<Content>, AppError> {
+        if !self.note("Writing")? {
+            return Ok(None);
+        }
+        let mut content = self.written()?;
+        let lines = content
+            .lines
+            .iter()
+            .filter(|l| l.highlight.is_some())
+            .count();
+        self.say(format!("{} written", counted(lines, "line")));
+        if !self.note("The reviewer is reading it")? {
+            return Ok(None);
+        }
+        // Nothing unread is sent: a reading that fails is asked for once more.
+        let verdict = self
+            .review(&content)
+            .or_else(|_| self.review(&content))
+            .map_err(|e| {
+                let why = format!("The resume could not be read over. {}", e.message);
+                AppError::new(ErrorCode::Ai, why)
+            })?;
+        self.leave_out(&mut content, &verdict.unsupported)?;
+        let remarks = verdict.remarks;
+        let flags: HashMap<String, String> = verdict
+            .flags
+            .into_iter()
+            .map(|f| (f.id, f.why.chars().take(300).collect()))
+            .collect();
+
+        let unsaid = draft::match_page(&mut content.clone(), &self.material, &self.wants);
+        let numbers = draft::numbers_left_out(&content, &self.material);
+        let lines = fill::to_ask(
+            &self.material,
+            &content,
+            &flags,
+            &numbers,
+            !unsaid.is_empty(),
+        )?;
+        if !lines.is_empty() {
+            // Should the time run out meanwhile, the page as reviewed goes.
+            let reviewed = self.settled(content.clone(), &remarks);
+            self.run.hold(self.id, self.attempt, reviewed);
+            let needed = fill::Needed {
+                lines,
+                missing: unsaid,
+            };
+            let mended = self.mend(&mut content, &needed);
+            self.run.held(self.id);
+            if !mended? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(self.settled(content, &remarks)))
+    }
+
+    /// One writing, checked and fitted.
+    fn written(&self) -> Result<Content, AppError> {
+        let request = draft::request(&self.material, &self.wants, self.months);
+        let (written, _): (Draft, _) = self.run.ask_told(self.id, request, self.tell)?;
+        let mut content = draft::assemble(&self.material, &self.wants, written, self.months);
+        if !content.lines.iter().any(|l| l.highlight.is_some()) {
+            return Err(AppError::new(
+                ErrorCode::Ai,
+                "AI wrote no line that your highlights bear out. Try again.",
+            ));
+        }
+        draft::every_job(&mut content, &self.material);
+        sheet::one_page(&mut content)?;
+        Ok(content)
+    }
+
+    /// Takes out what the review does not bear out, and fits the page again.
+    fn leave_out(&self, content: &mut Content, unsupported: &[String]) -> Result<(), AppError> {
+        // Rows of skills hold only what code allowed.
+        content.lines.retain(|l| {
+            let judged = l.highlight.is_some() || l.id == SUMMARY;
+            !judged || !unsupported.contains(&l.id)
+        });
+        if unsupported.iter().any(|id| id == HEADLINE) {
+            let fallback = content.fallback.clone();
+            for line in content.lines.iter_mut().filter(|l| l.id == HEADLINE) {
+                line.wordings = vec![fallback.clone()];
+            }
+        }
+        draft::every_job(content, &self.material);
+        sheet::one_page(content)
+    }
+
+    /// One request for every line that needs another go, then a check of those that changed.
+    /// Says whether the try is still wanted.
+    fn mend(&self, content: &mut Content, needed: &fill::Needed) -> Result<bool, AppError> {
+        let wanting = needed.lines.iter().filter(|a| a.wanting).count().max(1);
+        if !self.note(&format!("Fixing {}", counted(wanting, "line")))? {
+            return Ok(false);
+        }
+        let mut changes = fill::lines(
+            self.run,
+            self.id,
+            &self.material,
+            &self.wants,
+            content,
+            needed,
+            self.tell,
+        );
+        if !changes.is_empty() {
+            if !self.note("Checking the changed lines")? {
+                return Ok(false);
+            }
+            match self
+                .check(content, &changes)
+                .or_else(|_| self.check(content, &changes))
+            {
+                Ok(refused) => changes.retain(|c| !refused.contains(&c.id)),
+                // What was not read is not used.
+                Err(_) => changes.clear(),
+            }
+        }
+        let fixed = fill::apply(&self.material, content, &changes, &needed.lines);
+        if fixed > 0 {
+            self.say(format!("{} fixed", counted(fixed, "line")));
+        }
+        Ok(true)
+    }
+
+    /// What is said of a page about to be kept: the wants it shows, and what to remark.
+    fn settled(&self, mut content: Content, remarks: &[String]) -> Content {
+        draft::match_page(&mut content, &self.material, &self.wants);
+        let numbers = draft::numbers_left_out(&content, &self.material);
+        let summary = content.lines.iter().any(|l| l.id == SUMMARY);
+        // Numbers first, as the user can act on them. A missing term is not said to the user: the
+        // gap asks for it.
+        content.remarks = numbers
+            .into_iter()
+            .map(|n| n.say)
+            .chain((!summary).then(|| NO_SUMMARY.to_string()))
+            .chain(remarks.iter().map(|r| r.trim().chars().take(300).collect()))
+            .filter(|r| !r.is_empty())
+            .take(KEPT)
+            .collect();
+        if !self.tailored {
+            content.gaps.clear();
+        }
+        content
+    }
+
+    fn highlight(&self, content: &Content, line: &str) -> Option<&Highlight> {
+        let written = content.lines.iter().find(|l| l.id == line)?;
+        let highlight = written.highlight.as_ref()?;
+        self.material.highlights.iter().find(|h| &h.id == highlight)
+    }
+
+    /// Reads every line that may stand on the page.
+    fn review(&self, content: &Content) -> Result<Verdict, AppError> {
+        let on_page = |id: &str| content.shown.iter().any(|s| s.0 == id);
+        let spare = content
+            .lines
+            .iter()
+            .filter(|l| !l.out && l.id != HEADLINE && !on_page(&l.id))
+            .map(|l| l.id.as_str());
+        let lines: Vec<Value> = std::iter::once(HEADLINE)
+            .chain(content.shown.iter().map(|(line, _)| line.as_str()))
+            .chain(spare)
+            .filter_map(|line| {
+                let words = sheet::wording(content, line).map(check::plain)?;
+                Some(json!({"id": line, "text": words,
+                    "on_page": line == HEADLINE || on_page(line),
+                    "highlight": self.highlight(content, line).map(Highlight::facts)}))
+            })
+            .collect();
+        let mut prompt = String::new();
+        let record: Vec<String> = self
+            .material
+            .entries
+            .iter()
+            .map(|e| {
+                let held = self.material.highlights.iter().filter(|h| h.entry == e.id);
+                let facts: Vec<String> = held.map(Highlight::facts).collect();
+                let dates = crate::views::dates(e);
+                format!(
+                    "{}, {}, {}, {dates}\n{}",
+                    e.name,
+                    e.role,
+                    e.place,
+                    facts.join("\n")
+                )
+            })
+            .collect();
+        let stretched: Vec<&String> = content.stretched.iter().map(|s| &s.name).collect();
+        data(&mut prompt, "record", &record);
+        data(
+            &mut prompt,
+            "years_of_work",
+            &draft::years_said(self.months),
+        );
+        data(&mut prompt, "their_skills", &self.material.skills);
+        data(&mut prompt, "stretched", &stretched);
+        data(&mut prompt, "lines", &lines);
+        data(&mut prompt, "wants", &self.wants);
+        let mut request = ask::request("judge", REVIEW, prompt, verdict_schema());
+        request.time_limit = ask::PAGE;
+        self.run
+            .ask_told(self.id, request, self.tell)
+            .map(|r: (Verdict, _)| r.0)
+    }
+
+    /// The changed lines that say more than their highlight does.
+    fn check(&self, content: &Content, changes: &[fill::Change]) -> Result<Vec<String>, AppError> {
+        let lines: Vec<Value> = changes
+            .iter()
+            .map(|c| {
+                json!({"id": c.id, "text": check::plain(&c.wording),
+                    "highlight": self.highlight(content, &c.id).map(Highlight::facts)})
+            })
+            .collect();
+        let mut prompt = String::new();
+        data(&mut prompt, "changed", &lines);
+        let schema = object(&[("unsupported", list(text()))]);
+        let mut request = ask::request("judge", CHECK, prompt, schema);
+        request.time_limit = ask::PAGE;
+        self.run
+            .ask_told(self.id, request, self.tell)
+            .map(|r: (Checked, _)| r.0.unsupported)
+    }
 }

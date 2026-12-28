@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,11 +29,13 @@ hard as the truth allows: every claim must stand in the highlight it is written 
 - A strong line shows the change: what it was, what they did, what it is now, and for how many. \
 Use the details that make it real: the scale, the hours, who relied on it, what was hard. A plain \
 \"Built X with Y\" is weak when the highlight tells more.
-- Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs.
+- Say what got better, not what stopped being wrong. One idea per line. Strong, varied verbs. \
+The verb says what was done: what they designed stays designed and what they tested stays tested.
 - Say a change once: never both as \"from 6 hours to 50 minutes\" and as \"86% shorter\". One \
 figure and the share is best, where the highlight has both: \"cut the nightly run by 86%, to 50 \
 minutes\".
-- Use the posting's own words where they are true of the highlight. A want's terms are what a \
+- Use the posting's own words for things where they are true of the highlight, never in place of \
+the verb for what was done. A want's terms are what a \
 recruiter searches for: write them exactly, where true. A want that has terms is shown only when \
 one of them stands on the page. A term is woven in where it is the natural word, never tacked on \
 between commas; where it would read as pasted, leave it out.
@@ -41,14 +44,17 @@ on), no slogans, no promises (ready to, eager to, able to apply), no hedging (ma
 speaking), no em dashes, no first person.
 - Numbers, tools and names in a line only when its own highlight has them.
 - A highlight's estimate is a number they accepted as theirs. Write it plainly, in the long and \
-the short of that highlight's best line.
-- Every fact stands on the page once, and none that helps is left out. Two lines of one highlight \
-must each tell something the other does not; never split or reword one thing to fill space. With \
-much to tell, write about 20 lines, more than fit: they are chosen by rank, 0 being best. With \
-little, write fewer and tell them fully.
-- long is two full rows, 205 to 222 characters, and tells the whole of it; short says the same in \
-one full row, 92 to 108 characters. Rows are to be full. Where a highlight tells too little for \
-that without padding, write it shorter. Each names the id of its highlight.
+the short of that highlight's line.
+- One line for each highlight, never two of one highlight. Every fact that helps stands on the \
+page once. Write a line for every highlight that helps this job, more than fit: they are chosen \
+by rank, 0 being best.
+- A line of a project is understood by someone who has never heard of the project: say what was \
+built and for what use before how, and drop or explain words only its maker knows. Choose the \
+project highlights that this job cares about, and give the two projects that serve it best two \
+lines each, from two highlights, where they have them.
+- long is about two full rows and tells the whole of it; short says the same in about one row. Do \
+not count characters. Where a highlight tells too little for that without padding, write it \
+shorter. Each names the id of its highlight.
 - Bold only as **this**, sparingly: the result and the key technology.
 - headline: the kind of role and the strongest two or three things, in one row. Never claim a job \
 title they did not hold at an employer.
@@ -166,13 +172,11 @@ pub(crate) fn schema() -> Value {
     ])
 }
 
-/// What is asked. `remarks` are those of the reading of an earlier try.
-pub(crate) fn request(
-    material: &Material,
-    wants: &[Want],
-    months: u32,
-    remarks: &[String],
-) -> talaria_core::AiRequest {
+/// Writing is the long request of a page: its reasoning alone has taken near two minutes.
+const WRITE: Duration = Duration::from_mins(4);
+
+/// What is asked.
+pub(crate) fn request(material: &Material, wants: &[Want], months: u32) -> talaria_core::AiRequest {
     let mut prompt = String::new();
     let entries: Vec<Value> = material
         .entries
@@ -196,11 +200,8 @@ pub(crate) fn request(
     data(&mut prompt, "years_of_work", &years_said(months));
     words(&mut prompt, "they_call_themselves", &material.about.title);
     data(&mut prompt, "wants", &wants);
-    if !remarks.is_empty() {
-        data(&mut prompt, "a_recruiter_missed", &remarks);
-    }
     let mut request = ask::request("write", INSTRUCTIONS, prompt, schema());
-    request.time_limit = ask::PAGE;
+    request.time_limit = WRITE;
     request
 }
 
@@ -501,7 +502,7 @@ pub(crate) fn allowed_stretches(
     out
 }
 
-/// The proposed lines that hold, each against its own highlight.
+/// The proposed lines that hold, each against its own highlight: the best ranked of each.
 fn lines(
     material: &Material,
     wants: &[Want],
@@ -512,19 +513,22 @@ fn lines(
     let mut taken = HashSet::new();
     let mut proposed: Vec<(usize, Proposed)> = proposed.into_iter().enumerate().collect();
     proposed.sort_by_key(|l| l.1.rank);
-    let mut liked = HashSet::new();
+    let mut told = HashSet::new();
     let mut written = Vec::new();
     for (place, line) in proposed.into_iter().take(60) {
         let Some(h) = material.highlights.iter().find(|h| h.id == line.highlight) else {
             continue;
         };
-        let wordings = match material.preferred.get(&h.id) {
-            // The user's own words stand for its best line, unchecked.
-            Some(words) if liked.insert(h.id.clone()) => vec![words.clone()],
-            _ => {
-                let both = [line.long.as_str(), line.short.as_str()];
-                line_wordings(material, wants, stretched, h, &both, &line.names)
-            }
+        // A second line of one highlight says the same thing again.
+        if told.contains(&h.id) {
+            continue;
+        }
+        // The user's own words stand for its line, unchecked.
+        let wordings = if let Some(words) = material.preferred.get(&h.id) {
+            vec![words.clone()]
+        } else {
+            let both = [line.long.as_str(), line.short.as_str()];
+            line_wordings(material, wants, stretched, h, &both, &line.names)
         };
         let Some(first) = wordings.first() else {
             continue;
@@ -532,6 +536,7 @@ fn lines(
         if !taken.insert(check::plain(first).to_lowercase()) {
             continue;
         }
+        told.insert(h.id.clone());
         let entry = material.entries.iter().find(|e| e.id == h.entry);
         by.insert(format!("l{}", place + 1), format!("l{}", written.len() + 1));
         written.push(Written {
@@ -669,9 +674,15 @@ pub(crate) fn every_job(content: &mut Content, material: &Material) {
     }
 }
 
-/// What to say of each job highlight on the page whose lines lack the number of its accepted
-/// estimate.
-pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<String> {
+/// A job highlight on the page whose line lacks the number of its accepted estimate.
+pub(crate) struct LeftOut {
+    pub highlight: String,
+    pub number: Num,
+    /// What to say of it.
+    pub say: String,
+}
+
+pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<LeftOut> {
     let job = |entry: &str| {
         let found = material.entries.iter().find(|e| e.id == entry);
         found.is_some_and(|e| e.kind == ResumeEntryKind::Job)
@@ -696,7 +707,11 @@ pub(crate) fn numbers_left_out(content: &Content, material: &Material) -> Vec<St
             let left_out = !shown.is_empty() && !number::said(accepted, &said);
             left_out.then(|| {
                 let text = estimate.text.trim().trim_end_matches('.');
-                format!("Say the number you accepted for {}: {text}.", h.title)
+                LeftOut {
+                    highlight: h.id.clone(),
+                    number: accepted,
+                    say: format!("Say the number you accepted for {}: {text}.", h.title),
+                }
             })
         })
         .collect()

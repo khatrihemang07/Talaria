@@ -546,6 +546,41 @@ fn projects_with_the_best_line_of_the_page_still_compete() {
 }
 
 #[test]
+fn the_two_best_projects_get_two_lines_each_before_job_lines_fill_the_rest() {
+    let choice = |id: String, place, rank| Choice {
+        id,
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    // Far more of the job than fits, all of it ranked above the projects.
+    let mut all: Vec<Choice> = (0..40)
+        .map(|i| choice(format!("job{i}"), (1, 0), i))
+        .collect();
+    for (i, (id, place)) in [
+        ("lantern0", (2, 0)),
+        ("lantern1", (2, 0)),
+        ("kettle0", (2, 1)),
+        ("kettle1", (2, 1)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        all.push(choice(id.into(), place, 100 + u32::try_from(i).unwrap()));
+    }
+    let fitted = fit(&sheet(), &all).unwrap();
+    assert_eq!(fitted.drawn.pages(), 1);
+    assert!(fitted.drawn.full() > 0.93);
+    let shown = ids(&fitted.drawn);
+    for id in ["lantern0", "lantern1", "kettle0", "kettle1"] {
+        assert!(shown.iter().any(|s| s == id), "{id} not in {shown:?}");
+    }
+    assert!(!fitted.left_out.is_empty());
+}
+
+#[test]
 fn positions_and_the_like_make_no_main_section() {
     // As a section of positions would be: none of its entries is owed a line.
     let mut sheet = sheet();

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use talaria_core::{AiRequest, AppError};
+use talaria_core::{AiRequest, AppError, Tell};
 
 use crate::ask::{self, flag, list, object, text, words};
 use crate::draft;
@@ -79,6 +79,7 @@ pub(crate) fn read(
     posting: Option<&str>,
     role: Option<(&str, &str)>,
     title: &str,
+    tell: &Tell,
 ) -> Result<Wanted, AppError> {
     let mut prompt = String::new();
     if let Some((name, about)) = role {
@@ -89,7 +90,7 @@ pub(crate) fn read(
         words(&mut prompt, "title", title);
         words(&mut prompt, "posting", posting);
     }
-    let (mut wanted, _): (Wanted, _) = run.ask(page, request(prompt))?;
+    let (mut wanted, _): (Wanted, _) = run.ask_told(page, request(prompt), tell)?;
     wanted.company = short(&wanted.company, 80);
     wanted.title = short(&wanted.title, 100);
     wanted.wants.truncate(MOST);

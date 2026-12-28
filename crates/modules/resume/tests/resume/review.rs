@@ -1,0 +1,142 @@
+//! The reviewer flags lines, one request fixes them, and only what changed is checked.
+
+use serde_json::{Value, json};
+use talaria_core::AiRequest;
+
+use crate::{World, draft, lines, marked, read};
+
+const SEARCH: &str = "Built search over 2,000 recipes with C++";
+const BETTER: &str = "Built the recipe search of the app in C++, across 2,000 recipes";
+
+/// The id of the asked or reviewed line that starts like this.
+fn id_of(request: &AiRequest, mark: &str, start: &str) -> Option<Value> {
+    let all = read(request, mark);
+    let found = all
+        .as_array()?
+        .iter()
+        .find(|l| l["text"].as_str().is_some_and(|t| t.starts_with(start)));
+    found.map(|l| l["id"].clone())
+}
+
+/// Flags the line that starts like `flagged`, and does not bear out what starts like `refused`.
+fn reviewer(world: &World, flagged: &'static str, refused: Option<&'static str>) {
+    world.ai.on("judge", move |request| {
+        if marked(request, "changed").is_some() {
+            let refused = refused.and_then(|r| id_of(request, "changed", r));
+            return Ok(json!({"unsupported": refused.into_iter().collect::<Vec<_>>()}));
+        }
+        let flags: Vec<Value> = id_of(request, "lines", flagged)
+            .into_iter()
+            .map(|id| json!({"id": id, "why": "Says little"}))
+            .collect();
+        Ok(json!({"remarks": [], "flags": flags, "unsupported": []}))
+    });
+}
+
+/// Fixes the line that starts like `start` with `text`.
+fn fixer(world: &World, start: &'static str, text: &'static str) {
+    world.ai.on("fill", move |request| {
+        let fixed: Vec<Value> = id_of(request, "lines", start)
+            .into_iter()
+            .map(|id| json!({"id": id, "text": text, "names": ["C++"]}))
+            .collect();
+        Ok(json!({ "lines": fixed }))
+    });
+}
+
+#[test]
+fn a_highlight_gets_one_line() {
+    let world = World::filled();
+    world.ai.on("write", |request| {
+        let mut value = draft(request);
+        let mut again = value["lines"][0].clone();
+        again["long"] = json!("Rewrote the import of invoices");
+        again["short"] = json!("Rewrote the import of invoices");
+        again["rank"] = json!(9);
+        value["lines"].as_array_mut().unwrap().push(again);
+        Ok(value)
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains("Rewrote the invoice import"), "{text}");
+    assert!(!text.contains("import of invoices"), "{text}");
+    assert_eq!(page["spare"], json!([]));
+}
+
+#[test]
+fn a_flagged_line_is_fixed_and_only_the_change_is_checked() {
+    let world = World::filled();
+    reviewer(&world, "Built search", None);
+    fixer(&world, "Built search", BETTER);
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains(BETTER), "{text}");
+    assert!(!text.contains(SEARCH), "{text}");
+    assert_eq!(page["spare"], json!([]));
+    assert_eq!(world.ai.requests("write").len(), 1);
+    let fix = read(&world.ai.requests("fill")[0], "lines").to_string();
+    assert!(fix.contains("Says little"), "{fix}");
+    let reviews = world.ai.requests("judge");
+    assert_eq!(reviews.len(), 2);
+    let checked = read(&reviews[1], "changed");
+    assert_eq!(checked.as_array().unwrap().len(), 1, "{checked}");
+    assert_eq!(checked[0]["text"], BETTER.replace("**", ""));
+    assert!(checked[0]["highlight"].is_string(), "{checked}");
+}
+
+#[test]
+fn a_wording_the_check_refuses_leaves_the_old_one() {
+    let world = World::filled();
+    reviewer(&world, "Built search", Some("Built the recipe"));
+    fixer(&world, "Built search", BETTER);
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains(SEARCH), "{text}");
+    assert!(!text.contains(BETTER), "{text}");
+}
+
+#[test]
+fn a_change_that_cannot_be_checked_is_not_used() {
+    let world = World::filled();
+    reviewer(&world, "Built search", None);
+    fixer(&world, "Built search", BETTER);
+    world.ai.on("judge", |request| {
+        if marked(request, "changed").is_some() {
+            return Ok(json!("no"));
+        }
+        Ok(json!({"remarks": [], "flags": [], "unsupported": []}))
+    });
+    let (_, page) = world.general();
+    assert_eq!(page["state"], "ready", "{page}");
+    assert!(lines(&page).join("\n").contains(SEARCH));
+}
+
+#[test]
+fn a_flagged_line_that_cannot_be_bettered_is_ranked_last() {
+    let world = World::filled();
+    let job = world.overview()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "Maplewood")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    world.add(
+        &job,
+        "Reports",
+        "Wrote the monthly reports for the team",
+        &[],
+    );
+    reviewer(&world, "Rewrote the invoice", None);
+    let (_, page) = world.general();
+    let text = lines(&page);
+    let at = |start: &str| text.iter().position(|l| l.starts_with(start)).unwrap();
+    assert!(
+        at("Wrote the monthly") < at("Rewrote the invoice"),
+        "{text:?}"
+    );
+    // Nothing changed, so there was nothing to check.
+    assert_eq!(world.ai.requests("judge").len(), 1);
+}

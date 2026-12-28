@@ -6,7 +6,8 @@
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
 //!    head) whose section may lead, such as the experience. Each of its entries with choices
 //!    keeps its best line. Where no such entry has a choice, there is no main section.
-//! 3. The two projects with the best ranked lines then get their best one, while there is room.
+//! 3. The two projects with the best ranked lines then get their best one each, and after that a
+//!    second each, while there is room.
 //! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
 //! 5. A bullet is used in a wording that fills three quarters of its last row, a row of one too.
@@ -38,8 +39,9 @@ const WIDER: [f64; 4] = [1.12, 1.24, 1.36, 1.48];
 /// it is.
 const FULL_ENOUGH: f64 = 0.965;
 const STRETCH_FROM: f64 = 0.88;
-/// So many projects show whatever the ranks of other lines.
+/// So many projects show whatever the ranks of other lines, each with so many of its own.
 const PROJECTS: usize = 2;
+const PROJECT_LINES: usize = 2;
 /// No more drawings than this are spent on adding lines.
 const MOST_DRAWINGS: usize = 40;
 /// How many times shortening weaker lines is tried.
@@ -360,23 +362,48 @@ impl Fitter<'_> {
             .filter(|c| c.pinned)
             .map(|c| c.place)
             .collect();
-        // A project with a pinned line shows already.
-        let mut projects = served.iter().filter(|&&place| project(place)).count();
-        let (mut must, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut must, mut others) = (Vec::new(), Vec::new());
         for &i in &self.by_rank {
             let choice = &self.choices[i];
             let place = choice.place;
             // Pinned, or the best line of an entry of the main section.
             if choice.pinned || headed(i) && Some(place.0) == main && served.insert(place) {
                 must.push(i);
-            } else if projects < PROJECTS && project(place) && served.insert(place) {
-                projects += 1;
-                first.push(i);
             } else {
-                rest.push(i);
+                others.push(i);
             }
         }
-        first.append(&mut rest);
+
+        // How many lines each of the two projects shows. One with a pinned line shows already.
+        let mut shown: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        for &i in &must {
+            let place = self.choices[i].place;
+            if project(place) {
+                *shown.entry(place).or_default() += 1;
+            }
+        }
+        for &i in &others {
+            let place = self.choices[i].place;
+            if shown.len() < PROJECTS && project(place) {
+                shown.entry(place).or_default();
+            }
+        }
+        // Each of the two gets one line, then each a second, before anything else.
+        let mut first = Vec::new();
+        for lines in 1..=PROJECT_LINES {
+            others.retain(|&i| {
+                let Some(count) = shown.get_mut(&self.choices[i].place) else {
+                    return true;
+                };
+                let take = *count < lines;
+                if take {
+                    *count += 1;
+                    first.push(i);
+                }
+                !take
+            });
+        }
+        first.append(&mut others);
         (must, first)
     }
 

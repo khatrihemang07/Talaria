@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use talaria_core::api::read;
-use talaria_core::{AppError, Change, ItemRef};
+use talaria_core::{AppError, Change, ItemRef, Tell};
 
 use crate::check;
 use crate::edit;
@@ -776,7 +776,14 @@ fn making(run: &Arc<Run>, mut page: Page, message: &str) -> Result<Change, AppEr
     // So that the entry can be reworded however the work ends.
     page.undo = Some(token.clone());
     run.db(|db| db.put(&page))?;
-    make::start(run, page.id.clone(), page.attempt, Some(token.clone()))?;
+    // Nobody is told how it goes: the user watches the page itself.
+    make::start(
+        run,
+        page.id.clone(),
+        page.attempt,
+        Some(token.clone()),
+        Tell::default(),
+    )?;
     Ok(change(
         message,
         "Resume being made",

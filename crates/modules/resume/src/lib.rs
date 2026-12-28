@@ -106,8 +106,8 @@ impl Module for Resume {
                 purpose("repo", "Reading repositories"),
                 purpose("wants", "Reading what a job wants"),
                 purpose("write", "Writing resumes"),
-                purpose("fill", "Filling out lines"),
-                purpose("judge", "Reading resumes over"),
+                purpose("fill", "Fixing lines"),
+                purpose("judge", "Reviewing resumes"),
                 purpose("change", "Changes you asked for"),
             ],
             // What they lead to is recorded when it is done, or changes nothing yet.
