@@ -3230,3 +3230,15 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 :root[data-large] .tx-crow .spark {
   max-width: 160px;
 }
+
+/* A `small` element is drawn smaller than its line unless told. */
+.tx-dleft small,
+.tx-dbal small {
+  font-size: max(12px, calc(13px * var(--ts)));
+}
+.tx-when .err {
+  flex-basis: 100%;
+}
+.tx-when .err:empty {
+  display: none;
+}

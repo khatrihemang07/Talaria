@@ -50,13 +50,45 @@ export type View = {
 /** Every month was a place of its own, and is now the last part of Analysis. */
 const kept = (place: string) => (place === 'monthly' ? 'analysis' : (place as Place));
 
+/** Why the engine would refuse a day, `2026-11-30`, or nothing. */
+export function dayRefused(day: string): string {
+  const real = /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`));
+  if (!real || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day)
+    return 'That is not a real date.';
+  if (day < '2000-01-01') return 'Choose a day from 2000 on.';
+  return day > '2100-12-31' ? 'Choose a day up to 2100.' : '';
+}
+const good = (day: string | undefined) => (day && !dayRefused(day) ? day : undefined);
+/** Ten years and a few days, the longest period the engine takes. */
+export const LONGEST = 3660;
+
+/** What is remembered, less any days the engine would refuse, which would lock its place. */
+function sound(view: View): View {
+  const { span } = view;
+  const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  const whole =
+    span && good(span.from) && good(span.to) && span.from <= span.to
+      ? days(span.from, span.to) <= LONGEST
+      : false;
+  const crossed = !!view.tfrom && !!view.tto && view.tfrom > view.tto;
+  return {
+    ...view,
+    ...('tfrom' in view && { tfrom: crossed ? undefined : good(view.tfrom) }),
+    ...('tto' in view && { tto: crossed ? undefined : good(view.tto) }),
+    ...('day' in view && { day: good(view.day) }),
+    ...(span && !whole && { span: undefined }),
+    // Days of the user's own are nothing without them.
+    ...(view.period === 'custom' && !whole && { period: undefined }),
+  };
+}
+
 export function viewOf(state: unknown): View {
   const view = { place: 'overview', ...(state as object) } as View;
-  return {
+  return sound({
     ...view,
     place: kept(view.place),
     ...(view.from && { from: kept(view.from) }),
-  };
+  });
 }
 
 /** The last day of a month, `2026-11-30` of `2026-11`. */

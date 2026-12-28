@@ -20,6 +20,7 @@
   const shared = $derived(line.accounts.length > 1);
   const title = $derived(names(line.accounts.map((a) => a.name)));
   const endings = $derived(line.endings.flatMap((e) => (e ? [`·· ${e}`] : [])).join(' and '));
+  const spoken = $derived(line.endings.filter(Boolean).join(' and '));
   const workedOut = $derived(!line.asOf && line.balance.workedOut);
   const notes = $derived(
     [
@@ -33,6 +34,8 @@
   const said = $derived(
     [
       title,
+      spoken ? `ending ${spoken}` : '',
+      shared ? 'one bill' : '',
       `${balanceSaid(line.balance)}${line.balance.owed && line.balance.amount >= 0 ? ' owed' : ''}`,
       last.replace('Last', 'last'),
       workedOut ? 'worked out from payments' : '',
@@ -42,7 +45,7 @@
   );
 </script>
 
-<button type="button" class="tx-brow" aria-label="{said}. {shared ? 'Choose a card' : 'Show payments'}" aria-haspopup={shared ? 'dialog' : undefined} onclick={(e) => open(line, e.currentTarget)}>
+<button type="button" class="tx-brow" data-at="line-{line.accounts[0]!.id}" aria-label="{said}. {shared ? 'Choose a card' : 'Show payments'}" aria-haspopup={shared ? 'dialog' : undefined} onclick={(e) => open(line, e.currentTarget)}>
   <span class="tx-btile" class:stone={kind !== 'bank'} aria-hidden="true"><Icon name={icon} /></span>
   <span class="who">
     <b>{title}</b>

@@ -18,6 +18,7 @@ const whole = (span: MoneySpan) =>
 export function spanSaid({ from, to }: MoneySpan, short = false): string {
   const month = short ? shortMonth : monthName;
   const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  if (from === to) return `${Number(to.slice(8))} ${shortMonth(to)} ${to.slice(0, 4)}`;
   if (!whole({ from, to })) {
     const day = (d: string) => `${Number(d.slice(8))} ${shortMonth(d)}`;
     return `${day(from)}${sameYear ? '' : ` ${from.slice(0, 4)}`} to ${day(to)} ${to.slice(0, 4)}`;

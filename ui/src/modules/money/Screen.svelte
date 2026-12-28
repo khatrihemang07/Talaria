@@ -34,7 +34,7 @@
   const from = $derived(view.from);
   $effect(() => {
     const place = from;
-    if (place) return untrack(() => host.wayBack(() => void goBack(host, place)));
+    if (place) return untrack(() => host.wayBack(() => goBack(host, place)));
   });
 
   // Reading and setting up move on by themselves.

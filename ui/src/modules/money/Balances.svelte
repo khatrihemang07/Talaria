@@ -6,10 +6,10 @@
   import { dayWanted, type MoneyData } from './adapter';
   import BalanceRow from './BalanceRow.svelte';
   import { balanceSaid, dayLong, names, rupees } from './format';
-  import { openAccount } from './go';
+  import { comeBack, openAccount, pressed, RETURN } from './go';
   import OlderAccounts from './OlderAccounts.svelte';
   import type { MoneyBalance } from './types';
-  import type { View } from './view';
+  import { dayRefused, type View } from './view';
 
   let { host, view }: { host: ScreenHost; view: View } = $props();
   const data = $derived(host.data<MoneyData>());
@@ -23,20 +23,52 @@
   const day = $derived(!stale ? balances!.day : wanted > today ? today : wanted);
 
   const FIRST = '2000-01-01';
-  const goDay = (to: string) => host.setView({ day: to });
+  /** Why the day typed was not taken. */
+  let wrong = $state('');
+  const goDay = (to: string) => {
+    wrong = '';
+    host.setView({ day: to });
+  };
   const later = $derived(
     balances?.later && balances.later > today ? today : (balances?.later ?? null),
   );
   const after = $derived(later && later !== day ? later : null);
   const before = $derived(balances?.earlier ?? null);
-  function typed(value: string) {
-    if (value >= FIRST && value <= today) goDay(value);
+  /*
+   * A date field says a day has changed at every valid one passed on the way to the one typed. So
+   * what is typed waits for Enter or for leaving the field; a day picked is taken at once.
+   */
+  let typing = false;
+  function key(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    if (e.key === 'Enter') commit(e.currentTarget);
+    else if (e.key !== 'Tab' && e.key !== 'Shift' && e.key !== 'Escape') {
+      typing = true;
+      wrong = '';
+    }
+  }
+  function commit(field: HTMLInputElement) {
+    typing = false;
+    const { value } = field;
+    // A field left empty, or as it was, asks for nothing.
+    const bad = field.validity.badInput;
+    if (!bad && (!value || value === day)) {
+      field.value = day;
+      return;
+    }
+    const why = bad
+      ? 'That is not a real date.'
+      : dayRefused(value) || (value > today ? 'Balances go up to today.' : '');
+    if (!why) return goDay(value);
+    wrong = why;
+    // Set twice, so that parts typed into an unfinished date are cleared too.
+    field.value = '';
+    field.value = day;
   }
 
   const label = $derived.by(() => {
     if (!shown || shown.net === null) return 'Net balance';
-    if (shown.behind.length) return 'Net balance, last known';
-    return shown.unknown.length ? 'Net balance, incomplete' : 'Net balance';
+    // One word with the Overview's tile; the lines below say what is missing or old.
+    return shown.behind.length || shown.unknown.length ? 'Net balance, incomplete' : 'Net balance';
   });
   const sentence = $derived.by(() => {
     if (!shown) return '';
@@ -52,6 +84,12 @@
   const sum = (lines: MoneyBalance[]) => lines.reduce((n, l) => n + l.balance.amount, 0);
   const owedSaid = (amount: number) =>
     `${balanceSaid({ amount, owed: true })}${amount >= 0 ? ' owed' : ''}`;
+
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    if (host.draft(RETURN) !== undefined && ((shown && !stale) || host.off))
+      void comeBack(host, root);
+  });
 
   const open = (line: MoneyBalance, anchor: HTMLElement) => openAccount(host, line, day, anchor);
   const older = () =>
@@ -74,13 +112,14 @@
   {/if}
 {/snippet}
 
-<div class="tx-bal">
+<div class="tx-bal" bind:this={root} onclickcapture={pressed(host)}>
   <div class="tx-net">
     <div class="tx-when" role="group" aria-label="Day shown">
       <button type="button" class="ibtn boxed" aria-label="Month end before" title="Month end before" aria-disabled={!before} onclick={() => before && goDay(before)}><Icon name="back" /></button>
-      <input class="field" type="date" aria-label="Day" min={FIRST} max={today} value={day} onchange={(e) => typed(e.currentTarget.value)} />
+      <input class="field" type="date" aria-label="Day" min={FIRST} max={today} value={day} aria-invalid={wrong ? true : undefined} onkeydown={key} onpointerdown={() => (typing = false)} onchange={(e) => !typing && commit(e.currentTarget)} onblur={(e) => commit(e.currentTarget)} />
       <button type="button" class="ibtn boxed" aria-label="Month end after" title="Month end after" aria-disabled={!after} onclick={() => after && goDay(after)}><Icon name="chevron" /></button>
       <button type="button" class="btn today" aria-pressed={day === today} onclick={() => goDay(today)}>Today</button>
+      <p class="err" role="alert">{wrong}</p>
     </div>
     {#if shown}
       {@const said = dayLong(shown.day, today)}
@@ -107,7 +146,7 @@
       {@render group('Cards', owedSaid(shown.owed), shown.cards)}
       {@render group('Loans, not in net', owedSaid(sum(shown.loans)), shown.loans)}
       {#if shown.old.length}
-        <button type="button" class="surface tx-older-row" aria-haspopup="dialog" onclick={older}>
+        <button type="button" class="surface tx-older-row" data-at="older" aria-haspopup="dialog" onclick={older}>
           <span class="grow">Older accounts, not in net</span>
           <span>{shown.old.length}</span>
           <Icon name="chevron" />

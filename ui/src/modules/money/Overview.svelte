@@ -16,7 +16,17 @@
     rupees,
     shortMonth,
   } from './format';
-  import { focusPlace, goTo, PAYEE, SELECTED, showEvery, showList } from './go';
+  import {
+    comeBack,
+    focusPlace,
+    goTo,
+    PAYEE,
+    pressed,
+    RETURN,
+    SELECTED,
+    showEvery,
+    showList,
+  } from './go';
   import { lookOf } from './looks';
   import Minis from './Minis.svelte';
   import Tile from './Tile.svelte';
@@ -52,15 +62,19 @@
   const who = () =>
     host.panel({ kind: 'modal', label: 'Who is this?', component: Who });
 
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    if (host.draft(RETURN) !== undefined) void comeBack(host, root);
+  });
+
   /** Another month to look at, which Balances then follows. */
   const pickMonth = (m: string) => host.setView({ month: m, day: undefined });
 
   // A month still running ends ahead of today, which is then the day meant.
   const net = $derived(month.net);
   const netDay = $derived(net && net.day > host.now.date ? host.now.date : (net?.day ?? ''));
-  const netSaid = $derived(
-    `Net balance, ${dayBrief(netDay || month.month, host.now.date)}${net?.incomplete ? ', incomplete' : ''}`,
-  );
+  const netTitle = $derived(`Net balance, ${dayBrief(netDay || month.month, host.now.date)}`);
+  const netSaid = $derived(`${netTitle}${net?.incomplete ? ', incomplete' : ''}`);
   function openBalances() {
     goTo(host, 'balances', { day: netDay });
     focusPlace();
@@ -75,7 +89,7 @@
 
 {#snippet tile(label: string, value: number, colour: string, icon: import('../../lib/design/icons').IconName, share: MoneyShare | null)}
   <section class="tx-card tx-tile3 surface" style:--c={colour} aria-label={label}>
-    <button type="button" class="tl" aria-label="{label}, {rupees(value)}. Show payments" onclick={() => list(share ? { category: share.category } : { direction: 'in' })}>
+    <button type="button" class="tl" data-at="tile-{share?.category ?? 'in'}" aria-label="{label}, {rupees(value)}. Show payments" onclick={() => list(share ? { category: share.category } : { direction: 'in' })}>
       <span class="tx-tile" aria-hidden="true"><Icon name={icon} /></span>
       <span>
         <small>{label}</small>
@@ -86,7 +100,7 @@
   </section>
 {/snippet}
 
-<div class="tx-over">
+<div class="tx-over" bind:this={root} onclickcapture={pressed(host)}>
   {#if overview.who.count}
     <div class="tx-strip surface">
       <span class="faces" aria-hidden="true">
@@ -104,7 +118,7 @@
           <h2 class="tx-eyebrow">Spent in {monthName(month.month)}{partly ? ', partly in' : ''}</h2>
           <p class="tx-figure"><span {@attach shrinkToFit}>{rupees(month.spent)}</span></p>
         </div>
-        <button type="button" class="btn plain go" onclick={() => list()}>See payments</button>
+        <button type="button" class="btn plain go" data-at="all" onclick={() => list()}>See payments</button>
       </div>
       <p class="why">{month.sentence}</p>
       {#if month.cover}<p class="sub cover">{month.cover}</p>{/if}
@@ -112,7 +126,7 @@
       <div class="under">
         <div class="tx-keys">
           {#each legend as c (c.id)}
-            <button type="button" class="tx-key" style:--c={lookOf(categories, c.id).colour} onclick={() => showList(host, { category: c.id, tmonth: month.month })}>
+            <button type="button" class="tx-key" data-at="key-{c.id}" style:--c={lookOf(categories, c.id).colour} onclick={() => showList(host, { category: c.id, tmonth: month.month })}>
               <i aria-hidden="true"></i><span>{c.name}</span>
             </button>
           {/each}
@@ -130,11 +144,12 @@
       {@render tile('Money in', month.moneyIn, 'var(--money-in)', 'incoming', null)}
       {#if net}
         <section class="tx-card tx-tile3 surface" style:--c="var(--accent)" aria-label="Net balance">
-          <button type="button" class="tl" aria-label="{netSaid}, {rupees(net.amount)}. Open Balances" onclick={openBalances}>
+          <button type="button" class="tl" data-at="net" aria-label="{netSaid}, {rupees(net.amount)}. Open Balances" onclick={openBalances}>
             <span class="tx-tile" aria-hidden="true"><Icon name="bank" /></span>
             <span>
-              <small>{netSaid}</small>
+              <small>{netTitle}</small>
               <b><span {@attach shrinkToFit}>{rupees(net.amount)}</span></b>
+              {#if net.incomplete}<small>Incomplete</small>{/if}
             </span>
           </button>
           <Minis name="Net balance by month" columns={net.columns} on={month.month} colour="var(--accent)" part="incomplete" none="not known" pick={pickMonth} />
@@ -155,7 +170,7 @@
       </header>
       {#each month.categories as share (share.category)}
         {@const look = lookOf(categories, share.category)}
-        <button type="button" class="tx-cat" style:--c={look.colour} onclick={() => list({ category: share.category })}>
+        <button type="button" class="tx-cat" data-at="cat-{share.category}" style:--c={look.colour} onclick={() => list({ category: share.category })}>
           <span class="fill" aria-hidden="true" style:width="{Math.max(0, (share.amount / most) * 100)}%"></span>
           <Tile {categories} id={share.category} />
           <span class="cn"><b>{look.name}</b><small>{plural(share.payments, 'payment')}</small></span>
@@ -173,11 +188,11 @@
         <section class="tx-card tx-soon surface" aria-label="Every month">
           <header class="tx-ch">
             <h2>Every month</h2>
-            <button type="button" class="link" onclick={() => { showEvery(host); }}>All {month.monthlyOf}</button>
+            <button type="button" class="link" data-at="every" onclick={() => { showEvery(host); }}>All {month.monthlyOf}</button>
           </header>
           <p class="sub seen">{month.monthlySeen} of {month.monthlyOf} seen in {monthName(month.month)}</p>
           {#each month.monthly as m (m.face.id)}
-            <button type="button" class="tx-line" onclick={() => { host.setDraft(PAYEE, m.face.id!); showEvery(host); }}>
+            <button type="button" class="tx-line" data-at="every-{m.face.id}" onclick={() => { host.setDraft(PAYEE, m.face.id!); showEvery(host); }}>
               <Face face={m.face} {categories} category={m.category} size="s" />
               <span class="grow tx-cut">{m.face.name}</span>
               <span class="tx-amt">{rupees(m.amount)}</span>
@@ -192,7 +207,7 @@
         <section class="tx-card tx-soon surface" aria-label="Largest in {monthName(month.month)}">
           <header class="tx-ch"><h2>Largest in {monthName(month.month)}</h2></header>
           {#each month.largest as row (row.id)}
-            <button type="button" class="tx-line tall" onclick={() => largest(row.id)}>
+            <button type="button" class="tx-line tall" data-at="row-{row.id}" onclick={() => largest(row.id)}>
               <Face face={row.face} {categories} category={row.category} />
               <span class="grow">
                 <b class="tx-cut">{row.face.name}</b>

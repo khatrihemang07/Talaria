@@ -136,7 +136,7 @@ describe('Balances', () => {
     const app = await balances();
     await app.user.click(screen.getByRole('button', { name: 'Today' }));
     await shows('2026-12-26');
-    expect(text(net())).toContain('Net balance, last known on 26 December');
+    expect(text(net())).toContain('Net balance, incomplete on 26 December');
     expect(text(net())).toContain('Behind: Harbour Card.');
     expect(line('Cards', /^Harbour Card, .*last known 17 Dec/)).toBeTruthy();
     expect(text(region('Cards'))).toContain('Last known 17 Dec');
@@ -201,7 +201,7 @@ describe('Balances', () => {
     await waitFor(() => expect(text(listed())).toContain('Balance ₹'));
     expect(text(listed())).toContain('October 2026');
     expect(text(listed())).not.toContain('November 2026');
-    await waitFor(() => expect(document.activeElement).toBe(tab('Transactions')));
+    await waitFor(() => expect(document.activeElement?.matches('.tx-row .hit')).toBe(true));
     await back();
     await waitFor(() => expect(net()).toBeTruthy());
     await shows('2026-10-31');

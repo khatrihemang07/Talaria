@@ -14,14 +14,14 @@
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
   import { balanceSaid, dayLong, monthFull, monthName, names, plural, rupees, aboutRupees } from './format';
-  import { EVERY, focusPlace, goTo, PRESSED, RETURN, showList } from './go';
+  import { comeBack, EVERY, focusPlace, goTo, PRESSED, RETURN, showList } from './go';
   import LineChart from './LineChart.svelte';
   import { lookOf } from './looks';
   import Monthly from './Monthly.svelte';
   import Period from './Period.svelte';
   import Tile from './Tile.svelte';
   import type { MoneyCompared, MoneyPaid, MoneyPeriodKind, MoneySpan } from './types';
-  import { analysisInput, type View } from './view';
+  import { analysisInput, LONGEST, type View } from './view';
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
   const app = useApp();
@@ -62,10 +62,9 @@
     host.setView({ period: 'custom', span });
   }
   function wrongDays(from: string, to: string) {
-    if ([from, to].some((d) => d && d < '2000-01-01')) return 'Choose a day from 2000 on.';
     const [first, last] = [from || days!.from, to || days!.to];
     if (first > last) return 'From is after To.';
-    return dayNumber(last) - dayNumber(first) > 3660 ? 'Choose ten years or less.' : '';
+    return dayNumber(last) - dayNumber(first) > LONGEST ? 'Choose ten years or less.' : '';
   }
 
   /* ---------- the figures ---------- */
@@ -178,7 +177,6 @@
     host.setDraft(PRESSED, pressed);
     const { from, to } = shown!.span;
     showList(host, { ...what, tmonth: '', tfrom: from, tto: to });
-    focusPlace();
   }
   const category = (c: MoneyCompared) => list(`cat-${c.category}`, { category: c.category });
   const payee = (p: MoneyPaid) =>
@@ -200,19 +198,14 @@
   $effect(() => {
     if (!data.monthly || !(shown || host.off)) return;
     const every = host.draft(EVERY);
-    const top = host.draft(RETURN);
-    if (!every && top === undefined) return;
+    if (!every) {
+      if (host.draft(RETURN) !== undefined) void comeBack(host, root);
+      return;
+    }
     void tick().then(() => {
       host.setDraft(EVERY, undefined);
-      host.setDraft(RETURN, undefined);
-      if (every) {
-        heading?.scrollIntoView?.({ block: 'start' });
-        heading?.focus({ preventScroll: true });
-        return;
-      }
-      const page = document.getElementById('scroll');
-      if (page) page.scrollTop = Number(top);
-      root?.querySelector<HTMLElement>(`[data-at="${host.draft(PRESSED)}"]`)?.focus({ preventScroll: true });
+      heading?.scrollIntoView?.({ block: 'start' });
+      heading?.focus({ preventScroll: true });
     });
   });
 </script>

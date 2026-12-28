@@ -10,11 +10,11 @@
   import Filters from './Filters.svelte';
   import { balanceSaid, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { SELECTED, showPayee } from './go';
+  import { INTO_LIST, SELECTED, showPayee } from './go';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
   import Row from './Row.svelte';
-  import type { MoneyBalances, MoneyDay, MoneyRow, MoneyTransaction } from './types';
+  import type { MoneyBalances, MoneyDay, MoneyList, MoneyRow, MoneyTransaction } from './types';
   import { EVERYTHING, listInput, type View } from './view';
 
   let { host, view, wide }: { host: ScreenHost; view: View; wide: boolean } = $props();
@@ -53,6 +53,38 @@
         (l) => l.accounts.length > 1 && l.accounts.some((a) => a.id === view.account),
       ),
   );
+
+  // Nothing listed for an account may be because it has nothing at all, which is asked.
+  const empty = $derived(
+    view.account && !view.category && !view.direction && !view.payee && !view.search && list && !list.days.length
+      ? view.account
+      : null,
+  );
+  const ever = reading<MoneyList>(
+    () => empty,
+    () => host.data(),
+    (account) => host.query('transactions', { account }),
+  );
+  const none = $derived(
+    empty && ever.value?.count === 0
+      ? data.overview?.accounts.find((a) => a.id === empty)?.name
+      : undefined,
+  );
+
+  // Pressed into from elsewhere: the keyboard goes to the chosen row, or the first.
+  let section = $state<HTMLElement>();
+  $effect(() => {
+    if (!host.draft(INTO_LIST) || !list || stale || host.covered) return;
+    // After a dialog that is closing has handed the focus back.
+    setTimeout(() => {
+      if (!section?.isConnected) return;
+      host.setDraft(INTO_LIST, undefined);
+      const row =
+        section.querySelector<HTMLElement>('.tx-row .hit[tabindex="0"]') ??
+        section.querySelector<HTMLElement>('.tx-row .hit, .tx-fold, .tx-none button');
+      row?.focus({ preventScroll: true });
+    });
+  });
 
   const unfolded = (date: string) => !!host.draft(`money:unfold:${date}`);
   const unfold = (date: string) =>
@@ -211,7 +243,7 @@
 
 <div class="tx-split" class:wide class:selecting class:picking={selecting || picked.length > 0}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys}>
+  <section class="tx-listpane surface" aria-label="Transactions" onkeydown={keys} bind:this={section}>
     <div class="ltop">
       <div class="tx-search">
         <Icon name="search" />
@@ -247,8 +279,13 @@
         </div>
         {#if !list.days.length}
           <div class="tx-none">
-            <b>Nothing matches</b>
-            <p class="sub">{view.search ? 'Try a shorter word, a payee or an amount.' : 'Try another month or remove a filter.'}</p>
+            {#if none}
+              <b>{none} has no payments</b>
+              <p class="sub">None of its statements lists one.</p>
+            {:else}
+              <b>Nothing matches</b>
+              <p class="sub">{view.search ? 'Try a shorter word, a payee or an amount.' : 'Try another month or remove a filter.'}</p>
+            {/if}
             <button type="button" class="btn" onclick={everything}>Show everything</button>
           </div>
         {/if}

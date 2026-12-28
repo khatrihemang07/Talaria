@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
+  import { dayRefused } from './view';
 
   let {
     kinds = undefined,
@@ -51,16 +52,26 @@
   let toField = $state<HTMLInputElement>();
   let fromField = $state<HTMLInputElement>();
 
+  /** Why one field's day cannot be asked for. A day that is not real reads as nothing typed. */
+  const fault = (field: HTMLInputElement | undefined, day: string) =>
+    field?.validity.badInput ? 'That is not a real date.' : day ? dayRefused(day) : '';
+
   function show(e: SubmitEvent) {
     e.preventDefault();
-    wrong =
-      !first && !last
+    const bad = [
+      [fromField, fault(fromField, first)],
+      [toField, fault(toField, last)],
+    ] as const;
+    const at = bad.find(([, why]) => why);
+    wrong = at
+      ? at[1]
+      : !first && !last
         ? 'Choose a From or a To date.'
         : first && last && first > last
           ? 'From is after To.'
           : check(first, last);
     if (!wrong) return ondates?.(first, last);
-    (first ? toField : fromField)?.focus();
+    (at ? at[0] : first ? toField : fromField)?.focus();
   }
 </script>
 

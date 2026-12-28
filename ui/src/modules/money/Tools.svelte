@@ -16,11 +16,14 @@
   // Where the four do not fit one row, the one shown is scrolled into sight.
   $effect(() => {
     void view.place;
-    void tick().then(() =>
-      tools
-        ?.querySelector('[aria-checked="true"]')
-        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
-    );
+    void tick().then(() => {
+      const row = tools?.querySelector<HTMLElement>('.tx-places');
+      const on = row?.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!row || !on) return;
+      // The row alone moves sideways: scrolling into view would move the page under it too.
+      const [around, at] = [row.getBoundingClientRect(), on.getBoundingClientRect()];
+      row.scrollLeft += Math.min(0, at.left - around.left) + Math.max(0, at.right - around.right);
+    });
   });
 
   function chosen(input: HTMLInputElement) {

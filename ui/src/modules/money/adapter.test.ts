@@ -126,6 +126,6 @@ describe('reading Analysis', () => {
       return { choices: [] };
     };
     await load(query, view({ place: 'analysis', of: 'a9' }));
-    expect(asked).toEqual([{ account: 'a9' }, {}]);
+    expect(asked).toEqual([{ account: 'a9' }, { account: undefined }]);
   });
 });

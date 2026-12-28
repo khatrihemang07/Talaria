@@ -9,10 +9,31 @@ export const SELECTED = 'money:selected';
 export const PAYEE = 'money:payee';
 /** Analysis is to be opened at Every month. */
 export const EVERY = 'money:every';
-/** How far down Analysis was, until there is that much of it to go back to. */
+/** How far down a place was, until there is that much of it to go back to. */
 export const RETURN = 'money:return';
-/** What was pressed there. */
+/** What was pressed there, by its `data-at`. */
 export const PRESSED = 'money:pressed';
+/** The list is to take the keyboard once it is there. */
+export const INTO_LIST = 'money:into-list';
+
+/** `onclickcapture` of a place: remembers what was pressed, for Back to return to. */
+export const pressed = (host: ScreenHost) => (e: Event) => {
+  const at = (e.target as Element).closest<HTMLElement>('[data-at]')?.dataset.at;
+  if (at) host.setDraft(PRESSED, at);
+};
+
+/** After Back, and once the place is as high as it was: its height, and what was pressed. */
+export async function comeBack(host: ScreenHost, root: HTMLElement | undefined) {
+  const top = host.draft(RETURN);
+  if (top === undefined) return;
+  await tick();
+  host.setDraft(RETURN, undefined);
+  const page = document.getElementById('scroll');
+  if (page) page.scrollTop = Number(top);
+  root
+    ?.querySelector<HTMLElement>(`[data-at="${host.draft(PRESSED)}"]`)
+    ?.focus({ preventScroll: true });
+}
 
 /** Where a press that changes the place leads from, so that Back returns there. */
 function leaving(host: ScreenHost, to: Place): Partial<View> {
@@ -56,10 +77,7 @@ export function openAccount(
   day: string,
   anchor: Element | null,
 ) {
-  const go = (account: string) => {
-    showList(host, { account, tmonth: '', tto: day });
-    focusPlace();
-  };
+  const go = (account: string) => showList(host, { account, tmonth: '', tto: day });
   if (line.accounts.length === 1) return go(line.accounts[0]!.id);
   const options = line.accounts.map((a, i) => ({
     value: a.id,
@@ -72,19 +90,16 @@ export function openAccount(
 /** The list, showing only what is asked for. */
 export function showList(host: ScreenHost, what: Partial<View> = {}) {
   const from = leaving(host, 'transactions');
+  host.setDraft(INTO_LIST, 'yes');
   host.setView({ ...from, place: 'transactions', ...EVERYTHING, tmonth: undefined, ...what });
   top();
 }
 export const showPayee = (host: ScreenHost, payee: string, name: string) =>
   showList(host, { payee, tmonth: '', payeeName: name });
 
-/** Back where a press led from, Overview as far down as it was. */
-export async function goBack(host: ScreenHost, place: Place) {
+/** Back where a press led from, which goes back down once it is read again. */
+export function goBack(host: ScreenHost, place: Place) {
+  host.setDraft(RETURN, place === 'transactions' ? undefined : (host.draft(TOP) ?? '0'));
+  host.setDraft(INTO_LIST, place === 'transactions' ? 'yes' : undefined);
   host.setView({ place, from: undefined });
-  const top = place === 'transactions' ? 0 : Number(host.draft(TOP) ?? 0);
-  // Analysis is read again, and goes back down once it is there.
-  if (place === 'analysis') return host.setDraft(RETURN, String(top));
-  await tick();
-  const page = document.getElementById('scroll');
-  if (page) page.scrollTop = top;
 }

@@ -20,7 +20,7 @@
   const dated = $derived(!view.search && !!(view.tfrom || view.tto));
   const dates = $derived.by(() => {
     const [from, to] = [view.tfrom, view.tto].map((d) => d && dayBrief(d, host.now.date));
-    if (from && to) return `${from} to ${to}`;
+    if (from && to) return from === to ? from : `${from} to ${to}`;
     return from ? `From ${from}` : `Up to ${to}`;
   });
   const category = $derived(categories.find((c) => c.id === view.category));
