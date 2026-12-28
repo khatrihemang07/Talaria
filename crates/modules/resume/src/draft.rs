@@ -372,6 +372,16 @@ pub(crate) fn cut(text: &str) -> String {
     check::bold(out.trim())
 }
 
+/// A summary without the sentences that hold a claim; empty when none of them holds all of it.
+pub(crate) fn without_claim(text: &str, holds: impl Fn(&str) -> bool) -> String {
+    let sentences: Vec<&str> = text.split_inclusive(". ").collect();
+    let kept: Vec<&str> = sentences.iter().copied().filter(|s| !holds(s)).collect();
+    if kept.len() == sentences.len() {
+        return String::new();
+    }
+    check::bold(kept.concat().trim())
+}
+
 /// The sections, in the order a reader of this person should meet them.
 fn order(months: u32) -> [ResumeEntryKind; 6] {
     use ResumeEntryKind as K;

@@ -254,3 +254,41 @@ fn a_flagged_line_that_cannot_be_bettered_is_ranked_last() {
     // Nothing changed, so there was nothing to check.
     assert_eq!(world.ai.requests("judge").len(), 1);
 }
+
+/// Writes the summary, and has the reviewer not bear out some of its words.
+fn summary_after_review(summary: &'static str, refused: &'static str) -> String {
+    let world = World::filled();
+    world.ai.on("write", move |request| {
+        let mut value = draft(request);
+        value["summary"] = json!({"text": summary, "names": []});
+        Ok(value)
+    });
+    world.ai.on("judge", move |_| {
+        Ok(json!({"remarks": [], "flags": [],
+            "unsupported": [{"id": "summary", "words": refused}]}))
+    });
+    world.general().1.to_string()
+}
+
+#[test]
+fn a_summary_loses_only_the_sentence_that_claims_too_much() {
+    let page = summary_after_review(
+        "Builds services that hold up. Ran a team of forty. Keeps imports quick.",
+        "Ran a team of forty",
+    );
+    assert!(
+        page.contains("Builds services that hold up. Keeps imports quick."),
+        "{page}"
+    );
+    assert!(!page.contains("team of forty"), "{page}");
+}
+
+#[test]
+fn a_summary_claimed_across_sentences_goes() {
+    let page = summary_after_review(
+        "Ran a team. Of forty people.",
+        "Ran a team. Of forty people",
+    );
+    assert!(!page.contains("Ran a team"), "{page}");
+    assert!(page.contains("There is no summary"), "{page}");
+}

@@ -22,9 +22,10 @@ use crate::wants::{self, Want, Wanted};
 const REVIEW: &str =
     "Read this resume as the recruiter hiring for these wants. record is what the \
 person did. A line with a highlight must stand on that highlight alone; the headline and summary \
-on the whole record. Skills listed in stretched are close to ones they have: that is allowed \
-there. A line whose on_page is false is a spare: judge it by itself. A highlight says what was \
-so before, what they did, what they did it with and what came of it.
+on the whole record. Skills listed in stretched are close to ones they have: listing them, or \
+saying that the person can work with them, is allowed. A line whose on_page is false is a spare: judge it by itself. A highlight says what was \
+so before, what they did, what they did it with and what came of it; its estimate is a figure the \
+person confirmed, as true as the rest.
 - flags: each line with a highlight that you would pass over, and why, in under 25 words: it is \
 weak, it cannot be understood by someone who does not know the work or the project, it repeats \
 another line of the page, or it is beside these wants. Flag nothing that is good enough.
@@ -40,7 +41,7 @@ calling a thing by its ordinary kind, such as calling a random forest a classifi
 
 const CHECK: &str = "These lines of a resume were just reworded. Each must stand on its highlight \
 alone, which says what was so before, what they did, what they did it with and what came of it: \
-naming a tool listed under with is true of what they did.
+naming a tool listed under with is true of what they did, and an estimate is a figure they confirmed.
 - unsupported: the ids of lines that say something happened which their highlight does not say, \
 or whose verb claims more than was done, such as optimised for designed. Strong wording of a true \
 thing is not a fault, and nor is calling a thing by its ordinary kind.
@@ -494,8 +495,25 @@ impl Making<'_> {
                 return true;
             }
             let Some(highlight) = &line.highlight else {
-                // Rows of skills hold only what code allowed.
-                return line.id != SUMMARY;
+                // Rows of skills hold only what code allowed. A summary loses the sentences that
+                // claim too much, and goes when the words stand in no single one.
+                if line.id != SUMMARY {
+                    return true;
+                }
+                let claims = unsupported.iter().filter(|c| c.id == line.id);
+                for claim in claims {
+                    // Its sentence may have gone with an earlier claim.
+                    if !says(&line.wordings, &claim.words) {
+                        continue;
+                    }
+                    line.wordings = line
+                        .wordings
+                        .iter()
+                        .map(|w| draft::without_claim(w, |s| says(&[s.to_string()], &claim.words)))
+                        .filter(|w| !w.is_empty())
+                        .collect();
+                }
+                return !line.wordings.is_empty();
             };
             let found = self.material.highlights.iter().find(|h| &h.id == highlight);
             let Some(h) = found else {
