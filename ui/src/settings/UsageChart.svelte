@@ -5,11 +5,12 @@
 <script lang="ts">
   import type { AiUsageDay } from '../lib/client/bindings';
   import Segmented from '../lib/design/Segmented.svelte';
+  import { tick } from 'svelte';
   import { longDate } from '../shell/dates';
   import { useApp } from '../shell/store.svelte';
   import { capital } from '../shell/words';
   import { showTip, type Tip, tip } from '../lib/tip';
-  import { type Column, chartColumns, count, money, type Part } from './ai-usage';
+  import { type Column, chartColumns, columnWidth, count, money, type Part } from './ai-usage';
 
   let { days, period }: { days: AiUsageDay[]; period: 'month' | 'all' } = $props();
 
@@ -67,10 +68,21 @@
     const [from, to] = ends.map((k) =>
       k ? month(k, { month: 'long', ...(years && !chart.monthly ? { year: 'numeric' } : {}) }) : '',
     );
-    return from === to ? from : `${from} to ${to}`;
+    // One month is named with the day that had the most.
+    return from === to ? (most ? '' : from) : `${from} to ${to}`;
   });
+  /** When the most was, the newest of equals: its column may be out of sight. */
+  const top = $derived([...chart.columns].reverse().find((c) => sum(c) === most)?.key ?? '');
+  const when = (key: string) => {
+    if (!chart.monthly)
+      return `on ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${key}T00:00:00Z`))}`;
+    const years = chart.columns[0]!.key.slice(0, 4) !== chart.columns.at(-1)!.key.slice(0, 4);
+    return `in ${month(key, { month: 'long', ...(years ? { year: 'numeric' } : {}) })}`;
+  };
   const scale = $derived(
-    most ? `Most in a ${chart.monthly ? 'month' : 'day'}: ${amount(most)}` : 'Nothing known to draw.',
+    most
+      ? `Most in a ${chart.monthly ? 'month' : 'day'}: ${amount(most)}, ${when(top)}`
+      : 'Nothing known to draw.',
   );
 
   const known = (column: Column) => column.parts.filter((p) => p[measure] !== null);
@@ -127,19 +139,30 @@
   }
 
   let scroller = $state<HTMLElement>();
-  // Where they do not all fit, the newest are in sight.
+  let cols = $state<HTMLElement>();
+  let room = $state(0);
+  const least = $derived(Math.round((chart.monthly ? 34 : 18) * app.zoom));
+  let wide = $state<number | null>(null);
   $effect(() => {
-    void chart;
-    if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+    void app.mode;
+    // The stylesheet says how wide a touch target is, and when one is wanted.
+    const touch = cols ? Number.parseFloat(getComputedStyle(cols).getPropertyValue('--touch')) || 0 : 0;
+    wide = columnWidth({ room, least: Math.max(least, touch), count: chart.columns.length });
+  });
+  // Where they do not all fit, the newest are in sight, once the columns have their width.
+  $effect(() => {
+    void [chart, wide];
+    const element = scroller;
+    if (element) void tick().then(() => (element.scrollLeft = element.scrollWidth));
   });
   const what = $derived(`${measure === 'usd' ? 'Cost' : 'Tokens'} by ${chart.monthly ? 'month' : 'day'} and module`);
 </script>
 
 <div class="use-chart">
   <Segmented label="Chart shows" options={MEASURES} value={measure} onchange={(v) => (measure = v as 'usd' | 'tokens')} />
-  <p class="sub said">{span} · {scale}</p>
-  <div class="scroll" bind:this={scroller}>
-    <div class="cols" role="group" aria-label={what} style:--least="{Math.round((chart.monthly ? 34 : 18) * app.zoom)}px">
+  <p class="sub said">{span ? `${span} · ${scale}` : scale}</p>
+  <div class="scroll" bind:this={scroller} bind:clientWidth={room}>
+    <div class="cols" role="group" aria-label={what} bind:this={cols} style:--least="{least}px" style:grid-auto-columns={wide ? `${wide}px` : null}>
       {#each chart.columns as c, i (c.key)}
         {@const all = sum(c)}
         <button

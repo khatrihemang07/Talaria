@@ -99,6 +99,12 @@
 .add {
   padding: 8px 0;
 }
+/* Large words wrap inside their card. */
+.add > .btn {
+  max-width: 100%;
+  padding-block: 6px;
+  white-space: normal;
+}
 .period {
   display: flex;
 }
@@ -166,6 +172,8 @@ body.is-phone .pm .set > select.field {
 .use-chart .scroll {
   overflow-x: auto;
   overflow-y: hidden;
+  /* Sliding comes to rest on whole columns. */
+  scroll-snap-type: x mandatory;
 }
 .use-chart .cols {
   display: grid;
@@ -182,6 +190,7 @@ body.is-phone .use-chart {
   --touch: 44px;
 }
 .use-chart .col {
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   min-width: 0;

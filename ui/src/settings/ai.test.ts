@@ -1,4 +1,5 @@
 /** Settings, AI: connections to AI, shared by every module. */
+import { readFileSync } from 'node:fs';
 import { cleanup, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiRequestRow, AiUsageView } from '../lib/client/bindings';
@@ -891,7 +892,7 @@ describe('what AI has been used for', () => {
     ).toBeTruthy();
     expect(chart.getByRole('button', { name: 'Saturday 5 December, cost not known' })).toBeTruthy();
     expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
-    expect(text()).toContain('December · Most in a day: $0.50');
+    expect(text()).toContain('Most in a day: $0.50, on 3 December');
     // A day of use with no known cost still shows that there was use.
     expect(
       chart.getByRole('button', { name: /^Saturday 5 December/ }).querySelector('.stack.stub'),
@@ -1011,6 +1012,7 @@ describe('what AI has been used for', () => {
       (dt) => `${spoken(dt)}: ${spoken(dt.nextElementSibling)}`,
     );
     expect(said).toEqual([
+      'Requests: 5',
       'New tokens: 2,000',
       'From cache: Not reported',
       'Written to cache: 0',
@@ -1140,7 +1142,9 @@ describe('what AI has been used for', () => {
       usage: { month: usage(), all: usage({}, { days: [day('2026-10-30', 'mail', 1)] }) },
     });
     await app.user.click(app.pane.getByRole('radio', { name: 'All time' }));
-    await waitFor(() => expect(text()).toContain('October to December · Most in a month: $1.00'));
+    await waitFor(() =>
+      expect(text()).toContain('October to December · Most in a month: $1.00, in October'),
+    );
   });
 
   it('says each share in sight, however small', async () => {
@@ -1173,6 +1177,13 @@ describe('what AI has been used for', () => {
     });
     await app.user.click(await app.pane.findByRole('radio', { name: 'Connection' }));
     expect(rows(app)).toHaveLength(2);
+  });
+
+  it('lets a long button’s words wrap inside its card', () => {
+    const css = readFileSync('src/lib/design/ai.css', 'utf8');
+    const rule = /\.add > \.btn \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/white-space: normal/);
+    expect(rule).toMatch(/max-width: 100%/);
   });
 
   it('lists the latest requests, with more on asking', async () => {

@@ -1,7 +1,7 @@
 /** The usage chart's columns. Days and months with nothing are there, so that gaps are honest. */
 import { describe, expect, it } from 'vitest';
 import type { AiTotals, AiUsageDay } from '../lib/client/bindings';
-import { chartColumns } from './ai-usage';
+import { chartColumns, columnWidth } from './ai-usage';
 
 const day = (
   date: string,
@@ -69,5 +69,17 @@ describe('the columns of the usage chart', () => {
 
   it('has no columns with no days', () => {
     expect(chartColumns([], 'all', '2026-12-26').columns).toEqual([]);
+  });
+});
+
+describe('the width of a column', () => {
+  it('is left to the layout while all fit', () => {
+    expect(columnWidth({ room: 310, least: 10, count: 31 })).toBeNull();
+    expect(columnWidth({ room: 0, least: 44, count: 31 })).toBeNull();
+  });
+
+  it('fills the room with whole columns once they slide', () => {
+    expect(columnWidth({ room: 310, least: 44, count: 26 })).toBeCloseTo(310 / 7);
+    expect(columnWidth({ room: 30, least: 44, count: 26 })).toBe(30);
   });
 });

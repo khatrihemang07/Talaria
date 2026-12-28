@@ -63,6 +63,23 @@ export function chartColumns(
 /** A count under ten thousand in full. */
 export const count = (n: number) => (n < 10_000 ? n.toLocaleString('en-US') : COUNT.format(n));
 
+/**
+ * How wide each column is once they do not all fit: the room shared among the whole ones, so that
+ * none is cut at either end. Null while they fit.
+ */
+export function columnWidth({
+  room,
+  least,
+  count,
+}: {
+  room: number;
+  least: number;
+  count: number;
+}) {
+  if (!room || count * least <= room) return null;
+  return room / Math.max(1, Math.floor(room / least));
+}
+
 export function tokens(into: number | null, out: number | null): string {
   if (into === null && out === null) return 'tokens not reported';
   const read = into === null ? 'tokens in not reported' : `${count(into)} tokens in`;

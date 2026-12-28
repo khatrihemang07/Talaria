@@ -48,11 +48,17 @@ export function showTip(target: Element, tip: Tip, where?: Where) {
   box.className = 'tx-tip';
   box.setAttribute('role', 'tooltip');
   box.append(line('div', 'tx-tip-title', tip.title), line('b', '', tip.value));
+  const coloured = tip.rows?.some((row) => row.colour);
   for (const row of tip.rows ?? []) {
     const item = line('div', 'tx-tip-row', '');
-    const swatch = line('i', '', '');
-    if (row.colour) swatch.style.background = row.colour;
-    item.append(swatch, line('span', '', row.name), line('b', '', row.value));
+    if (coloured) {
+      // One with no colour keeps the room, so that the names stay in line.
+      const swatch = line('i', '', '');
+      if (row.colour) swatch.style.background = row.colour;
+      else swatch.style.visibility = 'hidden';
+      item.append(swatch);
+    }
+    item.append(line('span', '', row.name), line('b', '', row.value));
     box.append(item);
   }
   // No wider than its room, which large words would take it past: its lines then wrap.

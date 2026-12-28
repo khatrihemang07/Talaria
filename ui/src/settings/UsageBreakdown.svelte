@@ -43,6 +43,7 @@
     const { total } = g;
     const priced = total.requests - total.noCost;
     return [
+      ['Requests', count(total.requests)],
       ['New tokens', reported(total.fresh)],
       ['From cache', reported(total.cacheRead)],
       ['Written to cache', reported(total.cacheWritten)],
