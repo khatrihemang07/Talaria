@@ -173,6 +173,21 @@ pub(crate) fn last_label(name: &str, this_attempt: bool, ever: bool) -> bool {
     submit_label(name) || this_attempt && apply_label(name) || ever && finishing_label(name)
 }
 
+/// Whether these are the buttons of a form's last step, where no box may be left: one that sends,
+/// beside one that goes back into the form. A page that only lists jobs has no such pair.
+pub(crate) fn last_look(buttons: &[String]) -> bool {
+    const BACK: [&str; 6] = [
+        "back",
+        "previous",
+        "go back",
+        "edit",
+        "edit details",
+        "edit application",
+    ];
+    buttons.iter().any(|b| submit_label(b) || apply_label(b))
+        && buttons.iter().any(|b| BACK.contains(&label(b).as_str()))
+}
+
 /// Whether a button plainly belongs to a form that is not finished. "Apply" is left out: a page
 /// that confirms often offers other jobs.
 pub(crate) fn goes_on(name: &str) -> bool {
