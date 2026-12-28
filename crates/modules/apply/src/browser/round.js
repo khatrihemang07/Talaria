@@ -41,7 +41,11 @@ function asWritten(snapshot) {
     const written = marks.map((m) => `[${m.join(", ")}]`).join(" ");
     return `${role(name)}${label === undefined ? "" : ` "${label}"`} ${written}`;
   };
-  const rewrite = (line) => {
+  const rewrite = (whole) => {
+    // A link's words may stand after its address: `anchor @16 [url=/apply] "Apply now"`.
+    const after = whole.match(/^([\w-]+ @\d+ .*?\]) "(.*)"$/);
+    const line = after ? after[1] : whole;
+    const said = after?.[2];
     if (line.startsWith('"')) return `text ${line}`;
     if (line.startsWith('label "')) return `text ${line.slice("label ".length)}`;
     let m = line.match(/^@(\d+) role:([\w-]+)(?:\[name="(.*?)"\])?((?: \[[^\]]*\])*)$/);
@@ -50,10 +54,10 @@ function asWritten(snapshot) {
     m = line.match(/^([\w-]+) @(\d+) role:[\w-]+(?:\[name="(.*?)"\])?((?: \[[^\]]*\])*)$/);
     if (m) return marked(m[1], m[3], m[2], m[4]);
     m = line.match(/^([\w-]+) @(\d+) css:(.*?)((?: \[[^\]]*\])*)$/);
-    if (m) return marked(m[1], m[3].match(/\[aria-label="(.*?)"\]/)?.[1], m[2], m[4], m[3]);
+    if (m) return marked(m[1], m[3].match(/\[aria-label="(.*?)"\]/)?.[1] ?? said, m[2], m[4], m[3]);
     m = line.match(/^([\w-]+)(?: "(.*)")? @(\d+)(?: "(.*)")?((?: \[[^\]]*\])*)$/);
-    if (m) return marked(m[1], m[2] ?? m[4], m[3], m[5]);
-    return line;
+    if (m) return marked(m[1], m[2] ?? m[4] ?? said, m[3], m[5]);
+    return whole;
   };
   return snapshot
     .split("\n")
