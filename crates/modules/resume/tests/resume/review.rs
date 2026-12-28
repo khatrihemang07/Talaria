@@ -121,7 +121,18 @@ fn a_flagged_line_is_fixed_and_only_the_change_is_checked() {
     let checked = read(&reviews[1], "changed");
     assert_eq!(checked.as_array().unwrap().len(), 1, "{checked}");
     assert_eq!(checked[0]["text"], BETTER.replace("**", ""));
-    assert!(checked[0]["highlight"].is_string(), "{checked}");
+    // Both readings are told which fact is which.
+    let labelled =
+        |h: &Value| h["did"] == SEARCH && h["with"] == json!(["C++"]) && h["result"].is_string();
+    assert!(labelled(&checked[0]["highlight"]), "{checked}");
+    let reviewed = read(&reviews[0], "lines");
+    let lines = reviewed.as_array().unwrap();
+    assert!(
+        lines.iter().any(|l| labelled(&l["highlight"])),
+        "{reviewed}"
+    );
+    let record = read(&reviews[0], "record").to_string();
+    assert!(record.contains(r#""with":["C++"]"#), "{record}");
 }
 
 #[test]

@@ -38,6 +38,7 @@ is true of, and change no other line for it.
 - A line is not bettered by saying its result another way: say a change once, never both as \"from \
 6 hours to 50 minutes\" and as \"86% shorter\".
 - The verb says what was done: what they designed stays designed.
+- Never bolt a word of the job onto a line, as in \"adding observability\": say what was done.
 - A line is understood by someone who has never heard of the work or the project.
 - Keep every number the line has, and the estimate where it has it.
 - text: the whole line, or null for a line you cannot better.

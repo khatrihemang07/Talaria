@@ -665,7 +665,7 @@ fn little_material_is_not_stretched() {
 }
 
 #[test]
-fn a_wording_that_ends_on_a_few_words_gives_way() {
+fn a_wording_that_ends_on_a_few_words_is_only_for_a_page_with_room() {
     // Find a wording whose second row is nearly empty.
     let mut widow = String::from("Rebuilt the order pipeline");
     loop {
@@ -677,16 +677,11 @@ fn a_wording_that_ends_on_a_few_words_gives_way() {
             break;
         }
     }
-    let choice = Choice {
-        id: "w".into(),
-        place: (1, 0),
-        wordings: vec![widow, SHORT.into()],
-        rank: 0,
-        pinned: false,
-        bullet: true,
-    };
-    let fitted = fit(&sheet(), &[choice]).unwrap();
-    assert_eq!(fitted.used, [("w".to_owned(), 1)]);
+    let short = SHORT.to_owned();
+    let w = |index| [("w".to_owned(), index)];
+    assert_eq!(used_of(&[&widow, &short], true, 0), w(0));
+    // As pinned lines take the room, the other one is used.
+    assert!((20..70).any(|n| used_of(&[&widow, &short], true, n) == w(1)));
 }
 
 /// A bullet grown until it takes `rows` rows and its last one uses between `from` and `to`.

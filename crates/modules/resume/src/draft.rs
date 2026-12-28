@@ -62,6 +62,7 @@ title they did not hold at an employer.
 the top want is about; then their strongest proof, with its number; then what else sets them apart \
 for this job. Every sentence tells something they did or have.
 - skills: at most four rows, each a label and names, grouped as a reader searches, wanted first. \
+A row's label fits every name under it. \
 Only skills they have, or stretched ones. No chores or everyday words as skills, and nothing they \
 replaced with something better.
 - names: with every text give each language, tool, framework, product, employer or client it \

@@ -312,7 +312,7 @@ fn the_counts_of_fixes_are_of_lines_on_the_page() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|l| l["highlight"].is_string())
+            .filter(|l| l["highlight"].is_object())
             .map(|l| json!({"id": l["id"], "why": "Says little"}))
             .collect();
         Ok(json!({"remarks": [], "flags": flags, "unsupported": []}))
@@ -337,7 +337,7 @@ fn the_counts_of_fixes_are_of_lines_on_the_page() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|l| l["highlight"].is_string() && l["on_page"] == on_page)
+            .filter(|l| l["highlight"].is_object() && l["on_page"] == on_page)
             .count()
     };
     assert!(work(false) > 0, "no spare line to leave out of the count");

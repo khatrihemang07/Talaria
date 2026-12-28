@@ -12,7 +12,8 @@
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
 //! 5. A bullet is used in a wording that fills three quarters of its last row, a row of one too.
 //!    Where none does, or none that does has room, the fullest come next. A wording of several
-//!    rows that ends on a few words is used only where a line has no other. A line that does not
+//!    rows that ends on a few words is used only where a line has no other, or where the page
+//!    still has room at the end. A line that does not
 //!    fit is tried in its other wordings, and up to two weaker lines may be shortened to make
 //!    room for it.
 //!    Room that is left after that goes to longer wordings, whether or not they fill their rows.
@@ -160,6 +161,8 @@ struct Fitter<'a> {
     look: Look,
     /// Of each choice, the wordings to use, the preferred one first.
     wordings: Vec<Vec<Size>>,
+    /// Of each choice, those kept back for ending on a few words: only room to spare takes one.
+    widows: Vec<Vec<Size>>,
     /// Heights of the entries' first rows.
     heads: BTreeMap<(usize, usize), f64>,
     /// The choices, best rank first.
@@ -329,10 +332,12 @@ impl Fitter<'_> {
                 all.into_iter().map(|(_, s)| s)
             };
             good.extend(fullest(poor));
+            let mut widows: Vec<Size> = fullest(widows).collect();
             if good.is_empty() {
-                good.extend(fullest(widows));
+                good.append(&mut widows);
             }
             self.wordings.push(good);
+            self.widows.push(widows);
         }
         // Blocks left out of the drawing for having nothing have no lines here either.
         for choice in self.choices {
@@ -471,17 +476,16 @@ impl Fitter<'_> {
         Ok(chosen)
     }
 
-    /// While the page has room, lines take longer wordings, best rank first, whether or not those
-    /// fill their rows: a full page matters more than a full row.
+    /// While the page has room, lines take longer wordings, best rank first, however their last
+    /// rows end: a full page matters more than a full row.
     fn lengthen(&mut self, chosen: &mut Chosen, drawn: &mut Drawn) -> Result<(), PaperError> {
         let last = self.drawings + MOST_LENGTHENINGS;
         for i in self.by_rank.clone() {
-            let Some(now) =
-                chosen[i].and_then(|w| self.wordings[i].iter().find(|s| s.index == w).copied())
+            let mut longer = [self.wordings[i].as_slice(), &self.widows[i]].concat();
+            let Some(now) = chosen[i].and_then(|w| longer.iter().find(|s| s.index == w).copied())
             else {
                 continue;
             };
-            let mut longer = self.wordings[i].clone();
             longer.retain(|s| s.height > now.height + 1.0);
             longer.sort_by(|a, b| b.height.total_cmp(&a.height));
             for size in longer {
@@ -529,6 +533,7 @@ fn fit_look(sheet: &Sheet, choices: &[Choice], look: Look) -> Result<(Fitted, us
         choices,
         look,
         wordings: Vec::new(),
+        widows: Vec::new(),
         heads: BTreeMap::new(),
         by_rank,
         spread: NORMAL,

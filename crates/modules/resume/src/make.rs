@@ -12,7 +12,7 @@ use crate::ask::{self, data, list, object, text};
 use crate::check;
 use crate::draft::{self, Draft};
 use crate::fill;
-use crate::material::Material;
+use crate::material::{self, Material};
 use crate::model::{Content, HEADLINE, Highlight, Kind, Page, SUMMARY};
 use crate::run::Run;
 use crate::sheet;
@@ -23,7 +23,8 @@ const REVIEW: &str =
     "Read this resume as the recruiter hiring for these wants. record is what the \
 person did. A line with a highlight must stand on that highlight alone; the headline and summary \
 on the whole record. Skills listed in stretched are close to ones they have: that is allowed \
-there. A line whose on_page is false is a spare: judge it by itself.
+there. A line whose on_page is false is a spare: judge it by itself. A highlight says what was \
+so before, what they did, what they did it with and what came of it.
 - flags: each line with a highlight that you would pass over, and why, in under 25 words: it is \
 weak, it cannot be understood by someone who does not know the work or the project, it repeats \
 another line of the page, or it is beside these wants. Flag nothing that is good enough.
@@ -38,7 +39,8 @@ unsupported: that goes in flags. Strong wording of a true thing is not a fault, 
 calling a thing by its ordinary kind, such as calling a random forest a classifier.";
 
 const CHECK: &str = "These lines of a resume were just reworded. Each must stand on its highlight \
-alone.
+alone, which says what was so before, what they did, what they did it with and what came of it: \
+naming a tool listed under with is true of what they did.
 - unsupported: the ids of lines that say something happened which their highlight does not say, \
 or whose verb claims more than was done, such as optimised for designed. Strong wording of a true \
 thing is not a fault, and nor is calling a thing by its ordinary kind.
@@ -83,6 +85,16 @@ fn verdict_schema() -> Value {
         ("flags", list(flag)),
         ("unsupported", list(claim)),
     ])
+}
+
+/// A highlight as a reading is told it: each fact under its name, and no id to mistake for a
+/// line's.
+fn labelled(h: &Highlight) -> Value {
+    let mut told = material::told(h);
+    if let Some(told) = told.as_object_mut() {
+        told.remove("id");
+    }
+    told
 }
 
 /// Whether one of the wordings really says these words.
@@ -579,25 +591,19 @@ impl Making<'_> {
                 let words = sheet::wording(content, line).map(check::plain)?;
                 Some(json!({"id": line, "text": words,
                     "on_page": line == HEADLINE || on_page(line),
-                    "highlight": self.highlight(content, line).map(Highlight::facts)}))
+                    "highlight": self.highlight(content, line).map(labelled)}))
             })
             .collect();
         let mut prompt = String::new();
-        let record: Vec<String> = self
+        let record: Vec<Value> = self
             .material
             .entries
             .iter()
             .map(|e| {
                 let held = self.material.highlights.iter().filter(|h| h.entry == e.id);
-                let facts: Vec<String> = held.map(Highlight::facts).collect();
-                let dates = crate::views::dates(e);
-                format!(
-                    "{}, {}, {}, {dates}\n{}",
-                    e.name,
-                    e.role,
-                    e.place,
-                    facts.join("\n")
-                )
+                let highlights: Vec<Value> = held.map(labelled).collect();
+                json!({"name": e.name, "role": e.role, "place": e.place,
+                    "dates": crate::views::dates(e), "highlights": highlights})
             })
             .collect();
         let stretched: Vec<&String> = content.stretched.iter().map(|s| &s.name).collect();
@@ -625,7 +631,7 @@ impl Making<'_> {
             .map(|c| {
                 json!({"id": c.id, "text": check::plain(&c.wording),
                     "old": sheet::wording(content, &c.id).map(check::plain),
-                    "highlight": self.highlight(content, &c.id).map(Highlight::facts)})
+                    "highlight": self.highlight(content, &c.id).map(labelled)})
             })
             .collect();
         let mut prompt = String::new();
