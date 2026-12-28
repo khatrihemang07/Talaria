@@ -88,6 +88,21 @@ fn a_bill_covered_in_part_counts_as_spent_and_is_tallied() {
 }
 
 #[test]
+fn receipts_a_hair_short_of_the_payment_settle_it() {
+    // Coins or cashback paid the last part.
+    let derived = run(&bill(&[(CARD, 3000), (OTHER_CARD, 5950)]));
+    assert_eq!(way(&derived, 1), Way::Transfer);
+    assert_eq!(derived.partly, 0);
+}
+
+#[test]
+fn receipts_more_than_a_hundredth_short_leave_it_spent() {
+    let derived = run(&bill(&[(CARD, 3000), (OTHER_CARD, 5900)]));
+    assert_eq!(way(&derived, 1), Way::Out);
+    assert_eq!(derived.partly, 1);
+}
+
+#[test]
 fn more_than_fifty_rupees_extra_is_no_match() {
     let derived = run(&bill(&[(CARD, 9051)]));
     assert_eq!(way(&derived, 1), Way::Out);
