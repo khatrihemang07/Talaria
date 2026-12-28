@@ -487,6 +487,7 @@ fn a_long_line_leaves_a_shorter_remark_before_the_payee() {
     assert_eq!(named(&ranged(id, "asha feQuill Books")), "Quill Books");
     // The bank sometimes cuts one shorter still.
     assert_eq!(named(&ranged(id, "asha dQuill Books")), "Quill Books");
+    assert_eq!(named(&ranged(id, "asha dQUILL BOOKS")), "Quill Books");
 }
 
 /// Older statements of this layout end with the remark, a closing "/" or not.
@@ -512,4 +513,11 @@ fn a_qr_codes_id_after_the_remark_is_no_name() {
         "asha fenwiSBIBHIMINSTANT00000000000000000okx",
     );
     assert_eq!(named(&text), "UPI payment");
+}
+
+/// Only a closing "/" says that no payee follows.
+#[test]
+fn a_payee_after_the_remark_may_hold_a_slash() {
+    let text = ranged("XXXshop@okx", "asha fenwiM/s Quill Books");
+    assert_eq!(named(&text), "Quill Books");
 }

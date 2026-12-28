@@ -215,19 +215,18 @@ const REMARK_ENDS_BY: usize = 100;
 /// untouched text: a closing "/", which says no payee follows, is stripped for the shapes.
 fn after_remark(text: &str) -> Option<String> {
     let (head, tail) = text.trim().strip_prefix("UPI/")?.split_once("/DELE-")?;
-    if tail.contains('/') {
+    if tail.ends_with('/') {
         return None;
     }
     let used = "UPI//DELE-".len() + head.chars().count();
     let tail: Vec<char> = tail.chars().collect();
     let mut at = REMARK.min(REMARK_ENDS_BY.saturating_sub(used));
     // Then it sometimes cuts one shorter still, and the name's capital is left in the remark.
-    let around = at.checked_sub(2).and_then(|from| tail.get(from..=at));
+    let last = at.checked_sub(2).and_then(|from| tail.get(from..at));
     if at < REMARK
-        && let Some(&[before, capital, after]) = around
+        && let Some(&[before, capital]) = last
         && before.is_lowercase()
         && capital.is_uppercase()
-        && after.is_lowercase()
     {
         at -= 1;
     }
