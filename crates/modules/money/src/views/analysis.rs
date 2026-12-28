@@ -424,7 +424,7 @@ fn course(
         .collect()
 }
 
-/// One choice over the shared days. None where nothing is known on any of them.
+/// One choice over the shared days. None where its statements cover none of them.
 fn account_course(
     book: &Book,
     shared: &BTreeMap<i64, OnDay>,
@@ -442,7 +442,9 @@ fn account_course(
             amount
         })
         .collect();
-    let (known, &last) = (known?, shared.keys().next_back()?);
+    let (&first, (&last, on)) = (shared.keys().next()?, shared.last_key_value()?);
+    // Known only from before the period, it says nothing of it.
+    let known = known.filter(|known| *known >= first)?;
     Some(MoneyCourse {
         id: choice.id.clone(),
         name: choice.name.clone(),
@@ -452,6 +454,10 @@ fn account_course(
             .map(|id| book.account(*id).and_then(|a| a.ending.clone()))
             .collect(),
         as_of: (known < last).then(|| date_of(known)),
+        old: on
+            .old
+            .iter()
+            .any(|a| a.accounts.iter().any(|id| ids.contains(id))),
         amounts,
     })
 }

@@ -23,11 +23,13 @@
   } = $props();
 
   const all = $derived(courses(analysis));
+  const recent = $derived(all.filter((c) => !c.old));
   const groups = $derived(
     [
-      { title: '', rows: all.filter((c) => c.kind === 'net' || c.kind === 'bank') },
-      { title: 'Cards, not in net', rows: all.filter((c) => c.kind === 'card') },
-      { title: 'Loans, not in net', rows: all.filter((c) => c.kind === 'loan') },
+      { title: '', rows: recent.filter((c) => c.kind === 'net' || c.kind === 'bank') },
+      { title: 'Cards, not in net', rows: recent.filter((c) => c.kind === 'card') },
+      { title: 'Loans, not in net', rows: recent.filter((c) => c.kind === 'loan') },
+      { title: 'Older accounts, not in net', rows: all.filter((c) => c.old) },
     ].filter((g) => g.rows.length),
   );
   const ICONS: Record<AccountCourse['kind'], IconName> = {

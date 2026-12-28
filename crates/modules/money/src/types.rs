@@ -1073,7 +1073,7 @@ pub(crate) struct MoneyAnalysis {
     /// Net balance on one list of days that `accounts` shares, oldest first, whatever account
     /// was asked for: every day that the course of Net balance or of any account has a point for.
     pub net: Vec<MoneyPoint>,
-    /// The course of each of `choices`, in that order. One with no amount known on any of the
+    /// The course of each of `choices`, in that order. One whose statements cover none of the
     /// days is left out.
     pub accounts: Vec<MoneyCourse>,
     /// Those that count as spent, largest first.
@@ -1127,6 +1127,9 @@ pub(crate) struct MoneyCourse {
     pub endings: Vec<Option<String>>,
     /// The day its last amount is known for, where that is before the last day of `net`.
     pub as_of: Option<String>,
+    /// Its statements stopped more than 60 days before the last day of `net`, as in the `old` of
+    /// [`MoneyBalances`]. A bank account that did is not in Net balance on that day.
+    pub old: bool,
     /// One for each day of `net`: held on a bank account, owed on a card or loan. None where
     /// nothing is known.
     #[specta(type = Vec<Option<Number>>)]

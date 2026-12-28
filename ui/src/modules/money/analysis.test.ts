@@ -182,7 +182,8 @@ describe('Analysis', () => {
       await side(app, name);
       expect(rows().map((r) => r.querySelector('.cn b')!.textContent)).toEqual([
         'Net balance',
-        ...a.accounts.map((c) => c.name),
+        ...a.accounts.filter((c) => !c.old).map((c) => c.name),
+        ...a.accounts.filter((c) => c.old).map((c) => c.name),
       ]);
     }
     expect(text(rows()[0]!)).toContain(rupees(a.net.at(-1)!.amount!));
@@ -191,6 +192,22 @@ describe('Analysis', () => {
     expect(text(each())).toContain('Loans, not in net');
     expect(rows()[1]!.getAttribute('aria-label')).toMatch(
       /^Harbour Bank, ending 4021, ₹[\d,.]+, ₹[\d,]+ (more|less) than on 31 May\. Show in the chart$/,
+    );
+  });
+
+  it('lists an account long silent apart from those in net', async () => {
+    const app = await open({ money: { old: true } });
+    await said('June to November 2026');
+    const each = () => text(region('Balance of each account'));
+    // It stopped before this period, which so says nothing of it.
+    expect(each()).not.toContain('Quayside Savings');
+    await app.user.click(period().getByRole('radio', { name: 'Financial year' }));
+    await said('2026–27, April to November');
+    await app.user.click(button('Period before'));
+    await waitFor(() => expect(each()).toContain('Quayside Savings'));
+    expect(each()).toContain('as of 30 Sep');
+    expect(each().indexOf('Quayside Savings')).toBeGreaterThan(
+      each().indexOf('Older accounts, not in net'),
     );
   });
 

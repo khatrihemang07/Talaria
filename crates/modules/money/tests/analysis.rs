@@ -680,9 +680,21 @@ fn an_account_long_silent_keeps_its_last_amount_though_net_balance_leaves_it_out
         "july.pdf",
         &common::answer(vec![printed(july, Some(900), Some(900), &[])]),
     );
-    let a = autumn(&w);
+    let asked = span("2026-06-01", "2026-11-30");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
     assert_eq!(held(&a, "Quill Bank", "2026-11-30"), 90_000);
     assert_eq!(course(&a, "Quill Bank")["asOf"], "2026-07-31");
+    assert_eq!(course(&a, "Quill Bank")["old"], true);
+    assert_eq!(course(&a, "Harbour Bank")["old"], false);
+    // A period after its last statement has nothing of it.
+    let later = autumn(&w);
+    let names: Vec<_> = later["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["name"])
+        .collect();
+    assert!(!names.iter().any(|n| *n == "Quill Bank"), "{names:?}");
     // Both of the others, without it.
     assert_eq!(
         a["net"].as_array().unwrap().last().unwrap()["amount"],

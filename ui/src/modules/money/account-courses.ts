@@ -18,6 +18,8 @@ export type AccountCourse = {
   change: string;
   /** The first day an amount is known for. */
   since: string;
+  /** Long silent, and so listed apart. */
+  old: boolean;
   /** The day the last amount is of, where that is before the period's end. */
   asOf: string | null;
   spots: Spot[];
@@ -29,7 +31,7 @@ export const movedSaid = (change: number) =>
     ? 'about the same'
     : `${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'}`;
 
-type Of = Pick<AccountCourse, 'of' | 'name' | 'kind' | 'ends' | 'asOf'>;
+type Of = Pick<AccountCourse, 'of' | 'name' | 'kind' | 'ends' | 'asOf' | 'old'>;
 
 /** None where no amount of it is known. */
 function course(
@@ -66,7 +68,7 @@ export function courses({ net, accounts }: Pick<MoneyAnalysis, 'net' | 'accounts
   const days = net.map((p) => p.day);
   return [
     course(
-      { of: '', name: 'Net balance', kind: 'net', ends: '', asOf: null },
+      { of: '', name: 'Net balance', kind: 'net', ends: '', asOf: null, old: false },
       days,
       net.map((p) => p.amount),
       net.map((p) => p.incomplete),
@@ -76,7 +78,7 @@ export function courses({ net, accounts }: Pick<MoneyAnalysis, 'net' | 'accounts
       const ends = [endings, a.endings.length > 1 ? 'one bill' : ''].filter(Boolean).join(', ');
       // Past the day it is known for, an amount is only carried forward.
       const part = days.map((d) => !!a.asOf && d > a.asOf);
-      const what = { of: a.id, name: a.name, kind: a.kind, ends, asOf: a.asOf };
+      const what = { of: a.id, name: a.name, kind: a.kind, ends, asOf: a.asOf, old: a.old };
       return course(what, days, a.amounts, part);
     }),
   ].filter((c) => c !== null);

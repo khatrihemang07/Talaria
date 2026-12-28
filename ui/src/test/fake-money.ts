@@ -904,9 +904,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       if (last < 0) return [];
       const till = through(ids[0]!);
       const known = days[last]! < till ? days[last]! : till;
+      // Known only from before the period, it says nothing of it.
+      if (known < days[0]!) return [];
       const endings = ids.map((i) => state.accounts.find((a) => a.id === i)!.ending);
       const asOf = known < days.at(-1)! ? known : null;
-      return [{ id, name, kind, endings, asOf, amounts }];
+      const old = onDay(days.at(-1)!).old.some((l) => l.accounts.some((a) => ids.includes(a.id)));
+      return [{ id, name, kind, endings, asOf, old, amounts }];
     });
     return { net, accounts };
   }

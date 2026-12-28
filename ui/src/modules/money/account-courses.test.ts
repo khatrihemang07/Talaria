@@ -17,6 +17,7 @@ const data: Pick<MoneyAnalysis, 'net' | 'accounts'> = {
       kind: 'bank',
       endings: ['4021'],
       asOf: '2026-11-15',
+      old: false,
       amounts: [null, 1_000_00, 1_050_00],
     },
     {
@@ -25,6 +26,7 @@ const data: Pick<MoneyAnalysis, 'net' | 'accounts'> = {
       kind: 'card',
       endings: ['5310', null],
       asOf: null,
+      old: false,
       amounts: [9_000_00, 7_000_00, 5_900_00],
     },
     {
@@ -33,6 +35,7 @@ const data: Pick<MoneyAnalysis, 'net' | 'accounts'> = {
       kind: 'loan',
       endings: ['2290'],
       asOf: null,
+      old: false,
       amounts: [null, null, 2_000_00],
     },
   ],

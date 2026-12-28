@@ -153,6 +153,7 @@ export type MoneyCourse = {
 	kind: MoneyAccountKind,
 	endings: (string | null)[],
 	asOf: string | null,
+	old: boolean,
 	amounts: (number | null)[],
 };
 
@@ -600,4 +601,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "901012de3b8e";
+export const CONTRACT = "7eb6a3e36b17";
