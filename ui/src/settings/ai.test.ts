@@ -893,7 +893,7 @@ describe('what AI has been used for', () => {
     ).toBeTruthy();
     expect(chart.getByRole('button', { name: 'Saturday 5 December, cost not known' })).toBeTruthy();
     expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
-    expect(text()).toContain('Most in a day: $0.50, on 3 December');
+    expect(text()).toContain('December · Most in a day: $0.50, on 3 December');
     // A day of use with no known cost still shows that there was use.
     expect(
       chart.getByRole('button', { name: /^Saturday 5 December/ }).querySelector('.stack.stub'),

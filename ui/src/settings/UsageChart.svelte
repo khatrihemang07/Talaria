@@ -68,8 +68,8 @@
     const [from, to] = ends.map((k) =>
       k ? month(k, { month: 'long', ...(years && !chart.monthly ? { year: 'numeric' } : {}) }) : '',
     );
-    // One month is named with the day that had the most.
-    return from === to ? (most ? '' : from) : `${from} to ${to}`;
+    // A monthly chart of one month names it with the most.
+    return from === to ? (chart.monthly && most ? '' : from) : `${from} to ${to}`;
   });
   /** When the most was, the newest of equals: its column may be out of sight. */
   const top = $derived([...chart.columns].reverse().find((c) => sum(c) === most)?.key ?? '');
