@@ -68,6 +68,13 @@ impl OnDay {
             .filter(|a| a.accounts.iter().any(|id| accounts.contains(id)))
     }
 
+    /// Whether all that is known of `accounts` is long silent, and so listed apart.
+    pub fn apart(&self, accounts: &[u64]) -> bool {
+        let old = |line: &Amount| self.old.iter().any(|o| std::ptr::eq(o, line));
+        let mut lines = self.of(accounts).peekable();
+        lines.peek().is_some() && lines.all(old)
+    }
+
     pub fn incomplete(&self) -> bool {
         !self.unknown.is_empty() || self.behind().next().is_some()
     }

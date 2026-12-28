@@ -3,8 +3,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp } from '../../test/render';
-import { rupees } from './format';
-import type { MoneyBalances } from './types';
+import { dayLong, rupees } from './format';
+import type { MoneyBalances, MoneyList, MoneyTransaction } from './types';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 
@@ -131,24 +131,31 @@ describe('Balances', () => {
     expect(today.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('gives the last known amount of a day not covered, with its date, and names it', async () => {
+  it('gives the last known amount of a day not covered, with its date, and no warning', async () => {
     const app = await balances({ money: { late: true } });
     await app.user.click(screen.getByRole('button', { name: 'Today' }));
     await shows('2026-12-26');
-    expect(text(net())).toContain('Net balance, incomplete on 26 December');
-    // A card as far behind is not named: it is not in net.
-    expect(text(net())).toContain('Behind: Northway Bank.');
-    expect(line('Cards, not in net', /^Harbour Card, .*last known 17 Dec/)).toBeTruthy();
-    expect(text(region('Cards, not in net'))).toContain('Last known 17 Dec');
+    expect(text(net())).toContain('Net balance on 26 December');
+    expect(text(net())).not.toContain('incomplete');
+    expect(text(net())).not.toContain('Behind');
+    // One grey sentence: the earliest day among the bank accounts.
+    expect(text(net())).toContain(
+      'Held in your bank accounts. Cards and loans are not in it. From statements up to 17 December.',
+    );
+    const bank = line('Bank accounts', /^Northway Bank, .*as of 17 Dec/);
+    expect(text(bank.querySelector('.who small')!)).toBe('·· 8874 · as of 17 Dec');
+    expect(bank.querySelectorAll('.who small')).toHaveLength(1);
+    expect(line('Cards, not in net', /^Harbour Card, .*as of 17 Dec/)).toBeTruthy();
+    expect(text(region('Cards, not in net'))).toContain('as of 17 Dec');
   });
 
-  it('does not call net incomplete for a card that is behind', async () => {
+  it('says no day where only a card is behind', async () => {
     const app = await balances();
     await app.user.click(screen.getByRole('button', { name: 'Today' }));
     await shows('2026-12-26');
-    expect(line('Cards, not in net', /^Harbour Card, .*last known 17 Dec/)).toBeTruthy();
+    expect(line('Cards, not in net', /^Harbour Card, .*as of 17 Dec/)).toBeTruthy();
     expect(text(net())).not.toContain('incomplete');
-    expect(text(net())).not.toContain('Behind');
+    expect(text(net())).not.toContain('From statements');
   });
 
   it('says of which card no amount is known, with no card to list', async () => {
@@ -178,6 +185,8 @@ describe('Balances', () => {
       expect(text(net())).toContain('No balance is known for Northway Bank on this day.'),
     );
     expect(text(net())).toContain('Net balance, incomplete on 31 October 2025');
+    // Said in plain grey, with no sign beside it.
+    expect(net().querySelector('svg')).toBeNull();
   });
 
   it('says that nothing is known before any statement', async () => {
@@ -326,24 +335,37 @@ describe('the list of any days', () => {
     expect(asked(app).to).toBeUndefined();
   });
 
-  it('closes each day with the balance, for one account alone', async () => {
+  it('closes each day with the balance of one account, or with Net balance for all', async () => {
     const app = await list();
-    const balanced = () => listed().querySelectorAll('.tx-dbal').length;
-    expect(balanced()).toBe(0);
+    const chips = () => [...listed().querySelectorAll('.tx-dbal')].map(text);
+    const month = () => app.engine.money.query('transactions', { month: '2026-11' }) as MoneyList;
+    expect(chips()).toHaveLength(month().days.length);
+    expect(text(listed().querySelector('.tx-day')!)).toContain(
+      `Net balance ${rupees(month().days[0]!.net!.amount!)}`,
+    );
     await app.user.click(monthChip('Account'));
     await app.user.click(within(dialog('Account')).getByRole('button', { name: 'Harbour Bank' }));
-    await waitFor(() => expect(balanced()).toBeGreaterThan(3));
-    const day = listed().querySelector('.tx-day')!;
-    const said = app.engine.money.query('transactions', {
-      month: '2026-11',
-      account: 'abank',
-    }) as { days: { balance: { amount: number } }[] };
-    expect(text(day)).toContain(`Balance ${rupees(said.days[0]!.balance.amount)}`);
+    const one = () =>
+      app.engine.money.query('transactions', { month: '2026-11', account: 'abank' }) as MoneyList;
+    await waitFor(() =>
+      expect(text(listed().querySelector('.tx-day')!)).toContain(
+        `Balance ${rupees(one().days[0]!.balance!.amount)}`,
+      ),
+    );
+    expect(chips().join()).not.toContain('Net balance');
     // Money out is said as such, apart from the balance.
     expect(text(listed())).toContain(' out');
     await app.user.click(monthChip('In and out'));
     await app.user.click(within(dialog('In and out')).getByRole('button', { name: 'Money out' }));
-    await waitFor(() => expect(balanced()).toBe(0));
+    await waitFor(() => expect(chips()).toHaveLength(0));
+  });
+
+  it('has no chip while something else narrows the list', async () => {
+    const app = await list();
+    await app.user.click(screen.getByRole('searchbox', { name: 'Search all transactions' }));
+    await app.user.paste('headphones');
+    await waitFor(() => expect(text(listed())).toContain('1 payment'));
+    expect(listed().querySelector('.tx-dbal')).toBeNull();
   });
 
   it('calls a card’s day what was owed', async () => {
@@ -353,15 +375,67 @@ describe('the list of any days', () => {
     await waitFor(() => expect(text(listed().querySelector('.tx-day')!)).toContain('Owed '));
   });
 
-  it('says what a bank or a loan printed after a payment, and nothing for a card', async () => {
+  const pane = () => region('Selected payment');
+  const fact = (name: string) =>
+    [...pane().querySelectorAll('.tx-facts > div')]
+      .map(text)
+      .find((t) => t.trim().startsWith(name));
+  const rowOf = async (app: App, name: RegExp) =>
+    app.user.click(within(listed()).getAllByRole('button', { name })[0]!);
+  const shownRow = (app: App) => {
+    const id = listed()
+      .querySelector('.tx-row.on')!
+      .getAttribute('data-key')!
+      .replace('money:', '');
+    return app.engine.money.query('transaction', { id }) as MoneyTransaction;
+  };
+
+  it('says the account’s balance after a payment, and Net balance at the end of its day', async () => {
     const app = await list();
-    await app.user.click(within(listed()).getAllByRole('button', { name: /^Maple Residency/ })[0]!);
-    const pane = () => region('Selected payment');
-    await waitFor(() => expect(text(pane())).toContain('Balance after'));
-    await app.user.click(
-      within(listed()).getAllByRole('button', { name: /^(Cedar Electronics|Loom and)/ })[0]!,
-    );
+    await rowOf(app, /^Maple Residency/);
+    await waitFor(() => expect(fact('Harbour Bank after this payment')).toBeTruthy());
+    const t = shownRow(app);
+    expect(fact('Harbour Bank after this payment')).toContain(rupees(t.after!.amount));
+    const day = dayLong(t.net!.day, '2026-12-26');
+    expect(fact(`Net balance, end of ${day}`)).toContain(rupees(t.net!.amount!));
+    expect(text(pane())).not.toContain('incomplete');
+  });
+
+  it('says owed after a payment to a loan', async () => {
+    const app = await list();
+    // The fake has no payment inside a loan account, so one is answered as if it were.
+    const money = app.engine.money;
+    const real = money.query.bind(money);
+    vi.spyOn(money, 'query').mockImplementation((name, input) => {
+      const answer = real(name, input);
+      if (name !== 'transaction') return answer;
+      return {
+        ...(answer as MoneyTransaction),
+        accountName: 'Northway Loan',
+        after: { amount: 1_000_00, owed: true, workedOut: false },
+      };
+    });
+    await rowOf(app, /^Maple Residency/);
+    await waitFor(() => expect(fact('Northway Loan, owed after this payment')).toContain('₹1,000'));
+  });
+
+  it('gives a card only the Net balance line', async () => {
+    const app = await list();
+    await rowOf(app, /^(Cedar Electronics|Loom and)/);
     await waitFor(() => expect(text(pane())).toContain('Harbour Card, ending'));
-    expect(text(pane())).not.toContain('after');
+    expect(text(pane())).not.toContain('after this');
+    expect(fact('Net balance, end of')).toBeTruthy();
+  });
+
+  it('says incomplete beside a Net balance a bank is behind for', async () => {
+    const app = await open({ money: { late: true } });
+    const chart = screen.getByRole('group', { name: 'Spent in each month, by category' });
+    await app.user.click(within(chart).getByRole('button', { name: /^December 2026/ }));
+    await waitFor(() => expect(region('Spent in December')).toBeTruthy());
+    await place(app, 'Transactions');
+    await shownList();
+    expect(text(listed().querySelector('.tx-dbal')!)).toContain('Net balance, incomplete');
+    await app.user.click(listed().querySelector<HTMLElement>('.tx-row .hit')!);
+    await waitFor(() => expect(fact('Net balance, end of')).toContain('incomplete'));
   });
 });

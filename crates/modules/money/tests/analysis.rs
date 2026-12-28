@@ -447,3 +447,331 @@ fn cards_chosen_together_add_up_each_bill_once() {
     assert_eq!(point(&a, "2026-12-20"), true);
     assert_eq!(at(&a, "2026-12-24"), 53_000);
 }
+
+/// Harbour Bank from September to November, Northway Bank for October alone, two Harbour Cards
+/// on one November bill and a loan.
+fn several() -> World {
+    let w = World::new();
+    let file = |name: &str, section: Value| {
+        w.first(name, &common::answer(vec![section]));
+    };
+    let harbour = section(
+        "Harbour Bank",
+        "savings",
+        "XXXXXXXX7788",
+        "2026-09-01",
+        "2026-11-30",
+        &[
+            ("2026-09-10", "POS 412345/ZORBA TRADERS", -1000, "1"),
+            ("2026-11-10", "NEFT-AB00001-LUMEN SYSTEMS PAY", 500, "2"),
+        ],
+    );
+    file(
+        "harbour.pdf",
+        printed(harbour, Some(10_000), None, &[9000, 9500]),
+    );
+    let northway = section(
+        "Northway Bank",
+        "savings",
+        "XXXXXXXX2041",
+        "2026-10-01",
+        "2026-10-31",
+        &[("2026-10-15", "POS 412345/QUILL PAPER", -2000, "3")],
+    );
+    file(
+        "northway.pdf",
+        printed(northway, Some(50_000), None, &[48_000]),
+    );
+    let card = |mask: &str| {
+        let days = ("2026-11-01", "2026-11-30");
+        let section = section("Harbour Card", "credit_card", mask, days.0, days.1, &[]);
+        printed(section, Some(100), Some(700), &[])
+    };
+    w.first(
+        "cards.pdf",
+        &common::answer(vec![card("XXXX5310"), card("XXXX6628")]),
+    );
+    let loan = section(
+        "Northway",
+        "loan",
+        "XXXXXXXX9082",
+        "2026-11-01",
+        "2026-11-30",
+        &[("2026-11-05", "EMI RECEIVED", 4000, "4")],
+    );
+    w.first(
+        "loan.pdf",
+        &common::answer(vec![printed(loan, None, None, &[-86_000])]),
+    );
+    w
+}
+
+/// September to November, a point a day.
+fn autumn(w: &World) -> Value {
+    let asked = span("2026-09-01", "2026-11-30");
+    analysis(w, json!({"kind": "custom", "span": asked}))
+}
+
+fn shared_days(a: &Value) -> Vec<String> {
+    a["net"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["day"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn accounts(a: &Value) -> &Vec<Value> {
+    a["accounts"].as_array().unwrap()
+}
+
+fn listed(a: &Value) -> Vec<&str> {
+    accounts(a)
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect()
+}
+
+fn course<'a>(a: &'a Value, name: &str) -> &'a Value {
+    accounts(a)
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no course of {name}"))
+}
+
+fn held(a: &Value, name: &str, day: &str) -> Value {
+    let n = shared_days(a).iter().position(|d| d == day).unwrap();
+    course(a, name)["amounts"][n].clone()
+}
+
+#[test]
+fn every_account_has_its_amount_on_each_day_of_net_balance() {
+    let w = several();
+    let a = autumn(&w);
+    // Every choice, banks, cards and then loans, the cards on one bill as one.
+    let ids: Vec<&Value> = accounts(&a).iter().map(|c| &c["id"]).collect();
+    let choices = a["choices"].as_array().unwrap();
+    assert_eq!(ids, choices.iter().map(|c| &c["id"]).collect::<Vec<_>>());
+    let card = "Harbour Card 5310 and Harbour Card 6628";
+    assert_eq!(
+        listed(&a),
+        ["Harbour Bank", "Northway Bank", card, "Northway Loan"]
+    );
+    assert_eq!(course(&a, card)["kind"], "card");
+    assert_eq!(course(&a, card)["endings"], json!(["5310", "6628"]));
+    assert_eq!(course(&a, "Harbour Bank")["endings"], json!(["7788"]));
+    assert_eq!(shared_days(&a).len(), 91);
+    for c in accounts(&a) {
+        assert_eq!(c["amounts"].as_array().unwrap().len(), 91, "{c}");
+    }
+    for (name, day, amount) in [
+        ("Harbour Bank", "2026-09-01", json!(1_000_000)),
+        ("Harbour Bank", "2026-09-10", json!(900_000)),
+        ("Harbour Bank", "2026-11-30", json!(950_000)),
+        // It starts midway.
+        ("Northway Bank", "2026-09-29", Value::Null),
+        ("Northway Bank", "2026-10-15", json!(4_800_000)),
+        ("Northway Bank", "2026-11-30", json!(4_800_000)),
+        (card, "2026-09-29", Value::Null),
+        (card, "2026-11-30", json!(70_000)),
+        ("Northway Loan", "2026-11-05", json!(8_600_000)),
+    ] {
+        assert_eq!(held(&a, name, day), amount, "{name} {day}");
+    }
+}
+
+#[test]
+fn the_banks_add_up_to_net_balance() {
+    let w = several();
+    let a = autumn(&w);
+    let mut known = 0;
+    for (n, point) in a["net"].as_array().unwrap().iter().enumerate() {
+        let banks = ["Harbour Bank", "Northway Bank"].map(|b| course(&a, b)["amounts"][n].as_i64());
+        if let [Some(one), Some(other)] = banks {
+            assert_eq!(point["amount"], one + other, "{point}");
+            known += 1;
+        }
+    }
+    assert_eq!(known, 61);
+    let at = |day: &str| {
+        let points = a["net"].as_array().unwrap();
+        points.iter().find(|p| p["day"] == day).unwrap().clone()
+    };
+    // Northway Bank is unknown before its statement, and behind after it.
+    assert_eq!(at("2026-09-10")["incomplete"], true);
+    assert_eq!(at("2026-10-15")["incomplete"], false);
+    assert_eq!(at("2026-11-30")["incomplete"], true);
+    // The same course as Net balance's own, and whatever account is asked for.
+    assert_eq!(a["net"], a["balance"]);
+    let asked = span("2026-09-01", "2026-11-30");
+    let id = course(&a, "Northway Bank")["id"].clone();
+    let one = analysis(&w, json!({"kind": "custom", "span": asked, "account": id}));
+    assert_eq!(one["net"], a["net"]);
+    assert_eq!(one["accounts"], a["accounts"]);
+}
+
+#[test]
+fn an_amount_older_than_the_last_day_says_of_which_day_it_is() {
+    let w = several();
+    let a = autumn(&w);
+    assert_eq!(course(&a, "Harbour Bank")["asOf"], Value::Null);
+    assert_eq!(course(&a, "Northway Bank")["asOf"], "2026-10-31");
+    // A card's later statement takes the days further than the banks'.
+    let later = section(
+        "Harbour Card",
+        "credit_card",
+        "XXXX5310",
+        "2026-12-01",
+        "2026-12-10",
+        &[],
+    );
+    w.add(
+        "dec.pdf",
+        &common::answer(vec![printed(later, Some(700), Some(450), &[])]),
+    );
+    let asked = span("2026-09-01", "2026-12-10");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    assert_eq!(shared_days(&a).last().unwrap(), "2026-12-10");
+    assert_eq!(course(&a, "Harbour Bank")["asOf"], "2026-11-30");
+}
+
+#[test]
+fn an_account_with_nothing_known_in_the_period_is_left_out() {
+    let w = several();
+    let asked = span("2026-09-01", "2026-09-29");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    assert_eq!(listed(&a), ["Harbour Bank"]);
+    let asked = span("2027-01-01", "2027-02-01");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    assert_eq!(a["net"], json!([]));
+    assert_eq!(a["accounts"], json!([]));
+}
+
+#[test]
+fn a_long_period_has_every_day_any_course_has() {
+    let w = several();
+    let asked = span("2026-06-01", "2026-11-30");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    let shared = shared_days(&a);
+    assert!(shared.is_sorted(), "{shared:?}");
+    for c in accounts(&a) {
+        let one = analysis(
+            &w,
+            json!({"kind": "custom", "span": asked, "account": c["id"]}),
+        );
+        for day in days(&one) {
+            assert!(shared.contains(&day), "{} {day}", c["name"]);
+        }
+    }
+}
+
+#[test]
+fn an_account_long_silent_keeps_its_last_amount_though_net_balance_leaves_it_out() {
+    let w = several();
+    let july = section(
+        "Quill Bank",
+        "savings",
+        "XXXXXXXX3155",
+        "2026-07-01",
+        "2026-07-31",
+        &[],
+    );
+    w.first(
+        "july.pdf",
+        &common::answer(vec![printed(july, Some(900), Some(900), &[])]),
+    );
+    let asked = span("2026-06-01", "2026-11-30");
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    // Out of net it has no amount, so that the banks of any day add up to Net balance.
+    let quill = course(&a, "Quill Bank")["amounts"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(quill.last().unwrap(), &Value::Null);
+    let last = quill.iter().rfind(|n| !n.is_null());
+    assert_eq!(last, Some(&json!(90_000)));
+    assert_eq!(course(&a, "Quill Bank")["asOf"], "2026-07-31");
+    assert_eq!(course(&a, "Quill Bank")["old"], true);
+    assert_eq!(course(&a, "Harbour Bank")["old"], false);
+    // A period all of which came after it fell silent has nothing of it.
+    let asked = span("2026-10-01", "2026-11-30");
+    let later = analysis(&w, json!({"kind": "custom", "span": asked}));
+    let names: Vec<_> = later["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["name"])
+        .collect();
+    assert!(!names.iter().any(|n| *n == "Quill Bank"), "{names:?}");
+    // Both of the others, without it.
+    assert_eq!(
+        a["net"].as_array().unwrap().last().unwrap()["amount"],
+        5_750_000
+    );
+}
+
+#[test]
+fn an_account_that_opened_after_the_period_is_not_listed_with_nothing() {
+    let w = several();
+    let opened = section(
+        "Quill Bank",
+        "savings",
+        "XXXXXXXX3155",
+        "2026-12-01",
+        "2026-12-20",
+        &[],
+    );
+    w.first(
+        "opened.pdf",
+        &common::answer(vec![printed(opened, Some(0), Some(0), &[])]),
+    );
+    let names: Vec<String> = accounts(&autumn(&w))
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(!names.contains(&"Quill Bank".to_string()), "{names:?}");
+}
+
+#[test]
+fn cards_that_shared_a_bill_go_by_the_ones_on_the_newest() {
+    let w = several();
+    let december = section(
+        "Harbour Card",
+        "credit_card",
+        "XXXX5310",
+        "2026-12-01",
+        "2026-12-20",
+        &[],
+    );
+    w.add(
+        "december.pdf",
+        &common::answer(vec![printed(december, Some(700), Some(400), &[])]),
+    );
+    let a = autumn(&w);
+    let card = course(&a, "Harbour Card 5310");
+    assert_eq!(card["endings"], json!(["5310"]));
+    let choices = a["choices"].as_array().unwrap();
+    assert!(choices.iter().any(|c| c["name"] == "Harbour Card 5310"));
+}
+
+#[test]
+fn an_amount_from_shortly_before_the_period_is_still_said() {
+    let w = several();
+    let asked = span("2026-12-10", "2026-12-20");
+    let december = section(
+        "Harbour Bank",
+        "savings",
+        "XXXXXXXX7788",
+        "2026-12-01",
+        "2026-12-20",
+        &[],
+    );
+    w.add(
+        "december.pdf",
+        &common::answer(vec![printed(december, Some(9_500), Some(9_500), &[])]),
+    );
+    let a = analysis(&w, json!({"kind": "custom", "span": asked}));
+    let card = course(&a, "Harbour Card 5310 and Harbour Card 6628");
+    assert_eq!(card["asOf"], "2026-11-30");
+    assert_eq!(card["old"], false);
+}

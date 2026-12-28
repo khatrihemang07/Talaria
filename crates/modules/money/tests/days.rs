@@ -240,3 +240,144 @@ fn a_payment_says_the_balance_printed_after_it() {
     );
     assert_eq!(after("Northway Loan"), balance(8_600_000, true, false));
 }
+
+/// Harbour Bank and Northway Bank, each with a payment on 5 November. Northway's statement
+/// ends on the 20th.
+fn two_banks() -> World {
+    let w = World::new();
+    let bank = |issuer: &str, mask: &str, to: &str, lines: &[Line]| {
+        section(issuer, "savings", mask, "2026-11-01", to, lines)
+    };
+    let harbour = bank(
+        "Harbour Bank",
+        "XXXXXXXX7788",
+        "2026-11-30",
+        &[
+            ("2026-11-05", "POS 412345/ZORBA TRADERS", -500, "1"),
+            ("2026-11-25", "POS 412345/ZORBA TRADERS", -100, "2"),
+        ],
+    );
+    w.first(
+        "harbour.pdf",
+        &answer(vec![printed(harbour, Some(10_000), None, &[9500, 9400])]),
+    );
+    let northway = bank(
+        "Northway Bank",
+        "XXXXXXXX2041",
+        "2026-11-20",
+        &[("2026-11-05", "POS 412345/QUILL PAPER", -2000, "3")],
+    );
+    w.first(
+        "northway.pdf",
+        &answer(vec![printed(northway, Some(50_000), None, &[48_000])]),
+    );
+    w
+}
+
+fn payment(w: &World, name: &str) -> Value {
+    let id = w.row(name)["id"].clone();
+    w.query("transaction", json!({ "id": id }))
+}
+
+fn net(day: &str, amount: i64, incomplete: bool) -> Value {
+    json!({"day": day, "amount": amount, "incomplete": incomplete})
+}
+
+#[test]
+fn a_payment_says_its_accounts_balance_and_the_net_balance_of_its_day() {
+    let w = two_banks();
+    for (name, account, after) in [
+        ("ZORBA TRADERS", "Harbour Bank", 940_000),
+        ("QUILL", "Northway Bank", 4_800_000),
+    ] {
+        let paid = payment(&w, name);
+        assert_eq!(paid["accountName"], account);
+        assert_eq!(paid["after"], balance(after, false, false));
+    }
+    assert_eq!(
+        payment(&w, "QUILL")["net"],
+        net("2026-11-05", 5_750_000, false)
+    );
+    // Northway's statements end before the 25th.
+    assert_eq!(
+        payment(&w, "ZORBA")["net"],
+        net("2026-11-25", 5_740_000, true)
+    );
+}
+
+fn nets(list: &Value) -> Vec<Value> {
+    list["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["net"].clone())
+        .collect()
+}
+
+#[test]
+fn a_day_of_all_accounts_closes_with_net_balance() {
+    let w = two_banks();
+    let all = [
+        net("2026-11-25", 5_740_000, true),
+        net("2026-11-05", 5_750_000, false),
+    ];
+    for input in [
+        json!({}),
+        json!({"search": " "}),
+        json!({"month": "2026-11"}),
+        json!({"from": "2026-11-01", "to": "2026-11-30"}),
+    ] {
+        let list = w.list(input.clone());
+        assert_eq!(nets(&list), all, "{input}");
+        assert!(balances(&list).iter().all(Value::is_null), "{input}");
+    }
+    for input in [
+        json!({"direction": "out"}),
+        json!({"search": "zorba"}),
+        json!({"category": "unsorted"}),
+        json!({"payee": w.row("ZORBA")["face"]["id"]}),
+    ] {
+        let list = w.list(input.clone());
+        assert!(!dates(&list).is_empty(), "{input}");
+        assert!(nets(&list).iter().all(Value::is_null), "{input}");
+    }
+    // One account keeps its own, and has no Net balance beside it.
+    let list = w.list(json!({"account": account(&w, "Harbour Bank")}));
+    assert_eq!(
+        balances(&list),
+        [
+            balance(940_000, false, false),
+            balance(950_000, false, false)
+        ]
+    );
+    assert!(nets(&list).iter().all(Value::is_null));
+}
+
+#[test]
+fn a_card_payment_has_net_balance_alone_and_none_where_it_is_not_known() {
+    let w = accounts();
+    let paid = payment(&w, "MARLIN");
+    assert_eq!(paid["accountName"], "Harbour Card");
+    assert_eq!(paid["after"], Value::Null);
+    assert_eq!(paid["net"], net("2026-11-05", 950_000, false));
+    // Before any bank statement, nothing is known.
+    let card = section(
+        "Harbour Card",
+        "credit_card",
+        "XXXX5310",
+        "2026-10-01",
+        "2026-10-31",
+        &[("2026-10-05", "ZORBA TRADERS", -100, "9")],
+    );
+    w.add(
+        "oct.pdf",
+        &answer(vec![printed(card, Some(0), Some(100), &[])]),
+    );
+    let early = w.list(json!({"month": "2026-10"}));
+    assert_eq!(nets(&early), [Value::Null]);
+    let id = early["days"][0]["rows"][0]["id"].clone();
+    assert_eq!(
+        w.query("transaction", json!({ "id": id }))["net"],
+        Value::Null
+    );
+}

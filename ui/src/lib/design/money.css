@@ -1384,6 +1384,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   font-size: max(12px, calc(12.5px * var(--ts)));
   color: var(--text2);
 }
+.tx-facts dd small {
+  font-weight: 450;
+  color: var(--text2);
+}
 .tx-facts dd {
   font-weight: 600;
   font-size: max(12px, calc(14px * var(--ts)));
@@ -2544,17 +2548,8 @@ body.is-phone:has(.tx) .fab span {
   font-size: max(12px, calc(17px * var(--ts)));
   max-width: 34ch;
 }
-.tx-netbox .warn {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin-top: 10px;
+.tx-netbox > .sub {
   max-width: 42ch;
-}
-.tx-netbox .warn > svg {
-  flex: none;
-  color: var(--ask);
-  margin-top: 2px;
 }
 .tx-groups {
   display: flex;
@@ -2627,10 +2622,6 @@ body.is-phone:has(.tx) .fab span {
   display: block;
   font-size: max(12px, calc(13px * var(--ts)));
   color: var(--text2);
-}
-.tx-brow .who small.late {
-  color: var(--ask);
-  font-weight: 600;
 }
 .tx-brow .amt {
   font-size: max(12px, calc(19px * var(--ts)));
@@ -2813,8 +2804,11 @@ body.is-phone:has(.tx) .fab span {
 .tx-dbal {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: baseline;
-  gap: 8px;
+  gap: 0 8px;
+  max-width: 100%;
   white-space: nowrap;
   background: var(--chip);
   border-radius: 8px;
@@ -3295,6 +3289,148 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
   text-align: left;
 }
 :root[data-large] .tx-crow .spark {
+  max-width: 160px;
+}
+
+/* Every account under the chart: one grid, so that the small lines start and end together. */
+.tx-accounts {
+  container-type: inline-size;
+}
+.tx-accounts .rows {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 96px auto auto;
+  column-gap: 12px;
+}
+.tx-accounts h3 {
+  grid-column: 1 / -1;
+  padding: 14px 6px 4px;
+  font-size: max(12px, calc(13px * var(--ts)));
+  font-weight: 600;
+  color: var(--text2);
+}
+.tx-account {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 52px;
+  padding: 6px;
+  border-radius: 10px;
+  text-align: left;
+  --c: var(--money-in);
+}
+.tx-account.card,
+.tx-account.loan {
+  --c: var(--text2);
+}
+/* The one the chart draws: ringed, so that it is not told by colour alone. */
+.tx-account[aria-current] {
+  background: var(--sel);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+.tx-account .cn {
+  line-height: 1.3;
+  /* Not `anywhere`, which lets a column be so narrow that every word breaks. */
+  overflow-wrap: break-word;
+}
+.tx-account .cn b {
+  font-weight: 600;
+}
+.tx-account.net .cn b,
+.tx-account.net .ca b {
+  font-weight: 800;
+  font-size: max(12px, calc(17px * var(--ts)));
+}
+.tx-account small {
+  font-size: max(12px, calc(12.5px * var(--ts)));
+  color: var(--text2);
+}
+.tx-account .spark {
+  width: 100%;
+  height: 28px;
+  stroke: none;
+  overflow: visible;
+}
+.tx-account .spark path {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.tx-account .spark path.dash {
+  stroke-dasharray: 3 3;
+}
+.tx-account .spark path.end {
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.tx-account .ca {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tx-account .ca b,
+.tx-account .ca small {
+  display: block;
+}
+.tx-account .cd {
+  text-align: right;
+  font-size: max(12px, calc(12.5px * var(--ts)));
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+/* Narrow: name and amount, then the line and the change. */
+@container (max-width: 520px) {
+  .tx-accounts .rows {
+    grid-template-columns: 36px minmax(min-content, 1fr) auto;
+  }
+  .tx-account {
+    row-gap: 4px;
+  }
+  .tx-account .tx-btile {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+  .tx-account .cn {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .tx-account .ca {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .tx-account .spark {
+    grid-column: 2;
+    grid-row: 2;
+    max-width: 160px;
+  }
+  .tx-account .cd {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tx-account:not([aria-current]):hover {
+    background: var(--hover);
+  }
+}
+:root[data-large] .tx-accounts .rows {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-large] .tx-account :is(.cn, .spark, .ca, .cd) {
+  grid-area: auto;
+  grid-column: 1;
+  text-align: left;
+}
+:root[data-large] .tx-account .ca {
+  white-space: normal;
+}
+/* Stacked, a row is told from the next by the room between them. */
+:root[data-large] .tx-account {
+  padding-block: 14px;
+}
+:root[data-large] .tx-account .spark {
   max-width: 160px;
 }
 

@@ -910,7 +910,8 @@ describe('Back', () => {
   it('returns to a payee from a payment opened inside it', async () => {
     const app = await open({ device: android }, 390);
     await place(app, 'Analysis');
-    await app.user.click(await screen.findByRole('button', { name: /^Northway Loan/ }));
+    const repeats = await screen.findByRole('region', { name: 'What repeats' });
+    await app.user.click(await within(repeats).findByRole('button', { name: /^Northway Loan/ }));
     const payee = () => dialog('Northway Loan');
     await waitFor(() =>
       expect(within(payee()).getByRole('region', { name: 'Payments' })).toBeTruthy(),

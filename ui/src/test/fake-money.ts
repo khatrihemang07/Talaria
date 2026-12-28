@@ -890,6 +890,30 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const first = all.findIndex((p) => p.amount !== null);
     return first < 0 ? [] : all.slice(first);
   }
+  /** Net balance and every account on the days any of them has a point for. */
+  function everyCourse(span: MoneySpan, all: ReturnType<typeof choices>) {
+    const days = [
+      ...new Set(
+        [null, ...all.map((c) => c.ids)].flatMap((of) => course(span, of).map((p) => p.day)),
+      ),
+    ].sort();
+    const net = days.map((d) => point(d, null));
+    const accounts = all.flatMap(({ id, name, kind, ids }) => {
+      const apart = (d: string) =>
+        onDay(d).old.some((l) => l.accounts.some((a) => ids.includes(a.id)));
+      const amounts = days.map((d) => (apart(d) ? null : point(d, ids).amount));
+      const last = amounts.reduce((at: number, a, i) => (a === null ? at : i), -1);
+      if (last < 0) return [];
+      const till = through(ids[0]!);
+      const known = days[last]! < till ? days[last]! : till;
+      const endings = ids.map((i) => state.accounts.find((a) => a.id === i)!.ending);
+      const asOf = known < days.at(-1)! ? known : null;
+      const old = apart(days.at(-1)!);
+      return [{ id, name, kind, endings, asOf, old, amounts }];
+    });
+    return { net, accounts };
+  }
+
   function analysis(input: MoneyAnalysisInput) {
     const kind = input.kind ?? 'six';
     const asked = input.span ?? null;
@@ -993,6 +1017,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       before: compared ? flow(compared, null, 'open') : null,
       choices: all.map(({ id, name, kind }) => ({ id, name, kind })),
       balance: course(span, chosen?.ids ?? null),
+      ...everyCourse(span, all),
       categories,
       payees,
     };
@@ -1202,8 +1227,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       })
       .sort(newest);
     // A day closes with a balance only where every row of the account's day is here.
-    const whole =
-      !!input.account && !input.category && !input.direction && !input.payee && !words.length;
+    const whole = !input.category && !input.direction && !input.payee && !words.length;
     const closes = (on: string): MoneyDayBalance | null => {
       const id = input.account!;
       if (SHARED.includes(id) || on > through(id)) return null;
@@ -1222,7 +1246,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         date: dates[start]!,
         out: net(list),
         moneyIn: sum(list.filter((t) => t.way === 'in')),
-        balance: whole ? closes(dates[start]!) : null,
+        balance: whole && input.account ? closes(dates[start]!) : null,
+        net: whole && !input.account ? netOn(dates[start]!) : null,
         rows: list.map(row),
       });
     }
@@ -1233,6 +1258,12 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
       days,
       next: start < dates.length ? days.at(-1)!.date : null,
     };
+  }
+
+  /** Net balance at the end of a day, none where it is not known. */
+  function netOn(on: string): MoneyPoint | null {
+    const at = point(on, null);
+    return at.amount === null ? null : at;
   }
 
   /** `incoming`: the money in of one transaction is being looked at. */
@@ -1291,9 +1322,11 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     return {
       row: row(t),
       account: `${a.name}, ending ${a.ending}`,
+      accountName: a.name,
       time: t.time,
       note: t.note,
       after: after(t),
+      net: netOn(t.date),
       printed: [
         {
           from: state.statements.find((s) => s.id === t.statement)?.file ?? 'Harbour-Bank.pdf',

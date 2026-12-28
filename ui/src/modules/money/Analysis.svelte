@@ -9,6 +9,8 @@
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
   import { useApp } from '../../shell/store.svelte';
+  import AccountCourses from './AccountCourses.svelte';
+  import { movedSince, SPARK } from './account-courses';
   import type { MoneyData } from './adapter';
   import {
     categoryChange,
@@ -30,7 +32,7 @@
   } from './chart-line';
   import Choices from './Choices.svelte';
   import Face from './Face.svelte';
-  import { owedSaid, dayLong, monthFull, monthName, names, plural, rupees, aboutRupees } from './format';
+  import { owedSaid, dayLong, monthFull, monthName, names, plural, rupees } from './format';
   import { comeBack, EVERY, focusPlace, goTo, PRESSED, RETURN, showList } from './go';
   import LineChart from './LineChart.svelte';
   import { lookOf } from './looks';
@@ -127,7 +129,10 @@
       : [],
   );
   const nothing = $derived(
-    !!shown && shown.total.state === 'none' && !shown.balance.some((p) => p.amount !== null),
+    !!shown &&
+      shown.total.state === 'none' &&
+      !shown.accounts.length &&
+      !shown.balance.some((p) => p.amount !== null),
   );
 
   /* ---------- the chart ---------- */
@@ -160,6 +165,20 @@
     host.panel({ kind: 'menu', label: 'Balance of', component: Choices, props }, anchor);
   }
 
+  /** A row of "Balance of each account", pressed: the chart draws it. */
+  function draw(of: string) {
+    host.setDraft(SIDE, 'balance');
+    host.setView({ of: of || undefined });
+    // Out of view, as on a phone, the chart would change unseen.
+    void tick().then(() => {
+      if (trend && trend.getBoundingClientRect().top < 0) trend.scrollIntoView?.({ block: 'start' });
+    });
+  }
+  let trend = $state<HTMLElement>();
+  const drawnOf = $derived(
+    side === 'balance' ? (shown?.choices.find((c) => c.id === view.of)?.id ?? '') : null,
+  );
+
   const months = $derived(
     (shown?.months ?? []).map((m) => ({ ...m, part: partSaid(m.month!, shown!.span) })),
   );
@@ -176,12 +195,7 @@
     const figure = owedSaid(amount);
     const change = last.amount! - first.amount!;
     const from = dayLong(first.day, today);
-    const moved =
-      known.length < 2
-        ? ''
-        : Math.abs(change) < 100_00
-          ? `, about the same as on ${from}`
-          : `, ${aboutRupees(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than on ${from}`;
+    const moved = known.length < 2 ? '' : `, ${movedSince(change, from)}`;
     // An end not all known says so, and with it that the difference is no sure one.
     const on = ` on ${dayLong(last.day, today)}${last.incomplete ? ', incomplete' : ''}`;
     const since = first.incomplete && !last.incomplete && known.length > 1 ? ', incomplete' : '';
@@ -195,7 +209,21 @@
   });
   const balance = $derived.by(() => {
     const points = shown?.balance ?? [];
-    const of = { from: shown?.span.from ?? today, to: shown?.span.to ?? today, owed, today };
+    // Beside Net balance, what each bank of it held on the day read.
+    const banks = account
+      ? []
+      : (shown?.accounts ?? [])
+          .filter((a) => a.kind === 'bank')
+          .map((a) => ({
+            name: a.name,
+            at: new Map(
+              shown!.net.flatMap((p, i): [string, number][] => {
+                const amount = a.amounts[i];
+                return amount == null ? [] : [[p.day, amount]];
+              }),
+            ),
+          }));
+    const of = { from: shown?.span.from ?? today, to: shown?.span.to ?? today, owed, today, banks };
     return (size: Size) => balanceDrawn(points, of, size);
   });
 
@@ -205,7 +233,7 @@
   const valuesOf = (c: MoneyCompared) => drawn.map((i) => c.months[i] ?? 0);
   const spark = (c: MoneyCompared) => {
     const part = drawn.map((i) => !!months[i]!.part || months[i]!.state === 'partly');
-    return sparkSpots(valuesOf(c), part, 96, 28);
+    return sparkSpots(valuesOf(c), part, SPARK.width, SPARK.height);
   };
   function categorySaid(c: MoneyCompared) {
     const values = valuesOf(c);
@@ -304,7 +332,7 @@
         <p class="sub">{shown.compared ? `Before is ${spanSaid(shown.compared)}.` : 'No comparison: statements do not cover as long just before, in whole months.'}</p>
       </section>
 
-      <section class="tx-trend" aria-label={side === 'balance' ? `${subject} over time` : 'Money in and money out by month'}>
+      <section class="tx-trend" bind:this={trend} aria-label={side === 'balance' ? `${subject} over time` : 'Money in and money out by month'}>
         <header>
           <Segmented
             label="What the chart shows"
@@ -351,6 +379,8 @@
         {#if gone.length}<p class="sub">No statements: {names(gone.map((m) => monthFull(m.month!)))}.</p>{/if}
       </section>
 
+      <AccountCourses analysis={shown} {today} shown={drawnOf} {draw} />
+
       <div class="tx-pair">
         <section class="tx-cats-over" class:alone={!shown.compared} aria-label="Categories">
           <header>
@@ -364,7 +394,7 @@
               <button type="button" class="tx-crow" style:--c={look.colour} aria-label={categorySaid(c)} data-at="cat-{c.category}" onclick={() => category(c)}>
                 <Tile {categories} id={c.category} />
                 <b class="cn">{look.name}</b>
-                <svg class="spark" viewBox="0 0 96 28" preserveAspectRatio="none" aria-hidden="true">
+                <svg class="spark" viewBox="0 0 {SPARK.width} {SPARK.height}" preserveAspectRatio="none" aria-hidden="true">
                   {#each runs(spots) as r, i (i)}<path class:dash={r.dash} d={r.d} />{/each}
                   <!-- A line of no length with a round end, which stays a circle however the box is drawn. -->
                   {#if spots.length}<path class="end" d="M{spots.at(-1)!.x} {spots.at(-1)!.y}h0" />{/if}
