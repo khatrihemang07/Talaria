@@ -121,6 +121,8 @@ export const COLUMNS: Column[] = [
     width: `minmax(${em(200)},1.1fr)`,
   },
   col('state', 'State', 140, WORDS, 'choices', false),
+  // Near the front, so that a list sorted by it has it in sight.
+  col('cost', 'AI cost', 92, AMOUNTS, 'choices'),
   {
     ...col('line', 'What happened', 240, WORDS, 'text', false),
     width: `minmax(${em(240)},1.9fr)`,
@@ -135,7 +137,6 @@ export const COLUMNS: Column[] = [
   col('attempts', 'Attempts', 100, AMOUNTS, 'choices'),
   col('site', 'Site', 130, WORDS, 'choices'),
   col('time', 'Time taken', 112, ['Shortest first', 'Longest first'], 'choices'),
-  col('cost', 'AI cost', 92, AMOUNTS, 'choices'),
 ];
 
 /** Less room than Job, State, What happened and a row's button need, and the table is no use. */

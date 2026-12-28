@@ -20,7 +20,10 @@
     <li>
       <span>{ON[c.on]}</span>
       <span>{c.usd === null ? 'Not known' : money(c.usd)}</span>
-      {#if c.again}<small>of which {money(c.again).replace('Under', 'under')} on later attempts</small>{/if}
+      {#if c.again}
+        <!-- Sums of fractions of a cent may differ in their last places. -->
+        <small>{c.usd !== null && c.again >= c.usd - 1e-9 ? 'all' : `of which ${money(c.again).replace('Under', 'under')}`} on later attempts</small>
+      {/if}
     </li>
   {/each}
 </ul>

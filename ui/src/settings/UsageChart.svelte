@@ -60,6 +60,19 @@
     return i === 0 || key.endsWith('-01') ? month(key.slice(0, 7), { month: 'short' }) : '';
   };
 
+  /** The months drawn, said above: the labels under them may have been slid out of sight. */
+  const span = $derived.by(() => {
+    const ends = [chart.columns[0]?.key, chart.columns.at(-1)?.key].map((k) => k?.slice(0, 7) ?? '');
+    const years = chart.monthly || ends[0]!.slice(0, 4) !== ends[1]!.slice(0, 4);
+    const [from, to] = ends.map((k) =>
+      k ? month(k, { month: 'long', ...(years && !chart.monthly ? { year: 'numeric' } : {}) }) : '',
+    );
+    return from === to ? from : `${from} to ${to}`;
+  });
+  const scale = $derived(
+    most ? `Most in a ${chart.monthly ? 'month' : 'day'}: ${amount(most)}` : 'Nothing known to draw.',
+  );
+
   const known = (column: Column) => column.parts.filter((p) => p[measure] !== null);
   function total(column: Column): string {
     if (!column.parts.length) return 'no requests';
@@ -124,7 +137,7 @@
 
 <div class="use-chart">
   <Segmented label="Chart shows" options={MEASURES} value={measure} onchange={(v) => (measure = v as 'usd' | 'tokens')} />
-  <p class="sub said">{most ? `Most in a ${chart.monthly ? 'month' : 'day'}: ${amount(most)}` : 'Nothing known to draw.'}</p>
+  <p class="sub said">{span} · {scale}</p>
   <div class="scroll" bind:this={scroller}>
     <div class="cols" role="group" aria-label={what} style:--least="{Math.round((chart.monthly ? 34 : 18) * app.zoom)}px">
       {#each chart.columns as c, i (c.key)}
@@ -140,12 +153,15 @@
           {@attach tip(() => about(c))}
         >
           <span class="plot" aria-hidden="true">
-            {#if all}
+            {#if all > 0}
               <span class="stack" style:height="{(all / most) * 100}%">
                 {#each sorted(c.parts).filter(of) as p (p.module)}
                   <i style:flex-grow={(of(p) / all) * 100} style:background={colour(p.module)}></i>
                 {/each}
               </span>
+            {:else if c.parts.length}
+              <!-- Used, though no amount is known, or it came to nothing. -->
+              <span class="stack stub"></span>
             {/if}
           </span>
           <span class="m" aria-hidden="true">{short(c.key)}</span>

@@ -14,6 +14,13 @@
     { value: 'connection', label: 'Connection' },
   ];
   let by = $state('use');
+  /** Two may go by the same name, so each key counts those before it. */
+  const keyed = (list: AiUsageView['models']) =>
+    list.map((g, i) => ({
+      key: `${by}:${g.name}:${list.slice(0, i).filter((o) => o.name === g.name).length}`,
+      name: g.name ?? 'Model not named',
+      total: g.total,
+    }));
   const groups = $derived<Group[]>(
     ranked(
       by === 'use'
@@ -23,16 +30,13 @@
             total: r.total,
             seconds: r.medianSeconds,
           }))
-        : (by === 'model' ? usage.models : usage.connections).map((g) => ({
-            key: `${by}:${g.name}`,
-            name: g.name ?? (by === 'model' ? 'Model not named' : 'Connection not named'),
-            total: g.total,
-          })),
+        : keyed(by === 'model' ? usage.models : usage.connections),
     ),
   );
   /** Of all the known cost, where there is any. */
   const share = (usd: number | null) =>
-    usd === null || !usage.total.usd ? null : Math.round((usd / usage.total.usd) * 100);
+    usd === null || !usage.total.usd ? null : (usd / usage.total.usd) * 100;
+  const percent = (part: number) => (part > 0 && part < 1 ? 'under 1%' : `${Math.round(part)}%`);
   const reported = (n: number | null) => (n === null ? 'Not reported' : count(n));
 
   function rest(g: Group): [string, string][] {
@@ -68,11 +72,12 @@
       <details class="use-row">
         <summary>
           <span class="top">
-            <b><span class="chev" aria-hidden="true"><Icon name="chevron" /></span>{g.name}</b>
+            <span class="fold" aria-hidden="true"><Icon name="chevron" /></span>
+            <b>{g.name}</b>
             <span class="num">{g.total.usd === null ? 'Cost not known' : capital(money(g.total.usd))}</span>
           </span>
           <span class="share" aria-hidden="true"><i style:width="{part ?? 0}%"></i></span>
-          <small>{capital(tokens(g.total.tokensIn, g.total.tokensOut))}{#if part !== null}<span class="sr">, {part}% of the cost</span>{/if}</small>
+          <small>{capital(tokens(g.total.tokensIn, g.total.tokensOut))}{#if part !== null}{' · '}{percent(part)}<span class="sr">{' of the cost'}</span>{/if}</small>
         </summary>
         <dl>
           {#each rest(g) as [name, value] (name)}

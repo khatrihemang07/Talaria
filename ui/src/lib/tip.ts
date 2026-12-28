@@ -1,6 +1,6 @@
 /**
  * The one tooltip for the charts. A mouse shows it over a mark, the keyboard on the focused one
- * and a finger by touching it, until something else is touched or the page moves.
+ * and a finger by touching it, until something else is touched, the page moves or Escape.
  */
 export type Tip = {
   title: string;
@@ -24,6 +24,14 @@ export function hideTip() {
   owner = null;
   document.removeEventListener('pointerdown', outside, true);
   document.removeEventListener('scroll', hideTip, true);
+  document.removeEventListener('keydown', escaped, true);
+}
+
+/** Escape takes the tip and nothing more: what was to close on it sees that it is spoken for. */
+function escaped(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return;
+  event.preventDefault();
+  hideTip();
 }
 
 function outside(event: Event) {
@@ -74,6 +82,7 @@ export function showTip(target: Element, tip: Tip, where?: Where) {
   box.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`;
   document.addEventListener('pointerdown', outside, true);
   document.addEventListener('scroll', hideTip, true);
+  document.addEventListener('keydown', escaped, true);
 }
 
 /** `{@attach tip(() => ({ ... }))}` on a mark. */
@@ -87,20 +96,27 @@ export const tip = (read: () => Tip) => (node: HTMLElement) => {
   const touched = (e: PointerEvent) => {
     if (e.pointerType === 'touch') showTip(node, read());
   };
+  let coming = 0;
   const focus = () => {
-    if (node.matches(':focus-visible')) showTip(node, read());
+    // After the frame: focusing may scroll the mark into sight, which would take the tip away.
+    if (node.matches(':focus-visible')) coming = requestAnimationFrame(() => showTip(node, read()));
+  };
+  const blur = () => {
+    cancelAnimationFrame(coming);
+    hideTip();
   };
   node.addEventListener('pointerenter', over);
   node.addEventListener('pointerleave', leave);
   node.addEventListener('pointerup', touched);
   node.addEventListener('focus', focus);
-  node.addEventListener('blur', hideTip);
+  node.addEventListener('blur', blur);
   return () => {
     node.removeEventListener('pointerenter', over);
     node.removeEventListener('pointerleave', leave);
     node.removeEventListener('pointerup', touched);
     node.removeEventListener('focus', focus);
-    node.removeEventListener('blur', hideTip);
+    node.removeEventListener('blur', blur);
+    cancelAnimationFrame(coming);
     if (owner === node) hideTip();
   };
 };

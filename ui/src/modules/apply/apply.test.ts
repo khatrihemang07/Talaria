@@ -1574,6 +1574,14 @@ describe('what AI cost, on a job’s page', () => {
     expect(spoken(list.closest('dd')!)).toContain('$0.84');
   });
 
+  it('says so where all of one went on later attempts', async () => {
+    await page([{ on: 'filling', usd: 0.5, again: 0.5 }]);
+    const list = await screen.findByRole('list', { name: 'AI cost by what it was for' });
+    expect(spoken(within(list).getByRole('listitem'))).toBe(
+      'Filling the form $0.50 all on later attempts',
+    );
+  });
+
   it('says nothing where there are no costs', async () => {
     await page([], null);
     expect(screen.queryByRole('list', { name: 'AI cost by what it was for' })).toBeNull();

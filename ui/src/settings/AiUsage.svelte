@@ -25,7 +25,7 @@
   const ai = app.ai;
   const usage = $derived(ai.usage);
   /** Modules with something of their own to say about it. */
-  const applied = $derived(
+  const moduleParts = $derived(
     app.active.flatMap((m) => {
       const Part = app.isOn(m.id) ? app.ui(m.id)?.aiUsage : undefined;
       return Part ? [{ id: m.id, Part, host: screenHost(app, m.id) }] : [];
@@ -44,6 +44,8 @@
     ]
       .filter(Boolean)
       .join(' · ');
+  const unpriced = (models: string[]) =>
+    `No known price for some requests to ${models.join(', ')}: only their tokens count.`;
 
   function said(r: AiRequestRow): string {
     const unknown = r.tokensIn === null && r.tokensOut === null && r.usd === null;
@@ -72,16 +74,14 @@
   {#if usage}
     {#if usage.total.requests}
       {@const total = usage.total}
-      {@const rest = quiet(total)}
+      {@const rest = capital(quiet(total))}
       <div class="spent" role="group" aria-label="Total">
         <b class="big num">{total.usd === null ? 'Cost not known' : capital(money(total.usd))}</b>
         <span>{capital(tokens(total.tokensIn, total.tokensOut))}, in {counted(total.requests, 'request')}</span>
         {#if rest}<small>{rest}</small>{/if}
       </div>
-      <p class="sub said">Costs are at the services’ prices per token, also where a plan covers them.</p>
-      {#each usage.unpriced as model (model)}
-        <p class="sub said">Some requests to {model} have no known price: their tokens are counted, their cost is not.</p>
-      {/each}
+      <p class="sub said">At the services’ prices per token, plan or not.</p>
+      {#if usage.unpriced.length}<p class="sub said">{unpriced(usage.unpriced)}</p>{/if}
       {#if usage.days.length}<UsageChart days={usage.days} period={ai.period} />{/if}
     {:else}
       <p class="sub said">{ai.period === 'month' ? 'No AI requests this month.' : 'No AI requests yet.'}</p>
@@ -92,7 +92,7 @@
 </div>
 {#if usage?.total.requests}<UsageBreakdown {usage} />{/if}
 {#if usage}
-  {#each applied as m (m.id)}
+  {#each moduleParts as m (m.id)}
     <m.Part host={m.host} period={ai.period} read={usage} open={() => void app.go(m.id)} />
   {/each}
 {/if}

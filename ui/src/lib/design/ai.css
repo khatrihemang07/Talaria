@@ -170,15 +170,16 @@ body.is-phone .pm .set > select.field {
 .use-chart .cols {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(var(--least), 1fr);
+  grid-auto-columns: minmax(max(var(--touch, 0px), var(--least)), 1fr);
 }
+/* A whole target on touch and on a phone's layout. */
 @media (pointer: coarse) {
-  .use-chart .cols {
-    grid-auto-columns: minmax(max(44px, var(--least)), 1fr);
+  .use-chart {
+    --touch: 44px;
   }
 }
-body.is-phone .use-chart .cols {
-  grid-auto-columns: minmax(max(44px, var(--least)), 1fr);
+body.is-phone .use-chart {
+  --touch: 44px;
 }
 .use-chart .col {
   display: flex;
@@ -207,6 +208,12 @@ body.is-phone .use-chart .cols {
   width: min(24px, 70%);
   border-radius: 4px 4px 0 0;
   overflow: hidden;
+}
+.use-chart .stack {
+  min-height: 2px;
+}
+.use-chart .stack.stub {
+  background: var(--ctl);
 }
 .use-chart .stack i {
   flex-basis: 0;
@@ -242,6 +249,8 @@ body.is-phone .use-chart .cols {
   border-top: 1px solid var(--line);
 }
 .use-row summary {
+  /* What is for a screen reader alone stays inside its row. */
+  position: relative;
   display: block;
   padding: 10px 0;
   min-height: 44px;
@@ -255,10 +264,11 @@ body.is-phone .use-chart .cols {
 .use-row .top {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 12px;
+  align-items: baseline;
+  gap: 0 6px;
 }
 .use-row .top b {
+  flex: 1 1 8em;
   font-weight: 550;
   min-width: 0;
 }
@@ -266,27 +276,29 @@ body.is-phone .use-chart .cols {
   margin-left: auto;
   font-weight: 650;
 }
-.use-row .chev {
-  display: inline-block;
+/* The chevron stands in the middle of the first line. */
+.use-row .fold {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  height: 1.45em;
   color: var(--text2);
-  margin-right: 6px;
 }
-.use-row[open] .chev {
+.use-row[open] .fold svg {
   transform: rotate(90deg);
 }
 .use-row .share {
   display: block;
-  height: 6px;
+  height: 3px;
   margin: 6px 0 4px;
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--chip);
   overflow: hidden;
 }
 .use-row .share i {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 55%, var(--chip));
 }
 .use-row small {
   display: block;

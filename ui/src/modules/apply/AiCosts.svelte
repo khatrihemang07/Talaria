@@ -42,11 +42,22 @@
 {#if costs && costs.sent + costs.unsent}
   <div class="group" role="group" aria-label="Applications">
     <h3>Applications</h3>
-    {#if costs.sent}
-      <p class="said">{money((costs.sentUsd ?? 0) / costs.sent)} on average for one that was sent, {costs.sent} sent</p>
-    {/if}
-    {#if costs.unsent}<p class="said">{money(costs.unsentUsd ?? 0)} on {costs.unsent} not sent</p>{/if}
-    <p class="sub said">This is part of the total above.</p>
+    <!-- A phone's card pads what is directly in it, so the rows are in one block. -->
+    <div>
+      {#if costs.sent}
+        {@render figure('Average for one sent', `${costs.sent} sent`, (costs.sentUsd ?? 0) / costs.sent)}
+      {/if}
+      {#if costs.unsent}{@render figure(`On ${costs.unsent} not sent`, '', costs.unsentUsd ?? 0)}{/if}
+    </div>
+    <!-- One is counted whole, so a month's may come to more than the month's total. -->
+    <p class="sub said">{period === 'month' ? 'Each counts in full, with what it cost in earlier months.' : 'This is part of the total above.'}</p>
     <div class="add"><button type="button" class="btn" onclick={show}>Show them, dearest first</button></div>
   </div>
 {/if}
+
+{#snippet figure(name: string, help: string, usd: number)}
+  <div class="set">
+    <span class="l"><b>{name}</b>{#if help}<small>{help}</small>{/if}</span>
+    <span class="num">{money(usd)}</span>
+  </div>
+{/snippet}

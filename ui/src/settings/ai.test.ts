@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AiRequestRow, AiUsageView } from '../lib/client/bindings';
 import { createClient } from '../lib/client/client';
 import { App } from '../shell/store.svelte';
+import { applyJob } from '../test/fake-apply';
 import { type FakeAi, type FakeOptions, fakeEngine, PHONE } from '../test/fake-engine';
 import { dialog, renderApp } from '../test/render';
 
@@ -811,9 +812,7 @@ describe('what AI has been used for', () => {
     expect(total(app)).toContain(
       '$1.44 worked out by Talaria · 2 requests with no known cost · 1 failed',
     );
-    expect(group(app, 'Usage')).toContain(
-      'Costs are at the services’ prices per token, also where a plan covers them.',
-    );
+    expect(group(app, 'Usage')).toContain('At the services’ prices per token, plan or not.');
     expect(group(app, 'Usage')).not.toContain('no known price');
   });
 
@@ -822,15 +821,20 @@ describe('what AI has been used for', () => {
       usage: {
         month: usage(
           { usdWorkedOut: 0, noCost: 0, failed: 0, requests: 1 },
-          { unpriced: ['tiny-model'] },
+          { unpriced: ['tiny-model', 'other-model'] },
         ),
       },
     });
     await waitFor(() => expect(total(app)).toContain('in 1 request'));
     expect(total(app)).not.toMatch(/worked out|no known cost|failed/);
     expect(group(app, 'Usage')).toContain(
-      'Some requests to tiny-model have no known price: their tokens are counted, their cost is not.',
+      'No known price for some requests to tiny-model, other-model: only their tokens count.',
     );
+  });
+
+  it('starts the quiet line with a capital', async () => {
+    const app = await used({ usage: { month: usage({ usdWorkedOut: 0.004 }) } });
+    await waitFor(() => expect(total(app)).toContain('Under $0.01 worked out by Talaria'));
   });
 
   it('changes to all time by keyboard, and never shows an unknown cost as zero', async () => {
@@ -887,7 +891,14 @@ describe('what AI has been used for', () => {
     ).toBeTruthy();
     expect(chart.getByRole('button', { name: 'Saturday 5 December, cost not known' })).toBeTruthy();
     expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
-    expect(text()).toContain('Most in a day: $0.50');
+    expect(text()).toContain('December · Most in a day: $0.50');
+    // A day of use with no known cost still shows that there was use.
+    expect(
+      chart.getByRole('button', { name: /^Saturday 5 December/ }).querySelector('.stack.stub'),
+    ).not.toBeNull();
+    expect(
+      chart.getByRole('button', { name: /^Tuesday 1 December/ }).querySelector('.stack'),
+    ).toBeNull();
   });
 
   it('gives each module its own series colour by its place, whichever are drawn', async () => {
@@ -1038,16 +1049,23 @@ describe('what AI has been used for', () => {
       .map((p) => p.input);
   const applications = (app: Page) => app.pane.queryByRole('group', { name: 'Applications' });
 
+  const figures = (app: Page) =>
+    [...applications(app)!.querySelectorAll('.set')].map(
+      (row) => `${spoken(row.querySelector('.l')).trim()} = ${spoken(row.querySelector('.num'))}`,
+    );
+
   it('says what applications cost, as Auto Apply has it, for the period shown', async () => {
     const app = await applying();
     await waitFor(() => expect(applications(app)).not.toBeNull());
-    expect(spoken(applications(app))).toContain('$0.80 on average for one that was sent, 4 sent');
-    expect(spoken(applications(app))).toContain('$1.10 on 2 not sent');
-    expect(spoken(applications(app))).toContain('This is part of the total above.');
+    expect(figures(app)).toEqual(['Average for one sent4 sent = $0.80', 'On 2 not sent = $1.10']);
+    expect(spoken(applications(app))).toContain(
+      'Each counts in full, with what it cost in earlier months.',
+    );
+    expect(spoken(applications(app))).not.toContain('part of the total');
     expect(asked(app).at(-1)).toEqual({ period: 'month' });
     await app.user.click(app.pane.getByRole('radio', { name: 'All time' }));
-    await waitFor(() => expect(spoken(applications(app))).toContain('$1.00 on average'));
-    expect(spoken(applications(app))).not.toContain('not sent');
+    await waitFor(() => expect(figures(app)).toEqual(['Average for one sent9 sent = $1.00']));
+    expect(spoken(applications(app))).toContain('This is part of the total above.');
     expect(asked(app).at(-1)).toEqual({ period: 'all' });
   });
 
@@ -1071,6 +1089,34 @@ describe('what AI has been used for', () => {
     ).toBeTruthy();
   });
 
+  const headings = () => screen.getAllByRole('columnheader').map((h) => h.textContent?.trim());
+
+  it('puts the cost beside the state, where it is in sight', async () => {
+    const app = await applying();
+    await waitFor(() => expect(applications(app)).not.toBeNull());
+    await app.user.click(app.pane.getByRole('button', { name: 'Show them, dearest first' }));
+    await screen.findByRole('button', { name: 'AI cost, sorted Highest first' });
+    expect(headings().slice(0, 3)).toEqual(['Job', 'State', 'AI cost']);
+  });
+
+  it('shows each job’s cost on a phone’s cards, sorted by it', async () => {
+    const app = await ai(
+      {
+        modules: ['apply'],
+        device: PHONE,
+        ai: { usage: { month: usage() } },
+        apply: { costs: COSTS, jobs: [applyJob({ id: 'a', title: 'Spender', usd: 0.42 })] },
+      },
+      390,
+    );
+    await app.user.click(app.pane.getByRole('button', { name: /^Usage, / }));
+    await waitFor(() => expect(applications(app)).not.toBeNull());
+    await app.user.click(app.pane.getByRole('button', { name: 'Show them, dearest first' }));
+    await waitFor(() =>
+      expect(document.querySelector('.mrow .mfoot')?.textContent).toContain('AI cost $0.42'),
+    );
+  });
+
   it.each([
     ['Auto Apply is off', { off: true }],
     ['there is nothing to say', { apply: {} }],
@@ -1087,6 +1133,46 @@ describe('what AI has been used for', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(applications(app)).toBeNull();
     expect(total(app)).toContain('$4.20');
+  });
+
+  it('names the months a chart spans, however far it has been slid', async () => {
+    const app = await used({
+      usage: { month: usage(), all: usage({}, { days: [day('2026-10-30', 'mail', 1)] }) },
+    });
+    await app.user.click(app.pane.getByRole('radio', { name: 'All time' }));
+    await waitFor(() => expect(text()).toContain('October to December · Most in a month: $1.00'));
+  });
+
+  it('says each share in sight, however small', async () => {
+    const app = await used({
+      usage: {
+        month: usage(
+          { usd: 1000 },
+          { rows: [use('a', 'Big', { usd: 996 }), use('b', 'Small', { usd: 4 })] },
+        ),
+      },
+    });
+    await app.pane.findByRole('heading', { name: 'Breakdown' });
+    expect(rows(app)[0]).toContain('100% of the cost');
+    expect(rows(app)[1]).toContain('under 1% of the cost');
+  });
+
+  it('lists two connections that had the same name', async () => {
+    const app = await used({
+      usage: {
+        month: usage(
+          {},
+          {
+            connections: [
+              { name: 'Work server', total: totals({ usd: 3 }) },
+              { name: 'Work server', total: totals({ usd: 1 }) },
+            ],
+          },
+        ),
+      },
+    });
+    await app.user.click(await app.pane.findByRole('radio', { name: 'Connection' }));
+    expect(rows(app)).toHaveLength(2);
   });
 
   it('lists the latest requests, with more on asking', async () => {
