@@ -292,3 +292,22 @@ fn a_summary_claimed_across_sentences_goes() {
     assert!(!page.contains("Ran a team"), "{page}");
     assert!(page.contains("There is no summary"), "{page}");
 }
+
+#[test]
+fn a_highlight_whose_wordings_say_too_much_stands_in_its_own_words() {
+    let world = World::filled();
+    world.ai.on("write", |request| {
+        let mut value = draft(request);
+        let lines = value["lines"].as_array_mut().unwrap();
+        let search = lines.iter_mut().find(|l| l["long"] == json!(SEARCH));
+        // The figure is worked out, not told.
+        let search = search.unwrap();
+        search["long"] = json!("Built search over recipes with C++, 73% faster than by hand");
+        search["short"] = json!("Built recipe search, 73% faster");
+        Ok(value)
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(!text.contains("73%"), "{text}");
+    assert!(text.contains(SEARCH), "{text}");
+}

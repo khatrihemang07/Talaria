@@ -42,7 +42,8 @@ between commas; where it would read as pasted, leave it out.
 - No stock phrases (spearheaded, leveraged, passionate, results-driven, responsible for, worked \
 on), no slogans, no promises (ready to, eager to, able to apply), no hedging (maybe, roughly \
 speaking), no em dashes, no first person.
-- Numbers, tools and names in a line only when its own highlight has them.
+- Numbers, tools and names in a line only when its own highlight has them. Never work out a share, \
+a multiple or a total yourself: where the highlight says from 40 minutes to 6, so does the line.
 - A highlight's estimate is a number they accepted as theirs. Write it plainly, in the long and \
 the short of that highlight's line.
 - One line for each highlight, never two of one highlight. Every fact that helps stands on the \
@@ -526,7 +527,16 @@ fn lines(
     proposed.sort_by_key(|l| l.1.rank);
     let mut told = HashSet::new();
     let mut written = Vec::new();
-    for (place, line) in proposed.into_iter().take(60) {
+    proposed.truncate(60);
+    // Of each highlight, the rank of its best line and the place of its last.
+    let mut best_and_last: HashMap<String, (u32, usize)> = HashMap::new();
+    for (place, line) in &proposed {
+        let tried = best_and_last
+            .entry(line.highlight.clone())
+            .or_insert((line.rank, *place));
+        tried.1 = *place;
+    }
+    for (place, line) in proposed {
         let Some(h) = material.highlights.iter().find(|h| h.id == line.highlight) else {
             continue;
         };
@@ -534,12 +544,22 @@ fn lines(
         if told.contains(&h.id) {
             continue;
         }
+        let mut rank = line.rank;
         // The user's own words stand for its line, unchecked.
         let wordings = if let Some(words) = material.preferred.get(&h.id) {
             vec![words.clone()]
         } else {
             let both = [line.long.as_str(), line.short.as_str()];
-            line_wordings(material, wants, stretched, h, &both, &line.names)
+            let held = line_wordings(material, wants, stretched, h, &both, &line.names);
+            match best_and_last.get(&h.id) {
+                // A highlight is not lost over a word too many: when none of its lines holds, it
+                // stands in its own words, where its best line would.
+                Some(&(best, last)) if held.is_empty() && last == place => {
+                    rank = best;
+                    stored(h)
+                }
+                _ => held,
+            }
         };
         let Some(first) = wordings.first() else {
             continue;
@@ -557,7 +577,7 @@ fn lines(
             highlight: Some(h.id.clone()),
             title: Some(h.title.clone()),
             wordings,
-            rank: line.rank,
+            rank,
             bullet: true,
             ..Written::default()
         });
