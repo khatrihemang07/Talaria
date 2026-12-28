@@ -167,6 +167,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                     date: item.date.clone(),
                     out: 0,
                     money_in: 0,
+                    balance: None,
                     rows: Vec::new(),
                 });
             }
@@ -317,6 +318,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             time: item.time.clone(),
             note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
+            after: None,
             transfer,
             can_unlink: item.line.way == Way::Transfer,
             only_this: item.line.only_this,

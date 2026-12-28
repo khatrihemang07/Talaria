@@ -224,6 +224,30 @@ _Avoid_: Complete, closed or finalised month
 The average of up to six open months before the one shown, from three on.
 _Avoid_: Baseline, budget, normal
 
+**Balance**:
+What a bank account held, or on a card or loan what was owed, at the end of a day. Known only as far as statements go, so never of now.
+_Avoid_: Current balance, live balance, funds
+
+**Net balance**:
+What the savings accounts held less what was owed on cards, at the end of a day. Loans, investments and cash are outside it.
+_Avoid_: Net worth, total balance, wealth
+
+**Card bill**:
+One amount owed to a card company at the end of a period, whichever and however many cards it lists.
+_Avoid_: Invoice, card statement (which is the file)
+
+**Period**:
+The days Analysis looks at: some months, a financial year from April to March, or days of the user's own.
+_Avoid_: Range, window, timeframe
+
+**Left over**:
+Money in of a period less what was spent and paid towards loans. Part of it may be set aside.
+_Avoid_: Savings, surplus, profit
+
+**Set aside**:
+The part of what was left over that went into investments. The rest stayed in the bank.
+_Avoid_: Saved
+
 **Offer**:
 Something one module hands another when asked, only once the user has allowed that link.
 _Avoid_: Event, integration, permission

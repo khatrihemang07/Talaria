@@ -163,6 +163,7 @@ fn month(inner: &mut Inner, month: i32, until: i32) -> MoneyMonth {
         money_in_columns: columns(&book, until, |m| {
             book.months.get(&m).map_or(0, |s| s.money_in)
         }),
+        net: None,
         transactions: sums.map_or(0, |s| s.transactions),
         largest: largest
             .iter()
