@@ -1,5 +1,5 @@
 /** How what AI used is said. What a service did not report is said so, never shown as nothing. */
-import type { AiUsageDay } from '../lib/client/bindings';
+import type { AiTotals, AiUsageDay } from '../lib/client/bindings';
 import { shortDate } from '../shell/dates';
 import { dollars as money } from '../shell/words';
 
@@ -67,6 +67,17 @@ export function tokens(into: number | null, out: number | null): string {
   const read = into === null ? 'tokens in not reported' : `${count(into)} tokens in`;
   return `${read}, ${out === null ? 'out not reported' : `${count(out)} out`}`;
 }
+
+/** One line of the breakdown. */
+export type Group = { key: string; name: string; total: AiTotals; seconds?: number | null };
+
+const size = ({ tokensIn, tokensOut }: AiTotals) => (tokensIn ?? 0) + (tokensOut ?? 0);
+
+/** Dearest first; those of unknown cost after, the most tokens first. */
+export const ranked = (groups: Group[]) =>
+  [...groups].sort(
+    (a, b) => (b.total.usd ?? -1) - (a.total.usd ?? -1) || size(b.total) - size(a.total),
+  );
 
 export function duration(seconds: number): string {
   if (seconds < 1) return 'under 1 s';

@@ -901,6 +901,97 @@ describe('what AI has been used for', () => {
     expect(focused()).toBe(chart.getByRole('button', { name: /^Tuesday 1 December/ }));
   });
 
+  const use = (
+    purpose: string,
+    label: string,
+    patch: Partial<AiUsageView['total']>,
+    medianSeconds: number | null = null,
+  ) => ({ module: 'mail', name: 'Mail', purpose, label, total: totals(patch), medianSeconds });
+  const broken = () =>
+    used({
+      usage: {
+        month: usage(
+          { usd: 4 },
+          {
+            rows: [
+              use('a', 'Unpriced, few', { usd: null, tokensIn: 10, tokensOut: 1 }),
+              use('b', 'Cheap', { usd: 1 }),
+              use('c', 'Unpriced, many', { usd: null, tokensIn: 90_000, tokensOut: 1 }),
+              use(
+                'd',
+                'Dear',
+                {
+                  requests: 5,
+                  noCost: 1,
+                  failed: 0,
+                  usd: 3,
+                  fresh: 2_000,
+                  cacheRead: null,
+                  cacheWritten: 0,
+                  tokensOut: 800,
+                  thinking: 300,
+                },
+                125,
+              ),
+            ],
+            models: [{ name: null, total: totals({ usd: 4 }) }],
+            connections: [{ name: 'Work server', total: totals({ usd: 4 }) }],
+          },
+        ),
+      },
+    });
+  const rows = (app: Page) =>
+    [
+      ...app.pane.getByRole('heading', { name: 'Breakdown' }).parentElement!.querySelectorAll(
+        'summary',
+      ),
+    ].map(spoken);
+
+  it('breaks the total down, dearest first and those of unknown cost by tokens after', async () => {
+    const app = await broken();
+    await app.pane.findByRole('heading', { name: 'Breakdown' });
+    expect(rows(app).map((r) => r.match(/Mail: (Dear|Cheap|Unpriced, \w+)/)?.[1])).toEqual([
+      'Dear',
+      'Cheap',
+      'Unpriced, many',
+      'Unpriced, few',
+    ]);
+    expect(rows(app)[0]).toContain('$3.00');
+    expect(rows(app)[0]).toContain('75% of the cost');
+    expect(rows(app)[0]).toContain('12.4K tokens in, 800 out');
+    expect(rows(app)[2]).toContain('Cost not known');
+    expect(rows(app)[2]).not.toContain('%');
+  });
+
+  it('opens a row to the rest, saying what was not reported', async () => {
+    const app = await broken();
+    const row = (await app.pane.findByText('Mail: Dear')).closest('details')!;
+    await app.user.click(row.querySelector('summary')!);
+    expect(row.open).toBe(true);
+    const said = [...row.querySelectorAll('dt')].map(
+      (dt) => `${spoken(dt)}: ${spoken(dt.nextElementSibling)}`,
+    );
+    expect(said).toEqual([
+      'New tokens: 2,000',
+      'From cache: Not reported',
+      'Written to cache: 0',
+      'Written out: 800',
+      'Of which thinking: 300',
+      'Average cost per request: $0.75',
+      'Typically takes: 2 min 5 s',
+      'Failures: None',
+    ]);
+  });
+
+  it('breaks down by model or connection, which have no time to say', async () => {
+    const app = await broken();
+    await app.user.click(await app.pane.findByRole('radio', { name: 'Model' }));
+    expect(rows(app)).toEqual([expect.stringContaining('Model not named')]);
+    await app.user.click(app.pane.getByRole('radio', { name: 'Connection' }));
+    expect(rows(app)).toEqual([expect.stringContaining('Work server')]);
+    expect(text()).not.toContain('Typically takes');
+  });
+
   it('lists the latest requests, with more on asking', async () => {
     const app = await used({}, 390);
     await waitFor(() => expect(group(app, 'Recent requests')).toContain('Usage limit reached'));

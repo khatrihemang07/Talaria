@@ -15,6 +15,7 @@
     when,
   } from './ai-usage';
   import Row from './Row.svelte';
+  import UsageBreakdown from './UsageBreakdown.svelte';
   import UsageChart from './UsageChart.svelte';
 
   let { mark }: { mark: Attachment<HTMLElement> } = $props();
@@ -81,6 +82,7 @@
     <p class="quiet" role="status">{ai.usageFailed || 'Reading usage'}</p>
   {/if}
 </div>
+{#if usage?.total.requests}<UsageBreakdown {usage} />{/if}
 {#if ai.requests.length}
   <div class="group">
     <h3>Recent requests</h3>
