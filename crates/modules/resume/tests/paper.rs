@@ -651,6 +651,44 @@ fn job_lines_are_told_in_full_before_a_project_gets_a_third_line_and_never_a_fou
 }
 
 #[test]
+fn the_best_job_line_is_told_in_full_though_its_last_row_holds_a_few_words() {
+    let short = "Built the thing that the whole team had asked for in one quarter with care and with a fair amount of time to spare";
+    let choice = |id: &str, place, rank, wordings| Choice {
+        id: id.into(),
+        place,
+        wordings,
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    let over = format!("{short} {short} and more");
+    let mut thirds = 0;
+    for jobs in 6..20 {
+        let mut all = vec![choice(
+            "best",
+            (1, 0),
+            0,
+            vec![over.clone(), short.to_string()],
+        )];
+        all.extend((0..jobs).map(|i| {
+            let both = vec![format!("{LONG}."), short.to_string()];
+            choice(&format!("job{i}"), (1, 0), 10 + i, both)
+        }));
+        for i in 0..3 {
+            let one = vec![short.to_string()];
+            all.push(choice(&format!("lantern{i}"), (2, 0), 1 + i, one));
+        }
+        let fitted = fit(&sheet(), &all).unwrap();
+        let used = |id: &str| fitted.used.iter().find(|u| u.0 == id).map(|u| u.1);
+        if used("lantern2").is_some() {
+            thirds += 1;
+            assert_eq!(used("best"), Some(0), "{jobs}: {:?}", fitted.used);
+        }
+    }
+    assert!(thirds > 0, "a third line never showed");
+}
+
+#[test]
 fn positions_and_the_like_make_no_main_section() {
     // As a section of positions would be: none of its entries is owed a line.
     let mut sheet = sheet();

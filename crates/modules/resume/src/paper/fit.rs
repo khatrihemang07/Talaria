@@ -504,31 +504,26 @@ impl Fitter<'_> {
             .copied()
             .filter(|&i| self.leads(i))
             .collect();
-        self.lengthen(&mut chosen, &mut drawn, &work, false)?;
+        self.lengthen(&mut chosen, &mut drawn, &work)?;
         for i in extra {
             self.add(&mut chosen, &mut drawn, i)?;
         }
         let all = self.by_rank.clone();
-        self.lengthen(&mut chosen, &mut drawn, &all, true)?;
+        self.lengthen(&mut chosen, &mut drawn, &all)?;
         Ok(chosen)
     }
 
     /// While the page has room, `lines` take longer wordings in their order, however their last
-    /// rows end: a full page matters more than a full row. Those that end on a few words only with
-    /// `widows`.
+    /// rows end: a full page matters more than a full row.
     fn lengthen(
         &mut self,
         chosen: &mut Chosen,
         drawn: &mut Drawn,
         lines: &[usize],
-        widows: bool,
     ) -> Result<(), PaperError> {
         let last = self.drawings + MOST_LENGTHENINGS;
         for &i in lines {
-            let mut longer = self.wordings[i].clone();
-            if widows {
-                longer.extend(&self.widows[i]);
-            }
+            let mut longer = [self.wordings[i].as_slice(), &self.widows[i]].concat();
             let Some(now) = chosen[i].and_then(|w| longer.iter().find(|s| s.index == w).copied())
             else {
                 continue;
