@@ -483,6 +483,30 @@ describe('watching', () => {
     await pane().findByRole('img', { name: /^The page now/ });
   });
 
+  it('enlarges the resume inside the live view, and goes back to watching', async () => {
+    const app = await inApply({ apply: { live: { resumeDrawing: true } } });
+    await watch(app);
+    await app.user.click(await pane().findByRole('radio', { name: 'Resume' }));
+    const press = () => pane().findByRole('button', { name: 'Enlarge the picture of the resume' });
+    await app.user.click(await press());
+    expect(pane().getByRole('img', { name: 'Resume for this job' })).toBeTruthy();
+    expect(pane().queryByText('AI cost')).toBeNull();
+    await app.user.click(button('Back'));
+    await pane().findByText('AI cost');
+    await app.user.click(await press());
+    await app.user.keyboard('{Escape}');
+    await pane().findByText('AI cost');
+    expect(screen.getByRole('dialog', { name: 'Live view' })).toBeTruthy();
+  });
+
+  it('lets the keyboard reach the resume, to scroll it', async () => {
+    const app = await inApply({ apply: { live: { picture: 0, resumeDrawing: true } } });
+    await watch(app);
+    const box = await pane().findByRole('group', { name: 'Resume' });
+    for (let n = 0; n < 8 && document.activeElement !== box; n++) await app.user.tab();
+    expect(document.activeElement).toBe(box);
+  });
+
   it('shows what the attempt has cost so far as an estimate, between time and page', async () => {
     const app = await inApply({ apply: { live: { usd: 0.1234 } } });
     await watch(app);
@@ -602,9 +626,23 @@ describe('the full page', () => {
     await page(app, /UI Engineer at Harbor Co/);
     const press = await screen.findByRole('button', { name: 'Enlarge the picture of the resume' });
     expect(press.querySelector('img')!.getAttribute('src')).toContain('data:image/svg+xml');
-    expect(press.getAttribute('aria-pressed')).toBe('false');
     await app.user.click(press);
-    expect(press.getAttribute('aria-pressed')).toBe('true');
+    const large = await screen.findByRole('dialog', { name: 'Resume for this job' });
+    expect(large.classList.contains('wide')).toBe(true);
+    const img = within(large).getByRole('img', { name: 'Resume for this job' });
+    expect(img.style.width).toBe('');
+  });
+
+  it('opens the resume on a phone larger than the screen, to be read', async () => {
+    const jobs = applyJobs();
+    jobs.find((j) => j.row.id === 'review')!.detail.resumeDrawing = true;
+    const app = await inApply({ device: PHONE, apply: { jobs } }, 390);
+    await page(app, /UI Engineer at Harbor Co/);
+    await app.user.click(
+      await screen.findByRole('button', { name: 'Enlarge the picture of the resume' }),
+    );
+    const large = await screen.findByRole('dialog', { name: 'Resume for this job' });
+    expect(within(large).getByRole('img').style.width).toBe('250%');
   });
 
   it('asks for no picture of a resume where there is none', async () => {

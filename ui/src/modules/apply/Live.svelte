@@ -8,6 +8,8 @@
   import Doing from './Doing.svelte';
   import { stopJob } from './live';
   import ResumeScreen from './ResumeScreen.svelte';
+  import { RESUME_TITLE, readingStart } from './resumePicture';
+  import Zoom from './Zoom.svelte';
   import type { ApplyLive } from './types';
   import { busyLine, clock, jobName, markOf, moneySoFar, underTitle } from './words';
 
@@ -37,6 +39,8 @@
         picture = null;
         shown = 0;
         chosen = null;
+        large = null;
+        returned = false;
       }
       if (id && !watched.includes(id)) watched = [...watched, id];
       live = got;
@@ -67,6 +71,27 @@
   /** What the user chose to see; until then the resume is shown while there is no page. */
   let chosen = $state<string | null>(null);
   const paper = $derived(!!live?.resumeDrawing && (chosen ? chosen === 'resume' : !picture));
+  /** The resume, large in place of the rest: a second dialog would close this one. */
+  let large = $state<string | null>(null);
+  let returned = $state(false);
+  function enlarge(src: string) {
+    chosen = 'resume';
+    large = src;
+  }
+  function shrink() {
+    large = null;
+    returned = true;
+  }
+  $effect(() => {
+    host.backStep(
+      large
+        ? () => {
+            shrink();
+            return true;
+          }
+        : null,
+    );
+  });
   const ended = $derived(
     live?.ended && live.ended.id !== job?.id && watched.includes(live.ended.id) ? live.ended : null,
   );
@@ -106,6 +131,16 @@
   });
 </script>
 
+<!-- Before the app's own keys, which would close the whole live view. -->
+<svelte:window onkeydowncapture={(e) => {
+  if (!large || e.key !== 'Escape') return;
+  e.preventDefault();
+  shrink();
+}} />
+
+{#if large}
+  <Zoom src={large} title={RESUME_TITLE} {host} made start={readingStart(host.phone)} back={shrink} />
+{:else}
 <header class="mh">
   <b>Live view</b><span class="pos"></span>
   <button type="button" class="ibtn" aria-label="Close" data-first onclick={() => host.close()}><Icon name="close" /></button>
@@ -139,11 +174,17 @@
       <div class="watching">
         <div class="wleft">
           <div class="whose">
-            <h2>{job.title || job.site}</h2>
-            <p class="sub">{[underTitle(job), live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
+            <div>
+              <h2>{job.title || job.site}</h2>
+              <p class="sub">{[underTitle(job), live.queued ? `${live.queued} queued after it` : ''].filter(Boolean).join(' · ')}</p>
+            </div>
+            <!-- Beside the name, so that it takes no height from Time and Stop. -->
+            {#if live.resumeDrawing && live.picture}
+              <Segmented label="Screen" options={SHOWN} value={paper ? 'resume' : 'page'} onchange={(v) => (chosen = v)} />
+            {/if}
           </div>
           {#if paper}
-            {#key job.id}<ResumeScreen id={job.id} {query} />{/key}
+            {#key job.id}<ResumeScreen id={job.id} {query} {enlarge} focus={returned} />{/key}
           {:else}
             <div class="screen">
               {#if picture}
@@ -152,9 +193,6 @@
                 <p class="sub" role="status">{live.busy?.what === 'resume' ? 'Making the resume' : 'Opening the page'}</p>
               {/if}
             </div>
-          {/if}
-          {#if live.resumeDrawing && live.picture}
-            <Segmented label="Screen" options={SHOWN} value={paper ? 'resume' : 'page'} onchange={(v) => (chosen = v)} />
           {/if}
           <div class="meters">
             <span><small>Time</small><b class="num">{clock(live.seconds)}</b></span>
@@ -177,3 +215,4 @@
     {/if}
   </div>
 </div>
+{/if}

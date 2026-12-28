@@ -1076,6 +1076,13 @@ body.is-phone .modal.appdialog {
   display: block;
   overflow: auto;
 }
+.screen.made button {
+  display: block;
+  width: 100%;
+}
+.screen.made button:focus-visible {
+  outline-offset: -3px;
+}
 .screen.made img {
   height: auto;
   background: var(--paper);
@@ -1083,18 +1090,38 @@ body.is-phone .modal.appdialog {
 .screen.made p {
   padding: 8px;
 }
+/* The whole page, small: it is pressed to be read. */
 .madeshot {
   margin-top: 8px;
 }
-.madeshot img {
+.madeshot figure {
+  width: 200px;
+}
+.madeshot .shot img {
+  max-height: none;
+  height: auto;
+  background: var(--paper);
+}
+.zoom img.made {
   background: var(--paper);
 }
 :root[data-theme="dark"] .screen.made img,
-:root[data-theme="dark"] .madeshot img {
+:root[data-theme="dark"] .madeshot img,
+:root[data-theme="dark"] .zoom img.made {
   filter: brightness(0.9);
 }
-.wleft > .seg {
-  align-self: flex-start;
+.whose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.whose > div:first-child {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.whose > .seg {
+  flex: none;
 }
 .meters {
   display: flex;

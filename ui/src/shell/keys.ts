@@ -13,7 +13,7 @@ const within = (t: EventTarget | null, selector: string) =>
 /** Where the key was pressed, even inside a mail's shadow root. */
 const aim = (e: KeyboardEvent) => e.composedPath()[0] ?? e.target;
 
-const FOCUSABLE = 'button, input, select, textarea, a[href], summary, [data-shadow]';
+const FOCUSABLE = 'button, input, select, textarea, a[href], summary, [tabindex], [data-shadow]';
 /** What Tab reaches, a mail's links included. */
 const focusables = (root: ParentNode | null): HTMLElement[] =>
   root
