@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::bills::Bills;
-use super::{Account, Book, payments};
 use super::series::Series;
+use super::{Account, Book, payments};
 use crate::model::State;
 use crate::store::Data;
 use crate::text::total;
@@ -85,8 +85,16 @@ impl Balances {
     pub(super) fn new(data: &Data, book: &Book) -> Self {
         let accounts = &book.accounts;
         let mut all = Self {
-            first: accounts.iter().filter_map(|a| a.covered.first()).map(|s| s.0).min(),
-            newest: accounts.iter().filter_map(|a| a.covered.last()).map(|s| s.1).max(),
+            first: accounts
+                .iter()
+                .filter_map(|a| a.covered.first())
+                .map(|s| s.0)
+                .min(),
+            newest: accounts
+                .iter()
+                .filter_map(|a| a.covered.last())
+                .map(|s| s.1)
+                .max(),
             ..Self::default()
         };
         let counted = data
@@ -111,7 +119,7 @@ impl Balances {
             all.cards.add(statement, &cards);
         }
         all.cards.finish();
-        all.cards.paid = payments::taken(book, data, &all.cards.bills, &all.cards.last());
+        all.cards.paid = payments::taken(book, data, &all.cards.all, &all.cards.last());
         all
     }
 

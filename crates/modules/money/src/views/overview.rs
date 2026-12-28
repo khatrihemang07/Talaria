@@ -13,8 +13,8 @@ use crate::run::{Inner, Run};
 use crate::text::{date_of, days, month_days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
     MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyMonth, MoneyMonthState,
-    MoneyMonthlySeen, MoneyNetTile, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading, MoneyShare,
-    MoneyStack, MoneyStopKind,
+    MoneyMonthlySeen, MoneyNetTile, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading,
+    MoneyShare, MoneyStack, MoneyStopKind,
 };
 use crate::views::more::{stop_rows, who_names};
 

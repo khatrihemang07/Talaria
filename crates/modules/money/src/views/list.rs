@@ -117,7 +117,10 @@ fn after(book: &Book, data: &Data, item: &Item) -> Option<MoneyDayBalance> {
         return None;
     }
     let printings = &data.transactions.get(&item.id)?.printings;
-    let balance = printings.iter().filter(|p| p.live).find_map(|p| p.balance)?;
+    let balance = printings
+        .iter()
+        .filter(|p| p.live)
+        .find_map(|p| p.balance)?;
     // A loan's is what is owed, printed with either sign.
     let owed = kind == MoneyAccountKind::Loan;
     Some(MoneyDayBalance {

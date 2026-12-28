@@ -213,7 +213,10 @@ fn a_loan_is_owed_and_never_in_net() {
 #[test]
 fn a_statement_counted_anyway_is_worked_out_and_an_overdrawn_account_is_below_zero() {
     let w = World::new();
-    w.first("oct.pdf", &answer(vec![harbour("2026-10-01", "2026-10-31", &[])]));
+    w.first(
+        "oct.pdf",
+        &answer(vec![harbour("2026-10-01", "2026-10-31", &[])]),
+    );
     let mut section = printed(
         harbour(
             "2026-11-01",
@@ -318,5 +321,9 @@ fn the_overview_has_net_at_the_end_of_the_month_shown() {
     assert_eq!(column(9), ("2026-10".into(), 500_000, "partly".into()));
     assert_eq!(column(10), ("2026-11".into(), 570_000, "open".into()));
     assert_eq!(column(11), ("2026-12".into(), 570_000, "partly".into()));
-    assert_eq!(w.month("2026-07")["net"], Value::Null, "nothing that far back");
+    assert_eq!(
+        w.month("2026-07")["net"],
+        Value::Null,
+        "nothing that far back"
+    );
 }

@@ -13,12 +13,7 @@ fn card(mask: &str, from: &str, to: &str, lines: &[Line]) -> Value {
 
 /// A card's section with the bill's opening and closing, in rupees.
 fn billed(mask: &str, (from, to): (&str, &str), owed: (i64, i64), lines: &[Line]) -> Value {
-    printed(
-        card(mask, from, to, lines),
-        Some(owed.0),
-        Some(owed.1),
-        &[],
-    )
+    printed(card(mask, from, to, lines), Some(owed.0), Some(owed.1), &[])
 }
 
 const MAIN: &str = "XXXX5310";
@@ -54,7 +49,12 @@ fn cards(w: &World, day: &str) -> Vec<(String, i64, Value, bool)> {
         .collect()
 }
 
-fn line(name: &str, amount: i64, as_of: Option<&str>, worked_out: bool) -> (String, i64, Value, bool) {
+fn line(
+    name: &str,
+    amount: i64,
+    as_of: Option<&str>,
+    worked_out: bool,
+) -> (String, i64, Value, bool) {
     (name.into(), amount, json!(as_of), worked_out)
 }
 
@@ -137,14 +137,8 @@ fn a_newer_bill_that_shares_a_card_replaces_the_older() {
     let w = shared();
     // December lists the first card alone; the second has a bill of its own.
     let dec = ("2026-12-01", "2026-12-20");
-    w.add(
-        "dec.pdf",
-        &answer(vec![billed(MAIN, dec, (700, 450), &[])]),
-    );
-    w.add(
-        "own.pdf",
-        &answer(vec![billed(SECOND, dec, (0, 80), &[])]),
-    );
+    w.add("dec.pdf", &answer(vec![billed(MAIN, dec, (700, 450), &[])]));
+    w.add("own.pdf", &answer(vec![billed(SECOND, dec, (0, 80), &[])]));
     assert_eq!(
         cards(&w, "2026-12-20"),
         [
@@ -159,10 +153,7 @@ fn a_newer_bill_that_shares_a_card_replaces_the_older() {
 #[test]
 fn a_card_overpaid_is_below_zero() {
     let w = World::new();
-    w.first(
-        "nov.pdf",
-        &answer(vec![billed(MAIN, NOV, (0, -250), &[])]),
-    );
+    w.first("nov.pdf", &answer(vec![billed(MAIN, NOV, (0, -250), &[])]));
     assert_eq!(
         cards(&w, "2026-11-30"),
         [line("Harbour Card", -25_000, None, false)]
@@ -173,10 +164,7 @@ fn a_card_overpaid_is_below_zero() {
 #[test]
 fn before_a_first_bill_that_opened_owing_the_card_is_unknown() {
     let w = World::new();
-    w.first(
-        "nov.pdf",
-        &answer(vec![billed(MAIN, NOV, (900, 900), &[])]),
-    );
+    w.first("nov.pdf", &answer(vec![billed(MAIN, NOV, (900, 900), &[])]));
     let b = on(&w, "2026-10-31");
     assert_eq!(b["unknown"], json!(["Harbour Card"]));
     assert_eq!(b["net"], Value::Null);
@@ -201,10 +189,7 @@ fn rows_printed_on_two_statements_count_once_between_bills() {
 /// A bank account, and a card bill of ₹4,000 dated 31 October.
 fn unpaid(payments: &[Line]) -> World {
     let w = World::new();
-    w.first(
-        "oct.pdf",
-        &answer(vec![billed(MAIN, OCT, (0, 4000), &[])]),
-    );
+    w.first("oct.pdf", &answer(vec![billed(MAIN, OCT, (0, 4000), &[])]));
     w.first(
         "bank.pdf",
         &answer(vec![printed(
@@ -221,10 +206,7 @@ fn unpaid(payments: &[Line]) -> World {
             &[],
         )]),
     );
-    w.add(
-        "pay.pdf",
-        &harbour("2026-10-01", "2026-12-20", payments),
-    );
+    w.add("pay.pdf", &harbour("2026-10-01", "2026-12-20", payments));
     w
 }
 
@@ -253,9 +235,7 @@ fn a_payment_naming_the_card_is_taken_off_after_the_last_bill() {
 
 #[test]
 fn a_payment_of_the_bills_own_amount_is_taken_off_within_45_days() {
-    let pay = |date: &'static str| {
-        unpaid(&[(date, "BILLPAY DR-HARBOUR CREDIT CARD", -4000, "7")])
-    };
+    let pay = |date: &'static str| unpaid(&[(date, "BILLPAY DR-HARBOUR CREDIT CARD", -4000, "7")]);
     assert_eq!(owed_on(&pay("2026-12-15"), "2026-12-20"), 0);
     assert_eq!(owed_on(&pay("2026-12-16"), "2026-12-20"), 400_000);
 }

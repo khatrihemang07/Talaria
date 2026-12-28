@@ -117,7 +117,10 @@ fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
     assert_eq!(b["loans"][0]["balance"]["amount"], 133_415_000);
     for day in (1..=11).map(|m| format!("2026-{m:02}-28")) {
         for line in on(&day)["bank"].as_array().unwrap() {
-            assert!(line["balance"]["amount"].as_i64().unwrap() > 0, "{day}: {line}");
+            assert!(
+                line["balance"]["amount"].as_i64().unwrap() > 0,
+                "{day}: {line}"
+            );
         }
     }
     assert_eq!(on("2026-08-20")["loans"][0]["asOf"], "2026-07-31");

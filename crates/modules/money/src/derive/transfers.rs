@@ -103,14 +103,11 @@ pub(super) fn names(row: &Row<'_>, account: &Own) -> bool {
 /// Whether any text prints a long number ending in one of `digits`.
 pub(crate) fn prints_number<'a>(texts: impl Iterator<Item = &'a str>, digits: &[String]) -> bool {
     let numbers = numbers(texts);
-    digits
-        .iter()
-        .filter(|d| d.len() >= 4)
-        .any(|digits| {
-            numbers
-                .iter()
-                .any(|(number, _)| number.ends_with(digits.as_str()))
-        })
+    digits.iter().filter(|d| d.len() >= 4).any(|digits| {
+        numbers
+            .iter()
+            .any(|(number, _)| number.ends_with(digits.as_str()))
+    })
 }
 
 pub(super) fn references(row: &Row<'_>) -> Vec<String> {

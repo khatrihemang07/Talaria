@@ -30,7 +30,11 @@ fn lines(book: &Book, amounts: &[Amount]) -> Vec<MoneyBalance> {
     let mut all: Vec<MoneyBalance> = amounts
         .iter()
         .map(|a| MoneyBalance {
-            accounts: a.accounts.iter().map(|id| account_name(book, *id)).collect(),
+            accounts: a
+                .accounts
+                .iter()
+                .map(|id| account_name(book, *id))
+                .collect(),
             endings: a
                 .accounts
                 .iter()

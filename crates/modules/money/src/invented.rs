@@ -257,7 +257,9 @@ fn month_of(account: Acct, month: u32, year: &[(u32, i64, Vec<year::Line>)]) -> 
         let rows: Vec<Value> = lines
             .iter()
             .map(|l| {
-                let text = l.text.replace("POS 5310", &format!("POS {}", account.last()));
+                let text = l
+                    .text
+                    .replace("POS 5310", &format!("POS {}", account.last()));
                 row(&l.date, &text, l.amount, l.out, &l.reference)
             })
             .collect();
@@ -267,10 +269,7 @@ fn month_of(account: Acct, month: u32, year: &[(u32, i64, Vec<year::Line>)]) -> 
     };
     if account == Acct::Card {
         let (second, first): (Vec<&year::Line>, Vec<_>) = lines.iter().partition(|l| travel(l));
-        return vec![
-            printed(Acct::Card, &first),
-            printed(Acct::Travel, &second),
-        ];
+        return vec![printed(Acct::Card, &first), printed(Acct::Travel, &second)];
     }
     // A savings or loan statement prints the balance after each row, day by day.
     lines.sort_by(|a, b| a.date.cmp(&b.date));

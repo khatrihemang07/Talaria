@@ -24,14 +24,15 @@ struct Payment<'a> {
     open: bool,
 }
 
-fn payments(book: &Book) -> Vec<Payment<'_>> {
+/// Those dated after `since`.
+fn payments(book: &Book, since: i64) -> Vec<Payment<'_>> {
     let bank = |id: u64| {
         book.account(id)
             .is_some_and(|a| a.kind == MoneyAccountKind::Bank)
     };
     book.items
         .iter()
-        .filter(|i| i.out && bank(i.account))
+        .filter(|i| i.out && bank(i.account) && days(&i.date).is_some_and(|d| d > since))
         .filter_map(|item| {
             let other = item
                 .line
@@ -82,7 +83,10 @@ pub(super) fn taken(book: &Book, data: &Data, bills: &[Bill], last: &[usize]) ->
     );
     let mut paid = Vec::new();
     let mut unsure = Vec::new();
-    for payment in payments(book) {
+    let Some(since) = last.iter().map(|&at| bills[at].date).min() else {
+        return paid;
+    };
+    for payment in payments(book, since) {
         let printed = |numbers: &[String]| prints_number(payment.texts.iter().copied(), numbers);
         let for_bill = last.iter().copied().find(|&at| {
             let bill = &bills[at];

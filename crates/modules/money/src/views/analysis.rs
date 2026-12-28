@@ -147,9 +147,8 @@ fn state(book: &Book, span: Days, items: &[&Item]) -> MoneyMonthState {
 
 /// Whether statements cover every part of it.
 fn covered(book: &Book, items: &[&Item], span: Days) -> bool {
-    span.slices().all(|(_, slice)| {
-        state(book, slice, &within(items, slice)) == MoneyMonthState::Open
-    })
+    span.slices()
+        .all(|(_, slice)| state(book, slice, &within(items, slice)) == MoneyMonthState::Open)
 }
 
 /// Of items newest first, those of the days.
@@ -290,7 +289,7 @@ fn point(book: &Book, day: i64, of: Option<&[u64]>) -> MoneyPoint {
                 if book.balances.nothing_yet(ids, day) {
                     (Some(0), false)
                 } else {
-                    (None, ids.iter().any(|id| book.account(*id).is_some()))
+                    (None, true)
                 }
             },
             |a| (Some(a.balance.amount), a.as_of.is_some()),

@@ -134,7 +134,9 @@ fn three_months_against_the_three_before() {
     assert_eq!(a["total"]["state"], "open");
     assert_eq!(
         flow(&a["total"]),
-        (15_000_000, 8_100_000, 900_000, 6_000_000, 1_500_000, 4_500_000)
+        (
+            15_000_000, 8_100_000, 900_000, 6_000_000, 1_500_000, 4_500_000
+        )
     );
     assert_eq!(months[2]["spent"], w.month("2026-11")["spent"]);
     assert_eq!(

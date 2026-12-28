@@ -26,7 +26,10 @@ fn days_are_both_included_and_either_may_stand_alone() {
         ("2026-10-15", "POS 412345/ZORBA TRADERS", -4, "3"),
         ("2026-11-02", "POS 412345/ZORBA TRADERS", -8, "4"),
     ];
-    w.first("all.pdf", &common::harbour("2026-09-01", "2026-11-30", lines));
+    w.first(
+        "all.pdf",
+        &common::harbour("2026-09-01", "2026-11-30", lines),
+    );
     for (input, out, days) in [
         (
             json!({"from": "2026-10-01", "to": "2026-10-15"}),
@@ -61,7 +64,10 @@ fn days_are_paged_whole_within_their_range() {
             lines.push((date, "POS 412345/ZORBA TRADERS", -10, ""));
         }
     }
-    w.first("nov.pdf", &common::harbour("2026-11-01", "2026-11-30", &lines));
+    w.first(
+        "nov.pdf",
+        &common::harbour("2026-11-01", "2026-11-30", &lines),
+    );
     let asked = json!({"from": "2026-11-01", "to": "2026-11-03"});
     let page = w.list(asked);
     assert_eq!(page["count"], 180);
