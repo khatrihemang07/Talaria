@@ -5,7 +5,7 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ const CARD: &str = "statements@harbourcard.example";
 const PDF: &[u8] = b"%PDF-1.4 invented";
 
 /// Stands where Transactions does.
-struct Money(Arc<Mutex<Option<ModuleContext>>>);
+struct Money(Arc<Mutex<Option<ModuleContext>>>, Arc<AtomicUsize>);
 
 impl Module for Money {
     fn manifest(&self) -> Manifest {
@@ -56,6 +56,11 @@ impl Module for Money {
     fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
         *self.0.lock().unwrap() = Some(ctx);
         Ok(())
+    }
+
+    fn news(&mut self, from: &str, offer: &str) {
+        assert_eq!((from, offer), ("mail", "statements"));
+        self.1.fetch_add(1, Ordering::SeqCst);
     }
 
     fn stop(&mut self) -> Result<(), AppError> {
@@ -161,6 +166,10 @@ struct Rig {
     world: World,
     money: Arc<Mutex<Option<ModuleContext>>>,
     search: Arc<Search>,
+    /// How often Transactions was told that a statement may have come.
+    told: Arc<AtomicUsize>,
+    /// Seconds the clock is ahead.
+    later: Arc<AtomicI64>,
 }
 
 fn searching(world: &mut World) -> Arc<Search> {
@@ -244,14 +253,17 @@ impl Rig {
         Self {
             world,
             money: Arc::default(),
+            told: Arc::default(),
+            later: Arc::default(),
             search,
         }
     }
 
     fn start(&mut self, invented: bool) {
         let world = &mut self.world;
+        let later = self.later.clone();
         let clock = Clock {
-            now: Arc::new(|| NOW),
+            now: Arc::new(move || NOW + later.load(Ordering::SeqCst)),
             local: Arc::new(local),
         };
         let opened = world.opened.clone();
@@ -290,7 +302,7 @@ impl Rig {
         };
         let modules: Vec<Box<dyn Module>> = vec![
             Box::new(Mail::new(setup)),
-            Box::new(Money(self.money.clone())),
+            Box::new(Money(self.money.clone(), self.told.clone())),
         ];
         let engine = Engine::with_ai(
             world.dir.path().join("data"),
@@ -1022,6 +1034,61 @@ fn a_file_is_checked_all_over_again() {
     ] {
         assert!(rig.ask(input.clone()).is_err(), "{input}");
     }
+}
+
+#[test]
+fn a_statement_that_comes_is_told_of_once_and_no_other_mail_is() {
+    let rig = Rig::connected(vec![statement("old", BANK, 3)]);
+    let pass = |seconds| rig.later.fetch_add(seconds, Ordering::SeqCst);
+    let calm = || std::thread::sleep(Duration::from_millis(400));
+    let told = || rig.told.load(Ordering::SeqCst);
+    let arrives = |message: Message| {
+        let subject = message
+            .headers
+            .iter()
+            .find(|h| h.0 == "Subject")
+            .unwrap()
+            .1
+            .clone();
+        rig.world.google.lock().unwrap().add(message);
+        rig.world.check_until(|| {
+            let held = World::bytes_of(rig.world.dir.path(), "mail.db");
+            held.contains(&subject).then_some(())
+        });
+        calm();
+    };
+    // The first load may be told of too.
+    pass(120);
+    calm();
+    let before = told();
+
+    let mut bare = statement("bare", BANK, 0);
+    bare.files.clear();
+    arrives(bare.header("Subject", "Your statement as a link"));
+    let mut other = statement("other", BANK, 0).header("Subject", "An offer for you");
+    other.files = vec![file("2", "offer.pdf", "application/pdf", PDF)];
+    arrives(other);
+    let mut junk = statement("junk", BANK, 0).header("Subject", "Junk statement");
+    junk.labels = vec!["SPAM".into()];
+    // Mail holds no spam, so there is nothing to wait for.
+    rig.world.google.lock().unwrap().add(junk);
+    rig.world.act("check_now", Value::Null);
+    calm();
+    pass(120);
+    calm();
+    assert_eq!(told(), before);
+
+    arrives(statement("new", BANK, 0).header("Subject", "December statement"));
+    assert_eq!(told(), before, "Gmail's search may not find it yet");
+    pass(60);
+    until(|| (told() == before + 1).then_some(()));
+    // Read or looked at again, it is no new one.
+    rig.world.google.lock().unwrap().touch("t-new");
+    rig.world.act("check_now", Value::Null);
+    calm();
+    pass(120);
+    calm();
+    assert_eq!(told(), before + 1);
 }
 
 #[test]

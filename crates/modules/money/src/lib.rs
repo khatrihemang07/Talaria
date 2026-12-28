@@ -189,6 +189,14 @@ impl Module for Money {
         Ok(())
     }
 
+    fn news(&mut self, from: &str, offer: &str) {
+        if (from, offer) == (from_mail::FROM, from_mail::OFFER)
+            && let Some(run) = &self.run
+        {
+            from_mail::news(run);
+        }
+    }
+
     fn home(&self) -> Result<HomeContribution, AppError> {
         overview::home(self.running()?)
     }

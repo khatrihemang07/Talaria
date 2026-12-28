@@ -103,6 +103,18 @@ pub(crate) fn ask_again(run: &Run, job: Job) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Mail says that a statement may have come: the senders that are on are looked at now, not only
+/// when the six hours are over. The first look after a start is made without it.
+pub(crate) fn news(run: &Run) {
+    let _ = run.with(|inner| {
+        if inner.post.begun {
+            inner.post.add(Job::All);
+        }
+        Ok(())
+    });
+    run.post_wake();
+}
+
 /// Keeps how a sender is to be from now on, and drops what it then no longer wants.
 pub(crate) fn apply(store: &mut Store, sender: Sender, now: i64) -> Result<(), AppError> {
     let from = if sender.state == MoneySenderState::On {

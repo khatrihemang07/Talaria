@@ -58,6 +58,7 @@ struct Giver {
     hold: Arc<AtomicBool>,
     /// The same of asks for mails.
     hold_mails: Arc<AtomicBool>,
+    ctx: Arc<Mutex<Option<ModuleContext>>>,
 }
 
 impl Giver {
@@ -184,7 +185,8 @@ impl Module for Giver {
         }
     }
 
-    fn start(&mut self, _ctx: ModuleContext) -> Result<(), AppError> {
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), AppError> {
+        *self.ctx.lock().unwrap() = Some(ctx);
         Ok(())
     }
 
@@ -420,6 +422,32 @@ fn a_look_comes_every_six_hours_and_brings_what_is_new() {
     assert_eq!(from_mail(&w), 0, "not before its time");
     w.later.store(6 * 3600 + 60, Ordering::SeqCst);
     w.until("the next look", || from_mail(&w) == 1);
+}
+
+#[test]
+fn a_statement_mail_tells_of_is_fetched_before_the_six_hours_are_over() {
+    let (w, giver) = world();
+    found(&w);
+    let tell = || {
+        let ctx = giver.ctx.lock().unwrap();
+        ctx.as_ref().unwrap().offers().news("statements");
+    };
+    // Nobody is approved, so nobody's mails are asked for.
+    tell();
+    thread::sleep(Duration::from_millis(500));
+    assert!(giver.asked("mails").is_empty());
+    turn(&w, true, "new");
+    quiet(&w);
+    let files = [("northway-dec.pdf", &*statement("2026-12", "9"))];
+    giver.mail("late", -1, &files);
+    tell();
+    w.until("the statement", || from_mail(&w) == 1);
+    // Told again, it is not taken twice.
+    let looks = giver.asked("mails").len();
+    tell();
+    w.until("another look", || giver.asked("mails").len() > looks);
+    quiet(&w);
+    assert_eq!((from_mail(&w), giver.asked("file").len()), (1, 1));
 }
 
 #[test]

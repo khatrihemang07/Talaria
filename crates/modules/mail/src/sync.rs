@@ -9,7 +9,7 @@ use talaria_core::{AppError, SettingValue};
 use crate::run::{Headers, Run, backoff};
 use crate::service::{Fault, Letter};
 use crate::store::Kind;
-use crate::{fetch, marks, place, record, store};
+use crate::{fetch, marks, place, record, statements, store};
 
 /// Conversations quiet for longer than this are dropped.
 pub(crate) const DAYS: i64 = 30;
@@ -70,6 +70,7 @@ pub(crate) fn worker(checked: bool) -> impl FnMut(&Arc<Run>) -> Duration + Send 
         let asked = run
             .memory(|m| std::mem::take(&mut m.check_now))
             .unwrap_or_default();
+        statements::news(run);
         if asked || slept || last.is_none_or(|at| at.elapsed() >= wait) {
             failures = if check_now(run) {
                 0
@@ -274,9 +275,14 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
     let letters: Vec<Letter> = run.service.thread(id)?.unwrap_or_default();
     let recent = letters.iter().any(|l| l.at >= cutoff(run));
     let address = run.known_address().map(|a| a.to_lowercase());
-    run.db(|db| {
+    let statement = run.db(|db| {
         let all = db.unchecked_transaction()?;
-        let was_in = store::thread(&all, id)?.iter().any(|l| l.has(marks::INBOX));
+        let held = store::thread(&all, id)?;
+        let was_in = held.iter().any(|l| l.has(marks::INBOX));
+        let statement = recent
+            && letters
+                .iter()
+                .any(|l| !held.iter().any(|h| h.id == l.id) && statements::brings(l));
         all.execute(
             "DELETE FROM mail WHERE thread = ?1 AND id NOT LIKE 'local-%'",
             [id],
@@ -322,8 +328,12 @@ pub(crate) fn refresh(run: &Run, id: &str, load: i64) -> Result<(), Trouble> {
                 place::dealt_with(&all, address, id)?;
             }
         }
-        all.commit()
+        all.commit()?;
+        Ok(statement)
     })?;
+    if statement {
+        statements::came(run);
+    }
     Ok(())
 }
 
