@@ -8,6 +8,8 @@ from __future__ import annotations
 from ..read.lines import Line
 from .balance import balance_gaps
 
+CLEARLY = 1.2  # how much wider the space between two rows is than any between a row's own lines
+NEARLY_ALL = 0.8
 TIE = 0.5  # points: distances closer than this are a tie
 
 
@@ -34,10 +36,11 @@ def _contiguous(lines: list[Line], anchor: int, step: int, limit: float) -> set[
 
 
 def attach_lines(lines: list[Line], anchors: set[int], pseudo: set[int], limit: float,
-                 texty: set[int] | None = None) -> dict[int, int]:
+                 texty: set[int] | None = None, heights: dict[int, float] | None = None) -> dict[int, int]:
     """line index -> owning anchor index. Anchors and lines that are part of no row are omitted.
 
-    `texty` are the anchors whose own line carries description text.
+    `texty` are the anchors whose own line carries description text, and `heights` where that text
+    stands, which can be a little off the figures beside it.
     Pseudo anchors (B/F, opening balance) never own narration. Above the first and below the last
     anchor only a chain of lines no further apart than `limit` is kept.
     """
@@ -52,8 +55,34 @@ def attach_lines(lines: list[Line], anchors: set[int], pseudo: set[int], limit: 
         if index not in anchors and (not outside or index in keep):
             result[index] = _owner(lines, index, owners)
     balance_gaps(lines, owners, texty or set(), result)
-    _split_at_bold(lines, owners, result)
+    if not _split_at_space(lines, owners, heights or {}, result):
+        _split_at_bold(lines, owners, result)
     return result
+
+
+def _widest(ys: list[float], upper: int, lower: int) -> int | None:
+    """The line below the one clearly widest space between two anchors, if there is one."""
+    spaces = sorted(((ys[i] - ys[i - 1], i) for i in range(upper + 1, lower + 1)), reverse=True)
+    if len(spaces) < 3 or spaces[0][0] < spaces[1][0] * CLEARLY:
+        return None
+    return spaces[0][1]
+
+
+def _split_at_space(lines: list[Line], owners: list[int], heights: dict[int, float],
+                    result: dict[int, int]) -> bool:
+    """Where nearly all rows of several lines stand apart, the space between them says where a row
+    ends, wherever its date line is. `False` where the rows are not set apart so."""
+    ys = [heights.get(i, line.y) for i, line in enumerate(lines)]
+    pairs = [(upper, lower) for upper, lower in zip(owners, owners[1:], strict=False) if lower - upper > 2]
+    splits = [_widest(ys, upper, lower) for upper, lower in pairs]
+    if not pairs or sum(s is not None for s in splits) < len(pairs) * NEARLY_ALL:
+        return False
+    for (upper, lower), split in zip(pairs, splits, strict=True):
+        if split is not None:
+            for i in range(upper + 1, lower):
+                if i in result:
+                    result[i] = upper if i < split else lower
+    return True
 
 
 def _bold_start(lines: list[Line], index: int, anchors: set[int]) -> bool:

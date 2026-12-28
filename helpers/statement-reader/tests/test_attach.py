@@ -7,9 +7,9 @@ def line(y, bold=False):
     return Line(y, [Word(0, y - 4, 10, y + 4, "x", bold)])
 
 
-def owners(ys, anchors, pseudo=(), bold=(), limit=14.0, texty=None):
+def owners(ys, anchors, pseudo=(), bold=(), limit=14.0, texty=None, heights=None):
     lines = [line(y, i in bold) for i, y in enumerate(ys)]
-    return attach_lines(lines, set(anchors), set(pseudo), limit, texty)
+    return attach_lines(lines, set(anchors), set(pseudo), limit, texty, heights)
 
 
 def test_a_line_between_two_anchors_goes_to_the_nearer_one():
@@ -54,3 +54,24 @@ def test_a_centred_row_takes_the_lines_around_its_figures_not_the_tail_of_a_one_
 def test_a_top_aligned_row_keeps_its_wrapped_tail():
     got = owners([0, 9, 18, 40, 49], anchors=[0, 3], texty={0, 3})
     assert got == {1: 0, 2: 0, 4: 3}
+
+
+# Rows of five lines, the date beside the second. Between rows the lines stand 13 apart, within one 9.
+APART = [0, 9, 18, 27, 36, 49, 58, 67, 76, 85, 98, 107, 116]
+
+
+def test_a_wider_space_ends_a_row_wherever_its_date_line_is():
+    assert owners(APART, anchors=[1, 6, 11], texty={1, 6, 11}) == \
+        {0: 1, 2: 1, 3: 1, 4: 1, 5: 6, 7: 6, 8: 6, 9: 6, 10: 11, 12: 11}
+
+
+def test_the_space_is_measured_from_the_text_not_from_the_figures_beside_it():
+    # The figures pull the date lines up by 2, which would make the space below them look wide too.
+    ys = [y - 2 if i in (1, 6, 11) else y for i, y in enumerate(APART)]
+    got = owners(ys, anchors=[1, 6, 11], texty={1, 6, 11}, heights={1: 9, 6: 58, 11: 107})
+    assert got == owners(APART, anchors=[1, 6, 11], texty={1, 6, 11})
+
+
+def test_one_wide_space_among_even_ones_moves_no_line():
+    even = [0, 9, 18, 27, 36, 45, 54, 63, 76, 85]
+    assert owners(even, anchors=[0, 3, 6, 9]) == {1: 0, 2: 3, 4: 3, 5: 6, 7: 6, 8: 9}
