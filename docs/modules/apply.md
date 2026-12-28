@@ -76,6 +76,8 @@ While a job runs, `live` gives the agent's latest sentence, what it has done, it
 
 It also gives what the attempt has cost so far: what is written down, and the session's running estimate (`docs/architecture.md`, AI). A session writes one cost, when its work is over and however it ended: Claude's bill, else the last estimate, else none. Resume writes what each of its requests cost as it goes, so the attempt's cost and the job's "AI cost" hold the resume too.
 
+Each cost is written with what it was for: reading the posting, the resume, or filling the form. The job's page shows the split, with what second and later attempts took. Costs written by earlier versions say nothing of what for and are shown as not split. The `costs` query gives Settings, AI, Usage what sent and unsent applications came to: one belongs to the month it was sent, or else last changed, with all it ever cost, and removed jobs count too.
+
 And it says what is waited for and for how long since the last thing shown (a doing, words or a new page): `page` while a browser command runs, `mail` while `mail` waits, `reading` while the posting is read, `resume` while Resume makes one, else `thinking`. None of this is written down.
 
 ### The desk
