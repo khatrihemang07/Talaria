@@ -19,7 +19,9 @@ use crate::types::{
 use crate::{derive, monthly};
 
 pub(crate) mod balances;
+mod bills;
 mod months;
+mod payments;
 mod series;
 
 use balances::Balances;
@@ -353,7 +355,7 @@ impl Book {
             balances: Balances::default(),
             items,
         };
-        book.balances = Balances::new(data, &book.accounts);
+        book.balances = Balances::new(data, &book);
         book.states = book.month_states();
         book.monthly = monthly::find(&book);
         book

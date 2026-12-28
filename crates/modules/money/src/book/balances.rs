@@ -1,13 +1,14 @@
 //! What was held and owed on a day. Worked out from what counted statements print, section by
 //! section, and never stored.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::Account;
-use super::series::{Series, Spans};
-use crate::model::{State, covered};
+use super::bills::Bills;
+use super::{Account, Book, payments};
+use super::series::Series;
+use crate::model::State;
 use crate::store::Data;
-use crate::text::{days, total};
+use crate::text::total;
 use crate::types::{MoneyAccountKind, MoneyDayBalance};
 
 /// An account whose statements ended this long before the newest holds no month up, and is
@@ -66,13 +67,15 @@ impl OnDay {
 pub(crate) struct Balances {
     /// Savings and loan accounts.
     series: BTreeMap<u64, Series>,
+    cards: Bills,
     /// The first day of any statement, and the newest.
     pub first: Option<i64>,
     pub newest: Option<i64>,
 }
 
 impl Balances {
-    pub(super) fn new(data: &Data, accounts: &[Account]) -> Self {
+    pub(super) fn new(data: &Data, book: &Book) -> Self {
+        let accounts = &book.accounts;
         let mut all = Self {
             first: accounts.iter().filter_map(|a| a.covered.first()).map(|s| s.0).min(),
             newest: accounts.iter().filter_map(|a| a.covered.last()).map(|s| s.1).max(),
@@ -84,17 +87,23 @@ impl Balances {
             .filter(|s| s.state == State::Counted && !s.payments());
         for statement in counted {
             let sections = statement.answer.iter().flat_map(|a| &a.statements);
+            let mut cards = Vec::new();
             for (section, account) in sections.zip(&statement.accounts) {
                 let kind = account.and_then(|a| data.accounts.get(&a)).map(|a| a.kind);
                 let (Some(account), Some(kind)) = (*account, kind) else {
                     continue;
                 };
-                if kind != MoneyAccountKind::Card {
+                if kind == MoneyAccountKind::Card {
+                    cards.push((account, section));
+                } else {
                     let series = all.series.entry(account).or_default();
                     series.add(section, kind, statement.forced);
                 }
             }
+            all.cards.add(statement, &cards);
         }
+        all.cards.finish();
+        all.cards.paid = payments::taken(book, data, &all.cards.bills, &all.cards.last());
         all
     }
 
@@ -110,6 +119,35 @@ impl Balances {
     pub fn on(&self, day: i64, accounts: &[Account]) -> OnDay {
         let mut all = OnDay::default();
         let reference = self.newest.map_or(day, |n| n.min(day));
+        let mut held: BTreeSet<u64> = BTreeSet::new();
+        for (cards, owed) in self.cards.on(day) {
+            held.extend(cards);
+            let amount = Amount {
+                accounts: cards.iter().copied().collect(),
+                balance: MoneyDayBalance {
+                    amount: owed.amount,
+                    owed: true,
+                    worked_out: owed.worked_out,
+                },
+                as_of: (owed.as_of < day).then_some(owed.as_of),
+            };
+            if reference.saturating_sub(owed.known) > STALE_DAYS {
+                all.old.push(amount);
+            } else {
+                all.cards.push(amount);
+            }
+        }
+        for account in accounts.iter().filter(|a| a.kind == MoneyAccountKind::Card) {
+            let id = account.id;
+            // A card that shared a bill that stands is within it.
+            if !held.contains(&id)
+                && !self.cards.with_any(id, &held)
+                && !self.cards.opened_empty(id)
+                && !self.silent(account, day)
+            {
+                all.unknown.push(id);
+            }
+        }
         for account in accounts.iter().filter(|a| a.kind != MoneyAccountKind::Card) {
             let loan = account.kind == MoneyAccountKind::Loan;
             let series = self.series.get(&account.id);
@@ -139,18 +177,4 @@ impl Balances {
         }
         all
     }
-}
-
-/// The days a section covers, where it says.
-pub(super) fn section_days(section: &crate::reader::Section) -> Option<(i64, i64)> {
-    let (from, to) = covered(section);
-    Some((days(from?)?, days(to?)?))
-}
-
-pub(super) fn merged(spans: impl IntoIterator<Item = (i64, i64)>) -> Spans {
-    let mut all = Spans::default();
-    for (from, to) in spans {
-        all.add(from, to);
-    }
-    all
 }

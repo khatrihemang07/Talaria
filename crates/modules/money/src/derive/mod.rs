@@ -14,6 +14,8 @@ mod transfers;
 
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use transfers::prints_number;
+
 use crate::types::{MoneyAccountKind, MoneyKind};
 
 /// A counted transaction, however many statements printed it.
