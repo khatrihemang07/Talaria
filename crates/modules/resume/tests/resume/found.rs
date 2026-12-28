@@ -63,10 +63,10 @@ fn every_job_keeps_a_line_in_its_own_words() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|l| l["highlight"].is_string())
-            .map(|l| l["id"].clone())
+            .filter(|l| l["highlight"].is_object())
+            .map(|l| json!({"id": l["id"], "words": l["text"]}))
             .collect();
-        Ok(json!({"remarks": [], "unsupported": ids, "repeats": [], "rewrite": false}))
+        Ok(json!({"remarks": [], "flags": [], "unsupported": ids}))
     });
     let job = entry_of(&world, "Maplewood");
     let h = world.highlights(&job)[0]["id"].clone();

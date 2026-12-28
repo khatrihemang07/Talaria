@@ -13,6 +13,7 @@ mod limits;
 mod offer;
 mod pages;
 mod repo;
+mod review;
 mod telling;
 mod truth;
 
@@ -24,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use talaria_core::{
-    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AppError, Caller, Device, Engine,
-    ErrorCode, Module, Now, Platform, api,
+    AiAnswer, AiFound, AiRequest, AiRunner, AiStop, AiTarget, AiUsage, AppError, Caller, Device,
+    Engine, ErrorCode, Module, Now, Platform, api,
 };
 use talaria_resume::{Clock, Resume, Setup};
 
@@ -52,6 +53,8 @@ pub struct Ai {
     answers: Mutex<HashMap<&'static str, Answer>>,
     held: Mutex<HashMap<&'static str, Arc<AtomicBool>>>,
     pub asked: Mutex<Vec<AiRequest>>,
+    /// What each answer says it cost, where a test says so.
+    pub usd: Mutex<Option<f64>>,
 }
 
 impl Ai {
@@ -142,6 +145,10 @@ impl AiRunner for Ai {
         Ok(AiAnswer {
             text: value.to_string(),
             value: Some(value),
+            usage: self.usd.lock().unwrap().map(|usd| AiUsage {
+                usd: Some(usd),
+                ..AiUsage::default()
+            }),
             ..AiAnswer::default()
         })
     }
@@ -209,7 +216,7 @@ fn usual(request: &AiRequest) -> Value {
     match request.purpose {
         "wants" => wants(&[("Go", true)]),
         "write" => draft(request),
-        "judge" => json!({"remarks": [], "unsupported": [], "repeats": [], "rewrite": false}),
+        "judge" => json!({"remarks": [], "flags": [], "unsupported": []}),
         "change" => edits(vec![]),
         // No line has more to tell, unless a test says so.
         "fill" => json!({"lines": []}),

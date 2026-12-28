@@ -59,8 +59,9 @@ pub(crate) fn answer(request: &AiRequest) -> Option<Value> {
         "wants" => wants(request),
         "write" => write(request),
         "fill" => fill(request),
+        // The second reading, of changed lines, takes only what it asks for.
         "judge" => json!({"remarks": ["Say how many people used what you built."],
-            "unsupported": [], "repeats": [], "rewrite": false}),
+            "flags": [], "unsupported": []}),
         "change" => change(request),
         _ => return None,
     })

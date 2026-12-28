@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use talaria_core::{AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered};
+use talaria_core::{
+    AppError, ErrorCode, Manifest, Module, ModuleContext, OfferWork, Offered, Progress, Tell,
+};
 
 use super::{World, answers, ask, did, fill, name, page, until};
 use crate::reach::{Brief, Claim, Desk, Halt};
@@ -31,6 +33,17 @@ pub(super) struct Shared {
     stretched: Mutex<Vec<String>>,
     /// While set, the work does not end.
     holds: AtomicBool,
+    /// What the work tells before it is held, and after.
+    says: Mutex<Vec<Progress>>,
+    says_after: Mutex<Vec<Progress>>,
+    /// The drawing of the page it hands over.
+    drawing: Mutex<Option<String>>,
+}
+
+fn say(tell: &Tell, said: &Mutex<Vec<Progress>>) {
+    for progress in said.lock().unwrap().clone() {
+        tell.say(progress);
+    }
 }
 
 pub(super) struct Giver(pub Arc<Shared>);
@@ -72,10 +85,13 @@ impl Module for Giver {
         let shared = self.0.clone();
         shared.asked.lock().unwrap().push(input.clone());
         Ok(Box::new(move || {
+            let tell = Tell::here();
+            say(&tell, &shared.says);
             let until = Instant::now() + Duration::from_secs(15);
             while shared.holds.load(Ordering::SeqCst) && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(5));
             }
+            say(&tell, &shared.says_after);
             if let Some(why) = shared.fails.lock().unwrap().clone() {
                 return Err(AppError::new(ErrorCode::Ai, why));
             }
@@ -89,6 +105,7 @@ impl Module for Giver {
                 "stretched": shared.stretched.lock().unwrap().clone(),
                 "general": why.is_some(),
                 "why": why,
+                "drawing": shared.drawing.lock().unwrap().clone(),
             });
             Ok(Offered::new(answer, || Ok(())))
         }))
@@ -438,6 +455,143 @@ fn live_says_resume_is_writing_while_it_does() {
     assert_eq!(world.query("live", Value::Null)["busy"]["what"], "resume");
     world.giver().holds.store(false, Ordering::SeqCst);
     assert_eq!(world.stop_of(&id), "applied");
+}
+
+fn step(text: &str) -> Progress {
+    Progress::Step(text.into())
+}
+
+fn about(usd: &Value, expected: f64) {
+    let usd = usd.as_f64().expect("a figure");
+    assert!((usd - expected).abs() < 1e-9, "{usd} is not {expected}");
+}
+
+/// The words of what the live view says was done.
+fn told(world: &World) -> Vec<String> {
+    world.query("live", Value::Null)["doing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A held job whose resume has told two steps and spent twice.
+fn writing(world: &World) -> String {
+    *world.giver().says.lock().unwrap() = vec![
+        step("Writing the resume"),
+        Progress::Spent(0.25),
+        step("21 lines written"),
+        Progress::Spent(0.5),
+    ];
+    world.giver().holds.store(true, Ordering::SeqCst);
+    let id = world.tailor();
+    world.run();
+    until(|| {
+        let told = told(world);
+        told.contains(&"21 lines written".to_string()).then_some(())
+    });
+    until(|| (world.query("live", Value::Null)["usd"] == 0.75).then_some(()));
+    id
+}
+
+#[test]
+fn what_resume_does_and_spends_shows_as_it_happens_and_stays_on_the_job() {
+    let world = World::ready().linked();
+    let id = writing(&world);
+    let steps = told(&world);
+    assert_eq!(
+        steps,
+        [
+            "Making the resume",
+            "Writing the resume",
+            "21 lines written"
+        ]
+    );
+    about(&world.job(&id)["row"]["usd"], 0.75);
+    assert_eq!(world.query("live", Value::Null)["busy"]["what"], "resume");
+
+    world.giver().holds.store(false, Ordering::SeqCst);
+    let job = world.over(&id);
+    about(&job["row"]["usd"], 0.75);
+    about(&job["attempts"][0]["usd"], 0.75);
+    assert!(did(&job).contains("21 lines written"), "{}", did(&job));
+}
+
+#[test]
+fn what_resume_spends_after_the_job_was_stopped_is_still_paid_for_on_it() {
+    let world = World::ready().linked();
+    let id = writing(&world);
+    *world.giver().says_after.lock().unwrap() = vec![step("2 lines fixed"), Progress::Spent(0.1)];
+    world.act("stop", json!({"id": id}));
+    until(|| (world.job(&id)["row"]["state"] == "ready").then_some(()));
+    world.giver().holds.store(false, Ordering::SeqCst);
+    until(|| {
+        let usd = world.job(&id)["row"]["usd"].as_f64()?;
+        (usd > 0.8).then_some(())
+    });
+    let job = world.job(&id);
+    about(&job["row"]["usd"], 0.85);
+    about(&job["attempts"][0]["usd"], 0.85);
+    assert!(!did(&job).contains("2 lines fixed"), "{}", did(&job));
+}
+
+#[test]
+fn what_resume_spends_counts_when_the_queue_is_paused_and_when_it_fails() {
+    let world = World::ready().linked();
+    let id = writing(&world);
+    world.act("pause", Value::Null);
+    until(|| (world.job(&id)["row"]["state"] == "queued").then_some(()));
+    about(&world.job(&id)["row"]["usd"], 0.75);
+
+    let world = World::ready().linked();
+    *world.giver().says.lock().unwrap() = vec![Progress::Spent(0.25)];
+    *world.giver().fails.lock().unwrap() = Some("Claude is over its limit.".into());
+    let id = world.tailor();
+    world.run();
+    about(&world.over(&id)["row"]["usd"], 0.25);
+}
+
+const DRAWING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>"#;
+
+#[test]
+fn the_drawing_of_the_page_is_kept_with_the_job_and_shown() {
+    let world = World::ready().linked();
+    *world.giver().drawing.lock().unwrap() = Some(DRAWING.into());
+    let door = Arc::new(AtomicBool::new(false));
+    let open = door.clone();
+    world.attempt(move |_, desk, halt| {
+        while !open.load(Ordering::SeqCst) && !halt.halted() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        fill(desk, vec![name()]);
+    });
+    let id = world.tailor();
+    world.run();
+    until(|| {
+        let live = world.query("live", Value::Null);
+        (live["resumeDrawing"] == true).then_some(())
+    });
+    door.store(true, Ordering::SeqCst);
+    let job = world.over(&id);
+    assert_eq!(job["resumeDrawing"], true);
+    let drawing = world.query("resume_drawing", json!({"id": id}));
+    assert_eq!(drawing["svg"], DRAWING);
+}
+
+#[test]
+fn a_drawing_that_is_none_or_no_picture_is_not_kept() {
+    for drawing in [None, Some("<html><script>1</script></html>".to_string())] {
+        let world = World::ready().linked();
+        *world.giver().drawing.lock().unwrap() = drawing;
+        let id = world.tailor();
+        world.run();
+        let job = world.over(&id);
+        assert_eq!(job["resume"], "Tailored for this job");
+        assert_eq!(job["resumeDrawing"], false);
+        let params = json!({"module": "apply", "name": "resume_drawing", "input": {"id": id}});
+        assert!(world.call("module_query", params).is_err());
+    }
 }
 
 #[test]

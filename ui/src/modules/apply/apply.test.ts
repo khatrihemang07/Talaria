@@ -1,7 +1,14 @@
 /** Auto Apply's screens: the list, adding links, the questions, each reason to stop, the settings. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { applyAttempt, applyJob, applyJobs, applyWaiting, manyFacts } from '../../test/fake-apply';
+import {
+  applyAttempt,
+  applyJob,
+  applyJobs,
+  applyWaiting,
+  DRAWING,
+  manyFacts,
+} from '../../test/fake-apply';
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
 import { across, firstShown } from './strip';
@@ -443,6 +450,68 @@ describe('watching', () => {
     expect(await pane().findByText('Opening the page')).toBeTruthy();
   });
 
+  const made = () => pane().findByRole('img', { name: 'The resume made for this job' });
+
+  it('says the resume is being made while there is nothing to show', async () => {
+    const live = { picture: 0, busy: { what: 'resume', seconds: 2 } } as const;
+    const app = await inApply({ apply: { live } });
+    await watch(app);
+    expect(await pane().findByText('Making the resume')).toBeTruthy();
+    expect(reads(app.engine, 'resume_drawing')).toHaveLength(0);
+  });
+
+  it('shows the finished resume, as a picture and never as markup, until there is a page', async () => {
+    const app = await inApply({ apply: { live: { picture: 0, resumeDrawing: true } } });
+    await watch(app);
+    const img = await made();
+    expect(img.getAttribute('src')).toBe(
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(DRAWING)}`,
+    );
+    expect(dialog().querySelector('svg[viewBox="0 0 210 297"]')).toBeNull();
+    expect(pane().queryByRole('radiogroup', { name: 'Screen' })).toBeNull();
+    expect(reads(app.engine, 'resume_drawing')).toHaveLength(1);
+  });
+
+  it('shows the page once there is one, with the resume a press away', async () => {
+    const app = await inApply({ apply: { live: { resumeDrawing: true } } });
+    await watch(app);
+    await pane().findByRole('img', { name: /^The page now/ });
+    await app.user.click(pane().getByRole('radio', { name: 'Resume' }));
+    await made();
+    expect(pane().queryByRole('img', { name: /^The page now/ })).toBeNull();
+    await app.user.click(pane().getByRole('radio', { name: 'Page' }));
+    await pane().findByRole('img', { name: /^The page now/ });
+  });
+
+  it('enlarges the resume inside the live view, and goes back to watching', async () => {
+    const app = await inApply({ apply: { live: { resumeDrawing: true } } });
+    await watch(app);
+    await app.user.click(await pane().findByRole('radio', { name: 'Resume' }));
+    const press = () => pane().findByRole('button', { name: 'Enlarge the picture of the resume' });
+    await app.user.click(await press());
+    expect(pane().getByRole('img', { name: 'Resume for this job' })).toBeTruthy();
+    expect(pane().queryByText('AI cost')).toBeNull();
+    await app.user.click(button('Back'));
+    await pane().findByText('AI cost');
+    await app.user.click(await press());
+    await app.user.keyboard('{Escape}');
+    await pane().findByText('AI cost');
+    expect(screen.getByRole('dialog', { name: 'Live view' })).toBeTruthy();
+  });
+
+  it('stops the keyboard once on the resume, on what enlarges it', async () => {
+    const app = await inApply({ apply: { live: { picture: 0, resumeDrawing: true } } });
+    await watch(app);
+    const press = await pane().findByRole('button', { name: 'Enlarge the picture of the resume' });
+    const box = pane().getByRole('group', { name: 'Resume' });
+    const stops: Element[] = [];
+    for (let n = 0; n < 12; n++) {
+      await app.user.tab();
+      if (box.contains(document.activeElement)) stops.push(document.activeElement!);
+    }
+    expect(new Set(stops)).toEqual(new Set([press]));
+  });
+
   it('shows what the attempt has cost so far as an estimate, between time and page', async () => {
     const app = await inApply({ apply: { live: { usd: 0.1234 } } });
     await watch(app);
@@ -554,6 +623,39 @@ describe('the full page', () => {
     await app.user.click(pane().getByRole('button', { name: 'Open full page' }));
     await screen.findByRole('tablist');
   }
+
+  it('shows the resume made for the job, and enlarges it', async () => {
+    const jobs = applyJobs();
+    jobs.find((j) => j.row.id === 'review')!.detail.resumeDrawing = true;
+    const app = await inApply({ apply: { jobs } });
+    await page(app, /UI Engineer at Harbor Co/);
+    const press = await screen.findByRole('button', { name: 'Enlarge the picture of the resume' });
+    expect(press.querySelector('img')!.getAttribute('src')).toContain('data:image/svg+xml');
+    await app.user.click(press);
+    const large = await screen.findByRole('dialog', { name: 'Resume for this job' });
+    expect(large.classList.contains('wide')).toBe(true);
+    const img = within(large).getByRole('img', { name: 'Resume for this job' });
+    expect(img.style.width).toBe('');
+  });
+
+  it('opens the resume on a phone fitted to the screen, so that it reads from the start', async () => {
+    const jobs = applyJobs();
+    jobs.find((j) => j.row.id === 'review')!.detail.resumeDrawing = true;
+    const app = await inApply({ device: PHONE, apply: { jobs } }, 390);
+    await page(app, /UI Engineer at Harbor Co/);
+    await app.user.click(
+      await screen.findByRole('button', { name: 'Enlarge the picture of the resume' }),
+    );
+    const large = await screen.findByRole('dialog', { name: 'Resume for this job' });
+    expect(within(large).getByRole('img').style.width).toBe('');
+  });
+
+  it('asks for no picture of a resume where there is none', async () => {
+    const app = await inApply();
+    await page(app, /UI Engineer at Harbor Co/);
+    await settle();
+    expect(reads(app.engine, 'resume_drawing')).toHaveLength(0);
+  });
 
   it('has three tabs, and Back returns to the row', async () => {
     const app = await inApply();

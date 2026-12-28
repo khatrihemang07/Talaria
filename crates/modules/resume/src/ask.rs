@@ -63,7 +63,7 @@ pub(crate) fn data(prompt: &mut String, mark: &str, value: &impl Serialize) {
     );
 }
 
-/// The longest one request for a page may take: the offer has ten minutes in all.
+/// The longest a request for a page may take, but the writing: the offer has ten minutes in all.
 pub(crate) const PAGE: Duration = Duration::from_mins(2);
 
 /// A request that may only answer, in the given shape.

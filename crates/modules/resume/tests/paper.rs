@@ -546,6 +546,65 @@ fn projects_with_the_best_line_of_the_page_still_compete() {
 }
 
 #[test]
+fn the_two_best_projects_get_two_lines_each_before_job_lines_fill_the_rest() {
+    let choice = |id: String, place, rank| Choice {
+        id,
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    // Far more of the job than fits, all of it ranked above the projects.
+    let mut all: Vec<Choice> = (0..40)
+        .map(|i| choice(format!("job{i}"), (1, 0), i))
+        .collect();
+    for (i, (id, place)) in [
+        ("lantern0", (2, 0)),
+        ("lantern1", (2, 0)),
+        ("kettle0", (2, 1)),
+        ("kettle1", (2, 1)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        all.push(choice(id.into(), place, 100 + u32::try_from(i).unwrap()));
+    }
+    let fitted = fit(&sheet(), &all).unwrap();
+    assert_eq!(fitted.drawn.pages(), 1);
+    assert!(fitted.drawn.full() > 0.93);
+    let shown = ids(&fitted.drawn);
+    for id in ["lantern0", "lantern1", "kettle0", "kettle1"] {
+        assert!(shown.iter().any(|s| s == id), "{id} not in {shown:?}");
+    }
+    assert!(!fitted.left_out.is_empty());
+}
+
+#[test]
+fn a_line_put_last_is_no_projects_second_line_but_may_be_its_only_one() {
+    let choice = |id: &str, place, rank| Choice {
+        id: id.into(),
+        place,
+        wordings: vec![format!("{LONG}.")],
+        rank,
+        pinned: false,
+        bullet: true,
+    };
+    // Far more of the job than fits.
+    let mut all: Vec<Choice> = (0..40)
+        .map(|i| choice(&format!("job{i}"), (1, 0), i))
+        .collect();
+    all.push(choice("lantern0", (2, 0), 100));
+    all.push(choice("lantern1", (2, 0), 1101));
+    all.push(choice("kettle0", (2, 1), 1102));
+    let fitted = fit(&sheet(), &all).unwrap();
+    let shown = ids(&fitted.drawn);
+    let has = |id: &str| shown.iter().any(|s| s == id);
+    assert!(has("lantern0") && has("kettle0"), "{shown:?}");
+    assert!(!has("lantern1"), "{shown:?}");
+}
+
+#[test]
 fn positions_and_the_like_make_no_main_section() {
     // As a section of positions would be: none of its entries is owed a line.
     let mut sheet = sheet();
@@ -606,7 +665,7 @@ fn little_material_is_not_stretched() {
 }
 
 #[test]
-fn a_wording_that_ends_on_a_few_words_gives_way() {
+fn a_wording_that_ends_on_a_few_words_is_only_for_a_page_with_room() {
     // Find a wording whose second row is nearly empty.
     let mut widow = String::from("Rebuilt the order pipeline");
     loop {
@@ -618,16 +677,11 @@ fn a_wording_that_ends_on_a_few_words_gives_way() {
             break;
         }
     }
-    let choice = Choice {
-        id: "w".into(),
-        place: (1, 0),
-        wordings: vec![widow, SHORT.into()],
-        rank: 0,
-        pinned: false,
-        bullet: true,
-    };
-    let fitted = fit(&sheet(), &[choice]).unwrap();
-    assert_eq!(fitted.used, [("w".to_owned(), 1)]);
+    let short = SHORT.to_owned();
+    let w = |index| [("w".to_owned(), index)];
+    assert_eq!(used_of(&[&widow, &short], true, 0), w(0));
+    // As pinned lines take the room, the other one is used.
+    assert!((20..70).any(|n| used_of(&[&widow, &short], true, n) == w(1)));
 }
 
 /// A bullet grown until it takes `rows` rows and its last one uses between `from` and `to`.
@@ -685,6 +739,25 @@ fn a_shorter_wording_still_serves_where_the_full_one_has_no_room() {
     let (long, short) = (filling(2, 0.8, 0.95), filling(1, 0.35, 0.45));
     let squeezed = (20..70).any(|n| used_of(&[&long, &short], true, n) == [("w".to_owned(), 1)]);
     assert!(squeezed);
+}
+
+#[test]
+fn a_page_with_room_takes_the_longer_wording_over_the_fuller_row() {
+    let (long, short) = (filling(2, 0.35, 0.45), filling(1, 0.8, 0.9));
+    let lines = |n: usize| -> Vec<Choice> {
+        let mut all = choices(n);
+        for c in &mut all {
+            c.wordings = vec![long.clone(), short.clone()];
+        }
+        all
+    };
+    let fitted = fit(&sheet(), &lines(12)).unwrap();
+    assert!(fitted.left_out.is_empty());
+    assert!(fitted.used.iter().all(|u| u.1 == 0), "{:?}", fitted.used);
+    // Short of room for every long one, it is still one page, and full.
+    let fitted = fit(&sheet(), &lines(30)).unwrap();
+    assert_eq!(fitted.drawn.pages(), 1);
+    assert!(fitted.drawn.full() > 0.93, "{}", fitted.drawn.full());
 }
 
 #[test]

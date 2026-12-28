@@ -8,7 +8,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use talaria_core::{AppError, ErrorCode, ItemRef, Note, OfferWork, Offered};
+use talaria_core::{AppError, ErrorCode, ItemRef, Note, OfferWork, Offered, Progress, Tell};
 
 use crate::make;
 use crate::model::{Kind, Page, Strike};
@@ -57,16 +57,16 @@ fn finished(run: &Run, id: &str, limit: Duration) -> Result<Page, AppError> {
 }
 
 /// Stores a page as being made and starts on it.
-fn begin(run: &Arc<Run>, mut page: Page) -> Result<String, AppError> {
+fn begin(run: &Arc<Run>, mut page: Page, tell: &Tell) -> Result<String, AppError> {
     make::queue(&mut page);
     run.db(|db| db.put(&page))?;
-    make::start(run, page.id.clone(), page.attempt, None)?;
+    make::start(run, page.id.clone(), page.attempt, None, tell.clone())?;
     run.changed();
     Ok(page.id)
 }
 
-/// Ends a tailoring that has had its time. The first writing goes, where that was done and only
-/// the second was not; else the try is stopped, so that it does not hold up the general page.
+/// Ends a tailoring that has had its time. The page as reviewed goes, where only its fixes were
+/// not done; else the try is stopped, so that it does not hold up the general page.
 fn give_up(run: &Run, id: &str) -> Result<Option<Page>, AppError> {
     if let Some((attempt, content)) = run.held(id) {
         let page = run.db(|db| db.get::<Page>(id))?;
@@ -89,7 +89,7 @@ fn give_up(run: &Run, id: &str) -> Result<Option<Page>, AppError> {
 }
 
 /// The page made for this job, tailoring one if there is none. `Err` says why there is none.
-fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant) -> Result<Page, AppError> {
+fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant, tell: &Tell) -> Result<Page, AppError> {
     let held = run.db(|db| {
         Ok(db.all::<Page>()?.into_iter().rev().find(|p| {
             p.job.as_deref() == Some(&asked.job)
@@ -114,7 +114,7 @@ fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant) -> Result<Page, AppErro
             page.job = Some(asked.job.clone());
             page.company = asked.company.trim().to_string();
             page.posting = Some(asked.posting.chars().take(30_000).collect());
-            begin(run, page)?
+            begin(run, page, tell)?
         }
     };
     let left = end.saturating_duration_since(Instant::now());
@@ -129,7 +129,7 @@ fn tailored(run: &Arc<Run>, asked: &Asked, end: Instant) -> Result<Page, AppErro
 }
 
 /// The general resume whose kind of role shares the most words with the title, made if need be.
-fn general(run: &Arc<Run>, title: &str, end: Instant) -> Result<Page, AppError> {
+fn general(run: &Arc<Run>, title: &str, end: Instant, tell: &Tell) -> Result<Page, AppError> {
     let split = |text: &str| -> Vec<String> {
         text.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -165,7 +165,7 @@ fn general(run: &Arc<Run>, title: &str, end: Instant) -> Result<Page, AppError> 
                 None => make::page(run, kind.name.clone())?,
             };
             page.kind = Some(kind.id);
-            begin(run, page)?
+            begin(run, page, tell)?
         }
     };
     finished(run, &id, end.saturating_duration_since(Instant::now()))
@@ -190,9 +190,18 @@ fn unstruck(run: &Run, mut page: Page) -> Result<Page, AppError> {
 
 fn work(run: &Arc<Run>, to: &str, asked: &Asked) -> Result<Offered, AppError> {
     let end = Instant::now() + run.setup.offer_time;
-    let (page, general, why) = match tailored(run, asked, end) {
+    let tell = Tell::here();
+    let (page, general, why) = match tailored(run, asked, end, &tell) {
         Ok(page) => (page, false, None),
-        Err(e) => (general(run, &asked.title, end)?, true, Some(e.message)),
+        Err(e) => {
+            let step = format!("Not tailored: {} Using the general resume.", e.message);
+            tell.say(Progress::Step(step));
+            (
+                general(run, &asked.title, end, &tell)?,
+                true,
+                Some(e.message),
+            )
+        }
     };
     let page = unstruck(run, page)?;
     let content = page.content.clone().unwrap_or_default();
@@ -210,6 +219,7 @@ fn work(run: &Arc<Run>, to: &str, asked: &Asked) -> Result<Offered, AppError> {
         "stretched": stretched,
         "general": general,
         "why": why,
+        "drawing": drawn.svg(),
     });
     let detail = if asked.company.is_empty() {
         asked.title.clone()

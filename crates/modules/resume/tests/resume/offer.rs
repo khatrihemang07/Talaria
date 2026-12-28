@@ -4,13 +4,26 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 use talaria_core::{
-    AppError, Change, Manifest, Module, ModuleContext, SettingControl, SettingDef, Take,
+    AppError, Change, Manifest, Module, ModuleContext, Progress, SettingControl, SettingDef, Take,
 };
 
 use crate::{World, until, wants};
 
 /// What the asker was last given.
 static GOT: Mutex<Vec<(String, Result<Value, String>)>> = Mutex::new(Vec::new());
+/// What the asker was told while it waited.
+static HEARD: Mutex<Vec<(String, Progress)>> = Mutex::new(Vec::new());
+
+fn heard(key: &str) -> (Vec<String>, Vec<f64>) {
+    let (mut steps, mut spent) = (Vec::new(), Vec::new());
+    for (_, progress) in HEARD.lock().unwrap().iter().filter(|h| h.0 == key) {
+        match progress {
+            Progress::Step(step) => steps.push(step.clone()),
+            Progress::Spent(usd) => spent.push(*usd),
+        }
+    }
+    (steps, spent)
+}
 
 /// A module that asks as Auto Apply does.
 #[derive(Default)]
@@ -55,11 +68,13 @@ impl Module for Asker {
     fn act(&mut self, _: &str, input: Value) -> Result<Change, AppError> {
         let ctx = self.0.as_ref().unwrap();
         let key = input["key"].as_str().unwrap().to_string();
-        ctx.offers().ask(
+        let told = key.clone();
+        ctx.offers().ask_heard(
             "resume",
             "resume",
             input["ask"].clone(),
             Duration::from_secs(30),
+            move |progress| HEARD.lock().unwrap().push((told.clone(), progress)),
             move |answer| {
                 GOT.lock()
                     .unwrap()
@@ -207,11 +222,11 @@ fn a_struck_skill_does_not_go_out_on_a_held_page() {
     assert_eq!(again["stretched"], json!([]));
 }
 
-/// Resume with a page to tailor in `tailor` seconds, read over as worth writing again.
-fn pressed(tailor: u64) -> World {
+#[test]
+fn fixes_that_run_out_of_time_leave_the_reviewed_page_to_go() {
     let world = World::hurried(
         || vec![Box::new(Asker::default())],
-        Duration::from_secs(tailor),
+        Duration::from_secs(8),
         Duration::from_secs(40),
     );
     world.call(
@@ -219,32 +234,13 @@ fn pressed(tailor: u64) -> World {
         json!({"id": "apply", "enabled": true}),
     );
     fill(&world);
-    world.ai.answer(
-        "judge",
-        json!({"remarks": ["Say more"], "unsupported": [], "repeats": [], "rewrite": true}),
-    );
-    world
-}
-
-#[test]
-fn a_second_writing_that_runs_out_of_time_leaves_the_first_to_go() {
-    let world = pressed(6);
-    let held = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let (release, tries) = (held.clone(), std::sync::atomic::AtomicU32::new(0));
-    world.ai.on("write", move |request| {
-        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-            while !release.load(std::sync::atomic::Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
-        Ok(crate::draft(request))
-    });
+    let held = world.ai.hold("fill");
     let got = ask(&world, "kept", "51", "Backend Engineer", true).unwrap();
     assert_eq!(
         (&got["general"], &got["why"]),
         (&json!(false), &Value::Null)
     );
-    assert_eq!(world.ai.requests("write").len(), 2);
+    assert_eq!(world.ai.requests("judge").len(), 1);
     let page = world.overview()["tailored"][0].clone();
     assert_eq!(page["state"], "ready", "{page}");
     assert_eq!(
@@ -255,16 +251,122 @@ fn a_second_writing_that_runs_out_of_time_leaves_the_first_to_go() {
 }
 
 #[test]
-fn late_in_the_time_no_second_writing_is_started() {
-    let world = pressed(6);
-    // Past five elevenths of the time there is.
-    world.ai.on("write", |request| {
-        std::thread::sleep(Duration::from_secs(3));
-        Ok(crate::draft(request))
+fn the_asker_hears_each_step_and_cost_and_is_given_the_drawing() {
+    let world = world();
+    fill(&world);
+    world.ai.answer("wants", wants(&[("Go", true)]));
+    *world.ai.usd.lock().unwrap() = Some(0.25);
+    // A reading that cannot be read was paid for all the same.
+    let tries = std::sync::atomic::AtomicU32::new(0);
+    world.ai.on("judge", move |_| {
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Ok(json!("no"));
+        }
+        Ok(json!({"remarks": [], "flags": [], "unsupported": []}))
     });
-    let got = ask(&world, "late", "52", "Backend Engineer", true).unwrap();
-    assert_eq!(got["general"], false);
-    assert_eq!(world.ai.requests("write").len(), 1);
+    let got = ask(&world, "told", "61", "Backend Engineer", true).unwrap();
+    assert!(got["drawing"].as_str().unwrap().starts_with("<svg"));
+    let (steps, spent) = heard("told");
+    for step in [
+        "Reading what the job wants",
+        "Read what the job wants: 1 thing",
+        "Writing",
+        "1 line written",
+        "The reviewer is reading it",
+        "Fixing 1 line",
+    ] {
+        assert!(steps.iter().any(|s| s == step), "{step} not in {steps:?}");
+    }
+    assert_eq!(
+        spent.len(),
+        world.ai.asked.lock().unwrap().len(),
+        "{spent:?}"
+    );
+    assert!(spent.iter().all(|&usd| (usd - 0.25).abs() < f64::EPSILON));
+    // A page made before cost nothing this time.
+    ask(&world, "held again", "61", "Backend Engineer", true).unwrap();
+    assert_eq!(heard("held again"), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn the_counts_of_fixes_are_of_lines_on_the_page() {
+    let world = world();
+    fill(&world);
+    let job = world.overview()["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Far more work than a page takes.
+    for n in 1..=40 {
+        let did = format!(
+            "Ran task {n} for the invoice team, keeping what it had done, saying what went wrong \
+             and why, and letting any one day be run again by hand without doing anything over"
+        );
+        world.add(&job, &format!("Task {n}"), &did, &[]);
+    }
+    world.ai.on("judge", |request| {
+        if crate::marked(request, "changed").is_some() {
+            return Ok(json!({"unsupported": []}));
+        }
+        let flags: Vec<Value> = crate::read(request, "lines")
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["highlight"].is_object())
+            .map(|l| json!({"id": l["id"], "why": "Says little"}))
+            .collect();
+        Ok(json!({"remarks": [], "flags": flags, "unsupported": []}))
+    });
+    world.ai.on("fill", |request| {
+        let lines: Vec<Value> = crate::read(request, "lines")
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                let text = format!("Again, {}", l["text"].as_str().unwrap());
+                json!({"id": l["id"], "text": text, "names": []})
+            })
+            .collect();
+        Ok(json!({ "lines": lines }))
+    });
+    ask(&world, "counted", "63", "Backend Engineer", true).unwrap();
+
+    let review = crate::read(&world.ai.requests("judge")[0], "lines");
+    let work = |on_page: bool| {
+        review
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["highlight"].is_object() && l["on_page"] == on_page)
+            .count()
+    };
+    assert!(work(false) > 0, "no spare line to leave out of the count");
+    let id = world.overview()["tailored"][0]["id"].clone();
+    let page = world.page(id.as_str().unwrap());
+    let fixed = crate::lines(&page)
+        .iter()
+        .filter(|l| l.starts_with("Again, "))
+        .count();
+    let (steps, _) = heard("counted");
+    for step in [
+        format!("Fixing {} lines", work(true)),
+        format!("{fixed} lines fixed"),
+    ] {
+        assert!(steps.contains(&step), "{step} not in {steps:?}");
+    }
+}
+
+#[test]
+fn the_asker_hears_why_the_general_one_is_made() {
+    let world = world();
+    fill(&world);
+    ask(&world, "fell back", "62", "AI Engineer", false).unwrap();
+    let (steps, _) = heard("fell back");
+    assert!(
+        steps[0].starts_with("Not tailored: A tailored resume was not asked for."),
+        "{steps:?}"
+    );
+    assert!(steps.iter().any(|s| s == "Writing"), "{steps:?}");
 }
 
 #[test]

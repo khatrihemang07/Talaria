@@ -452,8 +452,9 @@ describe('a page', () => {
     for (const step of [
       'Thinking about the role',
       'Writing',
-      'Filling out lines',
-      'Reading it over',
+      'The reviewer is reading it',
+      'Fixing 3 lines',
+      'Checking the changed lines',
     ]) {
       app.engine.resume.step(step);
       app.engine.changed();

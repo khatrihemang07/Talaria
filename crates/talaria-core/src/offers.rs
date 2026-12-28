@@ -1,6 +1,7 @@
 //! How one module asks another for something it offers (ADR 0008). Modules never import each
 //! other: the engine carries the question and the answer, and only along a link the user allowed.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -48,6 +49,42 @@ impl Offered {
 
 /// The part of answering done with no lock held, so it may use the network.
 pub type OfferWork = Box<dyn FnOnce() -> Result<Offered, AppError> + Send>;
+
+/// How the work for one ask is going.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Progress {
+    /// What was just done or begun, in words for the user.
+    Step(String),
+    /// Dollars of AI just spent on it.
+    Spent(f64),
+}
+
+type Hear = Arc<dyn Fn(Progress) + Send + Sync>;
+
+thread_local! {
+    static HEAR: RefCell<Option<Hear>> = const { RefCell::new(None) };
+}
+
+/// The giver's way to tell the asker how the work is going. Without a listener, and once the
+/// asker has its answer, what is said goes nowhere.
+#[derive(Clone, Default)]
+pub struct Tell(Option<Hear>);
+
+impl Tell {
+    /// The one for the ask being worked on. Taken on the thread [`OfferWork`] runs on; it may
+    /// then be moved to any other.
+    #[must_use]
+    pub fn here() -> Self {
+        Self(HEAR.with(|hear| hear.borrow().clone()))
+    }
+
+    /// Says it, if anyone listens.
+    pub fn say(&self, progress: Progress) {
+        if let Some(hear) = &self.0 {
+            hear(progress);
+        }
+    }
+}
 
 /// A module's way to what others offer, from [`crate::ModuleContext::offers`].
 #[derive(Clone)]
@@ -238,16 +275,43 @@ impl Offers {
         limit: Duration,
         done: impl FnOnce(Result<Value, AppError>) + Send + 'static,
     ) -> Result<(), AppError> {
+        self.ask_heard(from, offer, input, limit, |_| {}, done)
+    }
+
+    /// As [`Self::ask`], and `heard` is told how the work goes, each time on a thread of the
+    /// giver's and never after `done`. It must not call back into the giver.
+    ///
+    /// # Errors
+    /// As [`Self::ask`].
+    pub fn ask_heard(
+        &self,
+        from: &str,
+        offer: &str,
+        input: Value,
+        limit: Duration,
+        heard: impl Fn(Progress) + Send + Sync + 'static,
+        done: impl FnOnce(Result<Value, AppError>) + Send + 'static,
+    ) -> Result<(), AppError> {
         let slots = self.slots.upgrade().ok_or_else(gone)?;
         let (asker, giver) = self.check(&slots, from, offer)?;
         let (to, name) = (asker.manifest.name, giver.manifest.name);
         let (offers, from, offer) = (self.clone(), from.to_owned(), offer.to_owned());
         let wait = move || {
             let (sent, answered) = mpsc::channel();
+            // Held while `heard` runs, so that nothing is heard once `done` has begun.
+            let listening = Arc::new(Mutex::new(true));
+            let still = listening.clone();
+            let hear: Hear = Arc::new(move |progress| {
+                let listening = still.lock().unwrap_or_else(PoisonError::into_inner);
+                if *listening {
+                    heard(progress);
+                }
+            });
             let (weak, giver, wanted) = (offers.slots.clone(), from.clone(), offer.clone());
             let work = thread::Builder::new()
                 .name("talaria-offer".into())
                 .spawn(move || {
+                    HEAR.with(|here| *here.borrow_mut() = Some(hear));
                     let _ = sent.send(make(&weak, &giver, &wanted, to, input));
                 });
             let answer = match answered.recv_timeout(limit) {
@@ -258,6 +322,7 @@ impl Offers {
                 )),
                 Err(RecvTimeoutError::Disconnected) => Err(stopped(name, work.err())),
             };
+            *listening.lock().unwrap_or_else(PoisonError::into_inner) = false;
             done(answer.and_then(|offered| offers.hand_over(&from, &offer, name, offered)));
         };
         thread::Builder::new()

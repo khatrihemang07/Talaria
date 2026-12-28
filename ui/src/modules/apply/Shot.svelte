@@ -13,7 +13,7 @@
   /** A phone's picture is as wide as the screen already, so it opens larger, in a sheet. */
   function enlarge() {
     if (!host.screen.phone) return void (big = !big);
-    const props = { data, title: `Page ${nth}, ${label.toLowerCase()}` };
+    const props = { src: `data:image/webp;base64,${data}`, title: `Page ${nth}, ${label.toLowerCase()}` };
     host.screen.panel({ label: props.title, kind: 'modal', component: Zoom, props });
   }
   onMount(() => {

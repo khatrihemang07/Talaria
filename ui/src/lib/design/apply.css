@@ -1071,6 +1071,60 @@ body.is-phone .modal.appdialog {
   object-fit: contain;
   object-position: top;
 }
+/* The resume is read, so it keeps its width and is scrolled. Paper stays white at night. */
+.screen.made {
+  display: block;
+  overflow: auto;
+}
+.screen.made button {
+  display: block;
+  width: 100%;
+}
+.screen.made button:focus-visible {
+  outline-offset: -3px;
+}
+.screen.made img {
+  height: auto;
+  background: var(--paper);
+}
+.screen.made p {
+  padding: 8px;
+}
+/* The whole page, small: it is pressed to be read. */
+.madeshot {
+  margin-top: 8px;
+}
+.madeshot figure {
+  width: 200px;
+}
+.madeshot .shot img {
+  max-height: none;
+  height: auto;
+  background: var(--paper);
+}
+/* Fitted to the width and at the top, so that it reads from its start. */
+.zoom img.made {
+  margin-block: 0 auto;
+  background: var(--paper);
+}
+:root[data-theme="dark"] .screen.made img,
+:root[data-theme="dark"] .madeshot img,
+:root[data-theme="dark"] .zoom img.made {
+  filter: brightness(0.9);
+}
+.whose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.whose > div:first-child {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.whose > .seg {
+  flex: none;
+}
 .meters {
   display: flex;
   gap: 24px;

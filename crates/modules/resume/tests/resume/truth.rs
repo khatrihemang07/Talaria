@@ -12,9 +12,14 @@ fn written(world: &World, change: impl Fn(&mut Value) + Send + Sync + 'static) {
     });
 }
 
-/// The draft's first line again with other words, naming these.
+/// The draft's first line again with other words, naming these. It is tried before the draft's own,
+/// which gets rank 1, as a highlight has one line.
 fn line(value: &mut Value, text: &str, names: &[&str]) {
+    if value["lines"][0]["rank"] == 0 {
+        value["lines"][0]["rank"] = json!(1);
+    }
     let mut line = value["lines"][0].clone();
+    line["rank"] = json!(0);
     line["long"] = json!(text);
     line["short"] = json!(text);
     line["names"] = json!(names);
@@ -198,7 +203,8 @@ fn a_headline_the_reader_does_not_bear_out_gives_way() {
     });
     world.ai.answer(
         "judge",
-        json!({"remarks": [], "unsupported": ["headline"], "repeats": [], "rewrite": false}),
+        json!({"remarks": [], "flags": [],
+            "unsupported": [{"id": "headline", "words": "search"}]}),
     );
     let (_, page) = world.general();
     assert_eq!(headline(&page), "Software Engineer");
@@ -224,7 +230,7 @@ fn a_page_that_cannot_be_read_over_is_not_made() {
         if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
             return Ok(json!("no"));
         }
-        Ok(json!({"remarks": [], "unsupported": [], "repeats": [], "rewrite": false}))
+        Ok(json!({"remarks": [], "flags": [], "unsupported": []}))
     });
     world.id_act("make_again", &id);
     assert_eq!(world.made(&id)["state"], "ready");
@@ -298,14 +304,28 @@ fn estimated(kind: &str, estimate: &str) -> World {
 
 const HOURS: &str = "about 10 hours saved a day";
 
+/// Answers `fill` with `text` for the line that starts like `start`.
+fn fixed(world: &World, start: &'static str, text: &'static str) {
+    world.ai.on("fill", move |request| {
+        let asked = read(request, "lines");
+        let lines: Vec<Value> = asked
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["text"].as_str().unwrap().starts_with(start))
+            .map(|l| json!({"id": l["id"], "text": text, "names": []}))
+            .collect();
+        Ok(json!({ "lines": lines }))
+    });
+}
+
 #[test]
-fn an_accepted_number_missing_from_the_page_has_it_written_again() {
+fn an_accepted_number_missing_from_the_page_is_asked_for_in_the_fix() {
     let world = estimated("job", HOURS);
     let (_, page) = world.general();
-    let writes = world.ai.requests("write");
-    assert_eq!(writes.len(), 2);
-    let missed = marked(&writes[1], "a_recruiter_missed").unwrap();
-    assert!(missed.contains(HOURS), "{missed}");
+    assert_eq!(world.ai.requests("write").len(), 1);
+    let asked = read(&world.ai.requests("fill")[0], "lines").to_string();
+    assert!(asked.contains("Say the number you accepted"), "{asked}");
     // Still not there, the page says so.
     assert!(
         page["remarks"][0].as_str().unwrap().contains(HOURS),
@@ -314,25 +334,16 @@ fn an_accepted_number_missing_from_the_page_has_it_written_again() {
 }
 
 #[test]
-fn the_writing_that_has_the_accepted_number_wins() {
+fn a_fix_that_says_the_accepted_number_takes_the_lines_place() {
     let world = estimated("job", HOURS);
-    let tries = std::sync::atomic::AtomicU32::new(0);
-    world.ai.on("write", move |request| {
-        let mut value = draft(request);
-        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-            for line in value["lines"].as_array_mut().unwrap() {
-                if line["long"] == "Automated the seed labels" {
-                    let text = "Automated the seed labels, saving about 10 hours a day";
-                    (line["long"], line["short"]) = (json!(text), json!(text));
-                }
-            }
-        }
-        Ok(value)
-    });
-    // A reading with something to say comes with both.
+    fixed(
+        &world,
+        "Automated",
+        "Automated the seed labels, saving about 10 hours a day",
+    );
     world.ai.answer(
         "judge",
-        json!({"remarks": ["a", "b", "c"], "unsupported": [], "repeats": [], "rewrite": false}),
+        json!({"remarks": ["a", "b", "c"], "flags": [], "unsupported": []}),
     );
     let (_, page) = world.general();
     assert!(
@@ -348,7 +359,8 @@ fn only_a_jobs_number_must_stand_on_the_page() {
         let world = estimated(kind, estimate);
         let (_, page) = world.general();
         assert_eq!(page["state"], "ready", "{page}");
-        assert_eq!(world.ai.requests("write").len(), 1, "{kind} {estimate}");
+        let asked = read(&world.ai.requests("fill")[0], "lines").to_string();
+        assert!(!asked.contains("you accepted"), "{kind} {estimate}");
     }
 }
 
@@ -383,12 +395,11 @@ fn a_want_claimed_without_its_words_is_a_gap_with_a_question() {
     written(&world, claims);
     world.ai.answer(
         "judge",
-        json!({"remarks": ["a", "b", "c", "d"], "unsupported": [], "repeats": [],
-            "rewrite": false}),
+        json!({"remarks": ["a", "b", "c", "d"], "flags": [], "unsupported": []}),
     );
     let (_, page) = world.tailor("We want pruning.");
     let writes = world.ai.requests("write");
-    assert_eq!(writes.len(), 2);
+    assert_eq!(writes.len(), 1);
     let long: String = "a term far too long to be kept as it was written"
         .chars()
         .take(40)
@@ -397,9 +408,8 @@ fn a_want_claimed_without_its_words_is_a_gap_with_a_question() {
         read(&writes[0], "wants")[0]["terms"],
         json!(["pruning", "grafting", long])
     );
-    // The writer is told all of it; the page keeps three remarks, and the gap asks for the term.
-    let missed = read(&writes[1], "a_recruiter_missed");
-    assert_eq!(missed.as_array().unwrap().len(), 5, "{missed}");
+    // The fix is told of the term; the page keeps three remarks, and the gap asks for it.
+    let missed = read(&world.ai.requests("fill")[0], "missing");
     assert!(missed[0].as_str().unwrap().contains("pruning"), "{missed}");
     assert_eq!(page["wants"][0]["met"], "gap");
     assert_eq!(page["remarks"], json!(["a", "b", "c"]));
@@ -426,8 +436,11 @@ fn a_term_in_the_head_of_an_entry_is_on_the_page() {
 fn a_line_the_writer_ends_with_a_full_stop_stands_without_it() {
     let world = World::filled();
     written(&world, |value| {
+        let mut second = value["lines"][1].clone();
+        let text = "Kept the search going, run after run...";
+        (second["long"], second["short"]) = (json!(text), json!(text));
+        value["lines"][1] = second;
         line(value, "Ran the import by night.", &[]);
-        line(value, "Kept the import going, run after run...", &[]);
     });
     let (_, page) = world.general();
     let text = lines(&page);
@@ -436,7 +449,7 @@ fn a_line_the_writer_ends_with_a_full_stop_stands_without_it() {
         "{text:?}"
     );
     assert!(
-        text.contains(&"Kept the import going, run after run...".to_string()),
+        text.contains(&"Kept the search going, run after run...".to_string()),
         "{text:?}"
     );
 }
@@ -454,23 +467,20 @@ fn only_the_first_number_of_an_accepted_estimate_must_be_said() {
     });
     world.general();
     // The rest of an estimate is the same thing said other ways.
-    assert_eq!(world.ai.requests("write").len(), 1);
+    let asked = read(&world.ai.requests("fill")[0], "lines").to_string();
+    assert!(!asked.contains("you accepted"), "{asked}");
 }
 
 #[test]
 fn a_want_is_shown_once_one_of_its_words_is_on_the_page() {
     let world = World::filled();
     worded(&world, &["grafting", "pruning"]);
-    let tries = std::sync::atomic::AtomicU32::new(0);
-    world.ai.on("write", move |request| {
-        let mut value = draft(request);
-        claims(&mut value);
-        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-            let text = "Rewrote the invoice import in Go that plans the pruning";
-            (value["lines"][0]["long"], value["lines"][0]["short"]) = (json!(text), json!(text));
-        }
-        Ok(value)
-    });
+    written(&world, claims);
+    fixed(
+        &world,
+        "Rewrote",
+        "Rewrote the invoice import in Go, from 40 minutes to 6, that plans the pruning",
+    );
     let (_, page) = world.tailor("We want pruning.");
     assert_eq!(page["wants"][0]["met"], "shown", "{page}");
     assert_eq!(page["remarks"], json!([]));

@@ -172,6 +172,10 @@ _Avoid_: Role resume, base resume, master resume
 A one-page resume for one posting.
 _Avoid_: Custom resume
 
+**Reviewer**:
+The second reading of a resume by AI, as the recruiter for the job: it flags the lines to fix and the claims a highlight does not bear out, then reads what was changed.
+_Avoid_: Judge, critic, grader
+
 **Gap**:
 Something postings want that no highlight shows. Worth adding lists the most wanted ones.
 _Avoid_: Weakness, missing keyword

@@ -62,6 +62,7 @@ export const queries = {
   check: (query: Query, text: string) => ask(query, 'check', { text }),
   live: (query: Query) => ask(query, 'live', null),
   livePicture: (query: Query) => ask(query, 'live_picture', null),
+  resumeDrawing: (query: Query, id: string) => ask(query, 'resume_drawing', { id }),
 };
 
 const act = <K extends keyof ApplyActs>(name: K, input: ApplyActs[K]['input']) => ({ name, input });

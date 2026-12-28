@@ -6,14 +6,17 @@
 //! 2. The main section is the one holding the best ranked choice of an entry (a block with a
 //!    head) whose section may lead, such as the experience. Each of its entries with choices
 //!    keeps its best line. Where no such entry has a choice, there is no main section.
-//! 3. The two projects with the best ranked lines then get their best one, while there is room.
+//! 3. The two projects with the best ranked lines then get their best one each, and after that a
+//!    second each, while there is room.
 //! 4. Then as many lines as fit, of any entry, by rank. Lines of a block stand in rank order.
 //!    An entry left with no line at all, fixed or chosen, loses its head, unless it stays.
 //! 5. A bullet is used in a wording that fills three quarters of its last row, a row of one too.
 //!    Where none does, or none that does has room, the fullest come next. A wording of several
-//!    rows that ends on a few words is used only where a line has no other. A line that does not
+//!    rows that ends on a few words is used only where a line has no other, or where the page
+//!    still has room at the end. A line that does not
 //!    fit is tried in its other wordings, and up to two weaker lines may be shortened to make
 //!    room for it.
+//!    Room that is left after that goes to longer wordings, whether or not they fill their rows.
 //! 6. Spacing alone takes up the last bit, or saves it, by the same rule as [`draw`](super::draw),
 //!    so that drawing the sheet given back gives the same page.
 //!
@@ -38,10 +41,15 @@ const WIDER: [f64; 4] = [1.12, 1.24, 1.36, 1.48];
 /// it is.
 const FULL_ENOUGH: f64 = 0.965;
 const STRETCH_FROM: f64 = 0.88;
-/// So many projects show whatever the ranks of other lines.
+/// So many projects show whatever the ranks of other lines, each with so many of its own.
 const PROJECTS: usize = 2;
+const PROJECT_LINES: usize = 2;
+/// From this rank on a line was put last: it is only added when nothing else fills the room.
+pub(crate) const BEHIND: u32 = 1000;
 /// No more drawings than this are spent on adding lines.
 const MOST_DRAWINGS: usize = 40;
+/// No more drawings than this are spent on longer wordings.
+const MOST_LENGTHENINGS: usize = 24;
 /// How many times shortening weaker lines is tried.
 const MOST_SHORTENINGS: usize = 3;
 
@@ -153,6 +161,8 @@ struct Fitter<'a> {
     look: Look,
     /// Of each choice, the wordings to use, the preferred one first.
     wordings: Vec<Vec<Size>>,
+    /// Of each choice, those kept back for ending on a few words: only room to spare takes one.
+    widows: Vec<Vec<Size>>,
     /// Heights of the entries' first rows.
     heads: BTreeMap<(usize, usize), f64>,
     /// The choices, best rank first.
@@ -322,10 +332,12 @@ impl Fitter<'_> {
                 all.into_iter().map(|(_, s)| s)
             };
             good.extend(fullest(poor));
+            let mut widows: Vec<Size> = fullest(widows).collect();
             if good.is_empty() {
-                good.extend(fullest(widows));
+                good.append(&mut widows);
             }
             self.wordings.push(good);
+            self.widows.push(widows);
         }
         // Blocks left out of the drawing for having nothing have no lines here either.
         for choice in self.choices {
@@ -360,23 +372,48 @@ impl Fitter<'_> {
             .filter(|c| c.pinned)
             .map(|c| c.place)
             .collect();
-        // A project with a pinned line shows already.
-        let mut projects = served.iter().filter(|&&place| project(place)).count();
-        let (mut must, mut first, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut must, mut others) = (Vec::new(), Vec::new());
         for &i in &self.by_rank {
             let choice = &self.choices[i];
             let place = choice.place;
             // Pinned, or the best line of an entry of the main section.
             if choice.pinned || headed(i) && Some(place.0) == main && served.insert(place) {
                 must.push(i);
-            } else if projects < PROJECTS && project(place) && served.insert(place) {
-                projects += 1;
-                first.push(i);
             } else {
-                rest.push(i);
+                others.push(i);
             }
         }
-        first.append(&mut rest);
+
+        // How many lines each of the two projects shows. One with a pinned line shows already.
+        let mut shown: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        for &i in &must {
+            let place = self.choices[i].place;
+            if project(place) {
+                *shown.entry(place).or_default() += 1;
+            }
+        }
+        for &i in &others {
+            let place = self.choices[i].place;
+            if shown.len() < PROJECTS && project(place) {
+                shown.entry(place).or_default();
+            }
+        }
+        // Each of the two gets one line, then each a second, before anything else.
+        let mut first = Vec::new();
+        for lines in 1..=PROJECT_LINES {
+            others.retain(|&i| {
+                let Some(count) = shown.get_mut(&self.choices[i].place) else {
+                    return true;
+                };
+                let take = *count < lines && (lines == 1 || self.choices[i].rank < BEHIND);
+                if take {
+                    *count += 1;
+                    first.push(i);
+                }
+                !take
+            });
+        }
+        first.append(&mut others);
         (must, first)
     }
 
@@ -435,7 +472,37 @@ impl Fitter<'_> {
                 self.shorten_for(&mut chosen, &mut drawn, i)?;
             }
         }
+        self.lengthen(&mut chosen, &mut drawn)?;
         Ok(chosen)
+    }
+
+    /// While the page has room, lines take longer wordings, best rank first, however their last
+    /// rows end: a full page matters more than a full row.
+    fn lengthen(&mut self, chosen: &mut Chosen, drawn: &mut Drawn) -> Result<(), PaperError> {
+        let last = self.drawings + MOST_LENGTHENINGS;
+        for i in self.by_rank.clone() {
+            let mut longer = [self.wordings[i].as_slice(), &self.widows[i]].concat();
+            let Some(now) = chosen[i].and_then(|w| longer.iter().find(|s| s.index == w).copied())
+            else {
+                continue;
+            };
+            longer.retain(|s| s.height > now.height + 1.0);
+            longer.sort_by(|a, b| b.height.total_cmp(&a.height));
+            for size in longer {
+                if drawn.full() >= FULL_ENOUGH || self.drawings >= last {
+                    return Ok(());
+                }
+                if size.height - now.height > Self::room(drawn) + 0.5 {
+                    continue;
+                }
+                let mut next = chosen.clone();
+                next[i] = Some(size.index);
+                if self.accept(chosen, drawn, next)? {
+                    break;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -466,6 +533,7 @@ fn fit_look(sheet: &Sheet, choices: &[Choice], look: Look) -> Result<(Fitted, us
         choices,
         look,
         wordings: Vec::new(),
+        widows: Vec::new(),
         heads: BTreeMap::new(),
         by_rank,
         spread: NORMAL,

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use talaria_core::{
-    AiAnswer, AiRequest, AiStop, AppError, ErrorCode, ItemRef, ModuleContext, Note,
+    AiAnswer, AiRequest, AiStop, AppError, ErrorCode, ItemRef, ModuleContext, Note, Progress, Tell,
 };
 
 use crate::model::{Content, Entry, Kind, Page, Telling};
@@ -33,8 +33,8 @@ pub(crate) struct Run {
     bell: Condvar,
     /// The AI requests under way, by the item they are for.
     stops: Mutex<HashMap<String, AiStop>>,
-    /// Of pages being written a second time, the first writing and which try it is of.
-    firsts: Mutex<HashMap<String, (u32, Content)>>,
+    /// Of pages being fixed, the page as reviewed and which try it is of.
+    reviewed: Mutex<HashMap<String, (u32, Content)>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -116,18 +116,18 @@ impl Run {
             db: Mutex::new(Some(db)),
             bell: Condvar::new(),
             stops: Mutex::default(),
-            firsts: Mutex::default(),
+            reviewed: Mutex::default(),
         }))
     }
 
-    /// Keeps the first writing of a page while a second is made.
+    /// Keeps the reviewed page while it is fixed.
     pub fn hold(&self, item: &str, attempt: u32, content: Content) {
-        lock(&self.firsts).insert(item.into(), (attempt, content));
+        lock(&self.reviewed).insert(item.into(), (attempt, content));
     }
 
     /// Takes what [`Self::hold`] kept.
     pub fn held(&self, item: &str) -> Option<(u32, Content)> {
-        lock(&self.firsts).remove(item)
+        lock(&self.reviewed).remove(item)
     }
 
     pub fn stop(&self) {
@@ -195,7 +195,17 @@ impl Run {
     pub fn ask<T: DeserializeOwned>(
         &self,
         item: &str,
+        request: AiRequest,
+    ) -> Result<(T, Option<i64>), AppError> {
+        self.ask_told(item, request, &Tell::default())
+    }
+
+    /// [`Self::ask`], and `tell` hears what the answer cost, whether or not it can be read.
+    pub fn ask_told<T: DeserializeOwned>(
+        &self,
+        item: &str,
         mut request: AiRequest,
+        tell: &Tell,
     ) -> Result<(T, Option<i64>), AppError> {
         request.item = Some(ItemRef::new("resume", item));
         request.job = Some(item.into());
@@ -207,6 +217,9 @@ impl Run {
         let answer = answered.recv();
         lock(&self.stops).remove(item);
         let answer = answer.map_err(|_| off())??;
+        if let Some(usd) = answer.usage.as_ref().and_then(|u| u.usd) {
+            tell.say(Progress::Spent(usd));
+        }
         let value = answer
             .value
             .or_else(|| serde_json::from_str::<Value>(answer.text.trim()).ok());

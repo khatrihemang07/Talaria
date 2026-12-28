@@ -12,6 +12,7 @@ pub const QUERIES: &[(&str, &str, &str)] = &[
     ("job", "ApplyIdInput", "ApplyJob"),
     ("live", "null", "ApplyLive"),
     ("live_picture", "null", "ApplyLivePicture"),
+    ("resume_drawing", "ApplyIdInput", "ApplyResumeDrawing"),
     ("questions", "null", "ApplyQuestions"),
     ("picture", "ApplyPictureInput", "ApplyPicture"),
     ("profile", "null", "ApplyProfile"),
@@ -66,6 +67,7 @@ pub fn types(types: Types) -> Types {
         .register::<ApplyBusy>()
         .register::<ApplyBusyWith>()
         .register::<ApplyLivePicture>()
+        .register::<ApplyResumeDrawing>()
         .register::<ApplyStartInput>()
         .register::<ApplyReorderInput>()
         .register::<ApplyChangeInput>()
@@ -540,6 +542,14 @@ pub(crate) struct ApplyLive {
     pub usd: Option<f64>,
     /// What is waited for now; none while nothing runs.
     pub busy: Option<ApplyBusy>,
+    /// There is a picture of the resume made for the job: `resume_drawing`.
+    pub resume_drawing: bool,
+}
+
+#[derive(Debug, Serialize, Type)]
+pub(crate) struct ApplyResumeDrawing {
+    /// The finished page as SVG. Shown as a picture, never as markup.
+    pub svg: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -629,6 +639,8 @@ pub(crate) struct ApplyJob {
     pub resume_why: Option<String>,
     /// There is a file to open.
     pub resume_file: bool,
+    /// There is a picture of the resume Resume made: `resume_drawing`.
+    pub resume_drawing: bool,
     /// The sentence of the posting that ruled it out.
     pub rule: Option<String>,
     /// What the page said when it was sent.

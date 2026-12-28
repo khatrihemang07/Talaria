@@ -232,6 +232,10 @@ impl Module for Apply {
             "job" => output(detail::job(run, &read::<ApplyIdInput>(input)?.id)?),
             "live" => output(detail::live(run)?),
             "live_picture" => output(detail::live_picture(run)?),
+            "resume_drawing" => output(detail::resume_drawing(
+                run,
+                &read::<ApplyIdInput>(input)?.id,
+            )?),
             "questions" => output(views::questions(run)?),
             "picture" => output(detail::picture(run, &read::<ApplyPictureInput>(input)?)?),
             "profile" => output(views::profile(run)?),
