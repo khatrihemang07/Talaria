@@ -865,9 +865,7 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 }
 .tx-minis.labels {
   font-size: max(12px, calc(12px * var(--ts)));
-  grid-auto-columns: minmax(2em, 1fr);
   height: auto;
-  overflow-x: auto;
 }
 .tx-mini {
   display: flex;
@@ -915,6 +913,26 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
 .tx-mini.on .m {
   color: var(--text);
   font-weight: 750;
+}
+/* Whole names, or first letters where `Minis` measures that they would run into each other. */
+.tx-mini .m {
+  position: relative;
+}
+.tx-mini .m > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.tx-minis.initials .m {
+  overflow: hidden;
+}
+/* Kept to be measured. */
+.tx-minis.initials .m > span {
+  position: absolute;
+  left: 0;
+  visibility: hidden;
+}
+.tx-minis.initials .m::after {
+  content: attr(data-initial);
 }
 .tx-soon {
   padding: 16px 12px 10px;
@@ -2468,7 +2486,8 @@ body.is-phone:has(.tx) .fab span {
   width: auto;
   flex: 1 1 10.5em;
   max-width: 13em;
-  min-width: 0;
+  /* Its words set the least, which `em` cannot: Android draws them larger. */
+  min-width: min-content;
   min-height: 44px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2730,20 +2749,29 @@ body.is-phone:has(.tx) .fab span {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* A field is as wide as its words at least, and shares its line only where both have that. */
 .tx-period .dates {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 8px;
   width: 100%;
   padding: 0 4px;
 }
+.tx-period .dates label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 130px;
+  min-width: min-content;
+}
 .tx-period .dates .field {
+  width: auto;
   min-height: 44px;
   padding: 6px 8px;
 }
 .tx-period .dates .btn,
 .tx-period .dates .err {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
 }
 .tx-period .dates .btn {
   min-height: 44px;
@@ -2805,8 +2833,8 @@ body.is-phone:has(.tx) .fab span {
 :root[data-large] .tx-brow .amt {
   text-align: left;
 }
-:root[data-large] .tx-period .dates {
-  grid-template-columns: minmax(0, 1fr);
+:root[data-large] .tx-period .dates label {
+  flex-basis: 100%;
 }
 
 .tx-analysis > .tx-period .step b {
@@ -2814,18 +2842,19 @@ body.is-phone:has(.tx) .fab span {
   font-size: max(12px, calc(17px * var(--ts)));
 }
 .tx-analysis > .tx-period .dates {
-  grid-template-columns: repeat(2, minmax(0, 190px)) auto;
-  align-items: end;
   width: auto;
   max-width: 100%;
   padding: 0;
 }
+.tx-analysis > .tx-period .dates label {
+  flex: 0 1 190px;
+}
 .tx-analysis > .tx-period .dates .btn,
 .tx-analysis > .tx-period .dates .err {
-  grid-column: auto;
+  flex: 0 0 auto;
 }
 .tx-analysis > .tx-period .dates .err:not(:empty) {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
 }
 .tx-period .kind {
   min-height: 44px;
@@ -3216,12 +3245,14 @@ body.is-phone .tx-analysis > .tx-period .step b {
   font-size: max(12px, calc(15px * var(--ts)));
 }
 body.is-phone .tx-analysis > .tx-period .dates {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   width: 100%;
+}
+body.is-phone .tx-analysis > .tx-period .dates label {
+  flex: 1 1 130px;
 }
 body.is-phone .tx-analysis > .tx-period .dates .btn,
 body.is-phone .tx-analysis > .tx-period .dates .err {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
 }
 @media (hover: hover) and (pointer: fine) {
   .tx-crow:hover,
@@ -3229,10 +3260,12 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
     background: var(--hover);
   }
 }
-:root[data-large] .tx-figures dl,
-:root[data-large] body.is-phone .tx-analysis > .tx-period .dates,
-:root[data-large] .tx-analysis > .tx-period .dates {
+:root[data-large] .tx-figures dl {
   grid-template-columns: minmax(0, 1fr);
+}
+:root[data-large] body.is-phone .tx-analysis > .tx-period .dates label,
+:root[data-large] .tx-analysis > .tx-period .dates label {
+  flex-basis: 100%;
 }
 :root[data-large] .tx-figures dl > div:nth-child(n) {
   padding: 0;
@@ -3265,6 +3298,11 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
 .tx-when .err {
   flex-basis: 100%;
 }
+/* With large words the field takes its own line, so that no arrow is left alone beside it. */
+:root[data-large] .tx-when .field {
+  order: -1;
+  flex-basis: 100%;
+}
 .tx-when .err:empty {
   display: none;
 }
@@ -3281,29 +3319,10 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
   border: 1.5px solid var(--c);
   border-radius: 0 0 4px 4px;
 }
-/* A narrow pane holds all twelve months, rather than cutting the last ones off. */
-@container detail (max-width: 320px) {
-  :root:not([data-large]) .tx-detail .tx-minis.labels {
-    grid-auto-columns: minmax(0, 1fr);
-    overflow: visible;
-  }
-}
 .tx-noplot {
   display: flex;
   flex-direction: column;
 }
-/* With larger words three letters no longer fit a column there: its first says the month. */
-@container detail (max-width: 320px) {
-  :root[data-text="large"]:not([data-large]) .tx-detail .tx-minis.labels .m > span,
-  :root[data-text="extra_large"]:not([data-large]) .tx-detail .tx-minis.labels .m > span {
-    display: none;
-  }
-  :root[data-text="large"]:not([data-large]) .tx-detail .tx-minis.labels .m::after,
-  :root[data-text="extra_large"]:not([data-large]) .tx-detail .tx-minis.labels .m::after {
-    content: attr(data-initial);
-  }
-}
-
 /* Rows of another choice than the one now made: plainly not current. Dimmed only after a
    moment, so that an answer that comes at once changes nothing on the way. */
 .tx-listpane .lscroll[aria-busy="true"] {

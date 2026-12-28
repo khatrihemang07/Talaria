@@ -36,9 +36,29 @@
     c.state === 'none'
       ? `${monthFull(c.month)}, ${none}`
       : `${monthFull(c.month)}, ${rupees(c.amount)}${c.amount < 0 ? ', below zero' : ''}${c.state === 'partly' ? `, ${part}` : ''}`;
+
+  /** The least room between one name and the next. */
+  const GAP = 3;
+  /**
+   * Whole names where each has its gap, else every month's first letter. Measured: Android draws
+   * words larger than CSS reckons.
+   */
+  function namesFit(chart: HTMLElement) {
+    if (!labels || !columns.length) return;
+    const names = [...chart.querySelectorAll<HTMLElement>('.m > span')];
+    const run = () => {
+      const room = chart.clientWidth / names.length;
+      chart.classList.toggle('initials', room > 0 && names.some((n) => n.offsetWidth + GAP > room));
+    };
+    run();
+    if (typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(run);
+    for (const element of [chart, ...names]) sizes.observe(element);
+    return () => sizes.disconnect();
+  }
 </script>
 
-<div class="tx-minis" class:labels style:--c={colour} role="group" aria-label={name}>
+<div class="tx-minis" class:labels style:--c={colour} role="group" aria-label={name} {@attach namesFit}>
   {#each columns as c (c.month)}
     {@const still = !pick || c.state === 'none'}
     <button
