@@ -21,6 +21,17 @@ Worked out from what counted statements print (ADR 0021); nothing is stored.
 - An account whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart and not counted.
 - Before an account's first statement it is named as not counted, unless it opened with nothing.
 
+Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is a purchase on card instalments: the bill prints it whole, so all of it is owed at once, while Spent counts what is paid each month.
+
+## Analysis
+
+Over three months or more: 3, 6 or 12 months, a financial year from April to March, or days of the user's own, up to ten years.
+
+- **Left over** is money in less what was spent and paid towards loans. What went into Investments was set aside; the rest stayed in the bank.
+- It is compared with the same length of time just before, and only where statements cover both in full.
+- The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end.
+- Every month is its last part, always of the last twelve months.
+
 ## Decisions
 
 | Question | Answer |
