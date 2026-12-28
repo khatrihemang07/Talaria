@@ -95,7 +95,7 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 
 ## Payees and categories
 
-A payee is worked out from every way a transaction was printed: the fullest name, joined with others when the UPI ID agrees, or when a cut-off name can be only one. Anything unclear stays apart. Ten categories to start with: Family, Home and bills, Groceries, Eating out, Travel and transport, Shopping, Friends and others, Loans, Investments, Other.
+A payee is worked out from every way a transaction was printed: the fullest name, joined with others when the UPI ID agrees, or when a cut-off name can be only one. Anything unclear stays apart. ICICI prints the payee before `UPI/` in its monthly statement and straight after the payer's remark in its date-range one; both are read. Ten categories to start with: Family, Home and bills, Groceries, Eating out, Travel and transport, Shopping, Friends and others, Loans, Investments, Other.
 
 The first that applies decides: the user's choice for this transaction; the user's choice for the payee; a known shop, bank or lender (a data file); a person goes to Friends and others; anything else is Not sorted.
 

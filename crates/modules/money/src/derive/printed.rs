@@ -147,7 +147,7 @@ fn formats() -> &'static Formats {
 }
 
 /// What one printed row says. Names and notes are as printed.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 #[allow(clippy::struct_excessive_bools)] // What a shape flags.
 pub(super) struct Parsed {
     pub what: What,
@@ -184,6 +184,16 @@ pub(super) fn parse(text: &str, card: bool) -> Parsed {
         let cut = name.chars().count() >= HOLDER_CUT_AT;
         parsed.names.push((name, cut));
     }
+    if !card
+        && parsed.what == What::Upi
+        && parsed.names.is_empty()
+        && let Some(name) = after_remark(text)
+    {
+        if parsed.before.is_none() {
+            parsed.before = Some(Box::new(parsed.clone()));
+        }
+        parsed.names.push((name, false));
+    }
     // "ZORBA REFUND" is Zorba's money back, not another payee.
     let mut back = false;
     for (name, _) in &mut parsed.names {
@@ -194,6 +204,36 @@ pub(super) fn parse(text: &str, card: bool) -> Parsed {
     }
     parsed.refund |= back;
     parsed
+}
+
+/// The characters ICICI's date-range statement keeps of the payer's remark.
+const REMARK: usize = 10;
+/// It also stops the line at this many characters up to the end of the remark.
+const REMARK_ENDS_BY: usize = 100;
+
+/// That statement prints the payee straight after the remark, not before "UPI/". Read from the
+/// untouched text: a closing "/", which says no payee follows, is stripped for the shapes.
+fn after_remark(text: &str) -> Option<String> {
+    let (head, tail) = text.trim().strip_prefix("UPI/")?.split_once("/DELE-")?;
+    if tail.contains('/') {
+        return None;
+    }
+    let used = "UPI//DELE-".len() + head.chars().count();
+    let tail: Vec<char> = tail.chars().collect();
+    let mut at = REMARK.min(REMARK_ENDS_BY.saturating_sub(used));
+    // Then it sometimes cuts one shorter still, and the name's capital is left in the remark.
+    let around = at.checked_sub(2).and_then(|from| tail.get(from..=at));
+    if at < REMARK
+        && let Some(&[before, capital, after]) = around
+        && before.is_lowercase()
+        && capital.is_uppercase()
+        && after.is_lowercase()
+    {
+        at -= 1;
+    }
+    let name: String = tail.get(at..)?.iter().collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// The name before a last word saying the money came back.

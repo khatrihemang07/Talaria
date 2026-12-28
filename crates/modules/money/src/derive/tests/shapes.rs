@@ -465,3 +465,41 @@ fn a_choice_made_before_a_row_was_read_is_kept() {
     assert_eq!(key(&derived, 4), old);
     assert_eq!(category(&derived, 4), "family");
 }
+
+/// ICICI's date-range layout: any payee comes straight after the payer's remark.
+fn ranged(id: &str, tail: &str) -> String {
+    format!("UPI/{id}/UPI/CEDAR BANK LTD/IBL0123456789abcdef0123456789abcdef/DELE-{tail}")
+}
+
+#[test]
+fn a_payee_printed_after_the_payers_remark_is_read() {
+    assert_eq!(
+        named(&ranged("XXXshop@okx", "asha fenwiQuill Books")),
+        "Quill Books"
+    );
+}
+
+/// The bank stops the line at a hundred characters up to the end of the remark.
+#[test]
+fn a_long_line_leaves_a_shorter_remark_before_the_payee() {
+    // 93 characters up to "DELE-", so seven of the remark.
+    let id = "quillbooksandstationery1@okx";
+    assert_eq!(named(&ranged(id, "asha feQuill Books")), "Quill Books");
+    // The bank sometimes cuts one shorter still.
+    assert_eq!(named(&ranged(id, "asha dQuill Books")), "Quill Books");
+}
+
+/// Older statements of this layout end with the remark, a closing "/" or not.
+#[test]
+fn a_remark_with_nothing_after_it_names_nobody() {
+    let id = "XXXshop@okx";
+    for tail in ["asha fenwi", "asha fenwi/", "ash a fenwi/", "asha f", ""] {
+        assert_eq!(named(&ranged(id, tail)), "UPI payment", "{tail}");
+    }
+}
+
+#[test]
+fn the_remark_is_counted_in_characters() {
+    let text = ranged("XXXshop@okx", "आशा फेनविकQuill Books");
+    assert_eq!(named(&text), "Quill Books");
+}
