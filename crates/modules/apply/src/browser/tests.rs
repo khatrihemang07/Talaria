@@ -459,17 +459,7 @@ fn a_plain_form_of_two_pages() {
         hand.printed
     );
     assert!(hand.printed.contains("not ticked"), "{}", hand.printed);
-    let radio = {
-        let before = hand.printed.split_once("text \"Yes\"").unwrap().0;
-        before
-            .rsplit("[ref=")
-            .next()
-            .unwrap()
-            .split(']')
-            .next()
-            .unwrap()
-            .to_owned()
-    };
+    let radio = hand.named("Yes");
     let boxes: Vec<String> = hand
         .printed
         .match_indices("checkbox [ref=")
@@ -586,8 +576,10 @@ fn a_submit_that_only_shows_a_tab_sends_nothing() {
 
 impl Hand {
     fn named_checkbox(&self) -> String {
-        let (_, rest) = self.printed.split_once("checkbox [ref=").unwrap();
-        rest.split(']').next().unwrap().to_owned()
+        self.refs()
+            .find(|r| element(&self.printed, r).is_some_and(|e| e.role == "checkbox"))
+            .unwrap_or_else(|| panic!("no checkbox:\n{}", self.printed))
+            .to_owned()
     }
 }
 
