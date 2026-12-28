@@ -44,7 +44,7 @@ Each ends with `outcome: unsupported`, stage `open` and exit 0.
 - `statement_reader/read/`: `pdf_words` (the `PageReader` seam: words and ruling lines) and `sheet` (a `Grid`).
 - `statement_reader/vocabulary.toml`: header synonyms, date formats, stop markers, issuer markers, and the `[installments]` words (the installment suffix, conversion rows, plan interest, tax rows) that read a card's EMI plan as what you pay. Data only.
 - `statement_reader/locate/`: `header` (vocabulary match, stacked labels), `headerless` (columns from value types), `stops`, `regions`, `span`, `grid_header`.
-- `statement_reader/segment/`: `anchors`, `cells`, `attach` (nearest-anchor narration), `rows`, `grid_rows`, `sections`, `wrap`.
+- `statement_reader/segment/`: `anchors`, `cells`, `attach` (narration by the space between rows, or the nearest anchor), `rows`, `grid_rows`, `sections`, `wrap`.
 - `statement_reader/normalize/`: `dates`, `amounts`, `direction`, `roles` (a row's part in an EMI plan), `references`, `rows`, `payments`.
 - `statement_reader/metadata/` (labelled facts, issuer, period) and `checks/figures.py` (balance chain, totals, counts) with `checks/tally.py` (what the rows add up to).
 - `statement_reader/engine.py`: `read_document(doc) -> Result`, composing `pdf_flow` and `sheet_flow`. No bank names in Python: a guard test enforces it.
