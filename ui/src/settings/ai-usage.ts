@@ -1,4 +1,5 @@
 /** How what AI used is said. What a service did not report is said so, never shown as nothing. */
+import type { AiUsageDay } from '../lib/client/bindings';
 import { shortDate } from '../shell/dates';
 import { dollars as money } from '../shell/words';
 
@@ -6,8 +7,60 @@ const COUNT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFract
 
 export { money };
 
+/** What one module used in one column of the chart. */
+export type Part = {
+  module: string | null;
+  name: string;
+  requests: number;
+  /** Null when no cost is known; the same for tokens. */
+  usd: number | null;
+  tokens: number | null;
+  noCost: number;
+};
+export type Column = { key: string; parts: Part[] };
+
+/** All time goes by month once it spans more days than this. */
+const DAILY = 31;
+const DAY_MS = 86_400_000;
+const stamp = (date: string) => Date.parse(`${date}T00:00:00Z`);
+const added = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+
+/** A column a day, or a month, up to today, those with nothing among them. */
+export function chartColumns(
+  days: AiUsageDay[],
+  period: 'month' | 'all',
+  today: string,
+): { monthly: boolean; columns: Column[] } {
+  const dates = days.map((d) => d.date).sort();
+  if (!dates.length) return { monthly: false, columns: [] };
+  const first = period === 'month' ? `${today.slice(0, 7)}-01` : dates[0]!;
+  const last = dates.at(-1)! > today ? dates.at(-1)! : today;
+  const span = Math.round((stamp(last) - stamp(first)) / DAY_MS) + 1;
+  const monthly = period === 'all' && span > DAILY;
+  const length = monthly ? 7 : 10;
+  const columns = new Map<string, Column>();
+  for (let at = stamp(first); at <= stamp(last); at += DAY_MS) {
+    const key = new Date(at).toISOString().slice(0, length);
+    if (!columns.has(key)) columns.set(key, { key, parts: [] });
+  }
+  for (const { date, module, name, total } of days) {
+    const parts = columns.get(date.slice(0, length))?.parts;
+    if (!parts) continue;
+    let part = parts.find((p) => p.module === module);
+    if (!part) {
+      part = { module, name, requests: 0, usd: null, tokens: null, noCost: 0 };
+      parts.push(part);
+    }
+    part.requests += total.requests;
+    part.usd = added(part.usd, total.usd);
+    part.tokens = added(part.tokens, added(total.tokensIn, total.tokensOut));
+    part.noCost += total.noCost;
+  }
+  return { monthly, columns: [...columns.values()] };
+}
+
 /** A count under ten thousand in full. */
-const count = (n: number) => (n < 10_000 ? n.toLocaleString('en-US') : COUNT.format(n));
+export const count = (n: number) => (n < 10_000 ? n.toLocaleString('en-US') : COUNT.format(n));
 
 export function tokens(into: number | null, out: number | null): string {
   if (into === null && out === null) return 'tokens not reported';

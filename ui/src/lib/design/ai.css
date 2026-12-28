@@ -150,3 +150,90 @@ body.is-phone .pm .set > select.field {
   font-size: max(12px, calc(13px * var(--ts)));
   color: var(--text2);
 }
+/*
+ * The usage chart: a column a day or month, stacked by module. Columns share the width down to their
+ * least, which grows with the words, and then slide; on touch each is a whole target.
+ */
+.use-chart {
+  margin-top: 8px;
+  padding: 4px 0;
+  min-width: 0;
+  font-size: max(12px, calc(12.5px * var(--ts)));
+}
+.use-chart .seg {
+  align-self: flex-start;
+}
+.use-chart .scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.use-chart .cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(var(--least), 1fr);
+}
+@media (pointer: coarse) {
+  .use-chart .cols {
+    grid-auto-columns: minmax(max(44px, var(--least)), 1fr);
+  }
+}
+body.is-phone .use-chart .cols {
+  grid-auto-columns: minmax(max(44px, var(--least)), 1fr);
+}
+.use-chart .col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+.use-chart .col:focus-visible {
+  outline-offset: -2px;
+}
+.use-chart .plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 140px;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.use-chart .stack {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  width: min(24px, 70%);
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+}
+.use-chart .stack i {
+  flex-basis: 0;
+  min-height: 2px;
+}
+.use-chart .m {
+  text-align: center;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.use-chart .keys-of {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.use-chart .keys-of li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text2);
+}
+.use-chart .keys-of i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}

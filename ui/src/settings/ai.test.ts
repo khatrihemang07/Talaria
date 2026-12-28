@@ -851,6 +851,56 @@ describe('what AI has been used for', () => {
     );
   });
 
+  const day = (date: string, module: 'mail' | 'apply', usd: number | null, tokens = 1000) => ({
+    date,
+    module,
+    name: module === 'mail' ? 'Mail' : 'Auto Apply',
+    total: totals({ requests: 1, usd, noCost: usd === null ? 1 : 0, tokensIn: tokens, tokensOut: 0 }),
+  });
+  const DAYS = [
+    day('2026-12-03', 'mail', 0.3, 2000),
+    day('2026-12-03', 'apply', 0.2, 500),
+    day('2026-12-05', 'apply', null, 700),
+  ];
+  const charted = () => used({ usage: { month: usage({}, { days: DAYS }) } });
+  const bars = (app: Page, name: string) => within(app.pane.getByRole('group', { name }));
+
+  it('draws a column a day by module, and says each one in words', async () => {
+    const app = await charted();
+    await app.pane.findByRole('group', { name: 'Cost by day and module' });
+    const chart = bars(app, 'Cost by day and module');
+    expect(chart.getAllByRole('button')).toHaveLength(26);
+    expect(chart.getByRole('button', { name: 'Tuesday 1 December, no requests' })).toBeTruthy();
+    expect(
+      chart.getByRole('button', {
+        name: 'Thursday 3 December, $0.50: Mail $0.30, Auto Apply $0.20',
+      }),
+    ).toBeTruthy();
+    expect(
+      chart.getByRole('button', { name: 'Saturday 5 December, cost not known' }),
+    ).toBeTruthy();
+    expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
+    expect(text()).toContain('Most in a day: $0.50');
+  });
+
+  it('switches to tokens, and is read with one tab stop and the arrows', async () => {
+    const app = await charted();
+    await app.user.click(await app.pane.findByRole('radio', { name: 'Tokens' }));
+    const chart = bars(app, 'Tokens by day and module');
+    const third = chart.getByRole('button', {
+      name: 'Thursday 3 December, 2,500 tokens: Mail 2,000, Auto Apply 500',
+    });
+    const stops = chart.getAllByRole('button').filter((b) => b.tabIndex === 0);
+    expect(stops).toEqual([chart.getByRole('button', { name: /^Saturday 5 December/ })]);
+    third.focus();
+    await app.user.keyboard('{ArrowRight}');
+    expect(focused()).toBe(chart.getByRole('button', { name: 'Friday 4 December, no requests' }));
+    await app.user.keyboard('{End}');
+    expect(focused()).toBe(chart.getByRole('button', { name: /^Saturday 26 December/ }));
+    await app.user.keyboard('{Home}');
+    expect(focused()).toBe(chart.getByRole('button', { name: /^Tuesday 1 December/ }));
+  });
+
   it('lists the latest requests, with more on asking', async () => {
     const app = await used({}, 390);
     await waitFor(() => expect(group(app, 'Recent requests')).toContain('Usage limit reached'));

@@ -15,6 +15,7 @@
     when,
   } from './ai-usage';
   import Row from './Row.svelte';
+  import UsageChart from './UsageChart.svelte';
 
   let { mark }: { mark: Attachment<HTMLElement> } = $props();
 
@@ -72,6 +73,7 @@
       {#each usage.unpriced as model (model)}
         <p class="sub said">No price known for {model}: its tokens are counted, its cost is not.</p>
       {/each}
+      {#if usage.days.length}<UsageChart days={usage.days} period={ai.period} />{/if}
     {:else}
       <p class="sub said">{ai.period === 'month' ? 'No AI requests this month.' : 'No AI requests yet.'}</p>
     {/if}
