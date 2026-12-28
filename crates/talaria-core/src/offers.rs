@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
@@ -299,10 +298,12 @@ impl Offers {
         let (offers, from, offer) = (self.clone(), from.to_owned(), offer.to_owned());
         let wait = move || {
             let (sent, answered) = mpsc::channel();
-            let listening = Arc::new(AtomicBool::new(true));
+            // Held while `heard` runs, so that nothing is heard once `done` has begun.
+            let listening = Arc::new(Mutex::new(true));
             let still = listening.clone();
             let hear: Hear = Arc::new(move |progress| {
-                if still.load(Ordering::SeqCst) {
+                let listening = still.lock().unwrap_or_else(PoisonError::into_inner);
+                if *listening {
                     heard(progress);
                 }
             });
@@ -321,7 +322,7 @@ impl Offers {
                 )),
                 Err(RecvTimeoutError::Disconnected) => Err(stopped(name, work.err())),
             };
-            listening.store(false, Ordering::SeqCst);
+            *listening.lock().unwrap_or_else(PoisonError::into_inner) = false;
             done(answer.and_then(|offered| offers.hand_over(&from, &offer, name, offered)));
         };
         thread::Builder::new()
