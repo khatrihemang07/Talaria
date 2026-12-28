@@ -80,7 +80,8 @@ export function courses({ net, accounts }: Pick<MoneyAnalysis, 'net' | 'accounts
     ),
     ...accounts.map((a) => {
       const digits = a.endings.filter((e) => e !== null);
-      const ends = digits.map((e) => `·· ${e}`).join(' and ');
+      // Kept on one line, or the dots stand alone at the end of a narrow one.
+      const ends = digits.map((e) => `··\u00a0${e}`).join(' and ');
       const spoken = digits.length ? `ending ${digits.join(' and ')}` : '';
       // Past the day it is known for, an amount is only carried forward.
       const part = days.map((d) => !!a.asOf && d > a.asOf);

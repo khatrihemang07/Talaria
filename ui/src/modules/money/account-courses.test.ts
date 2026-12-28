@@ -51,7 +51,7 @@ describe('the course of each account', () => {
       ['c', 'Harbour Card and Travel Card', '₹5,900 owed'],
       ['l', 'Northway Loan', '₹2,000 owed'],
     ]);
-    expect([bank!.ends, card!.ends]).toEqual(['·· 4021', '·· 5310']);
+    expect([bank!.ends, card!.ends]).toEqual(['··\u00a04021', '··\u00a05310']);
     expect(card!.spoken).toBe('ending 5310');
   });
 
