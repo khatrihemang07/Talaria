@@ -5,6 +5,7 @@
   import type { Client } from '../lib/client/client';
   import type { UiModule } from '../lib/modules/types';
   import Settings from '../settings/Settings.svelte';
+  import { isHandheld } from './layout';
   import { App, provideApp } from './store.svelte';
   import AddDevice from './AddDevice.svelte';
   import Band from './Band.svelte';
@@ -37,6 +38,7 @@
   const app = untrack(() => new App(client, registry, { host }));
   provideApp(app);
   app.width = window.innerWidth;
+  app.handheld = isHandheld(window);
 
   let under = $state(false);
   let mainWidth = $state(0);
@@ -69,6 +71,7 @@
   $effect(() => {
     const classes = document.body.classList;
     classes.toggle('is-phone', app.mode === 'phone');
+    classes.toggle('is-side', app.sideways);
     classes.toggle('is-tablet', app.mode === 'tablet');
     classes.toggle('is-mini', app.sidebarCollapsed && app.mode !== 'phone');
     classes.toggle('is-narrow', app.screen === 'home' && app.settings.figuresCollapsed);
@@ -189,6 +192,7 @@
     measureText();
     const before = app.mode;
     app.width = window.innerWidth;
+    app.handheld = isHandheld(window);
     if (app.mode !== before) app.closeMenu();
   }
 </script>

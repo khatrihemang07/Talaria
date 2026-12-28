@@ -13,7 +13,7 @@ mod web;
 use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -90,7 +90,9 @@ struct Inner {
     contracts: HashMap<String, String>,
     handle: Handle,
     state: Mutex<State>,
-    /// Counts changes, for the change streams.
+    /// Counts changes to what the engine holds.
+    version: AtomicU64,
+    /// Moves when the change streams have something to say.
     signal: watch::Sender<u64>,
     /// Counts removals.
     revoked: watch::Sender<u64>,
@@ -191,6 +193,7 @@ impl Link {
                 open: HashMap::new(),
                 stopped: false,
             }),
+            version: AtomicU64::new(0),
             signal: watch::channel(0).0,
             revoked: watch::channel(0).0,
             stopping: watch::channel(false).0,
@@ -238,6 +241,8 @@ impl Link {
 
     /// The host calls this from the engine's change listener.
     pub fn changed(&self) {
+        // Counted before it is said, so that whoever hears it reads the new count.
+        self.inner.version.fetch_add(1, Ordering::SeqCst);
         self.inner.signal.send_modify(|n| *n += 1);
     }
 
@@ -361,6 +366,11 @@ fn note(kind: &str, title: &str, detail: &str) -> Note {
 impl Inner {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the engine holds now: this start of it, and the changes counted since.
+    fn data_state(&self) -> String {
+        format!("{}.{}", self.boot, self.version.load(Ordering::SeqCst))
     }
 
     fn connection(&self) -> Connection<'_> {

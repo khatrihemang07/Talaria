@@ -18,6 +18,10 @@ import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
 class MainActivity : TauriActivity() {
+  private var page: WebView? = null
+  // The system's text size that the page's zoom was taken from.
+  private var fontScale = 1f
+
   // Made with the activity: the save screen has to be asked for before it starts.
   private val files = FileSaver(this)
 
@@ -90,7 +94,32 @@ class MainActivity : TauriActivity() {
     controller.isAppearanceLightNavigationBars = !dark
   }
 
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    // Another display size has other bars, in other CSS pixels.
+    ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
+    if (newConfig.fontScale != fontScale) followTextSize(newConfig.fontScale)
+  }
+
+  // A WebView takes the system's text size only when it is made, and this one outlives a change.
+  private fun followTextSize(scale: Float) {
+    val shown = page ?: return
+    fontScale = scale
+    // Asked of a new one, so that it is exactly what a start would give.
+    val fresh = WebView(this)
+    shown.settings.textZoom = fresh.settings.textZoom
+    fresh.destroy()
+    // The window keeps its size, so the page is told to measure its text again, a moment later
+    // for the zoom to have reached it.
+    shown.postDelayed(
+      { shown.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null) },
+      300
+    )
+  }
+
   override fun onWebViewCreate(webView: WebView) {
+    page = webView
+    fontScale = resources.configuration.fontScale
     // The WebView is white until the page paints.
     webView.setBackgroundColor(pageColour(isDark(savedTheme())))
     webView.addJavascriptInterface(Bridge(), "TalariaAndroid")

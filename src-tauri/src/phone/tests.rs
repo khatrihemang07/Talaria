@@ -41,6 +41,7 @@ impl EngineLink for &'static Mac {
             value: mac_settings(),
             at: 1_000,
             contract: "0123456789ab".into(),
+            current: None,
         })
     }
     fn pair_link(&self, link: &str) -> Result<CompanionStatus, AppError> {

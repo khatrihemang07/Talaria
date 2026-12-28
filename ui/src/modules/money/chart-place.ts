@@ -18,3 +18,21 @@ export function chartPlace(at: {
   if ((month + 1) * wide > scrolled + fit * wide) return (month + 1 - fit) * wide;
   return scrolled;
 }
+
+/**
+ * How far the label over the chosen column is moved so that the chart's edge cuts nothing off it.
+ * One whose column is out of view goes out with it.
+ */
+export function labelShift(at: {
+  /** The middle of its column, along the whole chart. */
+  centre: number;
+  width: number;
+  /** The first and last points in view. */
+  from: number;
+  to: number;
+}): number {
+  const { centre, width, from, to } = at;
+  if (centre < from || centre > to) return 0;
+  const left = centre - width / 2;
+  return Math.max(from, Math.min(left, to - width)) - left;
+}

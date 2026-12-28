@@ -71,6 +71,43 @@ describe('Overview', () => {
     );
   });
 
+  it('keeps the label over a column at the edge whole', async () => {
+    // Columns of 48 with a label of 70 over one, in a chart 240 wide, which jsdom cannot lay out.
+    const sizes = {
+      offsetLeft: (e: HTMLElement) =>
+        e.matches('.col') ? [...e.parentElement!.children].indexOf(e) * 48 : 0,
+      offsetWidth: (e: HTMLElement) => (e.matches('.col') ? 48 : e.matches('.value') ? 70 : 0),
+      clientWidth: (e: HTMLElement) => (e.matches('.tx-chart .scroll') ? 240 : 0),
+    };
+    const was = Object.keys(sizes).map((key) => {
+      const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, key);
+      Object.defineProperty(HTMLElement.prototype, key, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return sizes[key as keyof typeof sizes](this);
+        },
+      });
+      return [key, own] as const;
+    });
+    try {
+      const app = await open({}, 390);
+      const chart = screen.getByRole('group', { name: 'Spent in each month, by category' });
+      const scroller = chart.parentElement!;
+      await app.user.click(within(chart).getByRole('button', { name: /^June 2026, spent/ }));
+      await waitFor(() => expect(region('Spent in June')).toBeTruthy());
+      // June, the sixth, is the first column in view.
+      scroller.scrollLeft = 240;
+      await fireEvent.scroll(scroller);
+      const label = () => chart.querySelector<HTMLElement>('.value')!;
+      await waitFor(() => expect(label().style.getPropertyValue('--shift')).toBe('11px'));
+    } finally {
+      for (const [key, own] of was) {
+        if (own) Object.defineProperty(HTMLElement.prototype, key, own);
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+      }
+    }
+  });
+
   it('opens the list of what a category holds', async () => {
     const app = await open();
     await app.user.click(
@@ -1317,5 +1354,39 @@ describe('going through what waits while the engine settles it', () => {
     );
     release();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('what a month’s list adds up to', () => {
+  const line = () => text(region('Transactions').querySelector('.countline .count')!);
+  const figures = (app: App, month: string) => {
+    const got = app.engine.money.spent(month);
+    const { out } = app.engine.money.query('transactions', { month }) as { out: number };
+    return { spent: rupees(got), beside: rupees(out - got), out: rupees(out) };
+  };
+
+  it('says what of it was spent where the two differ', async () => {
+    const app = await open();
+    await app.user.click(screen.getByRole('button', { name: 'See payments' }));
+    const said = figures(app, '2026-11');
+    await waitFor(() =>
+      expect(line()).toContain(`${said.spent} spent, ${said.beside} loans and investments`),
+    );
+    expect(line()).not.toContain(`${said.out} out`);
+  });
+
+  it('says it of any one month, and only of a month alone', async () => {
+    const app = await open();
+    await app.user.click(screen.getByRole('button', { name: 'See payments' }));
+    await waitFor(() => expect(line()).toContain('loans and investments'));
+    await app.user.type(screen.getByRole('searchbox'), 'loan');
+    await waitFor(() => expect(line()).toContain(' out'));
+    expect(line()).not.toContain('spent');
+    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await waitFor(() => expect(line()).toContain('loans and investments'));
+    await app.user.click(within(region('Transactions')).getByRole('button', { name: /^November/ }));
+    await app.user.click(within(dialog('Month')).getAllByRole('button', { name: /^Oct/ })[0]!);
+    const said = figures(app, '2026-10');
+    await waitFor(() => expect(line()).toContain(`${said.spent} spent, ${said.beside}`));
   });
 });

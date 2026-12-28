@@ -14,7 +14,7 @@ import type {
 import { CONTRACT } from '../lib/client/bindings';
 import { ApiError, type Client } from '../lib/client/client';
 import { DEFAULT_SETTINGS } from '../lib/client/defaults';
-import type { DeviceInfo } from '../lib/client/transport';
+import type { DeviceInfo, Saved } from '../lib/client/transport';
 import type { IconName } from '../lib/design/icons';
 import type { Drafts, PanelSpec, UiModule } from '../lib/modules/types';
 import { ActivityController } from './activity.svelte';
@@ -23,6 +23,7 @@ import { localNow } from './dates';
 import { DevicesController } from './devices.svelte';
 import { type TextSize, textSizeOf } from './fit';
 import { type Light, lightAt } from './landscape';
+import { onItsSide } from './layout';
 import { ModalController } from './modal-controller.svelte';
 import { updateLine } from './outdated';
 import { ItemReads } from './reads.svelte';
@@ -57,10 +58,11 @@ export const DRAFTS = 'talaria.drafts';
 /** Where the time each module was last changed from this device is kept. */
 const CHANGED = 'talaria.changed';
 /**
- * Modules whose saved copy records the past, so that it cannot be taken for what is going on
- * now: it may be shown although something may have changed that this device has not heard of.
+ * Only for a Mac that does not number what it holds, so that no copy can be judged: modules
+ * whose saved copy records the past, and so cannot be taken for what is going on now. It may be
+ * shown although something may have changed that this device has not heard of.
  */
-const PAST_ONLY = new Set(['money']);
+const PAST_UNJUDGED = new Set(['money']);
 export const OFFLINE_REASON = 'Changes are off until the engine answers.';
 /** How often a visible page asks again, only while a read has failed. */
 const RECHECK = 5000;
@@ -178,8 +180,10 @@ export class App {
   views = $state.raw<Record<string, Record<string, unknown>>>({});
   /** The system's text zoom times the chosen text size. */
   zoom = $state(1);
-  /** The window's width; `mode` follows from it. */
+  /** The window's width; `mode` follows from it, unless the device is a phone. */
   width = $state(1440);
+  /** A phone, however it is held (`isHandheld`). */
+  handheld = $state(false);
   darkSystem = $state(false);
   filters = $state<Record<string, string>>({});
   layers = $state.raw<Layer[]>([]);
@@ -261,10 +265,11 @@ export class App {
       // No room: it is still known while the app is open.
     }
   }
-  /** A saved copy of this module read before then is not shown while the Mac is asked. */
-  #staleBefore(module: string): number {
-    const unsure = PAST_ONLY.has(module) ? 0 : this.#unsure;
-    return Math.max(this.#changed[module] ?? 0, unsure);
+  /** Whether a saved copy of this module may be shown while the Mac is asked. */
+  #mayShow(module: string, { at, current }: Saved): boolean {
+    // The phone may not yet have heard of a change made here.
+    if (current === false || at <= (this.#changed[module] ?? 0)) return false;
+    return current === true || PAST_UNJUDGED.has(module) || at > this.#unsure;
   }
 
   #keeps(key: string): boolean {
@@ -289,7 +294,11 @@ export class App {
   }
 
   get mode(): Mode {
-    return modeFor(this.width);
+    return this.handheld ? 'phone' : modeFor(this.width);
+  }
+  /** A phone on its side, where everything that stays is kept low. */
+  get sideways(): boolean {
+    return this.handheld && onItsSide(this.width);
   }
 
   /* ---------- reading the engine ---------- */
@@ -495,17 +504,17 @@ export class App {
   }
 
   /**
-   * Reads the saved copy. An answer read under a contract this interface does not speak, or not
-   * after `since`, is as good as none.
+   * Reads the saved copy. An answer read under a contract this interface does not speak, or one
+   * that does not fit, is as good as none.
    */
-  #savedReader(found?: (at: number) => void, since = 0): Read {
+  #savedReader(found?: (at: number) => void, fits: (copy: Saved) => boolean = () => true): Read {
     return async (method, params) => {
       const copy = await this.client.saved(method, params);
       const spoken =
         method === 'module_query'
           ? this.ui((params as Api['module_query']['params']).module)?.contract
           : CONTRACT;
-      if (!copy || copy.contract !== spoken || copy.at <= since) {
+      if (!copy || copy.contract !== spoken || !fits(copy)) {
         throw new ApiError('unreachable', 'Could not reach your Mac.');
       }
       found?.(copy.at);
@@ -722,14 +731,19 @@ export class App {
    * may no longer be so.
    */
   #meanwhile(ui: UiModule, wanted: () => boolean) {
-    const since = this.#staleBefore(ui.id);
+    // Moves if something changes while the copy is being read.
+    const marks = () => `${this.#unsure} ${this.#changed[ui.id]}`;
+    const before = marks();
     let oldest = Date.now();
-    const read = this.#savedReader((at) => {
-      oldest = Math.min(oldest, at);
-    }, since);
+    const read = this.#savedReader(
+      (at) => {
+        oldest = Math.min(oldest, at);
+      },
+      (copy) => this.#mayShow(ui.id, copy),
+    );
     this.#load(ui, read).then(
       (data) => {
-        if (!wanted() || this.#staleBefore(ui.id) !== since) return;
+        if (!wanted() || marks() !== before) return;
         // What counts on from when it was read counts from when the copy was.
         const timed = typeof (data as { readAt?: unknown }).readAt === 'number';
         this.data = put(this.data, ui.id, timed ? { ...(data as object), readAt: oldest } : data);

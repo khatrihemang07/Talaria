@@ -33,8 +33,10 @@
         <receiver
             android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
             tools:node="remove" />
+        <!-- The activity keeps itself through the changes named: made again, the page would load
+             afresh and open on Home. -->
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|fontScale|fontWeightAdjustment|density|layoutDirection"
             android:launchMode="singleTask"
             android:label="${appLabel}"
             android:name=".MainActivity"

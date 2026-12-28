@@ -191,10 +191,11 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Stops | A password stays in its dialog while it is tried ("Opening…"), and a wrong one keeps the box focused. Return submits it. An account can only be said to be one of its own kind. |
 | Names to place | One slim strip at the top of Overview: overlapped faces, how many and how much, and a button to the cards. Gone when everyone is placed. |
 | Cards of names | One name at a time: its total, its newest payments, six categories and Something else, Skip. |
-| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels, opening on whole columns. The smallest part is 3px; "partly in" wraps under its month. |
+| Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels, opening on whole columns. The chosen month's amount stays whole at both edges, moved in from the edge as far as that takes. The smallest part is 3px; "partly in" wraps under its month. |
 | Beside the chart | Money in, Net balance at the end of the month shown (pressing it opens Balances on that day; a month not all known is said to be incomplete; gone where nothing is known), then each category that does not count as spent, each a compact tile with its twelve months. Under the chart where there is no room. |
 | Tooltip | One for all charts: a mouse over a mark, the keyboard on it, or a finger touching it. It says nothing the mark's own label does not. |
 | List | By day. Two or more small payments of a day are one row with their faces and total, which opens in place. Ticked rows get a bar with Category. |
+| A month’s sum | The list of one whole month, with nothing else filtered or searched, counts what is out as it is made up, where that is more than was spent: "₹1,10,466 spent, ₹89,150 loans and investments", naming only what is there. From the engine's figures for that month, and only where they come to the list's sum. |
 | Dates | The Month filter also takes From and To, either alone: the chip then says "1 Oct to 10 Nov", "From 1 Oct" or "Up to 30 Nov", and its cross goes back to the month on Overview. One day in both says it once. |
 | Days refused | A day before 2000, after 2100 or not real is refused where it is typed, with why. A date field applies on Enter, on leaving it or on a pick, never part way through typing; Balances puts back what it cannot take. A remembered view the engine would refuse falls back to its place's default. Escape in one puts it back as it was and stays; only a second does what it does elsewhere. |
 | A day's balance | The list of one bank account, with nothing else filtered or searched, gives each day what it closed with, in a chip of its own saying Balance or Owed; what moved that day says out or in. A card that shares its bill has none, and the count line says why. |
@@ -229,13 +230,22 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 
 ## Layouts
 
-| | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 |
+| | Desktop, over 1100 | iPad, 700 to 1100 | Phone, under 700 or a phone on its side |
 |---|---|---|---|
 | Navigation | Sidebar 200 to 340, or a 64px rail | Sidebar starting at 200 | Bottom tabs, always ending in More |
 | Home | Waiting and lists beside a 300px figures panel | Figures across, under waiting | One column, mini figures |
 | Item | Centred dialog, 760px | Same | Bottom sheet as tall as its content |
 | Settings | Two panes, 900 by 680 | Same | Full screen, pages and subpages push |
 | Toasts | Bottom centre of the content, inside an open item or settings | Same | Above the tabs, or in the sheet |
+
+### A phone on its side
+
+A phone is one however it is held: a finger is its pointer and the short side of its screen is under 600 (`shell/layout.ts`, the one place that decides; never the platform's name). A tablet, an iPad and a small window on a computer go by width. On its side, a phone as above, with what stays kept low:
+
+- Title, places and buttons make one line under Search and Back, which stay on top. The header is as tall as that line, also when nothing is waiting.
+- The tabs are one row, each icon beside its label.
+- Sheets take the whole height under a slimmer handle; what a footer says stands beside its buttons. With the keyboard up the handle goes too.
+- Turning the phone keeps the place, what is open, what is typed and how far down the page is.
 
 ### Settings
 
@@ -262,7 +272,7 @@ Header band: at least 92px on Home and 60px on a module (on the phone, as tall a
 
 ## The phone
 
-The Talaria look with the behaviour of a native app. Phone rules hang on the layout (`app.mode === 'phone'`, `body.is-phone`), never on the platform.
+The Talaria look with the behaviour of a native app. Phone rules hang on the layout (`app.mode === 'phone'`, `body.is-phone`; `body.is-side` for a phone on its side), never on the platform.
 
 - **Cards.** Every group of rows sits in its own card: put the rows in `<div class="list">`, with the heading (`.sh`) outside and above it. Off the phone `.list` has no look of its own, so one markup serves every device. Rows are 66px, 12px from the screen's edge, with hairlines between.
 - **Sheets.** Items and menus, a module's own among them, come up from the bottom through `Dialog`, which brings the handle and the gestures, and fades content out under the header. A notice that comes or goes leaves what is being read where it is. Pull down from anywhere to close, from the content only when it is at its top. A flick closes; less than a third springs back.

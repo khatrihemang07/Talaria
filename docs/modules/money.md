@@ -24,6 +24,8 @@ Worked out from what counted statements print (ADR 0021); nothing is stored.
 
 Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is a purchase on card instalments: the bill prints it whole, so all of it is owed at once, while Spent counts what is paid each month.
 
+A month's list adds up to everything that went out, which is more than Spent where the month had loans, investments or another category that does not count. The list of one whole month, with nothing else filtered or searched, says both: "₹1,10,466 spent, ₹89,150 loans and investments". The figures are Overview's for that month, and are said only where they come to the list's sum.
+
 ## Analysis
 
 Over 3, 6 or 12 months, a financial year from April to March, or days of the user's own, up to ten years, which may be shorter than three months.

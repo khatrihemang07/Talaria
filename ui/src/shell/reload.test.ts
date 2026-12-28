@@ -266,8 +266,8 @@ describe('a saved copy from before the last change', () => {
     expect(await meanwhile(at)).toBe('2026-11');
   });
 
-  // The phone says this for a change on the Mac, and also each time it has been away and
-  // listens again, so it cannot tell that anything did change.
+  // With a Mac that numbers nothing: the phone says this for a change there, and also each time
+  // it has been away and listens again, so it cannot tell that anything did change.
   it('still shows past payments after the phone says something may have changed', async () => {
     const at = await visited();
     const stop = at.app.start();
@@ -380,6 +380,90 @@ describe('a saved copy of what goes on by itself, such as a job being applied to
     const { engine } = await visited();
     const again = await jobs(engine);
     expect(await again.meanwhile()).toBe('');
+  });
+});
+
+/** From here the Mac numbers what it holds, and the phone says whether a copy is that. */
+function judged(engine: ReturnType<typeof fakeEngine>, current: boolean) {
+  const saved = engine.transport.saved!;
+  engine.transport.saved = async (method, params) => {
+    const copy = await saved(method, params);
+    return copy && { ...copy, current };
+  };
+}
+
+describe('a saved copy the phone can judge', () => {
+  async function money(current: boolean) {
+    const at = await start(PHONE_MONEY);
+    await at.see('2026-10');
+    await at.see('2026-11');
+    await rest();
+    judged(at.engine, current);
+    /** Asks for October again with the live answer held, and says what shows meanwhile. */
+    const meanwhile = async () => {
+      const release = at.engine.hold('module_query');
+      at.app.setView('money', { tmonth: '2026-10' });
+      await rest();
+      const shown = at.month();
+      release();
+      await vi.waitFor(() => expect(at.month()).toBe('2026-10'));
+      return shown;
+    };
+    return { ...at, meanwhile };
+  }
+
+  it('known to be old is not shown, not even of past payments', async () => {
+    const { meanwhile } = await money(false);
+    expect(await meanwhile()).toBe('2026-11');
+  });
+
+  it('known to be current is shown, whatever goes on by itself', async () => {
+    const engine = fakeEngine({ modules: ['apply'], device: PHONE });
+    const app = new App(createClient(engine.transport), registry);
+    await app.refresh();
+    const asked = () => (app.data.apply as ApplyData).input.search ?? '';
+    const search = async (text: string) => {
+      app.setView('apply', { search: text });
+      await vi.waitFor(() => expect(asked()).toBe(text));
+    };
+    await rest();
+    await search('a');
+    await search('');
+    await rest();
+    judged(engine, true);
+    // Read before this opening, and the phone has since said that it listens again.
+    const again = new App(createClient(engine.transport), registry);
+    await again.refresh();
+    const stop = again.start();
+    await rest();
+    engine.changed();
+    await rest();
+    const release = engine.hold('module_query');
+    again.setView('apply', { search: 'a' });
+    await vi.waitFor(() => expect((again.data.apply as ApplyData).input.search).toBe('a'));
+    release();
+    stop();
+  });
+
+  it('known to be current is still not shown after a change made here', async () => {
+    const { app, meanwhile } = await money(true);
+    await app.quietly('money', 'category_save', {
+      new: true,
+      id: 'c-pets',
+      name: 'Pets',
+      colour: 1,
+      icon: 'tag',
+      counts: true,
+    });
+    expect(await meanwhile()).toBe('2026-11');
+  });
+
+  it('known to be old is still shown while the Mac is away', async () => {
+    const { engine, app, month } = await money(false);
+    engine.drop();
+    app.setView('money', { tmonth: '2026-10' });
+    await vi.waitFor(() => expect(month()).toBe('2026-10'));
+    expect(app.offline).toBe(true);
   });
 });
 
