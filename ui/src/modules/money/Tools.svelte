@@ -13,17 +13,27 @@
   const view = $derived(viewOf(host.view()));
   let chooser = $state<HTMLInputElement>();
   let tools = $state<HTMLElement>();
+  function inSight() {
+    const row = tools?.querySelector<HTMLElement>('.tx-places');
+    const on = row?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!row || !on) return;
+    // The row alone moves sideways: scrolling into view would move the page under it too.
+    const [around, at] = [row.getBoundingClientRect(), on.getBoundingClientRect()];
+    row.scrollLeft += Math.min(0, at.left - around.left) + Math.max(0, at.right - around.right);
+  }
   // Where the four do not fit one row, the one shown is scrolled into sight.
   $effect(() => {
     void view.place;
-    void tick().then(() => {
-      const row = tools?.querySelector<HTMLElement>('.tx-places');
-      const on = row?.querySelector<HTMLElement>('[aria-checked="true"]');
-      if (!row || !on) return;
-      // The row alone moves sideways: scrolling into view would move the page under it too.
-      const [around, at] = [row.getBoundingClientRect(), on.getBoundingClientRect()];
-      row.scrollLeft += Math.min(0, at.left - around.left) + Math.max(0, at.right - around.right);
-    });
+    void tick().then(inSight);
+  });
+  // And again when the row or its words change size, as with the system's text size.
+  $effect(() => {
+    const row = tools?.querySelector<HTMLElement>('.tx-places');
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(inSight);
+    sizes.observe(row);
+    for (const word of row.children) sizes.observe(word);
+    return () => sizes.disconnect();
   });
 
   function chosen(input: HTMLInputElement) {
