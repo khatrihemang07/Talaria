@@ -36,10 +36,29 @@ export const shortMonth = (m: string) => monthName(m).slice(0, 3);
 export const monthFull = (m: string) => `${monthName(m)} ${m.slice(0, 4)}`;
 /** `3 Nov` */
 export const dayShort = (d: string) => `${Number(d.slice(8, 10))} ${shortMonth(d)}`;
+/** The year of a day, where it is another than today's. */
+const yearOf = (d: string, today: string) =>
+  d.slice(0, 4) === today.slice(0, 4) ? '' : ` ${d.slice(0, 4)}`;
+/** `3 Nov`, or `3 Nov 2025` seen from another year. */
+export const dayBrief = (d: string, today: string) => `${dayShort(d)}${yearOf(d, today)}`;
+/** `30 November`, or `30 November 2025` seen from another year. */
+export const dayLong = (d: string, today: string) =>
+  `${Number(d.slice(8, 10))} ${monthName(d)}${yearOf(d, today)}`;
 /** `Tuesday 3 November` */
 export function dayName(d: string, year = false): string {
   const day = DAYS[new Date(`${d}T12:00:00`).getDay()];
   const name = `${day} ${Number(d.slice(8, 10))} ${monthName(d)}`;
   return year ? `${name} ${d.slice(0, 4)}` : name;
 }
+/** A few names in full, and many cut short. */
+export function names(all: string[]): string {
+  if (all.length > 3) return `${all.slice(0, 2).join(', ')} and ${all.length - 2} more`;
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : (all[0] ?? '');
+}
+/** What was held or owed: less than nothing owed on a card is money in credit. */
+export const balanceSaid = (b: { amount: number; owed: boolean }) =>
+  b.owed && b.amount < 0 ? `${rupees(-b.amount)} in credit` : rupees(b.amount);
+/** The same with the word for it: `₹100 owed`. */
+export const owedSaid = (b: { amount: number; owed: boolean }) =>
+  `${balanceSaid(b)}${b.owed && b.amount >= 0 ? ' owed' : ''}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -1,5 +1,6 @@
-<!-- In the header: the three places, search, settings and adding files. -->
+<!-- In the header: the four places, search, settings and adding files. -->
 <script lang="ts">
+  import { tick } from 'svelte';
   import Icon from '../../lib/design/Icon.svelte';
   import Segmented from '../../lib/design/Segmented.svelte';
   import type { ScreenHost } from '../../lib/modules/types';
@@ -11,6 +12,19 @@
   const app = useApp();
   const view = $derived(viewOf(host.view()));
   let chooser = $state<HTMLInputElement>();
+  let tools = $state<HTMLElement>();
+  // Where the four do not fit one row, the one shown is scrolled into sight.
+  $effect(() => {
+    void view.place;
+    void tick().then(() => {
+      const row = tools?.querySelector<HTMLElement>('.tx-places');
+      const on = row?.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (!row || !on) return;
+      // The row alone moves sideways: scrolling into view would move the page under it too.
+      const [around, at] = [row.getBoundingClientRect(), on.getBoundingClientRect()];
+      row.scrollLeft += Math.min(0, at.left - around.left) + Math.max(0, at.right - around.right);
+    });
+  });
 
   function chosen(input: HTMLInputElement) {
     const files = [...(input.files ?? [])];
@@ -19,7 +33,7 @@
   }
 </script>
 
-<div class="tx-tools">
+<div class="tx-tools" bind:this={tools}>
   <Segmented label="Transactions" extra="tx-places" options={PLACES} value={view.place} onchange={(place) => host.setView({ place: place as Place, from: undefined })} />
   <button type="button" class="ibtn gear" aria-label="Accounts, statements and categories" title="Accounts, statements and categories" onclick={() => host.openSettings()}>
     <Icon name="gear" />

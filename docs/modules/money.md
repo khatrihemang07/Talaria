@@ -1,6 +1,37 @@
 # Transactions
 
-Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget, does not pay or move money, and knows no live balance. The approved design is `design/prototypes/transactions/`.
+Shows where the user's money goes and keeps every transaction, from statement files. It is not a budget and does not pay or move money. A balance is of a day, never of now. The approved designs are `design/prototypes/transactions/` and `design/prototypes/balances/`.
+
+## Places
+
+| Place | Question | Covers |
+|---|---|---|
+| Overview | How did this month go? | One month, with its Net balance |
+| Transactions | What exactly was paid? | Any dates: a month, or From and To. A search looks through everything |
+| Balances | What did I have and owe on this day? | One day, no charts |
+| Analysis | What is changing over time? | 3 months or more. Every month is its last part |
+
+## Balances
+
+Worked out from what counted statements print (ADR 0021); nothing is stored.
+
+- **Net balance** is bank accounts less card bills. Loans, investments and cash are never in it.
+- A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since, said to be worked out.
+- After a card's last bill, a payment from a bank account is taken off what is owed where it is matched to that card or names its number. One that only equals the bill counts only within 45 days of it, paid to nobody in particular (not a person or a shop), and where it fits one bill only and that bill fits one such payment only.
+- A day statements do not cover shows the last known amount with its date, and names the accounts behind.
+- A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart and not counted.
+- A day with no balance known for a bank account or card, as before its first statement or where its bills print no amount, names it as not counted, unless it opened with nothing.
+
+Net balance and what Analysis says **stayed in the bank** can differ. The chief reason is a purchase on card instalments: the bill prints it whole, so all of it is owed at once, while Spent counts what is paid each month.
+
+## Analysis
+
+Over 3, 6 or 12 months, a financial year from April to March, or days of the user's own, up to ten years, which may be shorter than three months.
+
+- **Left over** is money in less what was spent and paid towards loans. What went into Investments was set aside; the rest stayed in the bank.
+- It is compared with the same length of time just before, a financial year with the same months a year earlier, and only where statements cover both in full.
+- The balance's course starts at the close of the day before the period, with every day up to 92, else every week and month end.
+- Every month is its last part, always of the last twelve months.
 
 ## Decisions
 

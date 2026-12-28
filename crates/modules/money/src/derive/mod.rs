@@ -14,6 +14,20 @@ mod transfers;
 
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use transfers::prints_number;
+
+/// Whether a savings row says it is money that came back: a reversal, or a payment returned
+/// or bounced.
+pub(crate) fn says_returned(text: &str) -> bool {
+    let words = [
+        "reversal", "reversed", "rev", "rvsl", "return", "returned", "bounce", "bounced",
+    ];
+    printed::parse(text, false).what == printed::What::Reversal
+        || text
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|w| words.iter().any(|back| w.eq_ignore_ascii_case(back)))
+}
+
 use crate::types::{MoneyAccountKind, MoneyKind};
 
 /// A counted transaction, however many statements printed it.

@@ -22,8 +22,10 @@ use crate::store::{Store, failed};
 use crate::text::{days, hex};
 use crate::types::MoneyAccountKind;
 
+mod months;
 mod year;
 
+use months::{month_of, old_card};
 use year::{Acct, year};
 
 /// The password of every locked file of the Sandbox.
@@ -199,22 +201,8 @@ fn monthly(name: &str) -> Option<Value> {
     .into_iter()
     .find_map(|(account, start)| Some((account, stem.strip_prefix(start)?)))?;
     let month: u32 = rest.strip_prefix("2026-")?.parse().ok()?;
-    let (_, days, lines) = year().into_iter().find(|m| m.0 == month)?;
-    Some(read_answer(vec![month_of(account, month, days, &lines)?]))
-}
-
-/// One account's statement of one month, where it has anything in it.
-fn month_of(account: Acct, month: u32, days: i64, lines: &[year::Line]) -> Option<Value> {
-    let rows: Vec<Value> = lines
-        .iter()
-        .filter(|l| l.account == account)
-        .map(|l| row(&l.date, &l.text, l.amount, l.out, &l.reference))
-        .collect();
-    // December is in only up to the 18th.
-    let to = if month == 12 { 18 } else { days };
-    let from = format!("2026-{month:02}-01");
-    let to = format!("2026-{month:02}-{to:02}");
-    (!rows.is_empty()).then(|| section(account, &from, &to, &rows))
+    let sections = month_of(account, month, &year());
+    (!sections.is_empty()).then(|| read_answer(sections))
 }
 
 /// What a file of this name holds. Its content only makes one differ from another.
@@ -353,11 +341,19 @@ fn counted(
 }
 
 fn accounts(store: &mut Store) -> Result<(), AppError> {
-    for account in [Acct::Northway, Acct::Harbour, Acct::Card, Acct::Loan] {
+    let all = [
+        Acct::Northway,
+        Acct::Harbour,
+        Acct::Card,
+        Acct::Loan,
+        Acct::Travel,
+        Acct::Old,
+    ];
+    for account in all {
         let printed = account.printed();
         let section = serde_json::from_value(json!({"account": printed})).map_err(failed)?;
         let kind = match account {
-            Acct::Card => MoneyAccountKind::Card,
+            Acct::Card | Acct::Travel | Acct::Old => MoneyAccountKind::Card,
             Acct::Loan => MoneyAccountKind::Loan,
             _ => MoneyAccountKind::Bank,
         };
@@ -430,7 +426,9 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
         inner.store.atomic(|store| {
             accounts(store)?;
             let mut paid = Vec::new();
-            for (month, days, lines) in year() {
+            let year = year();
+            for (month, _, lines) in &year {
+                let month = *month;
                 paid.extend(lines.iter().filter(|l| l.out).map(|l| {
                     (
                         l.date.clone(),
@@ -445,14 +443,21 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                     format!("2026-{:02}-02T09:00", month + 1)
                 };
                 for account in [Acct::Northway, Acct::Harbour, Acct::Card, Acct::Loan] {
-                    let Some(one) = month_of(account, month, days, &lines) else {
+                    let sections = month_of(account, month, &year);
+                    // No loan statement came for August.
+                    if sections.is_empty() || (account == Acct::Loan && month == 8) {
                         continue;
-                    };
-                    let answer = read_answer(vec![one]);
+                    }
+                    let answer = read_answer(sections);
                     let slug = account.name().to_lowercase().replace(' ', "-");
                     let name = format!("{slug}-2026-{month:02}.pdf");
                     counted(run, store, &name, &added, &answer)?;
                 }
+            }
+            for (month, days) in [(1, 31), (2, 28)] {
+                let name = format!("cedar-card-2026-{month:02}.pdf");
+                let added = format!("2026-{:02}-02T09:00", month + 1);
+                counted(run, store, &name, &added, &old_card(month, days))?;
             }
             app_names(store, run, &paid)?;
             place(store)?;

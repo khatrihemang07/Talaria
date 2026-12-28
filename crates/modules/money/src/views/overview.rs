@@ -10,11 +10,11 @@ use crate::from_mail::{FROM, OFFER};
 use crate::ids::Id;
 use crate::model::State;
 use crate::run::{Inner, Run};
-use crate::text::{days, month_name, month_number, month_of, rupees, total};
+use crate::text::{date_of, days, month_days, month_name, month_number, month_of, rupees, total};
 use crate::types::{
     MoneyAccountName, MoneyColour, MoneyColumn, MoneyFailed, MoneyMonth, MoneyMonthState,
-    MoneyMonthlySeen, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading, MoneyShare,
-    MoneyStack, MoneyStopKind,
+    MoneyMonthlySeen, MoneyNetTile, MoneyOverview, MoneyOverviewInput, MoneyPart, MoneyReading,
+    MoneyShare, MoneyStack, MoneyStopKind,
 };
 use crate::views::more::{stop_rows, who_names};
 
@@ -120,6 +120,32 @@ fn shares(book: &Book, month: i32, until: i32) -> (Vec<MoneyShare>, Vec<MoneySha
     (counted, beside)
 }
 
+/// Net balance at the end of the month shown, and of the twelve of the chart.
+fn net(book: &Book, month: i32, until: i32) -> Option<MoneyNetTile> {
+    let at = |m: i32| book.balances.on(month_days(m).1, &book.accounts);
+    let shown = at(month);
+    Some(MoneyNetTile {
+        day: date_of(month_days(month).1),
+        amount: shown.net()?,
+        incomplete: shown.incomplete(),
+        columns: (until - 11..=until)
+            .map(|m| {
+                let on = at(m);
+                let state = match on.net() {
+                    None => MoneyMonthState::None,
+                    Some(_) if on.incomplete() => MoneyMonthState::Partly,
+                    Some(_) => MoneyMonthState::Open,
+                };
+                MoneyColumn {
+                    month: month_of(m),
+                    amount: on.net().unwrap_or_default(),
+                    state,
+                }
+            })
+            .collect(),
+    })
+}
+
 fn month(inner: &mut Inner, month: i32, until: i32) -> MoneyMonth {
     let book = inner.book();
     let noted = noted(&inner.store.data);
@@ -163,6 +189,7 @@ fn month(inner: &mut Inner, month: i32, until: i32) -> MoneyMonth {
         money_in_columns: columns(&book, until, |m| {
             book.months.get(&m).map_or(0, |s| s.money_in)
         }),
+        net: net(&book, month, until),
         transactions: sums.map_or(0, |s| s.transactions),
         largest: largest
             .iter()

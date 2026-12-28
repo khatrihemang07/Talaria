@@ -10,6 +10,8 @@
     on = null,
     colour,
     labels = false,
+    part = 'partly in',
+    none = 'no statements',
     pick = undefined,
   }: {
     name: string;
@@ -17,15 +19,23 @@
     on?: string | null;
     colour: string;
     labels?: boolean;
+    /** What a month not all in, and one with nothing, are said to be. */
+    part?: string;
+    none?: string;
     pick?: (month: string) => void;
   } = $props();
 
-  const most = $derived(Math.max(1, ...columns.map((c) => c.amount)));
-  const height = (amount: number) => (amount > 0 ? Math.max(6, (amount / most) * 100) : 0);
+  const most = $derived(Math.max(0, ...columns.map((c) => c.amount)));
+  /** How far below nothing the lowest goes: the line for nothing then stands that far up. */
+  const deepest = $derived(Math.max(0, ...columns.map((c) => -c.amount)));
+  const all = $derived(most + deepest || 1);
+  const zero = $derived((deepest / all) * 100);
+  const height = (amount: number) =>
+    amount ? Math.max(6, (Math.abs(amount) / all) * 100) : 0;
   const said = (c: MoneyColumn) =>
     c.state === 'none'
-      ? `${monthFull(c.month)}, no statements`
-      : `${monthFull(c.month)}, ${rupees(c.amount)}${c.state === 'partly' ? ', partly in' : ''}`;
+      ? `${monthFull(c.month)}, ${none}`
+      : `${monthFull(c.month)}, ${rupees(c.amount)}${c.amount < 0 ? ', below zero' : ''}${c.state === 'partly' ? `, ${part}` : ''}`;
 </script>
 
 <div class="tx-minis" class:labels style:--c={colour} role="group" aria-label={name}>
@@ -50,12 +60,15 @@
         (next as HTMLElement | null)?.focus();
       }}
       {@attach tip(() => ({
-        title: monthFull(c.month) + (c.state === 'partly' ? ', partly in' : ''),
-        value: c.state === 'none' ? 'No statements' : rupees(c.amount),
+        title: monthFull(c.month) + (c.state === 'partly' ? `, ${part}` : ''),
+        value: c.state === 'none' ? none.charAt(0).toUpperCase() + none.slice(1) : rupees(c.amount),
       }))}
     >
-      <span class="col-bar"><i style:height="{height(c.amount)}%"></i></span>
-      {#if labels}<span class="m" aria-hidden="true">{shortMonth(c.month)}</span>{/if}
+      <span class="col-bar">
+        {#if deepest}<span class="zero" style:bottom="{zero}%"></span>{/if}
+        <i class:under={c.amount < 0} style:height="{height(c.amount)}%" style:bottom="{c.amount < 0 ? Math.max(0, zero - height(c.amount)) : zero}%"></i>
+      </span>
+      {#if labels}<span class="m" data-initial={shortMonth(c.month).charAt(0)} aria-hidden="true"><span>{shortMonth(c.month)}</span></span>{/if}
     </button>
   {/each}
 </div>

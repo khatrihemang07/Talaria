@@ -12,8 +12,8 @@ use talaria_core::api::dispatch;
 use talaria_core::{Caller, Device, Engine, Now, Platform};
 use talaria_money::{Clock, Money, Setup};
 
-#[test]
-fn shops_and_people_are_named_in_full_but_for_a_few() {
+/// The Sandbox's engine, and Transactions asked through it.
+fn sandbox() -> (tempfile::TempDir, Engine) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("settings.toml"),
@@ -39,10 +39,18 @@ fn shops_and_people_are_named_in_full_but_for_a_few() {
     };
     let money = Money::new(Setup::invented(clock));
     let engine = Engine::new(dir.path(), vec![Box::new(money)], device).unwrap();
-    let query = |name: &str, input: Value| {
-        let params = json!({"module": "money", "name": name, "input": input});
-        dispatch(&engine, &Caller::here(&engine), "module_query", params).unwrap()
-    };
+    (dir, engine)
+}
+
+fn ask(engine: &Engine, name: &str, input: Value) -> Value {
+    let params = json!({"module": "money", "name": name, "input": input});
+    dispatch(engine, &Caller::here(engine), "module_query", params).unwrap()
+}
+
+#[test]
+fn shops_and_people_are_named_in_full_but_for_a_few() {
+    let (_dir, engine) = sandbox();
+    let query = |name: &str, input: Value| ask(&engine, name, input);
     let mut names = BTreeSet::new();
     let mut after = Value::Null;
     loop {
@@ -82,4 +90,38 @@ fn shops_and_people_are_named_in_full_but_for_a_few() {
     let holdings = query("holdings", Value::Null);
     let statements = holdings["statements"].as_array().unwrap();
     assert!(statements.iter().any(|s| s["about"] == "PhonePe names"));
+}
+
+#[test]
+fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
+    let (_dir, engine) = sandbox();
+    let on = |day: &str| ask(&engine, "balances", json!({ "day": day }));
+    let names = |line: &Value| -> Vec<String> {
+        let accounts = line["accounts"].as_array().unwrap();
+        accounts
+            .iter()
+            .map(|a| a["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let b = on("2026-11-30");
+    assert_eq!(b["unknown"], json!([]));
+    assert_eq!(b["behind"], json!([]));
+    assert_eq!(b["cards"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        names(&b["cards"][0]),
+        ["Harbour Card", "Harbour Travel Card"]
+    );
+    assert_eq!(names(&b["old"][0]), ["Cedar Card"]);
+    assert_eq!(b["old"][0]["balance"]["amount"], 64_000);
+    assert_eq!(names(&b["loans"][0]), ["Northway Loan"]);
+    assert_eq!(b["loans"][0]["balance"]["amount"], 133_415_000);
+    for day in (1..=11).map(|m| format!("2026-{m:02}-28")) {
+        for line in on(&day)["bank"].as_array().unwrap() {
+            assert!(
+                line["balance"]["amount"].as_i64().unwrap() > 0,
+                "{day}: {line}"
+            );
+        }
+    }
+    assert_eq!(on("2026-08-20")["loans"][0]["asOf"], "2026-07-31");
 }

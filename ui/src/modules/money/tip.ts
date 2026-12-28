@@ -30,7 +30,10 @@ function outside(event: Event) {
   if (!owner?.contains(event.target as Node)) hideTip();
 }
 
-function show(target: Element, tip: Tip) {
+/** Where the tip is to stand, when that is not beside its mark: a point of a chart. */
+export type Where = { x: number; y: number; within?: { left: number; right: number } };
+
+export function showTip(target: Element, tip: Tip, where?: Where) {
   hideTip();
   owner = target;
   box = document.createElement('div');
@@ -44,16 +47,29 @@ function show(target: Element, tip: Tip) {
     item.append(swatch, line('span', '', row.name), line('b', '', row.value));
     box.append(item);
   }
+  // No wider than its room, which large words would take it past: its lines then wrap.
+  const room = where?.within ? where.within.right - where.within.left : 0;
+  const widest = Math.min(room || window.innerWidth - 16, window.innerWidth - 16);
+  box.style.maxWidth = `${widest}px`;
   document.body.append(box);
-  const at = target.getBoundingClientRect();
+  const at = where
+    ? { left: where.x, right: where.x, top: where.y, width: 0 }
+    : target.getBoundingClientRect();
   const { offsetWidth: w, offsetHeight: h } = box;
   let x = at.right + 8;
   let y = at.top + 8;
-  if (x + w > window.innerWidth - 8) x = at.left - w - 8;
-  if (x < 8) {
+  const within = where?.within;
+  if (within && within.right > within.left) {
+    // Beside the point, else on its other side, else as far in as it goes.
+    if (x + w > within.right) x = at.left - w - 8;
+    x = Math.max(within.left, Math.min(x, within.right - w));
+  } else if (x + w > window.innerWidth - 8) x = at.left - w - 8;
+  if (x < 8 && !where) {
     x = Math.max(8, Math.min(at.left + at.width / 2 - w / 2, window.innerWidth - w - 8));
     y = at.top - h - 8;
   }
+  // On the screen, whatever stood in the way.
+  x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
   box.style.left = `${x}px`;
   box.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`;
   document.addEventListener('pointerdown', outside, true);
@@ -63,16 +79,16 @@ function show(target: Element, tip: Tip) {
 /** `{@attach tip(() => ({ ... }))}` on a mark. */
 export const tip = (read: () => Tip) => (node: HTMLElement) => {
   const over = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') show(node, read());
+    if (e.pointerType === 'mouse') showTip(node, read());
   };
   const leave = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') hideTip();
   };
   const touched = (e: PointerEvent) => {
-    if (e.pointerType === 'touch') show(node, read());
+    if (e.pointerType === 'touch') showTip(node, read());
   };
   const focus = () => {
-    if (node.matches(':focus-visible')) show(node, read());
+    if (node.matches(':focus-visible')) showTip(node, read());
   };
   node.addEventListener('pointerenter', over);
   node.addEventListener('pointerleave', leave);

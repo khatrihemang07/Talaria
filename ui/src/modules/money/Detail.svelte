@@ -6,7 +6,7 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import Face from './Face.svelte';
-  import { dayName, dayShort, plural, rupees } from './format';
+  import { balanceSaid, dayName, dayShort, plural, rupees } from './format';
   import { colourOf, find } from './looks';
   import Minis from './Minis.svelte';
   import Name from './Name.svelte';
@@ -116,6 +116,8 @@
     <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time}` : ''}</dd></div>
     <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd>{t.account}</dd></div>
     {#if t.transfer}<div><dt>The other side</dt><dd>{t.transfer}</dd></div>{/if}
+    <!-- Only what a statement printed: banks and loans do after each payment, cards do not. -->
+    {#if t.after}<div><dt>{t.after.owed ? 'Owed after' : 'Balance after'}</dt><dd>{balanceSaid(t.after)}</dd></div>{/if}
   </dl>
 
   <textarea

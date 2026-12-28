@@ -2,12 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use super::balances::STALE_DAYS;
 use super::{Account, Book};
 use crate::text::{date_of, day_and_month, month_days, total};
 use crate::types::{MoneyAccountKind, MoneyMonthState};
-
-/// An account whose statements ended this long before the newest holds no month up.
-const STALE_DAYS: i64 = 60;
 
 impl Book {
     pub(super) fn month_states(&self) -> BTreeMap<i32, MoneyMonthState> {
@@ -18,8 +16,7 @@ impl Book {
     }
 
     /// The accounts a month cannot be open without, if their statements have begun by then.
-    fn holding(&self, month: i32) -> Vec<&Account> {
-        let (_, last) = month_days(month);
+    fn holding(&self, last: i64) -> Vec<&Account> {
         let newest = self
             .accounts
             .iter()
@@ -50,7 +47,12 @@ impl Book {
 
     fn state_of(&self, month: i32) -> MoneyMonthState {
         let (first, last) = month_days(month);
-        let holding = self.holding(month);
+        self.state_between(first, last, self.months.contains_key(&month))
+    }
+
+    /// The state of the days, as of a month. `paid` says whether anything is dated in them.
+    pub fn state_between(&self, first: i64, last: i64, paid: bool) -> MoneyMonthState {
+        let holding = self.holding(last);
         let full = |a: &&Account| {
             let began = a.covered.first().map_or(first, |s| s.0.max(first));
             a.covered.iter().any(|s| s.0 <= began && s.1 >= last)
@@ -63,7 +65,7 @@ impl Book {
             .iter()
             .flat_map(|a| &a.covered)
             .any(|s| s.0 <= last && s.1 >= first);
-        if touched || self.months.contains_key(&month) {
+        if touched || paid {
             MoneyMonthState::Partly
         } else {
             MoneyMonthState::None

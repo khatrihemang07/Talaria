@@ -83,7 +83,7 @@ describe('Overview', () => {
 
   it('is where the user left it after being away', async () => {
     const app = await open({ modules: ['money', 'mail'] });
-    await place(app, 'Every month');
+    await place(app, 'Analysis');
     await waitFor(() => expect(region('What repeats')).toBeTruthy());
     await app.user.click(within(places()).getByRole('button', { name: /^Home/ }));
     await app.user.click(within(places()).getByRole('button', { name: /^Transactions/ }));
@@ -312,7 +312,7 @@ describe('Transactions', () => {
 describe('Every month', () => {
   it('lists what repeats in groups, with one payee beside it', async () => {
     const app = await open();
-    await place(app, 'Every month');
+    await place(app, 'Analysis');
     await waitFor(() => expect(region('What repeats')).toBeTruthy());
     expect(text(region('What repeats'))).toContain('Loans and investments');
     expect(text(region('What repeats'))).toContain('Goes out every month');
@@ -530,7 +530,7 @@ describe('a stopped statement', () => {
 
   it('says in one row what many are, in every place', async () => {
     const app = await open({ money: { held: 20 } });
-    for (const name of ['Overview', 'Transactions', 'Every month']) {
+    for (const name of ['Overview', 'Transactions', 'Balances', 'Analysis']) {
       await place(app, name);
       const row = screen.getByText('20 statements need you').closest<HTMLElement>('.tx-note')!;
       expect(text(row)).toContain('7 passwords, 7 new accounts, 6 do not add up');
@@ -863,7 +863,7 @@ describe('Back', () => {
     await app.user.click(
       within(region('Where it went')).getByRole('button', { name: /Groceries/ }),
     );
-    await place(app, 'Every month');
+    await place(app, 'Analysis');
     await back();
     await waitFor(() =>
       expect(screen.queryByRole('radiogroup', { name: 'Transactions' })).toBeNull(),
@@ -872,7 +872,7 @@ describe('Back', () => {
 
   it('returns to a payee from a payment opened inside it', async () => {
     const app = await open({ device: android }, 390);
-    await place(app, 'Every month');
+    await place(app, 'Analysis');
     await app.user.click(await screen.findByRole('button', { name: /^Northway Loan/ }));
     const payee = () => dialog('Northway Loan');
     await waitFor(() =>

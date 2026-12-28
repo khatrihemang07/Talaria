@@ -80,9 +80,9 @@ fn link(found: &mut Found, pairs: &[(usize, usize)]) {
 }
 
 /// The long numbers a text prints, whole or starred out but for the last four.
-fn numbers(texts: &Row<'_>) -> Vec<(String, bool)> {
+fn numbers<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<(String, bool)> {
     let mut numbers = Vec::new();
-    for printed in texts.texts() {
+    for printed in texts {
         for word in printed.split(|c: char| !c.is_ascii_alphanumeric() && c != '*') {
             let digits = word.trim_start_matches(['X', 'x', '*']);
             let starred = digits.len() < word.len();
@@ -97,16 +97,17 @@ fn numbers(texts: &Row<'_>) -> Vec<(String, bool)> {
 
 /// Whether the row prints a number of this account.
 pub(super) fn names(row: &Row<'_>, account: &Own) -> bool {
-    let numbers = numbers(row);
-    account
-        .digits
-        .iter()
-        .filter(|d| d.len() >= 4)
-        .any(|digits| {
-            numbers
-                .iter()
-                .any(|(number, _)| number.ends_with(digits.as_str()))
-        })
+    prints_number(row.texts(), &account.digits)
+}
+
+/// Whether any text prints a long number ending in one of `digits`.
+pub(crate) fn prints_number<'a>(texts: impl Iterator<Item = &'a str>, digits: &[String]) -> bool {
+    let numbers = numbers(texts);
+    digits.iter().filter(|d| d.len() >= 4).any(|digits| {
+        numbers
+            .iter()
+            .any(|(number, _)| number.ends_with(digits.as_str()))
+    })
 }
 
 pub(super) fn references(row: &Row<'_>) -> Vec<String> {

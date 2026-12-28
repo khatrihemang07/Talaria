@@ -3,6 +3,8 @@
 #![allow(dead_code)] // Each test file uses its part.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+pub mod cards;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -413,4 +415,22 @@ impl World {
         self.add(name, content);
         self.accept();
     }
+}
+
+/// A section with the balances it prints: opening, closing and after each row, in rupees.
+pub fn printed(
+    mut section: Value,
+    opening: Option<i64>,
+    closing: Option<i64>,
+    after: &[i64],
+) -> Value {
+    let paise = |r: i64| r * 100;
+    section["summary"] = json!({
+        "opening_paise": opening.map(paise),
+        "closing_paise": closing.map(paise),
+    });
+    for (row, balance) in after.iter().enumerate() {
+        section["transactions"][row]["balance_paise"] = json!(paise(*balance));
+    }
+    section
 }

@@ -174,23 +174,42 @@ A module may draw its own list screen, give an item a full page with Back beside
 
 ## Transactions
 
-The approved design is `design/prototypes/transactions/`, with the changes below. Three places, Overview, Transactions and Every month, remembered while away.
+The approved design is `design/prototypes/transactions/`, with the changes below; `design/prototypes/balances/` for Overview, Balances, Analysis and the list. Four places, remembered while away, each answering one question:
+
+| Place | Question | Covers |
+|---|---|---|
+| Overview | How did this month go? | One month |
+| Transactions | What exactly was paid? | Any dates |
+| Balances | What did I have and owe on this day? | One day, no charts |
+| Analysis | What is changing over time? | 3 months or more. Its last part is Every month |
 
 | Part | Rules |
 |---|---|
-| Header | The places beside the title, then settings, Add and search. On a phone the places sit under the title, and the button above the tabs reads Add, round here to cover less. On a phone on its side, title, places and buttons make one low line. |
+| Header | The places beside the title, then settings, Add and search. The four keep to one row, which scrolls where words are too large for it, the one shown in sight. On a phone the places sit under the title, and the button above the tabs reads Add, round here to cover less. On a phone on its side, title, places and buttons make one low line. |
 | Waiting | One row however many statements are stopped, above every place. One says what it is, with its own button. Several say how many need the user and what they are, with "Go through them": the dialog opens on the first and steps to the next as each is settled. On Overview the row and the names to place share a card, a hairline between. |
 | Being added | What is being sent and read, in words. One file that failed is a row with its reason and Dismiss; more are one row with the count, and each is in a dialog. |
 | Stops | A password stays in its dialog while it is tried ("Opening…"), and a wrong one keeps the box focused. Return submits it. An account can only be said to be one of its own kind. |
 | Names to place | One slim strip at the top of Overview: overlapped faces, how many and how much, and a button to the cards. Gone when everyone is placed. |
 | Cards of names | One name at a time: its total, its newest payments, six categories and Something else, Skip. |
 | Chart | Twelve months, a column each and a colour a category, what was usual as a dashed line, the month shown in full strength, a month partly in hatched. Arrows step a year. Pressing a column opens its month. Where it is wider than its room it scrolls with its labels, opening on whole columns. The smallest part is 3px; "partly in" wraps under its month. |
-| Beside the chart | Money in, then each category that does not count as spent, each a compact tile with its twelve months. Under the chart where there is no room. |
+| Beside the chart | Money in, Net balance at the end of the month shown (pressing it opens Balances on that day; a month not all known is said to be incomplete; gone where nothing is known), then each category that does not count as spent, each a compact tile with its twelve months. Under the chart where there is no room. |
 | Tooltip | One for all charts: a mouse over a mark, the keyboard on it, or a finger touching it. It says nothing the mark's own label does not. |
 | List | By day. Two or more small payments of a day are one row with their faces and total, which opens in place. Ticked rows get a bar with Category. |
+| Dates | The Month filter also takes From and To, either alone: the chip then says "1 Oct to 10 Nov", "From 1 Oct" or "Up to 30 Nov", and its cross goes back to the month on Overview. One day in both says it once. |
+| Days refused | A day before 2000, after 2100 or not real is refused where it is typed, with why. A date field applies on Enter, on leaving it or on a pick, never part way through typing; Balances puts back what it cannot take. A remembered view the engine would refuse falls back to its place's default. Escape in one puts it back as it was and stays; only a second does what it does elsewhere. |
+| A day's balance | The list of one bank account, with nothing else filtered or searched, gives each day what it closed with, in a chip of its own saying Balance or Owed; what moved that day says out or in. A card that shares its bill has none, and the count line says why. |
+| Balances | Opens on the last day of the month on Overview (today while that month runs): a date field, arrows to month ends, Today. Net balance, one sentence of what it is made of, and who is behind or not counted, named. Then Bank accounts, Cards (a shared bill is one row naming its cards, which asks which to list), Loans, not in net, and older accounts in one quiet row with a dialog. A day not covered shows the last known amount with its date. A row opens that account's list up to the day. Not on the saved copy: said so, never another day's figures. |
+| Balance words | A balance is of a day, never of now. Never "current balance" or "net worth". |
+| Period | One control for days (`Period.svelte`): kinds, a label between arrows, From and To, each where wanted. On a phone the kinds are one button. |
+| Analysis | One sheet read downwards: four figures (Money in, Spent, Loans, Left over) each with its change from the period before, a sentence on what was set aside and what stayed, one chart, Categories and Paid the most; then Every month. Opens on the last six open months. The period, the chart's side and its account are remembered. While another period is read the last one stays; on the saved copy it is said that it is not there. |
+| Line charts | One component (`LineChart.svelte`), its geometry in `chart-line.ts`. In and out: two lines, the ground between them told apart where more went out, what was left over under each month. Balance: Net balance or one account, with a line for nothing wherever anything is below it. A line breaks where nothing is known and is dashed where a month is only partly looked at or an amount is incomplete. Words thin out rather than run into each other. |
+| Reading a chart | A mouse, the arrow keys with Home and End, or a finger drawn sideways, up and down still scrolling. A screen reader has it as a slider whose value is the point in words. A mouse press or Enter opens the month on Overview or the day in Balances; a finger has a button under the chart for that. |
+| Chart words | Under each month what was left over, in one straight row or not at all. A year is said wherever more than one is shown. A value is labelled once. Every drawing sets its own size and strokes, as a bare `svg` is an icon's. |
+| Columns below nothing | A small column below nothing hangs hollow from a line for it, and says "below zero". |
+| Categories over time | A small line each, all starting and ending at the same place. A category or payee opens the list with From and To set to the period; Back returns to where Analysis was. |
 | Ticking | With a mouse a row's box shows on hover and focus. On touch there are none until Select, by the filters: then rows tick when pressed, and the bar has the count, total, Category and Done. |
 | Narrow rows | The category chip is its icon alone, and still opens the menu. Where that would only repeat the face's icon, the name goes in the second line instead. |
-| Detail | Beside the list where there is room (660px of content), else in a dialog or sheet. Full value with paise. |
+| Detail | Beside the list where there is room (660px of content), else in a dialog or sheet. Full value with paise. "Balance after", or "Owed after" for a loan, where the bank printed it. |
 | Category | A menu under what was pressed, a sheet on a phone. A single payment of someone paid before asks: all payments to them, or only this one. |
 | Two greys | Other and Not sorted share a grey name: Not sorted is drawn lighter, in chart, legend and pills; its signs stay in the text's grey. Home draws a repeated colour lighter and gives amounts named by colour a line each. |
 | Amounts | Rupees in Indian grouping. Paise only where there are some, and always in a detail. |
@@ -201,10 +220,11 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Senders found | One quiet line on Overview while more wait to be decided than have been seen. Opening Statements from Mail or dismissing the line counts as seeing them; one found later brings it back. The empty screen offers Mail beside adding files, or says why Mail cannot give. |
 | Not saved | A note or a payee's new name that never reached the Mac stays, marked "Not saved", with Save and Discard, also when opened again. Where the Mac has something newer it is quoted, and only Save replaces it. |
 | Search | Of every month: the month is said, not chosen, while it lasts. |
-| Back | Returns to where a press led from, as a category to Overview, scrolled where it was; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
+| Back | Returns to where a press led from, as a category to Overview or an account to Balances, scrolled where it was, the keyboard on what was pressed; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
+| Waiting for rows | Once another month, account or filter is chosen, the old rows stay where they are, dimmed (after a moment, so a quick answer changes nothing), marked busy and not to be pressed. |
 | Long lists | The next page is read as the end comes near; "Show more" stays for where that cannot be told. |
 | Choosing | On a phone one of a few is a sheet, never the system's list. |
-| Large text | Android draws words larger than CSS reckons, so nothing is decided in em. A figure is measured and shrinks before it loses a digit; a tile puts its columns under a figure that needs the width. From 1.5 times, as measured, rows, categories, picks and settings rows stack and faces go. |
+| Large text | Android draws words larger than CSS reckons, so nothing is decided in em. A figure is measured and shrinks before it loses a digit; a tile puts its columns under a figure that needs the width. From 1.5 times, as measured, rows, categories, picks, balances and settings rows stack and faces go; stacked categories are told apart by a line. A tooltip is no wider than its room, an amount going under its name. A tile is never less high than what it holds. |
 | Home | The latest open month's spending against usual, with a bar in its categories' own colours. A phone's small card shows the bar, and the sentence where it is wide enough. |
 
 ## Layouts

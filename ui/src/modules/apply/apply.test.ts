@@ -1919,6 +1919,8 @@ describe('what a tester met on a phone', () => {
     // Ready with nothing in it, then Queued asked for while the Mac is slow to answer.
     await app.user.type(screen.getByRole('searchbox', { name: 'Search jobs' }), 'zzz');
     await screen.findByRole('heading', { name: 'No jobs match' });
+    // With a saved copy of that question the phone would show it meanwhile.
+    app.engine.forget('module_query');
     const release = app.engine.hold('module_query');
     await app.user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
     expect(screen.queryByRole('heading', { name: 'No jobs match' })).toBeNull();
