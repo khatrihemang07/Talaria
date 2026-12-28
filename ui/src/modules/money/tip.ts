@@ -47,6 +47,10 @@ export function showTip(target: Element, tip: Tip, where?: Where) {
     item.append(swatch, line('span', '', row.name), line('b', '', row.value));
     box.append(item);
   }
+  // No wider than its room, which large words would take it past: its lines then wrap.
+  const room = where?.within ? where.within.right - where.within.left : 0;
+  const widest = Math.min(room || window.innerWidth - 16, window.innerWidth - 16);
+  box.style.maxWidth = `${widest}px`;
   document.body.append(box);
   const at = where
     ? { left: where.x, right: where.x, top: where.y, width: 0 }
@@ -64,6 +68,8 @@ export function showTip(target: Element, tip: Tip, where?: Where) {
     x = Math.max(8, Math.min(at.left + at.width / 2 - w / 2, window.innerWidth - w - 8));
     y = at.top - h - 8;
   }
+  // On the screen, whatever stood in the way.
+  x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
   box.style.left = `${x}px`;
   box.style.top = `${Math.max(8, Math.min(y, window.innerHeight - h - 8))}px`;
   document.addEventListener('pointerdown', outside, true);

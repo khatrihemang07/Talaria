@@ -221,9 +221,10 @@ The approved design is `design/prototypes/transactions/`, with the changes below
 | Not saved | A note or a payee's new name that never reached the Mac stays, marked "Not saved", with Save and Discard, also when opened again. Where the Mac has something newer it is quoted, and only Save replaces it. |
 | Search | Of every month: the month is said, not chosen, while it lasts. |
 | Back | Returns to where a press led from, as a category to Overview or an account to Balances, scrolled where it was, the keyboard on what was pressed; then leaves selecting; then an item opened inside another, as a payment from a payee. Choosing a place by its segment forgets the way. |
+| Waiting for rows | Once another month, account or filter is chosen, the old rows stay where they are, dimmed (after a moment, so a quick answer changes nothing), marked busy and not to be pressed. |
 | Long lists | The next page is read as the end comes near; "Show more" stays for where that cannot be told. |
 | Choosing | On a phone one of a few is a sheet, never the system's list. |
-| Large text | Android draws words larger than CSS reckons, so nothing is decided in em. A figure is measured and shrinks before it loses a digit; a tile puts its columns under a figure that needs the width. From 1.5 times, as measured, rows, categories, picks, balances and settings rows stack and faces go. |
+| Large text | Android draws words larger than CSS reckons, so nothing is decided in em. A figure is measured and shrinks before it loses a digit; a tile puts its columns under a figure that needs the width. From 1.5 times, as measured, rows, categories, picks, balances and settings rows stack and faces go; stacked categories are told apart by a line. A tooltip is no wider than its room, an amount going under its name. A tile is never less high than what it holds. |
 | Home | The latest open month's spending against usual, with a bar in its categories' own colours. A phone's small card shows the bar, and the sentence where it is wide enough. |
 
 ## Layouts

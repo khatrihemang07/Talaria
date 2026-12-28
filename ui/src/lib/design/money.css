@@ -818,8 +818,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   align-content: center;
   padding: 12px 14px;
 }
+/* Never less than what it holds: with a share of the height alone, a tile whose columns went
+   under its figure was cut off. */
 .tx-over .beside .tx-tile3 {
-  flex: 1;
+  flex: 1 0 auto;
 }
 /* A width of their own at the tile's end, so that a month is in the same place in every tile. */
 .tx-tile3 .tx-minis {
@@ -1996,16 +1998,19 @@ body.is-phone .tx-form.group {
 }
 .tx-tip-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
   margin-top: 4px;
-  white-space: nowrap;
 }
 .tx-tip-row span {
   margin-right: 16px;
+  min-width: 0;
 }
+/* Under its name where the two do not fit, and never cut. */
 .tx-tip-row b {
   margin-left: auto;
+  white-space: nowrap;
 }
 
 /* touch */
@@ -3295,4 +3300,25 @@ body.is-phone .tx-analysis > .tx-period .dates .err {
   :root[data-text="extra_large"]:not([data-large]) .tx-detail .tx-minis.labels .m::after {
     content: attr(data-initial);
   }
+}
+
+/* Rows of another choice than the one now made: plainly not current. Dimmed only after a
+   moment, so that an answer that comes at once changes nothing on the way. */
+.tx-listpane .lscroll[aria-busy="true"] {
+  opacity: 0.45;
+  transition: opacity 0.12s ease 0.08s;
+}
+.tx-cchip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Stacked, a category's amount would stand nearer the next name than its own. */
+:root[data-large] .tx-crow .spark {
+  height: 20px;
+}
+:root[data-large] .tx-crow + .tx-crow {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
 }

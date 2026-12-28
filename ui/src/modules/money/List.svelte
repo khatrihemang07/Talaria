@@ -31,8 +31,12 @@
     data.asked !== JSON.stringify(listInput(view, data.overview?.month?.month)),
   );
 
-  /** The year is said wherever days of more than one month may be listed. */
-  const years = $derived(!!view.search || view.tmonth === '');
+  /** The year is said wherever days of more than one month may be listed: of the rows that are
+      here, which are not yet those of a choice just made. */
+  const years = $derived.by(() => {
+    const asked = JSON.parse(data.asked || '{}') as { month?: string };
+    return !asked.month;
+  });
 
   // A card that shares its bill has no balance of its own, which is said rather than left out.
   const lone = $derived.by(() => {
@@ -263,7 +267,7 @@
       </div>
       <Filters {host} {view} />
     </div>
-    <div class="lscroll">
+    <div class="lscroll" aria-busy={(!!list && stale && !host.off) || undefined} inert={!!list && stale && !host.off}>
       {#if !list}
         <p class="quiet" role="status">{host.off ? 'That is not in the saved copy.' : 'Reading your transactions'}</p>
       {:else if stale && host.off}
