@@ -49,6 +49,8 @@ struct Given {
     broken_ask: Option<&'static str>,
     /// Mails that can never be offered: named as passed over.
     never: BTreeSet<&'static str>,
+    /// Not every sender could be looked for.
+    partial: bool,
 }
 
 #[derive(Clone, Default)]
@@ -108,7 +110,7 @@ impl Giver {
             .map(|a| a.iter().map(text).collect())
             .unwrap_or_default();
         Ok(match input["ask"].as_str() {
-            Some("senders") => json!({ "senders": given.senders }),
+            Some("senders") => json!({ "senders": given.senders, "partial": given.partial }),
             Some("mails") => {
                 let since = input["since"].as_i64().unwrap_or_default();
                 let skip: Vec<String> =
@@ -551,6 +553,57 @@ fn the_six_hour_look_finds_new_senders_with_none_turned_on() {
     );
     let of_it = listed(&w).into_iter().find(|s| s.0 == ADDED).unwrap();
     assert_eq!((of_it.1.as_str(), of_it.3), ("on", false));
+}
+
+/// The moment the nth search for senders asked from, once it has been made.
+fn asked_since(w: &World, giver: &Giver, nth: usize) -> Value {
+    w.until("the search", || giver.asked("senders").len() >= nth);
+    thread::sleep(Duration::from_millis(500));
+    w.until("the look", || mail(w)["busy"].is_null());
+    giver.asked("senders")[nth - 1]["since"].clone()
+}
+
+#[test]
+fn a_search_that_could_not_look_at_everything_is_made_again_from_the_same_moment() {
+    let (w, giver) = world();
+    found(&w);
+    {
+        let mut shared = giver.given.lock().unwrap();
+        shared.partial = true;
+        shared.senders.push(sender(ADDED, "Quayside", 1));
+    }
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 2), json!(NOW - DAY));
+    assert_eq!(listed(&w).len(), 2, "what was found is kept");
+    w.later.store(13 * 3600, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 3), json!(NOW - DAY));
+}
+
+/// Also what data from before new senders were looked for comes to: no moment is kept, so the
+/// look for them starts a month before the last look.
+#[test]
+fn after_a_first_search_that_was_partial_new_senders_are_looked_for_from_a_month_back() {
+    let (w, giver) = world();
+    giver.given.lock().unwrap().partial = true;
+    found(&w);
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 2), json!(NOW - 31 * DAY));
+}
+
+#[test]
+fn a_search_for_new_senders_that_fails_is_left_for_the_next_look() {
+    let (w, giver) = world();
+    found(&w);
+    giver.given.lock().unwrap().broken_ask = Some("senders");
+    w.later.store(6 * 3600 + 60, Ordering::SeqCst);
+    w.until("the failure", || !mail(&w)["trouble"].is_null());
+    giver.given.lock().unwrap().broken_ask = None;
+    // Past the pause: it is not tried again, and the looks go on.
+    w.later.store(6 * 3600 + 200, Ordering::SeqCst);
+    thread::sleep(Duration::from_secs(3));
+    assert_eq!(giver.asked("senders").len(), 2);
+    w.later.store(13 * 3600, Ordering::SeqCst);
+    assert_eq!(asked_since(&w, &giver, 3), json!(NOW - DAY));
 }
 
 #[test]

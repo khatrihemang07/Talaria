@@ -476,6 +476,7 @@ fn senders_asked_for_since_a_moment_are_only_those_who_wrote_after_it() {
         .ask(json!({"ask": "senders", "since": NOW - 2 * 86_400}))
         .unwrap();
     assert_eq!(addresses(answer["senders"].as_array().unwrap()), [CARD]);
+    assert_eq!(answer["partial"], false, "all of them were looked at");
 }
 
 #[test]
@@ -490,7 +491,9 @@ fn no_more_than_600_mails_are_looked_at_newest_first() {
     let rig = Rig::connected(mails);
     rig.search.page.store(500, Ordering::SeqCst);
     let before = rig.world.google().count("format=metadata");
-    let senders = rig.senders();
+    let answer = rig.ask(json!({"ask": "senders"})).unwrap();
+    assert_eq!(answer["partial"], true, "five were not looked at");
+    let senders = &answer["senders"];
     assert_eq!(senders[0]["mails"], 600);
     assert_eq!(senders[0]["without_file"], 0);
     assert_eq!(rig.world.google().count("format=metadata") - before, 600);
@@ -1192,7 +1195,9 @@ fn out_of_time_it_answers_with_what_it_has_looked_at() {
         "GET /gmail/v1/users/me/messages/".into(),
         Duration::from_millis(150),
     ));
-    let senders = rig.senders();
+    let answer = rig.ask(json!({"ask": "senders"})).unwrap();
+    assert_eq!(answer["partial"], true, "time ran out");
+    let senders = &answer["senders"];
     let looked = senders[0]["mails"].as_u64().unwrap();
     assert!((1..20).contains(&looked), "{looked}");
     // The newest were looked at, and nothing is said of the rest.

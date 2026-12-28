@@ -506,13 +506,15 @@ struct Look<'a> {
     by: Instant,
     /// Something was not asked for because time was up.
     late: Cell<bool>,
+    /// A search found more than were to be listed.
+    cut: Cell<bool>,
 }
 
 impl<'a> Look<'a> {
     fn new(run: &'a Run, minutes: u32) -> Self {
         let by = Instant::now() + run.setup.pace.minute * minutes;
-        let late = Cell::new(false);
-        Self { run, by, late }
+        let (late, cut) = (Cell::new(false), Cell::new(false));
+        Self { run, by, late, cut }
     }
 
     /// Asks the mailbox once there is room for `units`; `None` when time is up.
@@ -568,6 +570,9 @@ impl<'a> Look<'a> {
             ids.extend(found);
             page = next;
             if page.is_none() || ids.len() >= most {
+                if page.is_some() || ids.len() > most {
+                    self.cut.set(true);
+                }
                 ids.truncate(most);
                 return Ok(ids);
             }
@@ -674,23 +679,30 @@ fn senders(look: &Look, since: i64) -> Result<Value, AppError> {
     wanted.files = false;
     let listed = look.ids(&wanted, LISTED)?;
     let with: BTreeSet<&str> = files.iter().map(String::as_str).collect();
-    let links = listed.iter().filter(|id| !with.contains(id.as_str()));
+    let links: Vec<&String> = listed
+        .iter()
+        .filter(|id| !with.contains(id.as_str()))
+        .collect();
     let known: BTreeSet<&str> = listed.iter().chain(&files).map(String::as_str).collect();
-    let sorted: Vec<String> = look
+    let mut sorted: Vec<String> = look
         .sorted()?
         .into_iter()
         .filter(|s| s.at >= since)
         .map(|s| s.mail)
         .filter(|id| !known.contains(id.as_str()))
-        .take(SORTED)
         .collect();
+    // Whether some are left out whatever the time.
+    let capped = sorted.len() > SORTED
+        || sorted.len().min(SORTED) + files.len() > LOOKED
+        || links.len() > LINKS;
+    sorted.truncate(SORTED);
     // Those only sorting knows of are read whole, to see their files.
     let all = sorted
         .iter()
         .map(|id| (id, true))
         .chain(files.iter().map(|id| (id, false)))
         .take(LOOKED)
-        .chain(links.take(LINKS).map(|id| (id, false)));
+        .chain(links.into_iter().take(LINKS).map(|id| (id, false)));
     let own = look.own();
     let mut found: BTreeMap<String, Correspondent> = BTreeMap::new();
     let mut looked = 0;
@@ -747,7 +759,8 @@ fn senders(look: &Look, since: i64) -> Result<Value, AppError> {
     }
     let sent = |s: &Correspondent| (s.mails - s.without_file, s.mails);
     senders.sort_by(|a, b| sent(b).cmp(&sent(a)).then(a.address.cmp(&b.address)));
-    Ok(json!({ "senders": senders }))
+    let partial = capped || look.cut.get() || look.late.get();
+    Ok(json!({ "senders": senders, "partial": partial }))
 }
 
 fn mails(look: &Look, asked: &[String], since: i64, skip: &[String]) -> Result<Value, AppError> {

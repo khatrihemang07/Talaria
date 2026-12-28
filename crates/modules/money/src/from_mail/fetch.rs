@@ -25,6 +25,8 @@ use crate::types::{MoneyMailBusy, MoneyReaderState, MoneySenderState};
 const EVERY: i64 = 6 * 60 * 60;
 /// A look for new senders starts this long before the last one.
 const MARGIN: i64 = 24 * 60 * 60;
+/// Where no time of a search is kept, how long before the last look it is taken to have been.
+const UNKNOWN: i64 = 30 * MARGIN;
 /// When senders were last looked for, in seconds.
 const SOUGHT: &str = "mail_searched_at";
 /// Files from Mail wait for the reader only while fewer than this do.
@@ -85,12 +87,12 @@ fn checked(store: &mut Store, run: &Run) -> Result<(), AppError> {
 /// are on.
 pub(super) fn look_for_news(inner: &mut Inner) -> Result<(), AppError> {
     if !inner.post.finding() && inner.store.meta("mail_found")?.is_some() {
-        // Data from before new senders were looked for: they were last searched for no later
-        // than the last look.
+        // Data from before new senders were looked for, or whose searches were all partial.
         if inner.store.meta(SOUGHT)?.is_none()
             && let Some(at) = inner.store.meta("mail_checked_at")?
+            && let Ok(at) = at.parse::<i64>()
         {
-            inner.store.set_meta(SOUGHT, &at)?;
+            inner.store.set_meta(SOUGHT, &(at - UNKNOWN).to_string())?;
         }
         inner.post.add(Job::Newcomers);
     }
@@ -317,8 +319,9 @@ impl Run {
             }
             post.failed = Some(error.message.clone());
             post.busy = None;
-            // A list that cannot be had at all is left for the next look.
-            if its_own && mail.is_none() {
+            // A list that cannot be had at all is left for the next look, and so is the search
+            // for new senders, which would else keep that look from coming.
+            if *job == Job::Newcomers || (its_own && mail.is_none()) {
                 post.done(job);
             } else {
                 post.behind(job);
@@ -358,12 +361,15 @@ impl Run {
         let Some(found) = self.understood::<Senders>(answer, job, None) else {
             return false;
         };
+        let partial = found.partial;
         let found = answers::senders(found);
         let now = (self.setup.clock.now)();
         let _ = self.with(|inner| {
             inner.store.atomic(|store| {
                 keep_senders(store, found)?;
-                store.set_meta(SOUGHT, &now.to_string())?;
+                if !partial {
+                    store.set_meta(SOUGHT, &now.to_string())?;
+                }
                 store.set_meta("mail_found", "1")
             })?;
             let then_fetch = inner.post.jobs.contains(&Job::Find { then_fetch: true });
@@ -396,10 +402,14 @@ impl Run {
         let Some(found) = self.understood::<Senders>(answer, &job, None) else {
             return false;
         };
+        let partial = found.partial;
         let found = answers::senders(found);
         let kept = self.with(|inner| {
             inner.store.atomic(|store| {
                 keep_newcomers(store, found)?;
+                if partial {
+                    return Ok(());
+                }
                 store.set_meta(SOUGHT, &now.to_string())
             })?;
             inner.post.done(&job);
