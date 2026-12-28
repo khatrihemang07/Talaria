@@ -1,5 +1,5 @@
 /** Settings, AI: connections to AI, shared by every module. */
-import { screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, screen, waitFor, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiRequestRow, AiUsageView } from '../lib/client/bindings';
 import { createClient } from '../lib/client/client';
@@ -888,6 +888,27 @@ describe('what AI has been used for', () => {
     expect(chart.getByRole('button', { name: 'Saturday 5 December, cost not known' })).toBeTruthy();
     expect(spoken(app.pane.getByRole('list', { name: 'Modules' }))).toMatch(/Mail.*Auto Apply/);
     expect(text()).toContain('Most in a day: $0.50');
+  });
+
+  it('gives each module its own series colour by its place, whichever are drawn', async () => {
+    const own = { ...day('2026-12-04', 'mail', 0.1), module: null, name: 'Talaria' };
+    const swatches = async (days: AiUsageView['days']) => {
+      const app = await inUsage({
+        modules: ['mail', 'apply', 'money'],
+        ai: { usage: { month: usage({}, { days }) } },
+      });
+      const legend = await app.pane.findByRole('list', { name: 'Modules' });
+      return within(legend)
+        .getAllByRole('listitem')
+        .map((li) => `${spoken(li).trim()} ${li.querySelector('i')!.style.background}`);
+    };
+    expect(await swatches([own, ...DAYS])).toEqual([
+      'Mail var(--use-1)',
+      'Auto Apply var(--use-2)',
+      'Talaria var(--use-own)',
+    ]);
+    cleanup();
+    expect(await swatches([day('2026-12-03', 'apply', 0.2)])).toEqual(['Auto Apply var(--use-2)']);
   });
 
   it('switches to tokens, and is read with one tab stop and the arrows', async () => {

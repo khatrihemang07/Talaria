@@ -52,6 +52,12 @@
   --c2: #8ca385;
   --c3: #b88a50;
   --c4: #8d7d6c;
+  /* The AI usage chart's series, one a module by its place, and Talaria's own requests. */
+  --use-1: #2d5e97;
+  --use-2: #8d4916;
+  --use-3: #4f955c;
+  --use-4: #c07bb2;
+  --use-own: #3f3d36;
   /* Behind a sender's initials. */
   --face1: #d98f6a;
   --face2: #7a9e8e;
@@ -146,6 +152,11 @@
   --c2: #93a78a;
   --c3: #d0a56a;
   --c4: #a39383;
+  --use-1: #57a0d1;
+  --use-2: #d27e6e;
+  --use-3: #6d792c;
+  --use-4: #9061a1;
+  --use-own: #c0beb5;
   /* Spending categories, by the colour the engine names; and money coming in. */
   --cat-blue: #4a97d0;
   --cat-orange: #d96f3a;

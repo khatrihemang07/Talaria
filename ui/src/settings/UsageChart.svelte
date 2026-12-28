@@ -38,8 +38,15 @@
         .filter((p, i, all) => all.findIndex((q) => q.module === p.module) === i),
     ),
   );
-  /** A module's own colour; grey for Talaria's own requests. */
-  const colour = (module: string | null) => `var(--t-${(module && app.ui(module)?.tint) || 'grey'})`;
+  /**
+   * A series colour by the module's place among all of them, so that it stays the same whichever
+   * are drawn. Grey for Talaria's own requests, and past the four there are colours for.
+   */
+  const SERIES = 4;
+  const colour = (module: string | null) => {
+    const at = app.modules.findIndex((m) => m.id === module);
+    return at >= 0 && at < SERIES ? `var(--use-${at + 1})` : 'var(--use-own)';
+  };
 
   const month = (key: string, options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(new Date(`${key}-01T00:00:00Z`));

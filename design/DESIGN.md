@@ -44,7 +44,7 @@ Warm off-white and stone, one deep green. Contrast is against the surface named.
 
 Spending categories take `--c1` to `--c4` in order.
 
-Module tiles (`--t-mail`, `--t-apply`, `--t-money`, `--t-resume`, `--t-grey`) carry white icons at 4.9:1 or more. Chart series `--c1` to `--c4`; a chart always has a text legend.
+Module tiles (`--t-mail`, `--t-apply`, `--t-money`, `--t-resume`, `--t-grey`) carry white icons at 4.9:1 or more. Chart series `--c1` to `--c4`; a chart always has a text legend. The AI usage chart has its own, `--use-1` to `--use-4` (slate blue, clay, green, plum) and the stone `--use-own`, as `--c1` to `--c4` are too alike for segments of one column: the four are told apart by colour-blind and other eyes, every pair, at 3:1 or more.
 
 Theme follows the system unless chosen. The landscape has four lights (dawn 05 to 09, day 09 to 17, dusk 17 to 21, night), each with its own sky, four ridges and sun in both themes.
 
@@ -277,7 +277,7 @@ Settings, AI, Usage, read downwards. Cost here means what the tokens come to at 
 |---|---|
 | Period | This month or All time. |
 | Total | The cost large, then tokens in and out with the number of requests, then one quiet line of what applies: how much Talaria worked out, how many have no known cost, how many failed. One line says costs are at the services' prices per token, also where a plan covers them. Each model with no price is named. |
-| Chart | A column a day, stacked by module in the modules' tile colours, grey for Talaria's own, with a text legend and a Cost / Tokens switch. Empty days are there. All time goes by month past 31 days. The greatest column's amount is said above it. Each column says itself in words; one tab stop, arrows with Home and End; the charts' tooltip. Columns that do not fit slide, newest in sight; on touch each is 44px wide. |
+| Chart | A column a day, stacked by module in the usage series colours (`--use-1` to `--use-4`, one a module by its place, `--use-own` for Talaria's own), with a text legend and a Cost / Tokens switch. Empty days are there. All time goes by month past 31 days. The greatest column's amount is said above it. Each column says itself in words; one tab stop, arrows with Home and End; the charts' tooltip. Columns that do not fit slide, newest in sight; on touch each is 44px wide. |
 | Breakdown | By use, model or connection, dearest first, those of unknown cost after by tokens. Each row is its name, cost, a bar of its share and tokens, and opens to the rest. What a service did not report reads "Not reported", never 0. |
 | A module's own | A module may add a group about its share, such as Auto Apply's Applications, which says it is part of the total and leads to its list. Nothing where the module is off, has nothing to say or cannot be asked. |
 | Recent requests | A row each; "worked out" follows a cost Talaria worked out. |
