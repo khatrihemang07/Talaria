@@ -58,6 +58,14 @@ impl OnDay {
             .flat_map(|a| a.accounts.iter().copied())
     }
 
+    /// The line that any of `accounts` is in.
+    pub fn of(&self, accounts: &[u64]) -> Option<&Amount> {
+        [&self.bank, &self.cards, &self.loans, &self.old]
+            .into_iter()
+            .flatten()
+            .find(|a| a.accounts.iter().any(|id| accounts.contains(id)))
+    }
+
     pub fn incomplete(&self) -> bool {
         !self.unknown.is_empty() || self.behind().next().is_some()
     }
@@ -114,6 +122,30 @@ impl Balances {
             .covered
             .last()
             .is_some_and(|s| reference.saturating_sub(s.1) > STALE_DAYS)
+    }
+
+    /// What one account held or owed at the end of `day`, where statements cover that day. None
+    /// for a card that shares its bill: its own is not printed.
+    pub fn of_day(&self, id: u64, day: i64, accounts: &[Account]) -> Option<MoneyDayBalance> {
+        if self.cards.shared(id) {
+            return None;
+        }
+        let on = self.on(day, accounts);
+        let amount = on.of(&[id]).filter(|a| a.as_of.is_none())?;
+        Some(amount.balance.clone())
+    }
+
+    /// The cards on one bill with this one, at any time, and itself.
+    pub fn billed_with(&self, account: u64) -> Vec<u64> {
+        self.cards.group(account)
+    }
+
+    /// Whether `day` is before the first statement of accounts that opened with nothing.
+    pub fn nothing_yet(&self, accounts: &[u64], day: i64) -> bool {
+        accounts.iter().all(|id| match self.series.get(id) {
+            Some(series) => series.spans.known(day).is_none() && series.opened_empty(),
+            None => self.cards.nothing_yet(*id, day),
+        })
     }
 
     pub fn on(&self, day: i64, accounts: &[Account]) -> OnDay {

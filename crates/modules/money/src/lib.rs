@@ -43,7 +43,7 @@ pub use types::{ACTS, QUERIES, types};
 
 use run::Run;
 use types::{MoneyIdInput, MoneyReaderState};
-use views::{balances, list, more, overview};
+use views::{analysis, balances, list, more, overview};
 
 /// The capability the host reports where `uv` is.
 pub const UV: &str = "uv";
@@ -211,6 +211,7 @@ impl Module for Money {
             "payee" => output(list::payee(run, &id(input)?)?),
             "monthly" => output(more::monthly(run)?),
             "balances" => output(balances::balances(run, read(input)?)?),
+            "analysis" => output(analysis::analysis(run, read(input)?)?),
             "who" => output(more::who(run)?),
             "stop" => output(more::stop(run, &id(input)?)?),
             "holdings" => output(more::holdings(run)?),

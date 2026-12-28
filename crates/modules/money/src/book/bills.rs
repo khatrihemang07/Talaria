@@ -261,6 +261,28 @@ impl Bills {
             .any(|b| b.cards.len() > 1 && b.cards.contains(&card))
     }
 
+    /// Every card that was ever on one bill with this one, or with one of those.
+    pub fn group(&self, card: u64) -> Vec<u64> {
+        let mut all = BTreeSet::from([card]);
+        loop {
+            let before = all.len();
+            for bill in &self.bills {
+                if !bill.cards.is_disjoint(&all) {
+                    all.extend(&bill.cards);
+                }
+            }
+            if all.len() == before {
+                return all.into_iter().collect();
+            }
+        }
+    }
+
+    /// Whether `day` is before the first statement of a card that opened with nothing.
+    pub fn nothing_yet(&self, card: u64, day: i64) -> bool {
+        let before = |spans: &Spans| spans.known(day).is_none();
+        self.opened_empty(card) && self.covered.get(&card).is_some_and(before)
+    }
+
     /// Whether nothing was owed before its first statement.
     pub fn opened_empty(&self, card: u64) -> bool {
         self.bills

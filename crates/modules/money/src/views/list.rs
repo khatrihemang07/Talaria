@@ -10,10 +10,12 @@ use crate::ids::{Id, Key};
 use crate::mask::mask;
 use crate::run::Run;
 use crate::store::Data;
-use crate::text::{day_and_month, grouped, month_name, month_number};
+use crate::text::{date_of, day_and_month, days, grouped, month_name, month_number};
 use crate::types::{
-    MoneyDay, MoneyDirection, MoneyList, MoneyListInput, MoneyPayee, MoneyPrinted, MoneyTransaction,
+    MoneyAccountKind, MoneyDay, MoneyDayBalance, MoneyDirection, MoneyList, MoneyListInput,
+    MoneyPayee, MoneyPrinted, MoneyTransaction,
 };
+use crate::views::balances::day_input;
 use crate::views::overview::columns;
 
 const PAGE: usize = 100;
@@ -91,7 +93,46 @@ fn found(
         .all(|w| all.iter().any(|h| h.contains(w.as_str())))
 }
 
+/// The first and last day asked for, as dates are written.
+fn days_asked(input: &MoneyListInput) -> Result<(Option<String>, Option<String>), AppError> {
+    let day = |text: &Option<String>| {
+        text.as_deref()
+            .map(|t| day_input(t).map(date_of))
+            .transpose()
+    };
+    let (from, to) = (day(&input.from)?, day(&input.to)?);
+    if input.month.is_some() && (from.is_some() || to.is_some()) {
+        return Err(AppError::validation("Choose a month or days, not both."));
+    }
+    if from.is_some() && to.is_some() && from > to {
+        return Err(AppError::validation("The first day is after the last."));
+    }
+    Ok((from, to))
+}
+
+/// The balance printed right after a transaction, where its statement printed one.
+fn after(book: &Book, data: &Data, item: &Item) -> Option<MoneyDayBalance> {
+    let kind = book.account(item.account)?.kind;
+    if kind == MoneyAccountKind::Card {
+        return None;
+    }
+    let printings = &data.transactions.get(&item.id)?.printings;
+    let balance = printings.iter().filter(|p| p.live).find_map(|p| p.balance)?;
+    // A loan's is what is owed, printed with either sign.
+    let owed = kind == MoneyAccountKind::Loan;
+    Some(MoneyDayBalance {
+        amount: if owed {
+            balance.saturating_abs()
+        } else {
+            balance
+        },
+        owed,
+        worked_out: false,
+    })
+}
+
 pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppError> {
+    let (from, to) = days_asked(&input)?;
     run.with(|inner| {
         let book = inner.book();
         let data = &inner.store.data;
@@ -119,6 +160,8 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
             // A transfer is one row, the side that paid; an account's own list has its side.
             (account.is_some() || !i.hidden())
                 && month.is_none_or(|m| i.month == m)
+                && from.as_ref().is_none_or(|f| i.date >= *f)
+                && to.as_ref().is_none_or(|t| i.date <= *t)
                 && input
                     .category
                     .as_ref()
@@ -130,6 +173,13 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                     MoneyDirection::In => i.line.way == Way::In,
                 })
                 && (words.is_empty() || found(&book, data, &received, i, &words))
+        });
+        // A day closes with a balance only where every row of the account's day is here.
+        let closing = account.flatten().filter(|_| {
+            input.category.is_none()
+                && input.direction.is_none()
+                && input.payee.is_none()
+                && words.is_empty()
         });
         let mut list = MoneyList {
             count: 0,
@@ -167,7 +217,10 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                     date: item.date.clone(),
                     out: 0,
                     money_in: 0,
-                    balance: None,
+                    balance: closing.and_then(|id| {
+                        let day = days(&item.date)?;
+                        book.balances.of_day(id, day, &book.accounts)
+                    }),
                     rows: Vec::new(),
                 });
             }
@@ -318,7 +371,7 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             time: item.time.clone(),
             note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
-            after: None,
+            after: after(&book, data, item),
             transfer,
             can_unlink: item.line.way == Way::Transfer,
             only_this: item.line.only_this,
