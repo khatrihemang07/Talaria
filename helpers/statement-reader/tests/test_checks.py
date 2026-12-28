@@ -137,3 +137,31 @@ def test_a_credited_tax_row_is_counted_once_in_the_card_identity():
     tally = Tally.of([t for t, _ in rows], [r for _, r in rows])
     summary = Summary(opening_paise=0, closing_paise=100000)
     assert summary_totals(tally, summary, "credit_card").outcome == "passed"
+
+
+def test_a_card_in_credit_is_billed_nothing_when_both_totals_agree():
+    rows = [tx_row(600, "credit"), tx_row(200, "debit")]
+    agreeing = Summary(opening_paise=0, closing_paise=0, total_debit_paise=200, total_credit_paise=600)
+    assert summary_totals(ordinary(rows), agreeing, "credit_card").outcome == "passed"
+    one_total = Summary(opening_paise=0, closing_paise=0, total_credit_paise=600)
+    assert summary_totals(ordinary(rows), one_total, "credit_card").outcome == "failed"
+    owing = Summary(opening_paise=0, closing_paise=0, total_debit_paise=600, total_credit_paise=200)
+    reversed_rows = [tx_row(200, "credit"), tx_row(600, "debit")]
+    assert summary_totals(ordinary(reversed_rows), owing, "credit_card").outcome == "failed"
+
+
+def day_row(day, amount, direction, balance):
+    return Transaction(f"2026-03-{day:02d}", "x", amount, direction, balance)
+
+
+def test_two_rows_of_one_day_printed_the_wrong_way_round_still_chain():
+    rows = [day_row(1, 500, "debit", 9500), day_row(2, 900, "credit", 9500), day_row(2, 900, "debit", 8600),
+            day_row(3, 100, "debit", 9400)]
+    check = balance_chain(rows, opening=10000)
+    assert (check.outcome, check.detail["breaks"]) == ("passed", 0)
+
+
+def test_rows_of_different_days_are_not_turned_round():
+    rows = [day_row(1, 500, "debit", 9500), day_row(2, 900, "credit", 9500), day_row(3, 900, "debit", 8600),
+            day_row(4, 100, "debit", 9400)]
+    assert balance_chain(rows, opening=10000).outcome == "failed"

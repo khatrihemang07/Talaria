@@ -84,6 +84,19 @@ describe('the subpage while it is off', () => {
 });
 
 describe('the senders', () => {
+  it('says how many statements wait for the user, where fetching looks finished', async () => {
+    await subpage(on('some'));
+    await waitFor(() =>
+      expect(text(settings())).toContain('3 statements wait for you on Transactions.'),
+    );
+  });
+
+  it('says nothing of waiting where nothing waits', async () => {
+    await subpage({ money: { ...on('some').money, stops: [] } });
+    await waitFor(() => expect(text(settings())).toContain('Last looked at'));
+    expect(text(settings())).not.toContain('wait for you');
+  });
+
   it('shows each with its address first, how many, the newest subject and what has no file', async () => {
     await subpage(on('some'));
     const row = await waitFor(() => senderRow('cards@harbourbank.example'));

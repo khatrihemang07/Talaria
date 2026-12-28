@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date
 
@@ -60,6 +61,32 @@ def _statement(section: CardSection, built: Built, everything: list[Transaction]
                      Period(iso(period[0]), iso(period[1])), summary, built.transactions, checks)
 
 
+REVERSAL = re.compile(r"\s*reversal\b", re.IGNORECASE)
+
+
+def _turn_reversals(built: list[Built], facts: Facts) -> None:
+    """Some bills print a reversal as a debit and count it as money back. Where the printed totals
+    do not agree, and agree exactly once every such row is money back, it is."""
+    printed = (facts.summary.total_debit_paise, facts.summary.total_credit_paise)
+    if facts.kind != "credit_card" or None in printed:
+        return
+    rows = [(b, i) for b in built for i, t in enumerate(b.transactions)
+            if t.direction == "debit" and t.balance_paise is None and REVERSAL.match(t.description)]
+
+    def agrees() -> bool:
+        tally = sum((Tally.of(b.transactions, b.roles, b.plan_interest_paise) for b in built), Tally())
+        return summary_totals(tally, facts.summary, facts.kind, facts.charges).outcome == "passed"
+
+    if not rows or agrees():
+        return
+    before = [b.transactions[i] for b, i in rows]
+    for b, i in rows:
+        b.transactions[i] = replace(b.transactions[i], direction="credit")
+    if not agrees():
+        for (b, i), transaction in zip(rows, before, strict=True):
+            b.transactions[i] = transaction
+
+
 def make_statements(rows: list[RawRow], facts: Facts, surface: Surface, vocab: Vocabulary) -> list[Statement]:
     """One Statement per card section of `rows`, each normalised and Checked. A bill prints one
     summary for all its cards, so its totals and counts are Checked over every section's rows
@@ -70,6 +97,7 @@ def make_statements(rows: list[RawRow], facts: Facts, surface: Surface, vocab: V
     built = [build_transactions(s.rows, vocab, facts.kind, period, facts.summary.opening_paise)
              for s in sections]
     _log_roles(built)
+    _turn_reversals(built, facts)
     everything = [t for b in built for t in b.transactions]
     tally = sum((Tally.of(b.transactions, b.roles, b.plan_interest_paise) for b in built), Tally())
     return [_statement(s, b, everything, tally, facts, period, scope)

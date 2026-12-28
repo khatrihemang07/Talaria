@@ -466,6 +466,12 @@ fn home_counts_what_needs_the_user_and_says_what_is_coming() {
         text.contains("Pay the card") && text.contains("2027-01-05"),
         "{text}"
     );
+    // When the mail came is said as Home says it, never as it is stored.
+    let rows = home["fresh"].to_string();
+    assert!(
+        rows.contains("Pay the card") && !rows.contains("2026-12-"),
+        "{rows}"
+    );
 }
 
 #[test]
