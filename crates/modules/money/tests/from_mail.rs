@@ -472,7 +472,7 @@ fn row(address: &str, state: &str, mails: u64, arrived: bool) -> (String, String
     (address.into(), state.into(), mails, arrived)
 }
 
-const CARDS: &str = "cards@northway.example";
+const SECOND: &str = "cards@northway.example";
 const ADDED: &str = "alerts@quayside.example";
 
 #[test]
@@ -483,7 +483,7 @@ fn news_adds_a_sender_not_known_and_changes_nothing_else() {
         .lock()
         .unwrap()
         .senders
-        .push(sender(CARDS, "Northway Cards", 2));
+        .push(sender(SECOND, "Northway Cards", 2));
     found(&w);
     turn(&w, true, "new");
     quiet(&w);
@@ -510,7 +510,7 @@ fn news_adds_a_sender_not_known_and_changes_nothing_else() {
         [
             row(ADDED, "new", 1, true),
             row(BANK, "on", 3, false),
-            row(CARDS, "new", 2, false),
+            row(SECOND, "new", 2, false),
         ]
     );
     let asked = giver.asked("senders");
