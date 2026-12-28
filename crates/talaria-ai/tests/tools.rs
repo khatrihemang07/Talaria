@@ -316,6 +316,70 @@ fn bytes_that_are_not_text_and_endless_lines_do_no_harm() {
 }
 
 /// The report of one run, and whether it answered.
+/// Runs a fake tool with this model chosen, and gives the usage of the answer and of the report.
+fn used(tool: AiTool, name: &str, stream: &str, model: Option<&str>) -> (AiUsage, AiUsage) {
+    let bench = Bench::new();
+    bench.tool(name, stream, "");
+    let target = AiTarget::Tool {
+        tool,
+        model: model.map(str::to_owned),
+        token_file: None,
+    };
+    let mut report = AiReport::default();
+    let answer = bench
+        .runner()
+        .run_reporting(
+            "c1",
+            &target,
+            &bench.request(),
+            &AiStop::default(),
+            &mut report,
+        )
+        .unwrap();
+    (answer.usage.unwrap(), report.usage.unwrap())
+}
+
+#[test]
+fn a_tool_that_says_no_dollars_has_them_worked_out_from_its_tokens() {
+    // Codex counts the cached ones inside the input: 10 new, 100 read, 5 written, 3 out.
+    // Command Code says no cache writes here: 15 new, 100 read, 3 out.
+    for (tool, name, stream, model, usd) in [
+        (AiTool::Codex, "codex", CODEX, "gpt-5.6-terra", 0.000_088_5),
+        (
+            AiTool::CommandCode,
+            "cmd",
+            CMD,
+            "zai-org/glm-5.3",
+            0.000_060_2,
+        ),
+    ] {
+        let (answered, reported) = used(tool, name, stream, Some(model));
+        for usage in [answered, reported] {
+            let found = usage.usd.expect("a figure");
+            assert!((found - usd).abs() < 1e-12, "{name}: {found}");
+            assert!(usage.estimated, "{name}");
+        }
+    }
+}
+
+/// The model the tool names is the one priced, not the one asked for.
+#[test]
+fn the_model_that_answered_is_the_one_priced() {
+    let stream = r#"{"type":"result","subtype":"success","model":"zai-org/glm-5.3","usage":{"inputTokens":1000000,"outputTokens":0},"finalText":"Teal."}"#;
+    let (usage, _) = used(AiTool::CommandCode, "cmd", stream, Some("gpt-5.5"));
+    assert!((usage.usd.unwrap() - 1.4).abs() < 1e-12, "{usage:?}");
+}
+
+#[test]
+fn a_reported_cost_wins_and_an_unknown_model_has_none() {
+    let (claude, _) = used(AiTool::Claude, "claude", CLAUDE, Some("claude-opus-5-6"));
+    assert_eq!((claude.usd, claude.estimated), (Some(0.25), false));
+    for model in [Some("invented-large"), None] {
+        let (usage, _) = used(AiTool::Codex, "codex", CODEX, model);
+        assert_eq!((usage.usd, usage.estimated), (None, false), "{model:?}");
+    }
+}
+
 fn reported(tool: AiTool, name: &str, stream: &str, after: &str) -> (bool, AiReport) {
     let bench = Bench::new();
     bench.tool(name, stream, after);

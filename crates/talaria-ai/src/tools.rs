@@ -7,15 +7,16 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use talaria_core::{
     AiAccess, AiAnswer, AiBounds, AiFound, AiListener, AiReport, AiRequest, AiStop, AiTool,
-    AppError,
+    AiUsage, AppError,
 };
 
 use crate::Config;
 use crate::error::Failure;
+use crate::prices;
 use crate::process::{self, Ended, Lines, Spec};
 use crate::transcript::{self, Heard, Transcript};
 
@@ -488,6 +489,7 @@ fn asked(
         input,
     };
     let mut transcript = Transcript::of(tool);
+    let began = SystemTime::now();
     let ear = request.listener.clone().map(Ear::open);
     transcript.ear = ear.as_ref().map(|ear| ear.words.clone());
     let finished = process::run(spec, transcript, deadline, call.stop, config.kill_grace)
@@ -503,6 +505,13 @@ fn asked(
     report.version.clone_from(&said.version);
     report.model.clone_from(&said.model);
     report.first_output = said.first_output;
+    if let Some(usage) = &mut said.usage {
+        price(
+            usage,
+            said.model.as_deref().or(call.model.as_deref()),
+            began,
+        );
+    }
     // A run that was cut short never says its bill: what it streamed tells about what it was.
     report.usage = said.usage.clone().or_else(|| said.estimate());
 
@@ -526,6 +535,28 @@ fn asked(
         };
         (failure, code)
     })
+}
+
+/// Works out what a run cost from its tokens, if the tool did not say and the model has a price.
+fn price(usage: &mut AiUsage, model: Option<&str>, began: SystemTime) {
+    let (None, Some(model), Some(all), Some(output)) =
+        (usage.usd, model, usage.input_tokens, usage.output_tokens)
+    else {
+        return;
+    };
+    let cache_read = usage.cache_read_tokens.unwrap_or(0);
+    let written = usage.cache_write_tokens.unwrap_or(0);
+    let counts = prices::Counts {
+        input: usage
+            .fresh_input_tokens
+            .unwrap_or_else(|| all.saturating_sub(cache_read + written)),
+        cache_read,
+        write_short: written,
+        write_long: 0,
+        output,
+    };
+    usage.usd = prices::run_usd(model, counts, began);
+    usage.estimated = usage.usd.is_some();
 }
 
 /// The answer, or the transcript and whether it claimed to succeed.
