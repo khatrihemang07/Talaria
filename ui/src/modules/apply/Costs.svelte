@@ -9,7 +9,6 @@
     reading: 'Reading the posting',
     resume: 'Resume',
     filling: 'Filling the form',
-    messages: 'Your messages',
     unsplit: 'Not split',
   };
 </script>

@@ -735,6 +735,7 @@ const totals = (patch: Partial<AiUsageView['total']> = {}): AiUsageView['total']
   usd: 4.2,
   usdWorkedOut: 1.44,
   noCost: 2,
+  priced: 1,
   ...patch,
 });
 const usage = (
@@ -963,6 +964,7 @@ describe('what AI has been used for', () => {
                 {
                   requests: 5,
                   noCost: 1,
+                  priced: 3,
                   failed: 0,
                   usd: 3,
                   fresh: 2_000,
@@ -1018,7 +1020,7 @@ describe('what AI has been used for', () => {
       'Written to cache: 0',
       'Written out: 800',
       'Of which thinking: 300',
-      'Average cost per request: $0.75',
+      'Average cost per request: $1.00',
       'Typically takes: 2 min 5 s',
       'Failures: None',
     ]);

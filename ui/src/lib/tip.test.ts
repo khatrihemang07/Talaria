@@ -11,7 +11,13 @@ function mark() {
   vi.spyOn(node, 'matches').mockReturnValue(true);
   document.body.append(node);
   const off = tip(() => ({ title: 'Tuesday', value: '$1.00' }))(node);
-  return { node, off: () => (off(), node.remove()) };
+  return {
+    node,
+    off: () => {
+      off();
+      node.remove();
+    },
+  };
 }
 const pressEscape = (node: Element) => {
   const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });

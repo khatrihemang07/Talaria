@@ -137,6 +137,7 @@ const NO_USAGE: AiUsageView = {
     usd: null,
     usdWorkedOut: 0,
     noCost: 0,
+    priced: 0,
   },
   rows: [],
   models: [],

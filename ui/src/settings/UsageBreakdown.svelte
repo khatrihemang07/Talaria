@@ -41,7 +41,6 @@
 
   function rest(g: Group): [string, string][] {
     const { total } = g;
-    const priced = total.requests - total.noCost;
     return [
       ['Requests', count(total.requests)],
       ['New tokens', reported(total.fresh)],
@@ -51,7 +50,7 @@
       ['Of which thinking', reported(total.thinking)],
       [
         'Average cost per request',
-        total.usd === null || priced < 1 ? 'Not known' : capital(money(total.usd / priced)),
+        total.usd === null || !total.priced ? 'Not known' : capital(money(total.usd / total.priced)),
       ],
       ...(g.seconds === undefined
         ? []

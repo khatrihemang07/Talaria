@@ -1560,7 +1560,6 @@ describe('what AI cost, on a job’s page', () => {
       { on: 'reading', usd: 0.004, again: 0 },
       { on: 'resume', usd: 0.3, again: 0 },
       { on: 'filling', usd: 0.5, again: 0.2 },
-      { on: 'messages', usd: 0.02, again: 0 },
       { on: 'unsplit', usd: 0.016, again: 0 },
     ]);
     const list = await screen.findByRole('list', { name: 'AI cost by what it was for' });
@@ -1568,7 +1567,6 @@ describe('what AI cost, on a job’s page', () => {
       'Reading the posting Under $0.01',
       'Resume $0.30',
       'Filling the form $0.50 of which $0.20 on later attempts',
-      'Your messages $0.02',
       'Not split $0.02',
     ]);
     expect(spoken(list.closest('dd')!)).toContain('$0.84');
