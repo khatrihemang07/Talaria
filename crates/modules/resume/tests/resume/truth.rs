@@ -203,7 +203,8 @@ fn a_headline_the_reader_does_not_bear_out_gives_way() {
     });
     world.ai.answer(
         "judge",
-        json!({"remarks": [], "flags": [], "unsupported": ["headline"]}),
+        json!({"remarks": [], "flags": [],
+            "unsupported": [{"id": "headline", "words": "search"}]}),
     );
     let (_, page) = world.general();
     assert_eq!(headline(&page), "Software Engineer");

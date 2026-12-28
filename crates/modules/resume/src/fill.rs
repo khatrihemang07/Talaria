@@ -27,8 +27,10 @@ highlight tells, and with what is wrong with it.
 - why: what a reviewer found weak. Say it again so that the fault is gone.
 - room: how many more characters its last row still takes; a full row is about 113. Say more that \
 the highlight tells and the line does not: the scale, the result, how, who relied on it.
-- cut: where it is not null, you may instead take about that many characters away, so that the \
-line ends with the row before.
+- cut: where it is not null, you may instead say it in about that many characters fewer, losing \
+no fact, so that the line ends with the row before.
+- Keep every term and fact of the line: each name, tool, service, method and figure, and what it \
+was for. You may add to them, never drop one.
 - say: what the line must now say.
 - missing, where given, is what the page as a whole does not say yet: say it in whichever line it \
 is true of, and change no other line for it.

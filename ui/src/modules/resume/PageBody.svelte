@@ -36,7 +36,7 @@
    */
   const makingSteps = $derived.by(() => {
     const note = page?.note || 'Waiting';
-    const rows = [page?.posting ? 'Reading the posting' : 'Thinking about the role', 'Writing', 'The reviewer is reading it'];
+    const rows = [page?.posting ? 'Reading what the job wants' : 'Thinking about the role', 'Writing', 'The reviewer is reading it'];
     const reviewing = note === rows[2] || /^(Fixing|Checking) /.test(note);
     const at = note === 'Waiting' || note === rows[0] ? 0 : reviewing ? 2 : 1;
     return rows.map((label, i) => ({

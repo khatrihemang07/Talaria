@@ -629,6 +629,20 @@ fn as_line(text: &str) -> String {
     check::bold(&(first.unwrap_or_default() + letters.as_str()))
 }
 
+/// A highlight's stored words as wordings of a line, longest first; none where it says nothing
+/// was done.
+pub(crate) fn stored(h: &Highlight) -> Vec<String> {
+    let did = as_line(&h.did);
+    if did.is_empty() {
+        return Vec::new();
+    }
+    let mut wordings = vec![did.clone()];
+    if !h.result.trim().is_empty() {
+        wordings.insert(0, format!("{did}. {}", as_line(&h.result)));
+    }
+    wordings
+}
+
 /// Every job has a line: where the check or the reading left none, what was done stands there in
 /// its own words.
 pub(crate) fn every_job(content: &mut Content, material: &Material) {
@@ -651,11 +665,7 @@ pub(crate) fn every_job(content: &mut Content, material: &Material) {
         else {
             continue;
         };
-        let did = as_line(&h.did);
-        let mut wordings = vec![did.clone()];
-        if !h.result.trim().is_empty() {
-            wordings.insert(0, format!("{did}. {}", as_line(&h.result)));
-        }
+        let wordings = stored(h);
         let id = format!("f{}", h.id);
         let groups = content.sections.iter_mut().flat_map(|s| &mut s.blocks);
         for group in groups.filter(|g| g.entry.as_ref() == Some(&entry.id)) {

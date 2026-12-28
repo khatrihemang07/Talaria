@@ -268,7 +268,7 @@ fn the_asker_hears_each_step_and_cost_and_is_given_the_drawing() {
     assert!(got["drawing"].as_str().unwrap().starts_with("<svg"));
     let (steps, spent) = heard("told");
     for step in [
-        "Reading the posting",
+        "Reading what the job wants",
         "Read what the job wants: 1 thing",
         "Writing",
         "1 line written",

@@ -226,21 +226,11 @@ fn a_posting_is_read_once_and_only_its_wants_go_on() {
 #[test]
 fn a_reading_leaves_false_lines_out_and_nothing_is_written_twice() {
     let world = World::filled();
-    world.ai.on("judge", |request| {
-        let all = read(request, "lines");
-        let search = all
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|l| {
-                l["text"]
-                    .as_str()
-                    .is_some_and(|t| t.starts_with("Built search"))
-            })
-            .map(|l| l["id"].clone());
-        Ok(json!({"remarks": ["No scale shown"], "flags": [],
-            "unsupported": search.into_iter().collect::<Vec<_>>()}))
-    });
+    world.ai.answer(
+        "judge",
+        json!({"remarks": ["No scale shown"], "flags": [],
+            "unsupported": [{"id": "summary", "words": "hold up"}]}),
+    );
     let (_, page) = world.general();
     // The reader is given what the claims of a summary rest on: when, and how long.
     let reading = &world.ai.requests("judge")[0];
@@ -250,8 +240,14 @@ fn a_reading_leaves_false_lines_out_and_nothing_is_written_twice() {
             .contains("Jun 2025 to now")
     );
     assert!(marked(reading, "years_of_work").is_some());
-    assert!(!lines(&page).join("\n").contains("Built search"));
-    assert_eq!(page["remarks"], json!(["No scale shown"]));
+    assert!(!lines(&page).join("\n").contains("hold up"));
+    assert!(
+        page["remarks"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("No scale shown")),
+        "{page}"
+    );
     assert_eq!(world.ai.requests("write").len(), 1);
 }
 

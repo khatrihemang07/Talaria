@@ -64,7 +64,7 @@ fn every_job_keeps_a_line_in_its_own_words() {
             .unwrap()
             .iter()
             .filter(|l| l["highlight"].is_string())
-            .map(|l| l["id"].clone())
+            .map(|l| json!({"id": l["id"], "words": l["text"]}))
             .collect();
         Ok(json!({"remarks": [], "flags": [], "unsupported": ids}))
     });

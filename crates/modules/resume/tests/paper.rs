@@ -747,6 +747,25 @@ fn a_shorter_wording_still_serves_where_the_full_one_has_no_room() {
 }
 
 #[test]
+fn a_page_with_room_takes_the_longer_wording_over_the_fuller_row() {
+    let (long, short) = (filling(2, 0.35, 0.45), filling(1, 0.8, 0.9));
+    let lines = |n: usize| -> Vec<Choice> {
+        let mut all = choices(n);
+        for c in &mut all {
+            c.wordings = vec![long.clone(), short.clone()];
+        }
+        all
+    };
+    let fitted = fit(&sheet(), &lines(12)).unwrap();
+    assert!(fitted.left_out.is_empty());
+    assert!(fitted.used.iter().all(|u| u.1 == 0), "{:?}", fitted.used);
+    // Short of room for every long one, it is still one page, and full.
+    let fitted = fit(&sheet(), &lines(30)).unwrap();
+    assert_eq!(fitted.drawn.pages(), 1);
+    assert!(fitted.drawn.full() > 0.93, "{}", fitted.drawn.full());
+}
+
+#[test]
 fn the_same_twice() {
     let a = fit(&sheet(), &choices(30)).unwrap();
     let b = fit(&sheet(), &choices(30)).unwrap();

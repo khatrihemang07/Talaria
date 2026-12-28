@@ -31,22 +31,34 @@ another line of the page, or it is beside these wants. Flag nothing that is good
 Tell the person what to do, as in \"Say how many people used it\"; never write I. Quote a few \
 words of a line, never its id. Nothing about years, degrees or places. A listed skill needs no \
 line behind it: never remark on that.
-- unsupported: the ids of lines that say something happened which their highlight, or for the \
-summary the record, does not say. Strong wording of a true thing is not a fault, and nor is \
+- unsupported: each place where a line says something happened which its highlight, or for the \
+summary the record, does not say: the line's id, and words, the part of the line that says it, \
+exactly as it stands there. A line that is weak, unclear, repeated or beside the wants is never \
+unsupported: that goes in flags. Strong wording of a true thing is not a fault, and nor is \
 calling a thing by its ordinary kind, such as calling a random forest a classifier.";
 
 const CHECK: &str = "These lines of a resume were just reworded. Each must stand on its highlight \
 alone.
 - unsupported: the ids of lines that say something happened which their highlight does not say, \
 or whose verb claims more than was done, such as optimised for designed. Strong wording of a true \
-thing is not a fault, and nor is calling a thing by its ordinary kind.";
+thing is not a fault, and nor is calling a thing by its ordinary kind.
+- worse: the ids of lines whose text is less clear than old, the wording it would replace, or \
+says less: a fact, name, tool or figure of old is gone.";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Verdict {
     remarks: Vec<String>,
     flags: Vec<Flag>,
-    unsupported: Vec<String>,
+    unsupported: Vec<Claim>,
+}
+
+/// What a line says that its highlight does not.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Claim {
+    id: String,
+    words: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,15 +71,28 @@ struct Flag {
 #[derive(Debug, Deserialize)]
 struct Checked {
     unsupported: Vec<String>,
+    #[serde(default)]
+    worse: Vec<String>,
 }
 
 fn verdict_schema() -> Value {
     let flag = object(&[("id", text()), ("why", text())]);
+    let claim = object(&[("id", text()), ("words", text())]);
     object(&[
         ("remarks", list(text())),
         ("flags", list(flag)),
-        ("unsupported", list(text())),
+        ("unsupported", list(claim)),
     ])
+}
+
+/// Whether one of the wordings really says these words.
+fn says(wordings: &[String], words: &str) -> bool {
+    let words = words.trim_matches(|c: char| c.is_whitespace() || "\".…".contains(c));
+    let words = check::plain(words).to_lowercase();
+    !words.is_empty()
+        && wordings
+            .iter()
+            .any(|w| check::plain(w).to_lowercase().contains(&words))
 }
 
 /// The page a try was started for, if it is still wanted.
@@ -293,7 +318,7 @@ fn steps(run: &Arc<Run>, id: &str, attempt: u32, tell: &Tell) -> Result<Option<C
         ));
     }
     let step = if page.posting.is_some() {
-        "Reading the posting"
+        "Reading what the job wants"
     } else {
         "Thinking about the role"
     };
@@ -441,19 +466,35 @@ impl Making<'_> {
         Ok(content)
     }
 
-    /// Takes out what the review does not bear out, and fits the page again.
-    fn leave_out(&self, content: &mut Content, unsupported: &[String]) -> Result<(), AppError> {
-        // Rows of skills hold only what code allowed.
-        content.lines.retain(|l| {
-            let judged = l.highlight.is_some() || l.id == SUMMARY;
-            !judged || !unsupported.contains(&l.id)
-        });
-        if unsupported.iter().any(|id| id == HEADLINE) {
-            let fallback = content.fallback.clone();
-            for line in content.lines.iter_mut().filter(|l| l.id == HEADLINE) {
-                line.wordings = vec![fallback.clone()];
+    /// Takes out what the review does not bear out, and fits the page again. A highlight's line
+    /// gives way to the highlight's own words, so that no highlight is lost.
+    fn leave_out(&self, content: &mut Content, unsupported: &[Claim]) -> Result<(), AppError> {
+        let fallback = content.fallback.clone();
+        content.lines.retain_mut(|line| {
+            let claimed = unsupported
+                .iter()
+                .any(|c| c.id == line.id && says(&line.wordings, &c.words));
+            if !claimed {
+                return true;
             }
-        }
+            if line.id == HEADLINE {
+                line.wordings = vec![fallback.clone()];
+                return true;
+            }
+            let Some(highlight) = &line.highlight else {
+                // Rows of skills hold only what code allowed.
+                return line.id != SUMMARY;
+            };
+            let found = self.material.highlights.iter().find(|h| &h.id == highlight);
+            let Some(h) = found else {
+                return false;
+            };
+            // Words the user gave are theirs to say.
+            if !self.material.preferred.contains_key(&h.id) {
+                line.wordings = draft::stored(h);
+            }
+            !line.wordings.is_empty()
+        });
         draft::every_job(content, &self.material);
         sheet::one_page(content)
     }
@@ -577,22 +618,23 @@ impl Making<'_> {
             .map(|r: (Verdict, _)| r.0)
     }
 
-    /// The changed lines that say more than their highlight does.
+    /// The changed lines that say more than their highlight does, or are worse than they were.
     fn check(&self, content: &Content, changes: &[fill::Change]) -> Result<Vec<String>, AppError> {
         let lines: Vec<Value> = changes
             .iter()
             .map(|c| {
                 json!({"id": c.id, "text": check::plain(&c.wording),
+                    "old": sheet::wording(content, &c.id).map(check::plain),
                     "highlight": self.highlight(content, &c.id).map(Highlight::facts)})
             })
             .collect();
         let mut prompt = String::new();
         data(&mut prompt, "changed", &lines);
-        let schema = object(&[("unsupported", list(text()))]);
+        let schema = object(&[("unsupported", list(text())), ("worse", list(text()))]);
         let mut request = ask::request("judge", CHECK, prompt, schema);
         request.time_limit = ask::PAGE;
         self.run
             .ask_told(self.id, request, self.tell)
-            .map(|r: (Checked, _)| r.0.unsupported)
+            .map(|(checked, _): (Checked, _)| [checked.unsupported, checked.worse].concat())
     }
 }

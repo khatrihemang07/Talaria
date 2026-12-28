@@ -151,6 +151,69 @@ fn a_change_that_cannot_be_checked_is_not_used() {
     assert!(lines(&page).join("\n").contains(SEARCH));
 }
 
+/// A reviewer that does not bear out `words` of the line that starts like `start`.
+fn doubter(world: &World, start: &'static str, words: &'static str) {
+    world.ai.on("judge", move |request| {
+        if marked(request, "changed").is_some() {
+            return Ok(json!({"unsupported": [], "worse": []}));
+        }
+        let claims: Vec<Value> = id_of(request, "lines", start)
+            .into_iter()
+            .map(|id| json!({"id": id, "words": words}))
+            .collect();
+        Ok(json!({"remarks": [], "flags": [], "unsupported": claims}))
+    });
+}
+
+#[test]
+fn a_line_named_unsupported_for_words_it_does_not_say_stays() {
+    let world = World::filled();
+    doubter(&world, "Built search", "says little");
+    let (_, page) = world.general();
+    assert!(lines(&page).join("\n").contains(SEARCH), "{page}");
+}
+
+#[test]
+fn a_claim_not_borne_out_leaves_the_highlights_own_words() {
+    const CLAIMED: &str = "Built the search that cooks love over 2,000 recipes with C++";
+    let world = World::filled();
+    world.ai.on("write", |request| {
+        let mut value = draft(request);
+        value["lines"][1]["long"] = json!(CLAIMED);
+        value["lines"][1]["short"] = json!(CLAIMED);
+        value["lines"][1]["names"] = json!(["C++"]);
+        Ok(value)
+    });
+    doubter(&world, "Built the search", "that cooks love");
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(!text.contains("cooks love"), "{text}");
+    assert!(text.contains(SEARCH), "{text}");
+}
+
+#[test]
+fn a_new_wording_that_says_less_than_the_old_is_not_taken() {
+    let world = World::filled();
+    fixer(&world, "Built search", BETTER);
+    world.ai.on("judge", |request| {
+        if marked(request, "changed").is_some() {
+            let worse = id_of(request, "changed", "Built the recipe");
+            return Ok(json!({"unsupported": [], "worse": worse.into_iter().collect::<Vec<_>>()}));
+        }
+        let flags: Vec<Value> = id_of(request, "lines", "Built search")
+            .into_iter()
+            .map(|id| json!({"id": id, "why": "Says little"}))
+            .collect();
+        Ok(json!({"remarks": [], "flags": flags, "unsupported": []}))
+    });
+    let (_, page) = world.general();
+    let text = lines(&page).join("\n");
+    assert!(text.contains(SEARCH), "{text}");
+    assert!(!text.contains(BETTER), "{text}");
+    let checked = read(&world.ai.requests("judge")[1], "changed");
+    assert_eq!(checked[0]["old"], SEARCH, "{checked}");
+}
+
 #[test]
 fn a_flagged_line_that_cannot_be_bettered_is_ranked_last() {
     let world = World::filled();

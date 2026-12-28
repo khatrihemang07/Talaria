@@ -15,6 +15,7 @@
 //!    rows that ends on a few words is used only where a line has no other. A line that does not
 //!    fit is tried in its other wordings, and up to two weaker lines may be shortened to make
 //!    room for it.
+//!    Room that is left after that goes to longer wordings, whether or not they fill their rows.
 //! 6. Spacing alone takes up the last bit, or saves it, by the same rule as [`draw`](super::draw),
 //!    so that drawing the sheet given back gives the same page.
 //!
@@ -46,6 +47,8 @@ const PROJECT_LINES: usize = 2;
 pub(crate) const BEHIND: u32 = 1000;
 /// No more drawings than this are spent on adding lines.
 const MOST_DRAWINGS: usize = 40;
+/// No more drawings than this are spent on longer wordings.
+const MOST_LENGTHENINGS: usize = 24;
 /// How many times shortening weaker lines is tried.
 const MOST_SHORTENINGS: usize = 3;
 
@@ -464,7 +467,38 @@ impl Fitter<'_> {
                 self.shorten_for(&mut chosen, &mut drawn, i)?;
             }
         }
+        self.lengthen(&mut chosen, &mut drawn)?;
         Ok(chosen)
+    }
+
+    /// While the page has room, lines take longer wordings, best rank first, whether or not those
+    /// fill their rows: a full page matters more than a full row.
+    fn lengthen(&mut self, chosen: &mut Chosen, drawn: &mut Drawn) -> Result<(), PaperError> {
+        let last = self.drawings + MOST_LENGTHENINGS;
+        for i in self.by_rank.clone() {
+            let Some(now) =
+                chosen[i].and_then(|w| self.wordings[i].iter().find(|s| s.index == w).copied())
+            else {
+                continue;
+            };
+            let mut longer = self.wordings[i].clone();
+            longer.retain(|s| s.height > now.height + 1.0);
+            longer.sort_by(|a, b| b.height.total_cmp(&a.height));
+            for size in longer {
+                if drawn.full() >= FULL_ENOUGH || self.drawings >= last {
+                    return Ok(());
+                }
+                if size.height - now.height > Self::room(drawn) + 0.5 {
+                    continue;
+                }
+                let mut next = chosen.clone();
+                next[i] = Some(size.index);
+                if self.accept(chosen, drawn, next)? {
+                    break;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
