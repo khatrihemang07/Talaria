@@ -6,12 +6,13 @@ Cells are whole chunks of text matched against the vocabulary, longest synonym f
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ..normalize.amounts import parse_money
 from ..normalize.dates import parse_any
 from ..read.lines import Chunk, Line
-from ..vocabulary import Vocabulary
+from ..vocabulary import Vocabulary, normalise
 from .layout import Column, Layout, has_date_and_money
 
 HEADER_GAP = 5.0  # points between header labels; narrower gaps join words of one label
@@ -19,6 +20,9 @@ MAX_LINE_DISTANCE = 14.0  # a second header line sits at most this far below the
 MIN_FIELDS = 3
 MAX_LABEL_LINES = 3
 OVERLAP_SLACK = 3.0
+# One digit stuck to the end of a word or a bracket: "Date1", "Amount (in`)2". Superscripts and
+# stars need no rule, since headings are compared by their letters and digits only.
+FOOTNOTED = re.compile(r"(?P<heading>.*(?:[^\W\d_]|[).`]))(?P<mark>[1-9])")
 
 
 @dataclass
@@ -49,6 +53,23 @@ def resolve_field(texts: list[str], vocab: Vocabulary) -> str | None:
     return None
 
 
+def resolve_fields(cells: list[list[str]], vocab: Vocabulary) -> list[str | None]:
+    """The field of each cell of a header. A cell that names none may be a known heading with a
+    footnote mark stuck to it ("Date1"). The same heading under two numbers is a numbered series,
+    where the digit means something."""
+    fields = [resolve_field(texts, vocab) if texts else None for texts in cells]
+    marks: dict[str, set[str]] = {}
+    for text in (t for texts in cells for t in texts):
+        if match := FOOTNOTED.fullmatch(text):
+            marks.setdefault(normalise(match["heading"]), set()).add(match["mark"])
+    for index, texts in enumerate(cells):
+        for text in [" ".join(texts), *reversed(texts)] if not fields[index] else []:
+            match = FOOTNOTED.fullmatch(text)
+            if match and len(marks.get(normalise(match["heading"]), ())) < 2:
+                fields[index] = fields[index] or vocab.field_of(match["heading"], allow_prefix=False)
+    return fields
+
+
 def _overlaps(cell: _Cell, chunk: Chunk) -> bool:
     return chunk.x0 <= cell.x1 + OVERLAP_SLACK and chunk.x1 >= cell.x0 - OVERLAP_SLACK
 
@@ -70,7 +91,8 @@ def _layout(lines: list[Line], vocab: Vocabulary, with_unknown: bool = False) ->
     """Recognised cells as columns. With `with_unknown`, other cells (and columns the vocabulary
     only marks as ignored) lying inside the table's span become ignored columns, so their body
     text stays out of the description; those outside the span are not part of the table."""
-    cells = [(resolve_field(c.texts, vocab), c) for c in _cells(lines)]
+    found = _cells(lines)
+    cells = list(zip(resolve_fields([c.texts for c in found], vocab), found, strict=True))
     core = [Column(field, c.x0, c.x1) for field, c in cells if field and field != "ignored"]
     if not with_unknown or not core:
         return Layout(core)

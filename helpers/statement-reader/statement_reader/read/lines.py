@@ -22,6 +22,10 @@ class Chunk:
     def centre(self) -> float:
         return (self.x0 + self.x1) / 2
 
+    @property
+    def unread(self) -> bool:
+        return any(w.unread for w in self.words)
+
 
 def split_chunks(words: list[Word], gap: float = CHUNK_GAP) -> list[Chunk]:
     """Left-to-right runs of words; a gap wider than `gap` starts a new chunk."""

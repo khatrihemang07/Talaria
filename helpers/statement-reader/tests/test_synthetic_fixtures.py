@@ -46,4 +46,4 @@ def test_planted_balances_chain(name, stmt):
 
 def test_every_trait_has_a_fixture_with_expected_output():
     expected = {p.stem for p in (FILES / "expected").glob("*.json")}
-    assert len(expected) == 16 and len(BUILDERS) == 16
+    assert len(expected) == 17 and len(BUILDERS) == 17

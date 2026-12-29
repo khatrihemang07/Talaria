@@ -10,8 +10,9 @@ import pymupdf
 
 from ..errors import OpenError
 from ..source import Source, read_bytes
+from ..vocabulary import load_vocabulary
 from .pdf_rules import Rule, page_rules
-from .scrambled import Keys, find_keys, unscramble
+from .scrambled import Keys, find_keys, unread, unscramble
 
 HORIZONTAL = 0.99  # text direction x-component of unrotated, left-to-right text
 BOLD_NAMES = ("bold", "black", "heavy")
@@ -27,6 +28,7 @@ class Word:
     y1: float
     text: str
     bold: bool = False
+    unread: bool = False  # a drawn figure that could not be decoded: `text` is not what is seen
 
 
 @dataclass(frozen=True)
@@ -100,16 +102,19 @@ def _line_words(line: dict, keys: Keys) -> list[Word]:
     """Split a line's characters on whitespace; a span change does not end a word."""
     words: list[Word] = []
     chars: list[dict] = []
+    fonts: list[str] = []  # the font of each of `chars`
     bold = False
-    font = ""
+    vocab = load_vocabulary()
 
     def flush() -> None:
         if chars:
             text = "".join(c["c"] for c in chars)
             x0, y0 = min(c["bbox"][0] for c in chars), min(c["bbox"][1] for c in chars)
             x1, y1 = max(c["bbox"][2] for c in chars), max(c["bbox"][3] for c in chars)
-            words.append(Word(x0, y0, x1, y1, unscramble(text, font, keys), bold))
+            seen = unscramble(text, fonts, keys, vocab)
+            words.append(Word(x0, y0, x1, y1, seen, bold, unread(text, fonts, keys, vocab)))
             chars.clear()
+            fonts.clear()
 
     def date_ends_here(next_char: str) -> bool:
         """A date with the narration straight after it ("01-08-2026CMS") is a word of its own."""
@@ -129,8 +134,8 @@ def _line_words(line: dict, keys: Keys) -> list[Word]:
                     flush()
                 if not chars:
                     bold = is_bold(span["font"], span["flags"])
-                    font = span["font"]
                 chars.append(char)
+                fonts.append(span["font"])
     flush()
     return words
 

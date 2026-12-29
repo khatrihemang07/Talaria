@@ -38,12 +38,21 @@ Each ends with `outcome: unsupported`, stage `open` and exit 0.
 - **Output:** standard output holds the result and standard error the log lines. Whatever a library prints or warns is dropped, and an unexpected error is logged by its type only, so neither holds a password or anything from the file.
 - A decrypted copy can be read by its owner only.
 
+## Drawn figures
+
+Some bills draw their figures in fonts whose letters look like digits (`read/scrambled.py`). What is seen is read; invisible text underneath never is.
+
+- A figure is decoded by the fonts of its own characters. A sign or currency mark before it, in any font, and a direction mark after it are kept.
+- The key comes from the font family: a name without its subset tag and weight. The characters of all its fonts must fit one run of ten letters, else the family has no key and nothing is guessed.
+- A word shaped like a figure that could not be decoded is marked unread when a currency mark is stuck to it, or its family could draw figures (capitals only, and one of its fonts fits a run). Capitals such as `REF.NO` in ordinary text have neither.
+- A summary label whose own value is unread gets no value, rather than one from elsewhere.
+
 ## Layout
 
 - `statement_reader/open/`: `sniff` (format from the first bytes) and `unlock` (passwords and their case variants).
 - `statement_reader/read/`: `pdf_words` (the `PageReader` seam: words and ruling lines) and `sheet` (a `Grid`).
 - `statement_reader/vocabulary.toml`: header synonyms, date formats, stop markers, issuer markers, and the `[installments]` words (the installment suffix, conversion rows, plan interest, tax rows) that read a card's EMI plan as what you pay. Data only.
-- `statement_reader/locate/`: `header` (vocabulary match, stacked labels), `headerless` (columns from value types), `stops`, `regions`, `span`, `grid_header`.
+- `statement_reader/locate/`: `header` (vocabulary match, stacked labels; a known heading may carry a footnote digit, as in "Date1", unless the line numbers that heading twice), `headerless` (columns from value types), `stops`, `regions`, `span`, `grid_header`.
 - `statement_reader/segment/`: `anchors`, `cells`, `attach` (narration by the space between rows, or the nearest anchor), `rows`, `grid_rows`, `sections`, `wrap`.
 - `statement_reader/normalize/`: `dates`, `amounts`, `direction`, `roles` (a row's part in an EMI plan), `references`, `rows`, `payments`.
 - `statement_reader/metadata/` (labelled facts, issuer, period) and `checks/figures.py` (balance chain, totals, counts) with `checks/tally.py` (what the rows add up to).

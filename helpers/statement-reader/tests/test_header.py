@@ -1,3 +1,5 @@
+import pytest
+
 from statement_reader.locate.header import find_header
 from statement_reader.read.lines import group_lines
 from statement_reader.read.pdf_words import Word
@@ -95,6 +97,30 @@ def test_a_label_missing_from_the_vocabulary_leaves_no_description_so_there_is_n
     assert find_header(lines_of([("Date", 40), ("Gibberish", 110), ("Debit", 340), ("Balance", 400)]), V) is None
     found = find_header(lines_of([("Date", 40), ("Particulars", 110), ("Debit", 340), ("Balance", 400)]), V)
     assert "description" in [c.field for c in found.layout.columns]
+
+
+@pytest.mark.parametrize("date", ["Date1", "Date¹", "Date*"])
+def test_a_heading_with_a_footnote_mark_is_the_heading(date):
+    lines = lines_of([(date, 40), ("SerNo.", 90), ("Transaction Details", 160), ("Amount (in`)2", 400)])
+    assert fields(find_header(lines, V)) == ["date", "source_id", "description", "amount"]
+
+
+@pytest.mark.parametrize("heading", ["Date 1", "Date2026", "Date0", "Gibberish1"])
+def test_a_number_that_is_no_footnote_mark_is_kept_in_the_heading(heading):
+    assert find_header(lines_of([(heading, 40), ("Details", 160), ("Amount", 400)]), V) is None
+
+
+def test_headings_numbered_one_after_another_are_not_footnoted():
+    lines = lines_of([("Date1", 40), ("Date2", 90), ("Details", 160), ("Amount", 400)])
+    assert find_header(lines, V) is None
+
+
+def test_a_narration_that_looks_like_a_footnoted_heading_stays_narration():
+    lines = lines_of([("Date", 40), ("Details", 110), ("Debit", 340)], [("Date1", 110)])
+    header = find_header(lines, V)
+    assert fields(header) == ["date", "description", "debit"]
+    assert (header.first, header.last) == (0, 0)
+    assert find_header(lines_of([("PAID Date1", 40), ("Details", 160), ("Amount", 400)]), V) is None
 
 
 def test_a_table_without_row_text_is_not_a_transaction_table():

@@ -8,7 +8,7 @@ from ..normalize.amounts import parse_money
 from ..normalize.dates import parse_any
 from ..read.sheet import Grid
 from ..vocabulary import Vocabulary
-from .header import MIN_FIELDS, is_valid_layout, resolve_field
+from .header import MIN_FIELDS, is_valid_layout, resolve_fields
 from .layout import Column, Layout
 
 
@@ -20,13 +20,10 @@ class GridHeader:
 
 
 def _layout(rows: list[list[str]], vocab: Vocabulary) -> Layout:
-    columns = []
-    for index in range(len(rows[0])):
-        texts = [" ".join(row[index].split()) for row in rows if row[index].strip()]
-        field = resolve_field(texts, vocab) if texts else None
-        if field:
-            columns.append(Column(field, index, index))
-    return Layout(columns)
+    cells = [[" ".join(row[index].split()) for row in rows if row[index].strip()]
+             for index in range(len(rows[0]))]
+    return Layout([Column(field, index, index)
+                   for index, field in enumerate(resolve_fields(cells, vocab)) if field])
 
 
 def _label_row(row: list[str], vocab: Vocabulary) -> bool:
