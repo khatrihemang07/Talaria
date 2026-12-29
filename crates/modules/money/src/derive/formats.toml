@@ -31,7 +31,7 @@ format = [
   { on = "card", what = "card", shop = true, re = '^upi-(?P<name>\D.*)$' },
   { on = "card", what = "charge", re = '^(?:yom|ptm|yes)$' },
   { on = "card", what = "emi_moved", re = 'merchant emi' },
-  { on = "card", what = "emi", re = '\bfp emi\b|^emi\b' },
+  { on = "card", what = "emi", re = '\bfp emi\b(?: +(?P<part>\d{1,2})/(?P<parts>\d{1,2}))?|^emi\b' },
   { on = "card", what = "interest", re = '\binterest\b|finance charge' },
   { on = "card", what = "charge", re = 'gst db @|\b(?:annual|joining|renewal|late payment|overlimit|forex|surcharge|processing) ?(?:fee|charges?)?\b|\b[ics]gst\b|\bfee\b|\bcharges\b' },
   { on = "card", what = "card", shop = true, re = '^(?P<name>.+?) \S+\.[a-z]+ [a-z]{2,3}\*?(?: \(pay in emis\))?$' },

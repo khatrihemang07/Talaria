@@ -189,7 +189,7 @@ fn upi_lite_top_ups_and_card_instalments() {
     for id in 1..=3 {
         assert_eq!(placed_as(&derived, id), ("UPI Lite", "other", true), "{id}");
     }
-    assert_eq!(placed_as(&derived, 4), ("Card EMI", "loans", true));
+    assert_eq!(placed_as(&derived, 4), ("Card EMI", "other", true));
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn a_purchase_moved_to_instalments_is_cancelled() {
     assert_eq!(way(&derived, 6), Way::Aside);
     assert_eq!(
         (name(&derived, 7), category(&derived, 7)),
-        ("Card EMI", "loans")
+        ("Card EMI", "other")
     );
 }
 
@@ -312,4 +312,154 @@ fn plain_words_in_their_other_forms() {
         assert_eq!(payee.category, expected, "{text}");
         assert_eq!(payee.kind, MoneyKind::Shop, "{text}");
     }
+}
+
+const TO_EMI: &str = "TRANSFER TO MERCHANT EMI";
+
+/// A row of the card: a purchase, or with `out` off the credit that moves one to instalments.
+fn carded(id: i64, date: &str, out: bool, rupees: i64, text: &str) -> Held {
+    let mut held = on(CARD, paid(id, date, rupees, text));
+    held.out = out;
+    held
+}
+
+fn month_of(id: i64, date: &str, rupees: i64, number: u32) -> Held {
+    let text = format!("FP EMI {number:02}/03(EXCL TAX 12.34)");
+    carded(id, date, true, rupees, &text)
+}
+
+fn part(derived: &Derived, id: i64) -> Option<(u32, u32, Option<i64>)> {
+    let part = derived.lines[&id].part;
+    part.map(|p| (p.number, p.of, p.purchase))
+}
+
+/// A purchase of ₹9,000 moved to three instalments.
+fn plan() -> Vec<Held> {
+    vec![
+        carded(1, "2026-03-04", true, 9000, "CROMA SPRINGFIELD IN"),
+        carded(2, "2026-03-06", false, 9000, TO_EMI),
+        month_of(3, "2026-03-17", 3100, 1),
+        month_of(4, "2026-04-17", 3090, 2),
+        month_of(5, "2026-05-17", 3080, 3),
+    ]
+}
+
+#[test]
+fn an_instalment_is_spent_as_the_purchase_it_pays_for() {
+    let derived = run(&plan());
+    for (id, number) in [(3, 1), (4, 2), (5, 3)] {
+        assert_eq!(part(&derived, id), Some((number, 3, Some(1))), "{id}");
+        assert_eq!(name(&derived, id), "Croma", "{id}");
+        assert_eq!(
+            (way(&derived, id), category(&derived, id)),
+            (Way::Out, "shopping")
+        );
+        assert_eq!(derived.lines[&id].part.map(|p| p.plan), Some(3), "{id}");
+    }
+    // The purchase is cancelled, so that the instalments alone are spent.
+    assert_eq!(way(&derived, 2), Way::Refund);
+    assert_eq!(part(&derived, 1), None);
+}
+
+#[test]
+fn an_instalment_no_purchase_can_be_told_for_is_card_emi_under_other() {
+    // Two purchases' credits fit it.
+    let mut held = plan();
+    held.push(carded(6, "2026-03-07", false, 9000, TO_EMI));
+    let derived = run(&held);
+    for id in [3, 4, 5] {
+        assert_eq!(part(&derived, id).map(|p| p.2), Some(None), "{id}");
+        assert_eq!(placed_as(&derived, id), ("Card EMI", "other", true), "{id}");
+        assert_eq!(way(&derived, id), Way::Out);
+    }
+    // Still one plan.
+    assert_eq!(derived.lines[&5].part.map(|p| p.plan), Some(3));
+}
+
+#[test]
+fn two_plans_at_once_each_take_their_own_purchase() {
+    let mut held = plan();
+    held.extend([
+        carded(11, "2026-03-05", true, 30_000, "DECATHLON SPRINGFIELD IN"),
+        carded(12, "2026-03-06", false, 30_000, TO_EMI),
+        month_of(13, "2026-03-17", 10_300, 1),
+        month_of(14, "2026-04-17", 10_280, 2),
+    ]);
+    let derived = run(&held);
+    for id in [3, 4, 5] {
+        assert_eq!(part(&derived, id).map(|p| p.2), Some(Some(1)), "{id}");
+    }
+    for id in [13, 14] {
+        assert_eq!(part(&derived, id).map(|p| p.2), Some(Some(11)), "{id}");
+        assert_eq!(name(&derived, id), "Decathlon");
+        assert_eq!(derived.lines[&id].part.map(|p| p.plan), Some(13));
+    }
+}
+
+#[test]
+fn two_plans_that_look_alike_are_left_unlinked() {
+    let mut held = plan();
+    held.extend([
+        carded(11, "2026-03-04", true, 9000, "DECATHLON SPRINGFIELD IN"),
+        carded(12, "2026-03-06", false, 9000, TO_EMI),
+        month_of(13, "2026-03-17", 3100, 1),
+        month_of(14, "2026-04-17", 3090, 2),
+    ]);
+    let derived = run(&held);
+    for id in [3, 4, 5, 13, 14] {
+        assert_eq!(part(&derived, id).map(|p| p.2), Some(None), "{id}");
+        assert_eq!(name(&derived, id), "Card EMI", "{id}");
+    }
+}
+
+#[test]
+fn the_category_chosen_for_the_instalment_comes_before_the_purchases_and_the_payees() {
+    let held = plan();
+    let croma = key(&run(&held), 1).to_owned();
+    let mut chosen = choices();
+    chosen.payees.insert(croma, "home".into());
+    chosen.transactions.insert(1, "family".into());
+    chosen.transactions.insert(4, "travel".into());
+    let derived = derive(&held, &own(), &chosen);
+    assert_eq!(category(&derived, 3), "family");
+    assert_eq!(category(&derived, 4), "travel");
+    assert!(derived.lines[&4].only_this && !derived.lines[&3].only_this);
+    chosen.transactions.remove(&1);
+    assert_eq!(category(&derive(&held, &own(), &chosen), 3), "home");
+}
+
+#[test]
+fn a_purchase_moved_only_in_part_is_lowered_by_what_was_moved() {
+    let derived = run(&[
+        carded(1, "2026-03-04", true, 12_000, "CROMA SPRINGFIELD IN"),
+        carded(2, "2026-03-06", false, 9000, TO_EMI),
+        month_of(3, "2026-03-17", 3100, 1),
+    ]);
+    assert_eq!(way(&derived, 2), Way::Refund);
+    assert_eq!(key(&derived, 2), key(&derived, 1));
+    assert_eq!(part(&derived, 3), Some((1, 3, Some(1))));
+}
+
+#[test]
+fn a_part_of_one_of_two_larger_purchases_or_of_an_old_one_is_not_guessed() {
+    for other in ["2026-03-03", "2026-02-20"] {
+        let mut held = vec![
+            carded(1, "2026-03-04", true, 12_000, "CROMA SPRINGFIELD IN"),
+            carded(2, "2026-03-06", false, 9000, TO_EMI),
+            carded(3, other, true, 15_000, "DECATHLON SPRINGFIELD IN"),
+        ];
+        // More than a week before, the second is no candidate.
+        if other == "2026-02-20" {
+            held.remove(0);
+        }
+        let derived = run(&held);
+        assert_eq!(way(&derived, 2), Way::Aside, "{other}");
+    }
+    // The amount itself comes before a larger one.
+    let derived = run(&[
+        carded(1, "2026-03-01", true, 9000, "CROMA SPRINGFIELD IN"),
+        carded(2, "2026-03-04", true, 12_000, "DECATHLON SPRINGFIELD IN"),
+        carded(3, "2026-03-06", false, 9000, TO_EMI),
+    ]);
+    assert_eq!(key(&derived, 3), key(&derived, 1));
 }

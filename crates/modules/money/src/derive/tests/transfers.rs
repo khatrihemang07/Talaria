@@ -154,3 +154,105 @@ fn what_the_user_says_is_no_transfer_never_pairs_again() {
     assert_eq!(way(&derived, 1), Way::Out);
     assert_eq!(way(&derived, 2), Way::Aside);
 }
+
+/// The bill of [`bill`], where the second card's statements end on `end`.
+fn ending(end: &str, held: &[Held], chosen: &Choices) -> Derived {
+    let mut own = own();
+    for account in &mut own {
+        if account.id == OTHER_CARD {
+            let day = crate::text::days(end).unwrap_or_default();
+            account.covered = vec![(day - 30, day)];
+        }
+    }
+    derive(held, &own, chosen)
+}
+
+fn awaiting(held: &[Held]) -> Derived {
+    ending("2026-02-28", held, &choices())
+}
+
+fn waiting(derived: &Derived, id: i64) -> Option<i64> {
+    derived.lines[&id].waiting
+}
+
+#[test]
+fn a_payment_part_received_while_a_card_is_awaited_counts_nowhere() {
+    let derived = awaiting(&bill(&[(CARD, 3000)]));
+    assert_eq!(way(&derived, 1), Way::Transfer);
+    assert_eq!(derived.lines[&1].category, None);
+    assert_eq!(derived.lines[&1].payee, None);
+    assert_eq!(waiting(&derived, 1), Some(600_000));
+    assert_eq!(derived.lines[&1].other, Some(2));
+    assert_eq!(way(&derived, 2), Way::Transfer);
+    assert_eq!(derived.lines[&2].other, Some(1));
+    assert_eq!(waiting(&derived, 2), None);
+}
+
+#[test]
+fn a_payment_not_received_at_all_while_a_card_is_awaited_waits_whole() {
+    let derived = awaiting(&bill(&[]));
+    assert_eq!(way(&derived, 1), Way::Transfer);
+    assert_eq!(derived.lines[&1].other, None);
+    assert_eq!(waiting(&derived, 1), Some(900_000));
+}
+
+#[test]
+fn the_late_statement_settles_it() {
+    let held = bill(&[(CARD, 3000), (OTHER_CARD, 6000)]);
+    let derived = ending("2026-03-31", &held, &choices());
+    assert_eq!(way(&derived, 1), Way::Transfer);
+    assert_eq!(waiting(&derived, 1), None);
+    assert_eq!(derived.lines[&1].other, Some(3));
+}
+
+#[test]
+fn a_card_is_awaited_from_the_day_after_its_statements_for_45_days() {
+    // The payment is of 4 March.
+    for (end, expected) in [
+        ("2026-03-04", Way::Out),
+        ("2026-03-03", Way::Transfer),
+        ("2026-01-18", Way::Transfer),
+        ("2026-01-17", Way::Out),
+    ] {
+        let derived = ending(end, &bill(&[(CARD, 3000)]), &choices());
+        assert_eq!(way(&derived, 1), expected, "{end}");
+    }
+}
+
+#[test]
+fn a_receipt_two_open_payments_could_take_is_given_to_neither() {
+    let mut held = bill(&[(CARD, 3000)]);
+    let text = upi("CRED CLU", "cred.club@okx", "a");
+    held.push(paid(3, "2026-03-05", 7000, &text));
+    let derived = awaiting(&held);
+    assert_eq!(way(&derived, 2), Way::Aside);
+    for (id, paise) in [(1, 900_000), (3, 700_000)] {
+        assert_eq!(way(&derived, id), Way::Transfer, "{id}");
+        assert_eq!(waiting(&derived, id), Some(paise), "{id}");
+    }
+    // One too small for the receipt is no rival.
+    held[2].amount = 200_000;
+    let derived = awaiting(&held);
+    assert_eq!(waiting(&derived, 1), Some(600_000));
+    assert_eq!(waiting(&derived, 3), Some(200_000));
+}
+
+#[test]
+fn receipts_that_could_settle_it_two_ways_are_not_linked() {
+    let derived = awaiting(&bill(&[(CARD, 9000), (CARD, 9000)]));
+    assert_eq!(waiting(&derived, 1), Some(900_000));
+    assert_eq!(way(&derived, 2), Way::Aside);
+}
+
+#[test]
+fn a_waiting_payment_said_to_be_no_transfer_counts() {
+    let mut chosen = choices();
+    chosen.not_transfers = [1, 2].into();
+    let derived = ending("2026-02-28", &bill(&[(CARD, 3000)]), &chosen);
+    assert_eq!(
+        (way(&derived, 1), category(&derived, 1)),
+        (Way::Out, "other")
+    );
+    assert_eq!(waiting(&derived, 1), None);
+    assert_eq!(way(&derived, 2), Way::Aside);
+}

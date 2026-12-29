@@ -12,8 +12,8 @@ use crate::run::Run;
 use crate::store::Data;
 use crate::text::{date_of, day_and_month, days, grouped, month_name, month_number};
 use crate::types::{
-    MoneyAccountKind, MoneyDay, MoneyDayBalance, MoneyDirection, MoneyList, MoneyListInput,
-    MoneyPayee, MoneyPrinted, MoneyTransaction,
+    MoneyAccountKind, MoneyCardPaid, MoneyDay, MoneyDayBalance, MoneyDirection, MoneyList,
+    MoneyListInput, MoneyPayee, MoneyPlan, MoneyPrinted, MoneyTransaction,
 };
 use crate::views::analysis::net;
 use crate::views::balances::day_input;
@@ -56,35 +56,20 @@ fn hay(book: &Book, data: &Data, item: &Item) -> String {
         amounts(item.amount),
     ];
     hay.extend(printed(item));
+    let part = item.line.part;
+    hay.extend(part.map(|p| format!("instalment {} of {} EMI", p.number, p.of)));
     hay.join(" ").to_lowercase()
-}
-
-/// The receiving sides of transfers, by the side that paid. A payment may have several.
-fn received(book: &Book) -> HashMap<u64, Vec<&Item>> {
-    let mut all: HashMap<u64, Vec<&Item>> = HashMap::new();
-    for item in book.items.iter().filter(|i| i.hidden()) {
-        if let Some(payer) = item.line.other.and_then(|o| u64::try_from(o).ok()) {
-            all.entry(payer).or_default().push(item);
-        }
-    }
-    all
 }
 
 /// Whether every word is somewhere in the row, or in the other side of its transfer, which is
 /// one and the same movement.
-fn found(
-    book: &Book,
-    data: &Data,
-    received: &HashMap<u64, Vec<&Item>>,
-    item: &Item,
-    words: &[String],
-) -> bool {
+fn found(book: &Book, data: &Data, item: &Item, words: &[String]) -> bool {
     let paid = item
         .line
         .other
         .and_then(|o| book.item(u64::try_from(o).ok()?));
-    let sides = received.get(&item.id).into_iter().flatten().copied();
-    let all: Vec<String> = sides
+    let all: Vec<String> = book
+        .received(item.id)
         .chain(paid)
         .chain([item])
         .map(|side| hay(book, data, side))
@@ -171,11 +156,6 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
             .map(str::to_lowercase)
             .collect();
         let noted = noted(data);
-        let received = if words.is_empty() {
-            HashMap::new()
-        } else {
-            received(&book)
-        };
         let matching = book.items.iter().filter(|i| {
             // A transfer is one row, the side that paid; an account's own list has its side.
             (account.is_some() || !i.hidden())
@@ -192,7 +172,7 @@ pub(crate) fn list(run: &Run, input: MoneyListInput) -> Result<MoneyList, AppErr
                     MoneyDirection::Out => matches!(i.line.way, Way::Out | Way::Refund),
                     MoneyDirection::In => i.line.way == Way::In,
                 })
-                && (words.is_empty() || found(&book, data, &received, i, &words))
+                && (words.is_empty() || found(&book, data, i, &words))
         });
         // A day closes with a balance only where every row of the day is here: with the
         // account's, or of all accounts with Net balance.
@@ -338,6 +318,21 @@ pub(crate) fn payee(run: &Run, id: &str) -> Result<MoneyPayee, AppError> {
     })
 }
 
+/// What each card received of a payment, largest first.
+fn cards_paid(book: &Book, item: &Item) -> Vec<MoneyCardPaid> {
+    let mut sides = book.cards_paid(item);
+    sides.sort_by_key(|side| (std::cmp::Reverse(side.amount), side.id));
+    sides
+        .into_iter()
+        .map(|side| MoneyCardPaid {
+            id: Id::Transaction(side.id).to_string(),
+            card: book.account_name(side.account),
+            date: side.date.clone(),
+            amount: side.amount,
+        })
+        .collect()
+}
+
 pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppError> {
     let until = month_number(&run.now()).unwrap_or_default();
     run.with(|inner| {
@@ -385,8 +380,11 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             time: item.time.clone(),
             note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
-            plan: None,
-            cards_paid: Vec::new(),
+            plan: book.plan(item).map(|(purchase, instalments)| MoneyPlan {
+                purchase: purchase.map(|i| book.row(i, &noted)),
+                instalments: instalments.iter().map(|i| book.row(i, &noted)).collect(),
+            }),
+            cards_paid: cards_paid(&book, item),
             after: after(&book, data, item),
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,

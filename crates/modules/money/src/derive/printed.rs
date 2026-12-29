@@ -159,6 +159,8 @@ pub(super) struct Parsed {
     pub note: Option<String>,
     /// A cheque's number.
     pub number: Option<String>,
+    /// Which instalment it is, and of how many.
+    pub instalment: Option<(u32, u32)>,
     pub shop: bool,
     pub refund: bool,
     pub stray: bool,
@@ -276,6 +278,11 @@ fn shaped(text: &str, card: bool) -> Parsed {
     parsed
 }
 
+fn instalment(part: Option<String>, parts: Option<String>) -> Option<(u32, u32)> {
+    let (part, parts) = (part?.parse().ok()?, parts?.parse().ok()?);
+    (1 <= part && part <= parts && parts > 1).then_some((part, parts))
+}
+
 /// What one shape that matches the text says of it.
 fn read((re, shape): &(Regex, &'static Shape), text: &str) -> Parsed {
     let Some(found) = re.captures(text) else {
@@ -309,6 +316,7 @@ fn read((re, shape): &(Regex, &'static Shape), text: &str) -> Parsed {
             .map(|id| id.to_lowercase()),
         note: group("note"),
         number: group("number"),
+        instalment: instalment(group("part"), group("parts")),
         shop: shape.shop,
         refund: shape.refund,
         stray: shape.stray,

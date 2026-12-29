@@ -5,6 +5,7 @@
 mod brands;
 mod lines;
 mod payees;
+mod plans;
 mod printed;
 mod rows;
 #[cfg(test)]
@@ -14,6 +15,7 @@ mod transfers;
 
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use plans::Part;
 pub(crate) use transfers::prints_number;
 
 /// Whether a savings row says it is money that came back: a reversal, or a payment returned
@@ -57,6 +59,8 @@ pub(crate) struct Own {
     pub kind: MoneyAccountKind,
     /// The digits it is known by, at least the last four where a statement printed them.
     pub digits: Vec<String>,
+    /// The days its statements cover, first and last, in order and apart.
+    pub covered: Vec<(i64, i64)>,
 }
 
 /// What the user said. Keys of payees are those [`Derived`] gave at the time.
@@ -103,6 +107,10 @@ pub(crate) struct Line {
     pub only_this: bool,
     /// The words sent with a payment, when they say something.
     pub message: Option<String>,
+    /// On a card instalment.
+    pub part: Option<Part>,
+    /// On a card payment while a card's statement is awaited: what no receipt covers.
+    pub waiting: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

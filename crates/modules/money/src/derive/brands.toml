@@ -171,7 +171,6 @@
 "NPS" = ["nps trust", "enps"]
 
 [loans]
-"Card EMI" = []
 "Bajaj Finance" = ["bajaj finance", "bajaj fin", "bajajfin"]
 "HDB Financial" = ["hdb financial"]
 "Tata Capital" = ["tata capital"]
@@ -200,6 +199,7 @@
 [other]
 "Card bill" = ["cred", "cred club", "cred clu"]
 "UPI Lite" = []
+"Card EMI" = []
 "State Bank Collect" = ["state bank collect", "sbi collect", "sb collect", "sbicollect"]
 "BookMyShow" = ["bookmyshow", "book my show", "bigtree entertainment"]
 "PVR INOX" = ["pvr", "inox"]

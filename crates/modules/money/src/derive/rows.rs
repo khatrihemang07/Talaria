@@ -41,6 +41,8 @@ pub(super) struct Row<'a> {
     pub ids: Vec<String>,
     pub message: Option<String>,
     pub number: Option<String>,
+    /// Which instalment of a card purchase, and of how many.
+    pub instalment: Option<(u32, u32)>,
     pub shop: bool,
     pub refund: bool,
     pub brand: Option<&'static Brand>,
@@ -108,6 +110,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         ids: Vec::new(),
         message: None,
         number: None,
+        instalment: None,
         shop: false,
         refund: false,
         brand: None,
@@ -150,6 +153,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
             .message
             .or_else(|| parsed.note.as_deref().and_then(text::message));
         row.number = row.number.or(parsed.number);
+        row.instalment = row.instalment.or(parsed.instalment);
         row.shop |= parsed.shop;
         row.refund |= parsed.refund;
     }

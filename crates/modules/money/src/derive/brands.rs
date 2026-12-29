@@ -28,7 +28,7 @@ impl Brand {
 
     /// A bank, a lender or a move of the user's own money: money from it is no refund.
     pub(super) fn bank(&self) -> bool {
-        self.lender() || [CARD_BILL, UPI_LITE].contains(&self.name.as_str())
+        self.lender() || [CARD_BILL, CARD_EMI, UPI_LITE].contains(&self.name.as_str())
     }
 }
 

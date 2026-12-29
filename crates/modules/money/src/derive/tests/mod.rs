@@ -20,6 +20,7 @@ pub(super) fn own() -> Vec<Own> {
         issuer: issuer.into(),
         kind,
         digits: vec![digits.into()],
+        covered: Vec::new(),
     };
     vec![
         account(SAVINGS, "Harbour Bank", MoneyAccountKind::Bank, "4821"),
