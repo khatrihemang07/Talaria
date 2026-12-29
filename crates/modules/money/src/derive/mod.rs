@@ -32,6 +32,10 @@ pub(crate) fn says_returned(text: &str) -> bool {
 
 use crate::types::{MoneyAccountKind, MoneyKind};
 
+/// An account whose statements ended this long before the newest is long silent: it holds no
+/// month up, is left out of Net balance, and no card statement is awaited from it.
+pub(crate) const STALE_DAYS: i64 = 60;
+
 /// A counted transaction, however many statements printed it.
 #[derive(Debug, Clone)]
 pub(crate) struct Held {

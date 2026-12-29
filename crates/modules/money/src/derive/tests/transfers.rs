@@ -256,3 +256,37 @@ fn a_waiting_payment_said_to_be_no_transfer_counts() {
     assert_eq!(waiting(&derived, 1), None);
     assert_eq!(way(&derived, 2), Way::Aside);
 }
+
+#[test]
+fn a_card_long_silent_beside_the_newest_statement_is_not_awaited() {
+    let day = |date| crate::text::days(date).unwrap_or_default();
+    // The card stopped on 28 February; the bank account's statements run on.
+    for (newest, expected) in [("2026-04-29", Way::Transfer), ("2026-04-30", Way::Out)] {
+        let mut own = own();
+        for account in &mut own {
+            let end = match account.id {
+                SAVINGS => day(newest),
+                OTHER_CARD => day("2026-02-28"),
+                _ => continue,
+            };
+            account.covered = vec![(end - 30, end)];
+        }
+        let derived = derive(&bill(&[(CARD, 3000)]), &own, &choices());
+        assert_eq!(way(&derived, 1), expected, "{newest}");
+    }
+}
+
+#[test]
+fn a_receipt_is_one_however_any_of_its_printings_begins() {
+    let mut held = bill(&[(CARD, 9000)]);
+    held[1].printed = vec![
+        "Currency Points 100200 BBPS PAYMENT 12AB34CD56 INR".into(),
+        "BBPS PAYMENT 12AB34CD56".into(),
+    ];
+    let derived = run(&held);
+    assert_eq!(way(&derived, 1), Way::Transfer);
+    assert_eq!(derived.lines[&1].other, Some(2));
+    // Words about a payment further on make no receipt of a purchase given back.
+    held[1].printed = vec!["ZORBA BBPS PAYMENT SERVICES SPRINGFIELD IN".into()];
+    assert_eq!(way(&run(&held), 1), Way::Out);
+}

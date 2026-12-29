@@ -127,7 +127,9 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
     }
     for printed in &held.printed {
         let parsed = parse(printed, kind == MoneyAccountKind::Card);
-        if row.what == What::Other {
+        // A printing with stray words in front reads as a purchase; any other may say what
+        // the money in is.
+        if row.what == What::Other || parsed.what == What::Receipt && !held.out {
             row.what = parsed.what;
         }
         for (name, cut) in &parsed.names {

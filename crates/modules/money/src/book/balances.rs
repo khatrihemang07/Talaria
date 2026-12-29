@@ -6,14 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::bills::Bills;
 use super::series::Series;
 use super::{Account, Book, payments};
+use crate::derive::STALE_DAYS;
 use crate::model::State;
 use crate::store::Data;
 use crate::text::total;
 use crate::types::{MoneyAccountKind, MoneyDayBalance};
-
-/// An account whose statements ended this long before the newest holds no month up, and is
-/// listed apart, out of net.
-pub(super) const STALE_DAYS: i64 = 60;
 
 /// One amount: of one account, or of a card bill and so of its cards.
 pub(crate) struct Amount {

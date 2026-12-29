@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use super::balances::STALE_DAYS;
 use super::{Account, Book};
+use crate::derive::STALE_DAYS;
 use crate::text::{date_of, day_and_month, month_days, total};
 use crate::types::{MoneyAccountKind, MoneyMonthState};
 

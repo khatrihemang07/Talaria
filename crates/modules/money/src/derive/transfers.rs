@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::printed::What;
 use super::rows::Row;
-use super::{MoneyAccountKind, Own};
+use super::{MoneyAccountKind, Own, STALE_DAYS};
 
 /// A card bill may arrive as receipts adding up to this much more (cashback).
 const EXTRA_PAISE: i64 = 5_000;
@@ -202,12 +202,15 @@ fn settle(sides: &Sides<'_, '_>, found: &mut Found, debit: usize, set: &[usize])
     }
 }
 
-/// Whether some card's next statement is still to come on the day of a payment.
+/// Whether some card's next statement is still to come on the day of a payment. None is from a
+/// card long silent.
 fn awaited(own: &[Own], day: i64) -> bool {
+    let end = |a: &Own| a.covered.iter().map(|span| span.1).max();
+    let newest = own.iter().filter_map(end).max().unwrap_or_default();
     own.iter()
         .filter(|a| a.kind == MoneyAccountKind::Card)
-        .filter_map(|a| a.covered.iter().map(|span| span.1).max())
-        .any(|end| (1..=AWAITED).contains(&(day - end)))
+        .filter_map(end)
+        .any(|end| (1..=AWAITED).contains(&(day - end)) && newest - end <= STALE_DAYS)
 }
 
 /// While a card's statement is awaited, what no receipt here settles may be that card's, so it
