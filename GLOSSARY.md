@@ -217,7 +217,7 @@ The payments of a month in the categories that count as spent, less money back. 
 _Avoid_: Expenses, outgoings
 
 **Transfer**:
-Money between the user's own bank accounts, or paid towards their own card's bill. Counted nowhere.
+Money between the user's own bank accounts, or paid towards their own card's bill. Counted nowhere. A card payment counts nowhere also while a card's statement is awaited.
 _Avoid_: Internal transfer, self transfer
 
 **Open month**:
@@ -235,6 +235,10 @@ _Avoid_: Current balance, live balance, funds
 **Net balance**:
 What the savings accounts held at the end of a day. Cards, loans, investments and cash are outside it.
 _Avoid_: Net worth, total balance, wealth
+
+**Instalment**:
+One month's part of a card purchase paid over several months, interest included. It counts as spent in its month.
+_Avoid_: EMI, loan
 
 **Card bill**:
 One amount owed to a card company at the end of a period, whichever and however many cards it lists.

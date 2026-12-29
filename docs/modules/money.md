@@ -17,6 +17,7 @@ Worked out from what counted statements print (ADR 0021); nothing is stored.
 
 - **Net balance** is what the bank accounts held. Cards, loans, investments and cash are never in it. Cards are listed beside it with what they owed.
 - A card bill is owed once, however many cards it lists. Between bills it is the last bill and the transactions since, said to be worked out.
+- A payment that waits for a card's statement is taken off each card only as far as that card shows receiving it. With nothing received, it is treated as any payment matched with no card.
 - After a card's last bill, a payment from a bank account is taken off what is owed where it is matched to that card or names its number. One that only equals the bill counts only within 45 days of it, paid to nobody in particular (not a person or a shop), and where it fits one bill only and that bill fits one such payment only.
 - A day statements do not cover shows the last known amount with its date, and names the bank accounts behind.
 - A bank account or card whose last statement ended more than 60 days before the day shown, or before the newest statement if that is earlier, is listed apart.
@@ -90,10 +91,12 @@ One stop at a time: an unlocked file can still stop for its account. The first s
 
 - **Once.** The same transaction in two statements counts once and keeps every way it was printed; the fullest shows. It may stand a day apart, or up to four over bank holidays where its reference agrees, or its balance and a transaction id in its text. Two real payments that look alike on one statement are two.
 - **Out and in** are what leaves and reaches the user's savings accounts and cards.
-- **Transfers** count nowhere: between own accounts, and card bills. Found by reference, account number, bill wording, or an amount that fits only one pair within a day. What fits several is left alone. A bill of a card with no statements here counts as spent, under Other, until one arrives.
+- **Transfers** count nowhere: between own accounts, and card bills. Found by reference, account number, bill wording, or an amount that fits only one pair within a day. What fits several is left alone.
+- **Card bills** never count while a card is **awaited**: its statements end before the payment's day, by at most 45 days. The payment then takes the receipts within a day that fit in it and in no other open payment, and says how much is **waiting**. With no card awaited, a payment the receipts here do not cover, as the bill of a card with no statements, counts as spent, under Other, until a statement arrives. A card payment is one row: "Card bills, 3 cards".
 - **Not a transfer**, said by the user, is remembered. The side that paid counts as out; the receiving side of a card bill still counts nowhere.
 - **Loan accounts** count nowhere; what leaves a savings account for a loan counts under Loans.
-- **Card EMI** reads as what is paid each month.
+- **Instalments** are card transactions like any other, spent in their month. A **plan** is a card's instalments of one count, numbered in order, about a month apart and of about one amount. It is linked to the "transfer to merchant EMI" credit up to 45 days before its first, and so to the purchase that credit cancels, only where one plan and one credit fit. A linked instalment takes the purchase's payee and category; a category chosen for it alone comes first. Any other is "Card EMI", under Other.
+- **A purchase moved to instalments** is cancelled by the credit: the nearest of that amount on that card in the 90 days before, else the only larger one in the 7 days before, lowered by the credit.
 - **A refund** lowers its payee's category.
 - **PhonePe** gives names: a row is matched by its UPI reference and amount within a day, whichever of the two files comes first. A row that matches nothing waits and is not counted.
 
@@ -112,7 +115,7 @@ The first that applies decides: the user's choice for this transaction; the user
 - **Open** when every savings account is covered to the month's last day. An account whose statements ended more than 60 days before the newest one no longer holds a month up. Cards do not: the month says "Cards up to 17 November" while they are behind.
 - **Usual** is the average of up to six open months before it, from three on. Months that are not open are never compared.
 - The chart has twelve months and steps back a year at a time.
-- **Monthly**: a payee paid in at least three months running, about once a month, on a similar day.
+- **Monthly**: a payee paid in at least three months running, about once a month, on a similar day. Instalments end, so they are left out.
 
 ## Privacy
 
