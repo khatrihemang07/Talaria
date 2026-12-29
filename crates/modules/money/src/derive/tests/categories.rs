@@ -463,3 +463,65 @@ fn a_part_of_one_of_two_larger_purchases_or_of_an_old_one_is_not_guessed() {
     ]);
     assert_eq!(key(&derived, 3), key(&derived, 1));
 }
+
+#[test]
+fn only_the_credit_that_moves_a_purchase_says_so() {
+    let mut held = plan();
+    held.push(carded(6, "2026-03-09", false, 100, "REVERSAL CROMA"));
+    let derived = run(&held);
+    assert_eq!(derived.lines[&2].moved, Some(1));
+    assert_eq!(way(&derived, 6), Way::Refund);
+    assert_eq!(derived.lines[&6].moved, None);
+}
+
+/// A second plan of three on the card beside [`plan`], moved two days after its purchase.
+fn second(first: &str, later: &str, amounts: (i64, i64)) -> Vec<Held> {
+    let mut held = plan();
+    held.extend([
+        carded(
+            11,
+            "2026-03-05",
+            true,
+            amounts.1 * 3 - 100,
+            "DECATHLON SPRINGFIELD IN",
+        ),
+        carded(12, "2026-03-06", false, amounts.1 * 3 - 100, TO_EMI),
+        month_of(13, first, amounts.0, 1),
+        month_of(14, later, amounts.1, 2),
+    ]);
+    held
+}
+
+fn plans_of(held: &[Held]) -> Vec<(i64, i64)> {
+    let derived = run(held);
+    let mut found: Vec<(i64, i64)> = [3, 4, 5, 13, 14]
+        .iter()
+        .map(|&id| (id, derived.lines[&id].part.map_or(0, |p| p.plan)))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+const TWO_PLANS: [(i64, i64); 5] = [(3, 3), (4, 3), (5, 3), (13, 13), (14, 13)];
+
+#[test]
+fn plans_a_week_apart_are_grouped_each_with_its_own() {
+    let held = second("2026-03-24", "2026-04-24", (3100, 3090));
+    assert_eq!(plans_of(&held), TWO_PLANS);
+}
+
+#[test]
+fn plans_on_the_same_days_are_grouped_by_the_nearest_amount() {
+    let held = second("2026-03-17", "2026-04-17", (3300, 3290));
+    assert_eq!(plans_of(&held), TWO_PLANS);
+}
+
+#[test]
+fn a_first_instalment_somewhat_higher_is_still_of_its_plan() {
+    let mut held = plan();
+    held[2].amount = 325_000;
+    let derived = run(&held);
+    for id in [4, 5] {
+        assert_eq!(derived.lines[&id].part.map(|p| p.plan), Some(3), "{id}");
+    }
+}

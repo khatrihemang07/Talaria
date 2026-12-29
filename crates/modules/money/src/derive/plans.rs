@@ -2,11 +2,12 @@
 
 use std::collections::HashMap;
 
-use super::printed::What;
+use super::printed::{Instalment, What};
 use super::rows::Row;
 
 /// The days from one instalment to the next, at least and at most.
-const APART: std::ops::RangeInclusive<i64> = 20..=45;
+const APART: std::ops::RangeInclusive<i64> = 25..=35;
+const MONTH: i64 = 30;
 /// Two instalments of one plan differ by at most one part in this many.
 const ALIKE: i64 = 10;
 /// How long before its first instalment a purchase is moved.
@@ -42,14 +43,49 @@ fn alone(pairs: &[(usize, usize)]) -> HashMap<usize, usize> {
         .collect()
 }
 
-/// Whether `later` is the instalment after `row` of the same plan.
+/// The only one of the lowest key.
+fn best<K: Ord + Copy>(of: impl Iterator<Item = (K, usize)>) -> Option<usize> {
+    let mut all: Vec<(K, usize)> = of.collect();
+    all.sort_unstable();
+    let first = all.first()?;
+    all.get(1)
+        .is_none_or(|second| second.0 > first.0)
+        .then_some(first.1)
+}
+
+/// How unlike two instalments of one plan would be: by amount, then by how far from a month
+/// apart they are. A first one often differs a little, so the later one's amount is the plan's.
+fn unlike(row: &Row<'_>, later: &Row<'_>) -> (i64, i64) {
+    let gap = row.day.zip(later.day).map_or(0, |(x, y)| y - x);
+    (
+        (row.held.amount - later.held.amount).abs(),
+        (gap - MONTH).abs(),
+    )
+}
+
+/// Each instalment's next one, where each is the other's best.
+fn chain(rows: &[Row<'_>], instalments: &[usize]) -> HashMap<usize, usize> {
+    let mut pairs = Vec::new();
+    for &a in instalments {
+        let later = instalments.iter().filter(|&&b| follows(&rows[a], &rows[b]));
+        pairs.extend(later.map(|&b| (a, b, unlike(&rows[a], &rows[b]))));
+    }
+    let next = |a| best(pairs.iter().filter(|p| p.0 == a).map(|p| (p.2, p.1)));
+    let previous = |b| best(pairs.iter().filter(|p| p.1 == b).map(|p| (p.2, p.0)));
+    instalments
+        .iter()
+        .filter_map(|&a| Some((a, next(a).filter(|&b| previous(b) == Some(a))?)))
+        .collect()
+}
+
+/// Whether `later` could be the instalment after `row` of the same plan.
 fn follows(row: &Row<'_>, later: &Row<'_>) -> bool {
     let (a, b) = (row.held, later.held);
     a.account == b.account
         && row
             .instalment
             .zip(later.instalment)
-            .is_some_and(|(x, y)| x.1 == y.1 && x.0 + 1 == y.0)
+            .is_some_and(|(x, y)| x.of == y.of && x.number + 1 == y.number)
         && row
             .day
             .zip(later.day)
@@ -59,7 +95,7 @@ fn follows(row: &Row<'_>, later: &Row<'_>) -> bool {
 
 /// Whether the purchase `credit` moved could be what `first` begins to pay for.
 fn pays(credit: &Row<'_>, first: &Row<'_>) -> bool {
-    let Some((1, of)) = first.instalment else {
+    let Some(Instalment { number: 1, of }) = first.instalment else {
         return false;
     };
     let moved = credit.held.amount;
@@ -75,15 +111,10 @@ fn pays(credit: &Row<'_>, first: &Row<'_>) -> bool {
 /// Each instalment's part, by its row's position. `purchases` has the purchase of each credit
 /// that moved one.
 pub(super) fn find(rows: &[Row<'_>], purchases: &HashMap<usize, usize>) -> HashMap<usize, Part> {
-    let months: Vec<usize> = (0..rows.len())
+    let instalments: Vec<usize> = (0..rows.len())
         .filter(|&i| rows[i].instalment.is_some() && rows[i].held.out)
         .collect();
-    let mut pairs = Vec::new();
-    for &a in &months {
-        let later = months.iter().filter(|&&b| follows(&rows[a], &rows[b]));
-        pairs.extend(later.map(|&b| (a, b)));
-    }
-    let next = alone(&pairs);
+    let next = chain(rows, &instalments);
 
     let credits = (0..rows.len()).filter(|&i| {
         let row = &rows[i];
@@ -91,14 +122,16 @@ pub(super) fn find(rows: &[Row<'_>], purchases: &HashMap<usize, usize>) -> HashM
     });
     let mut fits = Vec::new();
     for credit in credits {
-        let firsts = months.iter().filter(|&&i| pays(&rows[credit], &rows[i]));
+        let firsts = instalments
+            .iter()
+            .filter(|&&i| pays(&rows[credit], &rows[i]));
         fits.extend(firsts.map(|&i| (i, credit)));
     }
     let moved = alone(&fits);
 
     let mut parts = HashMap::new();
     // Rows are in order of date, so a plan is met at its first.
-    for &start in &months {
+    for &start in &instalments {
         if parts.contains_key(&start) {
             continue;
         }
@@ -108,7 +141,7 @@ pub(super) fn find(rows: &[Row<'_>], purchases: &HashMap<usize, usize>) -> HashM
             .map(|&at| rows[at].held.id);
         let mut at = Some(start);
         while let Some(i) = at {
-            if let Some((number, of)) = rows[i].instalment {
+            if let Some(Instalment { number, of }) = rows[i].instalment {
                 let plan = rows[start].held.id;
                 parts.insert(
                     i,

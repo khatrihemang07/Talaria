@@ -1,7 +1,7 @@
 //! Each transaction with everything its printings say.
 
 use super::brands::{self, Brand};
-use super::printed::{Parsed, What, parse};
+use super::printed::{Instalment, Parsed, What, parse};
 use crate::text::days;
 
 use super::{Held, MoneyAccountKind, Own, text, transfers};
@@ -42,7 +42,7 @@ pub(super) struct Row<'a> {
     pub message: Option<String>,
     pub number: Option<String>,
     /// Which instalment of a card purchase, and of how many.
-    pub instalment: Option<(u32, u32)>,
+    pub instalment: Option<Instalment>,
     pub shop: bool,
     pub refund: bool,
     pub brand: Option<&'static Brand>,

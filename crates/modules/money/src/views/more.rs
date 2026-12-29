@@ -42,7 +42,8 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
     let months: HashSet<i32> = months.into_iter().collect();
     let mut by_payee: HashMap<&str, Vec<_>> = HashMap::new();
     for item in &book.items {
-        if let (Way::Out, Some(key)) = (item.line.way, &item.line.payee)
+        if let Some(key) = &item.line.payee
+            && (item.line.way == Way::Out || item.line.moved.is_some())
             && months.contains(&item.month)
             && book
                 .payees
@@ -54,8 +55,10 @@ pub(crate) fn who_names(book: &Book) -> Vec<MoneyWhoName> {
     }
     let mut names: Vec<MoneyWhoName> = by_payee
         .into_iter()
-        .filter_map(|(key, items)| {
-            let total = sum(items.iter().map(|i| i.amount));
+        .filter_map(|(key, mut items)| {
+            // A purchase moved to instalments is not paid beside them.
+            let total = sum(items.iter().map(|i| i.net()));
+            items.retain(|i| i.line.way == Way::Out);
             (total >= WORTH_ASKING).then(|| MoneyWhoName {
                 face: book.payee_face(key),
                 total,

@@ -290,6 +290,7 @@ pub(super) fn lines(
                 only_this,
                 message: row.message.clone(),
                 part,
+                moved: cancelled.get(&i).map(|&at| rows[at].held.id),
                 waiting: found.waiting.get(&i).copied(),
             },
         );

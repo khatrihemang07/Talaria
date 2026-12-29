@@ -146,6 +146,13 @@ fn formats() -> &'static Formats {
     })
 }
 
+/// Which instalment a row is, and of how many.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Instalment {
+    pub number: u32,
+    pub of: u32,
+}
+
 /// What one printed row says. Names and notes are as printed.
 #[derive(Debug, Clone, Default)]
 #[allow(clippy::struct_excessive_bools)] // What a shape flags.
@@ -160,7 +167,7 @@ pub(super) struct Parsed {
     /// A cheque's number.
     pub number: Option<String>,
     /// Which instalment it is, and of how many.
-    pub instalment: Option<(u32, u32)>,
+    pub instalment: Option<Instalment>,
     pub shop: bool,
     pub refund: bool,
     pub stray: bool,
@@ -278,9 +285,9 @@ fn shaped(text: &str, card: bool) -> Parsed {
     parsed
 }
 
-fn instalment(part: Option<String>, parts: Option<String>) -> Option<(u32, u32)> {
-    let (part, parts) = (part?.parse().ok()?, parts?.parse().ok()?);
-    (1 <= part && part <= parts && parts > 1).then_some((part, parts))
+fn instalment(number: Option<String>, of: Option<String>) -> Option<Instalment> {
+    let (number, of) = (number?.parse().ok()?, of?.parse().ok()?);
+    (1 <= number && number <= of && of > 1).then_some(Instalment { number, of })
 }
 
 /// What one shape that matches the text says of it.

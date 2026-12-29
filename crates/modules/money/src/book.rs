@@ -87,7 +87,7 @@ pub(crate) struct Book {
     pub items: Vec<Item>,
     at: HashMap<u64, usize>,
     /// The places of a transfer's receiving sides, by the side that paid. It may have several.
-    sides: HashMap<u64, Vec<usize>>,
+    receiving: HashMap<u64, Vec<usize>>,
     pub payees: HashMap<String, Payee>,
     /// What a payee is called outside: its key can hold account numbers.
     handles: HashMap<String, String>,
@@ -101,7 +101,7 @@ pub(crate) struct Book {
     pub balances: Balances,
 }
 
-fn sides(items: &[Item]) -> HashMap<u64, Vec<usize>> {
+fn receiving(items: &[Item]) -> HashMap<u64, Vec<usize>> {
     let mut all: HashMap<u64, Vec<usize>> = HashMap::new();
     for (place, item) in items.iter().enumerate().filter(|(_, i)| i.hidden()) {
         if let Some(payer) = item.line.other.and_then(|o| u64::try_from(o).ok()) {
@@ -212,6 +212,7 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
                 only_this: false,
                 message: None,
                 part: None,
+                moved: None,
                 waiting: None,
             },
         });
@@ -341,7 +342,7 @@ impl Book {
         }
         items.sort_by(|a, b| (&b.date, &b.time, b.id).cmp(&(&a.date, &a.time, a.id)));
         let at = items.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
-        let sides = sides(&items);
+        let receiving = receiving(&items);
         let mut handles: HashMap<String, String> = derived
             .payees
             .keys()
@@ -365,7 +366,7 @@ impl Book {
         }
         let mut book = Self {
             at,
-            sides,
+            receiving,
             payees: derived.payees,
             handles,
             joined: derived.joined,
@@ -397,7 +398,7 @@ impl Book {
 
     /// The receiving sides of a transfer's paying side.
     pub fn received(&self, id: u64) -> impl Iterator<Item = &Item> {
-        let places = self.sides.get(&id).into_iter().flatten();
+        let places = self.receiving.get(&id).into_iter().flatten();
         places.map(|&at| &self.items[at])
     }
 
@@ -554,7 +555,8 @@ impl Book {
     /// The purchase and the instalments of the plan an item is in, in order.
     pub fn plan(&self, item: &Item) -> Option<(Option<&Item>, Vec<&Item>)> {
         let parts = || self.items.iter().filter_map(|i| Some((i, i.line.part?)));
-        let id = i64::try_from(item.id).ok()?;
+        // The credit that moved a purchase is of its plan too.
+        let id = item.line.moved.or_else(|| i64::try_from(item.id).ok())?;
         let part = item
             .line
             .part

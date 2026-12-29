@@ -274,6 +274,8 @@ fn payee_of(
         *in_month = in_month.saturating_add(item.net());
         match item.line.way {
             Way::Out => paid = paid.saturating_add(item.amount),
+            // What moves a purchase to instalments undoes it: they are what is paid.
+            Way::Refund if item.line.moved.is_some() => paid = paid.saturating_sub(item.amount),
             Way::In | Way::Refund => {
                 received = received.saturating_add(item.amount);
                 let came = in_by_month.entry(item.month).or_default();

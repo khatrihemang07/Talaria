@@ -113,6 +113,8 @@ pub(crate) struct Line {
     pub message: Option<String>,
     /// On a card instalment.
     pub part: Option<Part>,
+    /// On the credit that moves a purchase to instalments, that purchase.
+    pub moved: Option<i64>,
     /// On a card payment while a card's statement is awaited: what no receipt covers.
     pub waiting: Option<i64>,
 }

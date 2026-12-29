@@ -213,16 +213,56 @@ fn awaited(own: &[Own], day: i64) -> bool {
         .any(|end| (1..=AWAITED).contains(&(day - end)) && newest - end <= STALE_DAYS)
 }
 
+/// Payments of one amount are interchangeable: where each of several that share receipts has
+/// one of exactly that amount, they take them in order.
+fn alike(sides: &Sides<'_, '_>, found: &mut Found, open: &[usize]) {
+    let receipts = unpaired(sides, found);
+    let amount = |i: usize| sides.rows[i].held.amount;
+    let exact = |debit: usize| {
+        let mut pool = near(sides, &receipts, debit);
+        pool.retain(|&r| amount(r) == amount(debit));
+        pool
+    };
+    let mut by_amount: BTreeMap<i64, Vec<(usize, Vec<usize>)>> = BTreeMap::new();
+    for &debit in open {
+        by_amount
+            .entry(amount(debit))
+            .or_default()
+            .push((debit, exact(debit)));
+    }
+    for payments in by_amount.values() {
+        // Those that reach a receipt in common, one after another by date.
+        let share =
+            |a: &(usize, Vec<usize>), b: &(usize, Vec<usize>)| a.1.iter().any(|r| b.1.contains(r));
+        for group in payments.chunk_by(share).filter(|g| g.len() > 1) {
+            let mut taken: Vec<(usize, usize)> = Vec::new();
+            for (debit, pool) in group {
+                let free = pool.iter().find(|&&r| taken.iter().all(|t| t.1 != r));
+                taken.extend(free.map(|&r| (*debit, r)));
+            }
+            if taken.len() == group.len() {
+                for (debit, receipt) in taken {
+                    settle(sides, found, debit, &[receipt]);
+                }
+            }
+        }
+    }
+}
+
 /// While a card's statement is awaited, what no receipt here settles may be that card's, so it
 /// counts nowhere. It takes the receipts that fit within it and no other open payment.
 fn wait(sides: &Sides<'_, '_>, own: &[Own], found: &mut Found, bills: &[usize]) {
+    let is_awaited = |d: &usize| sides.rows[*d].day.is_some_and(|day| awaited(own, day));
+    let unmatched = |found: &Found| -> Vec<usize> {
+        let open = bills.iter().copied();
+        open.filter(|d| !found.other.contains_key(d)).collect()
+    };
+    let mut due = unmatched(found);
+    due.retain(is_awaited);
+    alike(sides, found, &due);
     let receipts = unpaired(sides, found);
     let amount = |i: usize| sides.rows[i].held.amount;
-    let open: Vec<usize> = bills
-        .iter()
-        .copied()
-        .filter(|d| !found.other.contains_key(d))
-        .collect();
+    let open = unmatched(found);
     let mut wanted: HashMap<usize, usize> = HashMap::new();
     let mut could = Vec::new();
     for &debit in &open {
@@ -234,7 +274,7 @@ fn wait(sides: &Sides<'_, '_>, own: &[Own], found: &mut Found, bills: &[usize]) 
         could.push((debit, pool));
     }
     for (debit, mut pool) in could {
-        if !sides.rows[debit].day.is_some_and(|d| awaited(own, d)) {
+        if !is_awaited(&debit) {
             continue;
         }
         pool.retain(|r| wanted[r] == 1);

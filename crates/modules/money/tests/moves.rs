@@ -504,9 +504,11 @@ fn an_instalment_and_its_purchase_show_the_plan() {
             .collect();
         assert_eq!(numbers, [1, 2, 3]);
     }
+    // What cancels the purchase shows the plan too, and is none of its instalments.
     let credit = rows.iter().find(|r| r["way"] == "refund").unwrap();
     let one = w.query("transaction", json!({"id": credit["id"]}));
-    assert_eq!(one["plan"], Value::Null);
+    assert_eq!(one["plan"]["purchase"]["id"], purchase["id"]);
+    assert_eq!(one["plan"]["instalments"].as_array().unwrap().len(), 3);
     assert_eq!(one["cardsPaid"], json!([]));
     for words in ["instalment", "EMI", "instalment 2 of 3"] {
         let count = w.list(json!({ "search": words }))["count"].clone();
@@ -610,4 +612,43 @@ fn a_waiting_payment_said_to_be_no_transfer_counts() {
     assert_eq!(out["waiting"], Value::Null);
     w.undo(&apart).unwrap();
     assert_eq!(november(&w), (0, 0));
+}
+
+/// What was paid to and received from the payee of the newest row.
+fn paid_and_received(w: &World) -> (i64, i64) {
+    let id = w.rows()[0]["face"]["id"].clone();
+    let payee = w.query("payee", json!({ "id": id }));
+    (
+        payee["paid"].as_i64().unwrap(),
+        payee["received"].as_i64().unwrap(),
+    )
+}
+
+#[test]
+fn a_purchase_moved_to_instalments_comes_off_what_was_paid() {
+    let w = on_instalments();
+    // The instalments alone.
+    assert_eq!(paid_and_received(&w), (927_000, 0));
+    let who = w.query("who", Value::Null);
+    assert_eq!(who["names"][0]["total"], 927_000);
+    assert_eq!(who["names"][0]["payments"], 4);
+}
+
+#[test]
+fn a_partly_moved_purchase_comes_off_in_part_and_a_refund_stays_money_received() {
+    let w = World::new();
+    w.first(
+        "c.pdf",
+        &card(
+            "Harbour Card",
+            "XXXX5310",
+            &[
+                ("2026-11-04", "ZORBA TRADERS", -12_000, "1"),
+                ("2026-11-06", "TRANSFER TO MERCHANT EMI", 9000, "2"),
+                ("2026-11-09", "REVERSAL ZORBA TRADERS", 500, "3"),
+                ("2026-11-17", "FP EMI 01/03(EXCL TAX 1.00)", -3100, "4"),
+            ],
+        ),
+    );
+    assert_eq!(paid_and_received(&w), (610_000, 50_000));
 }

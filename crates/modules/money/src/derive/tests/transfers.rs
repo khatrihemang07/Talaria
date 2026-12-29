@@ -290,3 +290,33 @@ fn a_receipt_is_one_however_any_of_its_printings_begins() {
     held[1].printed = vec!["ZORBA BBPS PAYMENT SERVICES SPRINGFIELD IN".into()];
     assert_eq!(way(&run(&held), 1), Way::Out);
 }
+
+/// Two payments of ₹9,000 and `receipts`, all on the days of [`bill`].
+fn twice(receipts: &[(i64, i64)]) -> Vec<Held> {
+    let mut held = bill(receipts);
+    let text = upi("CRED CLU", "cred.club@okx", "a");
+    held.push(paid(9, "2026-03-04", 9000, &text));
+    held
+}
+
+#[test]
+fn equal_payments_take_the_equal_receipts_in_order_while_a_card_is_awaited() {
+    let held = twice(&[(CARD, 9000), (CARD, 9000)]);
+    let derived = awaiting(&held);
+    for (payment, receipt) in [(1, 2), (9, 3)] {
+        assert_eq!(derived.lines[&payment].other, Some(receipt), "{payment}");
+        assert_eq!(waiting(&derived, payment), None, "{payment}");
+        assert_eq!(derived.lines[&receipt].other, Some(payment));
+    }
+    // With no card awaited, as before.
+    assert_eq!(way(&run(&held), 1), Way::Out);
+}
+
+#[test]
+fn one_receipt_for_two_equal_payments_is_given_to_neither() {
+    let derived = awaiting(&twice(&[(CARD, 9000)]));
+    assert_eq!(way(&derived, 2), Way::Aside);
+    for id in [1, 9] {
+        assert_eq!(waiting(&derived, id), Some(900_000), "{id}");
+    }
+}
