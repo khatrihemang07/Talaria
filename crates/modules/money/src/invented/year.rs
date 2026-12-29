@@ -13,6 +13,8 @@ pub(super) enum Acct {
     Travel,
     /// A card no longer used.
     Old,
+    /// A card whose November statement is still to come.
+    Late,
 }
 
 impl Acct {
@@ -25,6 +27,7 @@ impl Acct {
             Self::NewCard => ("Northway", "credit_card", "4000XXXXXXXX4417"),
             Self::Travel => ("Harbour", "credit_card", "4000XXXXXXXX6628"),
             Self::Old => ("Cedar", "credit_card", "4000XXXXXXXX3309"),
+            Self::Late => ("Lantern", "credit_card", "4000XXXXXXXX8841"),
         };
         json!({"issuer": issuer, "kind": kind, "mask": mask})
     }
@@ -38,6 +41,7 @@ impl Acct {
             Self::NewCard => "4417",
             Self::Travel => "6628",
             Self::Old => "3309",
+            Self::Late => "8841",
         }
     }
 
@@ -50,6 +54,7 @@ impl Acct {
             Self::NewCard => "Northway Card",
             Self::Travel => "Harbour Travel Card",
             Self::Old => "Cedar Card",
+            Self::Late => "Lantern Card",
         }
     }
 }
@@ -459,9 +464,9 @@ impl Month {
         self.push(Acct::Card, 18, true, amount, &text);
     }
 
-    /// One payment over three cards in March, when the third's statement never came.
+    /// One payment over three cards in November, before the third's statement is in.
     fn card_bills(&mut self) {
-        if self.number != 3 {
+        if self.number != 11 {
             return;
         }
         let text = "UPI/DR/{ref}/CRED CLU/NWBK/cred.club@nw/upi";

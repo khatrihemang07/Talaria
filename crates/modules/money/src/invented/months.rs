@@ -97,3 +97,17 @@ pub(super) fn old_card(month: u32, days: u32) -> Value {
     section["summary"] = json!({"opening_paise": 64_000, "closing_paise": 64_000});
     read_answer(vec![section])
 }
+
+/// The last statement so far of the card whose next one is still to come.
+pub(super) fn late_card() -> Value {
+    let bought = row(
+        "2026-10-12",
+        "POS 8841XXXXXX LOOMHOUSE BENGALURU IN",
+        4000,
+        true,
+        "638800000001",
+    );
+    let mut section = section(Acct::Late, "2026-10-01", "2026-10-31", &[bought]);
+    section["summary"] = json!({"opening_paise": 0, "closing_paise": 400_000});
+    read_answer(vec![section])
+}
