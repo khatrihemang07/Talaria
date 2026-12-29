@@ -27,6 +27,11 @@
     "pages": 3,
     "words": 216
   },
+  "drawn_figures_card.pdf": {
+    "format": "pdf",
+    "pages": 2,
+    "words": 104
+  },
   "encrypted.pdf": {
     "encrypted": true,
     "format": "pdf",

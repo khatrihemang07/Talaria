@@ -8,6 +8,7 @@ from statement_reader.cli import process
 from statement_reader.contract import Request
 
 from .conftest import FILES, MANIFEST
+from .synthetic.layouts_drawn import drawn_figures_card
 
 PASSWORDS = ["synth1234", "xlsx2026"]
 NAMES = sorted(MANIFEST)
@@ -45,6 +46,19 @@ def test_each_card_of_a_bill_is_its_own_statement_with_bill_scope_totals():
 def test_a_consolidated_statement_keeps_its_checks_per_account():
     for statement in read("consolidated.pdf")["statements"]:
         assert all("scope" not in c["detail"] for c in statement["checks"])
+
+
+def test_drawn_figures_are_read_as_seen_and_reconcile():
+    (statement,) = read("drawn_figures_card.pdf")["statements"]
+    assert {c["name"]: c["outcome"] for c in statement["checks"]}["summary_totals"] == "passed"
+
+
+def test_a_total_that_cannot_be_decoded_is_not_taken_from_the_terms(tmp_path):
+    drawn_figures_card(tmp_path, clash=True)
+    result = process(Request(file_path=str(tmp_path / "drawn_figures_card.pdf")))
+    (statement,) = json.loads(result.to_json())["statements"]
+    assert statement["summary"]["closing_paise"] is None and statement["summary"]["opening_paise"] is None
+    assert len(statement["transactions"]) == 6
 
 
 def test_a_card_emi_plan_reads_as_what_you_pay_and_reconciles_with_the_printed_totals():

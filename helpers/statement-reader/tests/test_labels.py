@@ -1,3 +1,5 @@
+import pytest
+
 from statement_reader.metadata.labels import find_value
 from statement_reader.metadata.parsers import money_value, period_value
 from statement_reader.metadata.surface import FactCell, Surface
@@ -45,6 +47,24 @@ def test_the_longest_label_and_not_a_longer_word_decide_a_match():
 def test_a_value_too_far_below_is_not_taken():
     s = surface(("Total Amount Due", 30, 100, 100.0), ("5.00", 30, 50, 300.0))
     assert find_value(s, ("total amount due",), money) is None
+
+
+@pytest.mark.parametrize("value", [(140, 190, 101.0), (36, 72, 116.0)], ids=["right", "below"])
+def test_a_label_whose_own_figure_could_not_be_read_has_no_value_at_all(value):
+    s = surface(("Total Amount Due", 30, 110, 100.0), ("`CD.EF", *value, 0, True),
+                ("Total Amount Due", 30, 110, 300.0), ("500.00", 30, 60, 310.0))
+    assert find_value(s, ("total amount due",), money, figure=True) is None
+
+
+def test_an_unread_figure_in_the_labels_own_cell_is_its_value_too():
+    s = surface(("Total Amount Due: `CD.EF", 30, 150, 100.0, 0, True), ("500.00", 30, 60, 110.0))
+    assert find_value(s, ("total amount due",), money, figure=True) is None
+
+
+def test_an_unread_figure_that_belongs_to_another_label_does_not_hide_a_value():
+    s = surface(("Previous Balance", 30, 90, 100.0), ("Purchases", 130, 170, 100.0),
+                ("`CD.EF", 200, 240, 101.0), ("1,000.00", 36, 72, 116.0))
+    assert find_value(s, ("previous balance",), money, figure=True) == 100000
 
 
 def test_the_first_label_that_has_a_value_wins_in_reading_order():

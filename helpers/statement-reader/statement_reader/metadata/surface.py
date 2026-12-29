@@ -18,6 +18,7 @@ class FactCell:
     x1: float
     row: float  # y in points (plus a page offset) for a page; the row number for a sheet
     page: int = 0
+    unread: bool = False  # holds a drawn figure that could not be decoded
 
 
 @dataclass
@@ -32,7 +33,7 @@ class Surface:
 
 
 def pdf_surface(lines: list[Line], below: float = 40.0) -> Surface:
-    cells = [FactCell(c.text, c.x0, c.x1, line.page * PAGE_STEP + line.y, line.page)
+    cells = [FactCell(c.text, c.x0, c.x1, line.page * PAGE_STEP + line.y, line.page, c.unread)
              for line in lines for c in line.chunks(FACT_GAP)]
     return Surface(sorted(cells, key=lambda c: (c.row, c.x0)), below, 2.5)
 

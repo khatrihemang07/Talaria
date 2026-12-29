@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::bills::Bills;
+use super::bills::{Bills, OneBill};
 use super::series::Series;
 use super::{Account, Book, payments};
 use crate::derive::STALE_DAYS;
@@ -153,6 +153,11 @@ impl Balances {
     /// The cards on one bill with this one, at any time, and itself.
     pub fn billed_with(&self, account: u64) -> Vec<u64> {
         self.cards.group(account)
+    }
+
+    /// The cards that are one with this one now, and itself.
+    pub(super) fn one_bill(&self, account: u64) -> OneBill {
+        self.cards.one_bill(account)
     }
 
     /// Whether `day` is before the first statement of accounts that opened with nothing.

@@ -37,7 +37,7 @@ def _stack(surface: Surface, first: FactCell, wanted: tuple[str, ...]) -> list[F
     for _ in range(MAX_STACK - 1):
         last = stack[-1]
         under = [c for c in surface.cells if 0 < c.row - last.row <= STACK_GAP
-                 and any(ch.isalpha() for ch in c.text)
+                 and any(ch.isalpha() for ch in c.text) and not c.unread
                  and c.x0 <= max(s.x1 for s in stack) and c.x1 >= min(s.x0 for s in stack)]
         if not under:
             break
@@ -70,9 +70,21 @@ def _try[T](parse: Callable[[str], T | None], texts: list[str]) -> T | None:
     return None
 
 
+def _unread_beside[T](cells: list[FactCell], parse: Callable[[str], T | None]) -> bool:
+    """Whether a figure that could not be read comes before any value, or any other label."""
+    for cell in cells:
+        if cell.unread:
+            return True
+        if parse(cell.text) is not None or any(c.isalpha() for c in cell.text):
+            break
+    return False
+
+
 def find_value[T](surface: Surface, phrases: tuple[str, ...], parse: Callable[[str], T | None],
-                  contains: bool = False) -> T | None:
-    """The first value (reading order) that `parse` accepts next to a cell matching one of `phrases`."""
+                  contains: bool = False, figure: bool = False) -> T | None:
+    """The first value (reading order) that `parse` accepts next to a cell matching one of `phrases`.
+    With `figure`, a label whose own value is a figure that could not be read ends the search: the
+    same words elsewhere, say in the terms, belong to another amount."""
     for first in surface.cells:
         stack = _stack(surface, first, phrases)
         low = _collapse(" ".join(c.text for c in stack)).lower()
@@ -86,8 +98,16 @@ def find_value[T](surface: Surface, phrases: tuple[str, ...], parse: Callable[[s
         for text in candidates:
             if text.strip() and (value := parse(text.strip(" :"))) is not None:
                 return value
-        for value in (_try(parse, [c.text for c in _right(surface, stack)]),
-                      *(parse(c.text) for c in _below(surface, stack))):
-            if value is not None:
+        if figure and first.unread:
+            return None
+        right = _right(surface, stack)
+        if figure and _unread_beside(right, parse):
+            return None
+        if (value := _try(parse, [c.text for c in right])) is not None:
+            return value
+        for cell in _below(surface, stack):
+            if figure and cell.unread:
+                return None
+            if (value := parse(cell.text)) is not None:
                 return value
     return None

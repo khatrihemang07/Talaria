@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .layouts_accounts import consolidated, multi_card_bill
 from .layouts_cards import card_emi_plan
+from .layouts_drawn import drawn_figures_card
 from .layouts_ledger import borderless_wrapped, encrypted_pdf, ruled_simple, side_panel
 from .layouts_pages import centred_narration, headerless, two_line_header_pages
 from .layouts_robust import balance_first, month_first_csv, signed_amount
@@ -21,7 +22,7 @@ BUILDERS = [
     ruled_simple, borderless_wrapped, side_panel, two_line_header_pages, headerless,
     consolidated, multi_card_bill, centred_narration, encrypted_pdf, encrypted_xlsx,
     xls_with_ghost_row, payment_history_csv, balance_first, signed_amount, month_first_csv,
-    card_emi_plan,
+    card_emi_plan, drawn_figures_card,
 ]
 
 

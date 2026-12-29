@@ -66,8 +66,9 @@ def read_facts(surface: Surface, vocab: Vocabulary, heading_mask: str | None = N
         if parser is money_value and facts.kind == "credit_card":
             parser = owed_value
         setattr(facts.summary, name,
-                find_value(surface, vocab.facts[key], lambda t, p=parser: p(t, vocab)))
-    facts.charges = find_value(surface, vocab.facts["charges"], lambda t: total_value(t, vocab)) or 0
+                find_value(surface, vocab.facts[key], lambda t, p=parser: p(t, vocab), figure=True))
+    facts.charges = find_value(surface, vocab.facts["charges"], lambda t: total_value(t, vocab),
+                               figure=True) or 0
     period = find_value(surface, vocab.period_labels, lambda t: period_value(t, vocab), contains=True)
     facts.period = period or unlabelled_period(surface, vocab) or (None, None)
     facts.mask = (heading_mask or find_value(surface, vocab.facts["mask"], lambda t: mask_value(t, vocab))

@@ -1,0 +1,99 @@
+{
+  "outcome": "read",
+  "kind": "statement",
+  "statements": [
+    {
+      "account": {
+        "issuer": "Example Bank",
+        "kind": "credit_card",
+        "mask": "4000XXXXXXXX5555"
+      },
+      "period": {
+        "start": "2026-03-01",
+        "end": "2026-03-31"
+      },
+      "summary": {
+        "opening_paise": 4567890,
+        "closing_paise": 561325,
+        "total_debit_paise": 561325,
+        "total_credit_paise": 4567890,
+        "debit_count": null,
+        "credit_count": null
+      },
+      "transactions": [
+        {
+          "date": "2026-03-05",
+          "description": "PAYMENT RECEIVED 000TEST123",
+          "amount_paise": 4567890,
+          "direction": "credit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": "9000000000",
+          "time": null
+        },
+        {
+          "date": "2026-03-08",
+          "description": "DEMO ELECTRONICS TESTVILLE",
+          "amount_paise": 231700,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": "9000000001",
+          "time": null
+        },
+        {
+          "date": "2026-03-12",
+          "description": "ACME GROCERS TESTVILLE",
+          "amount_paise": 83025,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": "9000000002",
+          "time": null
+        },
+        {
+          "date": "2026-03-18",
+          "description": "SAMPLE PHARMACY TESTVILLE",
+          "amount_paise": 24950,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": "9000000003",
+          "time": null
+        },
+        {
+          "date": "2026-03-21",
+          "description": "TEST BOOKS TESTVILLE",
+          "amount_paise": 96700,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": "9000000004",
+          "time": null
+        },
+        {
+          "date": "2026-03-24",
+          "description": "NOVA MART TESTVILLE",
+          "amount_paise": 124950,
+          "direction": "debit",
+          "balance_paise": null,
+          "foreign_amount": null,
+          "foreign_currency": null,
+          "reference": null,
+          "source_id": "9000000005",
+          "time": null
+        }
+      ]
+    }
+  ]
+}
