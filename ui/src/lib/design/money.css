@@ -502,6 +502,10 @@ body.is-phone .tx-stops + .tx-over > .tx-strip {
   font-size: max(12px, calc(16px * var(--ts)));
   max-width: 72ch;
 }
+/* It names cards, whose names are the user's. */
+.tx-main .cover {
+  overflow-wrap: anywhere;
+}
 .tx-main .under {
   display: flex;
   flex-wrap: wrap;

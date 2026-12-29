@@ -155,6 +155,11 @@ impl Balances {
         self.cards.group(account)
     }
 
+    /// How far the bills that cover a card go, which may be past its own last row.
+    pub fn billed_to(&self, account: u64) -> i64 {
+        self.cards.billed_to(account).unwrap_or(i64::MIN)
+    }
+
     /// Whether `day` is before the first statement of accounts that opened with nothing.
     pub fn nothing_yet(&self, accounts: &[u64], day: i64) -> bool {
         accounts.iter().all(|id| match self.series.get(id) {

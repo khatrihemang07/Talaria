@@ -124,15 +124,32 @@ impl Book {
         };
         match self.state(month) {
             MoneyMonthState::None => None,
-            MoneyMonthState::Open => self
-                .accounts
-                .iter()
-                .filter(|a| a.kind == MoneyAccountKind::Card)
-                .filter(began)
-                .filter_map(end)
-                .filter(|e| *e < last && *e + STALE_DAYS >= last)
-                .min()
-                .map(|day| said("Cards", day)),
+            MoneyMonthState::Open => {
+                let behind: Vec<(i64, u64)> = self
+                    .accounts
+                    .iter()
+                    .filter(|a| a.kind == MoneyAccountKind::Card)
+                    .filter(began)
+                    .filter_map(|a| Some((end(a)?.max(self.balances.billed_to(a.id)), a.id)))
+                    .filter(|&(e, _)| e < last && e + STALE_DAYS >= last)
+                    .collect();
+                let day = behind.iter().map(|b| b.0).min()?;
+                let furthest: Vec<u64> =
+                    behind.iter().filter(|b| b.0 == day).map(|b| b.1).collect();
+                let who = match furthest[..] {
+                    [one] => self.account_name(one),
+                    [one, two] => {
+                        format!("{} and {}", self.account_name(one), self.account_name(two))
+                    }
+                    _ => format!("{} cards", furthest.len()),
+                };
+                let more = match behind.len() - furthest.len() {
+                    0 => String::new(),
+                    1 => ", 1 more card behind".into(),
+                    n => format!(", {n} more cards behind"),
+                };
+                Some(said(&who, day) + &more)
+            }
             MoneyMonthState::Partly => {
                 // The bank account furthest behind, or how far the cards go where no bank
                 // statement is in.

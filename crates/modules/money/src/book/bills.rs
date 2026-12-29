@@ -244,6 +244,33 @@ impl Bills {
         })
     }
 
+    /// The last day of the bills that cover a card: those of the cards it has shared one with,
+    /// as a card not used in a month is not listed. A card that left covers and is covered
+    /// no more.
+    pub fn billed_to(&self, card: u64) -> Option<i64> {
+        if self.gone(card) {
+            return None;
+        }
+        let staying: BTreeSet<u64> = self
+            .group(card)
+            .into_iter()
+            .filter(|&c| !self.gone(c))
+            .collect();
+        self.all
+            .iter()
+            .filter(|b| !b.opening_only && !b.cards.is_disjoint(&staying))
+            .map(|b| b.date)
+            .max()
+    }
+
+    /// Whether a card has left the last bill it shared.
+    fn gone(&self, card: u64) -> bool {
+        self.all
+            .iter()
+            .rposition(|b| !b.opening_only && b.cards.len() > 1 && b.cards.contains(&card))
+            .is_some_and(|at| self.left(at, card))
+    }
+
     /// Whether a card owed nothing when it left a bill, as far as can be told.
     pub fn owed_nothing(&self, at: usize, card: u64, day: i64) -> bool {
         let bill = &self.all[at];

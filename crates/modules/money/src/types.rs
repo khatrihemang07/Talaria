@@ -340,7 +340,9 @@ pub(crate) struct MoneyAccountName {
 pub(crate) struct MoneyMonth {
     pub month: String,
     pub state: MoneyMonthState,
-    /// How far it goes, such as "Cards up to 17 November". None when everything is in.
+    /// How far it goes. An open month names the cards behind, such as "Harbour Card up to 17
+    /// November"; a partly one says "Statements up to" or "Cards up to" a day. None when
+    /// everything is in.
     pub cover: Option<String>,
     #[specta(type = Number)]
     pub spent: i64,
