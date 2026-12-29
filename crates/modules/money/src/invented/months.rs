@@ -27,9 +27,9 @@ fn moved(line: &year::Line) -> i64 {
     }
 }
 
-/// Whether the second card of the bill paid it: its tickets and its books.
+/// Whether the line is the second card's of the bill: its tickets, books and receipts.
 fn travel(line: &year::Line) -> bool {
-    ["NORTHLINE", "PAPERTRAIL"]
+    ["NORTHLINE", "PAPERTRAIL", "TRAVEL CARD"]
         .iter()
         .any(|shop| line.text.contains(shop))
 }

@@ -173,3 +173,32 @@ fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
         assert_eq!(row["account"], "Harbour Bank", "{name}");
     }
 }
+
+#[test]
+fn a_purchase_on_instalments_and_a_payment_waiting_for_a_card_can_be_seen() {
+    let (_dir, engine) = sandbox();
+    let found = |words: &str| -> Vec<Value> {
+        let list = ask(&engine, "transactions", json!({ "search": words }));
+        let days = list["days"].as_array().unwrap();
+        days.iter()
+            .flat_map(|d| d["rows"].as_array().unwrap().clone())
+            .collect()
+    };
+    let parts = found("instalment");
+    assert_eq!(parts.len(), 3);
+    for row in &parts {
+        assert_eq!(row["face"]["name"], "Gadget Yard");
+        assert_eq!(row["category"], "shopping");
+    }
+    let one = ask(&engine, "transaction", json!({"id": parts[0]["id"]}));
+    assert_eq!(one["plan"]["purchase"]["amount"], 3_600_000);
+    let waiting: Vec<Value> = found("card bills")
+        .into_iter()
+        .filter(|r| !r["waiting"].is_null())
+        .collect();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0]["face"]["name"], "Card bills, 2 cards");
+    assert_eq!(waiting[0]["waiting"], 400_000);
+    let paid = ask(&engine, "transaction", json!({"id": waiting[0]["id"]}));
+    assert_eq!(paid["cardsPaid"].as_array().unwrap().len(), 2);
+}
