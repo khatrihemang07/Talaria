@@ -5,7 +5,7 @@
 //! file.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +15,8 @@ use serde_json::{Map, Value};
 
 use super::runner::{AiAccess, AiFate, AiReport, AiRequest, AiTrigger};
 use super::types::{
-    AiRequestPage, AiRequestRow, AiTarget, AiTool, AiTotals, AiUsageRow, AiUsageView,
+    AiRequestPage, AiRequestRow, AiTarget, AiTool, AiTotals, AiUsageDay, AiUsageGroup, AiUsageRow,
+    AiUsageView,
 };
 use crate::db;
 use crate::{AppError, Caller, ItemRef};
@@ -76,8 +77,8 @@ const PROBE: &str = "SELECT id, module, purpose, job, attempt, trigger_by, item_
 /// The tokens read, when any part of them was reported.
 const TOKENS_IN: &str = "CASE WHEN COALESCE(fresh_input, cache_read, cache_write) IS NOT NULL
     THEN IFNULL(fresh_input, 0) + IFNULL(cache_read, 0) + IFNULL(cache_write, 0) END";
-/// Dollars the service said. An estimate is kept beside them and never shown as what was paid.
-const USD: &str = "CASE WHEN usd_reported THEN usd END";
+/// Dollars the service did not say: Talaria worked them out from the tokens.
+const WORKED_OUT: &str = "(usd IS NOT NULL AND NOT usd_reported)";
 const SECONDS: &str = "ROUND((julianday(ended_at) - julianday(started_at)) * 86400.0, 3)";
 /// Milliseconds since 1970 as `2026-12-26T10:20:00.000Z`.
 const UTC: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', ?, 'unixepoch')";
@@ -113,6 +114,30 @@ pub(crate) struct Asked<'a> {
     pub(crate) target: &'a AiTarget,
     /// The engine's local date and time.
     pub(crate) local: &'a str,
+}
+
+/// An invented request, for the Sandbox.
+pub struct SampleUse {
+    /// None for Talaria's own connection tests.
+    pub module: Option<&'static str>,
+    /// What it was for.
+    pub purpose: &'static str,
+    /// The connection's id, name and service.
+    pub connection: (&'static str, &'static str, &'static str),
+    /// The model that answered.
+    pub model: &'static str,
+    /// The engine's local date and time, `2026-12-26T10:20`.
+    pub at: String,
+    /// How it ended.
+    pub outcome: &'static str,
+    /// Read at the full price, from a cache, into a cache; written; of that, thinking.
+    pub tokens: Option<[u64; 5]>,
+    /// Dollars.
+    pub usd: Option<f64>,
+    /// `usd` was worked out from the tokens.
+    pub worked_out: bool,
+    /// How long it ran.
+    pub seconds: u32,
 }
 
 /// How a request ended.
@@ -306,6 +331,49 @@ impl Record {
         .map_err(unrecorded)
     }
 
+    /// Puts invented requests in place of everything kept. For the Sandbox alone.
+    pub(crate) fn sample(&self, past: &[SampleUse]) -> Result<(), AppError> {
+        self.with(|db| {
+            let all = db.unchecked_transaction()?;
+            all.execute("DELETE FROM request", [])?;
+            for used in past {
+                let (connection_id, connection, service) = used.connection;
+                let tokens = used.tokens.map(|counts| counts.map(i64::try_from));
+                let count = |at: usize| tokens.and_then(|counts| counts[at].ok());
+                all.execute(
+                    "INSERT INTO request (module, purpose, attempt, trigger_by, connection_id,
+                         connection, service, model, access, prompt_version, asked_at,
+                         asked_local, started_at, ended_at, outcome, fresh_input, cache_read,
+                         cache_write, output, reasoning, usd, usd_reported)
+                     VALUES (?1, ?2, 1, 'module', ?3, ?4, ?5, ?6, 'answer', 0, ?7 || ':00.000Z',
+                         ?7, ?7 || ':00.000Z',
+                         strftime('%Y-%m-%dT%H:%M:%fZ', ?7, ?8), ?9, ?10, ?11, ?12, ?13, ?14,
+                         ?15, ?16)",
+                    params![
+                        used.module,
+                        used.purpose,
+                        connection_id,
+                        connection,
+                        service,
+                        used.model,
+                        used.at,
+                        format!("+{} seconds", used.seconds),
+                        used.outcome,
+                        count(0),
+                        count(1),
+                        count(2),
+                        count(3),
+                        count(4),
+                        used.usd,
+                        used.usd.is_some() && !used.worked_out,
+                    ],
+                )?;
+            }
+            all.commit()
+        })
+        .map_err(unrecorded)
+    }
+
     /// Completes a request.
     pub(crate) fn ended(&self, number: i64, ended: &Ended) {
         let report = ended.report;
@@ -378,60 +446,46 @@ impl Record {
         });
     }
 
-    /// The totals, and one row per module and purpose. `names` gives a row its place and names.
+    /// The totals of a period, grouped every way they are shown. `names` gives a row its place
+    /// and names.
     pub(crate) fn usage(&self, period: &Period, names: &Names) -> Result<AiUsageView, AppError> {
         let month = match period {
             Period::Month(month) => Some(*month),
             Period::All => None,
         };
-        let groups = self
+        let all = self
             .with(|db| {
-                let mut statement = db.prepare(&format!(
-                    "SELECT module, purpose, outcome, {TOKENS_IN}, output, {USD}, {SECONDS}
-                     FROM request WHERE ?1 IS NULL OR substr(asked_local, 1, 7) = ?1"
-                ))?;
-                let mut rows = statement.query([month])?;
-                let mut groups: BTreeMap<(Option<String>, String), Group> = BTreeMap::new();
-                while let Some(row) = rows.next()? {
-                    let one = One {
+                db.prepare(&format!(
+                    "SELECT module, purpose, outcome, {TOKENS_IN}, output, fresh_input, cache_read,
+                         cache_write, reasoning, usd, {WORKED_OUT}, {SECONDS},
+                         COALESCE(model, model_asked), connection_id, connection,
+                         substr(asked_local, 1, 10)
+                     FROM request WHERE ?1 IS NULL OR substr(asked_local, 1, 7) = ?1 ORDER BY id"
+                ))?
+                .query_map([month], |row| {
+                    Ok(One {
+                        module: row.get(0)?,
+                        purpose: row.get(1)?,
                         outcome: row.get(2)?,
                         tokens_in: row.get(3)?,
                         tokens_out: row.get(4)?,
-                        usd: row.get(5)?,
-                        seconds: row.get(6)?,
-                    };
-                    groups
-                        .entry((row.get(0)?, row.get(1)?))
-                        .or_default()
-                        .add(&one);
-                }
-                Ok(groups)
+                        fresh: row.get(5)?,
+                        cache_read: row.get(6)?,
+                        cache_written: row.get(7)?,
+                        thinking: row.get(8)?,
+                        usd: row.get(9)?,
+                        worked_out: row.get(10)?,
+                        seconds: row.get(11)?,
+                        model: row.get(12)?,
+                        connection_id: row.get(13)?,
+                        connection: row.get(14)?,
+                        date: row.get(15)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
             })
             .map_err(unreadable)?;
-        let mut total = AiTotals::default();
-        let mut rows: Vec<_> = groups
-            .into_iter()
-            .map(|((module, purpose), group)| {
-                add(&mut total, &group.total);
-                let (place, name, label) = names(module.as_deref(), &purpose);
-                (
-                    place,
-                    AiUsageRow {
-                        module,
-                        name,
-                        purpose,
-                        label,
-                        total: group.total,
-                        median_seconds: median(group.seconds),
-                    },
-                )
-            })
-            .collect();
-        rows.sort_by(|a, b| (a.0, &a.1.label).cmp(&(b.0, &b.1.label)));
-        Ok(AiUsageView {
-            total,
-            rows: rows.into_iter().map(|(_, row)| row).collect(),
-        })
+        Ok(grouped(&all, names))
     }
 
     /// A page of requests older than `before`, newest first.
@@ -445,7 +499,7 @@ impl Record {
                 db.prepare(&format!(
                     "SELECT id, asked_local, module, purpose, connection,
                          COALESCE(model, model_asked), COALESCE(outcome, 'running'), {TOKENS_IN},
-                         output, {USD}, {SECONDS}, fate, edited
+                         output, usd, {SECONDS}, fate, edited, {WORKED_OUT}
                      FROM request WHERE ?1 IS NULL OR id < ?1 ORDER BY id DESC LIMIT {}",
                     PAGE + 1
                 ))?
@@ -463,6 +517,7 @@ impl Record {
                         tokens_in: row.get(7)?,
                         tokens_out: row.get(8)?,
                         usd: row.get(9)?,
+                        worked_out: row.get(13)?,
                         seconds: row.get(10)?,
                         fate: row.get(11)?,
                         edited: row.get(12)?,
@@ -480,11 +535,42 @@ impl Record {
 
 /// One request, for the totals.
 struct One {
+    module: Option<String>,
+    purpose: String,
     outcome: Option<String>,
     tokens_in: Option<f64>,
     tokens_out: Option<f64>,
+    fresh: Option<f64>,
+    cache_read: Option<f64>,
+    cache_written: Option<f64>,
+    thinking: Option<f64>,
     usd: Option<f64>,
+    worked_out: bool,
     seconds: Option<f64>,
+    model: Option<String>,
+    connection_id: String,
+    connection: String,
+    date: String,
+}
+
+impl One {
+    fn total(&self) -> AiTotals {
+        let outcome = self.outcome.as_deref();
+        AiTotals {
+            requests: 1,
+            failed: u32::from(!matches!(outcome, None | Some("done" | "stopped"))),
+            tokens_in: self.tokens_in,
+            tokens_out: self.tokens_out,
+            fresh: self.fresh,
+            cache_read: self.cache_read,
+            cache_written: self.cache_written,
+            thinking: self.thinking,
+            usd: self.usd,
+            usd_worked_out: self.usd.filter(|_| self.worked_out).unwrap_or(0.0),
+            priced: u32::from(self.usd.is_some()),
+            no_cost: u32::from(outcome.is_some() && self.usd.is_none()),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -494,25 +580,92 @@ struct Group {
     seconds: Vec<f64>,
 }
 
-impl Group {
-    fn add(&mut self, one: &One) {
-        let outcome = one.outcome.as_deref();
-        let ended = outcome.is_some();
-        add(
-            &mut self.total,
-            &AiTotals {
-                requests: 1,
-                failed: u32::from(!matches!(outcome, None | Some("done" | "stopped"))),
-                tokens_in: one.tokens_in,
-                tokens_out: one.tokens_out,
-                usd: one.usd,
-                no_cost: u32::from(ended && one.usd.is_none()),
-            },
-        );
-        if outcome == Some("done") {
-            self.seconds.extend(one.seconds);
+fn grouped(all: &[One], names: &Names) -> AiUsageView {
+    let mut total = AiTotals::default();
+    let mut rows: BTreeMap<(Option<&str>, &str), Group> = BTreeMap::new();
+    let mut models: BTreeMap<Option<&str>, AiTotals> = BTreeMap::new();
+    // By connection, with the name it had last: the requests come oldest first.
+    let mut connections: BTreeMap<&str, (&str, AiTotals)> = BTreeMap::new();
+    let mut days: BTreeMap<(&str, usize, Option<&str>), (String, AiTotals)> = BTreeMap::new();
+    let mut unpriced = BTreeSet::new();
+    for one in all {
+        let more = one.total();
+        let module = one.module.as_deref();
+        add(&mut total, &more);
+        let row = rows.entry((module, &one.purpose)).or_default();
+        add(&mut row.total, &more);
+        if one.outcome.as_deref() == Some("done") {
+            row.seconds.extend(one.seconds);
+        }
+        add(models.entry(one.model.as_deref()).or_default(), &more);
+        let connection = connections.entry(&one.connection_id).or_default();
+        connection.0 = &one.connection;
+        add(&mut connection.1, &more);
+        let (place, name, _) = names(module, &one.purpose);
+        let day = days.entry((&one.date, place, module)).or_default();
+        day.0 = name;
+        add(&mut day.1, &more);
+        if one.usd.is_none()
+            && (one.tokens_in.is_some() || one.tokens_out.is_some())
+            && let Some(model) = &one.model
+        {
+            unpriced.insert(model.clone());
         }
     }
+    let mut rows: Vec<_> = rows
+        .into_iter()
+        .map(|((module, purpose), group)| {
+            let (place, name, label) = names(module, purpose);
+            let row = AiUsageRow {
+                module: module.map(str::to_owned),
+                name,
+                purpose: purpose.to_owned(),
+                label,
+                total: group.total,
+                median_seconds: median(group.seconds),
+            };
+            (place, row)
+        })
+        .collect();
+    rows.sort_by(|a, b| (a.0, &a.1.label).cmp(&(b.0, &b.1.label)));
+    AiUsageView {
+        total,
+        rows: rows.into_iter().map(|(_, row)| row).collect(),
+        models: dearest(
+            models
+                .into_iter()
+                .map(|(name, total)| (name.map(str::to_owned), total)),
+        ),
+        connections: dearest(
+            connections
+                .into_values()
+                .map(|(name, total)| (Some(name.to_owned()), total)),
+        ),
+        days: days
+            .into_iter()
+            .map(|((date, _, module), (name, total))| AiUsageDay {
+                date: date.to_owned(),
+                module: module.map(str::to_owned),
+                name,
+                total,
+            })
+            .collect(),
+        unpriced: unpriced.into_iter().collect(),
+    }
+}
+
+/// The dearest first; those of no known cost last; then by name.
+fn dearest(all: impl Iterator<Item = (Option<String>, AiTotals)>) -> Vec<AiUsageGroup> {
+    let mut all: Vec<_> = all
+        .map(|(name, total)| AiUsageGroup { name, total })
+        .collect();
+    let cost = |group: &AiUsageGroup| group.total.usd.unwrap_or(-1.0);
+    all.sort_by(|a, b| {
+        cost(b)
+            .total_cmp(&cost(a))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    all
 }
 
 fn add(total: &mut AiTotals, more: &AiTotals) {
@@ -524,7 +677,13 @@ fn add(total: &mut AiTotals, more: &AiTotals) {
     total.failed += more.failed;
     total.tokens_in = sum(total.tokens_in, more.tokens_in);
     total.tokens_out = sum(total.tokens_out, more.tokens_out);
+    total.fresh = sum(total.fresh, more.fresh);
+    total.cache_read = sum(total.cache_read, more.cache_read);
+    total.cache_written = sum(total.cache_written, more.cache_written);
+    total.thinking = sum(total.thinking, more.thinking);
     total.usd = sum(total.usd, more.usd);
+    total.usd_worked_out += more.usd_worked_out;
+    total.priced += more.priced;
     total.no_cost += more.no_cost;
 }
 

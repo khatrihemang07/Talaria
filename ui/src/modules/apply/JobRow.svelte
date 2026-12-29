@@ -6,7 +6,7 @@
   import type { ApplyRow } from './types';
   import type { Column } from './view';
   import type { ApplyData } from './adapter';
-  import { cellOf, markOf, titleOf, underTitle, when } from './words';
+  import { cellOf, markOf, money, titleOf, underTitle, when } from './words';
 
   let {
     host,
@@ -14,6 +14,7 @@
     columns,
     needs,
     cards,
+    priced,
     ticked,
     ontick,
     order,
@@ -26,6 +27,8 @@
     /** The jobs that wait, which the window steps through. */
     needs: () => string[];
     cards: boolean;
+    /** A card says its AI cost, the list being sorted by it. */
+    priced: boolean;
     /** Null where a job cannot be ticked. */
     ticked: boolean | null;
     ontick: () => void;
@@ -68,6 +71,7 @@
     <div class="mfoot">
       {@render state()}
       <span class="quiet2">{updated}</span>
+      {#if priced && row.usd}<span class="quiet2 num"><span class="sr">{'AI cost '}</span>{money(row.usd)}</span>{/if}
       <span class="grow"></span>
       <RowAction {host} {row} {order} {needs} />
     </div>

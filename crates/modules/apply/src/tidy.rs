@@ -8,7 +8,7 @@ use crate::reach::{Brief, Halt};
 use crate::reading;
 use crate::run::{self, Run};
 use crate::store::{self, Event, Job};
-use crate::types::ApplyMissing;
+use crate::types::{ApplyCostOn, ApplyMissing};
 
 /// How often a job's text is given before it is left as it is.
 const TRIES: u32 = 2;
@@ -86,7 +86,8 @@ pub(crate) fn start(run: &Arc<Run>) {
                 return Ok(());
             };
             if let Some(usd) = posting.usd {
-                store::add(db, id, run.now(), &Event::Spent(usd))?;
+                let on = ApplyCostOn::Reading;
+                store::add(db, id, run.now(), &Event::Cost { on, usd })?;
             }
             read.original.clone_from(&brief.description);
             read.mark(&mut job);

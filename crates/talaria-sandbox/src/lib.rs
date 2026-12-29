@@ -9,6 +9,7 @@ use std::sync::Arc;
 use specta::Types;
 use talaria_core::{AiRunner, AppError, Device, Engine, ItemRef, Module, Note, Now, Platform};
 
+mod ai_past;
 mod contracts;
 mod mail_ai;
 mod resume_ai;
@@ -165,6 +166,7 @@ pub fn engine(
     }
     // The sample data is in memory and starts afresh with the app, so Activity does too.
     engine.sample_activity(past())?;
+    engine.sample_ai_use(&ai_past::past())?;
     Ok(engine)
 }
 

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::Value;
 
 use crate::activity::{Filter, Log};
-use crate::ai::{self, Ai, Hub, NoAi, Record};
+use crate::ai::{self, Ai, Hub, NoAi, Record, SampleUse};
 use crate::contracts;
 use crate::offers;
 use crate::settings::Store;
@@ -485,6 +485,12 @@ impl Engine {
             self.log.note(Some(module), note, None, &here, at)?;
         }
         Ok(())
+    }
+
+    /// Starts the AI record afresh with invented use. Only in the Sandbox.
+    pub fn sample_ai_use(&self, past: &[SampleUse]) -> Result<(), AppError> {
+        self.require_sandbox()?;
+        self.ai.record.sample(past)
     }
 
     fn require_sandbox(&self) -> Result<(), AppError> {

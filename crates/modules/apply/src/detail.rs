@@ -1,6 +1,6 @@
 //! One job in full, and the one that runs: their attempts, page by page, from their events.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -18,10 +18,10 @@ use crate::run::{Going, Run, going, squash};
 use crate::store::{self, Ended, Event, Job, Page, Record};
 use crate::twice;
 use crate::types::{
-    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyDoing, ApplyDoingKind, ApplyGave,
-    ApplyHop, ApplyJob, ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted,
-    ApplyPage, ApplyPicture, ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyResumeDrawing,
-    ApplyState, ApplyStop,
+    ApplyAnswer, ApplyAsks, ApplyAttempt, ApplyBusy, ApplyCost, ApplyCostOn, ApplyCosts,
+    ApplyCostsInput, ApplyCostsPeriod, ApplyDoing, ApplyDoingKind, ApplyGave, ApplyHop, ApplyJob,
+    ApplyLive, ApplyLivePicture, ApplyMessage, ApplyMoment, ApplyNoted, ApplyPage, ApplyPicture,
+    ApplyPictureInput, ApplyPlace, ApplyPosting, ApplyResumeDrawing, ApplyState, ApplyStop,
 };
 use crate::views;
 
@@ -245,7 +245,7 @@ impl Story {
                         last.ended = Some(ended);
                     }
                 }
-                Event::Spent(usd) => {
+                Event::Spent(usd) | Event::Cost { usd, .. } => {
                     if let Some(last) = story.attempts.last_mut() {
                         last.usd = Some(last.usd.unwrap_or(0.0) + usd);
                     }
@@ -255,6 +255,32 @@ impl Story {
         }
         story
     }
+}
+
+/// What a job's money went on, in the order of [`ApplyCostOn`].
+fn costs_of(events: &[(i64, i64, Event)]) -> Vec<ApplyCost> {
+    let mut costs: BTreeMap<ApplyCostOn, (f64, f64)> = BTreeMap::new();
+    let mut attempts = 0;
+    for (_, _, event) in events {
+        let (on, usd) = match event {
+            Event::Attempt => {
+                attempts += 1;
+                continue;
+            }
+            Event::Spent(usd) => (ApplyCostOn::Unsplit, *usd),
+            Event::Cost { on, usd } => (*on, *usd),
+            _ => continue,
+        };
+        let (all, again) = costs.entry(on).or_default();
+        *all += usd;
+        if attempts > 1 {
+            *again += usd;
+        }
+    }
+    costs
+        .into_iter()
+        .map(|(on, (usd, again))| ApplyCost { on, usd, again })
+        .collect()
 }
 
 /// The attempts, newest first. One of an earlier version has no end written down: the latest
@@ -479,6 +505,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         // message, by the user's own hand or by what settled the job.
         let asks = twice::standing(&events, None) == Some(store::acts(db, job.id)?)
             && job.state != ApplyState::Running;
+        let costs = costs_of(&events);
         let mut story = Story::of(run, &job, events);
         if asks && let Some(last) = story.messages.last_mut() {
             last.asks = Some(ApplyAsks::ApplyAgain);
@@ -499,6 +526,7 @@ pub(crate) fn job(run: &Run, id: &str) -> Result<ApplyJob, AppError> {
         let after = store::pages_after(db, job.id)?;
         Ok(ApplyJob {
             row: list::row(run, &job, &lines),
+            costs,
             link: job.link.clone(),
             added_at: run.local(job.added),
             applied_at: job.applied.map(|at| run.local(at)),
@@ -600,7 +628,7 @@ pub(crate) fn live(run: &Run) -> Result<ApplyLive, AppError> {
         // The record numbers pages over every attempt; here they are counted within this one.
         let mut first = None;
         for (_, at, event) in &events[from..] {
-            if let Event::Spent(usd) = event {
+            if let Event::Spent(usd) | Event::Cost { usd, .. } = event {
                 live.usd = Some(live.usd.unwrap_or(0.0) + usd);
             }
             live.doing.extend(doing(run, *at, began, event));
@@ -667,4 +695,33 @@ pub(crate) fn picture(run: &Run, input: &ApplyPictureInput) -> Result<ApplyPictu
     Ok(ApplyPicture {
         data: STANDARD.encode(picture),
     })
+}
+
+pub(crate) fn costs(run: &Run, input: &ApplyCostsInput) -> Result<ApplyCosts, AppError> {
+    let now = run.local(run.now());
+    let month = |moment: &str| moment.get(..7).map(str::to_owned);
+    let mut costs = ApplyCosts {
+        sent: 0,
+        sent_usd: 0.0,
+        unsent: 0,
+        unsent_usd: 0.0,
+    };
+    // The removed ones too: their money was spent.
+    for job in run.db(store::all_jobs)? {
+        let Some(usd) = job.sum.usd else {
+            continue;
+        };
+        let of = month(&run.local(job.applied.unwrap_or(job.at)));
+        if matches!(input.period, ApplyCostsPeriod::Month) && of != month(&now) {
+            continue;
+        }
+        let (count, sum) = if job.applied.is_some() {
+            (&mut costs.sent, &mut costs.sent_usd)
+        } else {
+            (&mut costs.unsent, &mut costs.unsent_usd)
+        };
+        *count += 1;
+        *sum += usd;
+    }
+    Ok(costs)
 }

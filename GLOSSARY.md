@@ -52,6 +52,10 @@ _Avoid_: Feature, use case, task
 The lasting details of every AI request: what it was for, how it went and what it cost, never its text.
 _Avoid_: Usage log, history, telemetry
 
+**AI cost**:
+What a request's tokens come to at the service's prices, reported by it or worked out by Talaria, whether or not a plan covers it.
+_Avoid_: Estimate (which means a number about the user's work), bill, spend
+
 **Conversation**:
 Mails that answer one another, as Gmail groups them. Lists, reading, archiving and replying work on conversations, not on single mails.
 _Avoid_: Thread (in what the user reads), chain

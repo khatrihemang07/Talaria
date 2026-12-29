@@ -57,7 +57,10 @@ pub use tool::command;
 pub use types::{ACTS, QUERIES, types};
 
 use run::Run;
-use types::{ApplyCheckInput, ApplyChoicesInput, ApplyIdInput, ApplyListInput, ApplyPictureInput};
+use types::{
+    ApplyCheckInput, ApplyChoicesInput, ApplyCostsInput, ApplyIdInput, ApplyListInput,
+    ApplyPictureInput,
+};
 
 /// The Auto Apply module.
 pub struct Apply {
@@ -231,6 +234,7 @@ impl Module for Apply {
             "check" => output(list::check(run, &read::<ApplyCheckInput>(input)?)?),
             "job" => output(detail::job(run, &read::<ApplyIdInput>(input)?.id)?),
             "live" => output(detail::live(run)?),
+            "costs" => output(detail::costs(run, &read::<ApplyCostsInput>(input)?)?),
             "live_picture" => output(detail::live_picture(run)?),
             "resume_drawing" => output(detail::resume_drawing(
                 run,

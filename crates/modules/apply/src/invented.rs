@@ -29,8 +29,8 @@ use crate::resumes::Made;
 use crate::run::Run;
 use crate::store::{self, Answer, Asked, Ended, Event, Job, Page, Sum};
 use crate::types::{
-    ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyDoingKind, ApplyGave, ApplyHeard,
-    ApplyLimits, ApplyMissing, ApplyState, ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyBusyWith, ApplyConflict, ApplyCostOn, ApplyDoingKind, ApplyGave,
+    ApplyHeard, ApplyLimits, ApplyMissing, ApplyState, ApplyStop,
 };
 
 const HOUR: i64 = 3600;
@@ -1101,7 +1101,14 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
     }
     w.reading(from)?;
     let dollars = 0.08 + f64::from(u8::try_from(job.id % 9).unwrap_or_default()) * 0.03;
-    w.add(from + 10, &Event::Spent(dollars))?;
+    let over = job.state == ApplyState::Stopped && !job.waits() || job.stop == Some(S::Trouble);
+    // What reading it took, and the rest on the form where there was one to fill.
+    let read = if over { dollars } else { 0.03 };
+    let cost = |on, usd| Event::Cost { on, usd };
+    w.add(from + 10, &cost(ApplyCostOn::Reading, read))?;
+    if !over {
+        w.add(from + 16, &cost(ApplyCostOn::Filling, dollars - read))?;
+    }
     if job.made.is_some() {
         let steps = [
             "Making the resume",
@@ -1112,9 +1119,8 @@ fn history(db: &Connection, job: &Job, at: i64) -> rusqlite::Result<()> {
         for (after, step) in (11..).zip(steps) {
             w.did(from + after, ApplyDoingKind::Read, step, &[])?;
         }
-        w.add(from + 15, &Event::Spent(0.14))?;
+        w.add(from + 15, &cost(ApplyCostOn::Resume, 0.14))?;
     }
-    let over = job.state == ApplyState::Stopped && !job.waits() || job.stop == Some(S::Trouble);
     if !over {
         w.filling(from)?;
     }

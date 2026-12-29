@@ -385,6 +385,17 @@ export type UiModule<Data = unknown> = {
    * engine describes, which the page places where they belong.
    */
   settings?: Component<{ subpage: string | null; rest?: Snippet }>;
+  /**
+   * What the module's share of AI use came to in the period, on the usage page. It draws its own
+   * group, or nothing where it has nothing to say. `read` changes whenever the page is read again;
+   * `open` leaves Settings for the module.
+   */
+  aiUsage?: Component<{
+    host: ScreenHost;
+    period: 'month' | 'all';
+    read: unknown;
+    open: () => void;
+  }>;
   /** The names of its subpages by id. */
   subpages?: Record<string, string>;
   /** The rows `settings` draws, and the subpage of each, so that settings search finds them. */

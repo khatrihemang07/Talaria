@@ -4,6 +4,8 @@ import type {
   ApplyAsks,
   ApplyAttempt,
   ApplyColumn,
+  ApplyCosts,
+  ApplyCostsPeriod,
   ApplyDoing,
   ApplyFact,
   ApplyGiven,
@@ -191,6 +193,7 @@ export const applyAttempt = (partial: Partial<ApplyAttempt> = {}): ApplyAttempt 
 });
 
 const detail = (extra: Detail = {}): Detail => ({
+  costs: [],
   link: 'https://jobs.northwind.example/roles/482',
   addedAt: '2026-12-26T09:00',
   appliedAt: null,
@@ -807,6 +810,8 @@ export type FakeApply = {
   live?: Partial<ApplyLive>;
   /** A message stays unread until `read` is called. */
   slow?: boolean;
+  /** What applications cost; nothing unless said, and null when it cannot be read. */
+  costs?: Partial<Record<ApplyCostsPeriod, ApplyCosts>> | null;
 };
 
 /** The few words that are plainly a yes: the engine's own list. */
@@ -1006,6 +1011,11 @@ export function fakeApply(options: FakeApply = {}) {
           return { text: link ?? line, kind, job: old?.row ?? null };
         }),
       };
+    }
+    if (name === 'costs') {
+      const { period } = input as { period: ApplyCostsPeriod };
+      if (options.costs === null) throw invalid('Could not read what applications cost.');
+      return options.costs?.[period] ?? { sent: 0, sentUsd: 0, unsent: 0, unsentUsd: 0 };
     }
     if (name === 'live') return live();
     if (name === 'live_picture') return { picture: pictureNumber, data: PICTURE };

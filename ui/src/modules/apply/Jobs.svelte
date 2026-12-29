@@ -162,6 +162,7 @@
     {columns}
     {needs}
     {cards}
+    priced={view.sort?.by === 'cost'}
     ticked={tickable(row) ? picked.includes(row.id) : null}
     ontick={() => tick(row.id)}
     order={orderOf(row)}

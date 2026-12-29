@@ -68,6 +68,8 @@ pub(crate) struct Transcript {
     pub ear: Option<Sender<Heard>>,
     /// The messages streamed so far, to estimate a run that never says its bill.
     messages: Vec<Message>,
+    /// When the run began, which some prices go by.
+    pub began: SystemTime,
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -131,6 +133,7 @@ impl Transcript {
             first_output: None,
             ear: None,
             messages: Vec::new(),
+            began: SystemTime::now(),
         }
     }
 
@@ -145,7 +148,7 @@ impl Transcript {
         for message in &self.messages {
             let counts = message.counts();
             usd = usd
-                .zip(prices::usd(&message.model, counts))
+                .zip(prices::usd(&message.model, counts, self.began))
                 .map(|(so_far, more)| so_far + more);
             total.input = total.input.saturating_add(counts.input);
             total.cache_read = total.cache_read.saturating_add(counts.cache_read);

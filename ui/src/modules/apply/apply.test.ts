@@ -12,6 +12,7 @@ import {
 import { type FakeOptions, fakeEngine, PHONE } from '../../test/fake-engine';
 import { changes, places, renderApp, settle, waitingList } from '../../test/render';
 import { across, firstShown } from './strip';
+import type { ApplyCost } from './types';
 import { notedValue, quoted, repeats } from './words';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
@@ -1539,6 +1540,52 @@ describe('a job', () => {
     );
     app.engine.changed();
     await pane().findByText('That job is no longer here.');
+  });
+});
+
+describe('what AI cost, on a job’s page', () => {
+  async function page(costs: ApplyCost[], usd: number | null = 0.84) {
+    const app = await inApply({
+      apply: { jobs: [applyJob({ id: 'a', title: 'Spender', usd }, { costs })] },
+    });
+    await open(app, /Spender at Northwind/);
+    await app.user.click(button('Open full page'));
+    await screen.findByRole('tab', { name: 'Job' });
+    return app;
+  }
+  const spoken = (e: Element) => e.textContent?.replace(/\s+/g, ' ').trim();
+
+  it('says what it went on, and how much of each on later attempts', async () => {
+    await page([
+      { on: 'reading', usd: 0.004, again: 0 },
+      { on: 'resume', usd: 0.3, again: 0 },
+      { on: 'filling', usd: 0.5, again: 0.2 },
+      { on: 'unsplit', usd: 0.016, again: 0 },
+    ]);
+    const list = await screen.findByRole('list', { name: 'AI cost by what it was for' });
+    expect(within(list).getAllByRole('listitem').map(spoken)).toEqual([
+      'Reading the posting Under $0.01',
+      'Resume $0.30',
+      'Filling the form $0.50 of which $0.20 on later attempts',
+      'Not split $0.02',
+    ]);
+    expect(spoken(list.closest('dd')!)).toContain('$0.84');
+  });
+
+  it('says so where all of one went on later attempts', async () => {
+    await page([{ on: 'filling', usd: 0.5, again: 0.5 }]);
+    const list = await screen.findByRole('list', { name: 'AI cost by what it was for' });
+    expect(spoken(within(list).getByRole('listitem'))).toBe(
+      'Filling the form $0.50 all on later attempts',
+    );
+  });
+
+  it('says nothing where there are no costs', async () => {
+    await page([], null);
+    expect(screen.queryByRole('list', { name: 'AI cost by what it was for' })).toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Facts' }).textContent).not.toContain(
+      'AI cost',
+    );
   });
 });
 

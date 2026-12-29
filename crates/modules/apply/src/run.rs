@@ -31,7 +31,7 @@ use crate::setup::Setup;
 use crate::store::{self, Event, Job};
 use crate::theirs;
 use crate::tidy;
-use crate::types::{ApplyBusyWith, ApplyMissing, ApplyState, ApplyStop};
+use crate::types::{ApplyBusyWith, ApplyCostOn, ApplyMissing, ApplyState, ApplyStop};
 
 /// The most jobs at one company that wait before the user picks.
 const RIVALS: usize = 3;
@@ -918,7 +918,8 @@ impl Run {
             let now = self.moment(id);
             let goes_on = self.on_job(id, session, |db, memory, job| {
                 if let Some(usd) = posting.usd {
-                    store::add(db, job.id, now, &Event::Spent(usd))?;
+                    let on = ApplyCostOn::Reading;
+                    store::add(db, job.id, now, &Event::Cost { on, usd })?;
                 }
                 read_posting(db, memory, job, &posting, now)
             });

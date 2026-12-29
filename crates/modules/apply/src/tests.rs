@@ -20,6 +20,7 @@ use crate::types::{ApplyBasis, ApplyMissing, ApplyStop};
 use crate::{Apply, Clock, Setup};
 
 mod closed;
+mod costs;
 mod desk;
 mod fixes;
 mod heard;

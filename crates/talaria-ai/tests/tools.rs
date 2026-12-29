@@ -114,7 +114,8 @@ fn answering(tool: AiTool, name: &str, stream: &str) -> (Vec<String>, Bench) {
     bench.tool(
         name,
         stream,
-        "/bin/ls -A > \"$T/inside\"\n/bin/ls -ld . > \"$T/mode\"",
+        "/bin/ls -A > \"$T/inside\"\n/bin/ls -ld . > \"$T/mode\"\n\
+         [ -f .commandcode/settings.json ] && /bin/cp .commandcode/settings.json \"$T/settings\"",
     );
     let mut request = bench.request();
     request.access = AiAccess::Answer;
@@ -130,12 +131,32 @@ fn answering(tool: AiTool, name: &str, stream: &str) -> (Vec<String>, Bench) {
 
 #[test]
 fn answering_only_runs_in_an_empty_private_folder_that_is_removed() {
-    for (tool, name, stream) in [TOOLS[0], TOOLS[1]] {
+    for (tool, name, stream) in TOOLS {
         let (_, bench) = answering(tool, name, stream);
         let folder = bench.read("pwd").trim().to_owned();
-        assert_eq!(bench.read("inside"), "", "{name}");
+        // Command Code has only the file that denies it everything.
+        let expected = match tool {
+            AiTool::CommandCode => ".commandcode\n",
+            _ => "",
+        };
+        assert_eq!(bench.read("inside"), expected, "{name}");
         assert!(bench.read("mode").starts_with("drwx------"), "{name}");
         assert!(!std::path::Path::new(&folder).exists(), "{name}");
+    }
+}
+
+#[test]
+fn answering_only_keeps_command_code_from_changing_anything() {
+    let (cmd, bench) = answering(AiTool::CommandCode, "cmd", CMD);
+    assert_eq!(
+        cmd.join(" "),
+        "-p --output-format json --no-session --skip-onboarding --no-auto-update \
+         --permission-mode dont-ask --no-skills --no-plugins --safe-mode"
+    );
+    let settings: serde_json::Value = serde_json::from_str(&bench.read("settings")).unwrap();
+    for denied in ["*", "Read", "Shell", "Edit", "Write", "WebFetch", "mcp__*"] {
+        let deny = settings["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.contains(&json!(denied)), "{denied}");
     }
 }
 
@@ -194,30 +215,6 @@ fn answering_only_keeps_claude_from_following_mentions() {
         bench.read("stdin"),
         "@\u{2060}/etc/hosts and (@\u{2060}~/notes) but not ada@example.com"
     );
-}
-
-#[test]
-fn a_tool_that_can_still_act_refuses_to_only_answer() {
-    let bench = Bench::new();
-    bench.tool("cmd", CMD, "");
-    let mut request = bench.request();
-    request.access = AiAccess::Answer;
-    request.folder = None;
-    let error = bench
-        .runner()
-        .run(
-            "c1",
-            &target(AiTool::CommandCode),
-            &request,
-            &AiStop::default(),
-        )
-        .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Prerequisite);
-    assert_eq!(
-        error.message,
-        "Command Code cannot be kept from reading files and using tools, so it is not used for this. Choose another connection for it in Settings, AI."
-    );
-    assert_eq!(bench.read("args"), "", "it was started");
 }
 
 #[test]
@@ -316,6 +313,70 @@ fn bytes_that_are_not_text_and_endless_lines_do_no_harm() {
 }
 
 /// The report of one run, and whether it answered.
+/// Runs a fake tool with this model chosen, and gives the usage of the answer and of the report.
+fn used(tool: AiTool, name: &str, stream: &str, model: Option<&str>) -> (AiUsage, AiUsage) {
+    let bench = Bench::new();
+    bench.tool(name, stream, "");
+    let target = AiTarget::Tool {
+        tool,
+        model: model.map(str::to_owned),
+        token_file: None,
+    };
+    let mut report = AiReport::default();
+    let answer = bench
+        .runner()
+        .run_reporting(
+            "c1",
+            &target,
+            &bench.request(),
+            &AiStop::default(),
+            &mut report,
+        )
+        .unwrap();
+    (answer.usage.unwrap(), report.usage.unwrap())
+}
+
+#[test]
+fn a_tool_that_says_no_dollars_has_them_worked_out_from_its_tokens() {
+    // Codex counts the cached ones inside the input: 10 new, 100 read, 5 written, 3 out.
+    // Command Code says no cache writes here: 15 new, 100 read, 3 out.
+    for (tool, name, stream, model, usd) in [
+        (AiTool::Codex, "codex", CODEX, "gpt-5.6-terra", 0.000_088_5),
+        (
+            AiTool::CommandCode,
+            "cmd",
+            CMD,
+            "zai-org/glm-5.3",
+            0.000_060_2,
+        ),
+    ] {
+        let (answered, reported) = used(tool, name, stream, Some(model));
+        for usage in [answered, reported] {
+            let found = usage.usd.expect("a figure");
+            assert!((found - usd).abs() < 1e-12, "{name}: {found}");
+            assert!(usage.estimated, "{name}");
+        }
+    }
+}
+
+/// The model the tool names is the one priced, not the one asked for.
+#[test]
+fn the_model_that_answered_is_the_one_priced() {
+    let stream = r#"{"type":"result","subtype":"success","model":"zai-org/glm-5.3","usage":{"inputTokens":1000000,"outputTokens":0},"finalText":"Teal."}"#;
+    let (usage, _) = used(AiTool::CommandCode, "cmd", stream, Some("gpt-5.5"));
+    assert!((usage.usd.unwrap() - 1.4).abs() < 1e-12, "{usage:?}");
+}
+
+#[test]
+fn a_reported_cost_wins_and_an_unknown_model_has_none() {
+    let (claude, _) = used(AiTool::Claude, "claude", CLAUDE, Some("claude-opus-5-6"));
+    assert_eq!((claude.usd, claude.estimated), (Some(0.25), false));
+    for model in [Some("invented-large"), None] {
+        let (usage, _) = used(AiTool::Codex, "codex", CODEX, model);
+        assert_eq!((usage.usd, usage.estimated), (None, false), "{model:?}");
+    }
+}
+
 fn reported(tool: AiTool, name: &str, stream: &str, after: &str) -> (bool, AiReport) {
     let bench = Bench::new();
     bench.tool(name, stream, after);
@@ -835,10 +896,19 @@ fn only_claude_is_given_a_request_with_bounds() {
             .run_reporting("c1", &target, &request, &AiStop::default(), &mut report)
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Prerequisite);
-        assert!(
-            error.message.contains("Claude connection"),
-            "{}",
-            error.message
+        let who = match &target {
+            AiTarget::Tool {
+                tool: AiTool::Codex,
+                ..
+            } => "Codex",
+            AiTarget::Tool { .. } => "Command Code",
+            AiTarget::Endpoint { .. } => "An endpoint",
+        };
+        assert_eq!(
+            error.message,
+            format!(
+                "This work needs Claude: {who} cannot be held to what it may touch, such as when filling forms or reading repositories. Choose a Claude connection for it in Settings, AI."
+            )
         );
         assert_eq!(report.failure, Some("unsupported_bounds"));
     };

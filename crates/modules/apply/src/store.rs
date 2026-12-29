@@ -18,8 +18,8 @@ use crate::profile::{self, Profile};
 use crate::resumes::Made;
 use crate::run::squash;
 use crate::types::{
-    ApplyAsks, ApplyBasis, ApplyDoingKind, ApplyFit, ApplyGave, ApplyHeard, ApplyStage, ApplyState,
-    ApplyStop,
+    ApplyAsks, ApplyBasis, ApplyCostOn, ApplyDoingKind, ApplyFit, ApplyGave, ApplyHeard,
+    ApplyStage, ApplyState, ApplyStop,
 };
 
 const VERSION: i64 = 3;
@@ -758,8 +758,13 @@ pub(crate) enum Event {
     },
     /// How the latest attempt ended.
     Ended(Ended),
-    /// What AI cost for the latest attempt, in dollars.
+    /// What AI cost for the latest attempt, in dollars, as written before it said what on.
     Spent(f64),
+    /// What AI cost for the latest attempt, in dollars, and what on.
+    Cost {
+        on: ApplyCostOn,
+        usd: f64,
+    },
     /// What the user told the job, or was told by it.
     Message {
         you: bool,
@@ -1133,7 +1138,9 @@ impl Record {
                 self.unended = false;
                 self.seconds = self.seconds.saturating_add(ended.seconds);
             }
-            Event::Spent(usd) => self.usd = Some(self.usd.unwrap_or(0.0) + usd),
+            Event::Spent(usd) | Event::Cost { usd, .. } => {
+                self.usd = Some(self.usd.unwrap_or(0.0) + usd);
+            }
         }
     }
 

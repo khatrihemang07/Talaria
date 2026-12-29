@@ -15,11 +15,11 @@ Checked against the real programs with invented data: could it write a file, rea
 |---|---|---|
 | Claude 2.1.358 | No tools, no MCP servers, safe mode, and file mentions switched off | None of the three |
 | Codex 0.167.0 | Read-only sandbox, the user's configuration ignored, web search, shell, code mode and other tool features off | None of the three |
-| Command Code 1.88.5 | Not used | It always lets itself read files, and loads the user's MCP servers |
+| Command Code 1.88.5 | Not used (replaced by [0022](0022-command-code-may-answer.md)) | It always lets itself read files, and loads the user's MCP servers |
 
 Two things were not obvious. Claude puts a file named as `@path` in the request into what it reads, with no tool involved: mentions are switched off, and each such `@` is also defused. Codex's read-only sandbox still lets commands read any file, so it must have no way to run one.
 
-A tool that cannot be held to Answer is refused with a message saying to choose another connection. A connection's test sends only Talaria's own words, so it may run Command Code with full access.
+Command Code may now answer: see [0022](0022-command-code-may-answer.md). A connection's test asks only to answer, whatever the tool.
 
 ## Considered options
 

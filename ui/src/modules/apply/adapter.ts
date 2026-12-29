@@ -60,6 +60,8 @@ export const picture = (query: Query, id: string, page: number, after: boolean) 
 export const queries = {
   choices: (query: Query, input: ApplyQueries['choices']['input']) => ask(query, 'choices', input),
   check: (query: Query, text: string) => ask(query, 'check', { text }),
+  costs: (query: Query, period: ApplyQueries['costs']['input']['period']) =>
+    ask(query, 'costs', { period }),
   live: (query: Query) => ask(query, 'live', null),
   livePicture: (query: Query) => ask(query, 'live_picture', null),
   resumeDrawing: (query: Query, id: string) => ask(query, 'resume_drawing', { id }),

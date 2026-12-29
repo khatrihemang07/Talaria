@@ -8,6 +8,7 @@ import {
 } from '../../lib/modules/types';
 import { SETTING } from '../../shell/setting-names';
 import AddLinks from './AddLinks.svelte';
+import AiCosts from './AiCosts.svelte';
 import ApplySettings from './ApplySettings.svelte';
 import { actionsFor } from './actions';
 import { type ApplyData, acts, load, NEW, open, QUESTIONS } from './adapter';
@@ -175,6 +176,7 @@ export const apply = defineModule<ApplyData>({
   emptyData: { input: listInput(DEFAULT_VIEW), list: null, profile: null, readAt: 0 },
   queried: true,
   settings: ApplySettings,
+  aiUsage: AiCosts,
   subpages: {
     profile: SETTING.applyProfile,
     limits: SETTING.applyLimits,

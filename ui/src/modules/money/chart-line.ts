@@ -115,7 +115,7 @@ export type Point = {
   dots: At[];
   title: string;
   value: string;
-  rows: { name: string; value: string; colour: string }[];
+  rows: { name: string; value: string; colour?: string }[];
   said: string;
   /** What opening it is called, and what is opened. None where there is nothing to open. */
   button: string | null;
@@ -284,7 +284,7 @@ export function flowDrawn(months: FlowMonth[], size: Size): Drawn {
       : m.left < 0
         ? `${rupees(-m.left)} more out than in`
         : `${rupees(m.left)} left over`;
-    const row = (label: string, amount: number, colour = 'transparent') => ({
+    const row = (label: string, amount: number, colour?: string) => ({
       name: label,
       value: rupees(amount),
       colour,
@@ -440,7 +440,7 @@ export function balanceDrawn(
     const value = owedSaid(amount);
     const rows = (of.banks ?? []).flatMap(({ name, at }) => {
       const held = at.get(p.day);
-      return held === undefined ? [] : [{ name, value: rupees(held), colour: 'transparent' }];
+      return held === undefined ? [] : [{ name, value: rupees(held) }];
     });
     return {
       x: spot.x,

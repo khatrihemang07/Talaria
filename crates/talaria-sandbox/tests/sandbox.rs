@@ -1216,3 +1216,40 @@ fn a_new_address_is_found_and_listed_first(engine: &Engine) {
         (&json!("new"), &json!(0))
     );
 }
+
+#[test]
+fn there_is_invented_ai_use_for_the_usage_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = open(dir.path());
+    let month = call(&engine, "ai_usage", json!({"period": "month"}));
+    let all = call(&engine, "ai_usage", json!({"period": "all"}));
+    // Some forty days, so all time reaches into an earlier month.
+    let days: std::collections::BTreeSet<&str> = each(&all["days"], "date").into_iter().collect();
+    assert_eq!(days.len(), 40);
+    assert_eq!(days.first(), Some(&"2026-11-17"));
+    assert_eq!(days.last(), Some(&"2026-12-26"));
+    let usd = |usage: &Value| usage["total"]["usd"].as_f64().unwrap();
+    assert!(usd(&month) < usd(&all));
+    assert!(month["total"]["usdWorkedOut"].as_f64().unwrap() > 0.0);
+    assert!(month["total"]["noCost"].as_u64().unwrap() > 0);
+    assert!(month["models"].as_array().unwrap().len() >= 5);
+    assert!(month["connections"].as_array().unwrap().len() >= 4);
+    assert_eq!(month["unpriced"], json!(["sample-local"]));
+    let names: std::collections::BTreeSet<&str> =
+        each(&month["rows"], "name").into_iter().collect();
+    assert_eq!(
+        names.into_iter().collect::<Vec<_>>(),
+        ["Auto Apply", "Mail", "Resume", "Talaria"]
+    );
+    // Every purpose named is one the module has.
+    for row in month["rows"].as_array().unwrap() {
+        assert_ne!(row["purpose"], row["label"], "{row}");
+    }
+    // Opened again it starts afresh, not twice over.
+    drop(engine);
+    let engine = open(dir.path());
+    assert_eq!(
+        call(&engine, "ai_usage", json!({"period": "all"}))["total"],
+        all["total"]
+    );
+}
