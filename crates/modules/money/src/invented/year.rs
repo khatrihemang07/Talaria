@@ -440,6 +440,25 @@ impl Month {
         }
     }
 
+    /// A purchase paid in three instalments, from September.
+    fn instalments(&mut self) {
+        const BOUGHT: i64 = 36_000;
+        let (number, amount) = match self.number {
+            9 => (1, 12_350),
+            10 => (2, 12_290),
+            11 => (3, 12_250),
+            _ => return,
+        };
+        if number == 1 {
+            self.pay(Acct::Card, 8, BOUGHT, "Gadget Yard");
+            self.push(Acct::Card, 10, false, BOUGHT, "TRANSFER TO MERCHANT EMI");
+            // Moved off the card's bill again.
+            self.card -= BOUGHT;
+        }
+        let text = format!("FP EMI 0{number}/03(EXCL TAX 96.00)");
+        self.push(Acct::Card, 18, true, amount, &text);
+    }
+
     /// The other side of a move, with the same reference.
     fn paired(&mut self, account: Acct, day: i64, amount: i64, text: String, reference: String) {
         self.lines.push(Line {
@@ -471,6 +490,8 @@ pub(super) fn year() -> Vec<(u32, i64, Vec<Line>)> {
             m.shops();
             m.small();
             m.moves(bill);
+            // Last, so that the numbers drawn above stay the same.
+            m.instalments();
             bill = m.card;
             (month, days, m.lines)
         })

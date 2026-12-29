@@ -26,9 +26,10 @@ impl Brand {
         self.category == "loans"
     }
 
-    /// A bank, a lender or a move of the user's own money: money from it is no refund.
+    /// Shows as a bank, and money from it is no refund: a lender, or a name for a card bill,
+    /// a card instalment or a top-up, which are no shops.
     pub(super) fn bank(&self) -> bool {
-        self.lender() || [CARD_BILL, UPI_LITE].contains(&self.name.as_str())
+        self.lender() || [CARD_BILL, CARD_EMI, UPI_LITE].contains(&self.name.as_str())
     }
 }
 

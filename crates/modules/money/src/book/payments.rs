@@ -7,7 +7,7 @@ use super::bills::{Bill, Paid, RECEIPT_WITHIN};
 use super::{Book, Item};
 use crate::derive::{Way, prints_number, says_returned};
 use crate::store::Data;
-use crate::text::days;
+use crate::text::{days, total};
 use crate::types::{MoneyAccountKind, MoneyKind};
 
 /// A payment of a bill's own amount counts as it for this long.
@@ -100,6 +100,8 @@ struct Payment<'a> {
     texts: Vec<&'a str>,
     /// The card it is matched with as a transfer.
     matched: Option<u64>,
+    /// A card's statement is awaited, so what each card received is all that is known of it.
+    waiting: bool,
     /// Out to nobody in particular, such as a bill app or a bank: not to a person or a shop.
     open: bool,
 }
@@ -129,6 +131,7 @@ fn payments(book: &Book, since: i64) -> Vec<Payment<'_>> {
             if other.is_some() && card.is_none() {
                 return None;
             }
+            let waiting = item.line.waiting.is_some();
             let kind = item
                 .line
                 .payee
@@ -141,10 +144,28 @@ fn payments(book: &Book, since: i64) -> Vec<Payment<'_>> {
                 amount: item.amount,
                 texts: item.printed.iter().map(|p| p.1.as_str()).collect(),
                 matched: card,
-                open: item.line.way == Way::Out && kind == Some(MoneyKind::Bank),
+                waiting,
+                open: (item.line.way == Way::Out && kind == Some(MoneyKind::Bank))
+                    || (waiting && card.is_none()),
             })
         })
         .collect()
+}
+
+/// What the cards of one bill received of a waiting payment, after that bill.
+fn received(receipts: &[Receipt], bill: &Bill, at: usize, payment: &Payment) -> Option<Paid> {
+    let mine: Vec<(i64, i64)> = receipts
+        .iter()
+        .filter(|r| r.payer == Some(payment.id) && bill.cards.contains(&r.card))
+        .filter(|r| r.day > bill.date && !bill.lists(r.card, r.day, r.amount))
+        .map(|r| (r.day, r.amount))
+        .collect();
+    (payment.day > bill.date && !mine.is_empty()).then(|| Paid {
+        bill: at,
+        day: payment.day,
+        amount: total(mine.iter().map(|r| r.1)),
+        receipts: mine,
+    })
 }
 
 /// Which payments are taken off which of the last bills.
@@ -196,6 +217,13 @@ pub(super) fn taken(book: &Book, data: &Data, bills: &[Bill], last: &[usize]) ->
     };
     for payment in payments(book, since) {
         let printed = |numbers: &[String]| prints_number(payment.texts.iter().copied(), numbers);
+        if payment.waiting && payment.matched.is_some() {
+            paid.extend(
+                last.iter()
+                    .filter_map(|&at| received(&receipts, &bills[at], at, &payment)),
+            );
+            continue;
+        }
         let for_bill = last.iter().copied().find(|&at| {
             let bill = &bills[at];
             payment.day > bill.date

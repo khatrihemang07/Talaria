@@ -71,7 +71,8 @@ pub(crate) fn find(book: &Book) -> HashMap<String, Seen> {
     let latest = book.months.keys().next_back().copied().unwrap_or_default();
     let mut by_payee: HashMap<&str, Vec<&Item>> = HashMap::new();
     for item in &book.items {
-        if let (Way::Out, Some(payee)) = (item.line.way, &item.line.payee) {
+        // Instalments end, so they make no shop one paid every month.
+        if let (Way::Out, Some(payee), None) = (item.line.way, &item.line.payee, item.line.part) {
             by_payee.entry(payee).or_default().push(item);
         }
     }

@@ -1,7 +1,7 @@
 //! Each transaction with everything its printings say.
 
 use super::brands::{self, Brand};
-use super::printed::{Parsed, What, parse};
+use super::printed::{Instalment, Parsed, What, parse};
 use crate::text::days;
 
 use super::{Held, MoneyAccountKind, Own, text, transfers};
@@ -41,6 +41,8 @@ pub(super) struct Row<'a> {
     pub ids: Vec<String>,
     pub message: Option<String>,
     pub number: Option<String>,
+    /// Which instalment of a card purchase, and of how many.
+    pub instalment: Option<Instalment>,
     pub shop: bool,
     pub refund: bool,
     pub brand: Option<&'static Brand>,
@@ -108,6 +110,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
         ids: Vec::new(),
         message: None,
         number: None,
+        instalment: None,
         shop: false,
         refund: false,
         brand: None,
@@ -124,7 +127,9 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
     }
     for printed in &held.printed {
         let parsed = parse(printed, kind == MoneyAccountKind::Card);
-        if row.what == What::Other {
+        // A printing with stray words in front reads as a purchase; any other may say what
+        // the money in is.
+        if row.what == What::Other || parsed.what == What::Receipt && !held.out {
             row.what = parsed.what;
         }
         for (name, cut) in &parsed.names {
@@ -150,6 +155,7 @@ pub(super) fn read<'a>(held: &'a Held, own: &[Own]) -> Row<'a> {
             .message
             .or_else(|| parsed.note.as_deref().and_then(text::message));
         row.number = row.number.or(parsed.number);
+        row.instalment = row.instalment.or(parsed.instalment);
         row.shop |= parsed.shop;
         row.refund |= parsed.refund;
     }

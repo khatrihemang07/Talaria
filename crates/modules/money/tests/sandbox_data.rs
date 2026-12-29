@@ -130,24 +130,29 @@ fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
     assert_eq!(on("2026-08-20")["loans"][0]["asOf"], "2026-07-31");
 }
 
-/// ICICI's date-range layout, which prints the payee last, can be tried in the Sandbox.
-#[test]
-fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
-    let (_dir, engine) = sandbox();
+/// Adds a file in the Sandbox and waits until it is dealt with.
+fn add(engine: &Engine, name: &str) {
     let part = json!({"module": "money", "name": "add_file", "input": {
-        "upload": "u1", "name": "harbour-bank-name-at-the-end.pdf", "part": 0, "parts": 1,
+        "upload": "u1", "name": name, "part": 0, "parts": 1,
         "data": STANDARD.encode("a file"),
     }});
-    dispatch(&engine, &Caller::here(&engine), "module_act", part).unwrap();
+    dispatch(engine, &Caller::here(engine), "module_act", part).unwrap();
     let end = Instant::now() + Duration::from_secs(20);
     loop {
-        let reading = ask(&engine, "overview", json!({}))["reading"].clone();
+        let reading = ask(engine, "overview", json!({}))["reading"].clone();
         if reading["now"].is_null() && reading["waiting"] == 0 {
             break;
         }
         assert!(Instant::now() < end, "still reading");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// ICICI's date-range layout, which prints the payee last, can be tried in the Sandbox.
+#[test]
+fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
+    let (_dir, engine) = sandbox();
+    add(&engine, "harbour-bank-name-at-the-end.pdf");
     let list = ask(&engine, "transactions", json!({}));
     let rows: Vec<&Value> = list["days"]
         .as_array()
@@ -172,4 +177,87 @@ fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
         assert_eq!(row["category"], category, "{name}");
         assert_eq!(row["account"], "Harbour Bank", "{name}");
     }
+}
+
+#[test]
+fn a_purchase_on_instalments_can_be_seen() {
+    let (_dir, engine) = sandbox();
+    let found = |words: &str| -> Vec<Value> {
+        let list = ask(&engine, "transactions", json!({ "search": words }));
+        let days = list["days"].as_array().unwrap();
+        days.iter()
+            .flat_map(|d| d["rows"].as_array().unwrap().clone())
+            .collect()
+    };
+    let parts = found("instalment");
+    assert_eq!(parts.len(), 3);
+    for row in &parts {
+        assert_eq!(row["face"]["name"], "Gadget Yard");
+        assert_eq!(row["category"], "shopping");
+    }
+    let one = ask(&engine, "transaction", json!({"id": parts[0]["id"]}));
+    assert_eq!(one["plan"]["purchase"]["amount"], 3_600_000);
+}
+
+/// The waiting payment is not in a fresh Sandbox: a file of its own brings it.
+#[test]
+fn a_file_of_card_bills_brings_a_payment_waiting_for_the_cards() {
+    let (_dir, engine) = sandbox();
+    let waiting = || -> Vec<Value> {
+        let list = ask(&engine, "transactions", json!({}));
+        let days = list["days"].as_array().unwrap();
+        days.iter()
+            .flat_map(|d| d["rows"].as_array().unwrap().clone())
+            .filter(|r| !r["waiting"].is_null())
+            .collect()
+    };
+    let december = || ask(&engine, "overview", json!({"month": "2026-12"}))["month"].clone();
+    // The amount of the line that has this account.
+    let held = |group: &str, name: &str, day: &str| -> i64 {
+        let balances = ask(&engine, "balances", json!({ "day": day }));
+        let lines = balances[group].as_array().unwrap();
+        let has = |line: &&Value| {
+            let accounts = line["accounts"].as_array().unwrap();
+            accounts.iter().any(|a| a["name"] == name)
+        };
+        lines.iter().find(has).unwrap()["balance"]["amount"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(waiting(), Vec::<Value>::new());
+    assert_eq!(december()["cover"], "Cards up to 18 December");
+    let spent = december()["spent"].clone();
+    let owed = held("cards", "Harbour Card", "2026-12-18");
+    let bank = held("bank", "Harbour Bank", "2026-11-30");
+
+    add(&engine, "card-bills.pdf");
+
+    let rows = waiting();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["date"], "2026-12-19");
+    assert_eq!(rows[0]["face"]["name"], "Card bills, 2 cards");
+    assert_eq!(rows[0]["amount"], 900_000);
+    assert_eq!(rows[0]["waiting"], 400_000);
+    let one = ask(&engine, "transaction", json!({"id": rows[0]["id"]}));
+    let paid: Vec<(&str, &str, i64)> = one["cardsPaid"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let text = |key: &str| c[key].as_str().unwrap();
+            (text("card"), text("date"), c["amount"].as_i64().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        paid,
+        [
+            ("Harbour Card", "2026-12-18", 300_000),
+            ("Harbour Travel Card", "2026-12-18", 200_000),
+        ]
+    );
+    assert_eq!(december()["spent"], spent);
+    assert_eq!(held("cards", "Harbour Card", "2026-12-19"), owed - 500_000);
+    // Less what the locked statement's first half of December holds, and the payment.
+    let after = bank - 716_400 - 900_000;
+    assert_eq!(held("bank", "Harbour Bank", "2026-12-19"), after);
 }

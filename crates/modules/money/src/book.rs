@@ -1,7 +1,7 @@
 //! What is worked out from what is held: payees and categories, months, coverage and what
 //! repeats. Kept in memory only, and worked out again after any change.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 
@@ -13,8 +13,8 @@ use crate::reader::Direction;
 use crate::store::Data;
 use crate::text::{date_of, day_of, days, hex, month_number, total};
 use crate::types::{
-    MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyKind, MoneyMonthState,
-    MoneyRow, MoneyWay,
+    MoneyAccountKind, MoneyCategory, MoneyColour, MoneyFace, MoneyIcon, MoneyInstalment, MoneyKind,
+    MoneyMonthState, MoneyRow, MoneyWay,
 };
 use crate::{derive, monthly};
 
@@ -86,6 +86,8 @@ pub(crate) struct Book {
     /// Newest first.
     pub items: Vec<Item>,
     at: HashMap<u64, usize>,
+    /// The places of a transfer's receiving sides, by the side that paid. It may have several.
+    receiving: HashMap<u64, Vec<usize>>,
     pub payees: HashMap<String, Payee>,
     /// What a payee is called outside: its key can hold account numbers.
     handles: HashMap<String, String>,
@@ -97,6 +99,16 @@ pub(crate) struct Book {
     states: BTreeMap<i32, MoneyMonthState>,
     pub monthly: HashMap<String, monthly::Seen>,
     pub balances: Balances,
+}
+
+fn receiving(items: &[Item]) -> HashMap<u64, Vec<usize>> {
+    let mut all: HashMap<u64, Vec<usize>> = HashMap::new();
+    for (place, item) in items.iter().enumerate().filter(|(_, i)| i.hidden()) {
+        if let Some(payer) = item.line.other.and_then(|o| u64::try_from(o).ok()) {
+            all.entry(payer).or_default().push(place);
+        }
+    }
+    all
 }
 
 pub(crate) fn handle(key: &str) -> String {
@@ -199,6 +211,9 @@ fn held(data: &Data) -> (Vec<Held>, Vec<Item>) {
                 category: None,
                 only_this: false,
                 message: None,
+                part: None,
+                moved: None,
+                waiting: None,
             },
         });
     }
@@ -299,6 +314,7 @@ fn categories(data: &Data) -> Vec<MoneyCategory> {
 impl Book {
     pub fn new(data: &Data) -> Self {
         let (held, mut items) = held(data);
+        let accounts = accounts(data);
         let own: Vec<Own> = data
             .accounts
             .values()
@@ -308,6 +324,11 @@ impl Book {
                 issuer: a.issuer.clone(),
                 kind: a.kind,
                 digits: a.digits.clone(),
+                covered: accounts
+                    .iter()
+                    .find(|held| held.id == a.id)
+                    .map(|held| held.covered.clone())
+                    .unwrap_or_default(),
             })
             .collect();
         let derived = work_out(&held, &own, &choices(data));
@@ -321,6 +342,7 @@ impl Book {
         }
         items.sort_by(|a, b| (&b.date, &b.time, b.id).cmp(&(&a.date, &a.time, a.id)));
         let at = items.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+        let receiving = receiving(&items);
         let mut handles: HashMap<String, String> = derived
             .payees
             .keys()
@@ -344,10 +366,11 @@ impl Book {
         }
         let mut book = Self {
             at,
+            receiving,
             payees: derived.payees,
             handles,
             joined: derived.joined,
-            accounts: accounts(data),
+            accounts,
             categories: categories(data),
             months,
             states: BTreeMap::new(),
@@ -371,6 +394,36 @@ impl Book {
             .get(handle)
             .map(String::as_str)
             .filter(|k| self.payees.contains_key(*k))
+    }
+
+    /// The receiving sides of a transfer's paying side.
+    pub fn received(&self, id: u64) -> impl Iterator<Item = &Item> {
+        let places = self.receiving.get(&id).into_iter().flatten();
+        places.map(|&at| &self.items[at])
+    }
+
+    /// The receiving sides of a payment that are on cards.
+    pub fn cards_paid(&self, item: &Item) -> Vec<&Item> {
+        let card = |id| {
+            self.account(id)
+                .is_some_and(|a| a.kind == MoneyAccountKind::Card)
+        };
+        self.received(item.id)
+            .filter(|side| card(side.account))
+            .collect()
+    }
+
+    /// What a payment towards cards is called; None where it is no such thing.
+    fn card_bill(&self, item: &Item) -> Option<String> {
+        if !item.out || item.line.way != Way::Transfer {
+            return None;
+        }
+        let cards: BTreeSet<u64> = self.cards_paid(item).iter().map(|c| c.account).collect();
+        match cards.first() {
+            Some(&only) if cards.len() == 1 => Some(format!("{} bill", self.account_name(only))),
+            Some(_) => Some(format!("Card bills, {} cards", cards.len())),
+            None => item.line.waiting.map(|_| "Card bills".into()),
+        }
     }
 
     pub fn account(&self, id: u64) -> Option<&Account> {
@@ -438,17 +491,14 @@ impl Book {
             .line
             .other
             .and_then(|id| self.item(u64::try_from(id).ok()?))
-            .map(|o| (o.account, self.account(o.account).map(|a| a.kind)));
-        let name = match (item.line.way, other) {
-            (Way::Loan, _) => own,
-            (_, Some((id, Some(MoneyAccountKind::Card)))) if item.out => {
-                format!("{} bill", self.account_name(id))
-            }
-            (_, Some((id, _))) if item.out => format!("To {}", self.account_name(id)),
-            (_, Some((id, _))) => format!("From {}", self.account_name(id)),
-            (_, None) if item.out => "Transfer out".into(),
-            (_, None) => "Transfer in".into(),
-        };
+            .map(|o| o.account);
+        let name = self.card_bill(item).unwrap_or_else(|| match other {
+            _ if item.line.way == Way::Loan => own,
+            Some(id) if item.out => format!("To {}", self.account_name(id)),
+            Some(id) => format!("From {}", self.account_name(id)),
+            None if item.out => "Transfer out".into(),
+            None => "Transfer in".into(),
+        });
         MoneyFace {
             id: None,
             name,
@@ -477,6 +527,7 @@ impl Book {
     }
 
     pub fn row(&self, item: &Item, noted: &HashSet<u64>) -> MoneyRow {
+        let repeats = item.line.way == Way::Out && item.line.part.is_none();
         MoneyRow {
             id: Id::Transaction(item.id).to_string(),
             date: item.date.clone(),
@@ -486,14 +537,36 @@ impl Book {
             category: item.line.category.clone(),
             account: self.account_name(item.account),
             small: self.small(item),
-            monthly: item.line.way == Way::Out
+            monthly: repeats
                 && item
                     .line
                     .payee
                     .as_ref()
                     .is_some_and(|k| self.monthly.contains_key(k)),
             note: noted.contains(&item.id),
+            instalment: item.line.part.map(|p| MoneyInstalment {
+                number: p.number,
+                of: p.of,
+            }),
+            waiting: item.line.waiting,
         }
+    }
+
+    /// The purchase and the instalments of the plan an item is in, in order.
+    pub fn plan(&self, item: &Item) -> Option<(Option<&Item>, Vec<&Item>)> {
+        let parts = || self.items.iter().filter_map(|i| Some((i, i.line.part?)));
+        // The credit that moved a purchase is of its plan too.
+        let id = item.line.moved.or_else(|| i64::try_from(item.id).ok())?;
+        let part = item
+            .line
+            .part
+            .or_else(|| parts().map(|p| p.1).find(|p| p.purchase == Some(id)))?;
+        let mut all: Vec<_> = parts().filter(|p| p.1.plan == part.plan).collect();
+        all.sort_by_key(|p| p.1.number);
+        let purchase = part
+            .purchase
+            .and_then(|n| self.item(u64::try_from(n).ok()?));
+        Some((purchase, all.into_iter().map(|p| p.0).collect()))
     }
 
     /// The day of the month of an item.

@@ -420,3 +420,23 @@ fn the_course_of_net_starts_with_the_first_bank_statement() {
     assert_eq!(course[0]["day"], "2026-11-01");
     assert_eq!(course[0]["amount"], 500_000);
 }
+
+#[test]
+fn a_waiting_payment_takes_off_each_card_only_what_it_received() {
+    let w = World::new();
+    w.first("a.pdf", &answer(vec![billed(MAIN, OCT, (0, 9000), &[])]));
+    w.first("b.pdf", &answer(vec![billed(SECOND, OCT, (0, 3000), &[])]));
+    // The first card's next download shows its part, a day after the bank's payment. The
+    // second card's November statement is still to come.
+    let receipt = ("2026-11-11", "PAYMENT RECEIVED - THANK YOU", 4000, "1");
+    w.add(
+        "part.pdf",
+        &answer(vec![card(MAIN, "2026-11-01", "2026-11-15", &[receipt])]),
+    );
+    let pay = ("2026-11-10", "BILLPAY DR-HARBOUR CREDIT CARD", -7000, "2");
+    w.first("pay.pdf", &harbour("2026-10-01", "2026-11-30", &[pay]));
+    assert_eq!(w.rows()[0]["waiting"], 300_000);
+    let owed = |day: &str| -> Vec<i64> { cards(&w, day).iter().map(|c| c.1).collect() };
+    assert_eq!(owed("2026-11-10"), [500_000, 300_000]);
+    assert_eq!(owed("2026-11-30"), [500_000, 300_000]);
+}

@@ -4,8 +4,8 @@
   import NotRead from './NotRead.svelte';
   import { useApp } from '../../shell/store.svelte';
   import Detail from './Detail.svelte';
-  import { showPayee } from './go';
-  import type { MoneyRow, MoneyTransaction } from './types';
+  import { type Other, showPayee } from './go';
+  import type { MoneyTransaction } from './types';
 
   let { read, host }: { read: ItemRead<MoneyTransaction>; host: BodyHost } = $props();
   const app = useApp();
@@ -15,7 +15,7 @@
     if (app.screen !== 'money') void app.go('money');
     run();
   }
-  const go = (row: MoneyRow) => host.run({ label: '', open: { module: 'money', id: row.id }, within: true });
+  const go = ({ id }: Other) => host.run({ label: '', open: { module: 'money', id }, within: true });
 </script>
 
 {#if read.value}

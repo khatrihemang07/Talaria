@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::printed::What;
 use super::rows::Row;
-use super::{MoneyAccountKind, Own};
+use super::{MoneyAccountKind, Own, STALE_DAYS};
 
 /// A card bill may arrive as receipts adding up to this much more (cashback).
 const EXTRA_PAISE: i64 = 5_000;
@@ -17,6 +17,8 @@ const MAX_SPLIT: usize = 4;
 const MAX_POOL: usize = 24;
 /// A shorter reference or number is too common to be evidence.
 const SURE: usize = 8;
+/// How long after its statements end a card's next one is still awaited.
+const AWAITED: i64 = 45;
 
 /// What became of the savings and card rows, by position.
 #[derive(Default)]
@@ -29,6 +31,8 @@ pub(super) struct Found {
     pub loans: HashSet<usize>,
     /// Card bill payments the receipts here cover only in part.
     pub partly: usize,
+    /// Card bill payments that wait for a card's statement, with what no receipt covers.
+    pub waiting: HashMap<usize, i64>,
 }
 
 struct Sides<'a, 'r> {
@@ -156,9 +160,8 @@ fn sets(amounts: &[i64], amount: i64) -> Vec<(i64, Vec<usize>)> {
     found
 }
 
-/// Card bills: each payment takes the one best set of receipts that no other payment could
-/// take on equal or better terms.
-fn settle_bills(sides: &Sides<'_, '_>, found: &mut Found, bills: &[usize]) {
+/// The card receipts no payment has, by day.
+fn unpaired(sides: &Sides<'_, '_>, found: &Found) -> BTreeMap<i64, Vec<usize>> {
     let mut receipts: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
     for &credit in &sides.credits {
         let row = &sides.rows[credit];
@@ -169,17 +172,127 @@ fn settle_bills(sides: &Sides<'_, '_>, found: &mut Found, bills: &[usize]) {
             receipts.entry(day).or_default().push(credit);
         }
     }
-    let near = |debit: usize| -> Vec<usize> {
-        let day = sides.rows[debit].day;
-        day.map(|day| {
-            receipts
-                .range(day - 1..=day + 1)
-                .flat_map(|(_, of)| of)
-                .copied()
-                .collect()
-        })
-        .unwrap_or_default()
+    receipts
+}
+
+/// Those within a day of a payment.
+fn near(sides: &Sides<'_, '_>, receipts: &BTreeMap<i64, Vec<usize>>, debit: usize) -> Vec<usize> {
+    let day = sides.rows[debit].day;
+    day.map(|day| {
+        receipts
+            .range(day - 1..=day + 1)
+            .flat_map(|(_, of)| of)
+            .copied()
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// Joins a payment to its receipts, pointing at the largest of them.
+fn settle(sides: &Sides<'_, '_>, found: &mut Found, debit: usize, set: &[usize]) {
+    let largest = set.iter().copied().max_by_key(|&r| {
+        let held = sides.rows[r].held;
+        (held.amount, std::cmp::Reverse(held.id))
+    });
+    if let Some(largest) = largest {
+        found.other.insert(debit, largest);
+        for &receipt in set {
+            found.other.insert(receipt, debit);
+        }
+    }
+}
+
+/// Whether some card's next statement is still to come on the day of a payment. None is from a
+/// card long silent.
+fn awaited(own: &[Own], day: i64) -> bool {
+    let end = |a: &Own| a.covered.iter().map(|span| span.1).max();
+    let newest = own.iter().filter_map(end).max().unwrap_or_default();
+    own.iter()
+        .filter(|a| a.kind == MoneyAccountKind::Card)
+        .filter_map(end)
+        .any(|end| (1..=AWAITED).contains(&(day - end)) && newest - end <= STALE_DAYS)
+}
+
+/// Payments of one amount are interchangeable: where each of several that share receipts has
+/// one of exactly that amount, they take them in order.
+fn alike(sides: &Sides<'_, '_>, found: &mut Found, open: &[usize]) {
+    let receipts = unpaired(sides, found);
+    let amount = |i: usize| sides.rows[i].held.amount;
+    let exact = |debit: usize| {
+        let mut pool = near(sides, &receipts, debit);
+        pool.retain(|&r| amount(r) == amount(debit));
+        pool
     };
+    let mut by_amount: BTreeMap<i64, Vec<(usize, Vec<usize>)>> = BTreeMap::new();
+    for &debit in open {
+        by_amount
+            .entry(amount(debit))
+            .or_default()
+            .push((debit, exact(debit)));
+    }
+    for payments in by_amount.values() {
+        // Those that reach a receipt in common, one after another by date.
+        let share =
+            |a: &(usize, Vec<usize>), b: &(usize, Vec<usize>)| a.1.iter().any(|r| b.1.contains(r));
+        for group in payments.chunk_by(share).filter(|g| g.len() > 1) {
+            let mut taken: Vec<(usize, usize)> = Vec::new();
+            for (debit, pool) in group {
+                let free = pool.iter().find(|&&r| taken.iter().all(|t| t.1 != r));
+                taken.extend(free.map(|&r| (*debit, r)));
+            }
+            if taken.len() == group.len() {
+                for (debit, receipt) in taken {
+                    settle(sides, found, debit, &[receipt]);
+                }
+            }
+        }
+    }
+}
+
+/// While a card's statement is awaited, what no receipt here settles may be that card's, so it
+/// counts nowhere. It takes the receipts that fit within it and no other open payment.
+fn wait(sides: &Sides<'_, '_>, own: &[Own], found: &mut Found, bills: &[usize]) {
+    let is_awaited = |d: &usize| sides.rows[*d].day.is_some_and(|day| awaited(own, day));
+    let unmatched = |found: &Found| -> Vec<usize> {
+        let open = bills.iter().copied();
+        open.filter(|d| !found.other.contains_key(d)).collect()
+    };
+    let mut due = unmatched(found);
+    due.retain(is_awaited);
+    alike(sides, found, &due);
+    let receipts = unpaired(sides, found);
+    let amount = |i: usize| sides.rows[i].held.amount;
+    let open = unmatched(found);
+    let mut wanted: HashMap<usize, usize> = HashMap::new();
+    let mut could = Vec::new();
+    for &debit in &open {
+        let mut pool = near(sides, &receipts, debit);
+        pool.retain(|&r| amount(r) <= amount(debit) + EXTRA_PAISE);
+        for &receipt in &pool {
+            *wanted.entry(receipt).or_default() += 1;
+        }
+        could.push((debit, pool));
+    }
+    for (debit, mut pool) in could {
+        if !is_awaited(&debit) {
+            continue;
+        }
+        pool.retain(|r| wanted[r] == 1);
+        let sum = pool.iter().map(|&r| amount(r)).fold(0, i64::saturating_add);
+        let left = if sum < amount(debit) {
+            settle(sides, found, debit, &pool);
+            amount(debit) - sum
+        } else {
+            amount(debit)
+        };
+        found.waiting.insert(debit, left);
+    }
+}
+
+/// Card bills: each payment takes the one best set of receipts that no other payment could
+/// take on equal or better terms.
+fn settle_bills(sides: &Sides<'_, '_>, found: &mut Found, bills: &[usize]) {
+    let receipts = unpaired(sides, found);
     let amount = |i: usize| sides.rows[i].held.amount;
     let open: Vec<usize> = bills
         .iter()
@@ -188,7 +301,7 @@ fn settle_bills(sides: &Sides<'_, '_>, found: &mut Found, bills: &[usize]) {
         .collect();
     let mut claims: Vec<(usize, i64, Vec<usize>)> = Vec::new();
     for &debit in &open {
-        let pool = near(debit);
+        let pool = near(sides, &receipts, debit);
         if pool.len() > MAX_POOL {
             continue;
         }
@@ -216,19 +329,10 @@ fn settle_bills(sides: &Sides<'_, '_>, found: &mut Found, bills: &[usize]) {
         if rivalled || set.iter().any(|r| found.other.contains_key(r)) {
             continue;
         }
-        let largest = set
-            .iter()
-            .copied()
-            .max_by_key(|&r| (amount(r), std::cmp::Reverse(sides.rows[r].held.id)));
-        if let Some(largest) = largest {
-            found.other.insert(*debit, largest);
-            for &receipt in set {
-                found.other.insert(receipt, *debit);
-            }
-        }
+        settle(sides, found, *debit, set);
     }
     for debit in open {
-        let free: Vec<i64> = near(debit)
+        let free: Vec<i64> = near(sides, &receipts, debit)
             .into_iter()
             .filter(|r| !found.other.contains_key(r))
             .map(amount)
@@ -276,11 +380,12 @@ pub(super) fn find(rows: &[Row<'_>], own: &[Own], refused: &HashSet<i64>) -> Fou
     let payable: Vec<usize> = bills.iter().copied().filter(|&i| open(&rows[i])).collect();
     settle_bills(&sides, &mut found, &payable);
     link(&mut found, &sides.pairs(1, |_, _| true));
+    wait(&sides, own, &mut found, &payable);
 
     loans(rows, own, &debits, &mut found);
     found.bills = bills
         .into_iter()
-        .filter(|i| !found.other.contains_key(i))
+        .filter(|i| !found.other.contains_key(i) && !found.waiting.contains_key(i))
         .collect();
     found
 }
