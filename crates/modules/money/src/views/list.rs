@@ -385,6 +385,8 @@ pub(crate) fn transaction(run: &Run, id: &str) -> Result<MoneyTransaction, AppEr
             time: item.time.clone(),
             note: data.choice(Key::Note(item.id)).unwrap_or_default().into(),
             printed,
+            plan: None,
+            cards_paid: Vec::new(),
             after: after(&book, data, item),
             net: days(&item.date).and_then(|day| net(&book, day)),
             transfer,

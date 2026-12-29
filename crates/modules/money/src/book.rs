@@ -493,6 +493,8 @@ impl Book {
                     .as_ref()
                     .is_some_and(|k| self.monthly.contains_key(k)),
             note: noted.contains(&item.id),
+            instalment: None,
+            waiting: None,
         }
     }
 

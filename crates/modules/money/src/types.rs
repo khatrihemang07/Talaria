@@ -186,6 +186,43 @@ pub(crate) struct MoneyRow {
     pub small: bool,
     pub monthly: bool,
     pub note: bool,
+    /// Which part it is of a card purchase paid in instalments.
+    pub instalment: Option<MoneyInstalment>,
+    /// The part of a card payment that no card here shows receiving yet, while a card's
+    /// statement is awaited.
+    #[specta(type = Option<Number>)]
+    pub waiting: Option<i64>,
+}
+
+/// Such as 3 of 3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyInstalment {
+    pub number: u32,
+    pub of: u32,
+}
+
+/// A card purchase paid in instalments, as far as the statements here show it.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyPlan {
+    /// None where the purchase cannot be told for certain.
+    pub purchase: Option<MoneyRow>,
+    /// Those here so far, in order, this one among them.
+    pub instalments: Vec<MoneyRow>,
+}
+
+/// What one card received of a card payment.
+#[derive(Debug, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MoneyCardPaid {
+    /// The receiving transaction's id.
+    pub id: String,
+    /// The card's name.
+    pub card: String,
+    pub date: String,
+    #[specta(type = Number)]
+    pub amount: i64,
 }
 
 /// One column of a payee's or category's small chart.
@@ -478,6 +515,10 @@ pub(crate) struct MoneyTransaction {
     pub printed: Vec<MoneyPrinted>,
     /// The other side of a transfer, such as "To Harbour Bank".
     pub transfer: Option<String>,
+    /// The instalments and the purchase, on each of them. None on anything else.
+    pub plan: Option<MoneyPlan>,
+    /// On a card payment, what each card received, largest first. Empty on anything else.
+    pub cards_paid: Vec<MoneyCardPaid>,
     /// It is a transfer the user may say is none.
     pub can_unlink: bool,
     /// The category was chosen for this one alone.

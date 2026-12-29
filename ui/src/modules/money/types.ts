@@ -84,6 +84,13 @@ export type MoneyBalancesInput = {
 	day?: string | null,
 };
 
+export type MoneyCardPaid = {
+	id: string,
+	card: string,
+	date: string,
+	amount: number,
+};
+
 export type MoneyCategoriseInput = {
 	ids: string[],
 	category: string,
@@ -219,6 +226,11 @@ export type MoneyIcon = "house" | "heart" | "people" | "basket" | "bag" | "fork"
 
 export type MoneyIdInput = {
 	id: string,
+};
+
+export type MoneyInstalment = {
+	number: number,
+	of: number,
 };
 
 export type MoneyKind = "person" | "shop" | "bank";
@@ -390,6 +402,11 @@ export type MoneyPlaceInput = {
 	category: string,
 };
 
+export type MoneyPlan = {
+	purchase: MoneyRow | null,
+	instalments: MoneyRow[],
+};
+
 export type MoneyPoint = {
 	day: string,
 	amount: number | null,
@@ -431,6 +448,8 @@ export type MoneyRow = {
 	small: boolean,
 	monthly: boolean,
 	note: boolean,
+	instalment: MoneyInstalment | null,
+	waiting: number | null,
 };
 
 export type MoneySavedPassword = {
@@ -530,6 +549,8 @@ export type MoneyTransaction = {
 	net: MoneyPoint | null,
 	printed: MoneyPrinted[],
 	transfer: string | null,
+	plan: MoneyPlan | null,
+	cardsPaid: MoneyCardPaid[],
 	canUnlink: boolean,
 	onlyThis: boolean,
 	payee: MoneyPayee | null,
@@ -601,4 +622,4 @@ export type MoneyActs = {
 	mail_check: { input: null };
 };
 
-export const CONTRACT = "7eb6a3e36b17";
+export const CONTRACT = "09d7afb0357b";
