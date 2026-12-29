@@ -25,7 +25,7 @@ use crate::types::MoneyAccountKind;
 mod months;
 mod year;
 
-use months::{month_of, old_card};
+use months::{card_bills, month_of, old_card};
 use year::{Acct, year};
 
 /// The password of every locked file of the Sandbox.
@@ -252,6 +252,9 @@ fn file(name: &str, content: &[u8]) -> Value {
     }
     if name.contains("name-at-the-end") {
         return at_the_end();
+    }
+    if name.contains("card-bills") {
+        return read_answer(card_bills(&year()));
     }
     if name.contains("unreadable") {
         return json!({"version": 2, "outcome": "no_table"});

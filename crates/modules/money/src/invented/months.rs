@@ -97,3 +97,49 @@ pub(super) fn old_card(month: u32, days: u32) -> Value {
     section["summary"] = json!({"opening_paise": 64_000, "closing_paise": 64_000});
     read_answer(vec![section])
 }
+
+/// A payment on 19 December over the two Harbour cards, of which each shows its part on the
+/// 18th, the last day their statements cover: the rest waits. The sections print what the
+/// balances come to with them.
+pub(super) fn card_bills(year: &[(u32, i64, Vec<year::Line>)]) -> Vec<Value> {
+    const PAID: i64 = 900_000;
+    /// What the statement behind the password takes from the bank account before this one.
+    const LOCKED: i64 = 716_400;
+    let figure = |account, month, of: &str| {
+        let sections = month_of(account, month, year);
+        let summary = sections.first().map(|s| &s["summary"][of]);
+        summary.and_then(Value::as_i64).unwrap_or_default()
+    };
+    let owed = figure(Acct::Card, 12, "closing_paise");
+    let cards = [(Acct::Card, 3000), (Acct::Travel, 2000)];
+    let received: i64 = cards.iter().map(|c| c.1 * 100).sum();
+    let mut sections: Vec<Value> = cards
+        .into_iter()
+        .map(|(card, rupees)| {
+            let reference = format!("63970000{}", card.last());
+            let receipt = row(
+                "2026-12-18",
+                "BBPS PAYMENT RECEIVED",
+                rupees,
+                false,
+                &reference,
+            );
+            let mut section = section(card, "2026-12-18", "2026-12-18", &[receipt]);
+            section["summary"] = json!({"opening_paise": owed, "closing_paise": owed - received});
+            section
+        })
+        .collect();
+    let held = figure(Acct::Harbour, 11, "closing_paise") - LOCKED;
+    let payment = row(
+        "2026-12-19",
+        "UPI/DR/639700001219/CRED CLU/NWBK/cred.club@nw/upi",
+        PAID / 100,
+        true,
+        "639700001219",
+    );
+    let mut bank = section(Acct::Harbour, "2026-12-16", "2026-12-19", &[payment]);
+    bank["summary"] = json!({"opening_paise": held, "closing_paise": held - PAID});
+    bank["transactions"][0]["balance_paise"] = json!(held - PAID);
+    sections.push(bank);
+    sections
+}

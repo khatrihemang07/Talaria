@@ -53,6 +53,8 @@ What Transactions does is in `docs/modules/money.md`; its queries and actions ar
 | `locked` otherwise | Asks for a password; `sandbox` opens it |
 | `new-account` | Stops for the new card ending 4417 |
 | `does-not-add-up` | Stops for its figures |
+| `name-at-the-end` | A Harbour Bank statement that prints the payee last, which counts |
+| `card-bills` | A payment on 19 December over the two Harbour cards, part received, the rest waiting for a card statement |
 | `unreadable` | Fails: no list of transactions |
 | `crash` | Fails: the reader could not read it |
 | `slow` | Is read for about 8 seconds, then counts |
