@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::bills::Bills;
+use super::bills::{Bills, OneBill};
 use super::series::Series;
 use super::{Account, Book, payments};
 use crate::derive::STALE_DAYS;
@@ -155,9 +155,9 @@ impl Balances {
         self.cards.group(account)
     }
 
-    /// How far the bills that cover a card go, which may be past its own last row.
-    pub fn billed_to(&self, account: u64) -> i64 {
-        self.cards.billed_to(account).unwrap_or(i64::MIN)
+    /// The cards that are one with this one now, and itself.
+    pub(super) fn one_bill(&self, account: u64) -> OneBill {
+        self.cards.one_bill(account)
     }
 
     /// Whether `day` is before the first statement of accounts that opened with nothing.

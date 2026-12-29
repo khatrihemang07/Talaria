@@ -65,6 +65,15 @@ pub(super) struct Bills {
     pub paid: Vec<Paid>,
 }
 
+/// Cards that are one, as they share a bill.
+pub(super) struct OneBill {
+    pub cards: BTreeSet<u64>,
+    /// Those on its newest bill, which it goes by.
+    pub named: BTreeSet<u64>,
+    /// The day of that bill. None where none was printed.
+    pub to: Option<i64>,
+}
+
 /// What a card line shows on a day.
 pub(super) struct Owed {
     pub amount: i64,
@@ -244,23 +253,29 @@ impl Bills {
         })
     }
 
-    /// The last day of the bills that cover a card: those of the cards it has shared one with,
-    /// as a card not used in a month is not listed. A card that left covers and is covered
-    /// no more.
-    pub fn billed_to(&self, card: u64) -> Option<i64> {
-        if self.gone(card) {
-            return None;
-        }
-        let staying: BTreeSet<u64> = self
-            .group(card)
-            .into_iter()
-            .filter(|&c| !self.gone(c))
+    /// The cards that are one with this one: those it has shared a bill with, as a card not
+    /// used in a month is not listed. A card that left stands for itself.
+    pub fn one_bill(&self, card: u64) -> OneBill {
+        let cards: BTreeSet<u64> = if self.gone(card) {
+            BTreeSet::from([card])
+        } else {
+            let group = self.group(card).into_iter();
+            group.filter(|&c| !self.gone(c)).collect()
+        };
+        let bills = || {
+            self.all
+                .iter()
+                .filter(|b| !b.opening_only && !b.cards.is_disjoint(&cards))
+        };
+        let to = bills().map(|b| b.date).max();
+        let mut named: BTreeSet<u64> = bills()
+            .filter(|b| Some(b.date) == to)
+            .flat_map(|b| b.cards.intersection(&cards).copied())
             .collect();
-        self.all
-            .iter()
-            .filter(|b| !b.opening_only && !b.cards.is_disjoint(&staying))
-            .map(|b| b.date)
-            .max()
+        if named.is_empty() {
+            named.clone_from(&cards);
+        }
+        OneBill { cards, named, to }
     }
 
     /// Whether a card has left the last bill it shared.

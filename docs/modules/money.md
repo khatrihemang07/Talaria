@@ -113,9 +113,10 @@ The first that applies decides: the user's choice for this transaction; the user
 ## Months
 
 - **Open** when every savings account is covered to the month's last day. An account whose statements ended more than 60 days before the newest one no longer holds a month up. Cards do not: an open month says which are behind.
-  - A card is behind while its statements end before the month's last day, by at most 60 days. A card not used is not listed on a shared bill: it goes as far as the bills of the cards it shares with, unless it left them.
-  - One is named: "Harbour Card up to 17 November". Two ending on one day are both named, "Harbour Card and Cedar Card up to 17 November"; three or more are counted, "3 cards up to 17 November".
-  - Ending on different days, those furthest behind are said that way, and the rest counted: "Harbour Card up to 17 November, 2 more cards behind".
+  - Cards that share a bill are one here, as a card not used is not listed on it. A card that left its bill stands for itself.
+  - It is behind while its newest bill and its cards' statements end before the month's last day, by at most 60 days.
+  - It goes by the cards on its newest bill: "Harbour Card up to 17 November", "Harbour Card and Travel Card up to 17 November", or "3 cards on one bill up to 17 November".
+  - With several behind, the one furthest behind is named and the rest counted: "Harbour Card up to 17 November, 2 more behind". Where two end on that day and each is a single card, both are named.
 - **Usual** is the average of up to six open months before it, from three on. Months that are not open are never compared.
 - The chart has twelve months and steps back a year at a time.
 - **Monthly**: a payee paid in at least three months running, about once a month, on a similar day. Instalments end, so they are left out.
