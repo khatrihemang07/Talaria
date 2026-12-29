@@ -10,7 +10,7 @@
   import Filters from './Filters.svelte';
   import { balanceSaid, besideSaid, dayName, plural, rupees } from './format';
   import { useApp } from '../../shell/store.svelte';
-  import { INTO_LIST, SELECTED, showPayee } from './go';
+  import { INTO_LIST, type Other, SELECTED, showPayee } from './go';
   import Picker from './Picker.svelte';
   import { reading } from './reading.svelte';
   import Row from './Row.svelte';
@@ -234,13 +234,14 @@
     host.panel({ kind: 'menu', label: title, width: 376, component: Picker, props }, anchor);
   }
 
-  async function go(row: MoneyRow) {
-    if (!shown.some((r) => r.id === row.id)) {
-      host.setView({ ...EVERYTHING, tmonth: row.date.slice(0, 7) });
+  async function go(to: Other) {
+    if (!shown.some((r) => r.id === to.id)) {
+      const account = to.card && data.overview?.accounts.find((a) => a.name === to.card)?.id;
+      host.setView({ ...EVERYTHING, tmonth: to.date.slice(0, 7), ...(account && { account }) });
     }
-    host.setDraft(SELECTED, row.id);
+    host.setDraft(SELECTED, to.id);
     await tick();
-    document.querySelector(`[data-key="money:${row.id}"]`)?.scrollIntoView({ block: 'center' });
+    document.querySelector(`[data-key="money:${to.id}"]`)?.scrollIntoView({ block: 'center' });
   }
 
   function keys(e: KeyboardEvent) {

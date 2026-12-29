@@ -16,6 +16,9 @@ export const PRESSED = 'money:pressed';
 /** The list is to take the keyboard once it is there. */
 export const INTO_LIST = 'money:into-list';
 
+/** Another payment to show: `card` names the account whose own list alone has it. */
+export type Other = { id: string; date: string; card?: string };
+
 /** `onclickcapture` of a place: remembers what was pressed, for Back to return to. */
 export const pressed = (host: ScreenHost) => (e: Event) => {
   const at = (e.target as Element).closest<HTMLElement>('[data-at]')?.dataset.at;

@@ -6,13 +6,14 @@
   import type { ScreenHost } from '../../lib/modules/types';
   import type { MoneyData } from './adapter';
   import Face from './Face.svelte';
-  import { balanceSaid, dayLong, dayName, dayShort, plural, rupees } from './format';
+  import type { Other } from './go';
+  import { balanceSaid, dayBrief, dayLong, dayName, dayShort, plural, rupees } from './format';
   import { colourOf, find } from './looks';
   import Minis from './Minis.svelte';
   import Name from './Name.svelte';
   import Picker from './Picker.svelte';
   import Pill from './Pill.svelte';
-  import type { MoneyRow, MoneyTransaction } from './types';
+  import type { MoneyTransaction } from './types';
   import Unsaved from './Unsaved.svelte';
 
   let {
@@ -24,7 +25,7 @@
     t: MoneyTransaction;
     host: ScreenHost;
     /** Show another payment in place of this one. */
-    go: (row: MoneyRow) => void;
+    go: (to: Other) => void;
     /** Every payment of this payee, in the list. */
     all: (payee: string, name: string) => void;
   } = $props();
@@ -33,6 +34,23 @@
   const row = $derived(t.row);
   const payee = $derived(t.payee);
   const counted = $derived(row.way === 'out' || row.way === 'refund');
+  const plan = $derived(t.plan ?? null);
+  /** The purchase, where it is known, and then each instalment of it. */
+  const bought = $derived(
+    plan
+      ? [
+          ...(plan.purchase ? [{ x: plan.purchase, part: 'Purchase' }] : []),
+          ...plan.instalments.map((x) => ({
+            x,
+            part: x.instalment ? `${x.instalment.number} of ${x.instalment.of}` : '',
+          })),
+        ]
+      : [],
+  );
+  const cards = $derived(t.cardsPaid ?? []);
+  const waiting = $derived(row.waiting ?? null);
+  /** A payment of card bills, from the side that paid. */
+  const paysCards = $derived(cards.length > 0 || waiting !== null);
   const earlier = $derived(payee?.latest.filter((x) => x.id !== row.id) ?? []);
   const colour = $derived(
     row.way === 'in' ? 'var(--money-in)' : colourOf(find(categories, row.category)?.colour),
@@ -115,7 +133,7 @@
   <dl class="tx-facts">
     <div><dt>Date</dt><dd>{dayName(row.date, true)}{t.time ? `, ${t.time}` : ''}</dd></div>
     <div><dt>{row.way === 'transfer' && t.transfer?.startsWith('To ') ? 'From' : 'Account'}</dt><dd>{t.account}</dd></div>
-    {#if t.transfer}<div><dt>The other side</dt><dd>{t.transfer}</dd></div>{/if}
+    {#if t.transfer && !paysCards}<div><dt>The other side</dt><dd>{t.transfer}</dd></div>{/if}
     <!-- Only what a statement printed: banks and loans do after each payment, cards do not. -->
     {#if t.after}<div><dt>{t.accountName}{t.after.owed ? ', owed' : ''} after this payment</dt><dd>{balanceSaid(t.after)}</dd></div>{/if}
     <!-- Of the day's end: banks print no time, so payments of two banks have no order. -->
@@ -147,11 +165,48 @@
 
   {#if row.way === 'transfer' || row.way === 'loan'}
     <div class="tx-why">
-      <p class="sub">{row.way === 'transfer' ? 'Money moving between your own accounts. It counts nowhere.' : 'Inside a loan account. It counts nowhere.'}</p>
+      <p class="sub">{paysCards ? 'This pays for card purchases already counted. It counts nowhere.' : row.way === 'transfer' ? 'Money moving between your own accounts. It counts nowhere.' : 'Inside a loan account. It counts nowhere.'}</p>
       {#if t.canUnlink}
         <button type="button" class="btn" disabled={host.off} onclick={unlink}>This was not a transfer</button>
       {/if}
     </div>
+  {/if}
+
+  {#if plan}
+    <section class="tx-sec" aria-label="Bought on instalments">
+      <header class="tx-ch"><h3>Bought on instalments</h3></header>
+      {#each bought as { x, part } (x.id)}
+        {#snippet line()}
+          <span class="d">{dayBrief(x.date, host.now.date)}</span>{' '}
+          <span class="grow tx-cut sub">{part}</span>{' '}
+          <span class="tx-amt">{rupees(x.amount)}</span>
+        {/snippet}
+        {#if x.id === row.id}
+          <div class="tx-line" aria-current="true">{@render line()}</div>
+        {:else}
+          <button type="button" class="tx-line" onclick={() => go(x)}>{@render line()}</button>
+        {/if}
+      {/each}
+    </section>
+  {/if}
+
+  {#if paysCards}
+    <section class="tx-sec" aria-label="Cards paid">
+      <header class="tx-ch"><h3>Cards paid</h3></header>
+      {#each cards as c (c.id)}
+        <button type="button" class="tx-line" onclick={() => go(c)}>
+          <span class="d">{dayBrief(c.date, host.now.date)}</span>{' '}
+          <span class="grow tx-cut sub">{c.card}</span>{' '}
+          <span class="tx-amt">{rupees(c.amount)}</span>
+        </button>
+      {/each}
+      {#if waiting !== null}
+        <div class="tx-line">
+          <span class="grow sub">Waiting for a card statement</span>{' '}
+          <span class="tx-amt muted">{rupees(waiting)}</span>
+        </div>
+      {/if}
+    </section>
   {/if}
 
   {#if payee}

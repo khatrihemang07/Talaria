@@ -1467,6 +1467,9 @@ body.is-phone .tx-detail section.tx-sec {
   border-radius: 0;
   padding: 0 4px;
 }
+.tx-sec .tx-line[aria-current] {
+  background: var(--sel);
+}
 .tx-all {
   align-self: flex-start;
   margin: 4px 0 0 -4px;

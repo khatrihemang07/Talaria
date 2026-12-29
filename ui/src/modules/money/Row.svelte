@@ -2,7 +2,7 @@
 <script lang="ts">
   import Icon from '../../lib/design/Icon.svelte';
   import Face from './Face.svelte';
-  import { rupees } from './format';
+  import { aboutRupees, rupees } from './format';
   import { faceIcon, pillOf } from './looks';
   import Pill from './Pill.svelte';
   import type { MoneyCategory, MoneyRow } from './types';
@@ -38,8 +38,16 @@
 
   const incoming = $derived(row.way === 'in');
   const counted = $derived(row.way === 'out' || row.way === 'refund');
+  // A phone, or an older saved copy, may give rows with neither of these.
+  const instalment = $derived(
+    row.instalment ? `Instalment ${row.instalment.number} of ${row.instalment.of}` : '',
+  );
+  const waiting = $derived(
+    row.waiting != null ? `${aboutRupees(row.waiting)} waiting for a card statement` : '',
+  );
+  // These two come first, so that a cut line keeps them.
   const under = $derived(
-    [row.account, row.way === 'refund' ? 'refund' : '', row.monthly ? 'every month' : '']
+    [instalment, waiting, row.account, row.way === 'refund' ? 'refund' : '', row.monthly ? 'every month' : '']
       .filter(Boolean)
       .join(' · '),
   );

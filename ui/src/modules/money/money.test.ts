@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle, waitingList } from '../../test/render';
 import { aboutRupees, rupees } from './format';
+import type { MoneyList, MoneyRow, MoneyTransaction } from './types';
 
 type App = Awaited<ReturnType<typeof renderApp>>;
 
@@ -1389,5 +1390,141 @@ describe('what a month’s list adds up to', () => {
     await app.user.click(within(dialog('Month')).getAllByRole('button', { name: /^Oct/ })[0]!);
     const said = figures(app, '2026-10');
     await waitFor(() => expect(line()).toContain(`${said.spent} spent, ${said.beside}`));
+  });
+});
+
+describe('instalments and card payments', () => {
+  const both = { instalments: true, cardBills: true };
+  const listed = () => region('Transactions');
+  const pane = () => region('Selected payment');
+  const row = (name: RegExp) => within(listed()).getAllByRole('button', { name })[0]!;
+  async function list(width = 1440, before?: (app: App) => void) {
+    const app = await open({ money: both }, width);
+    before?.(app);
+    await place(app, 'Transactions');
+    await waitFor(() => expect(listed().querySelector('[data-key]')).toBeTruthy());
+    return app;
+  }
+
+  it('says which instalment a row is, and what of a card payment still waits', async () => {
+    await list();
+    expect(row(/^Vista Furniture.*Instalment 3 of 3 · Harbour Card/)).toBeTruthy();
+    expect(row(/^Card bills, 3 cards.*₹7,946 waiting for a card statement/)).toBeTruthy();
+  });
+
+  const bought = () => within(pane()).getByRole('region', { name: 'Bought on instalments' });
+  const current = () => text(bought().querySelector('[aria-current="true"]')!);
+
+  it('lists the purchase and its instalments, and opens another of them', async () => {
+    const app = await list();
+    await app.user.click(row(/^Vista Furniture.*Instalment 3 of 3/));
+    await waitFor(() => expect(current()).toContain('3 of 3'));
+    expect(text(bought())).toContain('28 Aug Purchase ₹36,000');
+    expect(text(bought())).toContain('10 Sep 1 of 3 ₹12,480.50');
+    // The one shown is not a link.
+    expect(within(bought()).getAllByRole('button')).toHaveLength(3);
+    await app.user.click(within(bought()).getByRole('button', { name: /1 of 3/ }));
+    await waitFor(() => expect(current()).toContain('1 of 3'));
+    expect(row(/^Vista Furniture.*Instalment 1 of 3/).getAttribute('aria-current')).toBe('true');
+    await app.user.click(within(bought()).getByRole('button', { name: /Purchase/ }));
+    await waitFor(() => expect(current()).toContain('Purchase'));
+  });
+
+  /** The engine's answers about one payment, changed. */
+  const answering = (app: App, change: (t: MoneyTransaction) => MoneyTransaction) => {
+    const money = app.engine.money;
+    const real = money.query.bind(money);
+    vi.spyOn(money, 'query').mockImplementation((name, input) => {
+      const answer = real(name, input);
+      return name === 'transaction' ? change(answer as MoneyTransaction) : answer;
+    });
+  };
+
+  it('lists the instalments of a purchase that is not known', async () => {
+    const app = await list(1440, (app) =>
+      answering(app, (t) => ({ ...t, plan: t.plan && { ...t.plan, purchase: null } })),
+    );
+    await app.user.click(row(/^Vista Furniture.*Instalment 3 of 3/));
+    await waitFor(() => expect(current()).toContain('3 of 3'));
+    expect(text(bought())).not.toContain('Purchase');
+    expect(within(bought()).getAllByRole('button')).toHaveLength(2);
+  });
+
+  const paid = () => within(pane()).getByRole('region', { name: 'Cards paid' });
+  const COUNTED = 'This pays for card purchases already counted. It counts nowhere.';
+
+  it('says which cards a payment paid and what waits, and opens the card’s side', async () => {
+    const app = await list();
+    await app.user.click(row(/^Card bills, 3 cards/));
+    await waitFor(() => expect(text(paid())).toContain('8 Nov Harbour Card ₹14,200'));
+    expect(text(paid())).toContain('8 Nov Northway Signature ₹9,800');
+    expect(text(paid())).toContain('9 Nov Northway RuPay ₹3,310');
+    expect(text(paid())).toMatch(/Waiting for a card statement ₹7,945\.66 ?$/);
+    expect(text(pane())).toContain(COUNTED);
+    expect(text(pane())).not.toContain('The other side');
+    expect(within(pane()).getByRole('button', { name: 'This was not a transfer' })).toBeTruthy();
+    // The card's side is in the card's own list alone, which is shown.
+    await app.user.click(within(paid()).getByRole('button', { name: /Northway Signature/ }));
+    await waitFor(() => expect(text(pane())).toContain('Northway Signature, ending 6602'));
+    expect(screen.getByRole('button', { name: 'Remove filter Northway Signature' })).toBeTruthy();
+    expect(text(pane())).toContain('The other sideFrom Harbour Bank');
+    expect(text(pane())).not.toContain(COUNTED);
+  });
+
+  it('says only what waits where no card statement is in yet', async () => {
+    const app = await list();
+    await app.user.click(row(/^Card bills\b.*₹4,500 waiting/));
+    await waitFor(() => expect(text(paid())).toContain('Waiting for a card statement ₹4,500'));
+    expect(within(paid()).queryByRole('button')).toBeNull();
+    expect(text(pane())).toContain(COUNTED);
+  });
+
+  it('has no line for waiting on a payment the cards account for', async () => {
+    const app = await list(1440, (app) =>
+      answering(app, (t) => ({ ...t, row: { ...t.row, waiting: null } })),
+    );
+    await app.user.click(row(/^Card bills, 3 cards/));
+    await waitFor(() => expect(text(paid())).toContain('Harbour Card'));
+    expect(text(paid())).not.toContain('Waiting');
+    expect(text(pane())).toContain(COUNTED);
+  });
+
+  it('opens a card’s side from the dialog of a narrow window', async () => {
+    const app = await list(390);
+    await app.user.click(row(/^Card bills, 3 cards/));
+    const cards = await screen.findByRole('region', { name: 'Cards paid' });
+    await app.user.click(within(cards).getByRole('button', { name: /Northway Signature/ }));
+    await waitFor(() =>
+      expect(text(dialog('Payment received'))).toContain('Northway Signature, ending 6602'),
+    );
+  });
+
+  it('reads an older saved copy, which has none of this', async () => {
+    const without = <T extends object>(value: T, ...names: string[]) =>
+      Object.fromEntries(Object.entries(value).filter(([k]) => !names.includes(k))) as T;
+    const older = (r: MoneyRow) => without(r, 'instalment', 'waiting');
+    const app = await list(1440, (app) => {
+      const money = app.engine.money;
+      const real = money.query.bind(money);
+      vi.spyOn(money, 'query').mockImplementation((name, input) => {
+        const answer = real(name, input);
+        if (name === 'transactions') {
+          const l = answer as MoneyList;
+          return { ...l, days: l.days.map((d) => ({ ...d, rows: d.rows.map(older) })) };
+        }
+        if (name !== 'transaction') return answer;
+        const t = answer as MoneyTransaction;
+        return without({ ...t, row: older(t.row) }, 'plan', 'cardsPaid');
+      });
+    });
+    expect(text(listed())).not.toMatch(/Instalment|waiting|undefined/);
+    await app.user.click(row(/^Card bills, 3 cards/));
+    await waitFor(() =>
+      expect(text(pane())).toContain('Money moving between your own accounts. It counts nowhere.'),
+    );
+    expect(within(pane()).queryByRole('region', { name: 'Cards paid' })).toBeNull();
+    await app.user.click(row(/^Vista Furniture/));
+    await waitFor(() => expect(text(pane())).toContain('₹12,480.50'));
+    expect(within(pane()).queryByRole('region', { name: 'Bought on instalments' })).toBeNull();
   });
 });

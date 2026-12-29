@@ -73,6 +73,10 @@ export type FakeMoneyOptions = {
   untold?: boolean;
   /** Northway Bank's statements stop on the 17th of the month still running. */
   late?: boolean;
+  /** A purchase paid in three instalments, from August to November. */
+  instalments?: boolean;
+  /** Payments over several card bills with part of them still waiting for a statement. */
+  cardBills?: boolean;
 };
 
 type Payee = {
@@ -96,6 +100,13 @@ type Tx = {
   note: string;
   printed: string;
   statement: string;
+  instalment?: MoneyRow['instalment'];
+  /** The purchase and its instalments share this. */
+  plan?: string;
+  /** The part of a card payment that no card statement shows yet. */
+  waiting?: number;
+  /** The card's side of this payment, listed only in the card's own list. */
+  paidBy?: string;
 };
 type State = {
   categories: MoneyCategory[];
@@ -480,6 +491,29 @@ function seed(options: FakeMoneyOptions): State {
     add('2025-08-04', 'charges', 600, 'old');
     add('2025-09-02', 'charges', 600, 'old');
   }
+  if (options.instalments) {
+    payee('vista', 'Vista Furniture', 'shop', 'shopping');
+    add('2026-08-28', 'vista', 36000, 'card', 'transfer', { plan: 'vista' });
+    for (const number of [1, 2, 3])
+      add(day(shift('2026-08', number), 10), 'vista', 12480.5, 'card', 'out', {
+        plan: 'vista',
+        instalment: { number, of: 3 },
+      });
+  }
+  if (options.cardBills) {
+    add('2026-11-08', null, 35255.66, 'bank', 'transfer', {
+      name: 'Card bills, 3 cards',
+      waiting: 7945_66,
+    });
+    const paidBy = `t${n}`;
+    for (const [card, rupees, on] of [
+      ['card', 14200, '2026-11-08'],
+      ['csig', 9800, '2026-11-08'],
+      ['crupay', 3310, '2026-11-09'],
+    ] as const)
+      add(on, null, rupees, card, 'transfer', { name: 'Payment received', paidBy });
+    add('2026-11-12', null, 4500, 'bank', 'transfer', { name: 'Card bills', waiting: 4500_00 });
+  }
   if (options.placed)
     for (const p of payees) if (!p.category && p.id !== 'salary') p.category = 'friends';
 
@@ -562,7 +596,7 @@ function seed(options: FakeMoneyOptions): State {
       ? []
       : [
           ...ACCOUNTS(),
-          ...(options.shared
+          ...(options.shared || options.cardBills
             ? [
                 { id: 'acsig', name: 'Northway Signature', kind: 'card' as const, ending: '6602' },
                 { id: 'acrupay', name: 'Northway RuPay', kind: 'card' as const, ending: '6619' },
@@ -641,6 +675,8 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     small: small(t),
     monthly: monthlyIds().includes(t.payee ?? ''),
     note: !!t.note,
+    instalment: t.instalment ?? null,
+    waiting: t.waiting ?? null,
   });
 
   const inMonth = (month: string) => state.txs.filter((t) => monthOf(t.date) === month);
@@ -674,6 +710,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   /** What a payment does to what its account held, or to what a card is owed. */
   const moved = (t: Tx, card: boolean) => {
+    if (t.paidBy) return -t.amount;
     const out = t.way === 'out' || t.way === 'transfer' || t.way === 'loan';
     return (out === card ? 1 : -1) * t.amount;
   };
@@ -1219,6 +1256,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
         if (input.to && t.date > input.to) return false;
         if (input.category && categoryOf(t) !== input.category) return false;
         if (input.account && t.account !== input.account) return false;
+        if (!input.account && t.paidBy) return false;
         if (input.payee && t.payee !== keyed(input.payee)) return false;
         if (input.direction === 'in' && t.way !== 'in') return false;
         if (input.direction === 'out' && t.way !== 'out' && t.way !== 'refund') return false;
@@ -1316,6 +1354,15 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
     const amount = close - later.reduce((n, o) => n + moved(o, false), 0);
     return { amount, owed: kind === 'loan', workedOut: false };
   }
+  function planOf(t: Tx): MoneyTransaction['plan'] {
+    if (!t.plan) return null;
+    const all = state.txs.filter((o) => o.plan === t.plan).sort((a, b) => newest(b, a));
+    const purchase = all.find((o) => !o.instalment);
+    return {
+      purchase: purchase ? row(purchase) : null,
+      instalments: all.filter((o) => o.instalment).map(row),
+    };
+  }
   function transaction(id: string): MoneyTransaction {
     const t = find(id);
     const a = state.accounts.find((x) => x.id === t.account)!;
@@ -1333,7 +1380,17 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
           text: t.printed,
         },
       ],
-      transfer: t.way === 'transfer' ? 'To Harbour Card' : null,
+      transfer:
+        t.way !== 'transfer' || t.plan || t.waiting
+          ? null
+          : t.paidBy
+            ? 'From Harbour Bank'
+            : 'To Harbour Card',
+      plan: planOf(t),
+      cardsPaid: state.txs
+        .filter((o) => o.paidBy === t.id)
+        .sort((a, b) => newest(b, a))
+        .map((o) => ({ id: o.id, card: nameOfAccount(o.account), date: o.date, amount: o.amount })),
       canUnlink: t.way === 'transfer',
       onlyThis: !!t.only,
       payee: t.payee && t.way !== 'loan' ? payee(out(t.payee), t.way === 'in') : null,
