@@ -27,9 +27,9 @@ fn moved(line: &year::Line) -> i64 {
     }
 }
 
-/// Whether the line is the second card's of the bill: its tickets, books and receipts.
+/// Whether the second card of the bill paid it: its tickets and its books.
 fn travel(line: &year::Line) -> bool {
-    ["NORTHLINE", "PAPERTRAIL", "TRAVEL CARD"]
+    ["NORTHLINE", "PAPERTRAIL"]
         .iter()
         .any(|shop| line.text.contains(shop))
 }
@@ -95,19 +95,5 @@ pub(super) fn old_card(month: u32, days: u32) -> Value {
     let to = format!("2026-{month:02}-{days}");
     let mut section = section(Acct::Old, &from, &to, &[]);
     section["summary"] = json!({"opening_paise": 64_000, "closing_paise": 64_000});
-    read_answer(vec![section])
-}
-
-/// The last statement so far of the card whose next one is still to come.
-pub(super) fn late_card() -> Value {
-    let bought = row(
-        "2026-10-12",
-        "POS 8841XXXXXX LOOMHOUSE BENGALURU IN",
-        4000,
-        true,
-        "638800000001",
-    );
-    let mut section = section(Acct::Late, "2026-10-01", "2026-10-31", &[bought]);
-    section["summary"] = json!({"opening_paise": 0, "closing_paise": 400_000});
     read_answer(vec![section])
 }

@@ -110,11 +110,11 @@ fn balances_show_a_shared_bill_a_loan_an_old_card_and_a_gap() {
     let b = on("2026-11-30");
     assert_eq!(b["unknown"], json!([]));
     assert_eq!(b["behind"], json!([]));
-    let cards: Vec<Vec<String>> = b["cards"].as_array().unwrap().iter().map(names).collect();
-    assert_eq!(cards.len(), 2);
-    assert!(cards.contains(&vec!["Harbour Card".into(), "Harbour Travel Card".into()]));
-    // The card whose statement is still to come.
-    assert!(cards.contains(&vec!["Lantern Card".into()]));
+    assert_eq!(b["cards"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        names(&b["cards"][0]),
+        ["Harbour Card", "Harbour Travel Card"]
+    );
     assert_eq!(names(&b["old"][0]), ["Cedar Card"]);
     assert_eq!(b["old"][0]["balance"]["amount"], 64_000);
     assert_eq!(names(&b["loans"][0]), ["Northway Loan"]);
@@ -175,7 +175,7 @@ fn a_statement_with_names_at_the_end_is_counted_and_read_by_name() {
 }
 
 #[test]
-fn a_purchase_on_instalments_and_a_payment_waiting_for_a_card_can_be_seen() {
+fn a_purchase_on_instalments_can_be_seen() {
     let (_dir, engine) = sandbox();
     let found = |words: &str| -> Vec<Value> {
         let list = ask(&engine, "transactions", json!({ "search": words }));
@@ -192,15 +192,4 @@ fn a_purchase_on_instalments_and_a_payment_waiting_for_a_card_can_be_seen() {
     }
     let one = ask(&engine, "transaction", json!({"id": parts[0]["id"]}));
     assert_eq!(one["plan"]["purchase"]["amount"], 3_600_000);
-    // On the first page as it opens, with no search.
-    let waiting: Vec<Value> = found("")
-        .into_iter()
-        .filter(|r| !r["waiting"].is_null())
-        .collect();
-    assert_eq!(waiting.len(), 1);
-    assert_eq!(waiting[0]["date"], "2026-11-20");
-    assert_eq!(waiting[0]["face"]["name"], "Card bills, 2 cards");
-    assert_eq!(waiting[0]["waiting"], 400_000);
-    let paid = ask(&engine, "transaction", json!({"id": waiting[0]["id"]}));
-    assert_eq!(paid["cardsPaid"].as_array().unwrap().len(), 2);
 }

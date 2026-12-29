@@ -25,7 +25,7 @@ use crate::types::MoneyAccountKind;
 mod months;
 mod year;
 
-use months::{late_card, month_of, old_card};
+use months::{month_of, old_card};
 use year::{Acct, year};
 
 /// The password of every locked file of the Sandbox.
@@ -384,13 +384,12 @@ fn accounts(store: &mut Store) -> Result<(), AppError> {
         Acct::Loan,
         Acct::Travel,
         Acct::Old,
-        Acct::Late,
     ];
     for account in all {
         let printed = account.printed();
         let section = serde_json::from_value(json!({"account": printed})).map_err(failed)?;
         let kind = match account {
-            Acct::Card | Acct::Travel | Acct::Old | Acct::Late => MoneyAccountKind::Card,
+            Acct::Card | Acct::Travel | Acct::Old => MoneyAccountKind::Card,
             Acct::Loan => MoneyAccountKind::Loan,
             _ => MoneyAccountKind::Bank,
         };
@@ -496,8 +495,6 @@ pub(crate) fn fill(run: &Run) -> Result<(), AppError> {
                 let added = format!("2026-{:02}-02T09:00", month + 1);
                 counted(run, store, &name, &added, &old_card(month, days))?;
             }
-            let late = "lantern-card-2026-10.pdf";
-            counted(run, store, late, "2026-11-02T09:00", &late_card())?;
             app_names(store, run, &paid)?;
             place(store)?;
             let at = "2026-12-26T09:10";
