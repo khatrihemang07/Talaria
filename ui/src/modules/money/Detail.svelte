@@ -25,7 +25,7 @@
     t: MoneyTransaction;
     host: ScreenHost;
     /** Show another payment in place of this one. */
-    go: (to: Other) => void;
+    go: (to: Other, keys?: boolean) => void;
     /** Every payment of this payee, in the list. */
     all: (payee: string, name: string) => void;
   } = $props();
@@ -51,6 +51,13 @@
   const waiting = $derived(row.waiting ?? null);
   /** A payment of card bills, from the side that paid. */
   const paysCards = $derived(cards.length > 0 || waiting !== null);
+  // The card's own side of such a payment: a transfer on a card that is no part of a plan.
+  const onCard = $derived(
+    host.data<MoneyData>().overview?.accounts.find((a) => a.name === t.accountName)?.kind === 'card',
+  );
+  const paidFor = $derived(paysCards || (row.way === 'transfer' && onCard && !plan));
+  /** A press of Enter or Space counts no clicks. */
+  const press = (to: Other) => (e: MouseEvent) => go(to, e.detail === 0);
   const earlier = $derived(payee?.latest.filter((x) => x.id !== row.id) ?? []);
   const colour = $derived(
     row.way === 'in' ? 'var(--money-in)' : colourOf(find(categories, row.category)?.colour),
@@ -119,6 +126,12 @@
   }
 </script>
 
+{#snippet line(date: string, part: string, amount: number)}
+  <span class="d">{dayBrief(date, host.now.date)}</span>{' '}
+  <span class="grow tx-cut sub">{part}</span>{' '}
+  <span class="tx-amt">{rupees(amount)}</span>
+{/snippet}
+
 <div class="tx-detail" bind:this={box}>
   <header class="tx-dhead">
     <Face face={row.face} {categories} category={row.category} size="l" {incoming} />
@@ -165,7 +178,7 @@
 
   {#if row.way === 'transfer' || row.way === 'loan'}
     <div class="tx-why">
-      <p class="sub">{paysCards ? 'This pays for card purchases already counted. It counts nowhere.' : row.way === 'transfer' ? 'Money moving between your own accounts. It counts nowhere.' : 'Inside a loan account. It counts nowhere.'}</p>
+      <p class="sub">{paidFor ? 'This pays for card purchases already counted. It counts nowhere.' : row.way === 'transfer' ? 'Money moving between your own accounts. It counts nowhere.' : 'Inside a loan account. It counts nowhere.'}</p>
       {#if t.canUnlink}
         <button type="button" class="btn" disabled={host.off} onclick={unlink}>This was not a transfer</button>
       {/if}
@@ -176,15 +189,10 @@
     <section class="tx-sec" aria-label="Bought on instalments">
       <header class="tx-ch"><h3>Bought on instalments</h3></header>
       {#each bought as { x, part } (x.id)}
-        {#snippet line()}
-          <span class="d">{dayBrief(x.date, host.now.date)}</span>{' '}
-          <span class="grow tx-cut sub">{part}</span>{' '}
-          <span class="tx-amt">{rupees(x.amount)}</span>
-        {/snippet}
         {#if x.id === row.id}
-          <div class="tx-line" aria-current="true">{@render line()}</div>
+          <div class="tx-line" aria-current="true">{@render line(x.date, part, x.amount)}</div>
         {:else}
-          <button type="button" class="tx-line" onclick={() => go(x)}>{@render line()}</button>
+          <button type="button" class="tx-line" onclick={press(x)}>{@render line(x.date, part, x.amount)}</button>
         {/if}
       {/each}
     </section>
@@ -194,11 +202,7 @@
     <section class="tx-sec" aria-label="Cards paid">
       <header class="tx-ch"><h3>Cards paid</h3></header>
       {#each cards as c (c.id)}
-        <button type="button" class="tx-line" onclick={() => go(c)}>
-          <span class="d">{dayBrief(c.date, host.now.date)}</span>{' '}
-          <span class="grow tx-cut sub">{c.card}</span>{' '}
-          <span class="tx-amt">{rupees(c.amount)}</span>
-        </button>
+        <button type="button" class="tx-line" onclick={press(c)}>{@render line(c.date, c.card, c.amount)}</button>
       {/each}
       {#if waiting !== null}
         <div class="tx-line">
@@ -221,7 +225,7 @@
       <section class="tx-sec" aria-label="Other payments">
         <header class="tx-ch"><h3>Other payments</h3></header>
         {#each earlier.slice(0, 5) as x (x.id)}
-          <button type="button" class="tx-line" onclick={() => go(x)}>
+          <button type="button" class="tx-line" onclick={press(x)}>
             <span class="d">{dayShort(x.date)}</span>
             <span class="grow tx-cut sub">{x.account}</span>
             <span class="tx-amt" class:in={x.way === 'in'}>{x.way === 'in' || x.way === 'refund' ? '+' : ''}{rupees(x.amount)}</span>

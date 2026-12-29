@@ -1,7 +1,7 @@
 /** Transactions as the user sees it and presses it, against the fake engine. */
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeOptions } from '../../test/fake-engine';
 import { dialog, places, renderApp, settle, waitingList } from '../../test/render';
 import { aboutRupees, rupees } from './format';
@@ -1398,8 +1398,12 @@ describe('instalments and card payments', () => {
   const listed = () => region('Transactions');
   const pane = () => region('Selected payment');
   const row = (name: RegExp) => within(listed()).getAllByRole('button', { name })[0]!;
+  let money: FakeOptions['money'] = both;
+  beforeEach(() => {
+    money = both;
+  });
   async function list(width = 1440, before?: (app: App) => void) {
-    const app = await open({ money: both }, width);
+    const app = await open({ money }, width);
     before?.(app);
     await place(app, 'Transactions');
     await waitFor(() => expect(listed().querySelector('[data-key]')).toBeTruthy());
@@ -1468,7 +1472,8 @@ describe('instalments and card payments', () => {
     await waitFor(() => expect(text(pane())).toContain('Northway Signature, ending 6602'));
     expect(screen.getByRole('button', { name: 'Remove filter Northway Signature' })).toBeTruthy();
     expect(text(pane())).toContain('The other sideFrom Harbour Bank');
-    expect(text(pane())).not.toContain(COUNTED);
+    // The card's own side counts nowhere for the same reason.
+    expect(text(pane())).toContain(COUNTED);
   });
 
   it('says only what waits where no card statement is in yet', async () => {
@@ -1493,10 +1498,15 @@ describe('instalments and card payments', () => {
     const app = await list(390);
     await app.user.click(row(/^Card bills, 3 cards/));
     const cards = await screen.findByRole('region', { name: 'Cards paid' });
-    await app.user.click(within(cards).getByRole('button', { name: /Northway Signature/ }));
+    within(cards)
+      .getByRole('button', { name: /Northway Signature/ })
+      .focus();
+    await app.user.keyboard('{Enter}');
     await waitFor(() =>
       expect(text(dialog('Payment received'))).toContain('Northway Signature, ending 6602'),
     );
+    await settle();
+    expect(dialog('Payment received').contains(document.activeElement)).toBe(true);
   });
 
   it('reads an older saved copy, which has none of this', async () => {
@@ -1526,5 +1536,128 @@ describe('instalments and card payments', () => {
     await app.user.click(row(/^Vista Furniture/));
     await waitFor(() => expect(text(pane())).toContain('₹12,480.50'));
     expect(within(pane()).queryByRole('region', { name: 'Bought on instalments' })).toBeNull();
+  });
+
+  const rowText = (name: RegExp, words: string) =>
+    within(row(name)).getByText((_, el) => el?.tagName === 'SMALL' && text(el).includes(words));
+
+  it('lets the line of a waiting payment wrap, and cuts an instalment’s as any other', async () => {
+    await list();
+    expect(rowText(/^Card bills, 3 cards/, 'waiting').classList).not.toContain('tx-cut');
+    expect(rowText(/^Vista Furniture/, 'Instalment').classList).toContain('tx-cut');
+  });
+
+  const search = async (app: App, words: string) => {
+    await app.user.click(screen.getByRole('searchbox', { name: 'Search all transactions' }));
+    await app.user.paste(words);
+  };
+
+  it('lists the plan on the credit that made it, with no line as the one shown', async () => {
+    const app = await list();
+    await search(app, 'merchant');
+    await waitFor(() => expect(row(/^Transfer to merchant EMI/)).toBeTruthy());
+    await app.user.click(row(/^Transfer to merchant EMI/));
+    await waitFor(() => expect(within(bought()).getAllByRole('button')).toHaveLength(4));
+    expect(bought().querySelector('[aria-current]')).toBeNull();
+  });
+
+  describe('going to another payment from the pane', () => {
+    /** The rows brought into view, and the block asked for. */
+    let seen: [string | undefined, unknown][] = [];
+    beforeEach(() => {
+      seen = [];
+      Element.prototype.scrollIntoView = function (this: HTMLElement, how?: unknown) {
+        seen.push([this.dataset.key, how]);
+      };
+    });
+    afterEach(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    const keyOf = (name: RegExp) => row(name).closest<HTMLElement>('[data-key]')!.dataset.key;
+    const line = (within_: () => HTMLElement, name: RegExp) =>
+      within(within_()).getByRole('button', { name });
+    async function third(app: App) {
+      await app.user.click(row(/^Vista Furniture.*Instalment 3 of 3/));
+      await waitFor(() => expect(current()).toContain('3 of 3'));
+    }
+    const arrived = async (name: RegExp) => {
+      await waitFor(() => expect(seen).toHaveLength(1));
+      expect(seen[0]).toEqual([keyOf(name), { block: 'center' }]);
+    };
+
+    it.each([
+      ['an instalment', /1 of 3/, /^Vista Furniture.*Instalment 1 of 3/],
+      ['the purchase', /Purchase/, /^Vista Furniture(?!.*Instalment)/],
+    ])('brings %s of another month into view once it is there', async (_, button, name) => {
+      const app = await list();
+      await third(app);
+      await app.user.click(line(bought, button));
+      await arrived(name);
+      // A mouse is given no focus ring.
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('brings the card’s side into view, and gives it the keyboard after Enter', async () => {
+      const app = await list();
+      await app.user.click(row(/^Card bills, 3 cards/));
+      await waitFor(() => expect(text(paid())).toContain('Harbour Card'));
+      line(paid, /Harbour Card/).focus();
+      await app.user.keyboard('{Enter}');
+      await arrived(/^Payment received/);
+      expect(document.activeElement).toBe(row(/^Payment received/));
+      await app.user.keyboard('{ArrowDown}');
+      expect(document.activeElement).not.toBe(row(/^Payment received/));
+      expect(document.activeElement?.classList).toContain('hit');
+    });
+
+    it('brings one of the other payments into view', async () => {
+      const app = await list();
+      await app.user.click(row(/^Maple Residency/));
+      const others = () => within(pane()).getByRole('region', { name: 'Other payments' });
+      await waitFor(() => expect(others()).toBeTruthy());
+      line(others, /3 Oct/).focus();
+      await app.user.keyboard('{Enter}');
+      await arrived(/^Maple Residency/);
+      expect(document.activeElement).toBe(row(/^Maple Residency/));
+    });
+
+    it('reads further pages until the row is there', async () => {
+      money = { ...both, page: 5 };
+      const app = await list();
+      const found = () => within(listed()).queryByRole('button', { name: /Instalment 3 of 3/ });
+      while (!found()) {
+        const before = listed().querySelectorAll('[data-key]').length;
+        await app.user.click(screen.getByRole('button', { name: 'Show more' }));
+        await waitFor(() =>
+          expect(listed().querySelectorAll('[data-key]').length).toBeGreaterThan(before),
+        );
+      }
+      await third(app);
+      seen = [];
+      await app.user.click(line(bought, /1 of 3/));
+      await arrived(/^Vista Furniture.*Instalment 1 of 3/);
+      expect(current()).toContain('1 of 3');
+    });
+
+    it('leaves the list alone once the user has scrolled', async () => {
+      const app = await list();
+      await third(app);
+      fireEvent.click(line(bought, /1 of 3/));
+      fireEvent.wheel(listed());
+      await waitFor(() => expect(row(/^Vista Furniture.*Instalment 1 of 3/)).toBeTruthy());
+      await settle();
+      expect(seen).toEqual([]);
+      expect(current()).toContain('1 of 3');
+    });
+
+    it('does not pull the user back from a row chosen meanwhile', async () => {
+      const app = await list();
+      await third(app);
+      // The row is in another month, so the old list is still here to be pressed.
+      fireEvent.click(line(bought, /1 of 3/));
+      fireEvent.click(row(/^Maple Residency/));
+      await settle();
+      expect(seen).toEqual([]);
+    });
   });
 });

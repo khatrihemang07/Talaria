@@ -69,7 +69,8 @@
     <Face face={row.face} {categories} category={row.category} {incoming} />
     <span class="who">
       <b class="tx-cut">{row.face.name}</b>
-      <small class="tx-cut">{#if same}<span class="catname">{`${pillOf(categories, row.way, row.category).name} · `}</span>{/if}{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
+      <!-- What waits for a statement is read in full, so that line wraps. -->
+      <small class={waiting ? 'tx-wraps' : 'tx-cut'}>{#if same}<span class="catname">{`${pillOf(categories, row.way, row.category).name} · `}</span>{/if}{under}{#if row.note}<span class="noted"><Icon name="file" /><span class="sr">Has a note</span></span>{/if}</small>
     </span>
     <span class="sr">, {amount}</span>
   </button>

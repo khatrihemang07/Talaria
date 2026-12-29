@@ -105,6 +105,8 @@ type Tx = {
   plan?: string;
   /** The part of a card payment that no card statement shows yet. */
   waiting?: number;
+  /** The credit that turned the purchase into instalments. */
+  credit?: boolean;
   /** The card's side of this payment, listed only in the card's own list. */
   paidBy?: string;
 };
@@ -494,6 +496,11 @@ function seed(options: FakeMoneyOptions): State {
   if (options.instalments) {
     payee('vista', 'Vista Furniture', 'shop', 'shopping');
     add('2026-08-28', 'vista', 36000, 'card', 'transfer', { plan: 'vista' });
+    add('2026-08-30', null, 36000, 'card', 'transfer', {
+      plan: 'vista',
+      credit: true,
+      name: 'Transfer to merchant EMI',
+    });
     for (const number of [1, 2, 3])
       add(day(shift('2026-08', number), 10), 'vista', 12480.5, 'card', 'out', {
         plan: 'vista',
@@ -710,7 +717,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
 
   /** What a payment does to what its account held, or to what a card is owed. */
   const moved = (t: Tx, card: boolean) => {
-    if (t.paidBy) return -t.amount;
+    if (t.paidBy || t.credit) return -t.amount;
     const out = t.way === 'out' || t.way === 'transfer' || t.way === 'loan';
     return (out === card ? 1 : -1) * t.amount;
   };
@@ -1357,7 +1364,7 @@ export function fakeMoney(options: FakeMoneyOptions = {}) {
   function planOf(t: Tx): MoneyTransaction['plan'] {
     if (!t.plan) return null;
     const all = state.txs.filter((o) => o.plan === t.plan).sort((a, b) => newest(b, a));
-    const purchase = all.find((o) => !o.instalment);
+    const purchase = all.find((o) => !o.instalment && !o.credit);
     return {
       purchase: purchase ? row(purchase) : null,
       instalments: all.filter((o) => o.instalment).map(row),

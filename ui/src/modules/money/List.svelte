@@ -135,9 +135,11 @@
       entries(day).flatMap((e) => ('row' in e ? [e.row] : unfolded(day.date) ? e.fold : [])),
     ),
   );
+  /** A payment pressed in the pane, awaited in the list, and whether by the keyboard. */
+  let sought = $state.raw<(Other & { keys: boolean }) | null>(null);
   const selected = $derived.by(() => {
     const wanted = host.draft(SELECTED);
-    if (wanted && shown.some((r) => r.id === wanted)) return wanted;
+    if (wanted && (wanted === sought?.id || shown.some((r) => r.id === wanted))) return wanted;
     return (shown.find((r) => r.way === 'out') ?? shown[0])?.id ?? null;
   });
 
@@ -234,15 +236,51 @@
     host.panel({ kind: 'menu', label: title, width: 376, component: Picker, props }, anchor);
   }
 
-  async function go(to: Other) {
-    if (!shown.some((r) => r.id === to.id)) {
+  // The user has scrolled, pressed or typed since: the list is then left where it is.
+  let left = false;
+  const leave = () => (left = true);
+  /** The page asked for last on the way to what is sought. */
+  let paged: string | null = null;
+
+  const dayOf = (id: string) => list?.days.find((day) => day.rows.some((r) => r.id === id));
+  function go(to: Other, keys = false) {
+    if (!dayOf(to.id)) {
       const account = to.card && data.overview?.accounts.find((a) => a.name === to.card)?.id;
       host.setView({ ...EVERYTHING, tmonth: to.date.slice(0, 7), ...(account && { account }) });
     }
+    left = false;
+    paged = null;
     host.setDraft(SELECTED, to.id);
-    await tick();
-    document.querySelector(`[data-key="money:${to.id}"]`)?.scrollIntoView({ block: 'center' });
+    sought = { ...to, keys };
   }
+
+  // Once its row is there it is brought into view: after its list is read, and its page.
+  $effect(() => {
+    const to = sought;
+    if (!to) return;
+    if (host.draft(SELECTED) !== to.id || (stale && host.off)) return void (sought = null);
+    if (stale || !list) return;
+    const day = dayOf(to.id);
+    if (!day) {
+      const after = list.next;
+      // Days come whole, newest first: a day already passed is not on a later page.
+      if (!after || to.date >= after) sought = null;
+      else if (paged !== after) {
+        paged = after;
+        untrack(() => host.showMore());
+      }
+      return;
+    }
+    // Folded among the small payments of its day.
+    if (!shown.some((r) => r.id === to.id)) return void untrack(() => unfold(day.date));
+    sought = null;
+    if (left) return;
+    void tick().then(() => {
+      const row = section?.querySelector(`[data-key="money:${to.id}"]`);
+      if (to.keys) row?.querySelector<HTMLElement>('.hit')?.focus({ preventScroll: true });
+      row?.scrollIntoView?.({ block: 'center' });
+    });
+  });
 
   function keys(e: KeyboardEvent) {
     const key = (e.target as HTMLElement).closest<HTMLElement>('.tx-row')?.dataset.key;
@@ -271,6 +309,8 @@
     return { word, figure: rupees(net.amount) };
   }
 </script>
+
+<svelte:window onwheel={leave} ontouchstart={leave} onpointerdown={leave} onkeydown={leave} />
 
 {#snippet rows(list: MoneyRow[])}
   {#each list as row (row.id)}
