@@ -344,23 +344,13 @@ body:not(.is-phone) .head .backbtn.ofpage {
 .num {
   font-variant-numeric: tabular-nums;
 }
+/* Still on purpose: a blinking dot made the phone redraw all the time. */
 .pulse {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
   flex: none;
-  animation: pulse 1.6s ease-in-out infinite;
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pulse {
-    animation: none;
-  }
 }
 
 /* The stages and the week, one quiet block. */
