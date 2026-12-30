@@ -757,9 +757,14 @@ fn finish(run: &Run, sign_in: SignIn, cancel: &Arc<AtomicBool>) {
     }
     match result {
         Ok(address) => {
-            let _ = run.set_meta("address", Some(&address));
-            let _ = run.set_meta("signed_out", None);
-            let _ = run.memory(|m| m.check_now = true);
+            // At once, so that the workers never see the account without the check it asks for,
+            // and check the mailbox twice.
+            let _ = run.with(|db, m| {
+                store::set_meta(db, "address", Some(&address))?;
+                store::set_meta(db, "signed_out", None)?;
+                m.check_now = true;
+                Ok(())
+            });
             run.note("action", "Connected", &address, None, false);
         }
         Err(Some(reason)) => {

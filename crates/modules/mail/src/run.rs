@@ -19,10 +19,10 @@ use talaria_core::{AiStop, AppError, ItemRef, ModuleContext, Note};
 
 use crate::ai::Asked;
 use crate::fetch::Job;
-use crate::service::Service;
+use crate::service::{Letter, Service};
 use crate::setup::Setup;
 use crate::talk::{Asking, Preview};
-use crate::{icons, read, record, store, sync};
+use crate::{icons, marks, read, record, store, sync};
 
 /// How the fetching of headers for mail held without a bulk mark stands.
 #[derive(Default, Clone)]
@@ -79,6 +79,40 @@ pub(crate) struct Memory {
     pub statement_due: Option<i64>,
 }
 
+/// The mails held, without their bodies, by conversation and oldest first; none of a
+/// conversation that is all in the trash.
+pub(crate) type Held = HashMap<String, Vec<Letter>>;
+
+/// How long the heads stay after they were last asked for.
+const KEPT: Duration = Duration::from_secs(10);
+
+/// One load of the heads, shared by what one refresh of the interface asks for.
+struct Heads {
+    /// What had been written when they were read.
+    at: u64,
+    used: Instant,
+    held: Arc<Held>,
+}
+
+/// Drops the heads once nothing has asked for them for a while.
+fn let_go(heads: &Mutex<Option<Heads>>) {
+    loop {
+        let left = {
+            let mut heads = lock(heads);
+            let Some(used) = heads.as_ref().map(|h| h.used) else {
+                return;
+            };
+            let left = KEPT.saturating_sub(used.elapsed());
+            if left.is_zero() {
+                *heads = None;
+                return;
+            }
+            left
+        };
+        thread::sleep(left);
+    }
+}
+
 struct State {
     db: Option<Connection>,
     memory: Memory,
@@ -124,6 +158,8 @@ pub(crate) struct Run {
     pub ctx: ModuleContext,
     pub service: Arc<dyn Service>,
     state: Mutex<State>,
+    /// Taken only while `state` is held, or by the thread that drops them.
+    heads: Arc<Mutex<Option<Heads>>>,
     /// Until when a setting that was just accepted may not be stored yet.
     settling: Mutex<Option<Instant>>,
     rung: Mutex<u64>,
@@ -208,6 +244,7 @@ impl Run {
             }),
             settling: Mutex::new(None),
             rung: Mutex::new(0),
+            heads: Arc::default(),
             bell: Condvar::new(),
             stopped: AtomicBool::new(false),
         });
@@ -362,6 +399,7 @@ impl Run {
                 cancel.store(true, Ordering::SeqCst);
             }
             state.db = None;
+            *lock(&self.heads) = None;
             let memory = &mut state.memory;
             let asked = memory.asking.values_mut().filter_map(|a| a.stop.take());
             let preview = memory.preview.take().and_then(|p| p.stop);
@@ -400,6 +438,40 @@ impl Run {
     /// How many rows were written since Mail opened: the same while nothing changed.
     pub fn changes(&self) -> Result<u64, AppError> {
         self.db(|db| Ok(db.total_changes()))
+    }
+
+    /// The heads of the mails held, as they are now: read again only when something was written.
+    pub fn heads(&self) -> Result<Arc<Held>, AppError> {
+        self.db(|db| {
+            let at = db.total_changes();
+            let mut heads = lock(&self.heads);
+            if let Some(kept) = heads.as_mut().filter(|kept| kept.at == at) {
+                kept.used = Instant::now();
+                return Ok(kept.held.clone());
+            }
+            let mut held = Held::new();
+            for letter in store::heads(db)? {
+                held.entry(letter.thread.clone()).or_default().push(letter);
+            }
+            held.retain(|_, letters| !letters.iter().all(|l| l.has(marks::TRASH)));
+            let held = Arc::new(held);
+            // Kept only where something will drop them again.
+            let dropped = heads.is_some() || {
+                let heads = self.heads.clone();
+                thread::Builder::new()
+                    .name("talaria-mail-heads".into())
+                    .spawn(move || let_go(&heads))
+                    .is_ok()
+            };
+            if dropped {
+                *heads = Some(Heads {
+                    at,
+                    used: Instant::now(),
+                    held: held.clone(),
+                });
+            }
+            Ok(held)
+        })
     }
 
     pub fn db<T>(

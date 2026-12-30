@@ -17,7 +17,7 @@ use crate::dates::{self, Date, WEEKDAYS};
 use crate::folders::{self, Folder};
 use crate::place::{self, Reading, Source, Step, ThingKey};
 use crate::record::{self, Application, Need, Record};
-use crate::run::{Run, backoff};
+use crate::run::{Held as Heads, Run, backoff};
 use crate::service::Letter;
 use crate::{ai, compose, icons, marks, parse, rules, store, views};
 
@@ -103,29 +103,31 @@ struct Due {
     at: i64,
 }
 
-fn due(db: &Connection, address: &str, now: i64) -> rusqlite::Result<Vec<Due>> {
-    let mut held: BTreeMap<String, Vec<Letter>> = BTreeMap::new();
-    for letter in store::heads(db)? {
-        if !letter.id.starts_with("local-") {
-            held.entry(letter.thread.clone()).or_default().push(letter);
-        }
-    }
+fn due(db: &Connection, heads: &Heads, address: &str, now: i64) -> rusqlite::Result<Vec<Due>> {
+    // By conversation, so that two of one moment are always taken in one order.
+    let held: BTreeMap<&str, Vec<&Letter>> = heads
+        .iter()
+        .map(|(thread, letters)| {
+            let sent = letters.iter().filter(|l| !l.id.starts_with("local-"));
+            (thread.as_str(), sent.collect())
+        })
+        .collect();
     let read: HashMap<String, String> = record::read_to(db, address)?.into_iter().collect();
     let doubts = record::flags(db, address, "doubt:")?;
     Ok(held
         .into_iter()
         .filter(|(_, letters)| !letters.iter().all(|l| l.has(marks::TRASH)))
         .filter_map(|(thread, letters)| {
-            let newest = letters.last()?;
-            let theirs = place::theirs(&letters, address)?;
+            let newest = *letters.last()?;
+            let theirs = *letters.iter().rev().find(|l| !l.mine(address))?;
             let in_doubt =
-                doubts.get(&thread) == Some(&newest.id) && now - newest.at.div_euclid(1000) > DOUBT;
-            (read.get(&thread) != Some(&newest.id) || in_doubt).then(|| Due {
+                doubts.get(thread) == Some(&newest.id) && now - newest.at.div_euclid(1000) > DOUBT;
+            (read.get(thread) != Some(&newest.id) || in_doubt).then(|| Due {
                 newest: newest.id.clone(),
                 theirs: theirs.id.clone(),
                 sender: theirs.head.from.address.clone(),
                 at: newest.at,
-                thread,
+                thread: thread.into(),
             })
         })
         .collect())
@@ -325,7 +327,8 @@ fn on_the_mac(
 ) -> Result<Vec<Due>, AppError> {
     let mut left = Vec::new();
     let now = run.now();
-    let mut all = run.db(|db| due(db, address, now))?;
+    let heads = run.heads()?;
+    let mut all = run.db(|db| due(db, &heads, address, now))?;
     all.sort_by_key(|d| std::cmp::Reverse(d.at));
     let mut changed = false;
     for one in all {
